@@ -1,0 +1,127 @@
+import type { ProductId } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import { newLedger, post } from './ledger.ts';
+import type { Ledger, CashFlows } from './ledger.ts';
+
+export type Stance = 'budget' | 'standard' | 'elite';
+
+export interface Facility {
+  id: number;
+  recipe: ProductId;
+  level: number;
+  shifts: 1 | 2 | 3;
+  stance: Stance;
+  paused: boolean;
+  /** Machinery condition, 0 to 1. */
+  condition: number;
+  /** Prospected site grade (deposit, soil, location or capital fit), 0.3 to 1. */
+  site: number;
+  buildTicksLeft: number;
+  /** Gross book value in cents. */
+  book: number;
+  accumDep: number;
+  maintFloor: number;
+  /** Use optional inputs (farm chemicals). */
+  useOptional: boolean;
+  lastUtil: number;
+  lastQuality: number;
+  lastNote: string;
+}
+
+export interface Holding { qty: number; cost: number; quality: number }
+
+export interface ProductPolicy {
+  /** Sell surplus stock on the exchange. */
+  sell: boolean;
+  /** Ask relative to the quality-adjusted market price, as a fraction (-0.05 = 5% under). */
+  askOffset: number;
+  /** A new offset published for the next cycle. */
+  pendingAskOffset: number | null;
+  allowImport: boolean;
+}
+
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number }
+
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows }
+
+export interface Exception { level: 'info' | 'warn' | 'bad'; text: string; facilityId?: number; product?: ProductId }
+
+export interface GameState {
+  tick: number;
+  rng: number;
+  ledger: Ledger;
+  cf: CashFlows;
+  personal: { cash: number; invested: number; dividends: number };
+  facilities: Facility[];
+  nextFacilityId: number;
+  /** Total sites ever built, used for the k-th site capex step. */
+  inv: Partial<Record<ProductId, Holding>>;
+  policy: Partial<Record<ProductId, ProductPolicy>>;
+  market: {
+    pressure: Partial<Record<ProductId, number>>;
+    price: Partial<Record<ProductId, number>>;
+    history: Partial<Record<ProductId, number[]>>;
+  };
+  flows: Partial<Record<ProductId, Flow>>;
+  tax: { ytdPretax: number; ytdAccrued: number; graceTicksLeft: number };
+  taxLoan: { ticksLeft: number; rate: number };
+  history: Snapshot[];
+  exceptions: Exception[];
+  parTicks: number;
+  lastAdminRate: number;
+}
+
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number } = {}): GameState {
+  const s: GameState = {
+    tick: 0,
+    rng: seed >>> 0 || 1,
+    ledger: newLedger(),
+    cf: { operating: 0, investing: 0, financing: 0 },
+    personal: { cash: opts.personalCash ?? K.startingPersonalCash, invested: 0, dividends: 0 },
+    facilities: [],
+    nextFacilityId: 1,
+    inv: {},
+    policy: {},
+    market: { pressure: {}, price: {}, history: {} },
+    flows: {},
+    tax: { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 },
+    taxLoan: { ticksLeft: 0, rate: 0 },
+    history: [],
+    exceptions: [],
+    parTicks: K.parTicks,
+    lastAdminRate: 0,
+  };
+  const inj = Math.min(opts.injection ?? K.startingInjection, s.personal.cash);
+  s.personal.cash -= inj;
+  s.personal.invested += inj;
+  post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
+  return s;
+}
+
+/** Deterministic generator (mulberry32). Used only for prospecting rolls. */
+export function nextRandom(s: GameState): number {
+  s.rng = (s.rng + 0x6d2b79f5) >>> 0;
+  let t = s.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function policyOf(s: GameState, id: ProductId): ProductPolicy {
+  let p = s.policy[id];
+  if (!p) {
+    p = { sell: false, askOffset: 0, pendingAskOffset: null, allowImport: true };
+    s.policy[id] = p;
+  }
+  return p;
+}
+
+export function holdingOf(s: GameState, id: ProductId): Holding {
+  let h = s.inv[id];
+  if (!h) {
+    h = { qty: 0, cost: 0, quality: K.marketQuality };
+    s.inv[id] = h;
+  }
+  return h;
+}

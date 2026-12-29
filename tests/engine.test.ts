@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_PRODUCT_IDS, RECIPES, validateRecipeCatalog } from '../src/data/recipes.ts';
+import { tunedRecipes } from '../src/data/balance.ts';
+import { K } from '../src/data/constants.ts';
+import {
+  ACCOUNTS, advance, advanceTick, assertBalanced, build, dateOf, inject, newGame, newLedger, payDividend, payTaxes,
+  post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
+} from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+
+function checkInvariants(s: GameState): void {
+  assertBalanced(s.ledger);
+  for (const a of ACCOUNTS) expect(Number.isSafeInteger(s.ledger[a])).toBe(true);
+  expect(totalAssets(s.ledger)).toBe(totalLiabilities(s.ledger) + equity(s.ledger));
+  let invCost = 0;
+  for (const h of Object.values(s.inv)) {
+    expect(h.qty).toBeGreaterThanOrEqual(0);
+    expect(h.cost).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(h.quality)).toBe(true);
+    invCost += h.cost;
+  }
+  expect(s.ledger.inventory).toBe(invCost);
+  expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0));
+  expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0)).toBe(0);
+  expect(s.ledger.cash).toBe(s.cf.operating + s.cf.investing + s.cf.financing);
+  expect(s.ledger.cash).toBeGreaterThanOrEqual(0);
+  for (const f of s.facilities) {
+    expect(f.condition).toBeGreaterThanOrEqual(0);
+    expect(f.condition).toBeLessThanOrEqual(1);
+    expect(Number.isFinite(f.lastQuality)).toBe(true);
+  }
+  for (const p of Object.values(s.market.price)) expect(p).toBeGreaterThan(0);
+}
+
+describe('catalog and tuning', () => {
+  it('the designer catalog validates', () => {
+    expect(validateRecipeCatalog()).toEqual({ valid: true, errors: [] });
+  });
+  it('every tuned recipe has usable numbers', () => {
+    const T = tunedRecipes();
+    for (const id of ALL_PRODUCT_IDS) {
+      const t = T[id];
+      expect(t.capacityMilli).toBeGreaterThan(0);
+      expect(t.fteTenths).toBeGreaterThan(0);
+      expect(t.tunedShare).toBeLessThanOrEqual(K.maxMaterialShare + 1e-9);
+      for (const i of t.inputs) {
+        expect(i.qty).toBeGreaterThan(0);
+        expect(RECIPES[i.productId]).toBeDefined();
+      }
+    }
+  });
+});
+
+describe('ledger and calendar', () => {
+  it('rejects unbalanced and fractional entries', () => {
+    const l = newLedger();
+    expect(() => post(l, { cash: 100, revenue: -99 })).toThrow();
+    expect(() => post(l, { cash: 0.5, revenue: -0.5 })).toThrow();
+    post(l, { cash: 100, revenue: -100 });
+    assertBalanced(l);
+  });
+  it('maps ticks to weeks, months, seasons and years', () => {
+    expect(dateOf(1)).toMatchObject({ year: 1, month: 1, week: 1, seasonName: 'Spring' });
+    expect(dateOf(4)).toMatchObject({ month: 1, week: 4 });
+    expect(dateOf(13)).toMatchObject({ month: 4, seasonName: 'Summer' });
+    expect(dateOf(48)).toMatchObject({ year: 1, month: 12, week: 4, seasonName: 'Winter' });
+    expect(dateOf(49)).toMatchObject({ year: 2, month: 1, week: 1, seasonName: 'Spring' });
+  });
+});
+
+describe('corporate veil', () => {
+  it('moves cash between founder and company only through injections and dividends', () => {
+    const s = newGame();
+    const total = () => s.personal.cash + s.ledger.cash;
+    const before = total();
+    expect(inject(s, 10_000_00)).toBeNull();
+    expect(payDividend(s, 4_000_00)).toBeNull();
+    expect(total()).toBe(before);
+    expect(inject(s, s.personal.cash + 1)).not.toBeNull();
+    expect(payDividend(s, s.ledger.cash + 1)).not.toBeNull();
+    checkInvariants(s);
+  });
+});
+
+describe('catalog latency', () => {
+  it('publishes a new ask for the next cycle only', () => {
+    const s = newGame();
+    build(s, 'F1');
+    setAskOffset(s, 'F1', -0.1);
+    expect(s.policy.F1!.askOffset).toBe(0);
+    advanceTick(s);
+    expect(s.policy.F1!.askOffset).toBe(-0.1);
+    expect(s.policy.F1!.pendingAskOffset).toBeNull();
+  });
+});
+
+describe('tax float', () => {
+  it('accrues without touching cash, locks at year end and converts to a loan after the grace window', () => {
+    const s = newGame();
+    build(s, 'F18');
+    advance(s, 47);
+    const owed = -s.ledger.taxesPayable;
+    expect(owed).toBeGreaterThan(0);
+    expect(s.ledger.taxesDuePriorYear).toBe(0);
+    advance(s, 1);
+    expect(-s.ledger.taxesDuePriorYear).toBeGreaterThanOrEqual(owed);
+    expect(s.tax.graceTicksLeft).toBe(12);
+    const due = -s.ledger.taxesDuePriorYear;
+    advance(s, 11);
+    expect(-s.ledger.taxesDuePriorYear).toBe(due);
+    expect(s.ledger.taxLoan).toBe(0);
+    advance(s, 1);
+    expect(s.ledger.taxesDuePriorYear).toBe(0);
+    expect(-s.ledger.taxLoan).toBe(due + Math.round(due * K.taxLoanFee));
+    expect(s.taxLoan.rate).toBeCloseTo(K.baseRate + K.taxLoanSpread);
+    advance(s, 40);
+    expect(payTaxes(s)).toBeNull();
+    advance(s, 8);
+    expect(s.ledger.taxLoan).toBe(0);
+    checkInvariants(s);
+  });
+  it('lets the founder settle the bill by hand inside the window', () => {
+    const s = newGame();
+    build(s, 'F18');
+    advance(s, 50);
+    const cash = s.ledger.cash;
+    const due = -s.ledger.taxesDuePriorYear;
+    expect(payTaxes(s)).toBeNull();
+    expect(s.ledger.cash).toBe(cash - due);
+    advance(s, 12);
+    expect(s.ledger.taxLoan).toBe(0);
+  });
+});
+
+describe('actions', () => {
+  it('keeps the books balanced through build, upgrade, borrow, repay and divest', () => {
+    const s = newGame();
+    expect(build(s, 'F1')).toBeNull();
+    advance(s, 6);
+    expect(upgrade(s, s.facilities[0].id)).toBeNull();
+    expect(borrow(s, 20_000_00)).toBeNull();
+    expect(repay(s, 5_000_00)).toBeNull();
+    advance(s, 6);
+    expect(divest(s, s.facilities[0].id)).toBeNull();
+    checkInvariants(s);
+    expect(s.ledger.ppe).toBe(0);
+    expect(s.ledger.accumDep).toBe(0);
+    expect(build(s, 'K3')).not.toBeNull();
+  });
+});
+
+describe('long-run simulation', () => {
+  it('holds every invariant for 480 ticks under an expanding player', () => {
+    const s = newGame(7);
+    const strat = strategies.manager(true);
+    for (let t = 0; t < 480; t++) {
+      strat(s);
+      advanceTick(s);
+      checkInvariants(s);
+    }
+    expect(s.facilities.length).toBeGreaterThan(3);
+  });
+  it('holds invariants for a company that runs itself into the ground', () => {
+    const s = newGame(3);
+    const strat = strategies.neglect('F18');
+    for (let t = 0; t < 300; t++) {
+      strat(s);
+      advanceTick(s);
+      checkInvariants(s);
+    }
+  });
+  it('is deterministic for a given seed', () => {
+    const a = runBot('a', strategies.manager(true), 200, { seed: 5 }).state;
+    const b = runBot('b', strategies.manager(true), 200, { seed: 5 }).state;
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+});
+
+describe('balance', () => {
+  it('every recipe earns a positive, bounded return when run alone for five years', () => {
+    for (const id of ALL_PRODUCT_IDS) {
+      const capex = RECIPES[id].baseFacilityCapexCents;
+      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+      const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
+      expect(avg, id).toBeGreaterThan(0.1);
+      expect(avg, id).toBeLessThan(0.6);
+      expect(r.maxOverdraft, id).toBe(0);
+    }
+  });
+  it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
+    const manager = runBot('m', strategies.manager(true), 480);
+    const spam = runBot('s', strategies.horizontal('F18'), 480);
+    const neglect = runBot('n', strategies.neglect('F18'), 480);
+    expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.5);
+    expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
+    expect(neglect.netWorth[10]).toBeLessThan(neglect.netWorth[0]);
+  });
+});

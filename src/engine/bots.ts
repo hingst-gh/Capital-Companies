@@ -1,0 +1,199 @@
+/**
+ * Scripted players for headless playtests. Each strategy is a function called before every
+ * tick; it may only use the same actions a human has.
+ */
+import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import { netIncome } from './ledger.ts';
+import { newGame } from './state.ts';
+import type { GameState } from './state.ts';
+import { build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
+import { complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { advanceTick } from './tick.ts';
+
+export type Strategy = (s: GameState) => void;
+
+export interface BotResult {
+  name: string;
+  /** Founder net worth at tick 0 and at the end of each year, in cents. */
+  netWorth: number[];
+  /** Net income per year, in cents. */
+  yearlyIncome: number[];
+  facilities: number;
+  cuRatio: number;
+  maxOverdraft: number;
+  invested: number;
+  /** Compound annual growth of founder net worth. */
+  cagr: number;
+  state: GameState;
+}
+
+/** Cash the bot treats as untouchable: taxes owed plus a month of running costs. */
+function freeCash(s: GameState, useCredit: boolean): number {
+  const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
+  return s.ledger.cash - owed - 25_000_00 + (useCredit ? creditAvailable(s) * 0.8 : 0);
+}
+/** Bots stop expanding when the build preview falls under this after-tax return. */
+const HURDLE = 0.1;
+const settleTaxes: Strategy = (s) => {
+  if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) payTaxes(s);
+};
+
+function unsoldWeeks(s: GameState, id: ProductId): number {
+  const h = s.inv[id];
+  const fl = s.flows[id];
+  if (!h || !fl || fl.produced <= 0) return 0;
+  return h.qty / fl.produced;
+}
+/** Simple price follower: cut the ask when stock piles up, raise it back when it clears. */
+const repriceOutputs: Strategy = (s) => {
+  for (const f of s.facilities) {
+    const p = s.policy[f.recipe];
+    if (!p || p.pendingAskOffset !== null) continue;
+    const weeks = unsoldWeeks(s, f.recipe);
+    const util = f.lastUtil;
+    if ((weeks > 2 || (!RECIPES[f.recipe].storable && util < 0.9 && f.lastNote.startsWith('Limited'))) && p.askOffset > -0.3)
+      setAskOffset(s, f.recipe, p.askOffset - 0.03);
+    else if (weeks < 0.5 && util > 0.97 && p.askOffset < 0) setAskOffset(s, f.recipe, p.askOffset + 0.01);
+  }
+};
+
+export const strategies = {
+  /** One facility, never expands. Measures the stand-alone economics of a recipe. */
+  standalone(recipe: ProductId): Strategy {
+    return (s) => {
+      if (s.tick === 0) build(s, recipe);
+      settleTaxes(s);
+      repriceOutputs(s);
+    };
+  },
+  /** Keeps building copies of one recipe whenever cash allows. */
+  horizontal(recipe: ProductId, useCredit = false): Strategy {
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      if (freeCash(s, useCredit) >= nextBuildCost(s, recipe) && estimate(s, recipe).roic > HURDLE) build(s, recipe);
+    };
+  },
+  /** Builds a chain in order, then repeats it. */
+  vertical(chain: ProductId[], useCredit = false): Strategy {
+    let i = 0;
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      const r = chain[i % chain.length];
+      if (freeCash(s, useCredit) >= nextBuildCost(s, r) && build(s, r) === null) i++;
+    };
+  },
+  /** Always buys whatever the build preview says has the best return. */
+  greedy(useCredit = false, allow: (id: ProductId) => boolean = () => true): Strategy {
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      if (s.tick % 4 !== 0) return;
+      const cash = freeCash(s, useCredit);
+      let best: ProductId | null = null;
+      let bestRoic = 0.04;
+      for (const id of ALL_PRODUCT_IDS) {
+        if (!allow(id) || nextBuildCost(s, id) > cash) continue;
+        const e = estimate(s, id);
+        if (e.roic > bestRoic) { bestRoic = e.roic; best = id; }
+      }
+      if (best) build(s, best);
+    };
+  },
+  /** One site, grown by levels and extra shifts instead of new sites. */
+  tall(recipe: ProductId, useCredit = false): Strategy {
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      if (s.tick === 0) { build(s, recipe); return; }
+      const f = s.facilities[0];
+      if (!f || f.buildTicksLeft > 0) return;
+      const e = estimate(s, recipe, f.level, f.shifts, false);
+      if (e.roic < HURDLE) return;
+      if (f.shifts < 3 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { shifts: (f.shifts + 1) as 2 | 3 });
+      else if (f.shifts === 3 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= upgradeCost(s, f)) upgrade(s, f.id);
+    };
+  },
+  /**
+   * Stand-in for an attentive player. Each month it compares every new build, level upgrade
+   * and extra shift by estimated return, takes the best one above the hurdle, and pulls
+   * shifts back when a line is losing money.
+   */
+  manager(useCredit = true, allow: (id: ProductId) => boolean = () => true): Strategy {
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      if (s.tick % 4 !== 0) return;
+      for (const f of s.facilities) {
+        if (f.buildTicksLeft > 0) continue;
+        const now = estimate(s, f.recipe, f.level, f.shifts, false);
+        if (f.shifts > 1 && now.pretax < estimate(s, f.recipe, f.level, f.shifts - 1, false).pretax)
+          configure(s, f.id, { shifts: (f.shifts - 1) as 1 | 2 });
+        else if (f.shifts < 3 && f.lastUtil > 0.95
+          && estimate(s, f.recipe, f.level, f.shifts + 1, false).pretax > now.pretax * 1.15 + 200_00)
+          configure(s, f.id, { shifts: (f.shifts + 1) as 2 | 3 });
+      }
+      const cash = freeCash(s, useCredit);
+      let bestRoic = 0.15;
+      let act: (() => void) | null = null;
+      for (const id of ALL_PRODUCT_IDS) {
+        if (!allow(id) || nextBuildCost(s, id) > cash) continue;
+        const e = estimate(s, id);
+        if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id); }
+      }
+      for (const f of s.facilities) {
+        if (f.buildTicksLeft > 0 || f.lastUtil < 0.95) continue;
+        const cost = upgradeCost(s, f);
+        if (cost > cash) continue;
+        const gain = estimate(s, f.recipe, f.level + 1, f.shifts, false).afterTax - estimate(s, f.recipe, f.level, f.shifts, false).afterTax;
+        const roic = (gain * K.ticksPerYear) / cost;
+        if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id); }
+      }
+      if (act) act();
+    };
+  },
+  /** Like horizontal, but never repairs anything. */
+  neglect(recipe: ProductId): Strategy {
+    const inner = strategies.horizontal(recipe);
+    return (s) => {
+      inner(s);
+      for (const f of s.facilities) f.maintFloor = 0;
+    };
+  },
+  /** Like horizontal, but never pays the tax bill by hand. */
+  taxDodger(recipe: ProductId): Strategy {
+    return (s) => {
+      repriceOutputs(s);
+      if (s.ledger.cash - 25_000_00 >= nextBuildCost(s, recipe)) build(s, recipe);
+    };
+  },
+};
+
+export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number } = {}): BotResult {
+  const s = newGame(opts.seed ?? 1, opts);
+  const start = founderNetWorth(s);
+  const netWorth = [start];
+  const yearlyIncome: number[] = [];
+  let lastIncome = 0;
+  let maxOverdraft = 0;
+  for (let t = 0; t < ticks; t++) {
+    strategy(s);
+    advanceTick(s);
+    maxOverdraft = Math.max(maxOverdraft, -s.ledger.overdraft);
+    if (s.tick % K.ticksPerYear === 0) {
+      netWorth.push(founderNetWorth(s));
+      const ni = netIncome(s.ledger);
+      yearlyIncome.push(ni - lastIncome);
+      lastIncome = ni;
+    }
+  }
+  const end = founderNetWorth(s);
+  const years = ticks / K.ticksPerYear;
+  return {
+    name, netWorth, yearlyIncome, facilities: s.facilities.length, cuRatio: complexity(s).ratio, maxOverdraft,
+    invested: s.personal.invested, cagr: end > 0 && start > 0 ? Math.pow(end / start, 1 / years) - 1 : -1, state: s,
+  };
+}

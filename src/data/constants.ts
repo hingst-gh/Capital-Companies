@@ -1,0 +1,124 @@
+/**
+ * Central tuning table. Every exponent, rate and share the engine uses lives here so the
+ * Dev Tuning Drawer and the playtest scripts can change them in one place.
+ * Money is integer cents. Rates are annual unless the name says otherwise.
+ */
+export type TierKey = 'A' | 'B' | 'C' | 'D' | 'E';
+
+export interface TierTuning {
+  /** Wage bill as a share of revenue at one full shift. */
+  laborShare: number;
+  /** Annual revenue per dollar of base capex at one full shift. Sets facility capacity. */
+  assetTurnover: number;
+  /** Labor tier hired (1 general, 2 skilled, 3 degreed). */
+  wageTier: 1 | 2 | 3;
+  /** How strongly the macro wave moves this tier's prices. */
+  cyclicality: number;
+}
+
+export const K = {
+  ticksPerMonth: 4,
+  ticksPerQuarter: 12,
+  ticksPerYear: 48,
+
+  startingPersonalCash: 400_000_00,
+  startingInjection: 350_000_00,
+
+  // --- tax -----------------------------------------------------------------
+  corpTaxRate: 0.25,
+  propertyTaxRate: 0.012,
+  taxGraceTicks: 12,
+  taxLoanSpread: 0.035,
+  taxLoanFee: 0.02,
+  taxLoanTicks: 48,
+
+  // --- credit ----------------------------------------------------------------
+  baseRate: 0.04,
+  revolverSpread: 0.03,
+  overdraftSpread: 0.14,
+  ltvPpe: 0.5,
+  ltvInventory: 0.4,
+
+  // --- capex and assets ------------------------------------------------------
+  capexBeta: 0.1,
+  capexGamma: 1.7,
+  /** Output and crew scale with level^capacityGamma; just under capexGamma so big sites cost a little more per unit. */
+  capacityGamma: 1.6,
+  buildTicks: 4,
+  upgradeTicks: 2,
+  depreciationTicks: 960,
+  divestRecovery: 0.7,
+
+  // --- labor -----------------------------------------------------------------
+  weeklyWage: { 1: 700_00, 2: 1_100_00, 3: 1_700_00 } as Record<1 | 2 | 3, number>,
+  stanceWage: { budget: 0.95, standard: 1.0, elite: 1.1 },
+  stanceSkill: { budget: 0.45, standard: 0.55, elite: 0.65 },
+  shiftWagePremium: [0, 0.1, 0.2],
+
+  // --- machinery -------------------------------------------------------------
+  wearPerShiftTick: 0.004,
+  restoreCostShareOfCapex: 0.25,
+  defaultMaintFloor: 0.8,
+
+  // --- quality ---------------------------------------------------------------
+  marketQuality: 50,
+  importQuality: 20,
+  qualityPremiumBase: 0.15,
+  qualityPremiumPrestige: 0.35,
+
+  // --- market ----------------------------------------------------------------
+  depthMultiple: 200,
+  baseSellShare: 0.2,
+  maxTradeShare: 0.6,
+  askElasticity: 4,
+  pressureDecay: 0.7,
+  pressureEta: 0.25,
+  priceFloor: 0.4,
+  priceCeil: 2.5,
+  importMarkup: 1.3,
+  defaultBidPremium: 0.05,
+  parTicks: 2,
+  macroAmplitude: 0.06,
+  macroPeriodTicks: 144,
+
+  // --- organisation ----------------------------------------------------------
+  cuCap: 60,
+  cuPerSite: 4,
+  cuPerSiteLevel: 0.25,
+  cuPerFte: 0.4,
+  cuPerExtraRecipe: 2,
+  cuSectorPenalty: 0.15,
+  adminBaseRate: 0.25,
+  adminTheta: 1.65,
+  sgaFixedWeekly: 100_00,
+  sgaRevenueShare: 0.03,
+
+  // --- unit economics targets -------------------------------------------------
+  /**
+   * After-tax annual return on build cost that a single Level-1 facility should earn at
+   * reference prices. It rises with the recipe's study time so harder recipes pay more.
+   * Each recipe's input quantities are scaled by one factor to land on this target.
+   */
+  roicAtSimplest: 0.25,
+  roicAtHardest: 0.45,
+  minMaterialShare: 0.1,
+  maxMaterialShare: 0.9,
+
+  tiers: {
+    A: { laborShare: 0.08, assetTurnover: 0.5, wageTier: 2, cyclicality: 0.3 },
+    B: { laborShare: 0.18, assetTurnover: 0.8, wageTier: 1, cyclicality: 1.0 },
+    C: { laborShare: 0.1, assetTurnover: 2.2, wageTier: 2, cyclicality: 1.0 },
+    D: { laborShare: 0.1, assetTurnover: 2.6, wageTier: 2, cyclicality: 1.5 },
+    E: { laborShare: 0.18, assetTurnover: 3.0, wageTier: 3, cyclicality: 1.0 },
+  } as Record<TierKey, TierTuning>,
+
+  /** Per-recipe overrides found by playtesting. Keys are product ids. */
+  recipeOverrides: {} as Record<string, { assetTurnover?: number; laborShare?: number; targetRoic?: number }>,
+};
+
+export type Tuning = typeof K;
+/** Bumped whenever K is edited at runtime so derived tables rebuild. */
+export const tuningVersion = { n: 0 };
+export function touchTuning(): void {
+  tuningVersion.n++;
+}

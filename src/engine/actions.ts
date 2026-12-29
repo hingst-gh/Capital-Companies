@@ -1,0 +1,127 @@
+/** Player commands. Each returns an error string, or null when it succeeded. */
+import { RECIPES } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import { post } from './ledger.ts';
+import { nextRandom, policyOf } from './state.ts';
+import type { Facility, GameState, Stance } from './state.ts';
+import { capexFor, creditAvailable, upgradeCost } from './company.ts';
+
+type Result = string | null;
+
+function pay(s: GameState, amount: number): boolean {
+  if (amount > s.ledger.cash + creditAvailable(s)) return false;
+  if (amount > s.ledger.cash) {
+    const draw = amount - s.ledger.cash;
+    post(s.ledger, { cash: draw, revolver: -draw }, s.cf, 'financing');
+  }
+  return true;
+}
+
+export function nextBuildCost(s: GameState, recipe: ProductId): number {
+  return capexFor(recipe, 1, s.facilities.length + 1);
+}
+
+export function build(s: GameState, recipe: ProductId): Result {
+  const def = RECIPES[recipe];
+  const cost = nextBuildCost(s, recipe);
+  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  const w = def.qualityWeights;
+  const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
+  const f: Facility = {
+    id: s.nextFacilityId++, recipe, level: 1, shifts: 1, stance: 'standard', paused: false, condition: 1,
+    site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
+    maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '',
+  };
+  s.facilities.push(f);
+  policyOf(s, recipe).sell = true;
+  return null;
+}
+
+export function upgrade(s: GameState, id: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  const cost = upgradeCost(s, f);
+  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  f.book += cost;
+  f.level++;
+  f.buildTicksLeft = K.upgradeTicks;
+  return null;
+}
+
+/** Sells the shell at a discount to net book value. */
+export function divest(s: GameState, id: number): Result {
+  const i = s.facilities.findIndex((x) => x.id === id);
+  if (i < 0) return 'No such facility';
+  const f = s.facilities[i];
+  const net = f.book - f.accumDep;
+  const proceeds = Math.round(net * K.divestRecovery);
+  post(s.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: net - proceeds, ppe: -f.book }, s.cf, 'investing');
+  s.facilities.splice(i, 1);
+  return null;
+}
+
+export function configure(s: GameState, id: number, patch: Partial<Pick<Facility, 'shifts' | 'stance' | 'paused' | 'maintFloor' | 'useOptional'>>): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (patch.shifts !== undefined) f.shifts = Math.min(3, Math.max(1, Math.round(patch.shifts))) as 1 | 2 | 3;
+  if (patch.stance !== undefined) f.stance = patch.stance as Stance;
+  if (patch.paused !== undefined) f.paused = patch.paused;
+  if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));
+  if (patch.useOptional !== undefined) f.useOptional = patch.useOptional;
+  return null;
+}
+
+/** Public quote: takes effect after the next tick's activation step. */
+export function setAskOffset(s: GameState, product: ProductId, offset: number): Result {
+  policyOf(s, product).pendingAskOffset = Math.min(1, Math.max(-0.5, offset));
+  return null;
+}
+export function setSell(s: GameState, product: ProductId, sell: boolean): Result {
+  policyOf(s, product).sell = sell;
+  return null;
+}
+export function setAllowImport(s: GameState, product: ProductId, allow: boolean): Result {
+  policyOf(s, product).allowImport = allow;
+  return null;
+}
+
+export function borrow(s: GameState, amount: number): Result {
+  amount = Math.round(amount);
+  if (amount <= 0) return 'Enter an amount';
+  if (amount > creditAvailable(s)) return 'Over the borrowing base';
+  post(s.ledger, { cash: amount, revolver: -amount }, s.cf, 'financing');
+  return null;
+}
+export function repay(s: GameState, amount: number): Result {
+  amount = Math.min(Math.round(amount), -s.ledger.revolver, Math.max(0, s.ledger.cash));
+  if (amount <= 0) return 'Nothing to repay';
+  post(s.ledger, { revolver: amount, cash: -amount }, s.cf, 'financing');
+  return null;
+}
+export function payTaxes(s: GameState): Result {
+  const due = -s.ledger.taxesDuePriorYear;
+  if (due <= 0) return 'No prior-year taxes are due';
+  if (!pay(s, due)) return 'Not enough cash or credit';
+  post(s.ledger, { taxesDuePriorYear: due, cash: -due }, s.cf, 'operating');
+  return null;
+}
+export function inject(s: GameState, amount: number): Result {
+  amount = Math.round(amount);
+  if (amount <= 0 || amount > s.personal.cash) return 'Not enough personal cash';
+  s.personal.cash -= amount;
+  s.personal.invested += amount;
+  post(s.ledger, { cash: amount, paidIn: -amount }, s.cf, 'financing');
+  return null;
+}
+export function payDividend(s: GameState, amount: number): Result {
+  amount = Math.round(amount);
+  if (amount <= 0 || amount > s.ledger.cash) return 'Not enough corporate cash';
+  post(s.ledger, { dividends: amount, cash: -amount }, s.cf, 'financing');
+  s.personal.cash += amount;
+  s.personal.dividends += amount;
+  return null;
+}

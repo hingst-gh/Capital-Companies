@@ -13,7 +13,7 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Revolving credit against a borrowing base, overdraft (M5, minimal)
 - [x] Playtest bots and `npm run playtest` balance report
 - [x] Invariant, determinism and balance tests
-- [ ] Plain five-tab sandbox UI with the playtest clock bar and tuning drawer
+- [x] Plain five-tab sandbox UI with the playtest clock bar and tuning drawer
 
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)

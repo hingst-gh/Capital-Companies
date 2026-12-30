@@ -103,7 +103,7 @@ export const strategies = {
       if (best) build(s, best);
     };
   },
-  /** One site, grown by levels and extra shifts instead of new sites. */
+  /** One site, grown by levels and extra Employees instead of new sites. */
   tall(recipe: ProductId, useCredit = false): Strategy {
     return (s) => {
       settleTaxes(s);
@@ -111,16 +111,16 @@ export const strategies = {
       if (s.tick === 0) { build(s, recipe); return; }
       const f = s.facilities[0];
       if (!f || f.buildTicksLeft > 0) return;
-      const e = estimate(s, recipe, f.level, f.shifts, false);
+      const e = estimate(s, recipe, f.level, f.staffPct, false);
       if (e.roic < HURDLE) return;
-      if (f.shifts < 3 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { shifts: (f.shifts + 1) as 2 | 3 });
-      else if (f.shifts === 3 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= upgradeCost(s, f)) upgrade(s, f.id);
+      if (f.staffPct < 130 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { staffPct: f.staffPct + 10 });
+      else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= upgradeCost(s, f)) upgrade(s, f.id);
     };
   },
   /**
    * Stand-in for an attentive player. Each month it compares every new build, level upgrade
-   * and extra shift by estimated return, takes the best one above the hurdle, and pulls
-   * shifts back when a line is losing money.
+   * by estimated return, takes the best one above the hurdle, and moves each building's
+   * Employees toward the staffing that pays best for what it can actually sell.
    */
   manager(useCredit = true, allow: (id: ProductId) => boolean = () => true): Strategy {
     return (s) => {
@@ -129,12 +129,10 @@ export const strategies = {
       if (s.tick % 4 !== 0) return;
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0) continue;
-        const now = estimate(s, f.recipe, f.level, f.shifts, false);
-        if (f.shifts > 1 && now.pretax < estimate(s, f.recipe, f.level, f.shifts - 1, false).pretax)
-          configure(s, f.id, { shifts: (f.shifts - 1) as 1 | 2 });
-        else if (f.shifts < 3 && f.lastUtil > 0.95
-          && estimate(s, f.recipe, f.level, f.shifts + 1, false).pretax > now.pretax * 1.15 + 200_00)
-          configure(s, f.id, { shifts: (f.shifts + 1) as 2 | 3 });
+        const now = estimate(s, f.recipe, f.level, f.staffPct, false).pretax;
+        if (f.lastUtil < 0.9 && f.staffPct > 40) configure(s, f.id, { staffPct: f.staffPct - 10 });
+        else if (f.staffPct > 40 && estimate(s, f.recipe, f.level, f.staffPct - 10, false).pretax > now) configure(s, f.id, { staffPct: f.staffPct - 10 });
+        else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
       }
       const cash = freeCash(s, useCredit);
       let bestRoic = 0.15;
@@ -148,7 +146,7 @@ export const strategies = {
         if (f.buildTicksLeft > 0 || f.lastUtil < 0.95) continue;
         const cost = upgradeCost(s, f);
         if (cost > cash) continue;
-        const gain = estimate(s, f.recipe, f.level + 1, f.shifts, false).afterTax - estimate(s, f.recipe, f.level, f.shifts, false).afterTax;
+        const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
         if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id); }
       }

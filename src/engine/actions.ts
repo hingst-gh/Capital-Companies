@@ -30,7 +30,7 @@ export function build(s: GameState, recipe: ProductId): Result {
   const w = def.qualityWeights;
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
-    id: s.nextFacilityId++, recipe, level: 1, shifts: 1, stance: 'standard', paused: false, condition: 1,
+    id: s.nextFacilityId++, recipe, level: 1, staffPct: 100, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
@@ -64,10 +64,10 @@ export function divest(s: GameState, id: number): Result {
   return null;
 }
 
-export function configure(s: GameState, id: number, patch: Partial<Pick<Facility, 'shifts' | 'stance' | 'paused' | 'maintFloor' | 'useOptional'>>): Result {
+export function configure(s: GameState, id: number, patch: Partial<Pick<Facility, 'staffPct' | 'stance' | 'paused' | 'maintFloor' | 'useOptional'>>): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
-  if (patch.shifts !== undefined) f.shifts = Math.min(3, Math.max(1, Math.round(patch.shifts))) as 1 | 2 | 3;
+  if (patch.staffPct !== undefined) f.staffPct = Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct)));
   if (patch.stance !== undefined) f.stance = patch.stance as Stance;
   if (patch.paused !== undefined) f.paused = patch.paused;
   if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));

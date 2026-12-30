@@ -12,7 +12,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
-import { baseCapex, capacityOf, complexity, creditAvailable, weeklyWages } from './company.ts';
+import { baseCapex, capacityOf, complexity, creditAvailable, staffOutputFactor, staffPctOf, weeklyWages } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -214,7 +214,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     addTo(p, out);
     pool.set(f.recipe, p);
   }
-  f.condition = Math.max(0, f.condition - K.wearPerShiftTick * f.shifts * f.lastUtil);
+  f.condition = Math.max(0, f.condition - K.wearPerShiftTick * staffOutputFactor(f.recipe, staffPctOf(f)) * f.lastUtil);
   void T;
 }
 

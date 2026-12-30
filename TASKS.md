@@ -21,6 +21,11 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Sandbox restyled to the approved "Terminal, revised" dark design: Brief, Ops, Facility, Markets, Finance, Me
 - [x] Building comparison (up to four, remembered dropdowns and period)
 
+## Slice 1c: Employees replace shifts (Drenin, 2026-12-30)
+- [x] Recipes state labor as hours per unit; Employees supply 40 hours a week each
+- [x] Output follows a bell curve around peak staffing; normal crew is 75% of peak; per-recipe curve overrides in `K.staffCurves`
+- [ ] City population caps the work hours a city can supply (with the cities slice)
+
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
 - [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)

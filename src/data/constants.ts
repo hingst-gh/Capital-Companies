@@ -53,9 +53,23 @@ export const K = {
   weeklyWage: { 1: 700_00, 2: 1_100_00, 3: 1_700_00 } as Record<1 | 2 | 3, number>,
   stanceWage: { budget: 0.95, standard: 1.0, elite: 1.1 },
   stanceSkill: { budget: 0.45, standard: 0.55, elite: 0.65 },
-  shiftWagePremium: [0, 0.1, 0.2],
+  /**
+   * Employees replace shifts. Staffing is a share of the recipe's normal crew (1 = normal).
+   * Output follows a bell curve around peak staffing: almost nothing with very few Employees,
+   * falling again when overstaffed. Normal staffing sits at 1 / staffPeakRatio of the peak.
+   */
+  /** Work hours one Employee supplies in a week. Recipes state labor as hours per unit. */
+  hoursPerEmployeeWeek: 40,
+  staffPeakRatio: 1 / 0.75,
+  /** Width of the bell curve as a share of peak staffing. Narrower punishes mis-staffing harder. */
+  staffCurveWidth: 0.4,
+  /** Most Employees a building will take, as a percent of its normal crew. */
+  staffMaxPct: 250,
+  /** Per-recipe curve overrides: { M5: { peak: 1.5, width: 0.3 } }. */
+  staffCurves: {} as Record<string, { peak?: number; width?: number }>,
 
   // --- machinery -------------------------------------------------------------
+  /** Machine wear per week at normal output. */
   wearPerShiftTick: 0.004,
   restoreCostShareOfCapex: 0.25,
   defaultMaintFloor: 0.8,

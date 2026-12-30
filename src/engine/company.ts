@@ -29,25 +29,58 @@ export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
 }
+/** Staffing percent, tolerating saves made when buildings ran one to three shifts. */
+export function staffPctOf(f: Facility): number {
+  const old = (f as unknown as { shifts?: number }).shifts;
+  return f.staffPct ?? Math.min(K.staffMaxPct, (old ?? 1) * 100);
+}
+function bell(x: number, peak: number, width: number): number {
+  const d = (x - peak) / (width * peak);
+  return Math.exp(-0.5 * d * d);
+}
+/**
+ * Output as a multiple of normal output for a staffing level (1 = the normal crew).
+ * A bell curve centred on peak staffing, shifted so that no Employees means no output and
+ * scaled so that the normal crew gives exactly 1.
+ */
+export function staffOutputFactor(recipe: ProductId, staffPct: number): number {
+  const o = K.staffCurves[recipe];
+  const peak = o?.peak ?? K.staffPeakRatio, width = o?.width ?? K.staffCurveWidth;
+  const zero = bell(0, peak, width);
+  return Math.max(0, (bell(staffPct / 100, peak, width) - zero) / (bell(1, peak, width) - zero));
+}
+/**
+ * Labor hours one unit of output takes at normal staffing. This is the recipe's labor requirement;
+ * Employees are derived from it: hours per unit x normal weekly output / hours per Employee.
+ */
+export function hoursPerUnit(recipe: ProductId): number {
+  const t = tunedRecipes()[recipe];
+  return ((t.fteTenths / 10) * K.hoursPerEmployeeWeek) / (t.capacityMilli / 1000);
+}
+/** Work hours a building's Employees supply in a week. */
+export function weeklyHours(f: Facility): number {
+  return headcount(f) * K.hoursPerEmployeeWeek;
+}
+/** The normal crew for a recipe at a level, in Employees: the hours its normal output needs. */
+export function normalCrew(recipe: ProductId, level: number): number {
+  return (tunedRecipes()[recipe].fteTenths / 10) * levelScale(level);
+}
 /** Output capacity in milli-units for the given tick. */
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * levelScale(f.level) * f.shifts * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
+  return Math.floor(t.capacityMilli * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
 }
 
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
-  const perShift = (t.fteTenths / 10) * levelScale(f.level) * K.weeklyWage[t.wageTier] * K.stanceWage[f.stance];
-  if (f.paused) return Math.round(perShift * 0.3);
-  let total = 0;
-  for (let i = 0; i < f.shifts; i++) total += perShift * (1 + K.shiftWagePremium[i]);
-  return Math.round(total);
+  const normal = normalCrew(f.recipe, f.level) * K.weeklyWage[t.wageTier] * K.stanceWage[f.stance];
+  return Math.round(normal * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return (tunedRecipes()[f.recipe].fteTenths / 10) * levelScale(f.level) * (f.paused ? 0.3 : f.shifts);
+  return normalCrew(f.recipe, f.level) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
 }
 
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
@@ -89,21 +122,20 @@ export interface Estimate {
   /** After-tax annual return on the build cost. */
   roic: number; quality: number;
 }
-/** Steady-state weekly economics of one facility at today's prices, full utilisation. */
-export function estimate(s: GameState, recipe: ProductId, level = 1, shifts = 1, extraSite = true): Estimate {
+/** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * 0.9 + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
-  const units = (t.capacityMilli * levelScale(level) * shifts) / 1000;
+  const out = staffOutputFactor(recipe, staffPct);
+  const units = (t.capacityMilli * levelScale(level) * out) / 1000;
   const weeklyRevenue = units * priceOf(s, recipe) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
-  let wages = 0;
-  const perShift = (t.fteTenths / 10) * levelScale(level) * K.weeklyWage[t.wageTier];
-  for (let i = 0; i < shifts; i++) wages += perShift * (1 + K.shiftWagePremium[i]);
+  const wages = normalCrew(recipe, level) * K.weeklyWage[t.wageTier] * (staffPct / 100);
   const base = baseCapex(recipe, level);
-  const maintenance = K.wearPerShiftTick * shifts * K.restoreCostShareOfCapex * base;
+  const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
   const capex = capexFor(recipe, level, s.facilities.length + (extraSite ? 1 : 0));
   const depreciation = capex / K.depreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;

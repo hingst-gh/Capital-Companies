@@ -9,7 +9,8 @@ export interface Facility {
   id: number;
   recipe: ProductId;
   level: number;
-  shifts: 1 | 2 | 3;
+  /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */
+  staffPct: number;
   stance: Stance;
   paused: boolean;
   /** Machinery condition, 0 to 1. */

@@ -440,11 +440,11 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
       </table></div>
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
-          <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week per shift with a crew of {(T[sel].fteTenths / 10).toFixed(1)}.</p>
+          <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
           {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
-          <div className="lbl" style={{ marginTop: 10 }}>Weekly estimate · today's prices · one shift</div>
+          <div className="lbl" style={{ marginTop: 10 }}>Weekly estimate · today's prices · normal crew</div>
           <div className="kv"><span>Revenue</span><span>{k(e.weeklyRevenue)}</span></div>
           <div className="kv"><span>Materials</span><span>{k(-e.materials)}</span></div>
           <div className="kv"><span>Wages</span><span>{k(-e.wages)}</span></div>
@@ -500,13 +500,36 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
   );
 }
 
+/** The building's output curve against Employees, with today's staffing marked. */
+function StaffCurve({ recipe, staff }: { recipe: ProductId; staff: number }) {
+  const W = 366, H = 64, max = K.staffMaxPct;
+  let top = 0;
+  for (let x = 0; x <= max; x += 5) top = Math.max(top, E.staffOutputFactor(recipe, x));
+  const X = (pc: number) => (pc / max) * W, Y = (o: number) => H - 6 - (o / top) * (H - 14);
+  let d = '';
+  for (let x = 0; x <= max; x += 5) d += `${x ? 'L' : 'M'}${X(x).toFixed(1)},${Y(E.staffOutputFactor(recipe, x)).toFixed(1)}`;
+  return (
+    <div style={{ padding: '4px 12px 8px', borderBottom: '1px solid var(--line)' }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Output against Employees. Now at ${staff}% of the normal crew, giving ${pct(E.staffOutputFactor(recipe, staff))} of normal output.`}>
+        <line x1={X(100)} x2={X(100)} y1="4" y2={H - 6} stroke="var(--line)" strokeDasharray="3 3" />
+        <line x1="0" x2={W} y1={H - 6} y2={H - 6} stroke="var(--line)" />
+        <path d={d} fill="none" stroke="var(--muted)" strokeWidth="1.5" />
+        <circle cx={X(staff)} cy={Y(E.staffOutputFactor(recipe, staff))} r="4" fill="var(--amber)" />
+        <text x={X(100) + 4} y="12" fill="var(--muted)" fontSize="9" fontFamily="var(--mono)">NORMAL</text>
+      </svg>
+      <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>0</span><span>Output vs Employees</span><span>{(max / 100).toFixed(1)}× normal</span></div>
+    </div>
+  );
+}
 function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: Act; back: () => void }) {
   const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe];
-  const e = E.estimate(s, f.recipe, f.level, f.shifts, false);
+  const staff = E.staffPctOf(f), normal = E.normalCrew(f.recipe, f.level);
+  const outNow = E.staffOutputFactor(f.recipe, staff);
+  const pay = (pct: number) => E.estimate(s, f.recipe, f.level, pct, false).pretax;
+  const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
   const per = sitePeriod(s, 4);
   const r = E.siteResult(s, f, per.from, per.to);
-  void e;
   const stances = ['budget', 'standard', 'elite'] as const;
   const si = stances.indexOf(f.stance);
   const needs = E.weeklyNeeds(s, s.tick + 1);
@@ -521,7 +544,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
         <Kpi label="Cond" value={pct(f.condition)} sub={`floor ${pct(f.maintFloor)}`} />
         <Kpi label="Q out" value={f.lastQuality ? f.lastQuality.toFixed(0) : '—'} sub={`site ${pct(f.site)}`} />
-        <Kpi label="Staff" value={E.headcount(f).toFixed(1)} sub={`${f.shifts} of 3 shifts`} />
+        <Kpi label="Staff" value={E.headcount(f).toFixed(1)} sub={`${E.weeklyHours(f).toFixed(0)} h/wk`} />
       </div>
       <Sec title={per.label === 'to date' ? 'Results to date' : 'Last month'} right={`${per.label} · output at market price`} />
       <div className="kpis">
@@ -532,9 +555,10 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       </div>
       <Sec title="Controls" right="apply next week" />
       <div className="rows">
-        <div className="ctl"><span><span className="t1">Shifts</span><span className="t2">each adds {(t.fteTenths / 10 * E.levelScale(f.level)).toFixed(1)} staff</span></span>
-          <button className="step" aria-label="Fewer shifts" onClick={() => act(E.configure(s, f.id, { shifts: Math.max(1, f.shifts - 1) as 1 | 2 | 3 }))}>−</button><span className="v">{f.shifts} of 3</span>
-          <button className="step" aria-label="More shifts" onClick={() => act(E.configure(s, f.id, { shifts: Math.min(3, f.shifts + 1) as 1 | 2 | 3 }))}>+</button></div>
+        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{E.hoursPerUnit(f.recipe).toFixed(1)} h per unit · {(normal * staff / 100 * K.hoursPerEmployeeWeek).toFixed(0)} h/wk · normal {normal.toFixed(1)} · {hint}</span></span>
+          <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{(normal * staff / 100).toFixed(1)}</span>
+          <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+        <StaffCurve recipe={f.recipe} staff={staff} />
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>

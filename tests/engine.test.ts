@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { siteResult } from '../src/engine/index.ts';
+import { configure, hoursPerUnit, normalCrew, siteResult, staffOutputFactor, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -223,5 +223,46 @@ describe('per-building results', () => {
     const f = s.facilities[0];
     const parts = [0, 12, 24, 36].map((t) => siteResult(s, f, t, t + 12).contribution);
     expect(parts.reduce((a, b) => a + b, 0)).toBe(siteResult(s, f, 0, 48).contribution);
+  });
+});
+
+describe('Employees and the staffing curve', () => {
+  it('gives no output with no Employees, normal output at the normal crew, and peaks at about 133%', () => {
+    expect(staffOutputFactor('F1', 0)).toBe(0);
+    expect(staffOutputFactor('F1', 100)).toBeCloseTo(1, 10);
+    const peak = staffOutputFactor('F1', 133);
+    expect(peak).toBeGreaterThan(1.15);
+    for (const pct of [10, 50, 100, 120, 150, 200, 250]) expect(staffOutputFactor('F1', pct)).toBeLessThanOrEqual(peak + 1e-9);
+  });
+  it('makes very thin crews nearly useless and overstaffing harmful', () => {
+    expect(staffOutputFactor('F1', 25)).toBeLessThan(0.15);
+    expect(staffOutputFactor('F1', 50)).toBeLessThan(0.5);
+    expect(staffOutputFactor('F1', 200)).toBeLessThan(staffOutputFactor('F1', 133));
+    expect(staffOutputFactor('F1', 250)).toBeLessThan(staffOutputFactor('F1', 100));
+  });
+  it('charges wages in proportion to Employees and respects a per-recipe curve', () => {
+    const s = newGame(5);
+    build(s, 'F1');
+    advance(s, 4);
+    const f = s.facilities[0];
+    const base = weeklyWages(f);
+    configure(s, f.id, { staffPct: 150 });
+    expect(weeklyWages(f)).toBe(Math.round(base * 1.5));
+    configure(s, f.id, { staffPct: 9999 });
+    expect(f.staffPct).toBe(K.staffMaxPct);
+    K.staffCurves.F1 = { peak: 2, width: 0.3 };
+    expect(staffOutputFactor('F1', 200)).toBeGreaterThan(staffOutputFactor('F1', 133));
+    delete K.staffCurves.F1;
+  });
+});
+
+describe('hours per unit', () => {
+  it('ties Employees to output: hours per unit x normal output = normal crew x hours per Employee', () => {
+    const T = tunedRecipes();
+    for (const id of ALL_PRODUCT_IDS) {
+      const hours = hoursPerUnit(id) * (T[id].capacityMilli / 1000);
+      expect(hours).toBeCloseTo(normalCrew(id, 1) * K.hoursPerEmployeeWeek, 6);
+      expect(hoursPerUnit(id)).toBeGreaterThan(0);
+    }
   });
 });

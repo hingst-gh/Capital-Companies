@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K, touchTuning } from '../data/constants.ts';
+import { isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import * as E from '../engine/index.ts';
 import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
@@ -47,6 +48,15 @@ function loadJson<T>(key: string): T | null {
 }
 function saveJson(key: string, v: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage may be unavailable */ }
+}
+/** Brings a save made before cities up to date: it gets cities, and its buildings stand in the first one. */
+function migrate(s: GameState): GameState {
+  for (const f of s.facilities) f.city ??= 0;
+  E.economyOf(s);
+  return s;
+}
+function cityName(s: GameState, id: number | undefined): string {
+  return s.cities?.[id ?? 0]?.name ?? '';
 }
 function fresh(): GameState {
   const s = E.newGame(Math.floor(Math.random() * 1e9) + 1);
@@ -100,7 +110,7 @@ type Act = (r: string | null) => void;
 
 export function App({ restored }: { restored: GameState | null }) {
   const game = useRef<GameState>(null as unknown as GameState);
-  if (!game.current) game.current = restored ?? loadJson<GameState>(SAVE_KEY) ?? fresh();
+  if (!game.current) game.current = migrate(restored ?? loadJson<GameState>(SAVE_KEY) ?? fresh());
   const s = game.current;
   const [, setV] = useState(0);
   const [ui, setUiState] = useState<UiPrefs>(() => ({ ...DEFAULT_UI, ...(loadJson<UiPrefs>(UI_KEY) ?? {}) }));
@@ -345,7 +355,7 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
                 const run = f.buildTicksLeft === 0 && !f.paused;
                 return (
                   <tr key={f.id} className="tap" onClick={() => openSite(f.id)}>
-                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}</span><br /><span className="tag muted">{RECIPES[f.recipe].name}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}</span><br /><span className="tag muted">{RECIPES[f.recipe].name} · {cityName(s, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
                     <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil) : '—'}</td>
                     <td className={f.condition < f.maintFloor - 0.02 ? 'bad' : ''}>{pct(f.condition)}</td>
                     <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? k(r.contribution) : '—'}</td>
@@ -420,10 +430,14 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
 function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
+  const [cityPick, setCityPick] = useState<number | null>(null);
   const T = tunedRecipes();
   const funds = s.ledger.cash + E.creditAvailable(s);
-  const rows = useMemo(() => ALL_PRODUCT_IDS.map((id) => ({ id, e: E.estimate(s, id) })).sort((a, b) => a.e.capex - b.e.capex), [s, s.tick, s.facilities.length]);
-  const e = sel ? E.estimate(s, sel) : null;
+  const cities = s.cities ?? [];
+  const rows = useMemo(() => ALL_PRODUCT_IDS.map((id) => { const best = E.bestCityFor(s, id); return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best) }; }).sort((a, b) => a.e.capex - b.e.capex), [s, s.tick, s.facilities.length]);
+  const city = cityPick ?? (sel ? E.bestCityFor(s, sel) : 0);
+  const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city) : null;
+  const local = sel ? E.sellsLocally(sel) : false;
   return (
     <>
       <Sec title="Build a facility" right={`funds ${k(funds)} · site ${s.facilities.length + 1}`} />
@@ -433,9 +447,9 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
       </div>
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
-        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, e: x }) => (
-          <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => setSel(id)}>
-            <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name}</span></th>
+        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, best, e: x }) => (
+          <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); setCityPick(null); }}>
+            <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name} · best in {cityName(s, best)}</span></th>
             <td>{k(x.capex)}</td><td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>
           </tr>
         ))}</tbody>
@@ -443,6 +457,11 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
           <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
+          <div className="lbl">City · return there</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0 6px' }}>
+            {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
+          </div>
+          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : 'Goods sell to every city. Shipping is free until freight is added.'} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
           {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
@@ -454,7 +473,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
           <div className="kv"><span>Return on build cost, a year</span><span>{pct(e.roic, 1)}</span></div>
           <div className="acts" style={{ padding: '12px 0 0' }}>
-            <button className="btn pri" disabled={e.capex > funds} onClick={() => { const r = E.build(s, sel); act(r); if (!r) { setSel(null); done(); } }}>BUILD · {k(e.capex)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={e.capex > funds} onClick={() => { const r = E.build(s, sel, city); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(e.capex)} · {K.buildTicks} WK</button>
           </div>
         </Sheet>
       )}
@@ -529,7 +548,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const emp = (normal * staff) / 100, hrs = emp * K.hoursPerEmployeeWeek;
   const life = E.machineLifeHours(f.recipe, f.level);
   const outNow = E.staffOutputFactor(f.recipe, staff);
-  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto).pretax;
+  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0).pretax;
   const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
   const per = sitePeriod(s, 4);
@@ -541,7 +560,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
     <div className="body">
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
         <button className="step" style={{ border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
-        <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
+        <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
       </div>
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
       <div className="kpis">
@@ -611,9 +630,48 @@ function Spark({ data }: { data: number[] }) {
 function Markets({ s }: { s: GameState }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
+  const [view, setView] = useState<'PRICES' | 'CITIES'>('PRICES');
+  const [cityOpen, setCityOpen] = useState<number | null>(null);
   const T = tunedRecipes();
+  const econ = E.economyOf(s);
+  const people = (c: { people: number[] }) => c.people[0] + c.people[1] + c.people[2];
+  const oc = cityOpen !== null ? s.cities?.[cityOpen] : undefined, oe = cityOpen !== null ? econ[cityOpen] : undefined;
+  const spent = oe ? oe.income - oe.spending.saved : 0;
+  const TIERS = ['General', 'Skilled', 'Degreed'];
   return (
     <div className="body">
+      <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
+        {(['PRICES', 'CITIES'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
+      </div>
+      {view === 'CITIES' && (
+        <>
+          <Sec title="Cities" right="people · jobs · pay" />
+          <div className="tw"><table className="t">
+            <thead><tr><th scope="col">City</th><th scope="col">People</th><th scope="col">Jobless</th><th scope="col">Income/wk</th></tr></thead>
+            <tbody>{(s.cities ?? []).map((c, i) => (
+              <tr key={c.id} className="tap" onClick={() => setCityOpen(c.id)}>
+                <th scope="row"><span style={{ fontWeight: 600 }}>{c.name}</span><br /><span className="tag muted">{c.kind} · {s.facilities.filter((f) => (f.city ?? 0) === c.id).length} of our sites</span></th>
+                <td>{people(c).toLocaleString()}</td><td>{pct(E.unemploymentRate(econ[i], c))}</td><td>{k(econ[i].income)}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+          <p className="sub pad">Every person works for us, for other employers, for the government, or is jobless and draws a benefit. Wages and benefits are what households have to spend.</p>
+        </>
+      )}
+      {oc && oe && (
+        <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
+          <div className="lbl">Jobs · weekly pay</div>
+          {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire</span><span>{k(oe.wage[i])}</span></div>)}
+          <div className="kv"><span>Working for us</span><span>{(oe.playerJobs[0] + oe.playerJobs[1] + oe.playerJobs[2]).toFixed(1)}</span></div>
+          <div className="kv"><span>Jobless benefit, a week</span><span>{k(oe.benefit)}</span></div>
+          <div className="lbl" style={{ marginTop: 10 }}>Where households spend · share of spending</div>
+          {([['Groceries', oe.spending.groceries], ['Eating out', oe.spending.eatingOut], ['Rent', oe.spending.rent], ['Utilities', oe.spending.utilities], ['Transport', oe.spending.transport], ['Goods', oe.spending.goods], ['Services', oe.spending.services]] as [string, number][]).map(([l, v]) => <div className="kv" key={l}><span>{l}</span><span>{k(v)} · {pct(v / spent)}</span></div>)}
+          <div className="kv"><span>Saved</span><span>{k(oe.spending.saved)} · {pct(oe.spending.saved / oe.income)} of income</span></div>
+          <div className="lbl" style={{ marginTop: 10 }}>Biggest household markets · a week</div>
+          {(Object.keys(oe.demand) as ProductId[]).sort((a, b) => oe.demand[b]! * E.priceOf(s, b) - oe.demand[a]! * E.priceOf(s, a)).slice(0, 8).map((id) => <div className="kv" key={id}><span>{RECIPES[id].name}</span><span>{k((oe.demand[id]! * E.priceOf(s, id)) / 1000)}</span></div>)}
+        </Sheet>
+      )}
+      {view === 'PRICES' && <>
       <Sec title="Commodity exchange" right={`${E.macroPhase(s.tick + 1).toLowerCase()} · price vs reference`} />
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
@@ -626,11 +684,13 @@ function Markets({ s }: { s: GameState }) {
           return <tr key={id} className="tap" onClick={() => setSel(id)}><th scope="row">{RECIPES[id].name} <span className="tag muted">{id}</span></th><td><Spark data={s.market.history[id] ?? []} /></td><td>{px(p)}</td><td className={ch >= 0 ? 'good' : 'bad'}>{dpct(ch)}</td></tr>;
         })}</tbody>
       </table></div>
+      </>}
       {sel && (
         <Sheet title={RECIPES[sel].name} onClose={() => setSel(null)}>
           <div className="kv"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
           <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
-          <div className="kv"><span>Weekly market volume</span><span>{qty(T[sel].depthMilli)}</span></div>
+          <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
+          {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
           <div className="kv"><span>Made in</span><span>{RECIPES[sel].facilityName}</span></div>
           <div className="kv"><span>Made from</span><span>{T[sel].inputs.map((i) => RECIPES[i.productId].name).join(', ') || 'no inputs'}</span></div>
           <div className="kv"><span>Used in</span><span>{ALL_PRODUCT_IDS.filter((id) => T[id].inputs.some((i) => i.productId === sel)).map((id) => RECIPES[id].name).join(', ') || 'end customers'}</span></div>

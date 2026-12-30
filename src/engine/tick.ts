@@ -12,6 +12,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
+import { refreshEconomy, economyOf, sellDepth, sellsLocally } from './economy.ts';
 import { capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
@@ -91,11 +92,26 @@ function askOffsetOf(s: GameState, id: ProductId): number {
   return policyOf(s, id).askOffset;
 }
 /** Milli-units the exchange will still take from the player this tick at the posted ask. */
-export function sellable(s: GameState, id: ProductId): number {
-  const depth = tunedRecipes()[id].depthMilli;
+function reach(s: GameState, id: ProductId, depth: number): number {
   const o = askOffsetOf(s, id);
   const want = depth * K.baseSellShare * Math.pow(Math.max(0.05, 1 + o), -K.askElasticity);
-  return Math.max(0, Math.floor(Math.min(want, depth * K.maxTradeShare)) - flowOf(s, id).sold);
+  return Math.floor(Math.min(want, depth * K.maxTradeShare));
+}
+/** Milli-units one city's households will still take from the player this tick (products that cannot be shipped). */
+export function sellableIn(s: GameState, id: ProductId, city: number): number {
+  const c = economyOf(s)[city];
+  if (!c) return 0;
+  return Math.max(0, reach(s, id, c.demand[id] ?? 0) - (c.sold[id] ?? 0));
+}
+export function sellable(s: GameState, id: ProductId): number {
+  if (sellsLocally(id)) {
+    // Only the cities where we run this business count.
+    const cities = new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused).map((f) => f.city ?? 0));
+    let total = 0;
+    for (const c of cities) total += sellableIn(s, id, c);
+    return total;
+  }
+  return Math.max(0, reach(s, id, sellDepth(s, id)) - flowOf(s, id).sold);
 }
 /** Clearing price per unit: surplus split below market, the posted ask above it. */
 export function sellUnitPrice(s: GameState, id: ProductId, quality: number): number {
@@ -104,9 +120,10 @@ export function sellUnitPrice(s: GameState, id: ProductId, quality: number): num
   return Math.max(1, Math.round(priceOf(s, id) * qm * (o <= 0 ? 1 + o / 2 : 1 + o)));
 }
 
-function sell(s: GameState, id: ProductId, h: Holding, qty: number): number {
-  const q = Math.min(qty, h.qty, sellable(s, id));
+function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: number): number {
+  const q = Math.min(qty, h.qty, city === undefined ? sellable(s, id) : sellableIn(s, id, city));
   if (q <= 0) return 0;
+  if (city !== undefined) { const c = economyOf(s)[city]; c.sold[id] = (c.sold[id] ?? 0) + q; }
   const unit = sellUnitPrice(s, id, h.quality);
   const revenue = valueOf(q, unit);
   const slice = takeFrom(h, q);
@@ -139,7 +156,10 @@ function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
   return out;
 }
 
-function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>): void {
+/** What each city's sites made this tick of products that sell only locally, after own use. */
+type LocalMade = Map<string, number>;
+
+function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade): void {
   const def = t.def;
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
@@ -150,7 +170,9 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   let note = '';
   if (!def.storable) {
     const made = pool.get(f.recipe)?.qty ?? 0;
-    const demand = Math.max(0, (needs.get(f.recipe) ?? 0) + sellable(s, f.recipe) - made);
+    const demand = sellsLocally(f.recipe)
+      ? Math.max(0, (needLeft.get(f.recipe) ?? 0) + sellableIn(s, f.recipe, f.city ?? 0) - (local.get(`${f.city ?? 0}:${f.recipe}`) ?? 0))
+      : Math.max(0, (needs.get(f.recipe) ?? 0) + sellable(s, f.recipe) - made);
     if (demand < limit) { limit = demand; note = 'Limited by demand at your price'; }
   }
   for (const i of t.inputs) {
@@ -208,6 +230,12 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   f.lastQuality = out.quality;
   site.output += valueOf(runs, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
   flowOf(s, f.recipe).produced += runs;
+  if (sellsLocally(f.recipe)) {
+    const own = Math.min(runs, needLeft.get(f.recipe) ?? 0);
+    needLeft.set(f.recipe, (needLeft.get(f.recipe) ?? 0) - own);
+    const key = `${f.city ?? 0}:${f.recipe}`;
+    local.set(key, (local.get(key) ?? 0) + runs - own);
+  }
   if (def.storable) addTo(holdingOf(s, f.recipe), out);
   else {
     const p = pool.get(f.recipe) ?? { qty: 0, cost: 0, quality: out.quality };
@@ -261,6 +289,8 @@ export function advanceTick(s: GameState): void {
     if (p.pendingAskOffset !== null) { p.askOffset = p.pendingAskOffset; p.pendingAskOffset = null; }
   }
   for (const f of s.facilities) if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+  // Jobs, wages and household demand for the week, from today's prices and staffing.
+  refreshEconomy(s);
 
   // 2-3. Sourcing: top storable inputs up to par.
   const needs = weeklyNeeds(s, tick);
@@ -279,17 +309,23 @@ export function advanceTick(s: GameState): void {
 
   // 4. Production and maintenance, upstream tiers first.
   const pool: Pool = new Map();
+  const needLeft = new Map(needs);
+  const local: LocalMade = new Map();
   const order = [...s.facilities].sort((a, b) => TIER_ORDER[T[a.recipe].tier] - TIER_ORDER[T[b.recipe].tier] || a.id - b.id);
   for (const f of order) {
-    runFacility(s, f, T[f.recipe], tick, pool, needs);
+    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local);
     maintain(s, f);
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
       const demand = f.lastNote.startsWith('Limited');
       const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
       s.exceptions.push({ level: 'warn', role: demand ? 'CMO' : 'CPO', facilityId: f.id, amount: lost, perWeek: true,
         text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${demand ? 'weak demand' : f.lastNote.toLowerCase()}`,
-        note: demand ? 'Buyers take less at our ask. Cut the price or drop a shift.' : 'An input ran out, so the line stood idle part of the week.' });
+        note: demand ? (sellsLocally(f.recipe) ? `Households in ${s.cities?.[f.city ?? 0]?.name ?? 'this city'} buy no more at our price. Cut the price or the crew.` : 'Buyers take less at our ask. Cut the price or the crew.') : 'An input ran out, so the line stood idle part of the week.' });
     }
+    if (f.buildTicksLeft === 0 && !f.paused && (f.laborFill ?? 1) < 0.98)
+      s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
+        text: `${RECIPES[f.recipe].facilityName} short of Employees · ${Math.round((f.laborFill ?? 1) * 100)}% hired`,
+        note: `${s.cities?.[f.city ?? 0]?.name ?? 'The city'} has too few people free to hire. Build elsewhere or automate.` });
     if (f.buildTicksLeft === 0 && f.condition < f.maintFloor - 0.02)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,
@@ -311,7 +347,12 @@ export function advanceTick(s: GameState): void {
         note: 'Stock is piling up at our ask. Cash is tied up until it sells.' });
   }
   for (const [id, p] of pool) {
-    if (p.qty > 0) revenue += sell(s, id, p, p.qty);
+    if (sellsLocally(id)) {
+      for (const [key, made] of local) {
+        const [city, pid] = key.split(':');
+        if (pid === id && made > 0 && p.qty > 0) revenue += sell(s, id, p, Math.min(made, p.qty), Number(city));
+      }
+    } else if (p.qty > 0) revenue += sell(s, id, p, p.qty);
     if (p.cost > 0) post(l, { cogs: p.cost, inventory: -p.cost });
     if (p.qty > 0) s.exceptions.push({ level: 'info', role: 'CMO', product: id, text: `${RECIPES[id].name} output went unsold`, note: 'It cannot be stored, so the unsold part was lost.' });
   }

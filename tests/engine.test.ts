@@ -7,6 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -247,7 +248,7 @@ describe('Employees and the staffing curve', () => {
     const f = s.facilities[0];
     const base = weeklyWages(f);
     configure(s, f.id, { staffPct: 150 });
-    expect(weeklyWages(f)).toBe(Math.round(base * 1.5));
+    expect(Math.abs(weeklyWages(f) - base * 1.5)).toBeLessThanOrEqual(1);
     configure(s, f.id, { staffPct: 9999 });
     expect(f.staffPct).toBe(K.staffMaxPct);
     K.staffCurves.F1 = { peak: 2, width: 0.3 };
@@ -277,7 +278,7 @@ describe('automation and the hours cap', () => {
     expect(automate(s, f.id)).toBeNull();
     expect(f.book).toBe(book + automationCost('F18', 1));
     advance(s, K.automationTicks);
-    expect(weeklyWages(f)).toBe(Math.round(wages * (1 - K.automationHoursCut)));
+    expect(weeklyWages(f) / (wages * (1 - K.automationHoursCut))).toBeCloseTo(1, 3);
     expect(hoursPerUnit('F18', 1)).toBeCloseTo(hoursPerUnit('F18') * (1 - K.automationHoursCut), 9);
     expect(Math.abs(capacityOf(f, s.tick + 1) - cap)).toBeLessThan(cap * 0.05);
     assertBalanced(s.ledger);
@@ -324,5 +325,72 @@ describe('machines', () => {
     expect(machineQuality(0)).toBe(0);
     const early = machineQuality(1) - machineQuality(0.8), late = machineQuality(0.4) - machineQuality(0.2);
     expect(late).toBeGreaterThan(early);
+  });
+});
+
+describe('cities, jobs and household demand', () => {
+  it('generates the same cities for the same seed, and counts every person once', () => {
+    const a = newGame(42), b = newGame(42), c = newGame(43);
+    expect(a.cities).toEqual(b.cities);
+    expect(a.cities!.map((x) => x.name)).not.toEqual(c.cities!.map((x) => x.name));
+    expect(newGame(1, { cities: 7 }).cities!.length).toBe(7);
+    build(a, 'F18', 1);
+    advance(a, K.buildTicks + 1);
+    a.cities!.forEach((city, i) => {
+      const e = a.econ![i];
+      for (let k = 0; k < 3; k++)
+        expect(e.playerJobs[k] + e.otherJobs[k] + e.governmentJobs[k] + e.unemployed[k]).toBeCloseTo(city.people[k], 6);
+    });
+    expect(a.econ![1].playerJobs[2]).toBeGreaterThan(0);
+    expect(a.facilities[0].city).toBe(1);
+  });
+
+  it('spends every dollar of household income, with necessities falling and services rising as income grows', () => {
+    const s = newGame(1);
+    const costs = livingCosts(s, s.cities![0]);
+    const share = (income: number) => {
+      const h = householdSpending(income, costs);
+      const total = Object.values(h).reduce((x, y) => x + y, 0);
+      expect(total).toBeCloseTo(income, 4);
+      const spent = income - h.saved;
+      return { food: (h.groceries + h.eatingOut) / spent, housing: (h.rent + h.utilities) / spent, transport: h.transport / spent, services: h.services / spent, saved: h.saved / income };
+    };
+    const poor = share(costs.survival * 0.9), mid = share(costs.survival * 4), rich = share(costs.survival * 10);
+    expect(poor.transport).toBe(0);
+    expect(poor.saved).toBe(0);
+    expect(mid.housing).toBeLessThan(poor.housing);
+    expect(rich.housing).toBeLessThan(mid.housing);
+    expect(mid.transport).toBeGreaterThan(rich.transport);
+    expect(rich.services).toBeGreaterThan(mid.services);
+    expect(rich.saved).toBeGreaterThan(mid.saved);
+  });
+
+  it('sells services only to the households of the city they stand in, and goods to every city', () => {
+    const s = newGame(3);
+    const small = s.cities!.length - 1;
+    expect(sellsLocally('F18')).toBe(true);
+    expect(sellsLocally('F15')).toBe(false);
+    expect(sellDepth(s, 'F15')).toBe(householdDemand(s, 'F15'));
+    for (let i = 0; i < 3; i++) build(s, 'F18', small);
+    advance(s, K.buildTicks + 2);
+    expect(s.econ![small].sold.F18 ?? 0).toBeGreaterThan(0);
+    expect(s.econ![0].sold.F18 ?? 0).toBe(0);
+    expect(sellableIn(s, 'F18', small)).toBeLessThanOrEqual(s.econ![small].demand.F18!);
+  });
+
+  it('raises wages and leaves buildings short when a city runs out of people', () => {
+    const s = newGame(5, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    const city = s.cities![2];
+    city.people = [40, 6, 2];
+    refreshEconomy(s, false);
+    const before = s.econ![2].wage[2];
+    for (let i = 0; i < 6; i++) build(s, 'F18', 2);
+    advance(s, K.buildTicks + 1);
+    const e = s.econ![2];
+    expect(e.unemployed[2]).toBe(0);
+    expect(e.wage[2]).toBeGreaterThan(before);
+    expect(s.facilities[0].laborFill!).toBeLessThan(1);
+    expect(s.exceptions.some((x) => x.text.includes('short of Employees'))).toBe(true);
+    assertBalanced(s.ledger);
   });
 });

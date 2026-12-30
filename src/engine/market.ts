@@ -8,6 +8,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import type { GameState } from './state.ts';
+import { sellDepth } from './economy.ts';
 
 export function macroWave(tick: number): number {
   return Math.sin((2 * Math.PI * tick) / K.macroPeriodTicks);
@@ -46,7 +47,7 @@ export function refreshPrices(s: GameState): void {
   for (const id of ALL_PRODUCT_IDS) {
     const fl = s.flows[id];
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
-    if (fl) pr += (fl.sold - fl.bought) / T[id].depthMilli;
+    if (fl) pr += fl.sold / sellDepth(s, id) - fl.bought / T[id].depthMilli;
     if (Math.abs(pr) < 1e-9) pr = 0;
     if (pr !== 0) s.market.pressure[id] = pr;
     else delete s.market.pressure[id];

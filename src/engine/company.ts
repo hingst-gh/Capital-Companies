@@ -5,6 +5,7 @@ import { tunedRecipes } from '../data/balance.ts';
 import { dateOf } from './ledger.ts';
 import type { Facility, GameState } from './state.ts';
 import { priceOf, qualityMult } from './market.ts';
+import { isConsumerProduct } from '../data/households.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -131,18 +132,18 @@ export function normalCrew(recipe: ProductId, level: number): number {
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
+  return Math.floor(t.capacityMilli * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
 }
 
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
-  const normal = crewOf(f) * K.weeklyWage[t.wageTier] * K.stanceWage[f.stance];
-  return Math.round(normal * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1));
+  const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.stance];
+  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused ? 0.3 : 1));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused ? 0.3 : 1);
 }
 
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
@@ -183,19 +184,30 @@ export interface Estimate {
   depreciation: number; overhead: number; propertyTax: number; pretax: number; afterTax: number;
   /** After-tax annual return on the build cost. */
   roic: number; quality: number;
+  /** True when local household demand, not the building, limits what it can sell. */
+  demandLimited: boolean;
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const out = staffOutputFactor(recipe, staffPct);
-  const units = (t.capacityMilli * levelScale(level) * out) / 1000;
+  let units = (t.capacityMilli * levelScale(level) * out) / 1000;
+  const local = s.econ?.[city];
+  let demandLimited = false;
+  if (local && isConsumerProduct(recipe) && !t.def.storable) {
+    // It cannot be shipped, so it sells only to this city's households, less what our sites there already make.
+    let mine = 0;
+    if (extraSite) for (const f of s.facilities) if (f.recipe === recipe && (f.city ?? 0) === city) mine += capacityOf(f, s.tick + 1) / 1000;
+    const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.baseSellShare) / 1000 - mine);
+    if (reach < units) { units = reach; demandLimited = true; }
+  }
   const weeklyRevenue = units * priceOf(s, recipe) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
-  const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * K.weeklyWage[t.wageTier] * (staffPct / 100);
+  const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
   const capex = capexFor(recipe, level, s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
@@ -206,5 +218,15 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
   return { capex, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax,
-    roic: (afterTax * K.ticksPerYear) / capex, quality };
+    roic: (afterTax * K.ticksPerYear) / capex, quality, demandLimited };
+}
+
+/** The city where one more building of this recipe would earn the best return today. */
+export function bestCityFor(s: GameState, recipe: ProductId): number {
+  let best = 0, bestRoic = -Infinity;
+  for (const c of s.cities ?? []) {
+    const r = estimate(s, recipe, 1, 100, true, 0, c.id).roic;
+    if (r > bestRoic + 1e-12) { bestRoic = r; best = c.id; }
+  }
+  return best;
 }

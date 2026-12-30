@@ -48,3 +48,25 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [ ] Credit ratings, direct loans, conduit, IPO, bonds, banks and REITs (M5)
 - [ ] Antitrust, M&A, hibernation, exit and reset (M6)
 - [ ] Database, accounts and a shared-realm tick scheduler (`/src/db`)
+
+## Slice 2: the supply web
+
+Plan and decisions: "Capital Companies: supply web plan" doc.
+
+### Piece 1: cities and household demand
+- [x] Seeded city generator (same seed and count give the same cities); the sandbox starts with three
+- [x] Every building stands in a city, hires there and pays that city's wage; build in any city from week one
+- [x] Every person counted once: player company, other employers (stand-in for AI corporations), government, or jobless on a benefit
+- [x] Wages rise as a city's people are hired; a tier that runs short hires from the tier above; buildings run short when nobody is left
+- [x] Households spend in layers (survival, comfort, discretionary) with a mix that shifts with wealth; savings rise with income
+- [x] Household demand replaces the flat market depth for consumer products; services sell only in their own city
+- [x] Sandbox: city picker on the build sheet, city on every building, Cities view under MKTS
+- [ ] Government ledger with tax receipts against wages and benefits (only running totals so far)
+- [ ] Per-city prices for local services
+- [ ] Set labor tier per recipe (still assigned by product tier)
+
+### Piece 2: AI corporations
+### Piece 3: retail merchandise, foot traffic and brand
+### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)
+### Piece 5: physical rules
+

@@ -1,0 +1,234 @@
+/**
+ * Cities, jobs and household demand (supply web, piece 1).
+ *
+ * Every working person in a city is counted in exactly one place each week: a player company,
+ * the other employers (a stand-in for AI corporations until piece 2), the government, or
+ * unemployed. Wages and benefits become household income, and households spend it in layers:
+ * survival, comfort, then discretionary money whose mix shifts with how well off they are.
+ * Everything here is a pure function of the state, so a tick stays deterministic.
+ */
+import { RECIPES } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import { tunedRecipes } from '../data/balance.ts';
+import { generateCities } from '../data/cities.ts';
+import type { City } from '../data/cities.ts';
+import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, isConsumerProduct } from '../data/households.ts';
+import type { SpendCategory } from '../data/households.ts';
+import { crewOf, staffPctOf } from './company.ts';
+import type { Facility, GameState } from './state.ts';
+
+type Tier3 = [number, number, number];
+
+export interface Spending { groceries: number; eatingOut: number; rent: number; utilities: number; transport: number; goods: number; services: number; saved: number }
+export const zeroSpending = (): Spending => ({ groceries: 0, eatingOut: 0, rent: 0, utilities: 0, transport: 0, goods: 0, services: 0, saved: 0 });
+
+export interface CityEconomy {
+  /** Weekly wage per Employee by labor tier, in cents. */
+  wage: Tier3;
+  playerJobs: Tier3;
+  otherJobs: Tier3;
+  governmentJobs: Tier3;
+  unemployed: Tier3;
+  /** Weekly benefit paid to each unemployed person, in cents. */
+  benefit: number;
+  /** Weekly household income from wages and benefits, in cents. */
+  income: number;
+  spending: Spending;
+  /** Units households want this week at today's price, in milli-units. */
+  demand: Partial<Record<ProductId, number>>;
+  /** Units the player sold into this city this week (products that cannot be shipped). */
+  sold: Partial<Record<ProductId, number>>;
+}
+
+export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number }
+
+export function newCities(seed: number, count = K.startingCities): City[] {
+  return generateCities(seed, count, K.cities);
+}
+
+function marketPrice(s: GameState, id: ProductId): number {
+  return s.market.price[id] ?? RECIPES[id].referenceUnitPriceCents;
+}
+/** Price of an average food item today: the base price moved by the grocery products' market prices. */
+export function foodItemPrice(s: GameState): number {
+  let r = 0;
+  for (const id of FOOD_INDEX_PRODUCTS) r += marketPrice(s, id) / RECIPES[id].referenceUnitPriceCents;
+  return K.foodItemCents * (r / FOOD_INDEX_PRODUCTS.length);
+}
+export interface LivingCosts { survivalFood: number; comfortFood: number; basicRent: number; midRent: number; survival: number; comfort: number }
+export function livingCosts(s: GameState, city: City): LivingCosts {
+  const fi = foodItemPrice(s);
+  const survivalFood = K.survivalFoodItems * fi, comfortFood = K.comfortFoodItems * fi;
+  const basicRent = K.basicRentCents * city.wageIndex, midRent = K.midRentCents * city.wageIndex;
+  return { survivalFood, comfortFood, basicRent, midRent, survival: survivalFood + basicRent, comfort: comfortFood + midRent };
+}
+
+function lerpRow(wealth: number): { transport: number; goods: number; services: number; upgrade: number } {
+  const rows = K.discretionary;
+  if (wealth <= rows[0].wealth) return rows[0];
+  for (let i = 1; i < rows.length; i++) {
+    if (wealth <= rows[i].wealth) {
+      const a = rows[i - 1], b = rows[i], t = (wealth - a.wealth) / (b.wealth - a.wealth);
+      return { transport: a.transport + t * (b.transport - a.transport), goods: a.goods + t * (b.goods - a.goods),
+        services: a.services + t * (b.services - a.services), upgrade: a.upgrade + t * (b.upgrade - a.upgrade) };
+    }
+  }
+  return rows[rows.length - 1];
+}
+export function savingRate(wealth: number): number {
+  const t = (wealth - K.saveFromWealth) / (K.saveFullWealth - K.saveFromWealth);
+  return K.saveMax * Math.min(1, Math.max(0, t));
+}
+
+/** How one household with this weekly income spends it. All amounts in cents and they sum to the income. */
+export function householdSpending(income: number, c: LivingCosts): Spending {
+  const out = zeroSpending();
+  const wealth = income / c.survival;
+  out.saved = income * savingRate(wealth);
+  const budget = income - out.saved;
+  let food: number, housing: number, away = 0;
+  if (budget <= c.survival) {
+    food = budget * (c.survivalFood / c.survival);
+    housing = budget - food;
+  } else if (budget <= c.comfort) {
+    const t = (budget - c.survival) / (c.comfort - c.survival);
+    const extraFood = t * (c.comfortFood - c.survivalFood);
+    away = extraFood * K.comfortFoodEatenOut;
+    food = c.survivalFood + extraFood - away;
+    housing = budget - food - away;
+  } else {
+    const extraFood = c.comfortFood - c.survivalFood;
+    away = extraFood * K.comfortFoodEatenOut;
+    food = c.comfortFood - away;
+    housing = c.midRent;
+    const left = budget - c.comfort;
+    const mix = lerpRow(wealth);
+    out.transport = left * mix.transport;
+    out.goods = left * mix.goods;
+    const services = left * mix.services;
+    out.services = services * (1 - K.servicesEatenOut);
+    away += services * K.servicesEatenOut + (left * mix.upgrade) / 2;
+    housing += (left * mix.upgrade) / 2;
+  }
+  out.groceries = food;
+  out.eatingOut = away;
+  out.utilities = housing * K.utilitiesShareOfHousing;
+  out.rent = housing - out.utilities;
+  return out;
+}
+
+function addSpending(total: Spending, one: Spending, people: number): void {
+  for (const k of Object.keys(total) as (keyof Spending)[]) total[k] += one[k] * people;
+}
+
+/** Adds one income group's product demand, in dollars, tilting toward prestige products as wealth rises. */
+function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, people: number, wealth: number): void {
+  for (const cat of Object.keys(HOUSEHOLD_BASKET) as SpendCategory[]) {
+    const money = one[cat] * people;
+    if (money <= 0) continue;
+    const basket = HOUSEHOLD_BASKET[cat];
+    const ids = Object.keys(basket.products) as ProductId[];
+    let sum = 0;
+    const w = ids.map((id) => {
+      const tilt = Math.pow(Math.max(0.5, wealth) / 4, 2 * (RECIPES[id].prestigeSensitivity - 0.5));
+      const x = basket.products[id]! * tilt;
+      sum += x;
+      return x;
+    });
+    ids.forEach((id, i) => { dollars[id] = (dollars[id] ?? 0) + (money * (1 - basket.rest) * w[i]) / sum; });
+  }
+}
+
+function wantedJobs(f: Facility): number {
+  if (f.buildTicksLeft > 0) return 0;
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
+}
+
+/**
+ * Works out this week's jobs, wages, household income and demand for every city, and tells each
+ * building what it pays per Employee and what share of the Employees it wants it could hire.
+ */
+export function refreshEconomy(s: GameState, countGovernment = true): void {
+  const T = tunedRecipes();
+  s.cities ??= newCities(s.rng);
+  s.gov ??= { wagesPaid: 0, benefitsPaid: 0, taxesReceived: 0 };
+  const neutral = K.governmentShare + K.otherEmployersShare;
+  s.econ = s.cities.map((city) => {
+    const want: Tier3 = [0, 0, 0];
+    const mine = s.facilities.filter((f) => (f.city ?? 0) === city.id);
+    for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
+    const gov = city.people.map((p) => Math.floor(p * K.governmentShare)) as Tier3;
+    const other = city.people.map((p) => Math.floor(p * K.otherEmployersShare)) as Tier3;
+    const spare = city.people.map((p, k) => p - gov[k] - other[k]) as Tier3;
+    // Each tier hires its own people first; what it still lacks comes from the tiers above.
+    const taken: Tier3 = [0, 0, 0];
+    /** got[k][j]: Employees wanted for tier-k work who were hired from tier j. */
+    const got = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let k = 2; k >= 0; k--) { const own = Math.min(want[k], spare[k]); got[k][k] = own; taken[k] += own; }
+    for (let k = 0; k < 3; k++) {
+      let lack = want[k] - got[k][k];
+      for (let j = k + 1; j < 3 && lack > 1e-9; j++) {
+        const x = Math.min(lack, spare[j] - taken[j]);
+        if (x > 0) { got[k][j] = x; taken[j] += x; lack -= x; }
+      }
+    }
+    const wage = city.people.map((p, k) => {
+      const employed = p > 0 ? (gov[k] + other[k] + taken[k]) / p : neutral;
+      return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * (employed - neutral)));
+    }) as Tier3;
+    for (const f of mine) {
+      const k = T[f.recipe].wageTier - 1;
+      const hired = got[k][0] + got[k][1] + got[k][2];
+      f.laborFill = want[k] > 0 ? Math.min(1, hired / want[k]) : 1;
+      f.wageRate = hired > 0 ? Math.round((got[k][0] * wage[0] + got[k][1] * wage[1] + got[k][2] * wage[2]) / hired) : wage[k];
+    }
+    const unemployed = spare.map((x, k) => Math.max(0, x - taken[k])) as Tier3;
+    const benefit = Math.round(K.benefitShareOfWage * K.weeklyWage[1] * city.wageIndex);
+    const costs = livingCosts(s, city);
+    const spending = zeroSpending();
+    const dollars: Partial<Record<ProductId, number>> = {};
+    let income = 0;
+    const group = (people: number, pay: number) => {
+      if (people <= 0) return;
+      const one = householdSpending(pay, costs);
+      addSpending(spending, one, people);
+      addDemand(dollars, one, people, pay / costs.survival);
+      income += pay * people;
+    };
+    for (let k = 0; k < 3; k++) {
+      group(gov[k] + other[k] + taken[k], wage[k]);
+      group(unemployed[k], benefit);
+    }
+    const demand: Partial<Record<ProductId, number>> = {};
+    for (const id of CONSUMER_PRODUCTS) demand[id] = Math.floor(((dollars[id] ?? 0) * 1000) / marketPrice(s, id));
+    if (countGovernment) {
+      s.gov!.wagesPaid += gov[0] * wage[0] + gov[1] * wage[1] + gov[2] * wage[2];
+      s.gov!.benefitsPaid += (unemployed[0] + unemployed[1] + unemployed[2]) * benefit;
+    }
+    return { wage, playerJobs: taken, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {} };
+  });
+}
+
+export function economyOf(s: GameState): CityEconomy[] {
+  if (!s.econ || !s.cities || s.econ.length !== s.cities.length) refreshEconomy(s, false);
+  return s.econ!;
+}
+/** Households' weekly demand for a product across all cities, in milli-units. */
+export function householdDemand(s: GameState, id: ProductId): number {
+  let d = 0;
+  for (const c of economyOf(s)) d += c.demand[id] ?? 0;
+  return d;
+}
+/** The weekly volume a seller's price is measured against: household demand for consumer products, the exchange's depth for the rest. */
+export function sellDepth(s: GameState, id: ProductId): number {
+  return isConsumerProduct(id) ? Math.max(1, householdDemand(s, id)) : tunedRecipes()[id].depthMilli;
+}
+/** True for products households buy that cannot be shipped: they sell only in the city they are made in. */
+export function sellsLocally(id: ProductId): boolean {
+  return isConsumerProduct(id) && !RECIPES[id].storable;
+}
+export function unemploymentRate(c: CityEconomy, city: City): number {
+  const people = city.people[0] + city.people[1] + city.people[2];
+  return people > 0 ? (c.unemployed[0] + c.unemployed[1] + c.unemployed[2]) / people : 0;
+}

@@ -2,12 +2,21 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { newLedger, post } from './ledger.ts';
 import type { Ledger, CashFlows } from './ledger.ts';
+import type { City } from '../data/cities.ts';
+import { newCities, refreshEconomy } from './economy.ts';
+import type { CityEconomy, Government } from './economy.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
 
 export interface Facility {
   id: number;
   recipe: ProductId;
+  /** The city the building stands in. It hires there, and what it cannot ship it sells there. */
+  city: number;
+  /** Weekly pay per Employee in that city, set each week from the local labor market. */
+  wageRate?: number;
+  /** Share of the Employees it wants that the city could supply this week (1 = all). */
+  laborFill?: number;
   level: number;
   /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */
   staffPct: number;
@@ -96,13 +105,18 @@ export interface GameState {
   flows: Partial<Record<ProductId, Flow>>;
   tax: { ytdPretax: number; ytdAccrued: number; graceTicksLeft: number };
   taxLoan: { ticksLeft: number; rate: number };
+  /** The realm's cities, generated once from the seed. */
+  cities?: City[];
+  /** This week's jobs, wages, income and demand per city. */
+  econ?: CityEconomy[];
+  gov?: Government;
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;
   lastAdminRate: number;
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number } = {}): GameState {
   const s: GameState = {
     tick: 0,
     rng: seed >>> 0 || 1,
@@ -117,6 +131,8 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     flows: {},
     tax: { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 },
     taxLoan: { ticksLeft: 0, rate: 0 },
+    cities: newCities(seed >>> 0 || 1, opts.cities),
+    gov: { wagesPaid: 0, benefitsPaid: 0, taxesReceived: 0 },
     history: [],
     exceptions: [],
     parTicks: K.parTicks,
@@ -127,6 +143,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   s.personal.invested += inj;
   post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
+  refreshEconomy(s, false);
   return s;
 }
 

@@ -3,6 +3,8 @@
  * Dev Tuning Drawer and the playtest scripts can change them in one place.
  * Money is integer cents. Rates are annual unless the name says otherwise.
  */
+import type { CityTuning } from './cities.ts';
+
 export type TierKey = 'A' | 'B' | 'C' | 'D' | 'E';
 
 export interface TierTuning {
@@ -122,6 +124,55 @@ export const K = {
   adminTheta: 1.65,
   sgaFixedWeekly: 100_00,
   sgaRevenueShare: 0.03,
+
+  // --- cities and households (supply web, piece 1) ---------------------------
+  startingCities: 3,
+  cities: {
+    basePopulation: 150_000,
+    rankExponent: 0.9,
+    kinds: {
+      service: { tierMix: [0.4, 0.33, 0.27], wageIndex: 1.12, size: 1 },
+      industrial: { tierMix: [0.5, 0.36, 0.14], wageIndex: 1.0, size: 0.55 },
+      farm: { tierMix: [0.68, 0.24, 0.08], wageIndex: 0.88, size: 0.2 },
+    },
+  } as CityTuning,
+  /** Share of every city's people who work for the government. */
+  governmentShare: 0.15,
+  /**
+   * Piece 1 stand-in for the AI corporations: other employers hold this share of every city's
+   * people. Piece 2 deletes it and real computer-run companies hire instead.
+   */
+  otherEmployersShare: 0.5,
+  /** Weekly unemployment benefit as a share of the city's general-tier wage. */
+  benefitShareOfWage: 0.3,
+  /** Wages rise by this share of the base wage for each point of employment above the starting level. */
+  wageTightness: 1.0,
+  /** Household layers (Drenin): survival is 7 average food items a week plus basic housing, comfort is 21 plus mid-tier housing. */
+  foodItemCents: 6_00,
+  survivalFoodItems: 7,
+  comfortFoodItems: 21,
+  basicRentCents: 150_00,
+  midRentCents: 300_00,
+  /** Of the food bought between survival and comfort, the share eaten out. */
+  comfortFoodEatenOut: 0.25,
+  /** Share of housing money that is utilities. */
+  utilitiesShareOfHousing: 0.2,
+  /** Saving starts once income passes this multiple of the survival cost and tops out at saveMax. */
+  saveFromWealth: 3,
+  saveFullWealth: 12,
+  saveMax: 0.5,
+  /**
+   * How money left after comfort is split, by wealth (income / survival cost). `upgrade` is better
+   * food and housing. Rows are interpolated.
+   */
+  discretionary: [
+    { wealth: 2.2, transport: 0.3, goods: 0.3, services: 0.2, upgrade: 0.2 },
+    { wealth: 4, transport: 0.34, goods: 0.3, services: 0.2, upgrade: 0.16 },
+    { wealth: 6, transport: 0.3, goods: 0.26, services: 0.28, upgrade: 0.16 },
+    { wealth: 9, transport: 0.22, goods: 0.2, services: 0.42, upgrade: 0.16 },
+  ],
+  /** Share of the services budget spent eating out. */
+  servicesEatenOut: 0.15,
 
   // --- unit economics targets -------------------------------------------------
   /**

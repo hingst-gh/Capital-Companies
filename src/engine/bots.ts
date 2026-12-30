@@ -9,7 +9,7 @@ import { netIncome } from './ledger.ts';
 import { newGame } from './state.ts';
 import type { GameState } from './state.ts';
 import { automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
-import { automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { bestCityFor, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 
 export type Strategy = (s: GameState) => void;
@@ -73,7 +73,7 @@ export const strategies = {
     return (s) => {
       settleTaxes(s);
       repriceOutputs(s);
-      if (freeCash(s, useCredit) >= nextBuildCost(s, recipe) && estimate(s, recipe).roic > HURDLE) build(s, recipe);
+      if (freeCash(s, useCredit) >= nextBuildCost(s, recipe) && estimate(s, recipe, 1, 100, true, 0, bestCityFor(s, recipe)).roic > HURDLE) build(s, recipe);
     };
   },
   /** Builds a chain in order, then repeats it. */
@@ -97,7 +97,7 @@ export const strategies = {
       let bestRoic = 0.04;
       for (const id of ALL_PRODUCT_IDS) {
         if (!allow(id) || nextBuildCost(s, id) > cash) continue;
-        const e = estimate(s, id);
+        const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
         if (e.roic > bestRoic) { bestRoic = e.roic; best = id; }
       }
       if (best) build(s, best);
@@ -111,7 +111,7 @@ export const strategies = {
       if (s.tick === 0) { build(s, recipe); return; }
       const f = s.facilities[0];
       if (!f || f.buildTicksLeft > 0) return;
-      const e = estimate(s, recipe, f.level, f.staffPct, false);
+      const e = estimate(s, recipe, f.level, f.staffPct, false, 0, f.city);
       if (e.roic < HURDLE) return;
       if (f.staffPct < 130 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { staffPct: f.staffPct + 10 });
       else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= upgradeCost(s, f)) upgrade(s, f.id);
@@ -129,24 +129,24 @@ export const strategies = {
       if (s.tick % 4 !== 0) return;
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0) continue;
-        const now = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f)).pretax;
+        const now = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), f.city).pretax;
         if (f.lastUtil < 0.9 && f.staffPct > 40) configure(s, f.id, { staffPct: f.staffPct - 10 });
-        else if (f.staffPct > 40 && estimate(s, f.recipe, f.level, f.staffPct - 10, false, automationOf(f)).pretax > now) configure(s, f.id, { staffPct: f.staffPct - 10 });
-        else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false, automationOf(f)).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
+        else if (f.staffPct > 40 && estimate(s, f.recipe, f.level, f.staffPct - 10, false, automationOf(f), f.city).pretax > now) configure(s, f.id, { staffPct: f.staffPct - 10 });
+        else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false, automationOf(f), f.city).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
       }
       const cash = freeCash(s, useCredit);
       let bestRoic = K.roicAtSimplest * 0.5; // hurdle: half the target return
       let act: (() => void) | null = null;
       for (const id of ALL_PRODUCT_IDS) {
         if (!allow(id) || nextBuildCost(s, id) > cash) continue;
-        const e = estimate(s, id);
+        const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
         if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id); }
       }
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0 || f.lastUtil < 0.95) continue;
         const cost = upgradeCost(s, f);
         if (cost > cash) continue;
-        const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false).afterTax;
+        const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false, 0, f.city).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, 0, f.city).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
         if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id); }
       }
@@ -155,7 +155,7 @@ export const strategies = {
         const cost = automationCost(f.recipe, f.level);
         if (cost > cash) continue;
         const a = automationOf(f);
-        const gain = estimate(s, f.recipe, f.level, f.staffPct, false, a + 1).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, a).afterTax;
+        const gain = estimate(s, f.recipe, f.level, f.staffPct, false, a + 1, f.city).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, a, f.city).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
         if (roic > bestRoic) { bestRoic = roic; act = () => automate(s, f.id); }
       }

@@ -5,7 +5,7 @@ import { K } from '../data/constants.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { automationCost, automationOf, capexFor, creditAvailable, machineCount, machineUnitCost, normalMachines, upgradeCost } from './company.ts';
+import { bestCityFor, automationCost, automationOf, capexFor, creditAvailable, machineCount, machineUnitCost, normalMachines, upgradeCost } from './company.ts';
 
 type Result = string | null;
 
@@ -22,15 +22,17 @@ export function nextBuildCost(s: GameState, recipe: ProductId): number {
   return capexFor(recipe, 1, s.facilities.length + 1);
 }
 
-export function build(s: GameState, recipe: ProductId): Result {
+export function build(s: GameState, recipe: ProductId, city?: number): Result {
   const def = RECIPES[recipe];
+  const where = city ?? bestCityFor(s, recipe);
+  if (!s.cities?.some((c) => c.id === where)) return 'No such city';
   const cost = nextBuildCost(s, recipe);
   if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   const w = def.qualityWeights;
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
-    id: s.nextFacilityId++, recipe, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false, condition: 1,
+    id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
@@ -139,6 +141,7 @@ export function payTaxes(s: GameState): Result {
   if (due <= 0) return 'No prior-year taxes are due';
   if (!pay(s, due)) return 'Not enough cash or credit';
   post(s.ledger, { taxesDuePriorYear: due, cash: -due }, s.cf, 'operating');
+  if (s.gov) s.gov.taxesReceived += due;
   return null;
 }
 export function inject(s: GameState, amount: number): Result {

@@ -159,6 +159,8 @@ export interface GameState {
   firstSale?: Partial<Record<ProductId, number>>;
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
   otherJobs?: [number, number, number][];
+  /** By city and labor tier: the smoothed share of the tier's shopping that went unmet. Drives wage demands. */
+  basketGap?: [number, number, number][];
   /** Each city's people when the realm opened; population scales from here as companies come and go. */
   popBase?: [number, number, number][];
   /** People in the realm on top of the opening population. */

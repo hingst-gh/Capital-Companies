@@ -279,6 +279,15 @@ export const K = {
   benefitShareOfWage: 0.3,
   /** Wages rise by this share of the base wage for each point of employment above the starting level. */
   wageTightness: 1.0,
+  /**
+   * Workers ask for more pay where they cannot buy what they want locally (Drenin, 2026-12-30): each point of a tier's
+   * shopping that goes unmet above the normal level adds this much to its wage. Degreed workers are the pickiest.
+   */
+  wageBasketSens: [0, 0, 0] as [number, number, number],
+  /** The unmet share a healthy city runs at; only the excess moves wages. */
+  basketGapNormal: 0.05,
+  /** How fast the measured gap follows the latest week (0.1 = a tenth of the way each week). */
+  basketGapBlend: 0.1,
   /** People a company brings to the realm for each point of Complexity it has put to use: 5 x a cap of 60 = 300 people, about 105 of them free to hire. */
   popPerCu: 5,
   /** The realm's population changes by at most this share a week. */

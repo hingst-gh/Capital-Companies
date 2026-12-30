@@ -1012,7 +1012,7 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
       {oc && oe && (
         <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
           <div className="lbl">Jobs · weekly pay</div>
-          {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire</span><span>{k(oe.wage[i])}</span></div>)}
+          {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire{oe.basketGap ? ` · ${pct(oe.basketGap[i])} of their shopping unmet` : ''}</span><span>{k(oe.wage[i])}</span></div>)}
           <div className="kv"><span>Working for us</span><span>{(oe.playerJobs[0] + oe.playerJobs[1] + oe.playerJobs[2]).toFixed(1)}</span></div>
           <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
           <div className="kv"><span>Other employers · government</span><span>{Math.round(oe.otherJobs[0] + oe.otherJobs[1] + oe.otherJobs[2]).toLocaleString()} · {Math.round(oe.governmentJobs[0] + oe.governmentJobs[1] + oe.governmentJobs[2]).toLocaleString()}</span></div>

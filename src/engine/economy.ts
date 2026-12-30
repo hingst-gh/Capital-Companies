@@ -27,6 +27,8 @@ export const zeroSpending = (): Spending => ({ groceries: 0, eatingOut: 0, rent:
 export interface CityEconomy {
   /** Weekly wage per Employee by labor tier, in cents. */
   wage: Tier3;
+  /** Share of each tier's shopping it could not do here lately (missing or priced out of reach), smoothed. */
+  basketGap?: Tier3;
   /** The player's Employees, by the tier of the work. */
   playerJobs: Tier3;
   /** People working for any company (player and computer-run), by the tier they were hired from. */
@@ -201,11 +203,30 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
         if (x > 0) { got[k][j] = x; taken[j] += x; lack -= x; }
       }
     }
+    // What each tier could not buy here last week: goods and services that were missing locally or priced out of reach.
+    // Workers ask for more pay where that gap is wide, the better-paid tiers most of all. It moves slowly.
+    const last = s.econ?.[city.id];
+    const lastGap = s.basketGap?.[city.id] ?? [K.basketGapNormal, K.basketGapNormal, K.basketGapNormal];
+    const basketGap = lastGap.map((old, k) => {
+      if (!last || !Object.keys(last.spent).length) return old;
+      const lc = livingCosts(s, city);
+      const mix: Partial<Record<ProductId, number>> = {};
+      addDemand(mix, householdSpending(last.wage[k], lc), 1, last.wage[k] / lc.survival, s.adLift);
+      let want = 0, missed = 0;
+      for (const id of Object.keys(mix) as ProductId[]) {
+        const b = last.budget[id] ?? 0;
+        if (b <= 0) continue;
+        want += mix[id]!;
+        missed += mix[id]! * (1 - Math.min(1, (last.spent[id] ?? 0) / b));
+      }
+      return want > 0 ? old + K.basketGapBlend * (missed / want - old) : old;
+    }) as Tier3;
+    (s.basketGap ??= [])[city.id] = basketGap;
     const wage = city.people.map((p, k) => {
       const employed = p > 0 ? (gov[k] + other[k] + taken[k]) / p : neutral;
       const over = employed - neutral;
       const scarce = K.wageScarcity * Math.pow(Math.max(0, over / (1 - neutral)), K.wageScarcityPower);
-      return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * over + scarce));
+      return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * over + scarce) * (1 + K.wageBasketSens[k] * Math.max(0, basketGap[k] - K.basketGapNormal)));
     }) as Tier3;
     for (const f of mine) {
       const k = T[f.recipe].wageTier - 1;
@@ -252,7 +273,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const playerJobs = playerWant.map((w, k) => w * fillOf(k)) as Tier3;
     const budget: Partial<Record<ProductId, number>> = {};
     for (const id of CONSUMER_PRODUCTS) budget[id] = Math.floor(dollars[id] ?? 0);
-    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {}, groups };
+    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {}, groups, basketGap };
   });
 }
 

@@ -899,3 +899,23 @@ describe('population follows companies', () => {
     for (const c of companiesOf(s)) assertBalanced(c.ledger);
   }, 120_000);
 });
+
+describe('what workers can buy', () => {
+  it('measures a wide gap in a town with no local shops or services, and wages answer it when switched on', () => {
+    const s = newGame(1);
+    // The first weeks run higher while stores fill their shelves.
+    advance(s, 48);
+    for (const g of s.basketGap!) for (const x of g) expect(x).toBeLessThan(K.basketGapNormal);
+    for (const c of s.rivals ?? []) c.facilities = c.facilities.filter((f) => !(f.city === 2 && sellsLocally(f.recipe)));
+    advance(s, 24);
+    expect(s.basketGap![2][2]).toBeGreaterThan(0.4);
+    expect(s.basketGap![0][2]).toBeLessThan(K.basketGapNormal);
+    const before = s.econ![2].wage[2];
+    const keep = K.wageBasketSens;
+    try {
+      (K as { wageBasketSens: [number, number, number] }).wageBasketSens = [0.25, 0.5, 0.8];
+      refreshEconomy(s, false);
+      expect(s.econ![2].wage[2]).toBeGreaterThan(before * 1.2);
+    } finally { (K as { wageBasketSens: [number, number, number] }).wageBasketSens = keep; }
+  }, 120_000);
+});

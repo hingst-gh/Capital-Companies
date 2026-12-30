@@ -162,7 +162,7 @@ export function App({ restored }: { restored: GameState | null }) {
         ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
         : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
       {tab === 'mkts' && <Markets s={s} />}
-      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} />}
+      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} />}
       {tab === 'me' && <Me s={s} act={act} reset={() => { game.current = fresh(); setAuto(0); setSite(null); setTab('brief'); commit(); }} />}
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
@@ -1023,7 +1023,39 @@ function Markets({ s }: { s: GameState }) {
 function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
   return <input id={id} className="inp" inputMode="numeric" aria-label="Amount in dollars" value={value} onChange={(e) => set(e.target.value.replace(/[^0-9]/g, ''))} />;
 }
-function Finance({ s, ui, setUi, act }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act }) {
+type Jump = { site: number } | { ops: string } | { fin: string };
+interface Driver { name: string; sub: string; amount: number; jump: Jump }
+/** The buildings, products or balances that make up most of a statement line, largest first, each with where to act on it. */
+function driversOf(s: GameState, line: string, n: number): { drivers: Driver[]; basis: string } {
+  const per = sitePeriod(s, n);
+  const sites = s.facilities.map((f) => ({ f, r: E.siteResult(s, f, per.from, per.to) }));
+  const bySite = (get: (x: (typeof sites)[number]) => number, basis: string) => ({
+    basis,
+    drivers: sites.map((x) => ({ name: `${RECIPES[x.f.recipe].facilityName} L${x.f.level}`, sub: cityName(s, x.f.city), amount: get(x), jump: { site: x.f.id } as Jump }))
+      .filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3),
+  });
+  const bal = (rows: [string, string, number, Jump][], basis: string) => ({ basis, drivers: rows.filter((r) => Math.abs(r[2]) >= 50).map(([name, sub, amount, jump]) => ({ name, sub, amount, jump })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3) });
+  const l = s.ledger;
+  switch (line) {
+    case 'Revenue': return bySite((x) => x.r.output, `output at market price · ${per.label}`);
+    case 'Cost of goods sold': return bySite((x) => -x.r.materials, `inputs used, at market price · ${per.label}`);
+    case 'Gross profit': return bySite((x) => x.r.output - x.r.materials, `output less inputs · ${per.label}`);
+    case 'Wages': return bySite((x) => -x.r.wages, per.label);
+    case 'Maintenance': return bySite((x) => -x.r.maintenance, per.label);
+    case 'Depreciation': return bySite((x) => -x.r.depreciation, per.label);
+    case 'Property tax': return bySite((x) => -x.r.propertyTax, per.label);
+    case 'Operating profit (EBIT)': case 'Net income': return bySite((x) => x.r.contribution, `building contribution, before company costs · ${per.label}`);
+    case 'Facilities (net)': case 'Total assets': return bal(s.facilities.map((f) => [`${RECIPES[f.recipe].facilityName} L${f.level}`, cityName(s, f.city), f.book - f.accumDep, { site: f.id }]), 'book value now');
+    case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
+    case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
+    case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
+      return bal([['Credit line', 'drawn', l.revolver, { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'CREDIT' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
+    case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
+      return bal([['Tax accrued this year', 'not yet due', l.taxesPayable, { fin: 'TAX' }], ['Tax due from last year', 'pay within the grace weeks', l.taxesDuePriorYear, { fin: 'TAX' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }]], 'balances now');
+    default: return { drivers: [], basis: '' };
+  }
+}
+function Finance({ s, ui, setUi, act, openSite, openOps }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void }) {
   const tabs = ['IS', 'BS', 'CF', 'CREDIT', 'TAX'];
   const cur = tabs.includes(ui.fin) ? ui.fin : 'IS';
   const [help, setHelp] = useState<string | null>(null);
@@ -1035,9 +1067,14 @@ function Finance({ s, ui, setUi, act }: { s: GameState; ui: UiPrefs; setUi: (p: 
   const due = -s.ledger.taxesDuePriorYear;
   const statement = cur === 'IS' || cur === 'BS' || cur === 'CF';
   const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
+  const top = help ? driversOf(s, help, ui.report) : { drivers: [], basis: '' };
+  const jump = (j: Jump) => { setHelp(null); if ('site' in j) openSite(j.site); else if ('ops' in j) openOps(j.ops); else setUi({ fin: j.fin }); };
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Keep the tapped line in view above the panel.
+  useEffect(() => { if (help) bodyRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [help]);
   return (
     <>
-      <div className="body">
+      <div className="body" ref={bodyRef}>
         {statement && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
@@ -1084,6 +1121,17 @@ function Finance({ s, ui, setUi, act }: { s: GameState; ui: UiPrefs; setUi: (p: 
         <div className="panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>Finance parallel · {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
           <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[help]}</span></div>
+          {top.drivers.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <div className="lbl" style={{ marginBottom: 2 }}>Largest part{top.drivers.length > 1 ? 's' : ''} · {top.basis}</div>
+              {top.drivers.map((d, n) => (
+                <button key={n} className="drv" onClick={() => jump(d.jump)} aria-label={`Open ${d.name}`}>
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name} <span className="muted">· {d.sub}</span></span>
+                  <span className={'mono ' + (d.amount < 0 ? 'bad' : '')}>{k(d.amount)}</span><Chev />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setUi({ fin: t }); setHelp(null); }}>{t}</button>)}</div>

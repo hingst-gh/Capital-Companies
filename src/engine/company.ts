@@ -151,6 +151,11 @@ export function headcount(f: Facility): number {
   return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused ? 0.3 : 1);
 }
 
+/** Admin overhead as a share of payroll and base overhead, by load against the Complexity cap. */
+export function adminRateAt(ratio: number): number {
+  const under = K.adminFloorRate + (K.adminBaseRate - K.adminFloorRate) * Math.pow(Math.min(1, Math.max(0, ratio)), K.adminUnderPower);
+  return under + K.adminOverScale * (Math.exp(K.adminOverK * Math.max(0, ratio - 1)) - 1);
+}
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
 /** How much of an Employee's work counts at a given Complexity load: all of it up to the cap, less beyond. */
 export function laborValueAt(ratio: number): number {
@@ -180,7 +185,7 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const total = sector * (sites + labor + vertical);
   const ratio = total / K.cuCap;
-  return { total, cap: K.cuCap, ratio, adminRate: K.adminBaseRate + K.adminOverScale * (Math.exp(K.adminOverK * Math.max(0, ratio - 1)) - 1) };
+  return { total, cap: K.cuCap, ratio, adminRate: adminRateAt(ratio) };
 }
 
 export function netPpe(s: GameState): number {

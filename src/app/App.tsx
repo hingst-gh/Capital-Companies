@@ -266,7 +266,10 @@ const CF_LINES: Line[] = [
 const BRIEF_LINES: Line[] = [
   IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
   { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.depreciation + x.income.propertyTax), costUp: true },
-  IS_LINES[12],
+  { label: 'Operating profit', get: (x) => x.income.ebit, bold: true },
+  { label: 'Interest and other', get: (x) => -(x.income.interest + x.income.disposal), costUp: true, hideZero: true },
+  { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
+  { label: 'Profit after taxes', get: (x) => x.income.netIncome, bold: true },
 ];
 function cfoRead(c: Compared): string {
   const i = c.cur.income;

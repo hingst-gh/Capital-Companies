@@ -8,7 +8,7 @@ import {
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -621,7 +621,12 @@ describe('computer-run companies', () => {
     advance(s, K.buildTicks + 2);
     const under = complexity(s);
     expect(under.ratio).toBeLessThan(1);
-    expect(under.adminRate).toBeCloseTo(K.adminBaseRate, 9);
+    // Under the cap the rate rises gently with load, from the floor to the base rate at the cap.
+    expect(under.adminRate).toBeCloseTo(adminRateAt(under.ratio), 9);
+    expect(under.adminRate).toBeLessThan(K.adminBaseRate);
+    expect(adminRateAt(0)).toBeCloseTo(K.adminFloorRate, 9);
+    expect(adminRateAt(1)).toBeCloseTo(K.adminBaseRate, 9);
+    expect(adminRateAt(0.5)).toBeLessThan(adminRateAt(0.9));
     expect(s.facilities[0].laborValue).toBe(1);
     const capBefore = capacityOf(s.facilities[0], s.tick + 1);
     for (let i = 0; i < 20; i++) build(s, 'F18', i % 3);

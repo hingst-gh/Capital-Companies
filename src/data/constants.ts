@@ -128,6 +128,9 @@ export const K = {
   cuSectorPenalty: 0.15,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,
+  /** Admin rate of a company with almost no load. Equal to adminBaseRate means flat under the cap. */
+  adminFloorRate: 0.03,
+  adminUnderPower: 1.65,
   /** Past the cap the surcharge is adminOverScale x (e^(adminOverK x share over the cap) - 1). */
   adminOverScale: 0.5,
   adminOverK: 3,

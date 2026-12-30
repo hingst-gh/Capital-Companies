@@ -1,0 +1,87 @@
+# Third-party notices
+
+Capital Companies is proprietary (see `LICENSE`). It uses the third-party components below, which
+stay under their own licenses. Ship this file with every copy of the game, because the built
+`dist/index.html` does not carry all of these notices on its own.
+
+Regenerate the dependency list before each release: `npx license-checker --summary`. As of
+2026-12-30 every dependency is under a permissive license (MIT, Apache-2.0, ISC, BSD-3-Clause,
+0BSD, BlueOak-1.0.0), except lightningcss (MPL-2.0), which is a build tool that is not modified
+and not shipped in the game. None of them require the game's own source to be published.
+
+## Shipped inside the game
+
+### React, React DOM and Scheduler (MIT)
+
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+### Tailwind CSS (MIT)
+
+MIT License
+
+Copyright (c) Tailwind Labs, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Loaded by the game at run time, not bundled
+
+### IBM Plex Sans and IBM Plex Mono
+
+Copyright (c) IBM Corp. Licensed under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org). Loaded from Google Fonts. If the fonts are ever bundled with the
+game, include the full OFL text and IBM's copyright notice with them.
+
+## Build and test tools, not shipped
+
+Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0) and their
+dependencies are used only to build and test. Their license texts are in `node_modules/` after
+`npm install`.
+
+## Data sources
+
+The shape of household spending in `src/data/households.ts` follows published tables of the
+U.S. Bureau of Labor Statistics Consumer Expenditure Survey (2019). BLS data is a U.S. government
+work in the public domain. BLS asks to be cited as the source, and this use does not imply BLS
+endorsement. The specific numbers in the game are the author's own.
+
+## Other games
+
+The design document names Capitalism Lab, Virtonomics and Sim Companies as inspirations. Those
+names are trademarks of their owners. No code, text, art or data from those games is used here,
+and Capital Companies is not affiliated with or endorsed by them.

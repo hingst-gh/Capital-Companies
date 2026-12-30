@@ -22,3 +22,8 @@ npm run build      # one self-contained dist/index.html
 - `src/app` is a plain functional UI. Visual design is being explored separately.
 
 See `TASKS.md` for what is built and what comes next.
+
+## License
+
+Proprietary. Copyright (c) 2026 Drenin Hingst. All rights reserved. No use, copying or distribution
+without written permission. See `LICENSE`, `THIRD-PARTY-NOTICES.md` and `docs/LICENSING.md`.

@@ -1,0 +1,46 @@
+Capital Companies
+Copyright (c) 2026 Drenin Hingst. All rights reserved.
+
+PROPRIETARY SOFTWARE. THIS IS NOT AN OPEN SOURCE LICENSE.
+
+1. Ownership. This repository and everything in it that was created for
+   Capital Companies (the "Work") is owned by Drenin Hingst (the "Owner"). The
+   Work includes the source code, the simulation engine, the game design
+   documents, the product and recipe catalog, tuning data and constants, user
+   interface designs, text, art and the name "Capital Companies".
+
+2. No license granted. No right or license is granted to any person, by
+   implication, estoppel or otherwise, to use, copy, modify, merge, publish,
+   distribute, sublicense, sell, host, or create derivative works of the Work,
+   in whole or in part, except under a separate written agreement signed by
+   the Owner.
+
+3. Viewing only. If you can see this repository because it is, or once was,
+   publicly visible, you may view it in a web browser. Visibility of the Work
+   does not grant any other right. Where the hosting service's terms give its
+   users limited rights to view or fork public content, those terms apply only
+   to the extent they require and no further.
+
+4. No machine learning use. The Work may not be used to train, fine-tune or
+   evaluate machine learning or artificial intelligence models without the
+   Owner's prior written permission.
+
+5. Confidentiality. Any part of the Work that is not publicly available is
+   confidential to the Owner and may not be disclosed.
+
+6. Contributions. No contribution to the Work is accepted without a written
+   agreement that assigns or licenses the contribution to the Owner.
+
+7. Third-party components. Third-party software and data used by the Work
+   remain under their own licenses, listed in THIRD-PARTY-NOTICES.md. Nothing
+   here limits rights you have under those licenses to those components.
+
+8. No warranty. THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED. IN NO EVENT SHALL THE OWNER BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY ARISING FROM THE WORK OR ITS USE.
+
+9. Reservation. All rights not expressly granted in writing by the Owner are
+   reserved. The Owner may assign these rights, for example to a company.
+
+Licensing and permission requests: contact the Owner through the GitHub
+account that hosts this repository.

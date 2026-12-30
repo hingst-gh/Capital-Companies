@@ -289,11 +289,12 @@ describe('automation and the hours cap', () => {
     build(s, 'F18');
     advance(s, 4);
     const f = s.facilities[0];
-    const wages = weeklyWages(f), cap = capacityOf(f, s.tick + 1), book = f.book;
+    // Hours are what automation cuts; the city's wage rate moves a little from week to week, so compare at the same rate.
+    const wages = weeklyWages(f) / f.wageRate!, cap = capacityOf(f, s.tick + 1), book = f.book;
     expect(automate(s, f.id)).toBeNull();
     expect(f.book).toBe(book + automationCost('F18', 1));
     advance(s, K.automationTicks);
-    expect(weeklyWages(f) / (wages * (1 - K.automationHoursCut))).toBeCloseTo(1, 3);
+    expect(weeklyWages(f) / f.wageRate! / (wages * (1 - K.automationHoursCut))).toBeCloseTo(1, 3);
     expect(hoursPerUnit('F18', 1)).toBeCloseTo(hoursPerUnit('F18') * (1 - K.automationHoursCut), 9);
     expect(Math.abs(capacityOf(f, s.tick + 1) - cap)).toBeLessThan(cap * 0.05);
     assertBalanced(s.ledger);
@@ -910,12 +911,13 @@ describe('what workers can buy', () => {
     advance(s, 24);
     expect(s.basketGap![2][2]).toBeGreaterThan(0.4);
     expect(s.basketGap![0][2]).toBeLessThan(K.basketGapNormal);
-    const before = s.econ![2].wage[2];
     const keep = K.wageBasketSens;
+    const set = (v: [number, number, number]) => { (K as { wageBasketSens: [number, number, number] }).wageBasketSens = v; refreshEconomy(s, false); };
     try {
-      (K as { wageBasketSens: [number, number, number] }).wageBasketSens = [0.25, 0.5, 0.8];
-      refreshEconomy(s, false);
+      set([0, 0, 0]);
+      const before = s.econ![2].wage[2];
+      set([0.25, 0.5, 0.8]);
       expect(s.econ![2].wage[2]).toBeGreaterThan(before * 1.2);
-    } finally { (K as { wageBasketSens: [number, number, number] }).wageBasketSens = keep; }
+    } finally { set(keep); }
   }, 120_000);
 });

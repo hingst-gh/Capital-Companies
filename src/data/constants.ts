@@ -283,7 +283,7 @@ export const K = {
    * Workers ask for more pay where they cannot buy what they want locally (Drenin, 2026-12-30): each point of a tier's
    * shopping that goes unmet above the normal level adds this much to its wage. Degreed workers are the pickiest.
    */
-  wageBasketSens: [0, 0, 0] as [number, number, number],
+  wageBasketSens: [0.25, 0.5, 0.8] as [number, number, number],
   /** The unmet share a healthy city runs at; only the excess moves wages. */
   basketGapNormal: 0.05,
   /** How fast the measured gap follows the latest week (0.1 = a tenth of the way each week). */

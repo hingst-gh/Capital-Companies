@@ -175,6 +175,25 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
   }
   return needs;
 }
+/** Weeks of inputs a building type keeps on hand: its own setting, else the company default. */
+export function parWeeksOf(s: GameState, recipe: ProductId): number {
+  return s.parByType?.[recipe] ?? s.parTicks;
+}
+/** Input stock to hold, by product: each building's weekly need times its building type's par weeks. */
+export function parTargets(s: GameState, tick: number): Map<ProductId, number> {
+  const T = tunedRecipes();
+  const par = new Map<ProductId, number>();
+  for (const f of s.facilities) {
+    const cap = capacityOf(f, tick);
+    if (cap <= 0) continue;
+    const weeks = parWeeksOf(s, f.recipe);
+    for (const i of T[f.recipe].inputs) {
+      if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
+      par.set(i.productId, (par.get(i.productId) ?? 0) + Math.ceil(cap * i.qty) * weeks);
+    }
+  }
+  return par;
+}
 function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
   const out = new Map<ProductId, number>();
   for (const f of s.facilities) out.set(f.recipe, (out.get(f.recipe) ?? 0) + capacityOf(f, tick));
@@ -194,7 +213,7 @@ function customAllowance(s: GameState, id: ProductId, city: number, tick: number
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
-function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade): void {
+function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>): void {
   const def = t.def;
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
@@ -213,7 +232,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     // Stop adding to a pile that is not selling.
     let total = 0;
     for (const x of s.facilities) if (x.recipe === f.recipe && x.buildTicksLeft === 0 && !x.paused) total += capacityOf(x, tick);
-    const unsold = (s.inv[f.recipe]?.qty ?? 0) - Math.ceil((needs.get(f.recipe) ?? 0) * s.parTicks);
+    const unsold = (s.inv[f.recipe]?.qty ?? 0) - (par.get(f.recipe) ?? 0);
     const room = Math.max(0, Math.floor((((policyOf(s, f.recipe).stockWeeks ?? K.finishedStockWeeks) * total - unsold) * cap) / Math.max(1, total)));
     if (room < limit) { limit = room; note = 'Limited by unsold stock'; }
   }
@@ -331,7 +350,7 @@ function exchangeAllowance(s: GameState, id: ProductId, tick: number): number {
   return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * K.customGrowth + cap * K.customStart);
 }
 interface Run {
-  c: GameState; pretaxBefore: number; needs: Map<ProductId, number>; own: Map<ProductId, number>;
+  c: GameState; pretaxBefore: number; needs: Map<ProductId, number>; par: Map<ProductId, number>; own: Map<ProductId, number>;
   pool: Pool; local: LocalMade; revenue: number;
   /** Sales this week by `city:product`, or `x:product` for sales to other companies. */
   soldLocal: Record<string, number>;
@@ -355,7 +374,7 @@ export function packState(s: GameState): GameState {
 
 // 1. Quote activation and timers.
 function begin(c: GameState): Run {
-  const run: Run = { c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0, soldLocal: {}, joint: false };
+  const run: Run = { c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0, soldLocal: {}, joint: false };
   c.flows = {};
   c.exceptions = [];
   for (const id of Object.keys(c.policy) as ProductId[]) {
@@ -378,6 +397,7 @@ function produce(run: Run, tick: number): void {
   const s = run.c;
   const T = tunedRecipes();
   const needs = run.needs = weeklyNeeds(s, tick);
+  const par = run.par = parTargets(s, tick);
   const pool = run.pool, local = run.local;
   const needLeft = new Map(needs);
   // 2-3. Sourcing: top storable inputs up to par.
@@ -385,7 +405,7 @@ function produce(run: Run, tick: number): void {
   for (const [id, need] of needs) {
     if (!RECIPES[id].storable) continue;
     const h = holdingOf(s, id);
-    const want = Math.ceil(need * s.parTicks) - h.qty - Math.min(own.get(id) ?? 0, need);
+    const want = (par.get(id) ?? 0) - h.qty - Math.min(own.get(id) ?? 0, need);
     if (want > 0) {
       const got = buy(s, id, want);
       addTo(h, got);
@@ -397,7 +417,7 @@ function produce(run: Run, tick: number): void {
   // 4. Production and maintenance, upstream tiers first.
   const order = [...s.facilities].sort((a, b) => TIER_ORDER[T[a.recipe].tier] - TIER_ORDER[T[b.recipe].tier] || a.id - b.id);
   for (const f of order) {
-    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local);
+    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     maintain(s, f);
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
       const demand = f.lastNote.startsWith('Limited');
@@ -436,7 +456,7 @@ function clearHouseholds(s: GameState, runs: Run[]): void {
       if (storable) {
         const h = c.inv[id];
         if (!h || h.qty <= 0 || !policyOf(c, id).sell) return;
-        const left = h.qty - Math.ceil((run.needs.get(id) ?? 0) * c.parTicks);
+        const left = h.qty - (run.par.get(id) ?? 0);
         if (left > 0) offers.push({ r, h, left, ...price(h), city: null, origins: originsOf(c, id) });
       } else {
         const p = run.pool.get(id);
@@ -521,7 +541,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
       const c = run.c;
       const h = storable ? c.inv[id] : run.pool.get(id);
       if (!h || h.qty <= 0 || (storable && !policyOf(c, id).sell)) return;
-      const left = storable ? h.qty - Math.ceil((run.needs.get(id) ?? 0) * c.parTicks) : h.qty;
+      const left = storable ? h.qty - (run.par.get(id) ?? 0) : h.qty;
       if (left <= 0) return;
       const unit = sellUnitPrice(c, id, h.quality);
       offers.push({ r, h, left, unit, score: unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, h.quality)) });
@@ -589,7 +609,7 @@ function close(run: Run, tick: number): void {
   for (const id of ALL_PRODUCT_IDS) {
     const h = s.inv[id];
     if (!h || h.qty <= 0 || !policyOf(s, id).sell) continue;
-    const reserve = Math.ceil((needs.get(id) ?? 0) * s.parTicks);
+    const reserve = run.par.get(id) ?? 0;
     const surplus = h.qty - reserve;
     if (surplus > 0 && !isConsumerProduct(id) && !run.joint) revenue += sell(s, id, h, surplus);
     const weekly = own.get(id) ?? 0;

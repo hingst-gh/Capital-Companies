@@ -134,6 +134,8 @@ export interface GameState {
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;
+  /** Weeks of inputs to keep on hand, by building type (what the building makes). Falls back to parTicks. */
+  parByType?: Partial<Record<ProductId, number>>;
   lastAdminRate: number;
 }
 

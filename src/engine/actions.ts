@@ -114,6 +114,11 @@ export function setAskOffset(s: GameState, product: ProductId, offset: number): 
   policyOf(s, product).pendingAskOffset = Math.min(1, Math.max(-0.5, offset));
   return null;
 }
+/** Internal: weeks of inputs a building type keeps on hand. Takes effect next tick. */
+export function setParWeeks(s: GameState, recipe: ProductId, weeks: number): Result {
+  (s.parByType ??= {})[recipe] = Math.min(K.maxParWeeks, Math.max(1, Math.round(weeks)));
+  return null;
+}
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */
 export function setStockWeeks(s: GameState, product: ProductId, weeks: number): Result {
   policyOf(s, product).stockWeeks = Math.min(K.maxStockWeeks, Math.max(0, Math.round(weeks)));

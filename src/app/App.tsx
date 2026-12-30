@@ -537,12 +537,18 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
         <tbody>{ids.map((id) => <tr key={id}><th scope="row">{RECIPES[id].name}</th><td>{qty(s.inv[id]!.qty)}</td><td>{s.inv[id]!.quality.toFixed(0)}</td><td>{k(s.inv[id]!.cost)}</td></tr>)}</tbody>
       </table></div>
       {ids.length === 0 && <div className="pad sub">Empty.</div>}
-      <div className="rows"><div className="ctl">
-        <span><span className="t1">Input par</span><span className="t2">weeks of supply kept on hand</span></span>
-        <button className="step" aria-label="Lower par" onClick={() => { s.parTicks = Math.max(1, s.parTicks - 1); act(null); }}>−</button>
-        <span className="v">{s.parTicks} wk</span>
-        <button className="step" aria-label="Raise par" onClick={() => { s.parTicks = Math.min(8, s.parTicks + 1); act(null); }}>+</button>
-      </div></div>
+      <Sec title="Input par" right="weeks of supply kept on hand" />
+      <div className="rows">{[...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => RECIPES[x.productId].storable)).map((id) => {
+        const weeks = E.parWeeksOf(s, id);
+        return (
+          <div className="ctl" key={id}>
+            <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{tunedRecipes()[id].inputs.filter((x) => RECIPES[x.productId].storable).map((x) => RECIPES[x.productId].name).join(', ')}</span></span>
+            <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
+            <span className="v">{weeks} wk</span>
+            <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
+          </div>
+        );
+      })}</div>
     </>
   );
 }

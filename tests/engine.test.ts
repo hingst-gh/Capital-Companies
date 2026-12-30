@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -495,6 +495,29 @@ describe('computer-run companies', () => {
     const s = newGame(6);
     setStockWeeks(s, 'F15', 999);
     expect(policyOf(s, 'F15').stockWeeks).toBe(K.maxStockWeeks);
+  });
+
+  it('keeps input par per building type', () => {
+    const T = tunedRecipes();
+    const withInput = (skip?: string) => ALL_PRODUCT_IDS.find((id) => id !== skip && T[id].inputs.some((i) => !i.optional && RECIPES[i.productId].storable))!;
+    const a = withInput(), b = withInput(a);
+    const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+    build(s, a); build(s, b);
+    advance(s, 12);
+    const tick = s.tick + 1;
+    const before = parTargets(s, tick), needs = weeklyNeeds(s, tick);
+    for (const [id, need] of needs) expect(before.get(id)).toBe(need * K.parTicks);
+    setParWeeks(s, a, 5);
+    expect(parWeeksOf(s, a)).toBe(5);
+    expect(parWeeksOf(s, b)).toBe(K.parTicks);
+    const after = parTargets(s, tick);
+    const only = (r: typeof a) => new Map(T[r].inputs.filter((i) => !i.optional).map((i) => [i.productId, Math.ceil(capacityOf(s.facilities.find((f) => f.recipe === r)!, tick) * i.qty)] as const));
+    const na = only(a), nb = only(b);
+    for (const id of new Set([...na.keys(), ...nb.keys()])) expect(after.get(id)).toBe((na.get(id) ?? 0) * 5 + (nb.get(id) ?? 0) * K.parTicks);
+    setParWeeks(s, a, 99);
+    expect(parWeeksOf(s, a)).toBe(K.maxParWeeks);
+    advance(s, 4);
+    assertBalanced(s.ledger);
   });
 
   it('charges parcel handling and extra hours on goods sold straight to households, not on services', () => {

@@ -115,6 +115,7 @@ export const K = {
   importMarkup: 1.3,
   defaultBidPremium: 0.05,
   parTicks: 2,
+  maxParWeeks: 8,
   macroAmplitude: 0.06,
   macroPeriodTicks: 144,
 

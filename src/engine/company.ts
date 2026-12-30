@@ -237,6 +237,12 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.baseSellShare) / 1000 - mine);
     if (reach < units) { units = reach; demandLimited = true; }
   }
+  if (extraSite && !t.def.storable) {
+    // A service we already run with idle hours or unsold work has no customers waiting for another site.
+    let spare = s.wip?.[recipe]?.qty ?? 0;
+    for (const f of s.facilities) if (f.recipe === recipe && f.buildTicksLeft === 0 && !f.paused && f.lastNote.startsWith('Limited')) spare += capacityOf(f, s.tick + 1) * (1 - f.lastUtil);
+    if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
+  }
   const weeklyRevenue = units * priceOf(s, recipe) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);

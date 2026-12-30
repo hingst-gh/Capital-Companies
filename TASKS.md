@@ -104,6 +104,9 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Computer-run stores price each unit at cost plus its share of the store's running cost and return, and will not stock goods far above market
 - [x] Stores use power, packaging and services only for shelf space that sold; store screens under OPS > PRICES and STOCK
 - [x] A store that cannot pay for its stock raises a CFO warning; test companies budget 1.5x the shelf stock cost before building a store
+- [ ] After that change services earn a median 20.7% a year alone (was 11.8%) and household goods makers 20 to 38%, against a 10% target; market prices rest 5 to 20% above reference. Needs a rebalance of rival pricing
+- [x] Build preview subtracts a service's idle capacity and unsold work before promising sales for another site
+- [x] A weak demand exception shows the price and Employees controls directly under it
 - [x] Services pay for inputs only on work that sells (Drenin's decision): the inputs of unsold work carry over to next week (`GameState.wip`), wages and upkeep are paid in full
 - [ ] Retail companies still run about 1% under break-even: their marketing and salon arms waste unsold capacity (older issue, not the stores)
 - [ ] Stores pay no freight to bring goods in, and a company's stock has no location (Piece 4)

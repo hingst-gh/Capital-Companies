@@ -77,9 +77,19 @@ export function automationCost(recipe: ProductId, level: number): number {
 export function crewOf(f: Facility): number {
   return normalCrew(f.recipe, f.level) * automationHoursFactor(automationOf(f));
 }
-/** The most work hours a building has room for in a week. Building size (level) sets it. */
+/** Floor area one Employee needs: personal space plus room to work. */
+export function areaPerEmployee(): number { return K.personalSpaceM2 + K.workRoomM2; }
+/** A building's floor area in m2. It grows in step with level, like output. */
+export function floorAreaM2(recipe: ProductId, level: number): number {
+  return normalCrew(recipe, level) * (K.staffMaxPct / 100) * areaPerEmployee();
+}
+/** The most Employees a building's floor area has room for. */
+export function maxEmployees(f: Facility): number {
+  return floorAreaM2(f.recipe, f.level) / areaPerEmployee();
+}
+/** The most work hours a building has room for in a week. Its floor area sets it. */
 export function maxWeeklyHours(f: Facility): number {
-  return normalCrew(f.recipe, f.level) * (K.staffMaxPct / 100) * K.hoursPerEmployeeWeek;
+  return maxEmployees(f) * K.hoursPerEmployeeWeek;
 }
 /** Staffing percent, tolerating saves made when buildings ran one to three shifts. */
 export function staffPctOf(f: Facility): number {

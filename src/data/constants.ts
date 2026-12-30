@@ -60,6 +60,10 @@ export const K = {
    */
   /** Work hours one Employee supplies in a week. Recipes state labor as hours per unit. */
   hoursPerEmployeeWeek: 40,
+  /** Floor area one Employee takes up: their own personal space (Drenin: 0.5 m2). */
+  personalSpaceM2: 0.5,
+  /** Extra floor area per Employee as room to work. With personal space this gives 1.6 m2 each. */
+  workRoomM2: 1.1,
   /** Automation: each level cuts a building's work hours per unit by this share. */
   automationHoursCut: 0.15,
   automationMaxLevel: 4,

@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -291,6 +291,8 @@ describe('automation and the hours cap', () => {
     const f = s.facilities[0];
     configure(s, f.id, { staffPct: 100000 });
     expect(weeklyHours(f)).toBeLessThanOrEqual(maxWeeklyHours(f) + 1e-9);
+    expect(floorAreaM2('F18', 2)).toBeCloseTo(2 * floorAreaM2('F18', 1), 9);
+    expect(maxEmployees(f) * (K.personalSpaceM2 + K.workRoomM2)).toBeCloseTo(floorAreaM2(f.recipe, f.level), 9);
     expect(headcount(f)).toBeCloseTo(normalCrew('F18', 1) * K.staffMaxPct / 100, 9);
   });
 });

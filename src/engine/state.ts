@@ -73,7 +73,10 @@ export interface ProductPolicy {
   stockWeeks?: number;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number }
+
+/** Buying limits for one input of one building type. Unset means no limit. */
+export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number }
 
 export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl> }
 
@@ -136,6 +139,8 @@ export interface GameState {
   parTicks: number;
   /** Weeks of inputs to keep on hand, by building type (what the building makes). Falls back to parTicks. */
   parByType?: Partial<Record<ProductId, number>>;
+  /** Buying limits by `buildingType:input`. */
+  buyLimits?: Record<string, BuyLimit>;
   lastAdminRate: number;
 }
 

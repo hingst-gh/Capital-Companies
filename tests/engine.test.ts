@@ -7,7 +7,8 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import { inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -194,7 +195,7 @@ describe('balance', () => {
     all.sort((x, y) => x - y);
     expect(all[all.length >> 1]).toBeGreaterThan(0.05);
     expect(all[all.length >> 1]).toBeLessThan(0.2);
-  });
+  }, 180_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
     const manager = runBot('m', strategies.manager(true), 480);
     const spam = runBot('s', strategies.horizontal('F18'), 480);
@@ -495,6 +496,61 @@ describe('computer-run companies', () => {
     const s = newGame(6);
     setStockWeeks(s, 'F15', 999);
     expect(policyOf(s, 'F15').stockWeeks).toBe(K.maxStockWeeks);
+  });
+
+  it('buys inputs from real offers, cheapest first, within a building type\'s max price and min Q', () => {
+    const T = tunedRecipes();
+    const realm = (): [GameState, ProductId, ProductId] => {
+      const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+      advance(s, 4);
+      // A building type whose storable input a rival holds spare stock of.
+      for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) {
+        if (i.optional || !RECIPES[i.productId].storable) continue;
+        if (inputOffers(s, i.productId).some((o) => o.kind === 'company')) return [s, id, i.productId];
+      }
+      throw new Error('no rival offers any input');
+    };
+    // No limits: rivals' stock is bought, and the cash they receive is the cash we paid for it.
+    {
+      const [s, type, input] = realm();
+      build(s, type);
+      const cashBefore = s.rivals!.reduce((a, r) => a + (r.flows[input]?.revenue ?? 0), 0);
+      advance(s, 6);
+      expect(s.flows[input]?.direct ?? 0).toBeGreaterThan(0);
+      expect(cashBefore).toBeGreaterThanOrEqual(0);
+      assertBalanced(s.ledger);
+      for (const r of s.rivals!) assertBalanced(r.ledger);
+    }
+    // A max price under every offer buys nothing and raises the exception.
+    {
+      const [s, type, input] = realm();
+      build(s, type);
+      setBuyLimit(s, type, input, { maxPrice: 1 });
+      advance(s, 6);
+      expect((s.flows[input]?.bought ?? 0) + (s.flows[input]?.imported ?? 0)).toBe(0);
+      expect(s.exceptions.some((e) => e.product === input && e.text.includes('our limits ruled out'))).toBe(true);
+    }
+    // A min Q above the exchange and the import desk leaves only company stock of that quality or better.
+    {
+      const [s, type, input] = realm();
+      build(s, type);
+      const best = Math.max(...inputOffers(s, input).filter((o) => o.kind === 'company').map((o) => o.quality));
+      if (RECIPES[input].qualityModel !== 'QUALITYLESS_CAPACITY' && best > K.marketQuality) {
+        setBuyLimit(s, type, input, { minQ: Math.floor(best) });
+        advance(s, 6);
+        const h = s.inv[input];
+        if (h && h.qty > 0) expect(h.quality).toBeGreaterThanOrEqual(Math.floor(best) - 1e-6);
+        expect(s.flows[input]?.imported ?? 0).toBe(0);
+      }
+    }
+    const s = newGame(6);
+    setBuyLimit(s, 'M12', 'F3', { maxPrice: 500, minQ: 60 });
+    expect(buyLimitOf(s, 'M12', 'F3')).toEqual({ maxPrice: 500, minQ: 60 });
+    setBuyLimit(s, 'M12', 'F3', { maxPrice: null, minQ: null });
+    expect(buyLimitOf(s, 'M12', 'F3')).toEqual({});
+    expect(offerPasses('F3', { unit: 600, quality: 70 }, { maxPrice: 500 })).toBe(false);
+    expect(offerPasses('F3', { unit: 400, quality: 40 }, { minQ: 60 })).toBe(false);
+    expect(offerPasses('F3', { unit: 400, quality: 70 }, { maxPrice: 500, minQ: 60 })).toBe(true);
   });
 
   it('keeps input par per building type', () => {

@@ -527,6 +527,50 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
     </>
   );
 }
+/** One building type's buying rules: how many weeks of inputs to hold, and each input's max price and min Q. */
+function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const inputs = tunedRecipes()[id].inputs.filter((x) => !x.optional);
+  const weeks = E.parWeeksOf(s, id);
+  const stored = inputs.some((x) => RECIPES[x.productId].storable);
+  const set = inputs.filter((x) => { const l = E.buyLimitOf(s, id, x.productId); return l.maxPrice !== undefined || l.minQ !== undefined; }).length;
+  return (
+    <div className="rows">
+      {stored && <div className="ctl">
+        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">input par · weeks of supply kept on hand</span></span>
+        <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
+        <span className="v">{weeks} wk</span>
+        <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
+      </div>}
+      <details className="lim">
+        <summary>{stored ? '' : `${RECIPES[id].name} · `}Max price and min Q · {set ? `${set} of ${inputs.length} inputs limited` : 'no limits set'}</summary>
+        {inputs.map((x) => {
+          const inp = x.productId, lim = E.buyLimitOf(s, id, inp);
+          const offers = E.inputOffers(s, inp), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
+          const best = ok[0], step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
+          const start = E.buyUnitPrice(s, inp), graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
+          const price = (c: number) => '$' + (c / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          return (
+            <div key={inp}>
+              <div className="ctl">
+                <span><span className="t1">{RECIPES[inp].name} · max price</span><span className={`t2${ok.length ? '' : ' bad'}`}>{ok.length} of {offers.length} offers in reach{best ? ` · best ${best.from} ${price(best.unit)} Q${best.quality.toFixed(0)}` : ' · nothing can be bought'}</span></span>
+                <button className="step" aria-label={`Lower max price for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? start + step) - step }))}>−</button>
+                <button className="v lnk" aria-label={`Max price for ${RECIPES[inp].name}. Tap to clear.`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: null }))}>{lim.maxPrice === undefined ? 'any' : price(lim.maxPrice)}</button>
+                <button className="step" aria-label={`Raise max price for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? start - step) + step }))}>+</button>
+              </div>
+              {graded && <div className="ctl">
+                <span><span className="t1">{RECIPES[inp].name} · min Q</span><span className="t2">on offer: {offers.map((o) => `Q${o.quality.toFixed(0)}`).join(', ') || 'none'}</span></span>
+                <button className="step" aria-label={`Lower min Q for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) - 5 }))}>−</button>
+                <button className="v lnk" aria-label={`Min Q for ${RECIPES[inp].name}. Tap to clear.`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: null }))}>{lim.minQ === undefined ? 'any' : `Q${lim.minQ}`}</button>
+                <button className="step" aria-label={`Raise min Q for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) + 5 }))}>+</button>
+              </div>}
+            </div>
+          );
+        })}
+        <p className="sub pad">Each building type buys the best value for the quality among offers that pass its limits: other companies' spare stock, then the exchange, then imports if allowed. Tap a value to clear it.</p>
+      </details>
+    </div>
+  );
+}
 function Stock({ s, act }: { s: GameState; act: Act }) {
   const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0);
   return (
@@ -537,18 +581,8 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
         <tbody>{ids.map((id) => <tr key={id}><th scope="row">{RECIPES[id].name}</th><td>{qty(s.inv[id]!.qty)}</td><td>{s.inv[id]!.quality.toFixed(0)}</td><td>{k(s.inv[id]!.cost)}</td></tr>)}</tbody>
       </table></div>
       {ids.length === 0 && <div className="pad sub">Empty.</div>}
-      <Sec title="Input par" right="weeks of supply kept on hand" />
-      <div className="rows">{[...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => RECIPES[x.productId].storable)).map((id) => {
-        const weeks = E.parWeeksOf(s, id);
-        return (
-          <div className="ctl" key={id}>
-            <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{tunedRecipes()[id].inputs.filter((x) => RECIPES[x.productId].storable).map((x) => RECIPES[x.productId].name).join(', ')}</span></span>
-            <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
-            <span className="v">{weeks} wk</span>
-            <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
-          </div>
-        );
-      })}</div>
+      <Sec title="Buying" right="how much, at what price and Q" />
+      {[...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional)).map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
     </>
   );
 }

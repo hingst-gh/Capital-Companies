@@ -78,7 +78,12 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Company-to-company sales clear together, cheapest ask first; prices follow offered against wanted
 - [x] Player sets weeks of unsold stock to hold per product (default 2, up to 26)
 - [x] Ship-to-home cost on goods sold straight to households: parcel fee and pick-and-pack hours per m3
-- [ ] Company-to-company trade has no locations or freight yet, and buyers are not limited by real supply
+- [x] Overstaffing loses output faster for cheaper labor; overhead surcharge and reduced labor value only above the Complexity cap
+- [x] Input par set per building type
+- [x] Stored non-household inputs are bought straight from other companies' spare stock (cash moves buyer to seller), best value first
+- [x] Max price and min Q per input for each building type, with an exception when the limits leave a building short
+- [ ] Household goods used as inputs still come through the exchange after households; give them real offers with retail merchandise (Piece 3)
+- [ ] Company-to-company trade has no locations or freight yet; the exchange and import desk are not limited by real supply
 - [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
 - [ ] Rivals pay dividends or reinvest (they hoard cash today)
 ### Piece 3: retail merchandise, foot traffic and brand

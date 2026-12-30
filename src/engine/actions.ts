@@ -119,6 +119,15 @@ export function setParWeeks(s: GameState, recipe: ProductId, weeks: number): Res
   (s.parByType ??= {})[recipe] = Math.min(K.maxParWeeks, Math.max(1, Math.round(weeks)));
   return null;
 }
+/** Internal: the most a building type pays for an input, and the lowest quality it accepts. `null` clears a limit. Takes effect next tick. */
+export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, lim: { maxPrice?: number | null; minQ?: number | null }): Result {
+  const all = (s.buyLimits ??= {}), key = `${recipe}:${input}`;
+  const cur = { ...all[key] };
+  if (lim.maxPrice !== undefined) { if (lim.maxPrice === null) delete cur.maxPrice; else cur.maxPrice = Math.max(1, Math.round(lim.maxPrice)); }
+  if (lim.minQ !== undefined) { if (lim.minQ === null || lim.minQ <= 0) delete cur.minQ; else cur.minQ = Math.min(100, Math.round(lim.minQ)); }
+  if (cur.maxPrice === undefined && cur.minQ === undefined) delete all[key]; else all[key] = cur;
+  return null;
+}
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */
 export function setStockWeeks(s: GameState, product: ProductId, weeks: number): Result {
   policyOf(s, product).stockWeeks = Math.min(K.maxStockWeeks, Math.max(0, Math.round(weeks)));

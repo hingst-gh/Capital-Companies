@@ -9,6 +9,8 @@ import { netIncome } from './ledger.ts';
 import { newGame } from './state.ts';
 import type { GameState } from './state.ts';
 import { automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
+import { isStore } from '../data/retail.ts';
+import { shelfStockCost } from './economy.ts';
 import { bestCityFor, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 
@@ -30,6 +32,10 @@ export interface BotResult {
 }
 
 /** Cash the bot treats as untouchable: taxes owed plus a month of running costs. */
+/** Money a bot wants on hand before building: the building, plus stock for the shelves if it is a store. */
+function buildNeed(s: GameState, recipe: ProductId): number {
+  return nextBuildCost(s, recipe) + (isStore(recipe) ? Math.round(shelfStockCost(recipe) * 1.5) : 0);
+}
 function freeCash(s: GameState, useCredit: boolean): number {
   const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
   return s.ledger.cash - owed - 25_000_00 + (useCredit ? creditAvailable(s) * 0.8 : 0);
@@ -73,7 +79,7 @@ export const strategies = {
     return (s) => {
       settleTaxes(s);
       repriceOutputs(s);
-      if (freeCash(s, useCredit) >= nextBuildCost(s, recipe) && estimate(s, recipe, 1, 100, true, 0, bestCityFor(s, recipe)).roic > HURDLE) build(s, recipe);
+      if (freeCash(s, useCredit) >= buildNeed(s, recipe) && estimate(s, recipe, 1, 100, true, 0, bestCityFor(s, recipe)).roic > HURDLE) build(s, recipe);
     };
   },
   /** Builds a chain in order, then repeats it. */
@@ -83,7 +89,7 @@ export const strategies = {
       settleTaxes(s);
       repriceOutputs(s);
       const r = chain[i % chain.length];
-      if (freeCash(s, useCredit) >= nextBuildCost(s, r) && build(s, r) === null) i++;
+      if (freeCash(s, useCredit) >= buildNeed(s, r) && build(s, r) === null) i++;
     };
   },
   /** Always buys whatever the build preview says has the best return. */
@@ -96,7 +102,7 @@ export const strategies = {
       let best: ProductId | null = null;
       let bestRoic = 0.04;
       for (const id of ALL_PRODUCT_IDS) {
-        if (!allow(id) || nextBuildCost(s, id) > cash) continue;
+        if (!allow(id) || buildNeed(s, id) > cash) continue;
         const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
         if (e.roic > bestRoic) { bestRoic = e.roic; best = id; }
       }
@@ -138,7 +144,7 @@ export const strategies = {
       let bestRoic = K.roicAtSimplest * 0.5; // hurdle: half the target return
       let act: (() => void) | null = null;
       for (const id of ALL_PRODUCT_IDS) {
-        if (!allow(id) || nextBuildCost(s, id) > cash) continue;
+        if (!allow(id) || buildNeed(s, id) > cash) continue;
         const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
         if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id); }
       }
@@ -174,7 +180,7 @@ export const strategies = {
   taxDodger(recipe: ProductId): Strategy {
     return (s) => {
       repriceOutputs(s);
-      if (s.ledger.cash - 25_000_00 >= nextBuildCost(s, recipe)) build(s, recipe);
+      if (s.ledger.cash - 25_000_00 >= buildNeed(s, recipe)) build(s, recipe);
     };
   },
 };

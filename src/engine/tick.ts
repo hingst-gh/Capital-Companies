@@ -1027,6 +1027,15 @@ function stockShelves(runs: Run[], tick: number): void {
     addTo(holdingOf(w.run.c, w.id), got);
     w.left -= got.qty;
   }
+  // Tell a company whose shelves stay thin for lack of money, not for lack of goods.
+  const flagged = new Set<GameState>();
+  for (const w of wants) {
+    const c = w.run.c;
+    if (flagged.has(c) || w.left <= 0 || spendable(c) >= valueOf(w.left, priceOf(c, w.id)) / 4) continue;
+    flagged.add(c);
+    c.exceptions.push({ level: 'bad', role: 'CFO', product: w.store, text: `${RECIPES[w.store].name} cannot pay for stock`,
+      note: 'The shelves are thin because cash and credit have run out. A store needs money for about two weeks of goods on top of its building.' });
+  }
 }
 
 /** Half-saturating effect of remembered campaigns against the size of the good's market: 0 with none, toward 1 with a lot. */

@@ -292,7 +292,7 @@ describe('automation and the hours cap', () => {
     configure(s, f.id, { staffPct: 100000 });
     expect(weeklyHours(f)).toBeLessThanOrEqual(maxWeeklyHours(f) + 1e-9);
     expect(floorAreaM2('F18', 2)).toBeCloseTo(2 * floorAreaM2('F18', 1), 9);
-    expect(maxEmployees(f) * (K.personalSpaceM2 + K.workRoomM2)).toBeCloseTo(floorAreaM2(f.recipe, f.level), 9);
+    expect(maxEmployees(f) * K.personalSpaceM2).toBeCloseTo(floorAreaM2(f.recipe, f.level), 9);
     expect(headcount(f)).toBeCloseTo(normalCrew('F18', 1) * K.staffMaxPct / 100, 9);
   });
 });

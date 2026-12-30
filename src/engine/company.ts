@@ -77,8 +77,8 @@ export function automationCost(recipe: ProductId, level: number): number {
 export function crewOf(f: Facility): number {
   return normalCrew(f.recipe, f.level) * automationHoursFactor(automationOf(f));
 }
-/** Floor area one Employee needs: personal space plus room to work. */
-export function areaPerEmployee(): number { return K.personalSpaceM2 + K.workRoomM2; }
+/** Floor area one Employee needs. */
+export function areaPerEmployee(): number { return K.personalSpaceM2; }
 /** A building's floor area in m2. It grows in step with level, like output. */
 export function floorAreaM2(recipe: ProductId, level: number): number {
   return normalCrew(recipe, level) * (K.staffMaxPct / 100) * areaPerEmployee();

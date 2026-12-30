@@ -474,7 +474,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
   }
-  if (s.ai) out.quality = Math.min(out.quality, K.aiQualityCap);
+  if (s.ai) out.quality = Math.max(0, out.quality - K.aiQualityGap);
   f.lastQuality = out.quality;
   site.output += valueOf(fresh, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
   flowOf(s, f.recipe).produced += fresh;
@@ -898,7 +898,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
       const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * machineQuality(f.condition) + (w.labor ?? 0) * K.stanceSkill[f.stance]
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
-      f.lastQuality = c.ai ? Math.min(q, K.aiQualityCap) : q;
+      f.lastQuality = c.ai ? Math.max(0, q - K.aiQualityGap) : q;
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);
       site.output += valueOf(Math.round(used * part), Math.round(priceOf(c, store) * qualityMult(store, f.lastQuality)));

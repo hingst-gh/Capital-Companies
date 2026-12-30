@@ -104,6 +104,8 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Computer-run stores price each unit at cost plus its share of the store's running cost and return, and will not stock goods far above market
 - [x] Stores use power, packaging and services only for shelf space that sold; store screens under OPS > PRICES and STOCK
 - [x] A store that cannot pay for its stock raises a CFO warning; test companies budget 1.5x the shelf stock cost before building a store
+- [x] Rivals make goods 5 quality points below a player's building (K.aiQualityGap) instead of a flat Q60 cap, which had pushed rival prices 10 to 20% above reference
+- [ ] Small-town wages are 25% below the big city and hiring there is unlimited, worth up to 12 points of return for a product that ships anywhere. Needs the city labor limit (population caps hours, wages rise as a city fills)
 - [ ] After that change services earn a median 20.7% a year alone (was 11.8%) and household goods makers 20 to 38%, against a 10% target; market prices rest 5 to 20% above reference. Needs a rebalance of rival pricing
 - [x] Build preview subtracts a service's idle capacity and unsold work before promising sales for another site
 - [x] A weak demand exception shows the price and Employees controls directly under it

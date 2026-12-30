@@ -171,6 +171,8 @@ export const K = {
   /** Two companies in each product domain, holding these shares of that domain's starting capacity. */
   /** Computer-run companies make plain goods: their output quality never exceeds this. */
   aiQualityCap: 60,
+  /** Computer-run companies make goods this many quality points below what the same building would make for a player. */
+  aiQualityGap: 5,
   /** They price as if their buildings run this full, between where they shrink and where they grow. */
   aiPlanUtil: 0.95,
   aiStorePlanUtil: 0.9,

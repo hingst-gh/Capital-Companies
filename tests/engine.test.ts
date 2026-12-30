@@ -447,7 +447,7 @@ describe('computer-run companies', () => {
       checkInvariants(c);
       for (const f of c.facilities) {
         expect(policyOf(c, f.recipe).askPrice, `${c.ai!.name} ${f.recipe}`).toBeGreaterThan(0);
-        if (f.lastQuality !== undefined) expect(f.lastQuality).toBeLessThanOrEqual(K.aiQualityCap + 1e-9);
+        if (f.lastQuality !== undefined) expect(f.lastQuality).toBeLessThanOrEqual(100 - K.aiQualityGap + 1e-9);
       }
     }
     // A stored input that rivals both make and use is offered only by real companies and the import desk.

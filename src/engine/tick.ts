@@ -400,6 +400,9 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     const room = Math.max(0, Math.floor((((policyOf(s, f.recipe).stockWeeks ?? K.finishedStockWeeks) * total - unsold) * cap) / Math.max(1, total)));
     if (room < limit) { limit = room; note = 'Limited by unsold stock'; }
   }
+  // Work a service prepared but did not sell last week is delivered first and needs no new inputs.
+  const wip = def.storable ? undefined : s.wip?.[f.recipe];
+  const ready = wip ? Math.min(Math.max(0, Math.floor(limit)), wip.qty) : 0;
   for (const i of t.inputs) {
     if (i.optional) continue;
     const storable = RECIPES[i.productId].storable;
@@ -408,10 +411,12 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       const lim = buyLimitOf(s, f.recipe, i.productId);
       for (const o of offersFor(s, i.productId, [])) if (offerPasses(i.productId, o, lim)) avail = Math.min(Number.MAX_SAFE_INTEGER, avail + o.left);
     }
-    const lim = Math.floor(avail / i.qty);
+    const lim = Math.floor(avail / i.qty) + ready;
     if (lim < limit) { limit = lim; note = `Short of ${RECIPES[i.productId].name}`; }
   }
   const runs = Math.max(0, Math.floor(limit));
+  const carried = wip && ready > 0 ? takeFrom(wip, Math.min(ready, runs)) : null;
+  const fresh = runs - (carried?.qty ?? 0);
   f.lastUtil = runs / cap;
   f.lastNote = note;
   if (runs <= 0) return;
@@ -420,9 +425,9 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const site = sitePnlOf(f);
   let qCost = 0;
   let qSum = 0;
-  for (const i of t.inputs) {
+  if (fresh > 0) for (const i of t.inputs) {
     if (i.optional) continue;
-    const need = Math.max(1, Math.round(runs * i.qty));
+    const need = Math.max(1, Math.round(fresh * i.qty));
     let used: Holding;
     if (RECIPES[i.productId].storable) {
       used = takeFrom(holdingOf(s, i.productId), need);
@@ -465,10 +470,14 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
   out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * machineQuality(f.condition)
     + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
+  if (carried) {
+    out.cost += carried.cost;
+    out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
+  }
   if (s.ai) out.quality = Math.min(out.quality, K.aiQualityCap);
   f.lastQuality = out.quality;
-  site.output += valueOf(runs, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
-  flowOf(s, f.recipe).produced += runs;
+  site.output += valueOf(fresh, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
+  flowOf(s, f.recipe).produced += fresh;
   if (sellsLocally(f.recipe)) {
     const own = Math.min(runs, needLeft.get(f.recipe) ?? 0);
     needLeft.set(f.recipe, (needLeft.get(f.recipe) ?? 0) - own);
@@ -1095,8 +1104,19 @@ function close(run: Run, tick: number): void {
   }
   for (const [id, p] of pool) {
     if (p.qty > 0 && !isConsumerProduct(id) && !isStore(id) && !run.joint) revenue += sell(s, id, p, p.qty);
-    if (p.cost > 0) post(l, { cogs: p.cost, inventory: -p.cost });
-    if (p.qty > 0 && !isStore(id)) s.exceptions.push({ level: 'info', role: 'CMO', product: id, text: `${RECIPES[id].name} output went unsold`, note: 'It cannot be stored, so the unsold part was lost.' });
+    if (p.qty > 0) {
+      // Unsold work keeps its inputs: they are used for next week's customers instead of being lost. Wages were paid in full.
+      const w = ((s.wip ??= {})[id] ??= { qty: 0, cost: 0, quality: p.quality });
+      addTo(w, p);
+      s.exceptions.push({ level: 'info', role: 'CMO', product: id, text: `${RECIPES[id].name} had spare capacity`, note: 'Staff were paid for work nobody bought. The supplies for it carry over to next week.' });
+    } else if (p.cost > 0) post(l, { cogs: p.cost, inventory: -p.cost });
+  }
+  // Supplies held for a service we no longer run are written off.
+  for (const id of Object.keys(s.wip ?? {}) as ProductId[]) {
+    const w = s.wip![id]!;
+    if (w.qty > 0 && s.facilities.some((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused)) continue;
+    if (w.cost > 0) post(l, { cogs: w.cost, inventory: -w.cost });
+    delete s.wip![id];
   }
   for (const id of Object.keys(s.inv) as ProductId[]) if (s.inv[id]!.qty <= 0 && s.inv[id]!.cost === 0) delete s.inv[id];
 

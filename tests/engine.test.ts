@@ -25,6 +25,7 @@ function checkInvariants(s: GameState): void {
     expect(Number.isFinite(h.quality)).toBe(true);
     invCost += h.cost;
   }
+  for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
   expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0));
   expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0)).toBe(0);
@@ -818,4 +819,27 @@ describe('retail stores', () => {
     checkInvariants(pushed);
     expect(setMarketing(pushed, 'M1', 5)).not.toBeNull();
   }, 120_000);
+});
+
+describe('services with spare capacity', () => {
+  it('pay for inputs only on work that sells: the inputs of unsold work carry over instead of being lost', () => {
+    const g = newGame(1, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+    for (let i = 0; i < 6; i++) build(g, 'C1', 0);
+    let made = 0, sold = 0, carriedWeeks = 0;
+    for (let t = 0; t < 60; t++) {
+      const before = { p: g.flows.C1?.produced ?? 0, s: g.flows.C1?.sold ?? 0 };
+      advanceTick(g);
+      for (const c of companiesOf(g)) checkInvariants(c);
+      const now = { p: g.flows.C1?.produced ?? 0, s: g.flows.C1?.sold ?? 0 };
+      if (now.p >= before.p) made += now.p - before.p;
+      if (now.s >= before.s) sold += now.s - before.s;
+      if ((g.wip?.C1?.qty ?? 0) > 0) carriedWeeks++;
+    }
+    const cap = g.facilities.reduce((a, f) => a + capacityOf(f, g.tick), 0);
+    expect(carriedWeeks).toBeGreaterThan(0);
+    expect(g.wip?.C1?.qty ?? 0).toBeLessThanOrEqual(cap);
+    // Inputs were used for what sold, plus at most the one week of work still waiting.
+    expect(made).toBeLessThanOrEqual(sold + cap);
+    expect(g.ledger.wages).toBeGreaterThan(0);
+  });
 });

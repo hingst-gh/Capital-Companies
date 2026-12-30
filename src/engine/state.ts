@@ -142,6 +142,8 @@ export interface GameState {
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */
   /** The going shelf price of each household good at standard quality, averaged from what stores and makers actually charged. */
+  /** Inputs already used on service work that did not sell; next week's work uses them first. */
+  wip?: Partial<Record<ProductId, Holding>>;
   shelf?: Partial<Record<ProductId, number>>;
   /** What our marketing has built up for each good, in cents of campaigns still remembered. It fades each week. */
   brand?: Partial<Record<ProductId, number>>;

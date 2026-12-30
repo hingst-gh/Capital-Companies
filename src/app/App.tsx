@@ -771,6 +771,17 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
       </div>
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
+      {ex && ex.role === 'CMO' && ex.text.includes('weak demand') && (
+        <>
+          <Sec title="Fix it here" right="applies next cycle" />
+          <div className="rows">
+            <AskStepper s={s} id={f.recipe} act={act} />
+            <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
+              <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{emp.toFixed(1)}</span>
+              <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+          </div>
+        </>
+      )}
       <div className="kpis">
         <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
         <Kpi label="Cond" value={pct(f.condition)} sub={`floor ${pct(f.maintFloor)}`} />

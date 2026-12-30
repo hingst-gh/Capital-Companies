@@ -1090,8 +1090,11 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     }
     case 'Cash from financing': {
       const a = snapAt(s, per.from).ledger, b = per.to === s.tick ? l : snapAt(s, per.to).ledger;
-      return bal([['Credit line', 'borrowed less repaid', -(b.revolver - a.revolver), { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', -(b.overdraft - a.overdraft), { fin: 'CREDIT' }],
-        ['Owner money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['Dividends', 'paid to you', -(b.dividends - a.dividends), { me: true }]], per.label);
+      // Each row names who the cash came from or went to.
+      const debt = (who: string, what: string, d: number, j: Jump): [string, string, number, Jump] => [`${who} · ${what}`, d >= 0 ? 'borrowed from them' : 'repaid to them', d, j];
+      return bal([debt('The bank', 'credit line', -(b.revolver - a.revolver), { fin: 'CREDIT' }), debt('The bank', 'overdraft', -(b.overdraft - a.overdraft), { fin: 'CREDIT' }),
+        debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }),
+        ['You, the owner · money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['You, the owner · dividends', 'paid out to you', -(b.dividends - a.dividends), { me: true }]], per.label);
     }
     case 'Net change in cash': {
       const a = snapAt(s, per.from).cf, b = per.to === s.tick ? s.cf : snapAt(s, per.to).cf;

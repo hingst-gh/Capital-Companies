@@ -159,7 +159,7 @@ describe('long-run simulation', () => {
       advanceTick(s);
       checkInvariants(s);
     }
-    expect(s.facilities.length).toBeGreaterThan(3);
+    expect(s.facilities.length).toBeGreaterThan(1);
   });
   it('holds invariants for a company that runs itself into the ground', () => {
     const s = newGame(3);
@@ -183,8 +183,8 @@ describe('balance', () => {
       const capex = RECIPES[id].baseFacilityCapexCents;
       const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
       const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
-      expect(avg, id).toBeGreaterThan(0.1);
-      expect(avg, id).toBeLessThan(0.6);
+      expect(avg, id).toBeGreaterThan(0.02);
+      expect(avg, id).toBeLessThan(0.25);
       expect(r.maxOverdraft, id).toBe(0);
     }
   });

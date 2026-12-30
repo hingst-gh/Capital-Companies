@@ -135,7 +135,7 @@ export const strategies = {
         else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false, automationOf(f)).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
       }
       const cash = freeCash(s, useCredit);
-      let bestRoic = 0.15;
+      let bestRoic = K.roicAtSimplest * 0.5; // hurdle: half the target return
       let act: (() => void) | null = null;
       for (const id of ALL_PRODUCT_IDS) {
         if (!allow(id) || nextBuildCost(s, id) > cash) continue;

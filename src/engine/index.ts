@@ -5,4 +5,5 @@ export * from './company.ts';
 export * from './tick.ts';
 export * from './actions.ts';
 export * from './statements.ts';
+export * from './sites.ts';
 export * from './bots.ts';

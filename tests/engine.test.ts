@@ -7,6 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { siteResult } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -194,5 +195,33 @@ describe('balance', () => {
     expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.5);
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
     expect(neglect.netWorth[10]).toBeLessThan(neglect.netWorth[0]);
+  });
+});
+
+describe('per-building results', () => {
+  it('charges each direct cost to exactly one building and leaves overhead at company level', () => {
+    const s = newGame(11);
+    expect(build(s, 'F1')).toBeNull();
+    expect(build(s, 'F1')).toBeNull();
+    advance(s, 96);
+    const all = s.facilities.map((f) => siteResult(s, f, 0, s.tick));
+    const sum = (k: 'wages' | 'maintenance' | 'depreciation' | 'propertyTax') => all.reduce((x, r) => x + r[k], 0);
+    expect(sum('wages')).toBe(s.ledger.wages);
+    expect(sum('maintenance')).toBe(s.ledger.maintenance);
+    expect(sum('depreciation')).toBe(s.ledger.depreciation);
+    expect(sum('propertyTax')).toBe(s.ledger.propertyTax);
+    for (const r of all) {
+      expect(r.output).toBeGreaterThan(0);
+      expect(r.contribution).toBe(r.output - r.directCost);
+      expect(Number.isInteger(r.contribution)).toBe(true);
+    }
+  });
+  it('splits a building into periods that add back to the whole', () => {
+    const s = newGame(11);
+    build(s, 'F1');
+    advance(s, 48);
+    const f = s.facilities[0];
+    const parts = [0, 12, 24, 36].map((t) => siteResult(s, f, t, t + 12).contribution);
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(siteResult(s, f, 0, 48).contribution);
   });
 });

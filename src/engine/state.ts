@@ -26,7 +26,19 @@ export interface Facility {
   lastUtil: number;
   lastQuality: number;
   lastNote: string;
+  /** Cumulative site-level results since the site was built (see sites.ts for the rule). */
+  pnl: SitePnl;
 }
+
+/**
+ * Per-building results. Output and materials are valued at the market price of the week they were
+ * made or used, so a site that feeds another of your sites is judged as if it sold at market.
+ * Admin overhead, interest and income tax stay at company level and are never allocated.
+ */
+export interface SitePnl { output: number; materials: number; wages: number; maintenance: number; depreciation: number; propertyTax: number }
+export const zeroSitePnl = (): SitePnl => ({ output: 0, materials: 0, wages: 0, maintenance: 0, depreciation: 0, propertyTax: 0 });
+/** Site results, tolerating saves made before they were tracked. */
+export function sitePnlOf(f: Facility): SitePnl { return (f.pnl ??= zeroSitePnl()); }
 
 export interface Holding { qty: number; cost: number; quality: number }
 
@@ -42,9 +54,23 @@ export interface ProductPolicy {
 
 export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number }
 
-export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows }
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl> }
 
-export interface Exception { level: 'info' | 'warn' | 'bad'; text: string; facilityId?: number; product?: ProductId }
+export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
+export interface Exception {
+  level: 'info' | 'warn' | 'bad';
+  /** The C-suite seat (or its free clerk) raising it. */
+  role: ExecRole;
+  /** Short headline. */
+  text: string;
+  /** One plain sentence on why it matters. */
+  note: string;
+  /** Money at stake in cents, if known. `perWeek` marks a weekly run-rate. */
+  amount?: number;
+  perWeek?: boolean;
+  facilityId?: number;
+  product?: ProductId;
+}
 
 export interface GameState {
   tick: number;

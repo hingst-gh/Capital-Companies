@@ -9,7 +9,7 @@ import { K } from '../data/constants.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
-import { holdingOf, policyOf } from './state.ts';
+import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
 import { baseCapex, capacityOf, complexity, creditAvailable, weeklyWages } from './company.ts';
@@ -167,6 +167,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   if (runs <= 0) return;
 
   const out: Holding = { qty: runs, cost: 0, quality: 0 };
+  const site = sitePnlOf(f);
   let qCost = 0;
   let qSum = 0;
   for (const i of t.inputs) {
@@ -181,6 +182,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       if (used.qty < need) addTo(used, buy(s, i.productId, need - used.qty));
     }
     out.cost += used.cost;
+    site.materials += valueOf(used.qty, priceOf(s, i.productId));
     if (RECIPES[i.productId].qualityModel !== 'QUALITYLESS_CAPACITY') {
       const weight = valueOf(used.qty, RECIPES[i.productId].referenceUnitPriceCents);
       qCost += weight;
@@ -195,6 +197,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       const need = Math.max(1, Math.round(runs * i.qty));
       const used = takeFrom(holdingOf(s, i.productId), need);
       out.cost += used.cost;
+      site.materials += valueOf(used.qty, priceOf(s, i.productId));
       chem = Math.max(chem, (used.qty / need) * (0.5 + used.quality / 200));
     }
   }
@@ -203,6 +206,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * f.condition
     + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
   f.lastQuality = out.quality;
+  site.output += valueOf(runs, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
   flowOf(s, f.recipe).produced += runs;
   if (def.storable) addTo(holdingOf(s, f.recipe), out);
   else {
@@ -226,6 +230,7 @@ function maintain(s: GameState, f: Facility): void {
   if (cost <= 0) return;
   post(s.ledger, { maintenance: cost, cash: -cost }, s.cf, 'operating');
   flowOf(s, oem).bought += Math.round((cost * 1000) / buyUnitPrice(s, oem));
+  sitePnlOf(f).maintenance += cost;
   f.condition += done;
 }
 
@@ -269,7 +274,7 @@ export function advanceTick(s: GameState): void {
       const got = buy(s, id, want);
       addTo(h, got);
       if (got.qty < want && h.qty < need)
-        s.exceptions.push({ level: 'warn', text: `Could not source enough ${RECIPES[id].name}`, product: id });
+        s.exceptions.push({ level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: 'The exchange and import desk could not fill our order this week.', product: id });
     }
   }
 
@@ -279,10 +284,17 @@ export function advanceTick(s: GameState): void {
   for (const f of order) {
     runFacility(s, f, T[f.recipe], tick, pool, needs);
     maintain(s, f);
-    if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote)
-      s.exceptions.push({ level: 'warn', text: `${RECIPES[f.recipe].facilityName}: ${f.lastNote} (${Math.round(f.lastUtil * 100)}% utilised)`, facilityId: f.id });
+    if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
+      const demand = f.lastNote.startsWith('Limited');
+      const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
+      s.exceptions.push({ level: 'warn', role: demand ? 'CMO' : 'CPO', facilityId: f.id, amount: lost, perWeek: true,
+        text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${demand ? 'weak demand' : f.lastNote.toLowerCase()}`,
+        note: demand ? 'Buyers take less at our ask. Cut the price or drop a shift.' : 'An input ran out, so the line stood idle part of the week.' });
+    }
     if (f.buildTicksLeft === 0 && f.condition < f.maintFloor - 0.02)
-      s.exceptions.push({ level: 'warn', text: `${RECIPES[f.recipe].facilityName}: condition ${Math.round(f.condition * 100)}% is under its floor`, facilityId: f.id });
+      s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
+        text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,
+        note: 'Repairs could not reach the floor because cash ran short. Quality and output fall.' });
   }
 
   // 5. Sales.
@@ -295,18 +307,20 @@ export function advanceTick(s: GameState): void {
     if (surplus > 0) revenue += sell(s, id, h, surplus);
     const weekly = own.get(id) ?? 0;
     if (weekly > 0 && h.qty - reserve > weekly * 4)
-      s.exceptions.push({ level: 'warn', text: `${RECIPES[id].name} is piling up unsold (${Math.round((h.qty - reserve) / weekly)} weeks of output)`, product: id });
+      s.exceptions.push({ level: 'warn', role: 'CMO', product: id, amount: h.cost,
+        text: `${RECIPES[id].name} unsold · ${Math.round((h.qty - reserve) / weekly)} wk of output`,
+        note: 'Stock is piling up at our ask. Cash is tied up until it sells.' });
   }
   for (const [id, p] of pool) {
     if (p.qty > 0) revenue += sell(s, id, p, p.qty);
     if (p.cost > 0) post(l, { cogs: p.cost, inventory: -p.cost });
-    if (p.qty > 0) s.exceptions.push({ level: 'info', text: `${RECIPES[id].name}: some output went unsold and was lost`, product: id });
+    if (p.qty > 0) s.exceptions.push({ level: 'info', role: 'CMO', product: id, text: `${RECIPES[id].name} output went unsold`, note: 'It cannot be stored, so the unsold part was lost.' });
   }
   for (const id of Object.keys(s.inv) as ProductId[]) if (s.inv[id]!.qty <= 0 && s.inv[id]!.cost === 0) delete s.inv[id];
 
   // 6. Weekly accruals.
   let wages = 0;
-  for (const f of s.facilities) wages += weeklyWages(f);
+  for (const f of s.facilities) { const w = weeklyWages(f); wages += w; sitePnlOf(f).wages += w; }
   if (wages) post(l, { wages, cash: -wages }, s.cf, 'operating');
   const cu = complexity(s);
   s.lastAdminRate = cu.adminRate;
@@ -321,7 +335,10 @@ export function advanceTick(s: GameState): void {
     const d = Math.min(f.book - f.accumDep, Math.ceil(f.book / K.depreciationTicks));
     f.accumDep += d;
     dep += d;
-    propertyTax += Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);
+    const pt = Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);
+    propertyTax += pt;
+    sitePnlOf(f).depreciation += d;
+    sitePnlOf(f).propertyTax += pt;
   }
   if (dep) post(l, { depreciation: dep, accumDep: -dep });
   if (propertyTax) post(l, { propertyTax, taxesPayable: -propertyTax });
@@ -356,7 +373,7 @@ export function advanceTick(s: GameState): void {
       post(l, { taxesDuePriorYear: due, interest: fee, taxLoan: -(due + fee) });
       s.tax.ytdPretax -= fee;
       s.taxLoan = { ticksLeft: K.taxLoanTicks, rate: K.baseRate + K.taxLoanSpread };
-      s.exceptions.push({ level: 'bad', text: `Unpaid taxes of ${(due / 100).toFixed(0)} became a Government Tax Loan` });
+      s.exceptions.push({ level: 'bad', role: 'CFO', amount: due + fee, text: 'Unpaid tax became a Government Tax Loan', note: `It now amortises over ${K.taxLoanTicks} weeks with a ${Math.round(K.taxLoanFee * 100)}% fee added.` });
     }
   }
   if (tick % K.ticksPerYear === 0) {
@@ -364,13 +381,16 @@ export function advanceTick(s: GameState): void {
     if (locked) post(l, { taxesPayable: locked, taxesDuePriorYear: -locked });
     s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: K.taxGraceTicks };
   }
-  if (tick % K.ticksPerMonth === 0) s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf } });
+  if (tick % K.ticksPerMonth === 0) s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])) });
 
   if (l.taxesDuePriorYear < 0)
-    s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', text: `Prior-year taxes of $${Math.round(-l.taxesDuePriorYear / 100).toLocaleString()} are due in ${s.tax.graceTicksLeft} weeks` });
-  if (l.overdraft < 0) s.exceptions.push({ level: 'bad', text: `Overdraft of $${Math.round(-l.overdraft / 100).toLocaleString()} at penalty interest` });
+    s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', role: 'CFO', amount: -l.taxesDuePriorYear,
+      text: `Q1 tax due in ${s.tax.graceTicksLeft} wk`, note: `Pay within ${s.tax.graceTicksLeft} weeks or it becomes a loan.` });
+  if (l.overdraft < 0) s.exceptions.push({ level: 'bad', role: 'CFO', amount: -l.overdraft, text: 'Overdraft at penalty interest', note: 'Cash and the credit line ran out. Raise cash or cut costs.' });
   else if (l.cash < -(l.taxesPayable + l.taxesDuePriorYear))
-    s.exceptions.push({ level: 'info', text: 'Cash is below taxes owed to date' });
+    s.exceptions.push({ level: 'info', role: 'CFO', amount: -(l.taxesPayable + l.taxesDuePriorYear) - l.cash, text: 'Cash is below taxes owed', note: 'Part of the tax bill is already spent. Plan how to cover it.' });
+  const rank = { bad: 0, warn: 1, info: 2 };
+  s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
 
   refreshPrices(s);
   assertBalanced(l);

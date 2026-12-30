@@ -1,3 +1,8 @@
+/**
+ * Sandbox UI in the approved "Terminal, revised" (B2) design. Screens here cover what the engine
+ * supports today; settings, personal wealth, skills, education and building comparison are not
+ * designed or decided yet.
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
@@ -5,31 +10,43 @@ import type { ProductId } from '../data/recipes.ts';
 import { K, touchTuning } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import * as E from '../engine/index.ts';
-import type { GameState, Facility, Statements } from '../engine/index.ts';
+import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 
 const SAVE_KEY = 'capital-companies-sandbox-v1';
-const usd = (c: number) => (c < 0 ? '-$' : '$') + Math.abs(Math.round(c / 100)).toLocaleString();
-const usdK = (c: number) => {
-  const d = Math.abs(c) / 100;
-  const s = d >= 1e6 ? (d / 1e6).toFixed(2) + 'M' : d >= 1e4 ? (d / 1e3).toFixed(0) + 'k' : Math.round(d).toLocaleString();
-  return (c < 0 ? '-$' : '$') + s;
-};
-const price = (c: number) => '$' + (c / 100).toLocaleString(undefined, { minimumFractionDigits: c < 100000 ? 2 : 0, maximumFractionDigits: c < 100000 ? 2 : 0 });
-const pct = (x: number, d = 0) => (x * 100).toFixed(d) + '%';
-const units = (milli: number) => (milli / 1000).toLocaleString(undefined, { maximumFractionDigits: milli < 100000 ? 1 : 0 });
-const DOMAIN_LABEL: Record<string, string> = {
-  ENERGY_UTILITIES: 'Energy', FOOD_BEV_HOSPITALITY: 'Food', MANUFACTURING_LOGISTICS: 'Manufacturing', TECH_SOFTWARE: 'Tech',
-  REAL_ESTATE_CONSTRUCTION: 'Real estate', MEDIA_CREATIVE_RETAIL: 'Media & retail', FINANCIAL_SERVICES: 'Finance',
-};
+const UI_KEY = 'capital-companies-ui-v1';
+const COMPANY = 'FOUNDER & CO LLC';
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const ROLE_COLOR: Record<ExecRole, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)' };
+const DOMAINS: [string, string][] = [
+  ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'],
+  ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FIN'],
+];
 
-function load(): GameState | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? (JSON.parse(raw) as GameState) : null;
-  } catch {
-    return null;
-  }
+// --- formatting -------------------------------------------------------------------------
+/** Compact money: 396.6k, 1.62M, -940. */
+function k(c: number, sign = false): string {
+  const d = Math.abs(c) / 100;
+  const body = d >= 1e6 ? (d / 1e6).toFixed(2) + 'M' : d >= 1e3 ? (d / 1e3).toFixed(1) + 'k' : d.toFixed(0);
+  return (c < 0 ? '−' : sign && c > 0 ? '+' : '') + body;
+}
+const usd = (c: number) => (c < 0 ? '−$' : '$') + Math.abs(Math.round(c / 100)).toLocaleString();
+const px = (c: number) => (c >= 100000 ? Math.round(c / 100).toLocaleString() : (c / 100).toFixed(2));
+const pct = (x: number, d = 0) => (Number.isFinite(x) ? (x * 100).toFixed(d).replace('-', '−') + '%' : 'n/a');
+const qty = (milli: number) => (milli / 1000).toLocaleString(undefined, { maximumFractionDigits: milli < 100000 ? 1 : 0 });
+const delta = (a: number, b: number) => (b === 0 ? NaN : a / b - 1);
+function dpct(x: number): string {
+  return Number.isFinite(x) ? (x > 0 ? '+' : '') + pct(x, 1) : '';
+}
+
+// --- persistence ------------------------------------------------------------------------
+interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[] }
+const DEFAULT_UI: UiPrefs = { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] };
+function loadJson<T>(key: string): T | null {
+  try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
+}
+function saveJson(key: string, v: unknown): void {
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage may be unavailable */ }
 }
 function fresh(): GameState {
   const s = E.newGame(Math.floor(Math.random() * 1e9) + 1);
@@ -37,414 +54,665 @@ function fresh(): GameState {
   return s;
 }
 
-type Tab = 'brief' | 'ops' | 'markets' | 'finance' | 'personal';
+// --- periods ----------------------------------------------------------------------------
+function snapAt(s: GameState, tick: number): Snapshot {
+  let best = s.history[0];
+  for (const h of s.history) if (h.tick <= tick) best = h;
+  return best;
+}
+function periodLabel(endTick: number, n: number): string {
+  const d = E.dateOf(Math.max(1, endTick));
+  return n === 4 ? `${MONTHS[d.month - 1]} Y${d.year}` : n === 12 ? `Q${d.season + 1} Y${d.year}` : `Y${d.year}`;
+}
+interface Compared { cur: Statements; cmp: Statements | null; curLabel: string; cmpLabel: string; closed: boolean }
+/** The last closed period of `n` weeks and the period it is compared with. */
+function compare(s: GameState, n: number, versus: UiPrefs['versus']): Compared {
+  const end = Math.floor(s.tick / 4) * 4;
+  if (end < n) {
+    const live: Snapshot = { tick: s.tick, ledger: s.ledger, cf: s.cf };
+    return { cur: E.statementsBetween(s.history[0], live), cmp: null, curLabel: 'to date', cmpLabel: '', closed: false };
+  }
+  const cur = E.statementsBetween(snapAt(s, end - n), snapAt(s, end));
+  let cmp: Statements | null = null;
+  let cmpLabel = '';
+  if (versus === 'prior' && end - 2 * n >= 0) { cmp = E.statementsBetween(snapAt(s, end - 2 * n), snapAt(s, end - n)); cmpLabel = periodLabel(end - n, n); }
+  if (versus === 't12m') { cmp = E.statementsBetween(snapAt(s, Math.max(0, end - 48)), snapAt(s, end)); cmpLabel = 'Last 12M'; }
+  if (versus === 'yoy' && end - 48 - n >= 0) { cmp = E.statementsBetween(snapAt(s, end - 48 - n), snapAt(s, end - 48)); cmpLabel = periodLabel(end - 48, n); }
+  return { cur, cmp, curLabel: periodLabel(end, n), cmpLabel, closed: true };
+}
+/** The last closed period of `n` weeks for building results, or everything so far before one has closed. */
+function sitePeriod(s: GameState, n: number): { from: number; to: number; label: string } {
+  const end = Math.floor(s.tick / 4) * 4;
+  return end >= n ? { from: end - n, to: end, label: periodLabel(end, n) } : { from: 0, to: s.tick, label: 'to date' };
+}
+function investedCapital(s: GameState): number {
+  return E.equity(s.ledger) - s.ledger.revolver - s.ledger.overdraft - s.ledger.taxLoan;
+}
+function roic(s: GameState): number {
+  const st = E.trailing(s, 48);
+  const weeks = Math.max(4, st.toTick - st.fromTick);
+  const cap = investedCapital(s);
+  return cap > 0 ? ((st.income.ebit * (1 - K.corpTaxRate)) * 48) / weeks / cap : NaN;
+}
+
+type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
+type Act = (r: string | null) => void;
 
 export function App({ restored }: { restored: GameState | null }) {
   const game = useRef<GameState>(null as unknown as GameState);
-  if (!game.current) game.current = restored ?? load() ?? fresh();
+  if (!game.current) game.current = restored ?? loadJson<GameState>(SAVE_KEY) ?? fresh();
   const s = game.current;
   const [, setV] = useState(0);
+  const [ui, setUiState] = useState<UiPrefs>(() => ({ ...DEFAULT_UI, ...(loadJson<UiPrefs>(UI_KEY) ?? {}) }));
   const [tab, setTab] = useState<Tab>('brief');
+  const [site, setSite] = useState<number | null>(null);
   const [toast, setToast] = useState('');
   const [auto, setAuto] = useState(0);
   const [tuning, setTuning] = useState(false);
-  const [confirmNew, setConfirmNew] = useState(false);
-  const [help, setHelp] = useState<string | null>(null);
 
-  const commit = () => {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(game.current)); } catch { /* storage may be unavailable */ }
-    setV((v) => v + 1);
-  };
-  const act = (r: string | null) => { if (r) setToast(r); commit(); };
+  const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
+  const commit = () => { saveJson(SAVE_KEY, game.current); setV((v) => v + 1); };
+  const act: Act = (r) => { if (r) setToast(r); commit(); };
   const step = (n: number) => {
     try { E.advance(game.current, n); } catch (e) { setToast('Engine error: ' + (e as Error).message); setAuto(0); }
     commit();
   };
   useEffect(() => { window.claude?.hot?.snapshot(() => ({ game: game.current })); }, []);
-  useEffect(() => {
-    if (!auto) return;
-    const t = setInterval(() => step(1), auto);
-    return () => clearInterval(t);
-  });
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(''), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
+  useEffect(() => { if (!auto) return; const t = setInterval(() => step(1), auto); return () => clearInterval(t); });
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
 
   const d = E.dateOf(s.tick + 1);
+  const opsCount = s.exceptions.filter((e) => e.role !== 'CFO').length;
+  const finCount = s.exceptions.filter((e) => e.role === 'CFO').length;
+  const openException = (e: Exception) => {
+    if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
+    else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'CREDIT' }); setTab('fin'); }
+    else { setSite(null); setUi({ ops: 'PRICES' }); setTab('ops'); }
+  };
+  const nav: [Tab, string, number][] = [['brief', 'BRIEF', s.exceptions.length], ['ops', 'OPS', opsCount], ['mkts', 'MKTS', 0], ['fin', 'FIN', finCount], ['me', 'ME', 0]];
   return (
-    <div className="mx-auto flex h-full max-w-xl flex-col">
-      <header className="border-b border-slate-700 bg-slate-900 px-3 pb-2 pt-2 text-xs">
-        <div className="num flex flex-wrap items-center gap-x-2 text-slate-300">
-          <span className="font-semibold text-sky-300">Y{d.year} M{d.month} W{d.week}</span>
-          <span>{d.seasonName}</span><span>{E.macroPhase(s.tick + 1)}</span><span>Base {pct(K.baseRate, 1)}</span>
-          <span className="ml-auto text-slate-500">Sandbox</span>
-        </div>
-        <div className="mt-1.5 flex gap-1 overflow-x-auto">
-          {[[1, '+1 Wk'], [4, '+1 Mo'], [12, '+1 Qtr'], [48, '+1 Yr']].map(([n, label]) => (
-            <Btn key={n} onClick={() => step(n as number)}>{label}</Btn>
-          ))}
-          <Btn active={auto > 0} onClick={() => setAuto(auto === 0 ? 800 : auto === 800 ? 200 : 0)}>
-            {auto === 0 ? 'Auto' : auto === 800 ? 'Auto 1x' : 'Auto 4x'}
-          </Btn>
-          <Btn onClick={() => setTuning(true)}>Tune</Btn>
-          <Btn onClick={() => setConfirmNew(true)}>New</Btn>
-        </div>
-      </header>
-
-      <main className="flex-1 overflow-y-auto px-3 py-3">
-        {tab === 'brief' && <Brief s={s} go={setTab} />}
-        {tab === 'ops' && <Ops s={s} act={act} />}
-        {tab === 'markets' && <Markets s={s} />}
-        {tab === 'finance' && <Finance s={s} act={act} help={setHelp} />}
-        {tab === 'personal' && <Personal s={s} act={act} />}
-      </main>
-
-      {toast && <div className="absolute inset-x-0 bottom-16 mx-auto w-fit max-w-[90%] rounded bg-amber-500 px-3 py-2 text-sm font-medium text-slate-900 shadow-lg">{toast}</div>}
-      <nav className="grid grid-cols-5 border-t border-slate-700 bg-slate-900 text-xs">
-        {([['brief', 'Brief'], ['ops', 'Operations'], ['markets', 'Markets'], ['finance', 'Finance'], ['personal', 'Personal']] as [Tab, string][]).map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)} className={'py-3 ' + (tab === k ? 'bg-slate-800 font-semibold text-sky-300' : 'text-slate-400')}>
-            {label}{k === 'brief' && s.exceptions.length > 0 && <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-slate-900">{s.exceptions.length}</span>}
-          </button>
-        ))}
+    <div className="app">
+      <div className="hdr"><span style={{ fontWeight: 600 }}>{COMPANY}</span><span className="muted">{MONTHS[d.month - 1]} Y{d.year} · WK {d.week} · {d.seasonName.toUpperCase()} · {(K.baseRate * 100).toFixed(2)}%</span></div>
+      <div className="clock">
+        <span className="lbl amber" style={{ width: 34 }}>SBX</span>
+        {([[1, '+1W'], [4, '+4W'], [12, '+12W'], [48, '+48W']] as [number, string][]).map(([n, l]) => <button key={n} className={'cbtn' + (n === 1 ? ' on' : '')} onClick={() => step(n)}>{l}</button>)}
+        <button className={'cbtn' + (auto ? ' on' : '')} onClick={() => setAuto(auto === 0 ? 800 : auto === 800 ? 200 : 0)}>{auto === 0 ? 'AUTO' : auto === 800 ? '1×' : '4×'}</button>
+        <button className="cbtn" onClick={() => setTuning(true)}>TUNE</button>
+      </div>
+      {tab === 'brief' && <Brief s={s} ui={ui} setUi={setUi} open={openException} go={setTab} />}
+      {tab === 'ops' && (site !== null && s.facilities.some((f) => f.id === site)
+        ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
+        : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
+      {tab === 'mkts' && <Markets s={s} />}
+      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} />}
+      {tab === 'me' && <Me s={s} act={act} reset={() => { game.current = fresh(); setAuto(0); setSite(null); setTab('brief'); commit(); }} />}
+      {toast && <div className="toast">{toast}</div>}
+      <nav className="nav" aria-label="Main">
+        {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => { setTab(key); if (key === 'ops') setSite(null); }}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
-
-      {help && <Sheet title={help} onClose={() => setHelp(null)}><p className="text-sm leading-relaxed text-slate-300">{GLOSSARY[help]}</p></Sheet>}
       {tuning && <Tuning onClose={() => { setTuning(false); commit(); }} />}
-      {confirmNew && (
-        <Sheet title="Start a new game?" onClose={() => setConfirmNew(false)}>
-          <p className="mb-3 text-sm text-slate-300">This replaces the current company with a fresh one.</p>
-          <Btn onClick={() => { game.current = fresh(); setConfirmNew(false); setAuto(0); setTab('brief'); commit(); }}>Start over</Btn>
-        </Sheet>
-      )}
     </div>
   );
 }
 
-// --- shared bits ------------------------------------------------------------------------
-function Btn({ children, onClick, active, disabled }: { children: ReactNode; onClick: () => void; active?: boolean; disabled?: boolean }) {
+// --- shared pieces ----------------------------------------------------------------------
+function Badge({ role }: { role: ExecRole }) {
   return (
-    <button disabled={disabled} onClick={onClick}
-      className={'whitespace-nowrap rounded border px-1.5 py-1.5 text-xs font-medium ' + (active ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-slate-600 bg-slate-800 text-slate-200 active:bg-slate-700')}>
-      {children}
-    </button>
+    <span className="badge" style={{ color: ROLE_COLOR[role] ?? 'var(--coo)' }}>
+      <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 11a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>{role}
+    </span>
   );
 }
-function Card({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {
+function Chev({ dir = 'r' }: { dir?: 'r' | 'd' | 'u' | 'l' }) {
+  const path = { r: 'M9 6l6 6-6 6', d: 'M6 9l6 6 6-6', u: 'M6 15l6-6 6 6', l: 'M15 6l-6 6 6 6' }[dir];
+  return <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><path d={path} /></svg>;
+}
+function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return <div className="kpi"><span className="lbl">{label}</span><b>{value}</b><i className={tone}>{sub ?? '\u00a0'}</i></div>;
+}
+function Sec({ title, right }: { title: string; right?: ReactNode }) {
+  return <div className="sec"><h2>{title}</h2>{typeof right === 'string' ? <span>{right}</span> : right}</div>;
+}
+function NotesToggle({ ui, setUi }: { ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void }) {
+  return <button className={'toggle' + (ui.notes ? ' on' : '')} aria-pressed={ui.notes} onClick={() => setUi({ notes: !ui.notes })}>EXEC NOTES <u /></button>;
+}
+/** An executive's read of a section: hidden until asked for, and placed under the numbers. */
+function ExecRead({ role, text }: { role: ExecRole; text: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section className="mb-3 rounded-lg border border-slate-700 bg-slate-900/70 p-3">
-      {(title || right) && <div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold text-slate-100">{title}</h2>{right}</div>}
-      {children}
-    </section>
+    <button className={'read' + (open ? ' open' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Badge role={role} />
+      <span style={{ flex: 1 }}>{open ? text : `${role}'S READ · HIDDEN`}</span>
+      {!open && <span className="amber">SHOW</span>}<Chev dir={open ? 'u' : 'd'} />
+    </button>
   );
 }
 function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/60" onClick={onClose}>
-      <div className="max-h-[85%] w-full max-w-xl overflow-y-auto rounded-t-xl border border-slate-600 bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold">{title}</h2><Btn onClick={onClose}>Close</Btn></div>
-        {children}
-      </div>
-    </div>
+    <div className="sheet" onClick={onClose}><div onClick={(e) => e.stopPropagation()}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}><span className="lbl amber" style={{ fontWeight: 600 }}>{title}</span><button className="btn sm" onClick={onClose}>CLOSE</button></div>
+      {children}
+    </div></div>
   );
 }
-function Row({ label, value, bold, tone, onClick }: { label: string; value: string; bold?: boolean; tone?: 'good' | 'bad'; onClick?: () => void }) {
+interface Line { label: string; get: (st: Statements) => number; bold?: boolean; sub?: boolean; costUp?: boolean; hideZero?: boolean }
+function StatementTable({ lines, c, help, selected }: { lines: Line[]; c: Compared; help: (k: string) => void; selected: string | null }) {
   return (
-    <div onClick={onClick} className={'flex justify-between py-1 text-sm ' + (bold ? 'border-t border-slate-700 font-semibold ' : '') + (onClick ? 'cursor-pointer active:bg-slate-800' : '')}>
-      <span className={onClick ? 'underline decoration-slate-600 decoration-dotted underline-offset-4' : ''}>{label}</span>
-      <span className={'num ' + (tone === 'bad' ? 'text-rose-400' : tone === 'good' ? 'text-emerald-400' : '')}>{value}</span>
-    </div>
+    <div className="tw"><table className="t">
+      <thead><tr><th scope="col" style={{ width: '40%' }}>Line</th><th scope="col">{c.closed ? 'Current' : 'To date'}</th>{c.cmp && <><th scope="col">{c.cmpLabel}</th><th scope="col">Δ</th></>}</tr></thead>
+      <tbody>{lines.map((ln) => {
+        const a = ln.get(c.cur), b = c.cmp ? ln.get(c.cmp) : 0;
+        if (ln.hideZero && a === 0 && b === 0) return null;
+        const dx = c.cmp && c.cmpLabel !== 'Last 12M' ? delta(a, b) : NaN;
+        const worse = Number.isFinite(dx) && Math.abs(dx) >= 0.0005 && (ln.costUp ? (Math.abs(a) > Math.abs(b)) : a < b);
+        const better = Number.isFinite(dx) && Math.abs(dx) >= 0.0005 && !worse;
+        return (
+          <tr key={ln.label} className={(ln.bold ? 'b ' : '') + (ln.sub ? 's ' : '') + (selected === ln.label ? 'sel ' : '') + (GLOSSARY[ln.label] ? 'tap' : '')} onClick={GLOSSARY[ln.label] ? () => help(ln.label) : undefined}>
+            <th scope="row">{ln.label}</th><td>{k(a)}</td>
+            {c.cmp && <><td>{k(b)}</td><td className={worse ? 'bad' : better ? 'good' : ''}>{dpct(dx)}</td></>}
+          </tr>
+        );
+      })}</tbody>
+    </table></div>
   );
 }
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return <div className="rounded border border-slate-700 bg-slate-800/60 p-2"><div className="text-[11px] text-slate-400">{label}</div><div className="num text-base font-semibold">{value}</div>{sub && <div className="num text-[11px] text-slate-400">{sub}</div>}</div>;
-}
-function Spark({ data }: { data: number[] }) {
-  if (data.length < 2) return <svg width="56" height="18" />;
-  const lo = Math.min(...data), hi = Math.max(...data), span = hi - lo || 1;
-  const pts = data.map((v, i) => `${(i / (data.length - 1)) * 56},${17 - ((v - lo) / span) * 16}`).join(' ');
-  return <svg width="56" height="18"><polyline points={pts} fill="none" stroke={data[data.length - 1] >= data[0] ? '#34d399' : '#fb7185'} strokeWidth="1.5" /></svg>;
+const IS_LINES: Line[] = [
+  { label: 'Revenue', get: (x) => x.income.revenue },
+  { label: 'Cost of goods sold', get: (x) => -x.income.cogs, costUp: true },
+  { label: 'Gross profit', get: (x) => x.income.grossProfit, bold: true },
+  { label: 'Wages', get: (x) => -x.income.wages, costUp: true, sub: true },
+  { label: 'Maintenance', get: (x) => -x.income.maintenance, costUp: true, sub: true },
+  { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
+  { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
+  { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
+  { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
+  { label: 'Interest', get: (x) => -x.income.interest, costUp: true },
+  { label: 'Loss on disposals', get: (x) => -x.income.disposal, costUp: true, hideZero: true },
+  { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
+  { label: 'Net income', get: (x) => x.income.netIncome, bold: true },
+];
+const BS_LINES: Line[] = [
+  { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
+  { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
+  { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
+  { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
+  { label: 'Paid-in capital', get: (x) => x.balance.paidIn }, { label: 'Retained earnings', get: (x) => x.balance.retained },
+  { label: 'Total equity', get: (x) => x.balance.equity, bold: true },
+];
+const CF_LINES: Line[] = [
+  { label: 'Cash from operations', get: (x) => x.cash.operating }, { label: 'Cash from investing', get: (x) => x.cash.investing },
+  { label: 'Cash from financing', get: (x) => x.cash.financing }, { label: 'Net change in cash', get: (x) => x.cash.net, bold: true },
+];
+const BRIEF_LINES: Line[] = [
+  IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
+  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.depreciation + x.income.propertyTax), costUp: true },
+  IS_LINES[12],
+];
+function cfoRead(c: Compared): string {
+  const i = c.cur.income;
+  if (i.revenue === 0) return 'No sales in this period yet, so there is nothing to read.';
+  const margin = `Net margin is ${pct(i.netIncome / i.revenue, 1)}.`;
+  if (!c.cmp || c.cmpLabel === 'Last 12M' || c.cmp.income.revenue === 0) return `${i.netIncome >= 0 ? 'We made' : 'We lost'} $${k(Math.abs(i.netIncome))} on $${k(i.revenue)} of sales. ${margin}`;
+  const p = c.cmp.income;
+  const rev = delta(i.revenue, p.revenue), cost = delta(i.revenue - i.netIncome, p.revenue - p.netIncome);
+  const verdict = i.netIncome > p.netIncome ? 'so profit rose' : i.netIncome < p.netIncome ? 'so profit slipped' : 'so profit held';
+  return `Sales ${rev >= 0 ? 'grew' : 'fell'} ${pct(Math.abs(rev))} and costs ${cost >= 0 ? 'grew' : 'fell'} ${pct(Math.abs(cost))}, ${verdict}. ${margin}`;
 }
 
-// --- 1. Executive brief ----------------------------------------------------------------
-function Brief({ s, go }: { s: GameState; go: (t: Tab) => void }) {
-  const m = E.trailing(s, 4).income;
+// --- 1. Executive brief ------------------------------------------------------------------
+function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; open: (e: Exception) => void; go: (t: Tab) => void }) {
+  const c = compare(s, 4, 'prior');
+  const i = c.cur.income, p = c.cmp?.income;
   const cu = E.complexity(s);
-  const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
+  const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear), due = -s.ledger.taxesDuePriorYear;
+  const debt = -(s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan);
+  const prev = s.history.length ? snapAt(s, s.tick - 1) : null;
+  const wk = prev && prev.tick === s.tick - 1 ? s.ledger.cash - prev.ledger.cash : null;
+  const gm = i.revenue ? i.grossProfit / i.revenue : NaN, pgm = p && p.revenue ? p.grossProfit / p.revenue : NaN;
+  const top = s.exceptions[0];
+  const focus = s.facilities.length === 0
+    ? 'No operations yet. Build a first facility under OPS, then advance the clock.'
+    : `${i.revenue === 0 ? 'Not selling yet' : i.netIncome >= 0 ? 'Profitable' : 'Losing money'}${s.exceptions.length ? `, with ${s.exceptions.length} item${s.exceptions.length > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${top ? ` First: ${top.text.toLowerCase()}.` : ''}${due > 0 ? ` Pay $${k(due)} tax within ${s.tax.graceTicksLeft} weeks.` : ''}`;
+  const r = roic(s);
   return (
-    <>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        <Stat label="Corporate cash" value={usd(s.ledger.cash)} sub={`Taxes owed ${usdK(owed)}`} />
-        <Stat label="Founder net worth" value={usd(E.founderNetWorth(s))} />
-        <Stat label="Revenue, last month" value={usdK(m.revenue)} />
-        <Stat label="Net income, last month" value={usdK(m.netIncome)} sub={m.revenue ? `Margin ${pct(m.netIncome / m.revenue, 1)}` : undefined} />
+    <div className="body">
+      <div className="focus"><span className="lbl amber" style={{ fontWeight: 600 }}>Focus this week</span><h1>{focus}</h1></div>
+      <div className="kpis">
+        <Kpi label="Cash" value={k(s.ledger.cash)} sub={wk === null ? undefined : `${k(wk, true)} wk`} tone={wk !== null && wk < 0 ? 'bad' : 'good'} />
+        <Kpi label={c.closed ? `Rev ${c.curLabel.slice(0, 3)}` : 'Rev'} value={k(i.revenue)} sub={p ? dpct(delta(i.revenue, p.revenue)) : undefined} tone={p && i.revenue < p.revenue ? 'bad' : 'good'} />
+        <Kpi label="Net inc" value={k(i.netIncome)} sub={i.revenue ? `${pct(i.netIncome / i.revenue, 1)} margin` : undefined} />
+        <Kpi label="Gross mgn" value={pct(gm, 1)} sub={Number.isFinite(pgm) && Number.isFinite(gm) ? `${((gm - pgm) * 100).toFixed(1).replace('-', '−')} pt` : undefined} tone={gm < pgm ? 'bad' : ''} />
+        <Kpi label="ROIC" value={pct(r, 1)} sub={`debt ${pct(K.baseRate + K.revolverSpread, 1)}`} />
+        <Kpi label="Tax owed" value={k(owed)} sub={due > 0 ? `${k(due)} in ${s.tax.graceTicksLeft}w` : 'accruing'} tone={due > 0 ? 'bad' : ''} />
+        <Kpi label="Debt" value={k(debt)} sub={`of ${k(E.creditLimit(s))} base`} />
+        <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
       </div>
-      <Card title="Organisation load" right={<span className="num text-xs text-slate-400">{cu.total.toFixed(0)} / {cu.cap} CU</span>}>
-        <div className="h-2 overflow-hidden rounded bg-slate-700"><div className={'h-full ' + (cu.ratio > 1.5 ? 'bg-rose-500' : cu.ratio > 1 ? 'bg-amber-400' : 'bg-emerald-400')} style={{ width: Math.min(100, cu.ratio * 50) + '%' }} /></div>
-        <p className="mt-2 text-xs text-slate-400">Admin overhead adds {pct(cu.adminRate, 1)} on top of wages and SG&A. It climbs steeply past 100% load.</p>
-      </Card>
-      <Card title="Exception inbox">
-        {s.facilities.length === 0 && <p className="text-sm text-slate-300">You have {usd(s.ledger.cash)} of seed capital and no operations yet. <button className="text-sky-300 underline" onClick={() => go('ops')}>Build your first facility</button>, then advance the clock.</p>}
-        {s.facilities.length > 0 && s.exceptions.length === 0 && <p className="text-sm text-slate-400">Nothing needs you. Operations are running inside their tolerances.</p>}
-        {s.exceptions.map((e, i) => (
-          <div key={i} className={'mb-1.5 rounded border-l-4 bg-slate-800/70 px-2 py-1.5 text-sm ' + (e.level === 'bad' ? 'border-rose-500' : e.level === 'warn' ? 'border-amber-400' : 'border-sky-400')}>{e.text}</div>
+      <Sec title={`Exceptions · ${s.exceptions.length} · by severity`} right={<NotesToggle ui={ui} setUi={setUi} />} />
+      <div className="rows">
+        {s.exceptions.length === 0 && <div className="pad sub">{s.facilities.length ? 'Nothing needs you. Operations are inside their tolerances.' : <button className="btn pri" onClick={() => go('ops')}>+ BUILD A FACILITY</button>}</div>}
+        {s.exceptions.map((e, n) => (
+          <button key={n} className="xrow" onClick={() => open(e)}>
+            <Badge role={e.role} />
+            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{ui.notes && <span className="n">{e.note}</span>}</span>
+            <span className={'mono ' + (e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : '')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{e.amount !== undefined ? k(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</span>
+            <span className="muted" style={{ display: 'flex' }}><Chev /></span>
+          </button>
         ))}
-      </Card>
-    </>
-  );
-}
-
-// --- 2. Operations ---------------------------------------------------------------------
-function Ops({ s, act }: { s: GameState; act: (r: string | null) => void }) {
-  const [picking, setPicking] = useState(false);
-  const [open, setOpen] = useState<number | null>(null);
-  const stock = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0);
-  const outputs = [...new Set(s.facilities.map((f) => f.recipe))];
-  return (
-    <>
-      <Card title={`Facilities (${s.facilities.length})`} right={<Btn onClick={() => setPicking(true)}>Build new</Btn>}>
-        {s.facilities.length === 0 && <p className="text-sm text-slate-400">No facilities yet.</p>}
-        {s.facilities.map((f) => <FacilityCard key={f.id} s={s} f={f} open={open === f.id} toggle={() => setOpen(open === f.id ? null : f.id)} act={act} />)}
-      </Card>
-      {outputs.length > 0 && (
-        <Card title="Selling prices">
-          <p className="mb-2 text-xs text-slate-400">Your ask against the market price for your quality. Changes are published for the next cycle.</p>
-          {outputs.map((id) => {
-            const p = E.policyOf(s, id);
-            const shown = p.pendingAskOffset ?? p.askOffset;
-            const fl = s.flows[id];
-            return (
-              <div key={id} className="mb-2 border-b border-slate-800 pb-2 text-sm last:border-0">
-                <div className="flex items-center justify-between">
-                  <span>{RECIPES[id].name}</span>
-                  <span className="flex items-center gap-1">
-                    <Btn onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>-1%</Btn>
-                    <span className="num w-14 text-center">{shown > 0 ? '+' : ''}{pct(shown)}</span>
-                    <Btn onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+1%</Btn>
-                  </span>
-                </div>
-                <div className="num text-xs text-slate-400">
-                  Market {price(E.priceOf(s, id))} · sold {units(fl?.sold ?? 0)} of {units(fl?.produced ?? 0)} made last week
-                  {p.pendingAskOffset !== null && <span className="text-amber-300"> · published for next cycle</span>}
-                </div>
-              </div>
-            );
-          })}
-        </Card>
-      )}
-      <Card title="Warehouse">
-        {stock.length === 0 && <p className="text-sm text-slate-400">Empty.</p>}
-        {stock.map((id) => {
-          const h = s.inv[id]!;
-          return <div key={id} className="flex justify-between py-0.5 text-sm"><span>{RECIPES[id].name}</span><span className="num text-slate-300">{units(h.qty)} {RECIPES[id].unitLabel} · Q{h.quality.toFixed(0)} · {usdK(h.cost)}</span></div>;
-        })}
-        <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
-          <span>Input stock target: {s.parTicks} weeks</span>
-          <span className="flex gap-1"><Btn onClick={() => { s.parTicks = Math.max(1, s.parTicks - 1); act(null); }}>-</Btn><Btn onClick={() => { s.parTicks = Math.min(8, s.parTicks + 1); act(null); }}>+</Btn></span>
-        </div>
-      </Card>
-      {picking && <BuildPicker s={s} onClose={() => setPicking(false)} act={act} />}
-    </>
-  );
-}
-
-function FacilityCard({ s, f, open, toggle, act }: { s: GameState; f: Facility; open: boolean; toggle: () => void; act: (r: string | null) => void }) {
-  const def = RECIPES[f.recipe];
-  const e = E.estimate(s, f.recipe, f.level, f.shifts, false);
-  const building = f.buildTicksLeft > 0;
-  return (
-    <div className="mb-2 rounded border border-slate-700 bg-slate-800/50">
-      <button onClick={toggle} className="flex w-full items-center justify-between px-2 py-2 text-left">
-        <span><span className="text-sm font-medium">{def.facilityName}</span><span className="block text-xs text-slate-400">{def.name} · L{f.level} · {f.shifts} shift{f.shifts > 1 ? 's' : ''}</span></span>
-        <span className="num text-right text-xs">
-          {building ? <span className="text-amber-300">Building, {f.buildTicksLeft} wk</span> : f.paused ? <span className="text-slate-400">Paused</span> : (
-            <><span className={f.lastUtil < 0.85 ? 'text-amber-300' : 'text-emerald-400'}>{pct(f.lastUtil)} used</span><span className="block text-slate-400">Q{f.lastQuality.toFixed(0)} · cond {pct(f.condition)}</span></>
-          )}
-        </span>
-      </button>
-      {open && (
-        <div className="border-t border-slate-700 px-2 py-2 text-sm">
-          {f.lastNote && <p className="mb-2 text-xs text-amber-300">{f.lastNote}</p>}
-          <div className="num mb-2 grid grid-cols-2 gap-x-3 text-xs text-slate-300">
-            <span>Weekly revenue {usdK(e.weeklyRevenue)}</span><span>Materials {usdK(e.materials)}</span>
-            <span>Wages {usdK(e.wages)}</span><span>Est. after-tax {usdK(e.afterTax)}/wk</span>
-            <span>Site grade {pct(f.site)}</span><span>Book value {usdK(f.book - f.accumDep)}</span>
-          </div>
-          <div className="mb-2 flex items-center justify-between"><span>Shifts</span><span className="flex gap-1">{[1, 2, 3].map((n) => <Btn key={n} active={f.shifts === n} onClick={() => act(E.configure(s, f.id, { shifts: n as 1 | 2 | 3 }))}>{n}</Btn>)}</span></div>
-          <div className="mb-2 flex items-center justify-between"><span>Pay stance</span><span className="flex gap-1">{(['budget', 'standard', 'elite'] as const).map((st) => <Btn key={st} active={f.stance === st} onClick={() => act(E.configure(s, f.id, { stance: st }))}>{st}</Btn>)}</span></div>
-          <label className="mb-2 block"><span className="flex justify-between"><span>Condition floor</span><span className="num">{pct(f.maintFloor)}</span></span>
-            <input type="range" min={0} max={100} step={5} value={Math.round(f.maintFloor * 100)} className="w-full" onChange={(ev) => act(E.configure(s, f.id, { maintFloor: Number(ev.target.value) / 100 }))} /></label>
-          {def.qualityWeights.agChem !== undefined && (
-            <div className="mb-2 flex items-center justify-between"><span>Use farm chemicals</span><Btn active={f.useOptional} onClick={() => act(E.configure(s, f.id, { useOptional: !f.useOptional }))}>{f.useOptional ? 'On' : 'Off'}</Btn></div>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            <Btn disabled={building} onClick={() => act(E.upgrade(s, f.id))}>Upgrade to L{f.level + 1} · {usdK(E.upgradeCost(s, f))}</Btn>
-            <Btn onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'Resume' : 'Pause'}</Btn>
-            <Btn onClick={() => act(E.divest(s, f.id))}>Divest · {usdK(Math.round((f.book - f.accumDep) * K.divestRecovery))}</Btn>
-          </div>
-        </div>
-      )}
+      </div>
+      <Sec title="P&L · current month" right={c.closed ? `${c.curLabel}, closed` : 'first month in progress'} />
+      <StatementTable lines={BRIEF_LINES} c={c} help={() => go('fin')} selected={null} />
+      <ExecRead role="CFO" text={cfoRead(c)} />
     </div>
   );
 }
 
-function BuildPicker({ s, onClose, act }: { s: GameState; onClose: () => void; act: (r: string | null) => void }) {
-  const [q, setQ] = useState('');
+// --- 2. Operations -----------------------------------------------------------------------
+function siteTag(s: GameState, f: Facility): { text: string; tone: string } | null {
+  if (f.buildTicksLeft > 0) return { text: `building ${f.buildTicksLeft}w`, tone: 'amber' };
+  if (f.paused) return { text: 'paused', tone: 'muted' };
+  if (f.lastNote.startsWith('Short')) return { text: 'input short', tone: 'bad' };
+  if (f.lastNote.startsWith('Limited')) return { text: 'weak demand', tone: 'amber' };
+  if (f.condition < f.maintFloor - 0.02) return { text: 'cond < floor', tone: 'bad' };
+  const p = sitePeriod(s, 4);
+  if (E.siteResult(s, f, p.from, p.to).contribution < 0) return { text: 'losing money', tone: 'bad' };
+  return null;
+}
+function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
+  const tabs = ['SITES', 'COMPARE', 'BUILD', 'PRICES', 'STOCK'];
+  const per = sitePeriod(s, 4);
+  const cur = tabs.includes(ui.ops) ? ui.ops : 'SITES';
+  const cu = E.complexity(s);
+  const live = s.facilities.filter((f) => f.buildTicksLeft === 0 && !f.paused);
+  const avgUtil = live.length ? live.reduce((x, f) => x + f.lastUtil, 0) / live.length : NaN;
+  const staff = s.facilities.reduce((x, f) => x + E.headcount(f), 0);
+  return (
+    <>
+      <div className="body">
+        {cur === 'SITES' && (
+          <>
+            <div className="kpis">
+              <Kpi label="Sites" value={String(s.facilities.length)} sub={`${new Set(s.facilities.map((f) => f.recipe)).size} products`} />
+              <Kpi label="Avg util" value={pct(avgUtil)} />
+              <Kpi label="Staff" value={staff.toFixed(1)} sub="FTE" />
+              <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
+            </div>
+            <div className="tw" style={{ paddingTop: 4 }}><table className="t">
+              <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>
+              <tbody>{s.facilities.map((f) => {
+                const tag = siteTag(s, f), r = E.siteResult(s, f, per.from, per.to);
+                const run = f.buildTicksLeft === 0 && !f.paused;
+                return (
+                  <tr key={f.id} className="tap" onClick={() => openSite(f.id)}>
+                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}</span><br /><span className="tag muted">{RECIPES[f.recipe].name}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+                    <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil) : '—'}</td>
+                    <td className={f.condition < f.maintFloor - 0.02 ? 'bad' : ''}>{pct(f.condition)}</td>
+                    <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? k(r.contribution) : '—'}</td>
+                    <td className="muted"><Chev /></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+            {s.facilities.length === 0 && <div className="pad sub">No sites yet.</div>}
+            <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {per.label}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
+            <div className="acts"><button className="btn pri" onClick={() => setUi({ ops: 'BUILD' })}>+ BUILD</button><button className="btn" disabled={s.facilities.length < 2} onClick={() => setUi({ ops: 'COMPARE' })}>COMPARE P&L</button></div>
+          </>
+        )}
+        {cur === 'COMPARE' && <Compare s={s} ui={ui} setUi={setUi} openSite={openSite} />}
+        {cur === 'BUILD' && <Build s={s} act={act} done={() => setUi({ ops: 'SITES' })} />}
+        {cur === 'PRICES' && <Prices s={s} act={act} />}
+        {cur === 'STOCK' && <Stock s={s} act={act} />}
+      </div>
+      <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => setUi({ ops: t })}>{t}</button>)}</div>
+    </>
+  );
+}
+/** Up to four buildings side by side. The chosen buildings and period are remembered. */
+function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; openSite: (id: number) => void }) {
+  const per = sitePeriod(s, ui.cmpReport);
+  const res = (f: Facility) => E.siteResult(s, f, per.from, per.to);
+  const worst = [...s.facilities].sort((a, b) => res(a).contribution - res(b).contribution).map((f) => f.id);
+  const slots = [0, 1, 2, 3].map((i) => {
+    const saved = ui.cmpSites[i];
+    if (saved === null) return null;
+    return saved !== undefined && s.facilities.some((f) => f.id === saved) ? saved : worst[i] ?? null;
+  });
+  const setSlot = (i: number, v: number | null) => { const next = [...slots]; next[i] = v; setUi({ cmpSites: next }); };
+  const name = (f: Facility) => `${RECIPES[f.recipe].facilityName} L${f.level} #${f.id}`;
+  const cols = slots.map((id) => s.facilities.find((f) => f.id === id)).filter((f): f is Facility => !!f);
+  const rs = cols.map(res);
+  const rows: [string, (r: E.SiteResult, f: Facility) => string, ((r: E.SiteResult) => string)?, boolean?][] = [
+    ['Output value', (r) => k(r.output)],
+    ['Materials', (r) => k(-r.materials)], ['Wages', (r) => k(-r.wages)], ['Upkeep', (r) => k(-r.maintenance)],
+    ['Depreciation', (r) => k(-r.depreciation)], ['Property tax', (r) => k(-r.propertyTax)],
+    ['Contribution', (r) => k(r.contribution), (r) => (r.contribution < 0 ? 'bad' : 'good'), true],
+    ['Margin', (r) => pct(r.margin, 1), (r) => (r.margin < 0 ? 'bad' : '')],
+    ['Return on book', (r) => pct(r.returnOnBook, 1), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
+    ['Utilisation', (_r, f) => pct(f.lastUtil)], ['Condition', (_r, f) => pct(f.condition)],
+  ];
+  return (
+    <>
+      <Sec title="Compare buildings" right={per.label} />
+      <div className="pad" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, paddingTop: 0 }}>
+        {slots.map((id, i) => (
+          <select key={i} className="inp" aria-label={`Building ${i + 1}`} value={id ?? ''} onChange={(e) => setSlot(i, e.target.value === '' ? null : Number(e.target.value))}>
+            <option value="">None</option>
+            {s.facilities.map((f) => <option key={f.id} value={f.id} disabled={slots.includes(f.id) && f.id !== id}>{name(f)}</option>)}
+          </select>
+        ))}
+      </div>
+      <div className="pad" style={{ paddingTop: 0 }}><div className="seg">{([[4, 'MONTH'], [12, 'QTR'], [48, 'YEAR']] as [number, string][]).map(([n, l]) => <button key={n} className={ui.cmpReport === n ? 'on' : ''} onClick={() => setUi({ cmpReport: n })}>{l}</button>)}</div></div>
+      {cols.length === 0 ? <div className="pad sub">Build a facility to compare.</div> : (
+        <div className="tw"><table className="t">
+          <thead><tr><th scope="col">Line</th>{cols.map((f) => <th scope="col" key={f.id}><button className="amber" style={{ background: 'none', border: 0, font: 'inherit', padding: 0 }} onClick={() => openSite(f.id)}>{RECIPES[f.recipe].name.split(' ')[0].slice(0, 7)} #{f.id}</button></th>)}</tr></thead>
+          <tbody>{rows.map(([label, get, tone, bold]) => (
+            <tr key={label} className={bold ? 'b' : ''}><th scope="row">{label}</th>{cols.map((f, i) => <td key={f.id} className={tone ? tone(rs[i]) : ''}>{get(rs[i], f)}</td>)}</tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <div className="pad muted" style={{ fontSize: 11.5 }}>Output and materials are valued at market price, so a building that supplies your other buildings is judged as if it sold at market. Admin overhead, interest and income tax are not allocated.</div>
+    </>
+  );
+}
+function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const T = tunedRecipes();
   const funds = s.ledger.cash + E.creditAvailable(s);
   const rows = useMemo(() => ALL_PRODUCT_IDS.map((id) => ({ id, e: E.estimate(s, id) })).sort((a, b) => a.e.capex - b.e.capex), [s, s.tick, s.facilities.length]);
-  const shown = rows.filter((r) => (!domain || RECIPES[r.id].domain === domain) && (RECIPES[r.id].name + RECIPES[r.id].facilityName).toLowerCase().includes(q.toLowerCase()));
-  if (sel) {
-    const def = RECIPES[sel], t = T[sel], e = E.estimate(s, sel);
-    return (
-      <Sheet title={def.facilityName} onClose={onClose}>
-        <p className="mb-2 text-sm text-slate-300">Makes {def.name}: {units(t.capacityMilli)} {def.unitLabel} a week per shift, with a crew of {(t.fteTenths / 10).toFixed(1)}.</p>
-        <div className="mb-2 text-xs text-slate-400">Inputs per {def.unitLabel}</div>
-        {t.inputs.length === 0 && <p className="text-sm text-slate-400">None.</p>}
-        {t.inputs.map((i) => <Row key={i.productId} label={RECIPES[i.productId].name + (i.optional ? ' (optional)' : '')} value={`${i.qty.toFixed(2)} × ${price(E.priceOf(s, i.productId))}`} />)}
-        <div className="mt-3 text-xs text-slate-400">Weekly estimate at today's prices, one shift</div>
-        <Row label="Revenue" value={usd(e.weeklyRevenue)} /><Row label="Materials" value={usd(-e.materials)} /><Row label="Wages" value={usd(-e.wages)} />
-        <Row label="Maintenance, depreciation, overhead, property tax" value={usd(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))} />
-        <Row label="Estimated after-tax profit" value={usd(e.afterTax)} bold tone={e.afterTax > 0 ? 'good' : 'bad'} />
-        <Row label="Return on build cost, per year" value={pct(e.roic, 1)} />
-        <div className="mt-3 flex gap-2"><Btn onClick={() => setSel(null)}>Back</Btn>
-          <Btn disabled={e.capex > funds} onClick={() => { const r = E.build(s, sel); act(r); if (!r) onClose(); }}>Build for {usd(e.capex)} · {K.buildTicks} weeks</Btn></div>
-      </Sheet>
-    );
-  }
-  return (
-    <Sheet title="Build a facility" onClose={onClose}>
-      <p className="mb-2 text-xs text-slate-400">Cash and unused credit: {usd(funds)}. Each extra site costs {pct(K.capexBeta)} more than the last.</p>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="mb-2 w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm" />
-      <div className="mb-2 flex flex-wrap gap-1"><Btn active={!domain} onClick={() => setDomain('')}>All</Btn>{Object.entries(DOMAIN_LABEL).map(([k, v]) => <Btn key={k} active={domain === k} onClick={() => setDomain(k)}>{v}</Btn>)}</div>
-      {shown.map(({ id, e }) => (
-        <button key={id} onClick={() => setSel(id)} className={'mb-1 flex w-full items-center justify-between rounded border border-slate-700 px-2 py-1.5 text-left ' + (e.capex > funds ? 'opacity-50' : 'bg-slate-800/60')}>
-          <span><span className="text-sm">{RECIPES[id].facilityName}</span><span className="block text-xs text-slate-400">{RECIPES[id].name}</span></span>
-          <span className="num text-right text-xs"><span className="block">{usdK(e.capex)}</span><span className={e.roic > 0.15 ? 'text-emerald-400' : e.roic > 0 ? 'text-slate-300' : 'text-rose-400'}>{pct(e.roic)} / yr</span></span>
-        </button>
-      ))}
-    </Sheet>
-  );
-}
-
-// --- 3. Markets ------------------------------------------------------------------------
-function Markets({ s }: { s: GameState }) {
-  const [domain, setDomain] = useState('');
-  const [sel, setSel] = useState<ProductId | null>(null);
-  const T = tunedRecipes();
-  const ids = ALL_PRODUCT_IDS.filter((id) => !domain || RECIPES[id].domain === domain);
+  const e = sel ? E.estimate(s, sel) : null;
   return (
     <>
-      <div className="mb-2 flex flex-wrap gap-1"><Btn active={!domain} onClick={() => setDomain('')}>All</Btn>{Object.entries(DOMAIN_LABEL).map(([k, v]) => <Btn key={k} active={domain === k} onClick={() => setDomain(k)}>{v}</Btn>)}</div>
-      <Card>
-        {ids.map((id) => {
-          const p = E.priceOf(s, id), ref = RECIPES[id].referenceUnitPriceCents, ch = p / ref - 1;
-          return (
-            <button key={id} onClick={() => setSel(id)} className="flex w-full items-center justify-between border-b border-slate-800 py-1.5 text-left text-sm last:border-0">
-              <span className="min-w-0 flex-1 truncate">{RECIPES[id].name}<span className="ml-1 text-xs text-slate-500">{id}</span></span>
-              <Spark data={s.market.history[id] ?? []} />
-              <span className="num w-24 text-right">{price(p)}</span>
-              <span className={'num w-12 text-right text-xs ' + (ch >= 0 ? 'text-emerald-400' : 'text-rose-400')}>{ch >= 0 ? '+' : ''}{pct(ch)}</span>
-            </button>
-          );
-        })}
-      </Card>
-      {sel && (
-        <Sheet title={RECIPES[sel].name} onClose={() => setSel(null)}>
-          <Row label="Market price" value={`${price(E.priceOf(s, sel))} per ${RECIPES[sel].unitLabel}`} />
-          <Row label="Reference price" value={price(RECIPES[sel].referenceUnitPriceCents)} />
-          <Row label="Weekly market volume" value={units(T[sel].depthMilli)} />
-          <Row label="Made in" value={RECIPES[sel].facilityName} />
-          <div className="mt-2 text-xs text-slate-400">Made from</div>
-          <p className="text-sm">{T[sel].inputs.map((i) => RECIPES[i.productId].name).join(', ') || 'No inputs'}</p>
-          <div className="mt-2 text-xs text-slate-400">Used in</div>
-          <p className="text-sm">{ALL_PRODUCT_IDS.filter((id) => T[id].inputs.some((i) => i.productId === sel)).map((id) => RECIPES[id].name).join(', ') || 'Sold to end customers'}</p>
+      <Sec title="Build a facility" right={`funds ${k(funds)} · site ${s.facilities.length + 1}`} />
+      <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
+        <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
+        {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}
+      </div>
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Facility</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
+        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, e: x }) => (
+          <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => setSel(id)}>
+            <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name}</span></th>
+            <td>{k(x.capex)}</td><td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      {sel && e && (
+        <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
+          <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week per shift with a crew of {(T[sel].fteTenths / 10).toFixed(1)}.</p>
+          <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
+          {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
+          {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
+          <div className="lbl" style={{ marginTop: 10 }}>Weekly estimate · today's prices · one shift</div>
+          <div className="kv"><span>Revenue</span><span>{k(e.weeklyRevenue)}</span></div>
+          <div className="kv"><span>Materials</span><span>{k(-e.materials)}</span></div>
+          <div className="kv"><span>Wages</span><span>{k(-e.wages)}</span></div>
+          <div className="kv"><span>Upkeep, depreciation, overhead, property tax</span><span>{k(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))}</span></div>
+          <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
+          <div className="kv"><span>Return on build cost, a year</span><span>{pct(e.roic, 1)}</span></div>
+          <div className="acts" style={{ padding: '12px 0 0' }}>
+            <button className="btn pri" disabled={e.capex > funds} onClick={() => { const r = E.build(s, sel); act(r); if (!r) { setSel(null); done(); } }}>BUILD · {k(e.capex)} · {K.buildTicks} WK</button>
+          </div>
         </Sheet>
       )}
     </>
   );
 }
+function AskStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const p = E.policyOf(s, id);
+  const shown = p.pendingAskOffset ?? p.askOffset;
+  return (
+    <div className="ctl">
+      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">mkt {px(E.priceOf(s, id))} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)}{p.pendingAskOffset !== null && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <button className="step" aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
+      <span className="v">{shown > 0 ? '+' : ''}{pct(shown)}</span>
+      <button className="step" aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
+    </div>
+  );
+}
+function Prices({ s, act }: { s: GameState; act: Act }) {
+  const outputs = [...new Set(s.facilities.map((f) => f.recipe))];
+  return (
+    <>
+      <Sec title="Ask vs market" right="prices publish next cycle" />
+      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing to sell yet.</div>}{outputs.map((id) => <AskStepper key={id} s={s} id={id} act={act} />)}</div>
+    </>
+  );
+}
+function Stock({ s, act }: { s: GameState; act: Act }) {
+  const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0);
+  return (
+    <>
+      <Sec title="Warehouse" right={`value ${k(s.ledger.inventory)}`} />
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
+        <tbody>{ids.map((id) => <tr key={id}><th scope="row">{RECIPES[id].name}</th><td>{qty(s.inv[id]!.qty)}</td><td>{s.inv[id]!.quality.toFixed(0)}</td><td>{k(s.inv[id]!.cost)}</td></tr>)}</tbody>
+      </table></div>
+      {ids.length === 0 && <div className="pad sub">Empty.</div>}
+      <div className="rows"><div className="ctl">
+        <span><span className="t1">Input par</span><span className="t2">weeks of supply kept on hand</span></span>
+        <button className="step" aria-label="Lower par" onClick={() => { s.parTicks = Math.max(1, s.parTicks - 1); act(null); }}>−</button>
+        <span className="v">{s.parTicks} wk</span>
+        <button className="step" aria-label="Raise par" onClick={() => { s.parTicks = Math.min(8, s.parTicks + 1); act(null); }}>+</button>
+      </div></div>
+    </>
+  );
+}
 
-// --- 4. Corporate finance --------------------------------------------------------------
-function Finance({ s, act, help }: { s: GameState; act: (r: string | null) => void; help: (k: string) => void }) {
-  const [period, setPeriod] = useState(4);
+function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: Act; back: () => void }) {
+  const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe];
+  const e = E.estimate(s, f.recipe, f.level, f.shifts, false);
+  const ex = s.exceptions.find((x) => x.facilityId === f.id);
+  const per = sitePeriod(s, 4);
+  const r = E.siteResult(s, f, per.from, per.to);
+  void e;
+  const stances = ['budget', 'standard', 'elite'] as const;
+  const si = stances.indexOf(f.stance);
+  const needs = E.weeklyNeeds(s, s.tick + 1);
+  return (
+    <div className="body">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
+        <button className="step" style={{ border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
+        <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
+      </div>
+      {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
+      <div className="kpis">
+        <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
+        <Kpi label="Cond" value={pct(f.condition)} sub={`floor ${pct(f.maintFloor)}`} />
+        <Kpi label="Q out" value={f.lastQuality ? f.lastQuality.toFixed(0) : '—'} sub={`site ${pct(f.site)}`} />
+        <Kpi label="Staff" value={E.headcount(f).toFixed(1)} sub={`${f.shifts} of 3 shifts`} />
+      </div>
+      <Sec title={per.label === 'to date' ? 'Results to date' : 'Last month'} right={`${per.label} · output at market price`} />
+      <div className="kpis">
+        <Kpi label="Output val" value={k(r.output)} />
+        <Kpi label="Direct cost" value={k(-r.directCost)} />
+        <Kpi label="Contrib" value={k(r.contribution)} tone={r.contribution < 0 ? 'bad' : 'good'} />
+        <Kpi label="Margin" value={pct(r.margin, 1)} />
+      </div>
+      <Sec title="Controls" right="apply next week" />
+      <div className="rows">
+        <div className="ctl"><span><span className="t1">Shifts</span><span className="t2">each adds {(t.fteTenths / 10 * E.levelScale(f.level)).toFixed(1)} staff</span></span>
+          <button className="step" aria-label="Fewer shifts" onClick={() => act(E.configure(s, f.id, { shifts: Math.max(1, f.shifts - 1) as 1 | 2 | 3 }))}>−</button><span className="v">{f.shifts} of 3</span>
+          <button className="step" aria-label="More shifts" onClick={() => act(E.configure(s, f.id, { shifts: Math.min(3, f.shifts + 1) as 1 | 2 | 3 }))}>+</button></div>
+        <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
+          <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
+          <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
+        <div className="ctl"><span><span className="t1">Condition floor</span><span className="t2">repair below this</span></span>
+          <button className="step" aria-label="Lower floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
+          <button className="step" aria-label="Raise floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
+        {def.qualityWeights.agChem !== undefined && (
+          <div className="ctl"><span><span className="t1">Farm chemicals</span><span className="t2">optional input, lifts crop quality</span></span><span /><span className="v">{f.useOptional ? 'on' : 'off'}</span>
+            <button className="step" aria-label="Toggle farm chemicals" onClick={() => act(E.configure(s, f.id, { useOptional: !f.useOptional }))}>{f.useOptional ? '−' : '+'}</button></div>
+        )}
+      </div>
+      <Sec title="Inputs and output" right="prices publish next cycle" />
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
+        <tbody>
+          {t.inputs.filter((i) => !i.optional || f.useOptional).map((i) => {
+            const have = s.inv[i.productId]?.qty ?? 0, need = needs.get(i.productId) ?? 0, st = RECIPES[i.productId].storable;
+            return <tr key={i.productId} className={st && need > 0 && have < need ? 'sel' : ''}><th scope="row">{RECIPES[i.productId].name} · in</th><td>{st ? qty(have) : 'n/a'}</td><td>{qty(need)}</td><td>{px(E.buyUnitPrice(s, i.productId))}</td><td>{px(E.priceOf(s, i.productId))}</td></tr>;
+          })}
+          <tr><th scope="row" className="good">{def.name} · out</th><td>{def.storable ? qty(s.inv[f.recipe]?.qty ?? 0) : 'n/a'}</td><td>sold {qty(s.flows[f.recipe]?.sold ?? 0)}</td><td>{px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}</td><td>{px(E.priceOf(s, f.recipe))}</td></tr>
+        </tbody>
+      </table></div>
+      <div className="rows"><AskStepper s={s} id={f.recipe} act={act} /></div>
+      <div className="acts">
+        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>UPGRADE L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>
+        <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
+        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST · {k(Math.round((f.book - f.accumDep) * K.divestRecovery))}</button>
+      </div>
+    </div>
+  );
+}
+
+// --- 3. Markets --------------------------------------------------------------------------
+function Spark({ data }: { data: number[] }) {
+  if (data.length < 2) return <svg width="48" height="16" aria-hidden="true" />;
+  const lo = Math.min(...data), span = Math.max(...data) - lo || 1;
+  const pts = data.map((v, i) => `${(i / (data.length - 1)) * 48},${15 - ((v - lo) / span) * 14}`).join(' ');
+  return <svg width="48" height="16" aria-hidden="true"><polyline points={pts} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
+}
+function Markets({ s }: { s: GameState }) {
+  const [domain, setDomain] = useState('');
+  const [sel, setSel] = useState<ProductId | null>(null);
+  const T = tunedRecipes();
+  return (
+    <div className="body">
+      <Sec title="Commodity exchange" right={`${E.macroPhase(s.tick + 1).toLowerCase()} · price vs reference`} />
+      <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
+        <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
+        {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}
+      </div>
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">48w</th><th scope="col">Price</th><th scope="col">vs ref</th></tr></thead>
+        <tbody>{ALL_PRODUCT_IDS.filter((id) => !domain || RECIPES[id].domain === domain).map((id) => {
+          const p = E.priceOf(s, id), ch = p / RECIPES[id].referenceUnitPriceCents - 1;
+          return <tr key={id} className="tap" onClick={() => setSel(id)}><th scope="row">{RECIPES[id].name} <span className="tag muted">{id}</span></th><td><Spark data={s.market.history[id] ?? []} /></td><td>{px(p)}</td><td className={ch >= 0 ? 'good' : 'bad'}>{dpct(ch)}</td></tr>;
+        })}</tbody>
+      </table></div>
+      {sel && (
+        <Sheet title={RECIPES[sel].name} onClose={() => setSel(null)}>
+          <div className="kv"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
+          <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
+          <div className="kv"><span>Weekly market volume</span><span>{qty(T[sel].depthMilli)}</span></div>
+          <div className="kv"><span>Made in</span><span>{RECIPES[sel].facilityName}</span></div>
+          <div className="kv"><span>Made from</span><span>{T[sel].inputs.map((i) => RECIPES[i.productId].name).join(', ') || 'no inputs'}</span></div>
+          <div className="kv"><span>Used in</span><span>{ALL_PRODUCT_IDS.filter((id) => T[id].inputs.some((i) => i.productId === sel)).map((id) => RECIPES[id].name).join(', ') || 'end customers'}</span></div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+// --- 4. Corporate finance ----------------------------------------------------------------
+function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
+  return <input id={id} className="inp" inputMode="numeric" aria-label="Amount in dollars" value={value} onChange={(e) => set(e.target.value.replace(/[^0-9]/g, ''))} />;
+}
+function Finance({ s, ui, setUi, act }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act }) {
+  const tabs = ['IS', 'BS', 'CF', 'CREDIT', 'TAX'];
+  const cur = tabs.includes(ui.fin) ? ui.fin : 'IS';
+  const [help, setHelp] = useState<string | null>(null);
   const [amount, setAmount] = useState('50000');
-  const st: Statements = period === 0 ? E.sinceStart(s) : E.trailing(s, period);
-  const i = st.income, b = st.balance, c = st.cash;
+  const c = compare(s, ui.report, ui.versus);
+  const i = c.cur.income, p = c.cmp?.income;
+  const om = i.revenue ? i.ebit / i.revenue : NaN, pom = p && p.revenue ? p.ebit / p.revenue : NaN;
   const cents = Math.round(Number(amount) * 100) || 0;
-  const L = (label: string, v: number, opts: { bold?: boolean; neg?: boolean } = {}) =>
-    <Row label={label} value={usd(opts.neg ? -v : v)} bold={opts.bold} tone={opts.bold ? ((opts.neg ? -v : v) < 0 ? 'bad' : undefined) : undefined} onClick={GLOSSARY[label] ? () => help(label) : undefined} />;
+  const due = -s.ledger.taxesDuePriorYear;
+  const statement = cur === 'IS' || cur === 'BS' || cur === 'CF';
+  const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
   return (
     <>
-      <div className="mb-2 flex gap-1">{[[4, 'Month'], [12, 'Quarter'], [48, 'Year'], [0, 'All time']].map(([n, l]) => <Btn key={n} active={period === n} onClick={() => setPeriod(n as number)}>{l}</Btn>)}</div>
-      <Card title="Income statement" right={<span className="text-xs text-slate-500">Tap a line to learn it</span>}>
-        {L('Revenue', i.revenue)}{L('Cost of goods sold', i.cogs, { neg: true })}{L('Gross profit', i.grossProfit, { bold: true })}
-        {L('Wages', i.wages, { neg: true })}{L('Maintenance', i.maintenance, { neg: true })}{L('SG&A and admin', i.sga, { neg: true })}
-        {L('Depreciation', i.depreciation, { neg: true })}{L('Property tax', i.propertyTax, { neg: true })}{L('Operating profit (EBIT)', i.ebit, { bold: true })}
-        {L('Interest', i.interest, { neg: true })}{i.disposal !== 0 && L('Loss on disposals', i.disposal, { neg: true })}
-        {L('Pre-tax profit', i.pretax, { bold: true })}{L('Income tax', i.incomeTax, { neg: true })}{L('Net income', i.netIncome, { bold: true })}
-      </Card>
-      <Card title="Balance sheet">
-        {L('Cash', b.cash)}{L('Inventory', b.inventory)}{L('Facilities (net)', b.netPpe)}{L('Total assets', b.totalAssets, { bold: true })}
-        {L('Credit line', b.revolver)}{b.overdraft > 0 && L('Overdraft', b.overdraft)}{b.taxLoan > 0 && L('Government tax loan', b.taxLoan)}
-        {L('Taxes payable', b.taxesPayable)}{L('Taxes due (prior year)', b.taxesDuePriorYear)}{L('Total liabilities', b.totalLiabilities, { bold: true })}
-        {L('Paid-in capital', b.paidIn)}{L('Retained earnings', b.retained)}{L('Total equity', b.equity, { bold: true })}
-      </Card>
-      <Card title="Cash flow">
-        {L('Cash from operations', c.operating)}{L('Cash from investing', c.investing)}{L('Cash from financing', c.financing)}{L('Net change in cash', c.net, { bold: true })}
-      </Card>
-      <Card title="Taxes">
-        <Row label="Accrued this year" value={usd(b.taxesPayable)} />
-        <Row label="Due from last year" value={usd(b.taxesDuePriorYear)} tone={b.taxesDuePriorYear > 0 ? 'bad' : undefined} />
-        {b.taxesDuePriorYear > 0 && <p className="my-1 text-xs text-amber-300">{s.tax.graceTicksLeft} weeks left before it becomes a Government Tax Loan at {pct(K.baseRate + K.taxLoanSpread, 1)} plus a {pct(K.taxLoanFee)} fee.</p>}
-        <div className="mt-2"><Btn disabled={b.taxesDuePriorYear <= 0} onClick={() => act(E.payTaxes(s))}>Pay {usd(b.taxesDuePriorYear)} now</Btn></div>
-      </Card>
-      <Card title="Credit line">
-        <Row label="Borrowing base" value={usd(E.creditLimit(s))} /><Row label="Drawn" value={usd(b.revolver)} /><Row label="Rate" value={pct(K.baseRate + K.revolverSpread, 1)} />
-        <div className="mt-2 flex items-center gap-1.5"><span className="text-sm">$</span>
-          <input id="credit-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))} className="num w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm" />
-          <Btn onClick={() => act(E.borrow(s, cents))}>Borrow</Btn><Btn onClick={() => act(E.repay(s, cents))}>Repay</Btn></div>
-      </Card>
+      <div className="body">
+        {statement && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+              <div><div className="lbl" style={{ marginBottom: 4 }}>Report</div><div className="seg">{([[4, 'MONTH'], [12, 'QTR'], [48, 'YEAR']] as [number, string][]).map(([n, l]) => <button key={n} className={ui.report === n ? 'on' : ''} onClick={() => setUi({ report: n })}>{l}</button>)}</div></div>
+              <div><div className="lbl" style={{ marginBottom: 4 }}>Versus</div><div className="seg">{([['prior', 'PRIOR'], ['t12m', 'T12M'], ['yoy', 'YR / YR']] as [UiPrefs['versus'], string][]).map(([v, l]) => <button key={v} className={ui.versus === v ? 'on' : ''} onClick={() => setUi({ versus: v })}>{l}</button>)}</div></div>
+            </div>
+            <div className="kpis">
+              <Kpi label="ROIC" value={pct(roic(s), 1)} sub={`debt ${pct(K.baseRate + K.revolverSpread, 1)}`} tone="good" />
+              <Kpi label="Op mgn" value={pct(om, 1)} sub={Number.isFinite(pom) && Number.isFinite(om) ? `${((om - pom) * 100).toFixed(1).replace('-', '−')} pt` : undefined} tone={om < pom ? 'bad' : ''} />
+              <Kpi label="Int cover" value={i.interest > 0 ? (i.ebit / i.interest).toFixed(1) + 'x' : 'n/a'} sub={i.interest > 0 ? undefined : 'no interest'} />
+              <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax, 1) : 'n/a'} sub="accrued" />
+            </div>
+            <Sec title={`${names[cur]} · ${c.closed ? 'current' : 'to date'}`} right={<NotesToggle ui={ui} setUi={setUi} />} />
+            <StatementTable lines={cur === 'IS' ? IS_LINES : cur === 'BS' ? BS_LINES : CF_LINES} c={c} help={setHelp} selected={help} />
+            {!c.cmp && <div className="pad muted" style={{ fontSize: 11.5 }}>No comparison period yet for this choice.</div>}
+            {cur === 'IS' && ui.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
+          </>
+        )}
+        {cur === 'CREDIT' && (
+          <>
+            <Sec title="Credit line" right={`rate ${pct(K.baseRate + K.revolverSpread, 1)}`} />
+            <div className="kpis">
+              <Kpi label="Base" value={k(E.creditLimit(s))} sub="50% sites" /><Kpi label="Drawn" value={k(-s.ledger.revolver)} />
+              <Kpi label="Unused" value={k(E.creditAvailable(s))} /><Kpi label="Overdraft" value={k(-s.ledger.overdraft)} tone={s.ledger.overdraft < 0 ? 'bad' : ''} sub={pct(K.baseRate + K.overdraftSpread, 1)} />
+            </div>
+            <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="credit-amount" value={amount} set={setAmount} />
+              <button className="btn pri" onClick={() => act(E.borrow(s, cents))}>BORROW</button><button className="btn" onClick={() => act(E.repay(s, cents))}>REPAY</button></div>
+            {ui.notes && <div className="pad sub">You can borrow up to half the book value of your sites plus 40% of inventory, and repay at any time.</div>}
+          </>
+        )}
+        {cur === 'TAX' && (
+          <>
+            <Sec title="Tax float" right={due > 0 ? `${s.tax.graceTicksLeft} wk to pay` : 'accruing'} />
+            <div className="kpis">
+              <Kpi label="This year" value={k(-s.ledger.taxesPayable)} sub="accrued" /><Kpi label="Due" value={k(due)} tone={due > 0 ? 'bad' : ''} sub={due > 0 ? `in ${s.tax.graceTicksLeft}w` : 'none'} />
+              <Kpi label="Tax loan" value={k(-s.ledger.taxLoan)} sub={s.taxLoan.ticksLeft ? `${s.taxLoan.ticksLeft}w left` : undefined} /><Kpi label="Cash" value={k(s.ledger.cash)} />
+            </div>
+            <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={() => act(E.payTaxes(s))}>PAY {k(due)} NOW</button></div>
+            {ui.notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end, then you have {K.taxGraceTicks} weeks to pay before it becomes a loan at {pct(K.baseRate + K.taxLoanSpread, 1)} with a {pct(K.taxLoanFee)} fee.</div>}
+          </>
+        )}
+      </div>
+      {help && statement && (
+        <div className="panel">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>Finance parallel · {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
+          <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[help]}</span></div>
+        </div>
+      )}
+      <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setUi({ fin: t }); setHelp(null); }}>{t}</button>)}</div>
     </>
   );
 }
 
-// --- 5. Personal ledger ----------------------------------------------------------------
-function Personal({ s, act }: { s: GameState; act: (r: string | null) => void }) {
+// --- 5. Personal ledger ------------------------------------------------------------------
+function Me({ s, act, reset }: { s: GameState; act: Act; reset: () => void }) {
   const [amount, setAmount] = useState('10000');
+  const [confirm, setConfirm] = useState(false);
   const cents = Math.round(Number(amount) * 100) || 0;
   return (
-    <>
-      <Card title="Founder">
-        <Row label="Personal cash" value={usd(s.personal.cash)} /><Row label="Invested in the company" value={usd(s.personal.invested)} />
-        <Row label="Dividends received" value={usd(s.personal.dividends)} /><Row label="Company book equity" value={usd(E.equity(s.ledger))} />
-        <Row label="Net worth" value={usd(E.founderNetWorth(s))} bold />
-      </Card>
-      <Card title="Move money across the corporate veil">
-        <p className="mb-2 text-xs text-slate-400">Personal and corporate cash are separate. Money crosses only as an equity injection or a dividend.</p>
-        <div className="flex items-center gap-1.5"><span className="text-sm">$</span>
-          <input id="veil-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))} className="num w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm" />
-          <Btn onClick={() => act(E.inject(s, cents))}>Inject</Btn><Btn onClick={() => act(E.payDividend(s, cents))}>Pay dividend</Btn></div>
-      </Card>
-      <Card title="Not in this slice yet"><p className="text-sm text-slate-400">Brokerage, specialist jobs, degrees and the exit screen come with later milestones.</p></Card>
-    </>
+    <div className="body">
+      <Sec title="Founder" right="personal ledger" />
+      <div className="kpis">
+        <Kpi label="Net worth" value={k(E.founderNetWorth(s))} /><Kpi label="Pers cash" value={k(s.personal.cash)} />
+        <Kpi label="Invested" value={k(s.personal.invested)} /><Kpi label="Dividends" value={k(s.personal.dividends)} />
+      </div>
+      <Sec title="Across the corporate veil" right="injection or dividend only" />
+      <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="veil-amount" value={amount} set={setAmount} />
+        <button className="btn pri" onClick={() => act(E.inject(s, cents))}>INJECT</button><button className="btn" onClick={() => act(E.payDividend(s, cents))}>DIVIDEND</button></div>
+      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Brokerage, jobs, skills and education arrive in later slices.</div>
+      <Sec title="Sandbox" />
+      <div className="acts">{confirm
+        ? <><button className="btn pri" onClick={() => { setConfirm(false); reset(); }}>CONFIRM NEW GAME</button><button className="btn" onClick={() => setConfirm(false)}>CANCEL</button></>
+        : <button className="btn" onClick={() => setConfirm(true)}>NEW GAME</button>}</div>
+    </div>
   );
 }
 
-// --- Dev tuning drawer -----------------------------------------------------------------
+// --- Dev tuning drawer -------------------------------------------------------------------
 function Tuning({ onClose }: { onClose: () => void }) {
   const [, bump] = useState(0);
-  const keys = (Object.keys(K) as (keyof typeof K)[]).filter((k) => typeof K[k] === 'number');
+  const keys = (Object.keys(K) as (keyof typeof K)[]).filter((key) => typeof K[key] === 'number');
   return (
-    <Sheet title="Dev tuning" onClose={onClose}>
-      <p className="mb-2 text-xs text-slate-400">Live values from constants.ts. Changes apply from the next tick and are not saved with the game.</p>
-      {keys.map((k) => (
-        <label key={k} className="flex items-center justify-between py-0.5 text-sm"><span className="text-slate-300">{k}</span>
-          <input defaultValue={String(K[k])} inputMode="decimal" className="num w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-right text-sm"
-            onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) { (K as unknown as Record<string, number>)[k] = v; touchTuning(); bump((x) => x + 1); } }} /></label>
+    <Sheet title="Dev tuning · constants.ts" onClose={onClose}>
+      <p className="sub" style={{ margin: '0 0 8px' }}>Changes apply from the next tick and are not saved with the game.</p>
+      {keys.map((key) => (
+        <label key={key} className="kv" style={{ alignItems: 'center' }}><span>{key}</span>
+          <input defaultValue={String(K[key])} inputMode="decimal" className="inp" style={{ height: 36, textAlign: 'right' }}
+            onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) { (K as unknown as Record<string, number>)[key] = v; touchTuning(); bump((x) => x + 1); } }} /></label>
       ))}
     </Sheet>
   );

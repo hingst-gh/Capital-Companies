@@ -15,6 +15,12 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Invariant, determinism and balance tests
 - [x] Plain five-tab sandbox UI with the playtest clock bar and tuning drawer
 
+## Slice 1b: approved UI and per-building results
+- [x] Exceptions carry an executive role, a one-line note and an amount, sorted by severity
+- [x] Per-building results: output and materials at market price, own wages, upkeep, depreciation and property tax; overhead, interest and tax stay at company level (`src/engine/sites.ts`, rule accepted by Drenin 2026-12-30)
+- [x] Sandbox restyled to the approved "Terminal, revised" dark design: Brief, Ops, Facility, Markets, Finance, Me
+- [x] Building comparison (up to four, remembered dropdowns and period)
+
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
 - [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)

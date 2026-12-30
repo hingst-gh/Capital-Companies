@@ -3,7 +3,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { post } from './ledger.ts';
-import { nextRandom, policyOf } from './state.ts';
+import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
 import { capexFor, creditAvailable, upgradeCost } from './company.ts';
 
@@ -32,7 +32,7 @@ export function build(s: GameState, recipe: ProductId): Result {
   const f: Facility = {
     id: s.nextFacilityId++, recipe, level: 1, shifts: 1, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
-    maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '',
+    maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   s.facilities.push(f);
   policyOf(s, recipe).sell = true;

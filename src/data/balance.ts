@@ -7,6 +7,7 @@
  *      weekly work hours a Level-1 building is sized for. Normal output is size / hours per
  *      unit. The catalog gives neither, so the table was first generated from tier ratios
  *      (`npm run gen:labor` regenerates it); after that the numbers are edited by hand.
+ *   2b. Farms and mines burn Refined Fuel, and a power plant must burn gas (constants.ts).
  *   3. All of a recipe's input quantities are scaled by one factor so that a single Level-1
  *      facility earns the target return for its complexity at reference prices. Recipes with
  *      no required inputs get their capacity solved instead.
@@ -70,7 +71,15 @@ function economics(id: ProductId) {
   const catalogCost = def.inputs
     .filter((i) => !i.optional)
     .reduce((s, i) => s + i.quantity * refPrice(i.productId), 0);
-  const material = def.inputs.filter((i) => !i.isEquipmentWear);
+  const forced = K.requiredOptionalInputs[id] ?? [];
+  const material = def.inputs
+    .filter((i) => !i.isEquipmentWear)
+    .map((i) => ({ productId: i.productId, quantity: i.quantity, optional: !!i.optional && !forced.includes(i.productId) }));
+  for (const kind of ['farm', 'mine'] as const) {
+    if (!K.fuelUsers[kind].includes(id) || material.some((i) => i.productId === K.fuelProduct)) continue;
+    const fuelQty = (K.fuelShareOfPrice[kind] * revenue) / refPrice(K.fuelProduct as ProductId);
+    material.push({ productId: K.fuelProduct as ProductId, quantity: fuelQty, optional: false });
+  }
   const requiredCost = material
     .filter((i) => !i.optional)
     .reduce((s, i) => s + i.quantity * refPrice(i.productId), 0);

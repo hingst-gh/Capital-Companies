@@ -10,7 +10,7 @@ export interface LaborSpec { hoursPerUnit: number; sizeHours: number }
 export const LABOR: Record<string, LaborSpec> = {
   E1: { hoursPerUnit: 0.68907, sizeHours: 76 }, // Crude Oil, per bbl
   E2: { hoursPerUnit: 0.36379, sizeHours: 64 }, // Natural Gas, per MMBtu
-  E3: { hoursPerUnit: 0.14585, sizeHours: 12 }, // Grid Power, per MWh
+  E3: { hoursPerUnit: 0.13292, sizeHours: 20 }, // Grid Power, per MWh
   E4: { hoursPerUnit: 0.032914, sizeHours: 8 }, // Industrial Water, per kGal
   E5: { hoursPerUnit: 0.67517, sizeHours: 92 }, // Refined Fuel, per bbl-eq
   E6: { hoursPerUnit: 70.4, sizeHours: 48 }, // Fuel & EV Charging Station, per 100 fills

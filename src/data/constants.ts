@@ -143,6 +143,19 @@ export const K = {
   } as Record<TierKey, TierTuning>,
 
   /** Per-recipe overrides found by playtesting. Keys are product ids. */
+  /**
+   * Fuel added to recipes the catalog runs without it (Drenin: farming and mining need fuel).
+   * Each listed recipe burns Refined Fuel worth this share of its own reference price per unit,
+   * before the recipe's input scale is applied.
+   */
+  fuelProduct: 'E5',
+  fuelShareOfPrice: { farm: 0.08, mine: 0.1 },
+  fuelUsers: {
+    farm: ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'],
+    mine: ['E1', 'E2', 'M1', 'M2', 'M3', 'T1', 'T2', 'R1'],
+  } as Record<'farm' | 'mine', string[]>,
+  /** Catalog inputs marked optional that the game treats as required (a power plant must burn gas). */
+  requiredOptionalInputs: { E3: ['E2'] } as Record<string, string[]>,
   recipeOverrides: {} as Record<string, { assetTurnover?: number; laborShare?: number; targetRoic?: number; /** Hand-set multiplier on the catalog's input quantities, replacing the solved one. */ inputScale?: number }>,
 };
 

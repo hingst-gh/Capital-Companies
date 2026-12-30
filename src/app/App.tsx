@@ -859,6 +859,11 @@ function Markets({ s }: { s: GameState }) {
               <div className="lbl" style={{ marginTop: 10 }}>About</div>
             </>;
           })()}
+          {rivals.length > 0 && !rivals.some((c) => c.facilities.some((f) => f.recipe === sel)) && (() => {
+            const first = s.firstSale?.[sel];
+            const left = first === undefined ? K.aiEntryDelayTicks : Math.max(0, K.aiEntryDelayTicks - (s.tick - first));
+            return <div className="kv"><span>Rivals</span><span>{first === undefined ? `None · one enters about ${Math.round(left / K.ticksPerYear)} yr after your first sale` : `None yet · one enters in about ${left} wk`}</span></div>;
+          })()}
           <div className="kv"><span>Made in</span><span>{RECIPES[sel].facilityName}</span></div>
           <div className="kv"><span>Made from</span><span>{T[sel].inputs.map((i) => RECIPES[i.productId].name).join(', ') || 'no inputs'}</span></div>
           <div className="kv"><span>Used in</span><span>{ALL_PRODUCT_IDS.filter((id) => T[id].inputs.some((i) => i.productId === sel)).map((id) => RECIPES[id].name).join(', ') || 'end customers'}</span></div>

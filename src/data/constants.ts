@@ -192,6 +192,10 @@ export const K = {
   aiStartCashWeeks: 8,
   /** They add or shed this share of a block's buildings at a time, once a quarter. */
   aiGrowStep: 0.07,
+  /** Weeks after a player first sells a product nobody else makes before a computer-run company enters it. */
+  aiEntryDelayTicks: 96,
+  /** Its first block, as a share of the player's capacity in that product. */
+  aiEntryShare: 0.25,
   /** No one seller can take more than this share of a city's spending on a product. */
   maxHouseholdShare: 0.6,
   /** A local service can sell this much more than last week, plus this share of its capacity: customers build up. */

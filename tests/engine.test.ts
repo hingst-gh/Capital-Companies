@@ -450,6 +450,22 @@ describe('computer-run companies', () => {
       if (inputOffers(s, x).some((o) => o.kind === 'company')) expect(inputOffers(s, x).some((o) => o.kind === 'exchange'), x).toBe(false);
     }
   });
+  it('lets a rival enter a product nobody else makes, but only after the delay', () => {
+    const s = newGame(1, { personalCash: 9e13, injection: 8e13 });
+    const id = ALL_PRODUCT_IDS.find((x) => RECIPES[x].storable && !s.rivals!.some((r) => r.facilities.some((f) => f.recipe === x)))!;
+    expect(id).toBeDefined();
+    build(s, id);
+    policyOf(s, id).sell = true;
+    const makers = () => s.rivals!.filter((r) => r.facilities.some((f) => f.recipe === id)).length;
+    while (s.firstSale?.[id] === undefined && s.tick < 60) advanceTick(s);
+    const first = s.firstSale![id]!;
+    advance(s, K.aiEntryDelayTicks - 2 - (s.tick - first));
+    expect(makers()).toBe(0);
+    advance(s, K.ticksPerMonth + 2);
+    expect(makers()).toBe(1);
+    checkInvariants(s);
+    for (const r of s.rivals!) checkInvariants(r);
+  });
   it('lets a cheap upstream product pull the market price down', () => {
     // The Complexity cap is lifted for this run so one company can be a large share of the market.
     const tune = K as { cuCap: number };

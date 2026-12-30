@@ -14,7 +14,7 @@ import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
 import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
-import { rivalStep } from './rivals.ts';
+import { entryStep, rivalStep } from './rivals.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { laborValueAt, capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
@@ -863,6 +863,7 @@ export function advanceTick(s: GameState): void {
   const tick = s.tick + 1;
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
   linkRealm(s);
+  entryStep(s);
   for (const r of s.rivals ?? []) rivalStep(r);
   const runs = companiesOf(s).map(begin);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.

@@ -126,6 +126,8 @@ export interface GameState {
   ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
   rivals?: GameState[];
+  /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */
+  firstSale?: Partial<Record<ProductId, number>>;
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
   otherJobs?: [number, number, number][];
   /** Units of each local service this company sold last week, by `city:product`. New shops build custom from here. */

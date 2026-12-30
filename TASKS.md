@@ -86,7 +86,9 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Market price is what a product really sold for, restated at standard quality (asks stand in when nothing changed hands)
 - [x] Rivals price each product from full cost plus a fixed return (6% after tax), make at most Q60, and grow or shrink monthly with their sales
 - [x] Rivals that make their own input buy it from a company offering better value (a player wins at equal value) and shrink their own stage
-- [ ] Services and products no rival makes (and construction goods nobody uses yet) still sell to the outside book at the old price rule
+- [x] A rival enters a product nobody else makes two game years after a player first sells it (25% of the player's capacity, then its usual growth)
+- [x] Every product a rival makes is priced from real sales; products nobody in the realm uses still sell to the outside book
+- [ ] Asset-light services give a large return on a quality edge once a rival sets the price (K2 34%); revisit with the progression slice
 - [ ] Retail rivals run about 2% under break-even; recheck with retail merchandise (Piece 3)
 - [ ] Household goods used as inputs still come through the exchange after households; give them real offers with retail merchandise (Piece 3)
 - [ ] Company-to-company trade has no locations or freight yet; the exchange and import desk are not limited by real supply

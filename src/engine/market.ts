@@ -51,7 +51,7 @@ export function refreshPrices(s: GameState): void {
     for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold; bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
     const joint = !!s.rivals?.length && !!s.offered;
-    if (joint && s.realmMakers?.[id] && (isConsumerProduct(id) || (s.realmNeeds?.[id] ?? 0) > 0)) {
+    if (joint && s.realmMakers?.[id]) {
       // Someone in the realm makes this: the price is what it really sold for, restated at standard quality.
       let qty = 0, norm = 0;
       for (const c of companies) { const fl = c.flows[id]; if (fl) { qty += fl.sold; norm += fl.norm ?? 0; } }

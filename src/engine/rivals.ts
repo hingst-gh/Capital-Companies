@@ -14,7 +14,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { capexFor, countOf, creditAvailable, estimate } from './company.ts';
+import { capacityOf, capexFor, countOf, creditAvailable, estimate } from './company.ts';
 import { priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally } from './economy.ts';
 
@@ -24,7 +24,7 @@ const DOMAIN_NAME: Record<string, string> = {
 };
 const HOUSES = ['Northgate', 'Meridian', 'Halcyon', 'Ironvale', 'Crestline', 'Bluewater', 'Summit', 'Arden', 'Kestrel', 'Lumen', 'Vantage', 'Pinecrest', 'Orchard', 'Redfern'];
 
-function addBlock(c: GameState, recipe: ProductId, city: number, count: number): void {
+function addBlock(c: GameState, recipe: ProductId, city: number, count: number, fromCash = false): void {
   const cost = capexFor(recipe, 1, 1) * count;
   const f: Facility = {
     id: c.nextFacilityId++, recipe, city, count, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false,
@@ -32,7 +32,8 @@ function addBlock(c: GameState, recipe: ProductId, city: number, count: number):
     lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   c.facilities.push(f);
-  post(c.ledger, { ppe: cost, paidIn: -cost }, c.cf, 'financing');
+  if (fromCash) post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
+  else post(c.ledger, { ppe: cost, paidIn: -cost }, c.cf, 'financing');
   policyOf(c, recipe).sell = true;
 }
 
@@ -102,6 +103,31 @@ export function seedRivals(s: GameState): void {
   });
   refreshEconomy(s, false);
   for (const c of rivals) c.econ = s.econ;
+}
+
+/**
+ * A product no computer-run company makes is an open field. Some time after a player first sells it, a rival from
+ * that trade (or the richest one, if the trade has none) opens a small block; its usual growth rule takes over from there.
+ */
+export function entryStep(s: GameState): void {
+  if (!s.rivals?.length) return;
+  const T = tunedRecipes();
+  const first = (s.firstSale ??= {});
+  for (const id of ALL_PRODUCT_IDS) {
+    if (s.rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
+    if (first[id] === undefined) { if ((s.flows[id]?.sold ?? 0) > 0) first[id] = s.tick; continue; }
+    if (s.tick - first[id]! < K.aiEntryDelayTicks || s.tick % K.ticksPerMonth !== 0) continue;
+    const mine = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0);
+    if (!mine.length) continue;
+    let cap = 0;
+    for (const f of mine) cap += capacityOf(f, s.tick + 1);
+    const count = Math.max(1, Math.round((cap * K.aiEntryShare) / T[id].capacityMilli));
+    const cost = capexFor(id, 1, 1) * count;
+    const trade = s.rivals.filter((r) => r.ai!.domain === RECIPES[id].domain);
+    const pick = (trade.length ? trade : s.rivals).filter((r) => r.ledger.cash * 0.5 > cost).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
+    if (!pick) continue;
+    addBlock(pick, id, mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0, count, true);
+  }
 }
 
 /** One week of decisions for a computer-run company: pay tax, tune prices, and grow or shrink once a quarter. */

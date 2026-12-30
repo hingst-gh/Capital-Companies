@@ -786,6 +786,35 @@ function StaffCurve({ recipe, staff }: { recipe: ProductId; staff: number }) {
     </div>
   );
 }
+/** What one unit costs to make at today's bids and this building's crew, before overhead and capital costs. */
+function UnitCost({ s, f }: { s: GameState; f: Facility }) {
+  const t = tunedRecipes()[f.recipe], def = RECIPES[f.recipe];
+  const units = E.capacityOf(f, s.tick + 1) / 1000;
+  const rows = t.inputs.filter((i) => !i.optional || f.useOptional).map((i) => ({ id: i.productId, per: i.qty, bid: E.buyUnitPrice(s, i.productId), cost: i.qty * E.buyUnitPrice(s, i.productId) }));
+  const materials = rows.reduce((a, r) => a + r.cost, 0);
+  const wages = E.weeklyWages(f), hours = E.weeklyHours(f);
+  const labor = units > 0 ? wages / units : 0;
+  const total = materials + labor;
+  const price = E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality);
+  const num = (x: number) => (x >= 100 ? x.toFixed(1) : x >= 1 ? x.toFixed(2) : x.toFixed(3));
+  return (
+    <>
+      <Sec title="Variable cost per unit" right="at today's bids and crew" />
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">Per unit</th><th scope="col">Bid</th><th scope="col">Cost</th></tr></thead>
+        <tbody>
+          {rows.map((r) => <tr key={r.id}><th scope="row">{RECIPES[r.id].name}</th><td>{num(r.per)}</td><td>{px(r.bid)}</td><td>{px(Math.round(r.cost))}</td></tr>)}
+          <tr className="b"><th scope="row">Inputs</th><td /><td /><td>{px(Math.round(materials))}</td></tr>
+          <tr><th scope="row">Labor</th><td>{units > 0 ? `${num(hours / units)} h` : 'n/a'}</td><td>{hours > 0 ? `${px(Math.round(wages / hours))}/h` : 'n/a'}</td><td>{units > 0 ? px(Math.round(labor)) : 'n/a'}</td></tr>
+          <tr className="b"><th scope="row">Variable cost</th><td /><td /><td>{units > 0 ? px(Math.round(total)) : 'n/a'}</td></tr>
+          <tr><th scope="row" className="good">{def.name} · our price</th><td /><td /><td>{px(price)}</td></tr>
+          <tr className="b"><th scope="row">Left per unit</th><td /><td className={price >= total ? 'good' : 'bad'}>{units > 0 ? pct((price - total) / price) : ''}</td><td className={price >= total ? 'good' : 'bad'}>{units > 0 ? px(Math.round(price - total)) : 'n/a'}</td></tr>
+        </tbody>
+      </table></div>
+      <div className="lbl" style={{ padding: '6px 12px' }}>Labor is this crew's weekly pay spread over the {num(units)} units it can make a week, so it rises per unit when the building runs below full. Upkeep, depreciation, property tax, admin and SG&A are not included.</div>
+    </>
+  );
+}
 function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: Act; back: () => void }) {
   const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe];
   const staff = E.staffPctOf(f), normal = E.crewOf(f), auto = E.automationOf(f);
@@ -869,6 +898,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         </tbody>
       </table></div>
       <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {def.facilityName} follows them.</div>
+      {!isStore(f.recipe) && <UnitCost s={s} f={f} />}
       {edit && edit !== 'out' && <BuyCard s={s} id={f.recipe} inp={edit} act={act} onClose={() => setEdit(null)} />}
       {edit === 'out' && (
         <Sheet title={`${def.name} · selling`} onClose={() => setEdit(null)}>

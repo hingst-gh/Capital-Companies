@@ -42,8 +42,8 @@ export const K = {
   // --- capex and assets ------------------------------------------------------
   capexBeta: 0.1,
   capexGamma: 1.7,
-  /** Output and crew scale with level^capacityGamma; just under capexGamma so big sites cost a little more per unit. */
-  capacityGamma: 1.6,
+  /** Output, crew and floor area scale with level^capacityGamma. 1 = linear (Drenin): a Level-2 building makes twice as much while its cost rises with capexGamma. */
+  capacityGamma: 1,
   buildTicks: 4,
   upgradeTicks: 2,
   depreciationTicks: 960,

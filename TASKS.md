@@ -27,6 +27,12 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Building size caps the hours a building can hold; automation levels cut hours per unit for a capital cost
 - [ ] City population caps the work hours a city can supply (with the cities slice)
 
+## Slice 1d: machines separate from building and labor (Drenin, 2026-12-30)
+- [x] Each building has a machine count and each machine a life in workable hours
+- [x] Wear = hours of operation / number of machines / life hours; extra machines can be bought
+- [x] Machine quality falls on a curve with wear (`K.machineQualityExponent`)
+- [ ] Machines as traded goods bought from the OEM product's market, with their own quality grades
+
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
 - [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)

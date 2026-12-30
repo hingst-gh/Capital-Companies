@@ -77,7 +77,15 @@ export const K = {
   // --- machinery -------------------------------------------------------------
   /** Machine wear per week at normal output. */
   wearPerShiftTick: 0.004,
+  /** Machines are worth this share of a building's base build cost, priced at the OEM product. */
   restoreCostShareOfCapex: 0.25,
+  /**
+   * Quality from machines falls with wear on a curve, not a line: machine quality =
+   * 1 - (share of life used) ^ exponent. 1 is linear; 2 holds quality early and drops it late.
+   */
+  machineQualityExponent: 2,
+  /** Most extra machines a building has room for, as a multiple of its normal set. */
+  machineMaxMultiple: 3,
   defaultMaintFloor: 0.8,
 
   // --- quality ---------------------------------------------------------------

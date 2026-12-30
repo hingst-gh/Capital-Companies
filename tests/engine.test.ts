@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -292,5 +292,35 @@ describe('automation and the hours cap', () => {
     configure(s, f.id, { staffPct: 100000 });
     expect(weeklyHours(f)).toBeLessThanOrEqual(maxWeeklyHours(f) + 1e-9);
     expect(headcount(f)).toBeCloseTo(normalCrew('F18', 1) * K.staffMaxPct / 100, 9);
+  });
+});
+
+describe('machines', () => {
+  it('wears by hours of operation per machine, so more machines wear slower', () => {
+    const s = newGame(4);
+    build(s, 'F18');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    const before = weeklyWear(f, 1);
+    expect(before).toBeCloseTo(K.wearPerShiftTick * (normalMachines('F18', 1) / machineCount(f)), 9);
+    const book = f.book, n = machineCount(f);
+    expect(buyMachine(s, f.id)).toBeNull();
+    expect(machineCount(f)).toBe(n + 1);
+    expect(f.book).toBeGreaterThan(book);
+    expect(weeklyWear(f, 1)).toBeCloseTo((before * n) / (n + 1), 9);
+    expect(weeklyWear(f, 0.5)).toBeCloseTo(weeklyWear(f, 1) / 2, 9);
+    assertBalanced(s.ledger);
+  });
+  it('gives every building at least one machine with a positive life in hours', () => {
+    for (const id of ALL_PRODUCT_IDS) {
+      expect(normalMachines(id, 1)).toBeGreaterThanOrEqual(1);
+      expect(machineLifeHours(id, 1)).toBeGreaterThan(0);
+    }
+  });
+  it('loses quality slowly at first and faster as machines near the end of their life', () => {
+    expect(machineQuality(1)).toBe(1);
+    expect(machineQuality(0)).toBe(0);
+    const early = machineQuality(1) - machineQuality(0.8), late = machineQuality(0.4) - machineQuality(0.2);
+    expect(late).toBeGreaterThan(early);
   });
 });

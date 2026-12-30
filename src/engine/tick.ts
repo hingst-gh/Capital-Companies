@@ -12,7 +12,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
-import { baseCapex, capacityOf, complexity, creditAvailable, staffOutputFactor, staffPctOf, weeklyWages } from './company.ts';
+import { capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -203,7 +203,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
-  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * f.condition
+  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * machineQuality(f.condition)
     + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
   f.lastQuality = out.quality;
   site.output += valueOf(runs, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
@@ -214,7 +214,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     addTo(p, out);
     pool.set(f.recipe, p);
   }
-  f.condition = Math.max(0, f.condition - K.wearPerShiftTick * staffOutputFactor(f.recipe, staffPctOf(f)) * f.lastUtil);
+  f.condition = Math.max(0, f.condition - weeklyWear(f, f.lastUtil));
   void T;
 }
 
@@ -222,8 +222,7 @@ function maintain(s: GameState, f: Facility): void {
   if (f.buildTicksLeft > 0 || f.condition >= f.maintFloor) return;
   const oem = RECIPES[f.recipe].maintenanceOemId;
   const delta = f.maintFloor - f.condition;
-  const ratio = buyUnitPrice(s, oem) / RECIPES[oem].referenceUnitPriceCents;
-  let cost = Math.round(delta * K.restoreCostShareOfCapex * baseCapex(f.recipe, f.level) * ratio);
+  let cost = Math.round(delta * machineCount(f) * machineUnitCost(s, f));
   let done = delta;
   const budget = spendable(s);
   if (cost > budget) { done = budget > 0 ? (delta * budget) / cost : 0; cost = Math.max(0, budget); }

@@ -390,6 +390,7 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
     ['Margin', (r) => pct(r.margin, 1), (r) => (r.margin < 0 ? 'bad' : '')],
     ['Return on book', (r) => pct(r.returnOnBook, 1), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
     ['Employees', (_r, f) => E.headcount(f).toFixed(1)], ['Hours a week', (_r, f) => E.weeklyHours(f).toFixed(0)],
+    ['Machines', (_r, f) => String(E.machineCount(f))],
     ['Utilisation', (_r, f) => pct(f.lastUtil)], ['Condition', (_r, f) => pct(f.condition)],
   ];
   return (
@@ -526,6 +527,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe];
   const staff = E.staffPctOf(f), normal = E.crewOf(f), auto = E.automationOf(f);
   const emp = (normal * staff) / 100, hrs = emp * K.hoursPerEmployeeWeek;
+  const life = E.machineLifeHours(f.recipe, f.level);
   const outNow = E.staffOutputFactor(f.recipe, staff);
   const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto).pretax;
   const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
@@ -564,10 +566,13 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <div className="ctl"><span><span className="t1">Automation</span><span className="t2">each level cuts hours per unit {pct(K.automationHoursCut)}{auto < K.automationMaxLevel ? ` · next ${k(E.automationCost(f.recipe, f.level))}` : ' · maxed'}</span></span>
           <span /><span className="v">{auto} of {K.automationMaxLevel}</span>
           <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0} onClick={() => act(E.automate(s, f.id))}>+</button></div>
+        <div className="ctl"><span><span className="t1">Machines</span><span className="t2">{Math.round((1 - f.condition) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used each · wears {pct(E.weeklyWear(f, 1), 2)} a week at full use · next {k(E.machineUnitCost(s, f))}</span></span>
+          <span /><span className="v" style={{ lineHeight: 1.25 }}>{E.machineCount(f)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>quality {pct(E.machineQuality(f.condition))}</span></span>
+          <button className="step" aria-label="Buy a machine" disabled={f.buildTicksLeft > 0 || E.machineCount(f) >= E.normalMachines(f.recipe, f.level) * K.machineMaxMultiple} onClick={() => act(E.buyMachine(s, f.id))}>+</button></div>
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
-        <div className="ctl"><span><span className="t1">Condition floor</span><span className="t2">repair below this</span></span>
+        <div className="ctl"><span><span className="t1">Condition floor</span><span className="t2">overhaul machines below this</span></span>
           <button className="step" aria-label="Lower floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
           <button className="step" aria-label="Raise floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
         {def.qualityWeights.agChem !== undefined && (

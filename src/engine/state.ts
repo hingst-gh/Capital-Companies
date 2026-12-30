@@ -13,6 +13,8 @@ export interface Facility {
   staffPct: number;
   /** Automation level, 0 to K.automationMaxLevel. Each level cuts work hours per unit. */
   automation: number;
+  /** Machines bought beyond the building's normal set. They spread the same hours over more machines. */
+  extraMachines: number;
   stance: Stance;
   paused: boolean;
   /** Machinery condition, 0 to 1. */

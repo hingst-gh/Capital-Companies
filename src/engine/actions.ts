@@ -5,7 +5,7 @@ import { K } from '../data/constants.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { automationCost, automationOf, capexFor, creditAvailable, upgradeCost } from './company.ts';
+import { automationCost, automationOf, capexFor, creditAvailable, machineCount, machineUnitCost, normalMachines, upgradeCost } from './company.ts';
 
 type Result = string | null;
 
@@ -30,7 +30,7 @@ export function build(s: GameState, recipe: ProductId): Result {
   const w = def.qualityWeights;
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
-    id: s.nextFacilityId++, recipe, level: 1, staffPct: 100, automation: 0, stance: 'standard', paused: false, condition: 1,
+    id: s.nextFacilityId++, recipe, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
@@ -64,6 +64,23 @@ export function automate(s: GameState, id: number): Result {
   f.book += cost;
   f.automation = automationOf(f) + 1;
   f.buildTicksLeft = K.automationTicks;
+  return null;
+}
+
+/** Buys one more machine. The building's hours are then shared by more machines, so each wears slower. */
+export function buyMachine(s: GameState, id: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (machineCount(f) >= normalMachines(f.recipe, f.level) * K.machineMaxMultiple) return 'No room for more machines';
+  const cost = machineUnitCost(s, f);
+  if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
+  post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  f.book += cost;
+  // A new machine joins a worn set: the set's average condition rises.
+  const n = machineCount(f);
+  f.condition = (f.condition * n + 1) / (n + 1);
+  f.extraMachines = (f.extraMachines ?? 0) + 1;
   return null;
 }
 

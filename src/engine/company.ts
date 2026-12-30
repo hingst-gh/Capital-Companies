@@ -29,6 +29,42 @@ export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
 }
+// --- Machines: separate from the building shell and from labor ----------------------------
+/** Reference value of a building's normal machine set. */
+function machineSetValue(recipe: ProductId, level: number): number {
+  return baseCapex(recipe, level) * K.restoreCostShareOfCapex;
+}
+/** Machines a building of this recipe and level comes with: its machine value in OEM units, at least one. */
+export function normalMachines(recipe: ProductId, level: number): number {
+  const oem = RECIPES[RECIPES[recipe].maintenanceOemId];
+  return Math.max(1, Math.round(machineSetValue(recipe, level) / oem.referenceUnitPriceCents));
+}
+export function machineCount(f: Facility): number {
+  return normalMachines(f.recipe, f.level) + (f.extraMachines ?? 0);
+}
+/** Price of one machine today: its share of the set's value, moved by the OEM product's market price. */
+export function machineUnitCost(s: GameState, f: Facility): number {
+  const oem = RECIPES[f.recipe].maintenanceOemId;
+  const ratio = priceOf(s, oem) / RECIPES[oem].referenceUnitPriceCents;
+  return Math.round((machineSetValue(f.recipe, f.level) / normalMachines(f.recipe, f.level)) * ratio);
+}
+/** Machine-hours the building runs in a week at full utilisation: its normal crew hours times output. */
+export function machineHoursPerWeek(f: Facility): number {
+  return normalCrew(f.recipe, f.level) * K.hoursPerEmployeeWeek * staffOutputFactor(f.recipe, staffPctOf(f));
+}
+/** Workable hours in one machine's life. */
+export function machineLifeHours(recipe: ProductId, level: number): number {
+  return (normalCrew(recipe, level) * K.hoursPerEmployeeWeek) / (normalMachines(recipe, level) * K.wearPerShiftTick);
+}
+/** Share of machine life used in a week: hours of operation / number of machines / life hours. */
+export function weeklyWear(f: Facility, util: number): number {
+  return (machineHoursPerWeek(f) * util) / machineCount(f) / machineLifeHours(f.recipe, f.level);
+}
+/** Quality contribution of the machines, 0 to 1, falling on a curve as life is used up. */
+export function machineQuality(condition: number): number {
+  return 1 - Math.pow(Math.min(1, Math.max(0, 1 - condition)), K.machineQualityExponent);
+}
+
 export function automationOf(f: Facility): number { return f.automation ?? 0; }
 /** Share of the recipe's work hours per unit that remain at an automation level. */
 export function automationHoursFactor(automation: number): number {
@@ -142,7 +178,7 @@ export interface Estimate {
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
-  const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * 0.9 + (w.labor ?? 0) * K.stanceSkill.standard
+  const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const out = staffOutputFactor(recipe, staffPct);
   const units = (t.capacityMilli * levelScale(level) * out) / 1000;

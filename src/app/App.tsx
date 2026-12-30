@@ -494,16 +494,49 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
     </>
   );
 }
-function AskStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+/** The quality a product's price is quoted at: what our buildings last made, or `q` for one building. */
+function quotedQ(s: GameState, id: ProductId, q?: number): number {
+  return q || s.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality || K.marketQuality;
+}
+function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; q?: number }) {
   const p = E.policyOf(s, id);
   const shown = p.pendingAskOffset ?? p.askOffset;
+  const quality = quotedQ(s, id, q);
+  const now = E.sellUnitPrice(s, id, quality), next = E.askPriceAt(s, id, quality, shown);
   return (
     <div className="ctl">
-      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">mkt {px(E.priceOf(s, id))} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)}{p.pendingAskOffset !== null && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{p.pendingAskOffset !== null && next !== now && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} last week</span></span>
       <button className="step" aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
       <span className="v">{shown > 0 ? '+' : ''}{pct(shown)}</span>
       <button className="step" aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
     </div>
+  );
+}
+/** Past weeks grouped by the ask we ran, so the player can see what a price change did to sales. */
+function SalesByPrice({ s, id }: { s: GameState; id: ProductId }) {
+  const log = s.salesLog?.[id] ?? [];
+  const groups = new Map<number, { weeks: number; price: number; market: number; made: number; sold: number; last: number }>();
+  for (const w of log) {
+    const key = Math.round(w.offset * 100);
+    const g = groups.get(key) ?? { weeks: 0, price: 0, market: 0, made: 0, sold: 0, last: 0 };
+    g.weeks++; g.price += w.price; g.market += w.market; g.made += w.made; g.sold += w.sold; g.last = w.tick;
+    groups.set(key, g);
+  }
+  const rows = [...groups.entries()].sort((a, b) => a[0] - b[0]);
+  const current = Math.round(E.policyOf(s, id).askOffset * 100);
+  return (
+    <>
+      <Sec title="Past sales by price" right={`last ${log.length} wk`} />
+      {rows.length === 0 ? <div className="pad sub">No sales weeks yet. Each week we sell is logged here against the ask we ran.</div> : (
+        <div className="tw"><table className="t">
+          <thead><tr><th scope="col">Ask</th><th scope="col">Wks</th><th scope="col">Avg price</th><th scope="col">Sold/w</th><th scope="col">Of made</th></tr></thead>
+          <tbody>{rows.map(([key, g]) => (
+            <tr key={key} className={key === current ? 'sel' : ''}><th scope="row">{key > 0 ? '+' : ''}{key}%{key === current ? ' · now' : ''}</th><td>{g.weeks}</td><td>{px(Math.round(g.price / g.weeks))}</td><td>{qty(Math.round(g.sold / g.weeks))}</td><td>{g.made > 0 ? pct(Math.min(1, g.sold / g.made)) : 'n/a'}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {rows.length === 1 && <div className="lbl" style={{ padding: '6px 12px' }}>Only one ask tried so far. Run another for a few weeks to compare.</div>}
+    </>
   );
 }
 function StockStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
@@ -760,6 +793,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
   const [edit, setEdit] = useState<ProductId | 'out' | null>(null);
+  const pendingAsk = E.policyOf(s, f.recipe).pendingAskOffset;
   const tap = (v: ProductId | 'out') => ({ role: 'button', tabIndex: 0, style: { cursor: 'pointer' }, onClick: () => setEdit(v), onKeyDown: (e: { key: string }) => { if (e.key === 'Enter') setEdit(v); } });
   const per = sitePeriod(s, 4);
   const r = E.siteResult(s, f, per.from, per.to);
@@ -777,7 +811,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <>
           <Sec title="Fix it here" right="applies next cycle" />
           <div className="rows">
-            <AskStepper s={s} id={f.recipe} act={act} />
+            <AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />
             <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
               <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{emp.toFixed(1)}</span>
               <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
@@ -828,18 +862,20 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             const have = s.inv[i.productId]?.qty ?? 0, need = needs.get(i.productId) ?? 0, st = RECIPES[i.productId].storable;
             return <tr key={i.productId} className={st && need > 0 && have < need ? 'sel' : ''} {...tap(i.productId)} aria-label={`Buying limits for ${RECIPES[i.productId].name}`}><th scope="row">{RECIPES[i.productId].name} · in <span className="amber">›</span></th><td>{st ? qty(have) : 'n/a'}</td><td>{qty(need)}</td><td>{px(E.buyUnitPrice(s, i.productId))}</td><td>{px(E.priceOf(s, i.productId))}</td></tr>;
           })}
-          <tr {...tap('out')} aria-label={`Selling price for ${def.name}`}><th scope="row" className="good">{def.name} · out <span className="amber">›</span></th><td>{def.storable ? qty(s.inv[f.recipe]?.qty ?? 0) : 'n/a'}</td><td>sold {qty(s.flows[f.recipe]?.sold ?? 0)}</td><td>{px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}</td><td>{px(E.priceOf(s, f.recipe))}</td></tr>
+          <tr {...tap('out')} aria-label={`Selling price for ${def.name}`}><th scope="row" className="good">{def.name} · out <span className="amber">›</span></th><td>{def.storable ? qty(s.inv[f.recipe]?.qty ?? 0) : 'n/a'}</td><td>sold {qty(s.flows[f.recipe]?.sold ?? 0)}</td><td className={pendingAsk !== null ? 'amber' : ''}>{px(pendingAsk !== null ? E.askPriceAt(s, f.recipe, f.lastQuality || K.marketQuality, pendingAsk) : E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}</td><td>{px(E.priceOf(s, f.recipe))}</td></tr>
         </tbody>
       </table></div>
       <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {def.facilityName} follows them.</div>
       {edit && edit !== 'out' && <BuyCard s={s} id={f.recipe} inp={edit} act={act} onClose={() => setEdit(null)} />}
       {edit === 'out' && (
         <Sheet title={`${def.name} · selling`} onClose={() => setEdit(null)}>
-          <div className="rows"><AskStepper s={s} id={f.recipe} act={act} />{def.storable && <StockStepper s={s} id={f.recipe} act={act} />}</div>
+          <div className="rows"><AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />{def.storable && <StockStepper s={s} id={f.recipe} act={act} />}</div>
+          <SalesByPrice s={s} id={f.recipe} />
           <div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle and applies to every {def.facilityName}. This building made Q{(f.lastQuality || K.marketQuality).toFixed(0)}, which sells at {px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}.</div>
         </Sheet>
       )}
-      <div className="rows"><AskStepper s={s} id={f.recipe} act={act} /></div>
+      <div className="rows"><AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} /></div>
+      <SalesByPrice s={s} id={f.recipe} />
       <div className="acts">
         <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>UPGRADE L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>

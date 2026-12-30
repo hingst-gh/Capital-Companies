@@ -94,6 +94,9 @@ export interface Flow { produced: number; sold: number; bought: number; imported
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
 
+/** One week of selling a product: what we asked, the market price, and how much of what we made sold. */
+export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number }
+
 export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl> }
 
 export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
@@ -144,6 +147,8 @@ export interface GameState {
   /** The going shelf price of each household good at standard quality, averaged from what stores and makers actually charged. */
   /** Inputs already used on service work that did not sell; next week's work uses them first. */
   wip?: Partial<Record<ProductId, Holding>>;
+  /** The player's last year of weekly sales by product, to judge what a price change did. */
+  salesLog?: Partial<Record<ProductId, SaleWeek[]>>;
   shelf?: Partial<Record<ProductId, number>>;
   /** What our marketing has built up for each good, in cents of campaigns still remembered. It fades each week. */
   brand?: Partial<Record<ProductId, number>>;

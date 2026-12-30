@@ -223,9 +223,12 @@ export function sellable(s: GameState, id: ProductId): number {
 export function sellUnitPrice(s: GameState, id: ProductId, quality: number): number {
   const fixed = policyOf(s, id).askPrice;
   if (fixed !== undefined) return Math.max(1, Math.round(fixed));
-  const o = askOffsetOf(s, id);
+  return askPriceAt(s, id, quality, askOffsetOf(s, id));
+}
+/** The unit price an ask setting gives for a quality at today's market price. */
+export function askPriceAt(s: GameState, id: ProductId, quality: number, offset: number): number {
   const qm = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality);
-  return Math.max(1, Math.round(priceOf(s, id) * qm * (o <= 0 ? 1 + o / 2 : 1 + o)));
+  return Math.max(1, Math.round(priceOf(s, id) * qm * (offset <= 0 ? 1 + offset / 2 : 1 + offset)));
 }
 
 /** What our stores charge households for a good: a fixed shelf price, or a markup on what it cost us. */
@@ -1191,6 +1194,14 @@ function close(run: Run, tick: number): void {
   if (l.overdraft < 0) s.exceptions.push({ level: 'bad', role: 'CFO', amount: -l.overdraft, text: 'Overdraft at penalty interest', note: 'Cash and the credit line ran out. Raise cash or cut costs.' });
   else if (l.cash < -(l.taxesPayable + l.taxesDuePriorYear))
     s.exceptions.push({ level: 'info', role: 'CFO', amount: -(l.taxesPayable + l.taxesDuePriorYear) - l.cash, text: 'Cash is below taxes owed', note: 'Part of the tax bill is already spent. Plan how to cover it.' });
+  if (!s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
+    const fl = s.flows[id];
+    if (isStore(id) || !fl || (fl.produced <= 0 && fl.sold <= 0)) continue;
+    const q = s.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality ?? K.marketQuality;
+    const log = ((s.salesLog ??= {})[id] ??= []);
+    log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold });
+    if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
+  }
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);

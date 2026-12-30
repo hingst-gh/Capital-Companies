@@ -530,48 +530,100 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
     </>
   );
 }
+const price2 = (c: number) => '$' + (c / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** One building type's buying rules: how many weeks of inputs to hold, and each input's max price and min Q. */
 function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const [open, setOpen] = useState<ProductId | null>(null);
   const inputs = tunedRecipes()[id].inputs.filter((x) => !x.optional);
   const weeks = E.parWeeksOf(s, id);
   const stored = inputs.some((x) => RECIPES[x.productId].storable);
-  const set = inputs.filter((x) => { const l = E.buyLimitOf(s, id, x.productId); return l.maxPrice !== undefined || l.minQ !== undefined; }).length;
   return (
     <div className="rows">
-      {stored && <div className="ctl">
-        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">input par · weeks of supply kept on hand</span></span>
-        <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
-        <span className="v">{weeks} wk</span>
-        <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
-      </div>}
-      <details className="lim">
-        <summary>{stored ? '' : `${RECIPES[id].name} · `}Max price and min Q · {set ? `${set} of ${inputs.length} inputs limited` : 'no limits set'}</summary>
-        {inputs.map((x) => {
-          const inp = x.productId, lim = E.buyLimitOf(s, id, inp);
-          const offers = E.inputOffers(s, inp), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
-          const best = ok[0], step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
-          const start = E.buyUnitPrice(s, inp), graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
-          const price = (c: number) => '$' + (c / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          return (
-            <div key={inp}>
-              <div className="ctl">
-                <span><span className="t1">{RECIPES[inp].name} · max price</span><span className={`t2${ok.length ? '' : ' bad'}`}>{ok.length} of {offers.length} offers in reach{best ? ` · best ${best.from} ${price(best.unit)} Q${best.quality.toFixed(0)}` : ' · nothing can be bought'}</span></span>
-                <button className="step" aria-label={`Lower max price for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? start + step) - step }))}>−</button>
-                <button className="v lnk" aria-label={`Max price for ${RECIPES[inp].name}. Tap to clear.`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: null }))}>{lim.maxPrice === undefined ? 'any' : price(lim.maxPrice)}</button>
-                <button className="step" aria-label={`Raise max price for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? start - step) + step }))}>+</button>
-              </div>
-              {graded && <div className="ctl">
-                <span><span className="t1">{RECIPES[inp].name} · min Q</span><span className="t2">on offer: {offers.map((o) => `Q${o.quality.toFixed(0)}`).join(', ') || 'none'}</span></span>
-                <button className="step" aria-label={`Lower min Q for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) - 5 }))}>−</button>
-                <button className="v lnk" aria-label={`Min Q for ${RECIPES[inp].name}. Tap to clear.`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: null }))}>{lim.minQ === undefined ? 'any' : `Q${lim.minQ}`}</button>
-                <button className="step" aria-label={`Raise min Q for ${RECIPES[inp].name}`} onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) + 5 }))}>+</button>
-              </div>}
-            </div>
-          );
-        })}
-        <p className="sub pad">Each building type buys the best value for the quality among offers that pass its limits: other companies' spare stock, then the exchange, then imports if allowed. Tap a value to clear it.</p>
-      </details>
+      <div className="ctl">
+        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used'}</span></span>
+        {stored ? <>
+          <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
+          <span className="v">{weeks} wk</span>
+          <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
+        </> : <><span /><span /><span /></>}
+      </div>
+      {inputs.map((x) => {
+        const inp = x.productId, lim = E.buyLimitOf(s, id, inp);
+        const offers = E.inputOffers(s, inp), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
+        return (
+          <button key={inp} className="xrow" onClick={() => setOpen(inp)} aria-label={`Price and quality limits for ${RECIPES[inp].name}`}>
+            <Badge role="CPO" />
+            <span style={{ minWidth: 0 }}><span className="t">{RECIPES[inp].name}</span><span className="n">max {lim.maxPrice === undefined ? 'any price' : price2(lim.maxPrice)} · min {lim.minQ === undefined ? 'any Q' : `Q${lim.minQ}`}</span></span>
+            <span className={'mono ' + (ok.length ? '' : 'bad')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{ok.length}/{offers.length}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>in reach</span></span>
+            <Chev />
+          </button>
+        );
+      })}
+      {open && <BuyCard s={s} id={id} inp={open} act={act} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+/** The buying card for one input of one building type: the CPO's read, the offers, and the limits set against them. */
+function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; inp: ProductId; act: Act; onClose: () => void }) {
+  const lim = E.buyLimitOf(s, id, inp);
+  const offers = E.inputOffers(s, inp);
+  const pass = (o: E.InputOffer) => E.offerPasses(inp, o, lim);
+  const ok = offers.filter(pass);
+  const graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
+  const step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
+  const weeks = E.parWeeksOf(s, id);
+  const need = Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
+  const open = (o: E.InputOffer) => o.kind === 'import';
+  // What the order would take, best value first, and the dearest price among those offers.
+  const fill = (list: E.InputOffer[]) => { let left = need, top = 0, cost = 0, n = 0; for (const o of list) { if (left <= 0) break; const q = Math.min(left, o.left); left -= q; cost += (q / 1000) * o.unit; top = Math.max(top, o.unit); n++; } return { short: left, top, cost, n }; };
+  const now = fill(ok), all = fill(offers);
+  const vol = ok.filter((o) => !open(o)).reduce((a, o) => a + o.left, 0);
+  const avg = vol > 0 ? ok.filter((o) => !open(o)).reduce((a, o) => a + o.left * o.unit, 0) / vol : ok[0]?.unit ?? 0;
+  const minQ = ok.length ? Math.min(...ok.map((o) => o.quality)) : 0;
+  const suggested = Math.ceil((all.top * 1.02) / step) * step;
+  const read = need === 0 ? 'This building is not running yet, so nothing is being bought.'
+    : ok.length === 0 ? `Nothing on offer passes these limits. ${RECIPES[id].name} will run short of ${RECIPES[inp].name}.`
+    : now.short > 0 ? `The offers in reach cover only ${pct(1 - now.short / need)} of the ${qty(need)} we need each week. ${RECIPES[id].name} will run short.`
+    : `The ${now.n} best offer${now.n === 1 ? '' : 's'} in reach cover${now.n === 1 ? 's' : ''} the ${qty(need)} we need each week, for about ${usd(now.cost)}.`;
+  const why = lim.maxPrice === undefined && lim.minQ === undefined
+    ? `No limits are set, so we take the best value for the quality. A max price of ${price2(suggested)} would still cover a normal week and stop us paying more if prices jump.`
+    : now.short > 0 || ok.length === 0 ? `Raise the max price to ${price2(suggested)}${lim.minQ !== undefined ? ' or lower the min Q' : ''} to cover a normal week.`
+    : 'These limits leave enough in reach. We buy the best value for the quality first.';
+  return (
+    <Sheet title={`Buying · ${RECIPES[inp].name}`} onClose={onClose}>
+      <div className="sub" style={{ fontSize: 12, marginBottom: 8 }}>for {RECIPES[id].name} · need {qty(need)} a week</div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6 }}><Badge role="CPO" /><span style={{ fontSize: 13, fontWeight: 600 }} className={now.short > 0 && need > 0 ? 'amber' : ''}>{read}</span></div>
+      <p className="sub" style={{ fontSize: 12.5, margin: '0 0 10px' }}>{why}</p>
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Offer</th><th scope="col">Qty</th>{graded && <th scope="col">Q</th>}<th scope="col">Price</th></tr></thead>
+        <tbody>
+          {offers.map((o, n) => {
+            const out = lim.maxPrice !== undefined && o.unit > lim.maxPrice ? 'over max' : !pass(o) ? 'under min Q' : '';
+            return <tr key={n} className={out ? '' : 'sel'} style={out ? { opacity: 0.5 } : undefined}><th scope="row">{o.from}{out && <span className="bad" style={{ fontWeight: 400 }}> · {out}</span>}</th><td>{open(o) ? 'open' : qty(o.left)}</td>{graded && <td>{o.quality.toFixed(0)}</td>}<td>{price2(o.unit)}</td></tr>;
+          })}
+          <tr><th scope="row" style={{ fontWeight: 600 }}>Offers avl at {lim.maxPrice === undefined ? 'any price' : price2(lim.maxPrice)}</th><td style={{ fontWeight: 600 }}>{ok.some(open) ? 'open' : qty(vol)}</td>{graded && <td style={{ fontWeight: 600 }}>{ok.length ? `≥${minQ.toFixed(0)}` : '–'}</td>}<td style={{ fontWeight: 600 }}>{ok.length ? price2(avg) : '–'}</td></tr>
+        </tbody>
+      </table></div>
+      <div className="rows" style={{ marginTop: 8 }}>
+        <div className="ctl">
+          <span><span className="t1">Max price</span><span className="t2">skip any offer above this</span></span>
+          <button className="step" aria-label="Lower max price" onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? suggested + step) - step }))}>−</button>
+          <span className="v">{lim.maxPrice === undefined ? 'any' : price2(lim.maxPrice)}</span>
+          <button className="step" aria-label="Raise max price" onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? suggested - step) + step }))}>+</button>
+        </div>
+        {graded && <div className="ctl">
+          <span><span className="t1">Min Q</span><span className="t2">skip any offer below this</span></span>
+          <button className="step" aria-label="Lower min Q" onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) - 5 }))}>−</button>
+          <span className="v">{lim.minQ === undefined ? 'any' : `Q${lim.minQ}`}</span>
+          <button className="step" aria-label="Raise min Q" onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) + 5 }))}>+</button>
+        </div>}
+      </div>
+      {lim.maxPrice !== undefined && need > 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>Maximum cost for {qty(need)} at {price2(lim.maxPrice)}: <b>{usd((need / 1000) * lim.maxPrice)}</b> a week</p>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <button className="btn pri" style={{ flex: 1 }} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: suggested }))}>USE {price2(suggested)}</button>
+        <button className="btn" style={{ flex: 1 }} onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: null, minQ: null }))}>CLEAR LIMITS</button>
+      </div>
+    </Sheet>
   );
 }
 function Stock({ s, act }: { s: GameState; act: Act }) {
@@ -586,6 +638,7 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
       {ids.length === 0 && <div className="pad sub">Empty.</div>}
       <Sec title="Buying" right="how much, at what price and Q" />
       {[...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional)).map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
+      <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p>
     </>
   );
 }

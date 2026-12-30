@@ -169,7 +169,7 @@ export function complexity(s: GameState): Complexity {
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const total = sector * (sites + labor + vertical);
   const ratio = total / K.cuCap;
-  return { total, cap: K.cuCap, ratio, adminRate: K.adminBaseRate * Math.pow(ratio, K.adminTheta) };
+  return { total, cap: K.cuCap, ratio, adminRate: K.adminBaseRate + K.adminOverScale * (Math.exp(K.adminOverK * Math.max(0, ratio - 1)) - 1) };
 }
 
 export function netPpe(s: GameState): number {

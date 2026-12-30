@@ -125,8 +125,11 @@ export const K = {
   cuPerFte: 0.4,
   cuPerExtraRecipe: 2,
   cuSectorPenalty: 0.15,
-  adminBaseRate: 0.25,
-  adminTheta: 1.65,
+  /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
+  adminBaseRate: 0.08,
+  /** Past the cap the surcharge is adminOverScale x (e^(adminOverK x share over the cap) - 1). */
+  adminOverScale: 0.25,
+  adminOverK: 2,
   sgaFixedWeekly: 100_00,
   sgaRevenueShare: 0.03,
 

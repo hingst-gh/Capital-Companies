@@ -10,6 +10,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { K, touchTuning } from '../data/constants.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
+import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
 import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
@@ -473,6 +474,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
             {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
           </div>
           <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is a flat $${px(K.freightFeePerM3KmCents)} per m³ per km for now.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
+          {isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>A store sells no product of its own. It resells {merchOf(sel).map((g) => RECIPES[g].name).join(', ')}, bought from any maker. The revenue below is the margin it keeps on about {k(Math.round((T[sel].capacityMilli / 1000) * E.storeThroughput(sel)))} of goods a week. Allow about {k(E.shelfStockCost(sel))} more to fill the shelves.</p>}
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
           {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
@@ -516,16 +518,99 @@ function StockStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act })
     </div>
   );
 }
+/** How far a price sits above the going shelf price for its quality, and what that does to shoppers. */
+function PriceRead({ id, unit, going }: { id: ProductId; unit: number; going: number }) {
+  const over = unit / Math.max(1, going) - 1, hard = priceCurveOf(id).hard;
+  if (over >= hard) return <span className="bad"> · over the +{pct(hard)} limit, nobody buys</span>;
+  if (over > 0.02) return <span className="amber"> · {pct(over)} over going, limit +{pct(hard)}</span>;
+  return null;
+}
+/** One good on our store shelves: the going price, a markup on cost, or a fixed price. Tap the value to move between them. */
+function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const p = E.policyOf(s, id), pend = p.pendingRetail;
+  const fixed = pend && pend.shelfPrice !== undefined ? pend.shelfPrice : p.shelfPrice ?? null;
+  const set = pend && pend.shelfMarkup !== undefined ? pend.shelfMarkup : p.shelfMarkup ?? null;
+  const h = s.inv[id];
+  const unit = E.shelfUnitPrice(s, id);
+  const cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0;
+  const going = E.shelfGoing(s, id) * E.qualityMult(id, h?.quality ?? K.marketQuality);
+  // The markup the current price works out to, which is where the steppers start from.
+  const markup = set ?? (cost > 0 ? Math.round((unit / cost - 1) * 100) / 100 : K.retailMarkupRef);
+  const name = RECIPES[id].name;
+  const waiting = pend && (pend.shelfMarkup !== undefined || pend.shelfPrice !== undefined);
+  const next = () => act(fixed !== null ? E.setShelf(s, id, { price: null, markup: null }) : set !== null ? E.setShelf(s, id, { price: unit }) : E.setShelf(s, id, { markup }));
+  return (
+    <div className="ctl">
+      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <button className="step" aria-label={`Lower ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 0.98 }) : E.setShelf(s, id, { markup: markup - 0.01 }))}>−</button>
+      <button className="v lnk" aria-label={`${name}: switch between going price, markup and fixed price`} onClick={next}>{fixed !== null ? px(fixed) : set !== null ? `+${pct(set)}` : 'GOING'}</button>
+      <button className="step" aria-label={`Raise ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 1.02 }) : E.setShelf(s, id, { markup: markup + 0.01 }))}>+</button>
+    </div>
+  );
+}
+/** A good we make, sold straight to households at a markup on our wholesale price. Tap the value to turn it on or off. */
+function DirectRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const p = E.policyOf(s, id), pend = p.pendingRetail;
+  const on = (pend?.direct ?? p.direct) !== false;
+  const markup = pend?.directMarkup ?? p.directMarkup ?? K.directMarkupDefault;
+  const q = s.inv[id]?.quality ?? K.marketQuality;
+  const unit = E.directUnitPrice(s, id, q, s.facilities.find((f) => f.recipe === id)?.city ?? 0);
+  const going = E.shelfGoing(s, id) * E.qualityMult(id, q);
+  const name = RECIPES[id].name;
+  return (
+    <div className="ctl">
+      <span><span className="t1">{name}</span><span className="t2">{on ? <>direct {px(unit)} · wholesale {px(E.sellUnitPrice(s, id, q))} · going shelf {px(going)} · sold direct {qty(s.lastLocal?.[`d:${id}`] ?? 0)}<PriceRead id={id} unit={unit} going={going} /></> : 'sold to companies only'}{pend && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <button className="step" disabled={!on} aria-label={`Lower ${name} direct markup`} onClick={() => act(E.setDirect(s, id, { markup: markup - 0.01 }))}>−</button>
+      <button className="v lnk" aria-label={`${name}: turn direct sales ${on ? 'off' : 'on'}`} onClick={() => act(E.setDirect(s, id, { on: !on }))}>{on ? `+${pct(markup)}` : 'OFF'}</button>
+      <button className="step" disabled={!on} aria-label={`Raise ${name} direct markup`} onClick={() => act(E.setDirect(s, id, { markup: markup + 0.01 }))}>+</button>
+    </div>
+  );
+}
+/** Ad campaigns bought for one good each week. */
+function AdRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const budget = E.policyOf(s, id).adBudget ?? 0;
+  const name = RECIPES[id].name;
+  return (
+    <div className="ctl">
+      <span><span className="t1">{name}</span><span className="t2">remembered {k(s.brand?.[id] ?? 0)} · our foot traffic +{pct(E.brandLiftOf(s, id))} · share of the need +{pct(s.adLift?.[id] ?? 0, 1)}</span></span>
+      <button className="step" disabled={budget <= 0} aria-label={`Less marketing for ${name}`} onClick={() => act(E.setMarketing(s, id, budget - 250_00))}>−</button>
+      <span className="v">{usd(budget)}/wk</span>
+      <button className="step" aria-label={`More marketing for ${name}`} onClick={() => act(E.setMarketing(s, id, budget + 250_00))}>+</button>
+    </div>
+  );
+}
 function Prices({ s, act }: { s: GameState; act: Act }) {
-  const outputs = [...new Set(s.facilities.map((f) => f.recipe))];
+  const built = [...new Set(s.facilities.map((f) => f.recipe))];
+  const outputs = built.filter((id) => !isStore(id));
+  const stores = built.filter((id) => isStore(id));
+  const shelf = [...new Set(stores.flatMap((id) => merchOf(id)))];
+  const direct = outputs.filter((id) => isConsumerProduct(id) && RECIPES[id].storable);
+  const ads = [...new Set([...shelf, ...direct])];
   return (
     <>
       <Sec title="Ask vs market" right="prices publish next cycle" />
-      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing to sell yet.</div>}{outputs.map((id) => <AskStepper key={id} s={s} id={id} act={act} />)}</div>
+      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <AskStepper key={id} s={s} id={id} act={act} />)}</div>
+      {stores.length > 0 && <>
+        <Sec title="Store shelves" right="going price, markup or fixed price" />
+        <div className="rows">
+          {stores.map((id) => { const cap = s.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + E.capacityOf(f, s.tick + 1), 0); const fl = s.flows[id]; return <div className="kv" style={{ padding: '7px 12px' }} key={id}><span>{RECIPES[id].name}<br /><span className="tag muted">{pct(cap > 0 ? (fl?.sold ?? 0) / cap : 0)} of shelf space used</span></span><span style={{ textAlign: 'right' }}>sales {k(fl?.revenue ?? 0)}<br /><span className="tag muted">margin {k(fl?.norm ?? 0)}</span></span></div>; })}
+          {shelf.map((id) => <ShelfRow key={id} s={s} id={id} act={act} />)}
+        </div>
+        <p className="sub pad">A store buys these goods from any maker (set the most you will pay and the lowest Q under STOCK) and resells them. Shoppers compare the price with the going price for that quality. Foot traffic comes from shelf space, store quality and marketing. Above each product's limit nothing sells. A store follows the going price until you set a markup on cost or a fixed price: tap a value to move between the three.</p>
+      </>}
+      {direct.length > 0 && <>
+        <Sec title="Direct to households" right="markup on our wholesale price" />
+        <div className="rows">{direct.map((id) => <DirectRow key={id} s={s} id={id} act={act} />)}</div>
+        <p className="sub pad">Selling direct costs {pct(K.directHandlingShare)} of the sale in order handling, returns and service, plus parcels at {k(K.parcelFeePerM3Cents)} a m³ and {K.parcelHoursPerM3} work hours a m³, plus freight. A store reaches the same shopper for less, so price direct well above wholesale or leave it to the stores. Tap a value to turn direct sales on or off.</p>
+      </>}
+      {ads.length > 0 && <>
+        <Sec title="Marketing" right="spend a week on ad campaigns" />
+        <div className="rows">{ads.map((id) => <AdRow key={id} s={s} id={id} act={act} />)}</div>
+        <p className="sub pad">Campaigns are bought each week and remembered for a while, fading {pct(K.brandDecay)} a week. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
+      </>}
       {outputs.some((id) => RECIPES[id].storable) && <>
         <Sec title="Unsold stock to hold" right="production stops at the limit" />
         <div className="rows">{outputs.filter((id) => RECIPES[id].storable).map((id) => <StockStepper key={id} s={s} id={id} act={act} />)}</div>
-        <p className="sub pad">Goods sold straight to households go out as parcels. That costs {k(K.parcelFeePerM3Cents)} a m³ in handling and {K.parcelHoursPerM3} extra work hours a m³, on top of freight.</p>
       </>}
     </>
   );
@@ -534,7 +619,8 @@ const price2 = (c: number) => '$' + (c / 100).toLocaleString(undefined, { minimu
 /** One building type's buying rules: how many weeks of inputs to hold, and each input's max price and min Q. */
 function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const [open, setOpen] = useState<ProductId | null>(null);
-  const inputs = tunedRecipes()[id].inputs.filter((x) => !x.optional);
+  // A store also buys the goods it resells; they take the same price and Q limits as any input.
+  const inputs = [...tunedRecipes()[id].inputs.filter((x) => !x.optional), ...(isStore(id) ? merchOf(id).map((g) => ({ productId: g })) : [])];
   const weeks = E.parWeeksOf(s, id);
   const stored = inputs.some((x) => RECIPES[x.productId].storable);
   return (

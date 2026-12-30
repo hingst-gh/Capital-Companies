@@ -41,7 +41,7 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
 - [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)
-- [ ] Retail merchandise flow and B2C household demand (M2)
+- [x] Retail merchandise flow and B2C household demand (M2)
 - [ ] Chartered AI corporations with real balance sheets instead of the abstract exchange (M2)
 - [ ] Macro wave with CPI and a Taylor-rule central bank, labor tiers, city evolution, C-suite (M3)
 - [ ] Onboarding, specialist careers, process study and degrees (M4)
@@ -89,12 +89,25 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A rival enters a product nobody else makes two game years after a player first sells it (25% of the player's capacity, then its usual growth)
 - [x] Every product a rival makes is priced from real sales; products nobody in the realm uses still sell to the outside book
 - [ ] Asset-light services give a large return on a quality edge once a rival sets the price (K2 34%); revisit with the progression slice
-- [ ] Retail rivals run about 2% under break-even; recheck with retail merchandise (Piece 3)
-- [ ] Household goods used as inputs still come through the exchange after households; give them real offers with retail merchandise (Piece 3)
+- [x] Household goods used as inputs are bought from their makers' real offers
 - [ ] Company-to-company trade has no locations or freight yet; the exchange and import desk are not limited by real supply
 - [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
 - [ ] Rivals pay dividends or reinvest (they hoard cash today)
 ### Piece 3: retail merchandise, foot traffic and brand
+- [x] Stores (C3 to C7) are no longer household products: a store-batch is shelf space, and a store resells the household goods its format carries (`src/data/retail.ts`)
+- [x] Stores buy goods from their makers through real offers, under the same max price and min Q limits as any input; scarce stock is shared pro rata
+- [x] Shelf price per good: the going price by default, a markup on cost, or a fixed price (`setShelf`, published for the next cycle)
+- [x] Households shop by income group: affordability gate, price for the quality as the group values it, foot traffic (shelf space, store quality, marketing)
+- [x] Hard price limit per product above the going price for the quality (`PRICE_CURVES`), softened but never lifted by store staff
+- [x] Direct-to-household sales by makers cost 30% of the sale plus parcels and freight, and reach 15% of each group (`setDirect`)
+- [x] Marketing: a weekly ad budget buys C1 campaigns, remembered with 10% weekly fade; lifts the seller's foot traffic and the good's share of the need (`setMarketing`)
+- [x] Computer-run stores price each unit at cost plus its share of the store's running cost and return, and will not stock goods far above market
+- [x] Stores use power, packaging and services only for shelf space that sold; store screens under OPS > PRICES and STOCK
+- [ ] Retail companies still run about 1% under break-even: their marketing and salon arms waste unsold capacity (older issue, not the stores)
+- [ ] Stores pay no freight to bring goods in, and a company's stock has no location (Piece 4)
+- [ ] Marketing covers stored household goods only; services and computer-run companies do not advertise yet
+- [ ] Skilled labor softening a high price uses the store's staffing stance as a stand-in until progression
+- [ ] The standalone bot picks a store's city by wages, not by local demand; small towns leave specialist stores half empty
 ### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)
 ### Piece 5: physical rules
 

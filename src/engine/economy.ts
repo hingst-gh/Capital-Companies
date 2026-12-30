@@ -15,6 +15,7 @@ import { distanceKm, generateCities } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
 import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, isConsumerProduct } from '../data/households.ts';
 import type { SpendCategory } from '../data/households.ts';
+import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewOf, staffPctOf } from './company.ts';
 import type { Facility, GameState } from './state.ts';
 
@@ -46,6 +47,22 @@ export interface CityEconomy {
   demand: Partial<Record<ProductId, number>>;
   /** Units the player sold into this city this week (products that cannot be shipped). */
   sold: Partial<Record<ProductId, number>>;
+  /** The city's households by income group, richest first: how many, how well off, and what each will spend on every product. */
+  groups?: HouseholdGroup[];
+}
+export interface HouseholdGroup { people: number; /** Income over the local cost of survival. */ wealth: number; budget: Partial<Record<ProductId, number>> }
+
+/** Shelf value a store-batch can sell in a week, in cents of goods at reference shelf prices. */
+export function storeThroughput(store: ProductId): number {
+  return RECIPES[store].referenceUnitPriceCents / K.retailMarginRef;
+}
+/** Roughly what it costs to fill one new store's shelves, at reference prices: money a store needs on top of its building. */
+export function shelfStockCost(store: ProductId): number {
+  return Math.round((tunedRecipes()[store].capacityMilli / 1000) * storeThroughput(store) * K.merchWeeks / (1 + K.retailMarkupRef));
+}
+/** A good's reference shelf price: the catalog (wholesale) price plus the usual store markup. */
+export function shelfRef(good: ProductId): number {
+  return RECIPES[good].referenceUnitPriceCents * (1 + K.retailMarkupRef);
 }
 
 export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number }
@@ -130,7 +147,7 @@ function addSpending(total: Spending, one: Spending, people: number): void {
 }
 
 /** Adds one income group's product demand, in dollars, tilting toward prestige products as wealth rises. */
-function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, people: number, wealth: number): void {
+function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, people: number, wealth: number, lift?: Partial<Record<ProductId, number>>): void {
   for (const cat of Object.keys(HOUSEHOLD_BASKET) as SpendCategory[]) {
     const money = one[cat] * people;
     if (money <= 0) continue;
@@ -139,7 +156,8 @@ function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, p
     let sum = 0;
     const w = ids.map((id) => {
       const tilt = Math.pow(Math.max(0.5, wealth) / 4, 2 * (RECIPES[id].prestigeSensitivity - 0.5));
-      const x = basket.products[id]! * tilt;
+      // Marketing moves how much of the need this good fills, at the expense of the others in its category.
+      const x = basket.products[id]! * tilt * (1 + (lift?.[id] ?? 0));
       sum += x;
       return x;
     });
@@ -198,12 +216,16 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const costs = livingCosts(s, city);
     const spending = zeroSpending();
     const dollars: Partial<Record<ProductId, number>> = {};
+    const groups: HouseholdGroup[] = [];
     let income = 0;
     const group = (people: number, pay: number) => {
       if (people <= 0) return;
       const one = householdSpending(pay, costs);
       addSpending(spending, one, people);
-      addDemand(dollars, one, people, pay / costs.survival);
+      const mine: Partial<Record<ProductId, number>> = {};
+      addDemand(mine, one, people, pay / costs.survival, s.adLift);
+      for (const id of Object.keys(mine) as ProductId[]) { mine[id] = Math.floor(mine[id]!); dollars[id] = (dollars[id] ?? 0) + mine[id]!; }
+      groups.push({ people, wealth: pay / costs.survival, budget: mine });
       income += pay * people;
     };
     for (let k = 0; k < 3; k++) {
@@ -211,7 +233,15 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       group(unemployed[k], benefit);
     }
     const demand: Partial<Record<ProductId, number>> = {};
-    for (const id of CONSUMER_PRODUCTS) demand[id] = Math.floor(((dollars[id] ?? 0) * 1000) / marketPrice(s, id));
+    // Goods reach households at shelf prices, a store markup above the wholesale market price.
+    for (const id of CONSUMER_PRODUCTS) demand[id] = Math.floor(((dollars[id] ?? 0) * 1000) / (marketPrice(s, id) * (RECIPES[id].storable ? 1 + K.retailMarkupRef : 1)));
+    // What stores are wanted for: their share of the spending on the goods they carry, in store-batches.
+    for (const r of STORE_RECIPES) {
+      let money = 0;
+      for (const g of merchOf(r)) money += (dollars[g] ?? 0) / storesFor(g).length;
+      demand[r] = Math.floor((money * K.storeShareOfGoods * 1000) / storeThroughput(r));
+    }
+    groups.sort((a, b) => b.wealth - a.wealth);
     if (countGovernment) {
       s.gov!.wagesPaid += gov[0] * wage[0] + gov[1] * wage[1] + gov[2] * wage[2];
       s.gov!.benefitsPaid += (unemployed[0] + unemployed[1] + unemployed[2]) * benefit;
@@ -220,7 +250,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const playerJobs = playerWant.map((w, k) => w * fillOf(k)) as Tier3;
     const budget: Partial<Record<ProductId, number>> = {};
     for (const id of CONSUMER_PRODUCTS) budget[id] = Math.floor(dollars[id] ?? 0);
-    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {} };
+    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {}, groups };
   });
 }
 
@@ -236,11 +266,11 @@ export function householdDemand(s: GameState, id: ProductId): number {
 }
 /** The weekly volume a seller's price is measured against: household demand for consumer products, the exchange's depth for the rest. */
 export function sellDepth(s: GameState, id: ProductId): number {
-  return isConsumerProduct(id) ? Math.max(1, householdDemand(s, id)) : tunedRecipes()[id].depthMilli;
+  return isConsumerProduct(id) || isStore(id) ? Math.max(1, householdDemand(s, id)) : tunedRecipes()[id].depthMilli;
 }
 /** True for products households buy that cannot be shipped: they sell only in the city they are made in. */
 export function sellsLocally(id: ProductId): boolean {
-  return isConsumerProduct(id) && !RECIPES[id].storable;
+  return (isConsumerProduct(id) && !RECIPES[id].storable) || isStore(id);
 }
 export function unemploymentRate(c: CityEconomy, city: City): number {
   const people = city.people[0] + city.people[1] + city.people[2];

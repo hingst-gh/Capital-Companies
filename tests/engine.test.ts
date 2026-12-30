@@ -7,6 +7,9 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
+import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
+import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
@@ -185,7 +188,9 @@ describe('balance', () => {
     // Every third recipe: a full realm of rivals makes each five-year run slow.
     for (const id of ALL_PRODUCT_IDS.filter((_, i) => i % 3 === 0)) {
       const capex = RECIPES[id].baseFacilityCapexCents;
-      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+      // A store also needs money for the goods on its shelves.
+      const stock = isStore(id) ? shelfStockCost(id) : 0;
+      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });
       const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
       // With rivals in every market the return is set by supply and demand, so the band is wide.
       expect(avg, id).toBeGreaterThan(-0.12);
@@ -417,8 +422,10 @@ describe('cities, jobs and household demand', () => {
     expect(freightPerUnit(s, 'F15', 0, 0)).toBe(0);
     const km = Math.hypot(s.cities![0].x - s.cities![1].x, s.cities![0].y - s.cities![1].y);
     expect(freightPerUnit(s, 'F15', 0, 1)).toBe(Math.round((RECIPES.F15.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents));
-    // More groceries than the small town buys, so the rest has to travel.
+    // More groceries than the small town buys, sold straight to households, so the rest has to travel.
     for (let i = 0; i < 60; i++) build(s, 'F15', 2);
+    for (const i of tunedRecipes().F15.inputs) setAllowImport(s, i.productId, true);
+    setDirect(s, 'F15', { markup: 0.25 });
     advance(s, 24);
     expect(s.ledger.freight).toBeGreaterThan(0);
     expect(s.econ![2].sold.F15 ?? 0).toBeGreaterThan(0);
@@ -691,4 +698,124 @@ describe('computer-run companies', () => {
     expect(s.exceptions.some((x) => x.text.startsWith('Over the Complexity cap'))).toBe(true);
     assertBalanced(s.ledger);
   });
+});
+
+describe('retail stores', () => {
+  const rich = { personalCash: 900_000_000_00, injection: 800_000_000_00 };
+  const retailQty = (g: GameState, goods: ProductId[]) => goods.reduce((a, id) => a + (g.flows[id]?.retail ?? 0), 0);
+  const withStore = (setup?: (g: GameState) => void, weeks = 24): GameState => {
+    const g = newGame(1, rich);
+    build(g, 'C3', 0);
+    setup?.(g);
+    advance(g, weeks);
+    return g;
+  };
+
+  it('buys household goods from their makers and resells them at a markup on cost, with every book balanced', () => {
+    const g = withStore();
+    const goods = merchOf('C3');
+    expect(goods.length).toBeGreaterThan(2);
+    expect(retailQty(g, goods)).toBeGreaterThan(0);
+    // The store's own line counts shelf space used and the margin earned on it.
+    expect(g.flows.C3!.sold).toBeGreaterThan(0);
+    expect(g.flows.C3!.norm!).toBeGreaterThan(0);
+    expect(g.flows.C3!.revenue).toBeGreaterThan(g.flows.C3!.norm!);
+    // With nothing set the store follows the going price for the quality; a markup is on what the goods cost.
+    const held = goods.find((id) => (g.inv[id]?.qty ?? 0) > 0)!;
+    const h = g.inv[held]!;
+    expect(shelfUnitPrice(g, held)).toBeGreaterThanOrEqual(Math.round((h.cost * 1000) / h.qty));
+    expect(Math.abs(shelfUnitPrice(g, held) / (shelfGoing(g, held) * qualityMult(held, h.quality)) - 1)).toBeLessThan(0.25);
+    policyOf(g, held).shelfMarkup = K.retailMarkupRef;
+    expect(shelfUnitPrice(g, held)).toBe(Math.round(((h.cost * 1000) / h.qty) * (1 + K.retailMarkupRef)));
+    checkInvariants(g);
+    for (const c of companiesOf(g)) assertBalanced(c.ledger);
+    // Households never spend more on a product than they set aside for it.
+    for (const e of g.econ!) for (const id of goods) expect(e.spent[id] ?? 0).toBeLessThanOrEqual((e.budget[id] ?? 0) + 1);
+  }, 60_000);
+
+  it('publishes a shelf price for the next cycle, as a markup or a fixed price', () => {
+    const g = withStore(undefined, 12);
+    const id = merchOf('C3').find((x) => (g.inv[x]?.qty ?? 0) > 0)!;
+    const before = shelfUnitPrice(g, id);
+    setShelf(g, id, { price: 12_34 });
+    expect(shelfUnitPrice(g, id)).toBe(before);
+    advance(g, 1);
+    expect(shelfUnitPrice(g, id)).toBe(12_34);
+    setShelf(g, id, { price: null, markup: 0.5 });
+    advance(g, 1);
+    const h = g.inv[id]!;
+    expect(shelfUnitPrice(g, id)).toBe(Math.round(((h.cost * 1000) / h.qty) * 1.5));
+    expect(setShelf(g, 'M1', { markup: 0.2 })).not.toBeNull();
+  }, 60_000);
+
+  it('sells nothing at or above a product\'s hard price limit, and the limit differs by product', () => {
+    expect(willingAt('F15', 0)).toBe(1);
+    expect(willingAt('F15', priceCurveOf('F15').hard)).toBe(0);
+    // Good staff soften a high price but never lift the limit.
+    expect(willingAt('F15', priceCurveOf('F15').hard, 0.4)).toBe(0);
+    expect(willingAt('F15', 0.2, 0.4)).toBeGreaterThan(willingAt('F15', 0.2, 0));
+    expect(priceCurveOf('M19').hard).toBeGreaterThan(priceCurveOf('F15').hard);
+    expect(willingAt('M19', 0.4)).toBeGreaterThan(0);
+    const g = withStore((x) => setShelf(x, 'F15', { price: Math.ceil(shelfGoing(newGame(1), 'F15') * (1 + priceCurveOf('F15').hard) * K.shelfBandHigh * 1.2) }));
+    expect(g.inv.F15?.qty ?? 0).toBeGreaterThan(0);
+    expect(g.flows.F15?.retail ?? 0).toBe(0);
+    expect(retailQty(g, merchOf('C3'))).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('lets an overpriced store keep some sales but not many, and better staff soften the loss', () => {
+    const goods = merchOf('C3');
+    const dear = (stance?: 'elite') => withStore((x) => {
+      for (const id of goods) setShelf(x, id, { markup: K.retailMarkupRef + 0.25 });
+      if (stance) configure(x, x.facilities[0].id, { stance });
+    });
+    const sales = (g: GameState) => goods.reduce((a, id) => a + (g.flows[id]?.retailRevenue ?? 0), 0);
+    const fair = sales(withStore()), high = sales(dear()), highElite = sales(dear('elite'));
+    expect(high).toBeGreaterThan(0);
+    expect(high).toBeLessThan(fair * 0.6);
+    expect(highElite).toBeGreaterThan(high);
+  }, 120_000);
+
+  it('makes selling direct dearer for a maker than a store\'s margin, so stores carry most goods', () => {
+    const g = newGame(1);
+    advance(g, 30);
+    const maker = g.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'F15'))!;
+    const store = g.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'C3'))!;
+    const wholesale = sellUnitPrice(maker, 'F15', K.aiQualityCap);
+    expect(directUnitPrice(maker, 'F15', K.aiQualityCap)).toBeGreaterThan(wholesale + policyOf(store, 'F15').shelfAdd!);
+    let viaStores = 0, all = 0;
+    for (const c of companiesOf(g)) viaStores += c.flows.F15?.retail ?? 0;
+    for (const e of g.econ!) all += e.sold.F15 ?? 0;
+    expect(viaStores / all).toBeGreaterThan(0.6);
+    expect(viaStores / all).toBeLessThan(1);
+    // The direct sale's handling is booked as selling cost on top of the usual overhead.
+    const before = maker.ledger.sga;
+    const direct = maker.flows.F15!.revenue;
+    expect(direct).toBeGreaterThan(0);
+    advance(g, 1);
+    expect(maker.ledger.sga - before).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('gives each city income groups that add up to its budget, richest first', () => {
+    const g = newGame(1);
+    advance(g, 1);
+    for (const e of g.econ!) {
+      const groups = e.groups!;
+      expect(groups.length).toBeGreaterThan(1);
+      for (let i = 1; i < groups.length; i++) expect(groups[i - 1].wealth).toBeGreaterThanOrEqual(groups[i].wealth);
+    }
+  });
+
+  it('lets marketing pull shoppers to the seller, lift the good\'s share of the need, and cost money', () => {
+    const plain = withStore();
+    const pushed = withStore((x) => setMarketing(x, 'F15', 2_000_00));
+    expect(pushed.brand!.F15!).toBeGreaterThan(0);
+    expect(pushed.adLift!.F15!).toBeGreaterThan(0);
+    expect(pushed.adLift!.F15!).toBeLessThanOrEqual(K.brandNeedLift);
+    expect(pushed.ledger.sga).toBeGreaterThan(plain.ledger.sga);
+    const budget = (g: GameState) => g.econ!.reduce((a, e) => a + (e.budget.F15 ?? 0), 0) / g.econ!.reduce((a, e) => a + (e.budget.F16 ?? 0), 0);
+    expect(budget(pushed)).toBeGreaterThan(budget(plain));
+    expect(pushed.flows.F15?.retail ?? 0).toBeGreaterThan(plain.flows.F15?.retail ?? 0);
+    checkInvariants(pushed);
+    expect(setMarketing(pushed, 'M1', 5)).not.toBeNull();
+  }, 120_000);
 });

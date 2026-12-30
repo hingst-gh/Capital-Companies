@@ -173,6 +173,9 @@ export const K = {
   aiQualityCap: 60,
   /** They price as if their buildings run this full, between where they shrink and where they grow. */
   aiPlanUtil: 0.95,
+  aiStorePlanUtil: 0.9,
+  /** A computer-run store pays at most this multiple of the market price for the quality. */
+  aiStoreBuyOver: 1.12,
   /** They buy an input they also make from another computer-run company only when it is this much better value. */
   aiSwitchEdge: 0.02,
   /** A block of their buildings shrinks when it runs below this share of capacity. */
@@ -190,6 +193,8 @@ export const K = {
   aiCoverage: 0.85,
   aiAdminRate: 0.04,
   aiStartCashWeeks: 8,
+  /** Weeks of goods sales a computer-run store starts with in cash, to stock its shelves. */
+  aiStoreStockWeeks: 3,
   /** They add or shed this share of a block's buildings at a time, once a quarter. */
   aiGrowStep: 0.07,
   /** Weeks after a player first sells a product nobody else makes before a computer-run company enters it. */
@@ -218,6 +223,52 @@ export const K = {
   parcelHoursPerM3: 4,
   /** Households treat offers within this share of the cheapest as the same price. */
   priceTieBand: 0.02,
+  // --- Retail stores ---
+  /** Share of a good's shelf price a store keeps at the reference: a store-batch earns its catalog price on batch price / this of goods. */
+  retailMarginRef: 0.25,
+  /** The usual markup on cost that gives that margin; also where shelf prices rest against wholesale. */
+  retailMarkupRef: 1 / 3,
+  /** Share of household goods spending that stores are expected to carry (the rest goes direct). Sizes store demand. */
+  storeShareOfGoods: 0.7,
+  /** Selling straight to households costs the maker this share of the sale in order handling, returns and service, on top of parcels. */
+  directHandlingShare: 0.3,
+  /** A player's default markup on its wholesale price when it sells straight to households. */
+  directMarkupDefault: 0.45,
+  /** A maker selling direct is seen by this share of a city's shoppers for the good, against a store's shelf capacity. */
+  directReach: 0.15,
+  /** Share of each household group's spending that goes where the shoppers already are (foot traffic), before price is compared. */
+  convenienceShare: 0.2,
+  /** How fast a dearer seller loses the price-shopping money: its share is weighted by (best deal / its deal) to this power. 8 means 2% dearer keeps 85%, 10% dearer 47%, 30% dearer 12%. */
+  priceSensitivity: 8,
+  /** A group can pay up to this multiple of the going shelf price: base plus a step per unit of wealth (income over survival cost). */
+  affordBase: 1.0,
+  affordPerWealth: 0.25,
+  /** How much a group cares about quality: the quality premium is raised to base + per x wealth (poor shop on price, rich on quality). */
+  wealthQualityBase: 0.4,
+  wealthQualityPer: 0.3,
+  wealthQualityMax: 2.2,
+  /** Store staff soften a high price by this share of the markup (stand-in for skill until progression). */
+  stancePriceRelief: { budget: 0, standard: 0.2, elite: 0.4 },
+  /** Weeks of expected sales a store keeps of each good, and the share of its shelf a new line starts with. */
+  /** The going shelf price follows real sales this fast, and stays within this band of the usual markup on wholesale. */
+  shelfBlend: 0.25,
+  shelfBandLow: 0.9,
+  shelfBandHigh: 1.25,
+  maxShelfMarkup: 3,
+  // --- Marketing ---
+  /** Share of a good's remembered campaigns that fades each week. */
+  brandDecay: 0.1,
+  /** All sellers' remembered campaigns worth this share of a week's household spending on the good give half the full lift to its share of the need. */
+  brandScale: 0.05,
+  /** A seller's remembered campaigns worth this share of what it can sell of the good in a week give half the full lift to its foot traffic. */
+  brandOwnScale: 0.5,
+  /** Most a seller's own marketing can add to its foot traffic for the good (1 = double). */
+  brandSellerLift: 1,
+  /** Most that all sellers' marketing together can add to the good's weight in the household basket. */
+  brandNeedLift: 0.3,
+  merchWeeks: 2,
+  /** A good that sells slowly keeps at least this share of an even split of the shelf. */
+  merchFloor: 0.5,
   /** Unsold stock, in weeks of household demand, at which a consumer price holds steady. */
   restingStockWeeks: 0.75,
   /** A computer-run company that runs out of cash is refinanced by its owners up to this many weeks of revenue. */

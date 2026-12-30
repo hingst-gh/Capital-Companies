@@ -16,7 +16,8 @@ import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { capacityOf, capexFor, countOf, creditAvailable, estimate } from './company.ts';
 import { priceOf, qualityMult } from './market.ts';
-import { economyOf, refreshEconomy, sellsLocally } from './economy.ts';
+import { economyOf, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
+import { isStore, merchOf } from '../data/retail.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
   ENERGY_UTILITIES: 'Energy', FOOD_BEV_HOSPITALITY: 'Foods', MANUFACTURING_LOGISTICS: 'Industries', TECH_SOFTWARE: 'Tech',
@@ -42,7 +43,7 @@ export function seedRivals(s: GameState): void {
   const T = tunedRecipes();
   const econ = economyOf(s);
   const blocks: { id: ProductId; city: number; count: number }[] = [];
-  const households = (id: ProductId) => (isConsumerProduct(id) ? econ.reduce((a, e) => a + (e.demand[id] ?? 0), 0) : 0);
+  const households = (id: ProductId) => (isConsumerProduct(id) || isStore(id) ? econ.reduce((a, e) => a + (e.demand[id] ?? 0), 0) : 0);
   // How many sites the realm needs of everything: what households buy, plus what those makers use,
   // plus what their suppliers use, and so on down the chain.
   const sites: Partial<Record<ProductId, number>> = {};
@@ -71,19 +72,28 @@ export function seedRivals(s: GameState): void {
   for (const domain of domains) {
     K.aiSplit.forEach((share) => {
       const c = blankCompany(s, `${HOUSES[house++ % HOUSES.length]} ${DOMAIN_NAME[domain] ?? domain}`, domain);
-      let weeklyRevenue = 0;
+      let weeklyRevenue = 0, stockCash = 0;
       for (const b of blocks) {
         if (RECIPES[b.id].domain !== domain) continue;
         const count = Math.round(b.count * share);
         if (count < 1) continue;
         addBlock(c, b.id, b.city, count);
         weeklyRevenue += (count * T[b.id].capacityMilli * RECIPES[b.id].referenceUnitPriceCents) / 1000;
+        // A store also has to pay for the goods on its shelves before it sells them.
+        if (isStore(b.id)) stockCash += (count * T[b.id].capacityMilli * storeThroughput(b.id) * K.aiStoreStockWeeks) / 1000;
       }
       if (!c.facilities.length) return;
       // They are going concerns: their shops already have their custom.
       c.lastLocal = {};
-      for (const f of c.facilities) c.lastLocal[sellsLocally(f.recipe) ? `${f.city}:${f.recipe}` : `x:${f.recipe}`] = countOf(f) * T[f.recipe].capacityMilli;
-      const cash = Math.round(weeklyRevenue * K.aiStartCashWeeks);
+      for (const f of c.facilities) {
+        const k = sellsLocally(f.recipe) ? `${f.city}:${f.recipe}` : `x:${f.recipe}`;
+        c.lastLocal[k] = (c.lastLocal[k] ?? 0) + countOf(f) * T[f.recipe].capacityMilli;
+        if (isStore(f.recipe)) for (const g of merchOf(f.recipe)) {
+          const m = `m:${f.recipe}:${g}`;
+          c.lastLocal[m] = (c.lastLocal[m] ?? 0) + (countOf(f) * T[f.recipe].capacityMilli * storeThroughput(f.recipe)) / shelfRef(g) / merchOf(f.recipe).length;
+        }
+      }
+      const cash = Math.round(weeklyRevenue * K.aiStartCashWeeks + stockCash);
       post(c.ledger, { cash, paidIn: -cash }, c.cf, 'financing');
       c.history.push({ tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } });
       priceFromCost(c);
@@ -201,9 +211,7 @@ export function priceFromCost(c: GameState): void {
     for (const i of T[id].inputs) {
       if (i.optional) continue;
       // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
-      const bought = isConsumerProduct(i.productId)
-        ? priceOf(c, i.productId) * (1 + K.defaultBidPremium)
-        : priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, K.aiQualityCap));
+      const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, K.aiQualityCap));
       const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
       let unit = bought;
       if (own !== undefined) {
@@ -216,9 +224,22 @@ export function priceFromCost(c: GameState): void {
       materials += units * i.qty * unit;
     }
     const variable = materials + e.freight * scale;
-    const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / K.aiPlanUtil;
+    // Stores never run quite as full as a factory: shelf space only counts when it sells.
+    const plan = isStore(id) ? K.aiStorePlanUtil : K.aiPlanUtil;
+    const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / plan;
     const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);
-    policyOf(c, id).askPrice = Math.max(1, Math.round((variable + fixed + ret / K.aiPlanUtil) / (units * Math.max(0.05, 1 - share))));
+    policyOf(c, id).askPrice = Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
+  }
+  // A store's price is the margin it needs on a batch of shelf space; that sets its markup on every good it carries.
+  for (const id of made) {
+    if (!isStore(id)) continue;
+    // Each unit of a good takes its share of a batch, so it must carry that share of the batch's price on top of what it cost.
+    const perShelfCent = (policyOf(c, id).askPrice ?? RECIPES[id].referenceUnitPriceCents) / storeThroughput(id);
+    for (const g of merchOf(id)) {
+      const cost = priceOf(c, g) * (RECIPES[g].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(g, K.aiQualityCap));
+      policyOf(c, g).shelfAdd = Math.round(perShelfCent * shelfRef(g));
+      policyOf(c, g).shelfMarkup = Math.min(1.5, (perShelfCent * shelfRef(g)) / Math.max(1, cost));
+    }
   }
 }

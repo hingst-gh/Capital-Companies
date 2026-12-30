@@ -2,6 +2,7 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
+import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
@@ -131,6 +132,35 @@ export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, l
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */
 export function setStockWeeks(s: GameState, product: ProductId, weeks: number): Result {
   policyOf(s, product).stockWeeks = Math.min(K.maxStockWeeks, Math.max(0, Math.round(weeks)));
+  return null;
+}
+/**
+ * Sets what our stores charge for a good: a markup on what it cost us, or a fixed shelf price (which
+ * wins while set; pass null to clear either). With neither set the store follows the going price. Published for the next cycle, like every public price.
+ */
+export function setShelf(s: GameState, good: ProductId, set: { markup?: number | null; price?: number | null }): Result {
+  if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Stores only sell household goods';
+  const p = policyOf(s, good);
+  const next = { ...(p.pendingRetail ?? {}) };
+  if (set.markup !== undefined) next.shelfMarkup = set.markup === null ? null : Math.min(K.maxShelfMarkup, Math.max(-0.5, set.markup));
+  if (set.price !== undefined) next.shelfPrice = set.price === null ? null : Math.max(1, Math.round(set.price));
+  p.pendingRetail = next;
+  return null;
+}
+/** Internal: money to spend on ad campaigns for a household good each week, in cents. Staged for the upcoming tick. */
+export function setMarketing(s: GameState, good: ProductId, weeklyCents: number): Result {
+  if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Marketing works on household goods';
+  policyOf(s, good).adBudget = Math.max(0, Math.round(weeklyCents));
+  return null;
+}
+/** Chooses whether a good we make is also sold straight to households, and at what markup on our wholesale price. */
+export function setDirect(s: GameState, good: ProductId, set: { on?: boolean; markup?: number }): Result {
+  if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Only household goods can be sold direct';
+  const p = policyOf(s, good);
+  const next = { ...(p.pendingRetail ?? {}) };
+  if (set.on !== undefined) next.direct = set.on;
+  if (set.markup !== undefined) next.directMarkup = Math.min(K.maxShelfMarkup, Math.max(-0.5, set.markup));
+  p.pendingRetail = next;
   return null;
 }
 export function setSell(s: GameState, product: ProductId, sell: boolean): Result {

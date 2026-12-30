@@ -8,6 +8,8 @@ import type { ProductId } from '../src/data/recipes.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
 import { runBot, strategies } from '../src/engine/bots.ts';
 import type { BotResult } from '../src/engine/bots.ts';
+import { isStore } from '../src/data/retail.ts';
+import { shelfStockCost } from '../src/engine/economy.ts';
 
 const years = Number(process.argv[2] ?? 10);
 const ticks = years * 48;
@@ -18,7 +20,9 @@ export function standaloneTable(): { id: ProductId; roic: number; r: BotResult }
   const rows = [];
   for (const id of ALL_PRODUCT_IDS) {
     const capex = RECIPES[id].baseFacilityCapexCents;
-    const r = runBot(id, strategies.standalone(id), ticks, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+    // A store also needs money for the goods on its shelves.
+    const stock = isStore(id) ? shelfStockCost(id) : 0;
+    const r = runBot(id, strategies.standalone(id), ticks, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });
     const steady = r.yearlyIncome.slice(1);
     const avg = steady.reduce((a, b) => a + b, 0) / Math.max(1, steady.length);
     rows.push({ id, roic: avg / capex, r });

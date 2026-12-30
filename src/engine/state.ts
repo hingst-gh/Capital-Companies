@@ -73,12 +73,26 @@ export interface ProductPolicy {
   askPrice?: number;
   /** Weeks of unsold output to hold before the buildings stop making it. Unset means the default. */
   stockWeeks?: number;
+  /** In our stores: markup on what the good cost us (0.33 = a third on top). Unset means the going price for the quality. */
+  shelfMarkup?: number;
+  /** Computer-run stores: cents added to what a unit cost, so each unit carries its share of the store's running cost. */
+  shelfAdd?: number;
+  /** In our stores: a fixed shelf price per unit in cents. Wins over the markup. */
+  shelfPrice?: number;
+  /** A maker's choice to sell this good straight to households as well as to companies. Unset means yes. */
+  direct?: boolean;
+  /** Markup on our wholesale price when selling straight to households. Unset means the default. */
+  directMarkup?: number;
+  /** Money spent on ad campaigns for this good each week, in cents. */
+  adBudget?: number;
+  /** Shelf and direct price changes the player has published; they take effect at the next tick, like any public price. */
+  pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
-export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number }
+export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
 
 export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl> }
 
@@ -127,6 +141,12 @@ export interface GameState {
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */
+  /** The going shelf price of each household good at standard quality, averaged from what stores and makers actually charged. */
+  shelf?: Partial<Record<ProductId, number>>;
+  /** What our marketing has built up for each good, in cents of campaigns still remembered. It fades each week. */
+  brand?: Partial<Record<ProductId, number>>;
+  /** Realm-wide: how much marketing by every seller has lifted each good's share of household spending (0 = none). */
+  adLift?: Partial<Record<ProductId, number>>;
   firstSale?: Partial<Record<ProductId, number>>;
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
   otherJobs?: [number, number, number][];

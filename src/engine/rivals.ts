@@ -113,6 +113,16 @@ export function seedRivals(s: GameState): void {
   });
   refreshEconomy(s, false);
   for (const c of rivals) c.econ = s.econ;
+  // The realm opens already settled: makers of shippable goods start where labor is cheapest for them, so a
+  // newcomer's first estimate of a city is not undone by a wave of moves in the first year.
+  for (let round = 0; round < 200; round++) {
+    let any = false;
+    for (const c of rivals) any = moveToCheaperLabor(c, true) || any;
+    if (!any) break;
+    refreshEconomy(s, false);
+    for (const c of rivals) c.econ = s.econ;
+  }
+  for (const c of rivals) priceFromCost(c);
 }
 
 /**
@@ -164,6 +174,7 @@ export function rivalStep(c: GameState): void {
   // They follow their custom: a block that sells all it can make grows, one that sits idle shrinks.
   if (tick % K.ticksPerMonth === 0) {
     const closed: Facility[] = [];
+    const added: Facility[] = [];
     for (const f of c.facilities) {
       const n = countOf(f);
       const step = Math.max(1, Math.round(n * K.aiGrowStep));
@@ -172,7 +183,17 @@ export function rivalStep(c: GameState): void {
       const idle = util < K.aiShrinkBelow;
       if (busy) {
         const cost = capexFor(f.recipe, 1, 1) * step;
-        if (cost < l.cash * 0.5) { post(l, { ppe: cost, cash: -cost }, c.cf, 'investing'); f.book += cost; f.count = n + step; }
+        if (cost < l.cash * 0.5) {
+          post(l, { ppe: cost, cash: -cost }, c.cf, 'investing');
+          // Shippable goods can be made anywhere, so new capacity goes where its labor is cheapest; the rest grows where its customers are.
+          const to = sellsLocally(f.recipe) ? -1 : cheapestCity(c, f.recipe, step);
+          let g = f;
+          if (to >= 0 && to !== (f.city ?? 0) && (c.econ![to].wage[tunedRecipes()[f.recipe].wageTier - 1] < (f.wageRate ?? Infinity))) {
+            g = c.facilities.find((x) => x.recipe === f.recipe && (x.city ?? 0) === to) ?? f;
+            if (g === f) { g = { ...f, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined }; added.push(g); }
+          }
+          g.book += cost; g.count = countOf(g) + step;
+        }
       } else if (idle && n === 1 && util < K.aiCloseBelow && c.facilities.some((x) => x !== f && x.recipe === f.recipe)) {
         // A lone building with next to no custom is sold; the company's other sites carry the product.
         const proceeds = Math.round((f.book - f.accumDep) * K.divestRecovery);
@@ -189,7 +210,63 @@ export function rivalStep(c: GameState): void {
       }
     }
     if (closed.length) c.facilities = c.facilities.filter((f) => !closed.includes(f));
+    c.facilities.push(...added);
+    moveToCheaperLabor(c);
   }
+}
+
+/** The city where this work's labor is cheapest and there are still people to hire, or -1. */
+function cheapestCity(c: GameState, id: ProductId, step: number, not = -1): number {
+  const T = tunedRecipes();
+  const econ = c.econ ?? [];
+  const k = T[id].wageTier - 1;
+  const crew = (T[id].fteTenths / 10) * step;
+  let to = -1;
+  econ.forEach((e, city) => {
+    // People free to hire for this work: its own tier and the tiers above it.
+    const room = e.unemployed.slice(k).reduce((a, b) => a + b, 0);
+    if (city !== not && room >= crew * 2 && (to < 0 || e.wage[k] < econ[to].wage[k])) to = city;
+  });
+  return to;
+}
+
+/**
+ * Makers of goods that can be shipped go where labor is cheaper: each month part of the dearest block is sold and
+ * rebuilt in the cheapest city with people to hire. This is what fills a cheap town and lifts its wages toward the rest.
+ */
+function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
+  let moved = false;
+  const T = tunedRecipes();
+  const econ = c.econ;
+  if (!econ?.length || econ.length < 2) return false;
+  for (const id of [...new Set(c.facilities.map((f) => f.recipe))]) {
+    if (sellsLocally(id)) continue;
+    const k = T[id].wageTier - 1;
+    const from = c.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0).reduce<Facility | undefined>((a, f) => (!a || (f.wageRate ?? 0) > (a.wageRate ?? 0) ? f : a), undefined);
+    if (!from?.wageRate) continue;
+    const n = countOf(from);
+    const step = Math.max(1, Math.round(n * K.aiMoveStep));
+    const to = cheapestCity(c, id, step, from.city ?? 0);
+    if (to < 0 || econ[to].wage[k] > from.wageRate * (1 - K.aiMoveGap)) continue;
+    const share = Math.min(1, step / n);
+    const book = Math.round(from.book * share), dep = Math.round(from.accumDep * share);
+    const proceeds = Math.round((book - dep) * K.divestRecovery);
+    // When the realm is first laid out the buildings simply start in the cheaper city; later a move means selling and rebuilding.
+    const cost = atSeed ? book : capexFor(id, 1, 1) * step;
+    if (!atSeed && cost - proceeds > c.ledger.cash * 0.5) continue;
+    if (!atSeed) post(c.ledger, { cash: proceeds, accumDep: dep, disposal: book - dep - proceeds, ppe: -book }, c.cf, 'investing');
+    if (step >= n) c.facilities = c.facilities.filter((f) => f !== from);
+    else { from.book -= book; from.accumDep -= atSeed ? 0 : dep; from.count = n - step; }
+    let there = c.facilities.find((f) => f.recipe === id && (f.city ?? 0) === to);
+    if (!there) {
+      there = { ...from, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined };
+      c.facilities.push(there);
+    }
+    if (!atSeed) post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
+    there.book += cost; there.count = countOf(there) + step;
+    moved = true;
+  }
+  return moved;
 }
 
 /** Sets each product's asking price to full unit cost plus the target return on the building, at today's input prices and wages. */

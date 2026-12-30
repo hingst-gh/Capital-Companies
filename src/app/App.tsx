@@ -473,7 +473,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0 6px' }}>
             {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
           </div>
-          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is a flat $${px(K.freightFeePerM3KmCents)} per m³ per km for now.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
+          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is a flat $${px(K.freightFeePerM3KmCents)} per m³ per km for now.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{(() => { const kk = T[sel].wageTier - 1, oe = s.econ?.[city], oc = cities.find((c) => c.id === city); if (!oe || !oc) return ''; const free = Math.round(oe.unemployed[kk]); return ` ${free.toLocaleString()} of its ${oc.people[kk].toLocaleString()} ${TIER_NAMES[kk].toLowerCase()} people are free to hire (${pct(free / Math.max(1, oc.people[kk]))}). Pay climbs as a city fills, steeply near the end, and a full city cannot staff new buildings.`; })()}{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           {isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>A store sells no product of its own. It resells {merchOf(sel).map((g) => RECIPES[g].name).join(', ')}, bought from any maker. The revenue below is the margin it keeps on about {k(Math.round((T[sel].capacityMilli / 1000) * E.storeThroughput(sel)))} of goods a week. Allow about {k(E.shelfStockCost(sel))} more to fill the shelves.</p>}
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
@@ -939,7 +939,7 @@ function Markets({ s }: { s: GameState }) {
   const people = (c: { people: number[] }) => c.people[0] + c.people[1] + c.people[2];
   const oc = cityOpen !== null ? s.cities?.[cityOpen] : undefined, oe = cityOpen !== null ? econ[cityOpen] : undefined;
   const spent = oe ? oe.income - oe.spending.saved : 0;
-  const TIERS = ['General', 'Skilled', 'Degreed'];
+  const TIERS = TIER_NAMES;
   return (
     <div className="body">
       <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
@@ -1052,6 +1052,7 @@ function Markets({ s }: { s: GameState }) {
 function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
   return <input id={id} className="inp" inputMode="numeric" aria-label="Amount in dollars" value={value} onChange={(e) => set(e.target.value.replace(/[^0-9]/g, ''))} />;
 }
+const TIER_NAMES = ['General', 'Skilled', 'Degreed'];
 type Jump = { site: number } | { ops: string } | { fin: string } | { me: true };
 interface Driver { name: string; sub: string; amount: number; jump: Jump }
 /** The buildings, products or balances that make up most of a statement line, largest first, each with where to act on it. */

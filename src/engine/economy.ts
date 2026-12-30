@@ -203,7 +203,9 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     }
     const wage = city.people.map((p, k) => {
       const employed = p > 0 ? (gov[k] + other[k] + taken[k]) / p : neutral;
-      return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * (employed - neutral)));
+      const over = employed - neutral;
+      const scarce = K.wageScarcity * Math.pow(Math.max(0, over / (1 - neutral)), K.wageScarcityPower);
+      return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * over + scarce));
     }) as Tier3;
     for (const f of mine) {
       const k = T[f.recipe].wageTier - 1;

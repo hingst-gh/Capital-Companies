@@ -105,7 +105,9 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Stores use power, packaging and services only for shelf space that sold; store screens under OPS > PRICES and STOCK
 - [x] A store that cannot pay for its stock raises a CFO warning; test companies budget 1.5x the shelf stock cost before building a store
 - [x] Rivals make goods 5 quality points below a player's building (K.aiQualityGap) instead of a flat Q60 cap, which had pushed rival prices 10 to 20% above reference
-- [ ] Small-town wages are 25% below the big city and hiring there is unlimited, worth up to 12 points of return for a product that ships anywhere. Needs the city labor limit (population caps hours, wages rise as a city fills)
+- [x] City labor limit (Drenin, 2026-12-30): wages climb steeply as a city's tier runs out (`K.wageScarcity`); rival makers of shippable goods move and grow toward the cheapest city (`moveToCheaperLabor`, `cheapestCity`); the realm is seeded already settled. City wages stay within about 2% of each other (were 25% apart). Rival target return raised 6% to 9%: median standalone return 10.0%, range -3.5% to 26.6% over half the catalog
+- [ ] Population arrives and leaves with each company's growth toward its Complexity cap; shrinks on freeze (Drenin, 2026-12-30)
+- [ ] Wages react to the local cost and availability of what workers buy, most for degreed workers (Drenin, 2026-12-30)
 - [ ] After that change services earn a median 20.7% a year alone (was 11.8%) and household goods makers 20 to 38%, against a 10% target; market prices rest 5 to 20% above reference. Needs a rebalance of rival pricing
 - [x] Build preview subtracts a service's idle capacity and unsold work before promising sales for another site
 - [x] A weak demand exception shows the price and Employees controls directly under it

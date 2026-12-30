@@ -187,7 +187,7 @@ export const K = {
   /** A lone building running below this is sold if the company makes the product elsewhere. */
   aiCloseBelow: 0.3,
   /** They price at full cost plus this after-tax return on what the building cost. */
-  aiTargetReturn: 0.06,
+  aiTargetReturn: 0.09,
   /** How far the market price moves each week toward the average price goods really sold at. */
   realPriceBlend: 0.5,
   aiSplit: [0.6, 0.4],
@@ -279,6 +279,13 @@ export const K = {
   benefitShareOfWage: 0.3,
   /** Wages rise by this share of the base wage for each point of employment above the starting level. */
   wageTightness: 1.0,
+  /** On top of that, the last people in a city are dear: this share of the base wage is added as a labor tier runs out, on a steep curve. */
+  wageScarcity: 0.3,
+  wageScarcityPower: 3,
+  /** Computer-run makers of shippable goods move toward cheaper labor once another city's wage is this far below their own. */
+  aiMoveGap: 0.04,
+  /** Share of a block they move each month while that gap holds. */
+  aiMoveStep: 0.04,
   /** Household layers (Drenin): survival is 7 average food items a week plus basic housing, comfort is 21 plus mid-tier housing. */
   foodItemCents: 6_00,
   survivalFoodItems: 7,

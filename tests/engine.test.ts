@@ -843,3 +843,25 @@ describe('services with spare capacity', () => {
     expect(g.ledger.wages).toBeGreaterThan(0);
   });
 });
+
+describe('city labor', () => {
+  it('opens with wages level across cities and keeps them level as rival makers follow cheap labor', () => {
+    const s = newGame(1);
+    const spread = () => [0, 1, 2].map((k) => { const w = s.econ!.map((e) => e.wage[k]); return Math.max(...w) / Math.min(...w); });
+    for (const x of spread()) expect(x).toBeLessThan(1.1);
+    advance(s, 96);
+    for (const x of spread()) expect(x).toBeLessThan(1.15);
+    for (const c of s.rivals ?? []) expect(c.ledger.overdraft).toBe(0);
+  }, 120_000);
+  it('pays more as a labor tier runs out, steeply near the end', () => {
+    const s = newGame(1);
+    const city = s.cities![2];
+    const before = s.econ![2].wage[2];
+    // Take every free degreed person in the smallest city off the market.
+    s.otherJobs![2][2] += Math.floor(s.econ![2].unemployed[2]);
+    refreshEconomy(s, false);
+    expect(s.econ![2].unemployed[2]).toBeLessThan(2);
+    expect(s.econ![2].wage[2]).toBeGreaterThan(before * 1.2);
+    expect(city.people[2]).toBeGreaterThan(0);
+  });
+});

@@ -162,7 +162,7 @@ export function App({ restored }: { restored: GameState | null }) {
         ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
         : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
       {tab === 'mkts' && <Markets s={s} />}
-      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} />}
+      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} />}
       {tab === 'me' && <Me s={s} act={act} reset={() => { game.current = fresh(); setAuto(0); setSite(null); setTab('brief'); commit(); }} />}
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
@@ -1052,7 +1052,7 @@ function Markets({ s }: { s: GameState }) {
 function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
   return <input id={id} className="inp" inputMode="numeric" aria-label="Amount in dollars" value={value} onChange={(e) => set(e.target.value.replace(/[^0-9]/g, ''))} />;
 }
-type Jump = { site: number } | { ops: string } | { fin: string };
+type Jump = { site: number } | { ops: string } | { fin: string } | { me: true };
 interface Driver { name: string; sub: string; amount: number; jump: Jump }
 /** The buildings, products or balances that make up most of a statement line, largest first, each with where to act on it. */
 function driversOf(s: GameState, line: string, n: number, by: 'building' | 'product'): { drivers: Driver[]; basis: string; switchable?: boolean } {
@@ -1079,6 +1079,24 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     case 'Depreciation': return bySite((x) => -x.r.depreciation, per.label);
     case 'Property tax': return bySite((x) => -x.r.propertyTax, per.label);
     case 'Operating profit (EBIT)': case 'Net income': return bySite((x) => x.r.contribution, `building contribution, before company costs · ${per.label}`);
+    case 'Cash from operations': return bySite((x) => x.r.output - x.r.materials - x.r.wages - x.r.maintenance - x.r.propertyTax, `output less cash costs, at market price · ${per.label}`);
+    case 'Cash from investing': {
+      const a = snapAt(s, per.from), b = snapAt(s, per.to);
+      // The opening snapshot has no buildings; older saves lack this record and show nothing.
+      const start = a.books ?? (a.tick === 0 ? {} : undefined);
+      if (!start || (per.to !== s.tick && !b.books)) return { drivers: [], basis: '' };
+      const end = (f: Facility) => (per.to === s.tick ? f.book : b.books![f.id] ?? 0);
+      return bySite((x) => -(end(x.f) - (start[x.f.id] ?? 0)), `spent on building, upgrades and machines · ${per.label}`);
+    }
+    case 'Cash from financing': {
+      const a = snapAt(s, per.from).ledger, b = per.to === s.tick ? l : snapAt(s, per.to).ledger;
+      return bal([['Credit line', 'borrowed less repaid', -(b.revolver - a.revolver), { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', -(b.overdraft - a.overdraft), { fin: 'CREDIT' }],
+        ['Owner money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['Dividends', 'paid to you', -(b.dividends - a.dividends), { me: true }]], per.label);
+    }
+    case 'Net change in cash': {
+      const a = snapAt(s, per.from).cf, b = per.to === s.tick ? s.cf : snapAt(s, per.to).cf;
+      return bal([['Operations', 'selling less running costs', b.operating - a.operating, { fin: 'CF' }], ['Investing', 'buildings and machines', b.investing - a.investing, { fin: 'CF' }], ['Financing', 'debt and owner money', b.financing - a.financing, { fin: 'CF' }]], per.label);
+    }
     case 'Facilities (net)': case 'Total assets': return bySite((x) => x.f.book - x.f.accumDep, 'book value now');
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
@@ -1089,7 +1107,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     default: return { drivers: [], basis: '' };
   }
 }
-function Finance({ s, ui, setUi, act, openSite, openOps }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void }) {
+function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void; openMe: () => void }) {
   const tabs = ['IS', 'BS', 'CF', 'CREDIT', 'TAX'];
   const cur = tabs.includes(ui.fin) ? ui.fin : 'IS';
   const [help, setHelp] = useState<string | null>(null);
@@ -1103,7 +1121,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps }: { s: GameState; ui: U
   const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
   const partsBy = ui.partsBy ?? 'building';
   const top = help ? driversOf(s, help, ui.report, partsBy) : { drivers: [], basis: '', switchable: false };
-  const jump = (j: Jump) => { setHelp(null); if ('site' in j) openSite(j.site); else if ('ops' in j) openOps(j.ops); else setUi({ fin: j.fin }); };
+  const jump = (j: Jump) => { setHelp(null); if ('site' in j) openSite(j.site); else if ('ops' in j) openOps(j.ops); else if ('me' in j) openMe(); else setUi({ fin: j.fin }); };
   const bodyRef = useRef<HTMLDivElement>(null);
   // Keep the tapped line in view above the panel.
   useEffect(() => { if (help) bodyRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [help]);

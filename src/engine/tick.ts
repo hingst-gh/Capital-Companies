@@ -1186,7 +1186,7 @@ function close(run: Run, tick: number): void {
     if (locked) post(l, { taxesPayable: locked, taxesDuePriorYear: -locked });
     s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: K.taxGraceTicks };
   }
-  if (tick % K.ticksPerMonth === 0) s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])) });
+  if (tick % K.ticksPerMonth === 0) s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])), books: Object.fromEntries(s.facilities.map((f) => [f.id, f.book])) });
 
   if (l.taxesDuePriorYear < 0)
     s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', role: 'CFO', amount: -l.taxesDuePriorYear,

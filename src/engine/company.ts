@@ -29,6 +29,22 @@ export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
 }
+export function automationOf(f: Facility): number { return f.automation ?? 0; }
+/** Share of the recipe's work hours per unit that remain at an automation level. */
+export function automationHoursFactor(automation: number): number {
+  return Math.pow(1 - K.automationHoursCut, automation);
+}
+export function automationCost(recipe: ProductId, level: number): number {
+  return Math.round(baseCapex(recipe, level) * K.automationCostShare);
+}
+/** The normal crew of a building, after its automation. */
+export function crewOf(f: Facility): number {
+  return normalCrew(f.recipe, f.level) * automationHoursFactor(automationOf(f));
+}
+/** The most work hours a building has room for in a week. Building size (level) sets it. */
+export function maxWeeklyHours(f: Facility): number {
+  return normalCrew(f.recipe, f.level) * (K.staffMaxPct / 100) * K.hoursPerEmployeeWeek;
+}
 /** Staffing percent, tolerating saves made when buildings ran one to three shifts. */
 export function staffPctOf(f: Facility): number {
   const old = (f as unknown as { shifts?: number }).shifts;
@@ -53,9 +69,9 @@ export function staffOutputFactor(recipe: ProductId, staffPct: number): number {
  * Labor hours one unit of output takes at normal staffing. This is the recipe's labor requirement;
  * Employees are derived from it: hours per unit x normal weekly output / hours per Employee.
  */
-export function hoursPerUnit(recipe: ProductId): number {
+export function hoursPerUnit(recipe: ProductId, automation = 0): number {
   const t = tunedRecipes()[recipe];
-  return ((t.fteTenths / 10) * K.hoursPerEmployeeWeek) / (t.capacityMilli / 1000);
+  return (((t.fteTenths / 10) * K.hoursPerEmployeeWeek) / (t.capacityMilli / 1000)) * automationHoursFactor(automation);
 }
 /** Work hours a building's Employees supply in a week. */
 export function weeklyHours(f: Facility): number {
@@ -75,12 +91,12 @@ export function capacityOf(f: Facility, tick: number): number {
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
-  const normal = normalCrew(f.recipe, f.level) * K.weeklyWage[t.wageTier] * K.stanceWage[f.stance];
+  const normal = crewOf(f) * K.weeklyWage[t.wageTier] * K.stanceWage[f.stance];
   return Math.round(normal * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return normalCrew(f.recipe, f.level) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
 }
 
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
@@ -123,7 +139,7 @@ export interface Estimate {
   roic: number; quality: number;
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * 0.9 + (w.labor ?? 0) * K.stanceSkill.standard
@@ -133,10 +149,10 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const weeklyRevenue = units * priceOf(s, recipe) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
-  const wages = normalCrew(recipe, level) * K.weeklyWage[t.wageTier] * (staffPct / 100);
+  const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * K.weeklyWage[t.wageTier] * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
-  const capex = capexFor(recipe, level, s.facilities.length + (extraSite ? 1 : 0));
+  const capex = capexFor(recipe, level, s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
   const depreciation = capex / K.depreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const admin = complexity(s).adminRate;

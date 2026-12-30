@@ -8,8 +8,8 @@ import { K } from '../data/constants.ts';
 import { netIncome } from './ledger.ts';
 import { newGame } from './state.ts';
 import type { GameState } from './state.ts';
-import { build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
-import { complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
+import { automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 
 export type Strategy = (s: GameState) => void;
@@ -129,10 +129,10 @@ export const strategies = {
       if (s.tick % 4 !== 0) return;
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0) continue;
-        const now = estimate(s, f.recipe, f.level, f.staffPct, false).pretax;
+        const now = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f)).pretax;
         if (f.lastUtil < 0.9 && f.staffPct > 40) configure(s, f.id, { staffPct: f.staffPct - 10 });
-        else if (f.staffPct > 40 && estimate(s, f.recipe, f.level, f.staffPct - 10, false).pretax > now) configure(s, f.id, { staffPct: f.staffPct - 10 });
-        else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
+        else if (f.staffPct > 40 && estimate(s, f.recipe, f.level, f.staffPct - 10, false, automationOf(f)).pretax > now) configure(s, f.id, { staffPct: f.staffPct - 10 });
+        else if (f.lastUtil > 0.95 && estimate(s, f.recipe, f.level, f.staffPct + 10, false, automationOf(f)).pretax > now) configure(s, f.id, { staffPct: f.staffPct + 10 });
       }
       const cash = freeCash(s, useCredit);
       let bestRoic = 0.15;
@@ -149,6 +149,15 @@ export const strategies = {
         const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
         if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id); }
+      }
+      for (const f of s.facilities) {
+        if (f.buildTicksLeft > 0 || automationOf(f) >= K.automationMaxLevel) continue;
+        const cost = automationCost(f.recipe, f.level);
+        if (cost > cash) continue;
+        const a = automationOf(f);
+        const gain = estimate(s, f.recipe, f.level, f.staffPct, false, a + 1).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, a).afterTax;
+        const roic = (gain * K.ticksPerYear) / cost;
+        if (roic > bestRoic) { bestRoic = roic; act = () => automate(s, f.id); }
       }
       if (act) act();
     };

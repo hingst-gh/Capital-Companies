@@ -24,6 +24,7 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 ## Slice 1c: Employees replace shifts (Drenin, 2026-12-30)
 - [x] Recipes state labor as hours per unit; Employees supply 40 hours a week each
 - [x] Output follows a bell curve around peak staffing; normal crew is 75% of peak; per-recipe curve overrides in `K.staffCurves`
+- [x] Building size caps the hours a building can hold; automation levels cut hours per unit for a capital cost
 - [ ] City population caps the work hours a city can supply (with the cities slice)
 
 ## Not yet built (next slices)

@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { configure, hoursPerUnit, normalCrew, siteResult, staffOutputFactor, weeklyWages } from '../src/engine/index.ts';
+import { automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -264,5 +264,33 @@ describe('hours per unit', () => {
       expect(hours).toBeCloseTo(normalCrew(id, 1) * K.hoursPerEmployeeWeek, 6);
       expect(hoursPerUnit(id)).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('automation and the hours cap', () => {
+  it('cuts hours per unit and wages without changing output, and keeps the books balanced', () => {
+    const s = newGame(9);
+    build(s, 'F18');
+    advance(s, 4);
+    const f = s.facilities[0];
+    const wages = weeklyWages(f), cap = capacityOf(f, s.tick + 1), book = f.book;
+    expect(automate(s, f.id)).toBeNull();
+    expect(f.book).toBe(book + automationCost('F18', 1));
+    advance(s, K.automationTicks);
+    expect(weeklyWages(f)).toBe(Math.round(wages * (1 - K.automationHoursCut)));
+    expect(hoursPerUnit('F18', 1)).toBeCloseTo(hoursPerUnit('F18') * (1 - K.automationHoursCut), 9);
+    expect(Math.abs(capacityOf(f, s.tick + 1) - cap)).toBeLessThan(cap * 0.05);
+    assertBalanced(s.ledger);
+    for (let i = 1; i < K.automationMaxLevel; i++) { expect(automate(s, f.id)).toBeNull(); advance(s, K.automationTicks); }
+    expect(automate(s, f.id)).toBe('Already fully automated');
+  });
+  it('lets a building hold only as many hours as its size allows', () => {
+    const s = newGame(9);
+    build(s, 'F18');
+    advance(s, 4);
+    const f = s.facilities[0];
+    configure(s, f.id, { staffPct: 100000 });
+    expect(weeklyHours(f)).toBeLessThanOrEqual(maxWeeklyHours(f) + 1e-9);
+    expect(headcount(f)).toBeCloseTo(normalCrew('F18', 1) * K.staffMaxPct / 100, 9);
   });
 });

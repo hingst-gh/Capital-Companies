@@ -60,6 +60,12 @@ export const K = {
    */
   /** Work hours one Employee supplies in a week. Recipes state labor as hours per unit. */
   hoursPerEmployeeWeek: 40,
+  /** Automation: each level cuts a building's work hours per unit by this share. */
+  automationHoursCut: 0.15,
+  automationMaxLevel: 4,
+  /** Cost of one automation level as a share of the building's base build cost at its level. */
+  automationCostShare: 0.15,
+  automationTicks: 2,
   staffPeakRatio: 1 / 0.75,
   /** Width of the bell curve as a share of peak staffing. Narrower punishes mis-staffing harder. */
   staffCurveWidth: 0.4,

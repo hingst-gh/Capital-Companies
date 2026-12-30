@@ -11,6 +11,8 @@ export interface Facility {
   level: number;
   /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */
   staffPct: number;
+  /** Automation level, 0 to K.automationMaxLevel. Each level cuts work hours per unit. */
+  automation: number;
   stance: Stance;
   paused: boolean;
   /** Machinery condition, 0 to 1. */

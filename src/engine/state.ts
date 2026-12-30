@@ -5,6 +5,7 @@ import type { Ledger, CashFlows } from './ledger.ts';
 import type { City } from '../data/cities.ts';
 import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
+import { seedRivals } from './rivals.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
 
@@ -18,6 +19,8 @@ export interface Facility {
   /** Share of the Employees it wants that the city could supply this week (1 = all). */
   laborFill?: number;
   level: number;
+  /** Identical buildings run as one block. Computer-run companies use blocks; a player's building is 1. */
+  count?: number;
   /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */
   staffPct: number;
   /** Automation level, 0 to K.automationMaxLevel. Each level cuts work hours per unit. */
@@ -110,13 +113,25 @@ export interface GameState {
   /** This week's jobs, wages, income and demand per city. */
   econ?: CityEconomy[];
   gov?: Government;
+  /** Set on computer-run companies. */
+  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number };
+  /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
+  rivals?: GameState[];
+  /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
+  otherJobs?: [number, number, number][];
+  /** Units of each local service this company sold last week, by `city:product`. New shops build custom from here. */
+  lastLocal?: Record<string, number>;
+  /** Units all companies offered households this week, by product. */
+  offered?: Partial<Record<ProductId, number>>;
+  /** Every company's weekly input needs added up, by product, in milli-units. */
+  realmNeeds?: Partial<Record<ProductId, number>>;
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;
   lastAdminRate: number;
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean } = {}): GameState {
   const s: GameState = {
     tick: 0,
     rng: seed >>> 0 || 1,
@@ -144,6 +159,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
+  if (opts.rivals !== false) seedRivals(s);
   return s;
 }
 
@@ -172,4 +188,15 @@ export function holdingOf(s: GameState, id: ProductId): Holding {
     s.inv[id] = h;
   }
   return h;
+}
+
+/** An empty company with no money and no buildings, for computer-run companies. */
+export function blankCompany(realm: GameState, name: string, domain: string): GameState {
+  return {
+    tick: realm.tick, rng: 1, ledger: newLedger(), cf: { operating: 0, investing: 0, financing: 0 },
+    personal: { cash: 0, invested: 0, dividends: 0 }, facilities: [], nextFacilityId: 1, inv: {}, policy: {},
+    market: realm.market, flows: {}, tax: { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }, taxLoan: { ticksLeft: 0, rate: 0 },
+    cities: realm.cities, econ: realm.econ, gov: realm.gov, ai: { name, domain },
+    history: [], exceptions: [], parTicks: K.parTicks, lastAdminRate: 0,
+  };
 }

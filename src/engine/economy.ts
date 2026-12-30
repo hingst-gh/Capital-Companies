@@ -26,7 +26,14 @@ export const zeroSpending = (): Spending => ({ groceries: 0, eatingOut: 0, rent:
 export interface CityEconomy {
   /** Weekly wage per Employee by labor tier, in cents. */
   wage: Tier3;
+  /** The player's Employees, by the tier of the work. */
   playerJobs: Tier3;
+  /** People working for any company (player and computer-run), by the tier they were hired from. */
+  companyJobs: Tier3;
+  /** Households' weekly budget for each product, in cents. */
+  budget: Partial<Record<ProductId, number>>;
+  /** Cents households spent with companies this week, by product. */
+  spent: Partial<Record<ProductId, number>>;
   otherJobs: Tier3;
   governmentJobs: Tier3;
   unemployed: Tier3;
@@ -156,10 +163,13 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
   const neutral = K.governmentShare + K.otherEmployersShare;
   s.econ = s.cities.map((city) => {
     const want: Tier3 = [0, 0, 0];
-    const mine = s.facilities.filter((f) => (f.city ?? 0) === city.id);
+    const all = [s, ...(s.rivals ?? [])];
+    const mine = all.flatMap((c) => c.facilities.filter((f) => (f.city ?? 0) === city.id));
+    const playerWant: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
+    for (const f of s.facilities) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
     const gov = city.people.map((p) => Math.floor(p * K.governmentShare)) as Tier3;
-    const other = city.people.map((p) => Math.floor(p * K.otherEmployersShare)) as Tier3;
+    const other = (s.otherJobs?.[city.id] ?? city.people.map((p) => Math.floor(p * K.otherEmployersShare))) as Tier3;
     const spare = city.people.map((p, k) => p - gov[k] - other[k]) as Tier3;
     // Each tier hires its own people first; what it still lacks comes from the tiers above.
     const taken: Tier3 = [0, 0, 0];
@@ -206,7 +216,11 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       s.gov!.wagesPaid += gov[0] * wage[0] + gov[1] * wage[1] + gov[2] * wage[2];
       s.gov!.benefitsPaid += (unemployed[0] + unemployed[1] + unemployed[2]) * benefit;
     }
-    return { wage, playerJobs: taken, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {} };
+    const fillOf = (k: number) => (want[k] > 0 ? Math.min(1, (got[k][0] + got[k][1] + got[k][2]) / want[k]) : 1);
+    const playerJobs = playerWant.map((w, k) => w * fillOf(k)) as Tier3;
+    const budget: Partial<Record<ProductId, number>> = {};
+    for (const id of CONSUMER_PRODUCTS) budget[id] = Math.floor(dollars[id] ?? 0);
+    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {} };
   });
 }
 
@@ -254,4 +268,9 @@ export function cheapestFreight(s: GameState, id: ProductId, origins: number[], 
   let best = Infinity;
   for (const o of origins) best = Math.min(best, freightPerUnit(s, id, o, to));
   return Number.isFinite(best) ? best : 0;
+}
+
+/** The exchange's weekly supply of a product to buyers: its base depth plus a multiple of what all companies need. */
+export function buyDepth(s: GameState, id: ProductId): number {
+  return tunedRecipes()[id].depthMilli + K.exchangeDepthPerNeed * (s.realmNeeds?.[id] ?? 0);
 }

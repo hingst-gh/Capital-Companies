@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { policyOf, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -339,7 +339,7 @@ describe('cities, jobs and household demand', () => {
     a.cities!.forEach((city, i) => {
       const e = a.econ![i];
       for (let k = 0; k < 3; k++)
-        expect(e.playerJobs[k] + e.otherJobs[k] + e.governmentJobs[k] + e.unemployed[k]).toBeCloseTo(city.people[k], 6);
+        expect(e.companyJobs[k] + e.otherJobs[k] + e.governmentJobs[k] + e.unemployed[k]).toBeCloseTo(city.people[k], 6);
     });
     expect(a.econ![1].playerJobs[2]).toBeGreaterThan(0);
     expect(a.facilities[0].city).toBe(1);
@@ -366,7 +366,7 @@ describe('cities, jobs and household demand', () => {
   });
 
   it('sells services only to the households of the city they stand in, and goods to every city', () => {
-    const s = newGame(3);
+    const s = newGame(3, { rivals: false });
     const small = s.cities!.length - 1;
     expect(sellsLocally('F18')).toBe(true);
     expect(sellsLocally('F15')).toBe(false);
@@ -379,7 +379,7 @@ describe('cities, jobs and household demand', () => {
   });
 
   it('raises wages and leaves buildings short when a city runs out of people', () => {
-    const s = newGame(5, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    const s = newGame(5, { personalCash: 50_000_000_00, injection: 50_000_000_00, rivals: false });
     const city = s.cities![2];
     city.people = [40, 6, 2];
     refreshEconomy(s, false);
@@ -420,5 +420,59 @@ describe('cities, jobs and household demand', () => {
     build(t, 'F18', 0);
     advance(t, 24);
     expect(t.ledger.freight).toBe(0);
+  });
+});
+
+describe('computer-run companies', () => {
+  it('seeds the same rivals for the same seed, each with balanced books and real hires', () => {
+    const a = newGame(4), b = newGame(4);
+    expect(a.rivals!.length).toBeGreaterThanOrEqual(8);
+    expect(JSON.stringify(a.rivals!.map((r) => [r.ai, r.facilities, r.ledger]))).toBe(JSON.stringify(b.rivals!.map((r) => [r.ai, r.facilities, r.ledger])));
+    for (const r of a.rivals!) { assertBalanced(r.ledger); expect(r.facilities.length).toBeGreaterThan(0); }
+    const jobs = a.econ!.reduce((t, e) => t + e.companyJobs.reduce((x, y) => x + y, 0), 0);
+    expect(jobs).toBeGreaterThan(5_000);
+    const solo = newGame(4, { rivals: false });
+    // Their hires come out of the stand-in employer block, so nobody is counted twice.
+    a.cities!.forEach((city, i) => {
+      const e = a.econ![i];
+      for (let k = 0; k < 3; k++) expect(e.companyJobs[k] + e.otherJobs[k] + e.governmentJobs[k] + e.unemployed[k]).toBeCloseTo(city.people[k], 6);
+      expect(e.otherJobs.reduce((x, y) => x + y, 0)).toBeLessThan(solo.econ![i].otherJobs.reduce((x, y) => x + y, 0));
+    });
+  });
+
+  it('keeps every company balanced and households within budget over five years', () => {
+    const s = newGame(2);
+    build(s, 'F15');
+    for (let t = 0; t < 240; t++) {
+      advance(s, 1);
+      if (t % 12 === 0) for (const c of [s, ...s.rivals!]) assertBalanced(c.ledger);
+      for (const e of s.econ!) for (const id of Object.keys(e.spent) as (keyof typeof e.spent)[]) expect(e.spent[id]!).toBeLessThanOrEqual((e.budget[id] ?? 0) + 1);
+    }
+    for (const c of [s, ...s.rivals!]) {
+      assertBalanced(c.ledger);
+      for (const h of Object.values(c.inv)) expect(h!.qty).toBeGreaterThanOrEqual(0);
+    }
+    // Rivals stay in business and the market still serves most of what households want.
+    const spent = s.econ!.reduce((a, e) => a + Object.values(e.spent).reduce((x, y) => x + y!, 0), 0);
+    const budget = s.econ!.reduce((a, e) => a + Object.values(e.budget).reduce((x, y) => x + y!, 0), 0);
+    expect(spent / budget).toBeGreaterThan(0.75);
+    expect(s.rivals!.filter((r) => (r.ai!.rescues ?? 0) > 2).length).toBe(0);
+  });
+
+  it('gives a newcomer a share of household custom at the going price', () => {
+    const s = newGame(6);
+    build(s, 'F15');
+    advance(s, 60);
+    expect(s.flows.F15?.sold ?? 0).toBeGreaterThan(0);
+    expect(s.facilities[0].lastUtil).toBeGreaterThan(0.5);
+  });
+
+  it('stops making a storable product that is piling up unsold', () => {
+    const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+    for (let i = 0; i < 30; i++) build(s, 'F15');
+    policyOf(s, 'F15').askOffset = 0.2;
+    advance(s, 40);
+    expect(s.facilities.some((f) => f.lastNote === 'Limited by unsold stock')).toBe(true);
+    assertBalanced(s.ledger);
   });
 });

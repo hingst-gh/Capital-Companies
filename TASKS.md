@@ -68,6 +68,14 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [ ] Set labor tier per recipe (still assigned by product tier)
 
 ### Piece 2: AI corporations
+- [x] Several companies share one realm: the tick runs every company, then clears households once
+- [x] Computer-run companies seeded per domain, as blocks of buildings, with their own books, hires and tax
+- [x] Households buy from every seller by lowest landed cost (2% tie band, 60% cap per seller per city)
+- [x] Rivals adjust asks monthly and add or close buildings quarterly; owners refinance one that runs dry
+- [x] Storable output stops at two weeks of unsold stock; consumer prices follow offered against wanted
+- [x] Sandbox: Rivals view, seller shares on product sheet, compact saves
+- [ ] Milestone 2: rivals that make raw and intermediate goods, with locations, replacing the exchange
+- [ ] Rivals pay dividends or reinvest (they hoard cash today)
 ### Piece 3: retail merchandise, foot traffic and brand
 ### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)
 ### Piece 5: physical rules

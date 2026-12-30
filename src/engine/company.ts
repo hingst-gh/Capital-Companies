@@ -40,8 +40,10 @@ export function normalMachines(recipe: ProductId, level: number): number {
   const oem = RECIPES[RECIPES[recipe].maintenanceOemId];
   return Math.max(1, Math.round(machineSetValue(recipe, level) / oem.referenceUnitPriceCents));
 }
+/** Identical buildings in the block (1 for a player's building). */
+export function countOf(f: Facility): number { return f.count ?? 1; }
 export function machineCount(f: Facility): number {
-  return normalMachines(f.recipe, f.level) + (f.extraMachines ?? 0);
+  return (normalMachines(f.recipe, f.level) + (f.extraMachines ?? 0)) * countOf(f);
 }
 /** Price of one machine today: its share of the set's value, moved by the OEM product's market price. */
 export function machineUnitCost(s: GameState, f: Facility): number {
@@ -51,7 +53,7 @@ export function machineUnitCost(s: GameState, f: Facility): number {
 }
 /** Machine-hours the building runs in a week at full utilisation: its normal crew hours times output. */
 export function machineHoursPerWeek(f: Facility): number {
-  return normalCrew(f.recipe, f.level) * K.hoursPerEmployeeWeek * staffOutputFactor(f.recipe, staffPctOf(f));
+  return normalCrew(f.recipe, f.level) * countOf(f) * K.hoursPerEmployeeWeek * staffOutputFactor(f.recipe, staffPctOf(f));
 }
 /** Workable hours in one machine's life. */
 export function machineLifeHours(recipe: ProductId, level: number): number {
@@ -76,7 +78,7 @@ export function automationCost(recipe: ProductId, level: number): number {
 }
 /** The normal crew of a building, after its automation. */
 export function crewOf(f: Facility): number {
-  return normalCrew(f.recipe, f.level) * automationHoursFactor(automationOf(f));
+  return normalCrew(f.recipe, f.level) * countOf(f) * automationHoursFactor(automationOf(f));
 }
 /** Floor area one Employee needs. */
 export function areaPerEmployee(): number { return K.personalSpaceM2; }
@@ -132,7 +134,7 @@ export function normalCrew(recipe: ProductId, level: number): number {
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
+  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
 }
 
 export function weeklyWages(f: Facility): number {
@@ -148,6 +150,8 @@ export function headcount(f: Facility): number {
 
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
 export function complexity(s: GameState): Complexity {
+  // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
+  if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate };
   const recipes = new Set<ProductId>();
   const domains = new Set<string>();
   let sites = 0;

@@ -57,6 +57,9 @@ function migrate(s: GameState): GameState {
   for (const h of s.history) h.ledger.freight ??= 0;
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
   E.economyOf(s);
+  // Saves from before computer-run companies get them now.
+  if (!s.rivals) E.seedRivals(s);
+  E.linkRealm(s);
   return s;
 }
 function cityName(s: GameState, id: number | undefined): string {
@@ -125,7 +128,7 @@ export function App({ restored }: { restored: GameState | null }) {
   const [tuning, setTuning] = useState(false);
 
   const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
-  const commit = () => { saveJson(SAVE_KEY, game.current); setV((v) => v + 1); };
+  const commit = () => { saveJson(SAVE_KEY, E.packState(game.current!)); setV((v) => v + 1); };
   const act: Act = (r) => { if (r) setToast(r); commit(); };
   const step = (n: number) => {
     try { E.advance(game.current, n); } catch (e) { setToast('Engine error: ' + (e as Error).message); setAuto(0); }
@@ -636,7 +639,12 @@ function Spark({ data }: { data: number[] }) {
 function Markets({ s }: { s: GameState }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
-  const [view, setView] = useState<'PRICES' | 'CITIES'>('PRICES');
+  const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS'>('PRICES');
+  const [rivalOpen, setRivalOpen] = useState<number | null>(null);
+  const rivals = s.rivals ?? [];
+  const staff = (c: GameState, city?: number) => c.facilities.reduce((a, f) => a + (city === undefined || (f.city ?? 0) === city ? E.headcount(f) : 0), 0);
+  const sitesOf = (c: GameState) => c.facilities.reduce((a, f) => a + E.countOf(f), 0);
+  const or = rivalOpen !== null ? rivals[rivalOpen] : undefined;
   const [cityOpen, setCityOpen] = useState<number | null>(null);
   const T = tunedRecipes();
   const econ = E.economyOf(s);
@@ -647,7 +655,7 @@ function Markets({ s }: { s: GameState }) {
   return (
     <div className="body">
       <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
-        {(['PRICES', 'CITIES'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
+        {(['PRICES', 'CITIES', 'RIVALS'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
       </div>
       {view === 'CITIES' && (
         <>
@@ -664,11 +672,43 @@ function Markets({ s }: { s: GameState }) {
           <p className="sub pad">Every person works for us, for other employers, for the government, or is jobless and draws a benefit. Wages and benefits are what households have to spend.</p>
         </>
       )}
+      {view === 'RIVALS' && (
+        <>
+          <Sec title="Computer-run companies" right="last 12 months" />
+          <div className="tw"><table className="t">
+            <thead><tr><th scope="col">Company</th><th scope="col">Sites</th><th scope="col">Staff</th><th scope="col">Sales</th><th scope="col">Profit</th></tr></thead>
+            <tbody>{rivals.map((c, i) => {
+              const inc = E.trailing(c, 48).income;
+              return (
+                <tr key={c.ai!.name} className="tap" onClick={() => setRivalOpen(i)}>
+                  <th scope="row"><span style={{ fontWeight: 600 }}>{c.ai!.name}</span></th>
+                  <td>{sitesOf(c).toLocaleString()}</td><td>{Math.round(staff(c)).toLocaleString()}</td><td>{k(inc.revenue)}</td><td className={inc.netIncome >= 0 ? 'good' : 'bad'}>{k(inc.netIncome)}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+          <p className="sub pad">These companies follow the same rules as yours: they build, hire, pay wages and tax, and sell to the same households. They add buildings where sales are strong and close them where output sits idle. For now they make only what households buy and get their inputs from the exchange.</p>
+        </>
+      )}
+      {or && (
+        <Sheet title={or.ai!.name} onClose={() => setRivalOpen(null)}>
+          {(() => { const st = E.trailing(or, 48); return <>
+            <div className="kv"><span>Sales, 12 months</span><span>{k(st.income.revenue)}</span></div>
+            <div className="kv"><span>Profit after tax, 12 months</span><span>{k(st.income.netIncome)}</span></div>
+            <div className="kv"><span>Cash</span><span>{k(or.ledger.cash)}</span></div>
+            <div className="kv"><span>Buildings at cost</span><span>{k(or.ledger.ppe)}</span></div>
+          </>; })()}
+          <div className="lbl" style={{ marginTop: 10 }}>What it makes · sites · ask vs market</div>
+          {or.facilities.map((f) => <div className="kv" key={f.id}><span>{RECIPES[f.recipe].name}, {cityName(s, f.city)}</span><span>{E.countOf(f).toLocaleString()} · {pct(f.lastUtil)} busy · {dpct(E.policyOf(or, f.recipe).askOffset) || '0.0%'}</span></div>)}
+        </Sheet>
+      )}
       {oc && oe && (
         <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
           <div className="lbl">Jobs · weekly pay</div>
           {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire</span><span>{k(oe.wage[i])}</span></div>)}
           <div className="kv"><span>Working for us</span><span>{(oe.playerJobs[0] + oe.playerJobs[1] + oe.playerJobs[2]).toFixed(1)}</span></div>
+          <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
+          <div className="kv"><span>Other employers · government</span><span>{Math.round(oe.otherJobs[0] + oe.otherJobs[1] + oe.otherJobs[2]).toLocaleString()} · {Math.round(oe.governmentJobs[0] + oe.governmentJobs[1] + oe.governmentJobs[2]).toLocaleString()}</span></div>
           <div className="kv"><span>Jobless benefit, a week</span><span>{k(oe.benefit)}</span></div>
           <div className="lbl" style={{ marginTop: 10 }}>Where households spend · share of spending</div>
           {([['Groceries', oe.spending.groceries], ['Eating out', oe.spending.eatingOut], ['Rent', oe.spending.rent], ['Utilities', oe.spending.utilities], ['Transport', oe.spending.transport], ['Goods', oe.spending.goods], ['Services', oe.spending.services]] as [string, number][]).map(([l, v]) => <div className="kv" key={l}><span>{l}</span><span>{k(v)} · {pct(v / spent)}</span></div>)}
@@ -697,6 +737,15 @@ function Markets({ s }: { s: GameState }) {
           <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
+          {isConsumerProduct(sel) && (() => {
+            const all = [s, ...rivals].map((c) => ({ name: c.ai?.name ?? 'Us', sold: c.flows[sel]?.sold ?? 0, ask: E.policyOf(c, sel).askOffset })).filter((x) => x.sold > 0);
+            const total = all.reduce((a, x) => a + x.sold, 0);
+            return total > 0 && <>
+              <div className="lbl" style={{ marginTop: 10 }}>Who sold to households last week</div>
+              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.name}><span>{x.name}</span><span>{pct(x.sold / total)} · ask {dpct(x.ask) || '0.0%'}</span></div>)}
+              <div className="lbl" style={{ marginTop: 10 }}>About</div>
+            </>;
+          })()}
           <div className="kv"><span>Made in</span><span>{RECIPES[sel].facilityName}</span></div>
           <div className="kv"><span>Made from</span><span>{T[sel].inputs.map((i) => RECIPES[i.productId].name).join(', ') || 'no inputs'}</span></div>
           <div className="kv"><span>Used in</span><span>{ALL_PRODUCT_IDS.filter((id) => T[id].inputs.some((i) => i.productId === sel)).map((id) => RECIPES[id].name).join(', ') || 'end customers'}</span></div>

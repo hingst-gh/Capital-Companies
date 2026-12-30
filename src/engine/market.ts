@@ -8,7 +8,8 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import type { GameState } from './state.ts';
-import { sellDepth } from './economy.ts';
+import { buyDepth, householdDemand, sellDepth } from './economy.ts';
+import { isConsumerProduct } from '../data/households.ts';
 
 export function macroWave(tick: number): number {
   return Math.sin((2 * Math.PI * tick) / K.macroPeriodTicks);
@@ -41,13 +42,22 @@ export function qualityMult(id: ProductId, quality: number): number {
   return 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * ps);
 }
 
-/** Decays pressure, folds in this tick's player flows and publishes next tick's prices. */
+/** Decays pressure, folds in this tick's flows from every company and publishes next tick's prices. */
 export function refreshPrices(s: GameState): void {
-  const T = tunedRecipes();
+  const companies = [s, ...(s.rivals ?? [])];
   for (const id of ALL_PRODUCT_IDS) {
-    const fl = s.flows[id];
+    let sold = 0, bought = 0;
+    // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
+    for (const c of isConsumerProduct(id) ? companies : [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold; bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
-    if (fl) pr += fl.sold / sellDepth(s, id) - fl.bought / T[id].depthMilli;
+    if (isConsumerProduct(id) && s.rivals?.length && s.offered) {
+      // Household products: the price follows what companies offered against what households wanted.
+      const want = Math.max(1, householdDemand(s, id));
+      const x = RECIPES[id].storable
+        ? Math.min(3, (s.offered[id] ?? 0) / want) - K.restingStockWeeks
+        : Math.min(3, (s.offered[id] ?? 0) / want) - 1;
+      pr += K.consumerPressure * x - bought / buyDepth(s, id);
+    } else if (sold || bought) pr += sold / sellDepth(s, id) - bought / buyDepth(s, id);
     if (Math.abs(pr) < 1e-9) pr = 0;
     if (pr !== 0) s.market.pressure[id] = pr;
     else delete s.market.pressure[id];

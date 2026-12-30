@@ -153,6 +153,36 @@ export const K = {
    * people. Piece 2 deletes it and real computer-run companies hire instead.
    */
   otherEmployersShare: 0.5,
+  // --- computer-run companies (supply web, piece 2) ---
+  /** Two companies in each product domain, holding these shares of that domain's starting capacity. */
+  aiSplit: [0.6, 0.4],
+  /** Starting capacity of the computer-run companies as a share of household demand. */
+  aiCoverage: 0.85,
+  aiAdminRate: 0.04,
+  aiStartCashWeeks: 8,
+  /** They add or shed this share of a block's buildings at a time, once a quarter. */
+  aiGrowStep: 0.05,
+  /** No one seller can take more than this share of a city's spending on a product. */
+  maxHouseholdShare: 0.6,
+  /** A local service can sell this much more than last week, plus this share of its capacity: customers build up. */
+  customGrowth: 1.2,
+  customStart: 0.1,
+  /** How hard household prices react when companies offer more or less than households want. */
+  consumerPressure: 0.3,
+  /** The exchange's supply of an input grows with what all companies need of it (stand-in until companies trade directly). */
+  exchangeDepthPerNeed: 20,
+  /** A building stops making a storable product once this many weeks of its output sit unsold. */
+  finishedStockWeeks: 2,
+  /** Households treat offers within this share of the cheapest as the same price. */
+  priceTieBand: 0.02,
+  /** Unsold stock, in weeks of household demand, at which a consumer price holds steady. */
+  restingStockWeeks: 0.75,
+  /** Computer-run companies keep their asking price within this band of the market. */
+  aiAskBand: 0.05,
+  /** Computer-run companies add capacity while a new building returns this share of the target. */
+  aiHurdleShare: 0.7,
+  /** A computer-run company that runs out of cash is refinanced by its owners up to this many weeks of revenue. */
+  aiRescueWeeks: 4,
   /** Weekly unemployment benefit as a share of the city's general-tier wage. */
   benefitShareOfWage: 0.3,
   /** Wages rise by this share of the base wage for each point of employment above the starting level. */

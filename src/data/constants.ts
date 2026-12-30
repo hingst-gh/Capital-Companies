@@ -279,6 +279,10 @@ export const K = {
   benefitShareOfWage: 0.3,
   /** Wages rise by this share of the base wage for each point of employment above the starting level. */
   wageTightness: 1.0,
+  /** People a company brings to the realm for each point of Complexity it has put to use: 5 x a cap of 60 = 300 people, about 105 of them free to hire. */
+  popPerCu: 5,
+  /** The realm's population changes by at most this share a week. */
+  popMaxWeeklyChange: 0.02,
   /** On top of that, the last people in a city are dear: this share of the base wage is added as a labor tier runs out, on a steep curve. */
   wageScarcity: 0.3,
   wageScarcityPower: 3,

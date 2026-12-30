@@ -159,6 +159,14 @@ export interface GameState {
   firstSale?: Partial<Record<ProductId, number>>;
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
   otherJobs?: [number, number, number][];
+  /** Each city's people when the realm opened; population scales from here as companies come and go. */
+  popBase?: [number, number, number][];
+  /** People in the realm on top of the opening population. */
+  popExtra?: number;
+  /** Other players' companies the realm is sized for, each taken at its full Complexity cap (testing waves of joiners). */
+  standIns?: number;
+  /** A frozen company holds no people in the realm. */
+  frozen?: boolean;
   /** Units of each local service this company sold last week, by `city:product`. New shops build custom from here. */
   lastLocal?: Record<string, number>;
   /** Units all companies offered households this week, by product. */

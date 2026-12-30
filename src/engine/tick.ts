@@ -16,6 +16,7 @@ import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheap
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entryStep, rivalStep } from './rivals.ts';
+import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { laborValueAt, capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
@@ -1221,6 +1222,7 @@ export function advanceTick(s: GameState): void {
   entryStep(s);
   for (const r of s.rivals ?? []) rivalStep(r);
   const runs = companiesOf(s).map(begin);
+  populationStep(s);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};

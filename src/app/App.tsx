@@ -161,7 +161,7 @@ export function App({ restored }: { restored: GameState | null }) {
       {tab === 'ops' && (site !== null && s.facilities.some((f) => f.id === site)
         ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
         : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
-      {tab === 'mkts' && <Markets s={s} />}
+      {tab === 'mkts' && <Markets s={s} act={act} />}
       {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} />}
       {tab === 'me' && <Me s={s} act={act} reset={() => { game.current = fresh(); setAuto(0); setSite(null); setTab('brief'); commit(); }} />}
       {toast && <div className="toast">{toast}</div>}
@@ -924,7 +924,7 @@ function Spark({ data }: { data: number[] }) {
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * 48},${15 - ((v - lo) / span) * 14}`).join(' ');
   return <svg width="48" height="16" aria-hidden="true"><polyline points={pts} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
 }
-function Markets({ s }: { s: GameState }) {
+function Markets({ s, act }: { s: GameState; act: Act }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS'>('PRICES');
@@ -958,6 +958,14 @@ function Markets({ s }: { s: GameState }) {
             ))}</tbody>
           </table></div>
           <p className="sub pad">Every person works for us, for other employers, for the government, or is jobless and draws a benefit. Wages and benefits are what households have to spend.</p>
+          <Sec title="Realm population" right={`${(s.cities ?? []).reduce((n, c) => n + people(c), 0).toLocaleString()} people`} />
+          <p className="sub pad" style={{ paddingBottom: 4 }}>People arrive as companies grow toward their Complexity cap and leave when they shrink or freeze, at most {pct(K.popMaxWeeklyChange)} a week. Our company holds {Math.round(E.populationTarget({ ...s, standIns: 0 } as GameState)).toLocaleString()} people here at today's load. Newcomers spread over every city and are households too, so they bring demand with them.</p>
+          <div className="ctl">
+            <span><span className="t1">Other player companies (sandbox test)</span><span className="t2">each counted at a full cap: {(K.popPerCu * K.cuCap).toLocaleString()} people · {Math.round(s.popExtra ?? 0).toLocaleString()} of {Math.round(E.populationTarget(s)).toLocaleString()} arrived</span></span>
+            <button className="step" aria-label="Fewer other companies" onClick={() => { s.standIns = Math.max(0, (s.standIns ?? 0) - 100); act(null); }}>−</button>
+            <span className="v">{s.standIns ?? 0}</span>
+            <button className="step" aria-label="More other companies" onClick={() => { s.standIns = (s.standIns ?? 0) + 100; act(null); }}>+</button>
+          </div>
         </>
       )}
       {view === 'RIVALS' && (

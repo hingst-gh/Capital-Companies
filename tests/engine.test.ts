@@ -7,6 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { populationTarget, priceOf } from '../src/engine/index.ts';
 import { setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { qualityMult } from '../src/engine/index.ts';
@@ -864,4 +865,37 @@ describe('city labor', () => {
     expect(s.econ![2].wage[2]).toBeGreaterThan(before * 1.2);
     expect(city.people[2]).toBeGreaterThan(0);
   });
+});
+
+describe('population follows companies', () => {
+  const total = (s: GameState) => s.cities!.reduce((a, c) => a + c.people[0] + c.people[1] + c.people[2], 0);
+  it('brings people as a company grows toward its cap and sends them away when it freezes', () => {
+    const s = newGame(1, { personalCash: 5_000_000_00, injection: 4_000_000_00 });
+    const open = total(s);
+    advance(s, 4);
+    expect(total(s)).toBe(open);
+    build(s, 'F18');
+    build(s, 'F15');
+    advance(s, 12);
+    const load = complexity(s);
+    expect(populationTarget(s)).toBeCloseTo(K.popPerCu * load.cap * Math.min(1, load.ratio), 5);
+    expect(total(s) - open).toBeGreaterThan(populationTarget(s) * 0.9);
+    expect(total(s) - open).toBeLessThan(populationTarget(s) * 1.1 + 3);
+    s.frozen = true;
+    advance(s, 12);
+    expect(Math.abs(total(s) - open)).toBeLessThan(3);
+  });
+  it('absorbs a wave of joiners without moving wages or prices much', () => {
+    const s = newGame(1);
+    advance(s, 24);
+    const open = total(s);
+    const wage = s.econ![0].wage[0];
+    const price = priceOf(s, 'F18');
+    s.standIns = 300;
+    advance(s, 48);
+    expect(total(s)).toBeGreaterThan(open * 1.3);
+    expect(Math.abs(s.econ![0].wage[0] / wage - 1)).toBeLessThan(0.05);
+    expect(Math.abs(priceOf(s, 'F18') / price - 1)).toBeLessThan(0.1);
+    for (const c of companiesOf(s)) assertBalanced(c.ledger);
+  }, 120_000);
 });

@@ -127,8 +127,8 @@ export const K = {
    * reference prices. It rises with the recipe's study time so harder recipes pay more.
    * Each recipe's input quantities are scaled by one factor to land on this target.
    */
-  roicAtSimplest: 0.25,
-  roicAtHardest: 0.45,
+  roicAtSimplest: 0.3,
+  roicAtHardest: 0.3,
   minMaterialShare: 0.1,
   maxMaterialShare: 0.9,
 

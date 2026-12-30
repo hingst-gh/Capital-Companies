@@ -907,7 +907,6 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           <div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle and applies to every {def.facilityName}. This building made Q{(f.lastQuality || K.marketQuality).toFixed(0)}, which sells at {px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}.</div>
         </Sheet>
       )}
-      <div className="rows"><AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} /></div>
       <SalesByPrice s={s} id={f.recipe} />
       <div className="acts">
         <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>UPGRADE L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>

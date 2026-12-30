@@ -173,6 +173,12 @@ export const K = {
   exchangeDepthPerNeed: 20,
   /** A building stops making a storable product once this many weeks of its output sit unsold. */
   finishedStockWeeks: 2,
+  /** The most weeks of unsold output a company may choose to hold. */
+  maxStockWeeks: 26,
+  /** Shipping to homes: parcel handling paid per m3 sold straight to households. */
+  parcelFeePerM3Cents: 300_00,
+  /** Shipping to homes: extra work hours per m3 to pick and pack single orders, paid at the local general wage. */
+  parcelHoursPerM3: 4,
   /** Households treat offers within this share of the cheapest as the same price. */
   priceTieBand: 0.02,
   /** Unsold stock, in weeks of household demand, at which a consumer price holds steady. */

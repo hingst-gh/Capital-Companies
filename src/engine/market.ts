@@ -48,15 +48,14 @@ export function refreshPrices(s: GameState): void {
   for (const id of ALL_PRODUCT_IDS) {
     let sold = 0, bought = 0;
     // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
-    for (const c of isConsumerProduct(id) ? companies : [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold; bought += fl.bought; } }
+    for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold; bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
-    if (isConsumerProduct(id) && s.rivals?.length && s.offered) {
-      // Household products: the price follows what companies offered against what households wanted.
-      const want = Math.max(1, householdDemand(s, id));
-      const x = RECIPES[id].storable
-        ? Math.min(3, (s.offered[id] ?? 0) / want) - K.restingStockWeeks
-        : Math.min(3, (s.offered[id] ?? 0) / want) - 1;
-      pr += K.consumerPressure * x - bought / buyDepth(s, id);
+    const joint = !!s.rivals?.length && !!s.offered;
+    if (joint && (isConsumerProduct(id) || ((s.wanted?.[id] ?? 0) > 0 && s.offered![id] !== undefined))) {
+      // With other companies in the realm, a price follows what makers offered against what was wanted.
+      const want = Math.max(1, s.wanted?.[id] ?? householdDemand(s, id));
+      const ratio = Math.min(3, (s.offered![id] ?? 0) / want);
+      pr += K.consumerPressure * (RECIPES[id].storable ? ratio - K.restingStockWeeks : ratio - 1);
     } else if (sold || bought) pr += sold / sellDepth(s, id) - bought / buyDepth(s, id);
     if (Math.abs(pr) < 1e-9) pr = 0;
     if (pr !== 0) s.market.pressure[id] = pr;

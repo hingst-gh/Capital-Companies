@@ -67,6 +67,8 @@ export interface ProductPolicy {
   /** A new offset published for the next cycle. */
   pendingAskOffset: number | null;
   allowImport: boolean;
+  /** Weeks of unsold output to hold before the buildings stop making it. Unset means the default. */
+  stockWeeks?: number;
 }
 
 export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number }
@@ -123,6 +125,8 @@ export interface GameState {
   lastLocal?: Record<string, number>;
   /** Units all companies offered households this week, by product. */
   offered?: Partial<Record<ProductId, number>>;
+  /** What households and companies wanted of each product this week (realm-wide). */
+  wanted?: Partial<Record<ProductId, number>>;
   /** Every company's weekly input needs added up, by product, in milli-units. */
   realmNeeds?: Partial<Record<ProductId, number>>;
   history: Snapshot[];

@@ -501,12 +501,29 @@ function AskStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
     </div>
   );
 }
+function StockStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+  const weeks = E.policyOf(s, id).stockWeeks ?? K.finishedStockWeeks;
+  const cap = s.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + E.capacityOf(f, s.tick + 1), 0);
+  return (
+    <div className="ctl">
+      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">in stock {qty(s.inv[id]?.qty ?? 0)} · stops at {qty(weeks * cap)} unsold</span></span>
+      <button className="step" aria-label={`Hold less ${RECIPES[id].name} stock`} onClick={() => act(E.setStockWeeks(s, id, weeks - 1))}>−</button>
+      <span className="v">{weeks} wk</span>
+      <button className="step" aria-label={`Hold more ${RECIPES[id].name} stock`} onClick={() => act(E.setStockWeeks(s, id, weeks + 1))}>+</button>
+    </div>
+  );
+}
 function Prices({ s, act }: { s: GameState; act: Act }) {
   const outputs = [...new Set(s.facilities.map((f) => f.recipe))];
   return (
     <>
       <Sec title="Ask vs market" right="prices publish next cycle" />
       <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing to sell yet.</div>}{outputs.map((id) => <AskStepper key={id} s={s} id={id} act={act} />)}</div>
+      {outputs.some((id) => RECIPES[id].storable) && <>
+        <Sec title="Unsold stock to hold" right="production stops at the limit" />
+        <div className="rows">{outputs.filter((id) => RECIPES[id].storable).map((id) => <StockStepper key={id} s={s} id={id} act={act} />)}</div>
+        <p className="sub pad">Goods sold straight to households go out as parcels. That costs {k(K.parcelFeePerM3Cents)} a m³ in handling and {K.parcelHoursPerM3} extra work hours a m³, on top of freight.</p>
+      </>}
     </>
   );
 }

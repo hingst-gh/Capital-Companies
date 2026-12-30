@@ -194,7 +194,7 @@ export interface Estimate {
   demandLimited: boolean;
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
@@ -216,7 +216,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
-  const capex = capexFor(recipe, level, s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
+  const capex = capexFor(recipe, level, siteIndex ?? s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
   const depreciation = capex / K.depreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const admin = complexity(s).adminRate;
@@ -232,6 +232,9 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
       total += d; weighted += d * (t.def.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents;
     });
     if (total > 0) freight = units * (weighted / total);
+    // Sold straight to homes: parcel handling and pick-and-pack hours.
+    const vol = t.def.freightWeightPer100 / 100;
+    freight += units * vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
   }
   const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;

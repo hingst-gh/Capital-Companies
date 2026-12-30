@@ -12,7 +12,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
-import { refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth } from './economy.ts';
+import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { rivalStep } from './rivals.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -149,6 +149,19 @@ function payFreight(s: GameState, qty: number, perUnit: number): void {
   if (cost > 0) post(s.ledger, { freight: cost, cash: -cost }, s.cf, 'operating');
 }
 /** Full-rate weekly input need by product across running facilities, in milli-units. */
+/** Cents per unit to send a product to homes as parcels: [carrier handling, the seller's own pick-and-pack wages]. */
+export function parcelCostPerUnit(s: GameState, id: ProductId, city: number): [number, number] {
+  const vol = unitVolumeM3(id);
+  const wage = s.econ?.[city]?.wage[0] ?? K.weeklyWage[1];
+  return [vol * K.parcelFeePerM3Cents, (vol * K.parcelHoursPerM3 * wage) / K.hoursPerEmployeeWeek];
+}
+/** Goods sold straight to households go out as parcels, which costs handling and extra hours. */
+function shipToHome(s: GameState, id: ProductId, qty: number, city: number): void {
+  const [fee, hours] = parcelCostPerUnit(s, id, city);
+  payFreight(s, qty, fee);
+  const wages = Math.round((qty * hours) / 1000);
+  if (wages > 0) post(s.ledger, { wages, cash: -wages }, s.cf, 'operating');
+}
 export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> {
   const T = tunedRecipes();
   const needs = new Map<ProductId, number>();
@@ -194,14 +207,14 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     const made = pool.get(f.recipe)?.qty ?? 0;
     const demand = sellsLocally(f.recipe)
       ? Math.max(0, (needLeft.get(f.recipe) ?? 0) + customAllowance(s, f.recipe, f.city ?? 0, tick) - (local.get(`${f.city ?? 0}:${f.recipe}`) ?? 0))
-      : Math.max(0, (needs.get(f.recipe) ?? 0) + sellable(s, f.recipe) - made);
+      : Math.max(0, (needs.get(f.recipe) ?? 0) + sellable(s, f.recipe) + exchangeAllowance(s, f.recipe, tick) - made);
     if (demand < limit) { limit = demand; note = 'Limited by demand at your price'; }
   } else if (policyOf(s, f.recipe).sell) {
     // Stop adding to a pile that is not selling.
     let total = 0;
     for (const x of s.facilities) if (x.recipe === f.recipe && x.buildTicksLeft === 0 && !x.paused) total += capacityOf(x, tick);
     const unsold = (s.inv[f.recipe]?.qty ?? 0) - Math.ceil((needs.get(f.recipe) ?? 0) * s.parTicks);
-    const room = Math.max(0, Math.floor(((K.finishedStockWeeks * total - unsold) * cap) / Math.max(1, total)));
+    const room = Math.max(0, Math.floor((((policyOf(s, f.recipe).stockWeeks ?? K.finishedStockWeeks) * total - unsold) * cap) / Math.max(1, total)));
     if (room < limit) { limit = room; note = 'Limited by unsold stock'; }
   }
   for (const i of t.inputs) {
@@ -310,9 +323,20 @@ function sweepCash(s: GameState): void {
 }
 
 /** One company's working state for a tick. */
+/** What a maker may plan to sell to other companies: last week's sales and a little more. */
+function exchangeAllowance(s: GameState, id: ProductId, tick: number): number {
+  if (!s.ai && !s.rivals?.length) return 0;
+  let cap = 0;
+  for (const f of s.facilities) if (f.recipe === id) cap += capacityOf(f, tick);
+  return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * K.customGrowth + cap * K.customStart);
+}
 interface Run {
   c: GameState; pretaxBefore: number; needs: Map<ProductId, number>; own: Map<ProductId, number>;
   pool: Pool; local: LocalMade; revenue: number;
+  /** Sales this week by `city:product`, or `x:product` for sales to other companies. */
+  soldLocal: Record<string, number>;
+  /** True when other companies share the realm, so company-to-company sales clear together. */
+  joint: boolean;
 }
 
 /** The companies of a realm: the player's first, then the computer-run ones. */
@@ -331,7 +355,7 @@ export function packState(s: GameState): GameState {
 
 // 1. Quote activation and timers.
 function begin(c: GameState): Run {
-  const run: Run = { c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0 };
+  const run: Run = { c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0, soldLocal: {}, joint: false };
   c.flows = {};
   c.exceptions = [];
   for (const id of Object.keys(c.policy) as ProductId[]) {
@@ -395,7 +419,6 @@ function produce(run: Run, tick: number): void {
 function clearHouseholds(s: GameState, runs: Run[]): void {
   const econ = economyOf(s);
   s.offered = {};
-  const soldLocal = runs.map(() => ({} as Record<string, number>));
   interface Offer { r: number; h: Holding; left: number; unit: number; score: number; city: number | null; origins: number[] }
   for (const id of CONSUMER_PRODUCTS) {
     const offers: Offer[] = [];
@@ -433,13 +456,14 @@ function clearHouseholds(s: GameState, runs: Run[]): void {
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       payFreight(c, q, freight);
+      if (o.city === null) shipToHome(c, id, q, o.origins[0] ?? 0);
       const fl = flowOf(c, id);
       fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit;
       o.left -= q; budget[city] -= revenue; took[oi][city] += revenue;
       runs[o.r].revenue += revenue;
       econ[city].sold[id] = (econ[city].sold[id] ?? 0) + q;
       econ[city].spent[id] = (econ[city].spent[id] ?? 0) + revenue;
-      if (o.city !== null) soldLocal[o.r][`${city}:${id}`] = (soldLocal[o.r][`${city}:${id}`] ?? 0) + q;
+      if (o.city !== null) { const sl = runs[o.r].soldLocal; sl[`${city}:${id}`] = (sl[`${city}:${id}`] ?? 0) + q; }
     };
     for (let a = 0; a < offers.length;) {
       let b = a + 1;
@@ -468,7 +492,85 @@ function clearHouseholds(s: GameState, runs: Run[]): void {
     // Storable goods: what matters to the price is the stock left over. Services: what was served.
     s.offered[id] = storable ? offers.reduce((a, o) => a + o.left, 0) : offeredAll;
   }
-  runs.forEach((run, r) => { run.c.lastLocal = soldLocal[r]; });
+}
+
+/**
+ * Companies sell to each other. What every company bought of a product this week is the custom;
+ * makers fill it cheapest ask first, sharing it when their asks are within the tie band. Anything
+ * a maker of a non-household product has left can still go to the outside book, as before.
+ */
+function clearExchange(s: GameState, runs: Run[]): void {
+  const T = tunedRecipes();
+  s.wanted = {};
+  s.offered ??= {};
+  interface Offer { r: number; h: Holding; left: number; unit: number; score: number }
+  for (const id of ALL_PRODUCT_IDS) {
+    const consumer = isConsumerProduct(id);
+    const storable = RECIPES[id].storable;
+    let use = 0;
+    for (const run of runs) use += run.c.flows[id]?.bought ?? 0;
+    const offers: Offer[] = [];
+    runs.forEach((run, r) => {
+      const c = run.c;
+      const h = storable ? c.inv[id] : run.pool.get(id);
+      if (!h || h.qty <= 0 || (storable && !policyOf(c, id).sell)) return;
+      const left = storable ? h.qty - Math.ceil((run.needs.get(id) ?? 0) * c.parTicks) : h.qty;
+      if (left <= 0) return;
+      const unit = sellUnitPrice(c, id, h.quality);
+      offers.push({ r, h, left, unit, score: unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, h.quality)) });
+    });
+    const households = consumer ? s.econ?.reduce((a, e) => a + (e.demand[id] ?? 0), 0) ?? 0 : 0;
+    if (use > 0 || households > 0) s.wanted[id] = households + use;
+    if (!offers.length) continue;
+    const offeredAll = offers.reduce((a, o) => a + o.left, 0);
+    offers.sort((a, b) => a.score - b.score || a.r - b.r);
+    const sellTo = (o: Offer, want: number, outside: boolean): number => {
+      const c = runs[o.r].c;
+      const q = Math.min(want, o.left, o.h.qty);
+      if (q <= 0) return 0;
+      const revenue = valueOf(q, o.unit);
+      const slice = takeFrom(o.h, q);
+      post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
+      if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
+      const fl = flowOf(c, id);
+      fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit;
+      o.left -= q;
+      runs[o.r].revenue += revenue;
+      if (!outside) {
+        const sl = runs[o.r].soldLocal;
+        if (sellsLocally(id)) {
+          // Spread over the cities this company makes it in, by capacity.
+          const sites = c.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0);
+          const total = sites.reduce((a, f) => a + capacityOf(f, c.tick + 1), 0);
+          for (const f of sites) { const k = `${f.city ?? 0}:${id}`; sl[k] = (sl[k] ?? 0) + (total > 0 ? Math.floor((q * capacityOf(f, c.tick + 1)) / total) : 0); }
+        } else sl[`x:${id}`] = (sl[`x:${id}`] ?? 0) + q;
+      }
+      return q;
+    };
+    let remaining = use;
+    for (let a = 0; a < offers.length && remaining > 0;) {
+      let b = a + 1;
+      while (b < offers.length && offers[b].score - offers[a].score <= K.priceTieBand * offers[a].score) b++;
+      const group = offers.slice(a, b);
+      const total = group.reduce((x, o) => x + o.left, 0);
+      const pot = remaining;
+      for (const o of group) remaining -= sellTo(o, Math.floor((pot * o.left) / total), false);
+      for (const o of group) if (remaining > 0) remaining -= sellTo(o, remaining, false);
+      a = b;
+    }
+    if (!consumer) {
+      for (const o of offers) {
+        const c = runs[o.r].c;
+        sellTo(o, Math.max(0, reach(c, id, T[id].depthMilli) - 0), true);
+      }
+    }
+    if (storable) s.offered[id] = offers.reduce((a, o) => a + o.left, 0);
+    else if (!consumer) s.offered[id] = offeredAll;
+    // Sales to the outside book are custom too, so a maker that sells everything abroad is not read as a glut.
+    let soldAll = 0;
+    for (const run of runs) soldAll += run.c.flows[id]?.sold ?? 0;
+    if (soldAll > (s.wanted[id] ?? 0)) s.wanted[id] = soldAll;
+  }
 }
 
 // 5. Sales of everything households do not buy, then 6. accruals and closes.
@@ -482,7 +584,7 @@ function close(run: Run, tick: number): void {
     if (!h || h.qty <= 0 || !policyOf(s, id).sell) continue;
     const reserve = Math.ceil((needs.get(id) ?? 0) * s.parTicks);
     const surplus = h.qty - reserve;
-    if (surplus > 0 && !isConsumerProduct(id)) revenue += sell(s, id, h, surplus);
+    if (surplus > 0 && !isConsumerProduct(id) && !run.joint) revenue += sell(s, id, h, surplus);
     const weekly = own.get(id) ?? 0;
     if (weekly > 0 && h.qty - reserve > weekly * 4)
       s.exceptions.push({ level: 'warn', role: 'CMO', product: id, amount: h.cost,
@@ -490,7 +592,7 @@ function close(run: Run, tick: number): void {
         note: 'Stock is piling up at our ask. Cash is tied up until it sells.' });
   }
   for (const [id, p] of pool) {
-    if (p.qty > 0 && !isConsumerProduct(id)) revenue += sell(s, id, p, p.qty);
+    if (p.qty > 0 && !isConsumerProduct(id) && !run.joint) revenue += sell(s, id, p, p.qty);
     if (p.cost > 0) post(l, { cogs: p.cost, inventory: -p.cost });
     if (p.qty > 0) s.exceptions.push({ level: 'info', role: 'CMO', product: id, text: `${RECIPES[id].name} output went unsold`, note: 'It cannot be stored, so the unsold part was lost.' });
   }
@@ -586,7 +688,10 @@ export function advanceTick(s: GameState): void {
   s.realmNeeds = realmNeeds;
   linkRealm(s);
   for (const run of runs) produce(run, tick);
+  for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs);
+  if (runs.length > 1) clearExchange(s, runs);
+  for (const run of runs) run.c.lastLocal = run.soldLocal;
   for (const run of runs) close(run, tick);
   refreshPrices(s);
 }

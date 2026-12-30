@@ -74,7 +74,12 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Rivals adjust asks monthly and add or close buildings quarterly; owners refinance one that runs dry
 - [x] Storable output stops at two weeks of unsold stock; consumer prices follow offered against wanted
 - [x] Sandbox: Rivals view, seller shares on product sheet, compact saves
-- [ ] Milestone 2: rivals that make raw and intermediate goods, with locations, replacing the exchange
+- [x] Rivals make raw and intermediate goods too, sized down the whole chain and spread over the cities
+- [x] Company-to-company sales clear together, cheapest ask first; prices follow offered against wanted
+- [x] Player sets weeks of unsold stock to hold per product (default 2, up to 26)
+- [x] Ship-to-home cost on goods sold straight to households: parcel fee and pick-and-pack hours per m3
+- [ ] Company-to-company trade has no locations or freight yet, and buyers are not limited by real supply
+- [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
 - [ ] Rivals pay dividends or reinvest (they hoard cash today)
 ### Piece 3: retail merchandise, foot traffic and brand
 ### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)

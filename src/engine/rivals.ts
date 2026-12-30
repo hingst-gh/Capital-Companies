@@ -6,15 +6,15 @@
  * This first step gives them the household markets: finished goods, shops and services. They buy
  * their inputs from the exchange, as the player does. Raw and intermediate producers come next.
  */
-import { RECIPES } from '../data/recipes.ts';
+import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
-import { CONSUMER_PRODUCTS } from '../data/households.ts';
+import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { bestCityFor, capexFor, countOf, creditAvailable, estimate } from './company.ts';
+import { capexFor, countOf, creditAvailable, estimate } from './company.ts';
 import { economyOf, refreshEconomy, sellsLocally } from './economy.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
@@ -40,13 +40,27 @@ export function seedRivals(s: GameState): void {
   const T = tunedRecipes();
   const econ = economyOf(s);
   const blocks: { id: ProductId; city: number; count: number }[] = [];
-  for (const id of CONSUMER_PRODUCTS) {
-    const cap = T[id].capacityMilli;
+  const households = (id: ProductId) => (isConsumerProduct(id) ? econ.reduce((a, e) => a + (e.demand[id] ?? 0), 0) : 0);
+  // How many sites the realm needs of everything: what households buy, plus what those makers use,
+  // plus what their suppliers use, and so on down the chain.
+  const sites: Partial<Record<ProductId, number>> = {};
+  const use: Partial<Record<ProductId, number>> = {};
+  for (let pass = 0; pass < 12; pass++) {
+    for (const id of ALL_PRODUCT_IDS) use[id] = 0;
+    for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) if (!i.optional) use[i.productId] = (use[i.productId] ?? 0) + (sites[id] ?? 0) * T[id].capacityMilli * i.qty;
+    for (const id of ALL_PRODUCT_IDS) sites[id] = (K.aiCoverage * (households(id) + (use[id] ?? 0))) / T[id].capacityMilli;
+  }
+  for (const id of ALL_PRODUCT_IDS) {
+    const n = sites[id] ?? 0;
+    if (n <= 0) continue;
     if (sellsLocally(id)) {
-      econ.forEach((e, city) => blocks.push({ id, city, count: (K.aiCoverage * (e.demand[id] ?? 0)) / cap }));
+      const total = households(id);
+      econ.forEach((e, city) => blocks.push({ id, city, count: total > 0 ? (n * (e.demand[id] ?? 0)) / total : n / econ.length }));
     } else {
-      const total = econ.reduce((a, e) => a + (e.demand[id] ?? 0), 0);
-      blocks.push({ id, city: bestCityFor(s, id), count: (K.aiCoverage * total) / cap });
+      // Spread over the cities by population, so no one town is asked for more Employees than it has.
+      const people = (s.cities ?? []).map((c) => c.people[0] + c.people[1] + c.people[2]);
+      const all = people.reduce((x, y) => x + y, 0);
+      people.forEach((p, city) => blocks.push({ id, city, count: all > 0 ? (n * p) / all : n }));
     }
   }
   const domains = [...new Set(blocks.map((b) => RECIPES[b.id].domain))];
@@ -66,7 +80,7 @@ export function seedRivals(s: GameState): void {
       if (!c.facilities.length) return;
       // They are going concerns: their shops already have their custom.
       c.lastLocal = {};
-      for (const f of c.facilities) if (sellsLocally(f.recipe)) c.lastLocal[`${f.city}:${f.recipe}`] = countOf(f) * T[f.recipe].capacityMilli;
+      for (const f of c.facilities) c.lastLocal[sellsLocally(f.recipe) ? `${f.city}:${f.recipe}` : `x:${f.recipe}`] = countOf(f) * T[f.recipe].capacityMilli;
       const cash = Math.round(weeklyRevenue * K.aiStartCashWeeks);
       post(c.ledger, { cash, paidIn: -cash }, c.cf, 'financing');
       c.history.push({ tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } });
@@ -123,7 +137,7 @@ export function rivalStep(c: GameState): void {
     for (const f of c.facilities) {
       const n = countOf(f);
       const step = Math.max(1, Math.round(n * K.aiGrowStep));
-      const e = estimate(c, f.recipe, 1, 100, false, 0, f.city ?? 0);
+      const e = estimate(c, f.recipe, 1, 100, false, 0, f.city ?? 0, 1);
       const busy = f.lastUtil > 0.97;
       const idle = f.lastUtil < 0.6;
       if (busy && e.roic > K.roicAtSimplest * K.aiHurdleShare) {

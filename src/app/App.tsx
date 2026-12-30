@@ -42,7 +42,7 @@ function dpct(x: number): string {
 }
 
 // --- persistence ------------------------------------------------------------------------
-interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[] }
+interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product' }
 const DEFAULT_UI: UiPrefs = { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] };
 function loadJson<T>(key: string): T | null {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
@@ -1026,14 +1026,19 @@ function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: st
 type Jump = { site: number } | { ops: string } | { fin: string };
 interface Driver { name: string; sub: string; amount: number; jump: Jump }
 /** The buildings, products or balances that make up most of a statement line, largest first, each with where to act on it. */
-function driversOf(s: GameState, line: string, n: number): { drivers: Driver[]; basis: string } {
+function driversOf(s: GameState, line: string, n: number, by: 'building' | 'product'): { drivers: Driver[]; basis: string; switchable?: boolean } {
   const per = sitePeriod(s, n);
   const sites = s.facilities.map((f) => ({ f, r: E.siteResult(s, f, per.from, per.to) }));
-  const bySite = (get: (x: (typeof sites)[number]) => number, basis: string) => ({
-    basis,
-    drivers: sites.map((x) => ({ name: `${RECIPES[x.f.recipe].facilityName} L${x.f.level}`, sub: cityName(s, x.f.city), amount: get(x), jump: { site: x.f.id } as Jump }))
-      .filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3),
-  });
+  const bySite = (get: (x: (typeof sites)[number]) => number, basis: string) => {
+    let rows: Driver[];
+    if (by === 'product') {
+      // Every building that makes a product counts toward it; the link opens its prices.
+      const sum = new Map<ProductId, { amount: number; count: number }>();
+      for (const x of sites) { const g = sum.get(x.f.recipe) ?? { amount: 0, count: 0 }; g.amount += get(x); g.count++; sum.set(x.f.recipe, g); }
+      rows = [...sum.entries()].map(([id, g]) => ({ name: RECIPES[id].name, sub: `${g.count} building${g.count > 1 ? 's' : ''}`, amount: g.amount, jump: { ops: 'PRICES' } as Jump }));
+    } else rows = sites.map((x) => ({ name: `${RECIPES[x.f.recipe].facilityName} L${x.f.level}`, sub: cityName(s, x.f.city), amount: get(x), jump: { site: x.f.id } as Jump }));
+    return { basis, switchable: true, drivers: rows.filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3) };
+  };
   const bal = (rows: [string, string, number, Jump][], basis: string) => ({ basis, drivers: rows.filter((r) => Math.abs(r[2]) >= 50).map(([name, sub, amount, jump]) => ({ name, sub, amount, jump })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3) });
   const l = s.ledger;
   switch (line) {
@@ -1045,7 +1050,7 @@ function driversOf(s: GameState, line: string, n: number): { drivers: Driver[]; 
     case 'Depreciation': return bySite((x) => -x.r.depreciation, per.label);
     case 'Property tax': return bySite((x) => -x.r.propertyTax, per.label);
     case 'Operating profit (EBIT)': case 'Net income': return bySite((x) => x.r.contribution, `building contribution, before company costs · ${per.label}`);
-    case 'Facilities (net)': case 'Total assets': return bal(s.facilities.map((f) => [`${RECIPES[f.recipe].facilityName} L${f.level}`, cityName(s, f.city), f.book - f.accumDep, { site: f.id }]), 'book value now');
+    case 'Facilities (net)': case 'Total assets': return bySite((x) => x.f.book - x.f.accumDep, 'book value now');
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
@@ -1067,7 +1072,8 @@ function Finance({ s, ui, setUi, act, openSite, openOps }: { s: GameState; ui: U
   const due = -s.ledger.taxesDuePriorYear;
   const statement = cur === 'IS' || cur === 'BS' || cur === 'CF';
   const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
-  const top = help ? driversOf(s, help, ui.report) : { drivers: [], basis: '' };
+  const partsBy = ui.partsBy ?? 'building';
+  const top = help ? driversOf(s, help, ui.report, partsBy) : { drivers: [], basis: '', switchable: false };
   const jump = (j: Jump) => { setHelp(null); if ('site' in j) openSite(j.site); else if ('ops' in j) openOps(j.ops); else setUi({ fin: j.fin }); };
   const bodyRef = useRef<HTMLDivElement>(null);
   // Keep the tapped line in view above the panel.
@@ -1121,9 +1127,12 @@ function Finance({ s, ui, setUi, act, openSite, openOps }: { s: GameState; ui: U
         <div className="panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>Finance parallel · {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
           <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[help]}</span></div>
-          {top.drivers.length > 0 && (
+          {(top.drivers.length > 0 || top.switchable) && (
             <div style={{ marginTop: 8 }}>
-              <div className="lbl" style={{ marginBottom: 2 }}>Largest part{top.drivers.length > 1 ? 's' : ''} · {top.basis}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 2 }}>
+                <span className="lbl">Largest part{top.drivers.length > 1 ? 's' : ''} · {top.basis}</span>
+                {top.switchable && <div className="seg" style={{ flex: 'none' }}>{(['building', 'product'] as const).map((v) => <button key={v} className={partsBy === v ? 'on' : ''} style={{ minHeight: 30, padding: '0 8px' }} onClick={() => setUi({ partsBy: v })}>{v.toUpperCase()}</button>)}</div>}
+              </div>
               {top.drivers.map((d, n) => (
                 <button key={n} className="drv" onClick={() => jump(d.jump)} aria-label={`Open ${d.name}`}>
                   <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name} <span className="muted">· {d.sub}</span></span>

@@ -47,6 +47,8 @@ export interface Facility {
   lastNote: string;
   /** Cumulative site-level results since the site was built (see sites.ts for the rule). */
   pnl: SitePnl;
+  /** Site results as they stood a week ago, for last week's unit cost. */
+  pnlPrev?: SitePnl;
 }
 
 /**
@@ -95,7 +97,7 @@ export interface Flow { produced: number; sold: number; bought: number; imported
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
 
 /** One week of selling a product: what we asked, the market price, and how much of what we made sold. */
-export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number }
+export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number; /** Direct cost per unit made that week (inputs at market price, wages, upkeep, depreciation, property tax); 0 if nothing was made. */ cost?: number }
 
 export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl> }
 

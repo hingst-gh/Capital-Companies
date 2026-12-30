@@ -9,7 +9,7 @@ import { K } from '../data/constants.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
-import { holdingOf, policyOf, sitePnlOf } from './state.ts';
+import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
 import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
@@ -1194,12 +1194,18 @@ function close(run: Run, tick: number): void {
   if (l.overdraft < 0) s.exceptions.push({ level: 'bad', role: 'CFO', amount: -l.overdraft, text: 'Overdraft at penalty interest', note: 'Cash and the credit line ran out. Raise cash or cut costs.' });
   else if (l.cash < -(l.taxesPayable + l.taxesDuePriorYear))
     s.exceptions.push({ level: 'info', role: 'CFO', amount: -(l.taxesPayable + l.taxesDuePriorYear) - l.cash, text: 'Cash is below taxes owed', note: 'Part of the tax bill is already spent. Plan how to cover it.' });
+  const weekCost = new Map<ProductId, number>();
+  if (!s.ai) for (const f of s.facilities) {
+    const now = sitePnlOf(f), was = f.pnlPrev ?? zeroSitePnl();
+    weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax));
+    f.pnlPrev = { ...now };
+  }
   if (!s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
     const fl = s.flows[id];
     if (isStore(id) || !fl || (fl.produced <= 0 && fl.sold <= 0)) continue;
     const q = s.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality ?? K.marketQuality;
     const log = ((s.salesLog ??= {})[id] ??= []);
-    log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold });
+    log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold, cost: fl.produced > 0 ? Math.round(((weekCost.get(id) ?? 0) * 1000) / fl.produced) : 0 });
     if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
   }
   const rank = { bad: 0, warn: 1, info: 2 };

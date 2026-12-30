@@ -3,7 +3,7 @@
  * supports today; settings, personal wealth, skills, education and building comparison are not
  * designed or decided yet.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
@@ -503,9 +503,10 @@ function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; 
   const shown = p.pendingAskOffset ?? p.askOffset;
   const quality = quotedQ(s, id, q);
   const now = E.sellUnitPrice(s, id, quality), next = E.askPriceAt(s, id, quality, shown);
+  const last = s.salesLog?.[id]?.at(-1);
   return (
     <div className="ctl">
-      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{p.pendingAskOffset !== null && next !== now && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} last week</span></span>
+      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{p.pendingAskOffset !== null && next !== now && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} last week</span>{last?.cost ? <span className="t2">unit cost {px(last.cost)} · <span className={last.price >= last.cost ? 'good' : 'bad'}>margin {pct((last.price - last.cost) / last.price)}</span> before overhead</span> : null}</span>
       <button className="step" aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
       <span className="v">{shown > 0 ? '+' : ''}{pct(shown)}</span>
       <button className="step" aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
@@ -515,10 +516,11 @@ function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; 
 /** Past weeks grouped by the ask we ran, so the player can see what a price change did to sales. */
 function SalesByPrice({ s, id }: { s: GameState; id: ProductId }) {
   const log = s.salesLog?.[id] ?? [];
-  const groups = new Map<number, { weeks: number; price: number; market: number; made: number; sold: number; last: number }>();
+  const groups = new Map<number, { weeks: number; price: number; market: number; made: number; sold: number; last: number; cp: number; cc: number }>();
   for (const w of log) {
     const key = Math.round(w.offset * 100);
-    const g = groups.get(key) ?? { weeks: 0, price: 0, market: 0, made: 0, sold: 0, last: 0 };
+    const g = groups.get(key) ?? { weeks: 0, price: 0, market: 0, made: 0, sold: 0, last: 0, cp: 0, cc: 0 };
+    if (w.cost) { g.cp += w.price; g.cc += w.cost; }
     g.weeks++; g.price += w.price; g.market += w.market; g.made += w.made; g.sold += w.sold; g.last = w.tick;
     groups.set(key, g);
   }
@@ -529,9 +531,9 @@ function SalesByPrice({ s, id }: { s: GameState; id: ProductId }) {
       <Sec title="Past sales by price" right={`last ${log.length} wk`} />
       {rows.length === 0 ? <div className="pad sub">No sales weeks yet. Each week we sell is logged here against the ask we ran.</div> : (
         <div className="tw"><table className="t">
-          <thead><tr><th scope="col">Ask</th><th scope="col">Wks</th><th scope="col">Avg price</th><th scope="col">Sold/w</th><th scope="col">Of made</th></tr></thead>
+          <thead><tr><th scope="col">Ask</th><th scope="col">Wks</th><th scope="col">Price</th><th scope="col">Sold/w</th><th scope="col">Of made</th><th scope="col">Margin</th></tr></thead>
           <tbody>{rows.map(([key, g]) => (
-            <tr key={key} className={key === current ? 'sel' : ''}><th scope="row">{key > 0 ? '+' : ''}{key}%{key === current ? ' · now' : ''}</th><td>{g.weeks}</td><td>{px(Math.round(g.price / g.weeks))}</td><td>{qty(Math.round(g.sold / g.weeks))}</td><td>{g.made > 0 ? pct(Math.min(1, g.sold / g.made)) : 'n/a'}</td></tr>
+            <tr key={key} className={key === current ? 'sel' : ''}><th scope="row">{key > 0 ? '+' : ''}{key}%{key === current ? ' · now' : ''}</th><td>{g.weeks}</td><td>{px(Math.round(g.price / g.weeks))}</td><td>{qty(Math.round(g.sold / g.weeks))}</td><td>{g.made > 0 ? pct(Math.min(1, g.sold / g.made)) : 'n/a'}</td><td className={g.cp >= g.cc ? '' : 'bad'}>{g.cp > 0 ? pct((g.cp - g.cc) / g.cp) : 'n/a'}</td></tr>
           ))}</tbody>
         </table></div>
       )}
@@ -622,7 +624,8 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
   return (
     <>
       <Sec title="Ask vs market" right="prices publish next cycle" />
-      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <AskStepper key={id} s={s} id={id} act={act} />)}</div>
+      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <Fragment key={id}><AskStepper s={s} id={id} act={act} /><details className="lim"><summary>Past sales by price · {RECIPES[id].name}</summary><SalesByPrice s={s} id={id} /></details></Fragment>)}</div>
+      {outputs.length > 0 && <div className="lbl" style={{ padding: '6px 12px' }}>Unit cost is last week's direct cost per unit made: inputs at market price, wages, upkeep, depreciation and property tax. Admin overhead, interest and income tax are not in it.</div>}
       {stores.length > 0 && <>
         <Sec title="Store shelves" right="going price, markup or fixed price" />
         <div className="rows">

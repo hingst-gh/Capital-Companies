@@ -12,10 +12,20 @@ export interface City {
   people: [number, number, number];
   /** Local wage level against the base wage table (1 = base). Rent follows it. */
   wageIndex: number;
+  /** Position on the realm map, in km. */
+  x: number;
+  y: number;
 }
 
 export interface CityTuning {
-  basePopulation: number;
+  /** Working people in the whole realm. The same for every seed and every city count. */
+  realmPopulation: number;
+  /** How far a city's size may sit from its kind's typical size, as a share (0.3 = 30% either way). */
+  sizeSpread: number;
+  /** How far each labor tier's share may sit from its kind's typical share. */
+  mixSpread: number;
+  /** Side of the square map the cities are placed on, in km. */
+  mapKm: number;
   rankExponent: number;
   kinds: Record<CityKind, { tierMix: [number, number, number]; wageIndex: number; size: number }>;
 }
@@ -39,6 +49,7 @@ export function generateCities(seed: number, count: number, tuning: CityTuning):
   const r = rng(seed ^ 0x9e3779b9);
   const used = new Set<string>();
   const cities: City[] = [];
+  const draft: { kind: CityKind; name: string; weight: number; wageIndex: number; x: number; y: number; mix: number[] }[] = [];
   for (let i = 0; i < count; i++) {
     // The first three are always one of each kind, largest first; later cities draw a kind.
     const kind = i < 3 ? KIND_ORDER[i] : KIND_ORDER[Math.floor(r() * 3)];
@@ -47,12 +58,32 @@ export function generateCities(seed: number, count: number, tuning: CityTuning):
     do { name = HEADS[Math.floor(r() * HEADS.length)] + TAILS[Math.floor(r() * TAILS.length)]; } while (used.has(name));
     used.add(name);
     const rank = i < 3 ? 1 : i - 1;
-    const total = (tuning.basePopulation * k.size * (0.9 + 0.2 * r())) / Math.pow(rank, tuning.rankExponent);
     const wageIndex = Math.round(k.wageIndex * (0.97 + 0.06 * r()) * 100) / 100;
-    cities.push({
-      id: i, name, kind, wageIndex,
-      people: [Math.round(total * k.tierMix[0]), Math.round(total * k.tierMix[1]), Math.round(total * k.tierMix[2])],
-    });
+    // Keep cities at least a tenth of the map apart so no two sit on top of each other.
+    let x = 0, y = 0;
+    for (let tries = 0; tries < 40; tries++) {
+      x = Math.round(r() * tuning.mapKm); y = Math.round(r() * tuning.mapKm);
+      if (draft.every((d) => Math.hypot(d.x - x, d.y - y) >= tuning.mapKm / 10)) break;
+    }
+    // Each city is its own place: its size and its mix of general, skilled and degreed people
+    // vary around what is typical for its kind.
+    const size = 1 + tuning.sizeSpread * (2 * r() - 1);
+    const raw = k.tierMix.map((m) => m * (1 + tuning.mixSpread * (2 * r() - 1)));
+    const sum = raw[0] + raw[1] + raw[2];
+    draft.push({ kind, name, wageIndex, x, y, mix: [raw[0] / sum, raw[1] / sum, raw[2] / sum], weight: (k.size * size) / Math.pow(rank, tuning.rankExponent) });
   }
+  // The realm total is fixed, so realms are comparable; how it is spread across cities is not.
+  const totalWeight = draft.reduce((a, d) => a + d.weight, 0);
+  draft.forEach((d, i) => {
+    const total = (tuning.realmPopulation * d.weight) / totalWeight;
+    const mix = d.mix;
+    cities.push({ id: i, name: d.name, kind: d.kind, wageIndex: d.wageIndex, x: d.x, y: d.y,
+      people: [Math.round(total * mix[0]), Math.round(total * mix[1]), Math.round(total * mix[2])] });
+  });
   return cities;
+}
+
+/** Straight-line distance between two cities in km. */
+export function distanceKm(a: City, b: City): number {
+  return Math.hypot((a.x ?? 0) - (b.x ?? 0), (a.y ?? 0) - (b.y ?? 0));
 }

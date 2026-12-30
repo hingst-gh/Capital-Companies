@@ -12,7 +12,8 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf } from './state.ts';
 import type { Facility, Flow, GameState, Holding } from './state.ts';
 import { priceOf, qualityMult, refreshPrices } from './market.ts';
-import { refreshEconomy, economyOf, sellDepth, sellsLocally } from './economy.ts';
+import { refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf } from './economy.ts';
+import { isConsumerProduct } from '../data/households.ts';
 import { capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
@@ -111,6 +112,12 @@ export function sellable(s: GameState, id: ProductId): number {
     for (const c of cities) total += sellableIn(s, id, c);
     return total;
   }
+  if (isConsumerProduct(id)) {
+    // Goods ship to every city's households.
+    let total = 0;
+    for (let c = 0; c < economyOf(s).length; c++) total += sellableIn(s, id, c);
+    return total;
+  }
   return Math.max(0, reach(s, id, sellDepth(s, id)) - flowOf(s, id).sold);
 }
 /** Clearing price per unit: surplus split below market, the posted ask above it. */
@@ -133,6 +140,27 @@ function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: numbe
   fl.sold += q;
   fl.revenue += revenue;
   fl.avgPrice = unit;
+  return revenue;
+}
+/** Charges the flat test freight fee for moving `qty` milli-units at `perUnit` cents each. */
+function payFreight(s: GameState, qty: number, perUnit: number): void {
+  const cost = valueOf(qty, perUnit);
+  if (cost > 0) post(s.ledger, { freight: cost, cash: -cost }, s.cf, 'operating');
+}
+/** Sells shippable consumer goods city by city, nearest first, paying freight from where they are made. */
+function sellGoods(s: GameState, id: ProductId, h: Holding, qty: number): number {
+  const origins = originsOf(s, id);
+  const unit = sellUnitPrice(s, id, h.quality);
+  const routes = economyOf(s).map((_, c) => ({ c, freight: cheapestFreight(s, id, origins, c) })).sort((a, b) => a.freight - b.freight || a.c - b.c);
+  let left = qty, revenue = 0;
+  for (const r of routes) {
+    if (left <= 0 || r.freight >= unit) break;
+    const before = h.qty;
+    revenue += sell(s, id, h, left, r.c);
+    const moved = before - h.qty;
+    payFreight(s, moved, r.freight);
+    left -= moved;
+  }
   return revenue;
 }
 
@@ -205,6 +233,12 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     }
     out.cost += used.cost;
     site.materials += valueOf(used.qty, priceOf(s, i.productId));
+    // An input we make ourselves in another city has to be moved here.
+    if (RECIPES[i.productId].storable && s.facilities.some((x) => x.recipe === i.productId && x.buildTicksLeft === 0)) {
+      const perUnit = cheapestFreight(s, i.productId, originsOf(s, i.productId), f.city ?? 0);
+      const moved = valueOf(used.qty, perUnit);
+      if (moved > 0) { payFreight(s, used.qty, perUnit); site.materials += moved; }
+    }
     if (RECIPES[i.productId].qualityModel !== 'QUALITYLESS_CAPACITY') {
       const weight = valueOf(used.qty, RECIPES[i.productId].referenceUnitPriceCents);
       qCost += weight;
@@ -339,7 +373,7 @@ export function advanceTick(s: GameState): void {
     if (!h || h.qty <= 0 || !policyOf(s, id).sell) continue;
     const reserve = Math.ceil((needs.get(id) ?? 0) * s.parTicks);
     const surplus = h.qty - reserve;
-    if (surplus > 0) revenue += sell(s, id, h, surplus);
+    if (surplus > 0) revenue += isConsumerProduct(id) ? sellGoods(s, id, h, surplus) : sell(s, id, h, surplus);
     const weekly = own.get(id) ?? 0;
     if (weekly > 0 && h.qty - reserve > weekly * 4)
       s.exceptions.push({ level: 'warn', role: 'CMO', product: id, amount: h.cost,

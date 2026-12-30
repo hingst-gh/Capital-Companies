@@ -61,6 +61,8 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Households spend in layers (survival, comfort, discretionary) with a mix that shifts with wealth; savings rise with income
 - [x] Household demand replaces the flat market depth for consumer products; services sell only in their own city
 - [x] Sandbox: city picker on the build sheet, city on every building, Cities view under MKTS
+- [x] Each city has its own size and mix of people; the realm total is fixed
+- [x] Test freight: flat fee per m3 per km on consumer goods sold in other cities and on own goods moved between cities
 - [ ] Government ledger with tax receipts against wages and benefits (only running totals so far)
 - [ ] Per-city prices for local services
 - [ ] Set labor tier per recipe (still assigned by product tier)

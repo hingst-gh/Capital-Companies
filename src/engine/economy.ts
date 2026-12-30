@@ -11,7 +11,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
-import { generateCities } from '../data/cities.ts';
+import { distanceKm, generateCities } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
 import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, isConsumerProduct } from '../data/households.ts';
 import type { SpendCategory } from '../data/households.ts';
@@ -231,4 +231,27 @@ export function sellsLocally(id: ProductId): boolean {
 export function unemploymentRate(c: CityEconomy, city: City): number {
   const people = city.people[0] + city.people[1] + city.people[2];
   return people > 0 ? (c.unemployed[0] + c.unemployed[1] + c.unemployed[2]) / people : 0;
+}
+
+// --- Test freight: a flat fee per m3 per km, until freight carriers exist -----------------
+/** A unit's size in m3: the catalog's freight weight, read as m3 per 100 units. */
+export function unitVolumeM3(id: ProductId): number {
+  return RECIPES[id].freightWeightPer100 / 100;
+}
+/** Cost in cents to move one unit of a product between two cities. Zero inside a city. */
+export function freightPerUnit(s: GameState, id: ProductId, from: number, to: number): number {
+  const a = s.cities?.[from], b = s.cities?.[to];
+  if (!a || !b || from === to) return 0;
+  return Math.round(unitVolumeM3(id) * distanceKm(a, b) * K.freightFeePerM3KmCents);
+}
+/** The cities the player ships a product from: where it is made, or else where the company started. */
+export function originsOf(s: GameState, id: ProductId): number[] {
+  const made = [...new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0).map((f) => f.city ?? 0))];
+  return made.length ? made : [s.facilities[0]?.city ?? 0];
+}
+/** Cheapest freight per unit into a city from any of the given origin cities. */
+export function cheapestFreight(s: GameState, id: ProductId, origins: number[], to: number): number {
+  let best = Infinity;
+  for (const o of origins) best = Math.min(best, freightPerUnit(s, id, o, to));
+  return Number.isFinite(best) ? best : 0;
 }

@@ -3,7 +3,7 @@ import type { Ledger, CashFlows } from './ledger.ts';
 import type { GameState, Snapshot } from './state.ts';
 
 export interface IncomeStatement {
-  revenue: number; cogs: number; grossProfit: number; wages: number; maintenance: number; sga: number;
+  revenue: number; cogs: number; grossProfit: number; wages: number; maintenance: number; sga: number; freight: number;
   depreciation: number; ebit: number; interest: number; propertyTax: number; disposal: number;
   pretax: number; incomeTax: number; netIncome: number;
 }
@@ -18,7 +18,7 @@ export interface Statements {
 
 function diff(a: Ledger, b: Ledger): Ledger {
   const d = {} as Ledger;
-  for (const k of ACCOUNTS) d[k] = b[k] - a[k];
+  for (const k of ACCOUNTS) d[k] = (b[k] ?? 0) - (a[k] ?? 0);
   return d;
 }
 
@@ -27,7 +27,7 @@ export function statementsBetween(from: Snapshot, to: Snapshot): Statements {
   const l = to.ledger;
   const revenue = -d.revenue;
   const grossProfit = revenue - d.cogs;
-  const ebit = grossProfit - d.wages - d.maintenance - d.sga - d.depreciation - d.propertyTax;
+  const ebit = grossProfit - d.wages - d.maintenance - d.sga - d.freight - d.depreciation - d.propertyTax;
   const pretax = ebit - d.interest - d.disposal;
   const eq = equity(l);
   const cf = {
@@ -37,7 +37,7 @@ export function statementsBetween(from: Snapshot, to: Snapshot): Statements {
   };
   return {
     fromTick: from.tick, toTick: to.tick,
-    income: { revenue, cogs: d.cogs, grossProfit, wages: d.wages, maintenance: d.maintenance, sga: d.sga,
+    income: { revenue, cogs: d.cogs, grossProfit, wages: d.wages, maintenance: d.maintenance, sga: d.sga, freight: d.freight,
       depreciation: d.depreciation, ebit, interest: d.interest, propertyTax: d.propertyTax, disposal: d.disposal,
       pretax, incomeTax: d.incomeTax, netIncome: pretax - d.incomeTax },
     balance: { cash: l.cash, inventory: l.inventory, netPpe: l.ppe + l.accumDep, totalAssets: totalAssets(l),

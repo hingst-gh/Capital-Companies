@@ -182,6 +182,8 @@ export function founderNetWorth(s: GameState): number {
 export interface Estimate {
   capex: number; weeklyRevenue: number; materials: number; wages: number; maintenance: number;
   depreciation: number; overhead: number; propertyTax: number; pretax: number; afterTax: number;
+  /** Expected weekly freight to reach households in other cities. */
+  freight: number;
   /** After-tax annual return on the build cost. */
   roic: number; quality: number;
   /** True when local household demand, not the building, limits what it can sell. */
@@ -215,9 +217,21 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const admin = complexity(s).adminRate;
   const overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin;
-  const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax;
+  // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
+  let freight = 0;
+  if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {
+    let total = 0, weighted = 0;
+    s.cities.forEach((c, i) => {
+      const d = s.econ![i].demand[recipe] ?? 0;
+      const from = s.cities![city];
+      const km = from ? Math.hypot(c.x - from.x, c.y - from.y) : 0;
+      total += d; weighted += d * (t.def.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents;
+    });
+    if (total > 0) freight = units * (weighted / total);
+  }
+  const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
-  return { capex, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax,
+  return { capex, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
     roic: (afterTax * K.ticksPerYear) / capex, quality, demandLimited };
 }
 

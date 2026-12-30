@@ -128,7 +128,12 @@ export const K = {
   // --- cities and households (supply web, piece 1) ---------------------------
   startingCities: 3,
   cities: {
-    basePopulation: 150_000,
+    /** Working people in the whole realm. How they are spread across cities differs by realm. */
+    realmPopulation: 260_000,
+    /** Drenin: each city is unique in how its people are distributed. */
+    sizeSpread: 0.3,
+    mixSpread: 0.3,
+    mapKm: 400,
     rankExponent: 0.9,
     kinds: {
       service: { tierMix: [0.4, 0.33, 0.27], wageIndex: 1.12, size: 1 },
@@ -136,6 +141,11 @@ export const K = {
       farm: { tierMix: [0.68, 0.24, 0.08], wageIndex: 0.88, size: 0.2 },
     },
   } as CityTuning,
+  /**
+   * Test freight (Drenin): a flat fee per cubic metre per km between cities, until freight carriers
+   * exist. A product's size is the catalog's freight weight, read as m3 per 100 units.
+   */
+  freightFeePerM3KmCents: 3_00,
   /** Share of every city's people who work for the government. */
   governmentShare: 0.15,
   /**

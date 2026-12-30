@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -392,5 +392,33 @@ describe('cities, jobs and household demand', () => {
     expect(s.facilities[0].laborFill!).toBeLessThan(1);
     expect(s.exceptions.some((x) => x.text.includes('short of Employees'))).toBe(true);
     assertBalanced(s.ledger);
+  });
+
+  it('keeps the realm total fixed while giving each city its own size and mix of people', () => {
+    const total = (g: GameState) => g.cities!.reduce((a, c) => a + c.people[0] + c.people[1] + c.people[2], 0);
+    for (const g of [newGame(1), newGame(99), newGame(5, { cities: 9 })]) expect(Math.abs(total(g) - K.cities.realmPopulation)).toBeLessThanOrEqual(3 * g.cities!.length);
+    // The spread is each realm's own: sizes and tier mixes differ by seed and by city.
+    expect(newGame(1).cities!.map((c) => c.people)).not.toEqual(newGame(77).cities!.map((c) => c.people));
+    const g = newGame(8, { cities: 6 });
+    const mixes = g.cities!.map((c) => (c.people[2] / (c.people[0] + c.people[1] + c.people[2])).toFixed(3));
+    expect(new Set(mixes).size).toBe(6);
+  });
+
+  it('charges the flat freight fee per m3 per km on goods sold in other cities, and none at home', () => {
+    const s = newGame(2, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    expect(freightPerUnit(s, 'F15', 0, 0)).toBe(0);
+    const km = Math.hypot(s.cities![0].x - s.cities![1].x, s.cities![0].y - s.cities![1].y);
+    expect(freightPerUnit(s, 'F15', 0, 1)).toBe(Math.round((RECIPES.F15.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents));
+    // More groceries than the small town buys, so the rest has to travel.
+    for (let i = 0; i < 60; i++) build(s, 'F15', 2);
+    advance(s, 24);
+    expect(s.ledger.freight).toBeGreaterThan(0);
+    expect(s.econ![2].sold.F15 ?? 0).toBeGreaterThan(0);
+    expect((s.econ![0].sold.F15 ?? 0) + (s.econ![1].sold.F15 ?? 0)).toBeGreaterThan(0);
+    assertBalanced(s.ledger);
+    const t = newGame(2);
+    build(t, 'F18', 0);
+    advance(t, 24);
+    expect(t.ledger.freight).toBe(0);
   });
 });

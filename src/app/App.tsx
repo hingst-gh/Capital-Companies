@@ -52,6 +52,10 @@ function saveJson(key: string, v: unknown): void {
 /** Brings a save made before cities up to date: it gets cities, and its buildings stand in the first one. */
 function migrate(s: GameState): GameState {
   for (const f of s.facilities) f.city ??= 0;
+  // Saves from before freight or the city map: add the freight account and redraw the cities.
+  s.ledger.freight ??= 0;
+  for (const h of s.history) h.ledger.freight ??= 0;
+  if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
   E.economyOf(s);
   return s;
 }
@@ -233,6 +237,7 @@ const IS_LINES: Line[] = [
   { label: 'Wages', get: (x) => -x.income.wages, costUp: true, sub: true },
   { label: 'Maintenance', get: (x) => -x.income.maintenance, costUp: true, sub: true },
   { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
+  { label: 'Freight', get: (x) => -x.income.freight, costUp: true, sub: true, hideZero: true },
   { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
@@ -257,7 +262,7 @@ const CF_LINES: Line[] = [
 ];
 const BRIEF_LINES: Line[] = [
   IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
-  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.depreciation + x.income.propertyTax), costUp: true },
+  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.depreciation + x.income.propertyTax), costUp: true },
   IS_LINES[12],
 ];
 function cfoRead(c: Compared): string {
@@ -461,7 +466,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0 6px' }}>
             {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
           </div>
-          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : 'Goods sell to every city. Shipping is free until freight is added.'} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
+          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is a flat $${px(K.freightFeePerM3KmCents)} per m³ per km for now.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
           {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
@@ -469,6 +474,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div className="kv"><span>Revenue</span><span>{k(e.weeklyRevenue)}</span></div>
           <div className="kv"><span>Materials</span><span>{k(-e.materials)}</span></div>
           <div className="kv"><span>Wages</span><span>{k(-e.wages)}</span></div>
+          {e.freight > 0 && <div className="kv"><span>Freight to other cities</span><span>{k(-e.freight)}</span></div>}
           <div className="kv"><span>Upkeep, depreciation, overhead, property tax</span><span>{k(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))}</span></div>
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
           <div className="kv"><span>Return on build cost, a year</span><span>{pct(e.roic, 1)}</span></div>

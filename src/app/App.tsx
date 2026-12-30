@@ -759,6 +759,8 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0).pretax;
   const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
+  const [edit, setEdit] = useState<ProductId | 'out' | null>(null);
+  const tap = (v: ProductId | 'out') => ({ role: 'button', tabIndex: 0, style: { cursor: 'pointer' }, onClick: () => setEdit(v), onKeyDown: (e: { key: string }) => { if (e.key === 'Enter') setEdit(v); } });
   const per = sitePeriod(s, 4);
   const r = E.siteResult(s, f, per.from, per.to);
   const stances = ['budget', 'standard', 'elite'] as const;
@@ -824,11 +826,19 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <tbody>
           {t.inputs.filter((i) => !i.optional || f.useOptional).map((i) => {
             const have = s.inv[i.productId]?.qty ?? 0, need = needs.get(i.productId) ?? 0, st = RECIPES[i.productId].storable;
-            return <tr key={i.productId} className={st && need > 0 && have < need ? 'sel' : ''}><th scope="row">{RECIPES[i.productId].name} · in</th><td>{st ? qty(have) : 'n/a'}</td><td>{qty(need)}</td><td>{px(E.buyUnitPrice(s, i.productId))}</td><td>{px(E.priceOf(s, i.productId))}</td></tr>;
+            return <tr key={i.productId} className={st && need > 0 && have < need ? 'sel' : ''} {...tap(i.productId)} aria-label={`Buying limits for ${RECIPES[i.productId].name}`}><th scope="row">{RECIPES[i.productId].name} · in <span className="amber">›</span></th><td>{st ? qty(have) : 'n/a'}</td><td>{qty(need)}</td><td>{px(E.buyUnitPrice(s, i.productId))}</td><td>{px(E.priceOf(s, i.productId))}</td></tr>;
           })}
-          <tr><th scope="row" className="good">{def.name} · out</th><td>{def.storable ? qty(s.inv[f.recipe]?.qty ?? 0) : 'n/a'}</td><td>sold {qty(s.flows[f.recipe]?.sold ?? 0)}</td><td>{px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}</td><td>{px(E.priceOf(s, f.recipe))}</td></tr>
+          <tr {...tap('out')} aria-label={`Selling price for ${def.name}`}><th scope="row" className="good">{def.name} · out <span className="amber">›</span></th><td>{def.storable ? qty(s.inv[f.recipe]?.qty ?? 0) : 'n/a'}</td><td>sold {qty(s.flows[f.recipe]?.sold ?? 0)}</td><td>{px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}</td><td>{px(E.priceOf(s, f.recipe))}</td></tr>
         </tbody>
       </table></div>
+      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {def.facilityName} follows them.</div>
+      {edit && edit !== 'out' && <BuyCard s={s} id={f.recipe} inp={edit} act={act} onClose={() => setEdit(null)} />}
+      {edit === 'out' && (
+        <Sheet title={`${def.name} · selling`} onClose={() => setEdit(null)}>
+          <div className="rows"><AskStepper s={s} id={f.recipe} act={act} />{def.storable && <StockStepper s={s} id={f.recipe} act={act} />}</div>
+          <div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle and applies to every {def.facilityName}. This building made Q{(f.lastQuality || K.marketQuality).toFixed(0)}, which sells at {px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}.</div>
+        </Sheet>
+      )}
       <div className="rows"><AskStepper s={s} id={f.recipe} act={act} /></div>
       <div className="acts">
         <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>UPGRADE L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>

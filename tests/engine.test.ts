@@ -523,4 +523,13 @@ describe('computer-run companies', () => {
     expect(soldToCompanies).toBeGreaterThan(0);
     for (const c of [s, ...s.rivals!]) assertBalanced(c.ledger);
   });
+
+  it('punishes overstaffing general labor much harder than degreed labor', () => {
+    const T = tunedRecipes();
+    const general = ALL_PRODUCT_IDS.find((id) => T[id].wageTier === 1)!, degreed = ALL_PRODUCT_IDS.find((id) => T[id].wageTier === 3)!;
+    // Same curve up to the peak.
+    expect(staffOutputFactor(general, 120)).toBeCloseTo(staffOutputFactor(degreed, 120), 9);
+    expect(staffOutputFactor(general, 175)).toBeLessThan(staffOutputFactor(degreed, 175) * 0.3);
+    expect(staffOutputFactor(general, 200)).toBeLessThan(0.02);
+  });
 });

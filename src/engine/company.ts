@@ -112,7 +112,10 @@ export function staffOutputFactor(recipe: ProductId, staffPct: number): number {
   const o = K.staffCurves[recipe];
   const peak = o?.peak ?? K.staffPeakRatio, width = o?.width ?? K.staffCurveWidth;
   const zero = bell(0, peak, width);
-  return Math.max(0, (bell(staffPct / 100, peak, width) - zero) / (bell(1, peak, width) - zero));
+  const x = staffPct / 100;
+  // Past the peak the fall depends on who is being crowded in: steep for general labor.
+  const over = o?.width ?? K.overstaffWidth[tunedRecipes()[recipe].wageTier] ?? width;
+  return Math.max(0, (bell(x, peak, x > peak ? over : width) - zero) / (bell(1, peak, width) - zero));
 }
 /**
  * Labor hours one unit of output takes at normal staffing. This is the recipe's labor requirement;

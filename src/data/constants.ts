@@ -73,6 +73,11 @@ export const K = {
   staffPeakRatio: 1 / 0.75,
   /** Width of the bell curve as a share of peak staffing. Narrower punishes mis-staffing harder. */
   staffCurveWidth: 0.4,
+  /**
+   * Width of the curve past its peak, by labor tier. Crowding cheap general labor into a building
+   * costs output much faster than adding skilled or degreed people.
+   */
+  overstaffWidth: { 1: 0.16, 2: 0.28, 3: 0.4 } as Record<number, number>,
   /** Most Employees a building will take, as a percent of its normal crew. */
   staffMaxPct: 250,
   /** Per-recipe curve overrides: { M5: { peak: 1.5, width: 0.3 } }. */

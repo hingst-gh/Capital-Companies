@@ -107,7 +107,7 @@ export function staffOutputFactor(recipe: ProductId, staffPct: number): number {
  */
 export function hoursPerUnit(recipe: ProductId, automation = 0): number {
   const t = tunedRecipes()[recipe];
-  return (((t.fteTenths / 10) * K.hoursPerEmployeeWeek) / (t.capacityMilli / 1000)) * automationHoursFactor(automation);
+  return t.hoursPerUnit * automationHoursFactor(automation);
 }
 /** Work hours a building's Employees supply in a week. */
 export function weeklyHours(f: Facility): number {

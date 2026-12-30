@@ -8,7 +8,8 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "playtest": "node scripts/playtest.ts"
+    "playtest": "node scripts/playtest.ts",
+    "gen:labor": "node scripts/gen-labor.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -33,6 +33,11 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Machine quality falls on a curve with wear (`K.machineQualityExponent`)
 - [ ] Machines as traded goods bought from the OEM product's market, with their own quality grades
 
+## Slice 1e: authored labor numbers and a 10% target (Drenin, 2026-12-30)
+- [x] Every recipe targets a 10% return; bot hurdle is half the target
+- [x] `src/data/labor.ts`: hours per unit and Level-1 size in weekly hours for all 91 recipes
+- [x] Output = size / hours per unit; the tier throughput ratio only seeds `npm run gen:labor`
+
 ## Not yet built (next slices)
 - [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
 - [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)

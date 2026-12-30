@@ -261,7 +261,7 @@ describe('hours per unit', () => {
     const T = tunedRecipes();
     for (const id of ALL_PRODUCT_IDS) {
       const hours = hoursPerUnit(id) * (T[id].capacityMilli / 1000);
-      expect(hours).toBeCloseTo(normalCrew(id, 1) * K.hoursPerEmployeeWeek, 6);
+      expect(hours / (normalCrew(id, 1) * K.hoursPerEmployeeWeek)).toBeCloseTo(1, 2);
       expect(hoursPerUnit(id)).toBeGreaterThan(0);
     }
   });

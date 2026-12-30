@@ -141,7 +141,7 @@ export const K = {
   } as Record<TierKey, TierTuning>,
 
   /** Per-recipe overrides found by playtesting. Keys are product ids. */
-  recipeOverrides: {} as Record<string, { assetTurnover?: number; laborShare?: number; targetRoic?: number }>,
+  recipeOverrides: {} as Record<string, { assetTurnover?: number; laborShare?: number; targetRoic?: number; /** Hand-set multiplier on the catalog's input quantities, replacing the solved one. */ inputScale?: number }>,
 };
 
 export type Tuning = typeof K;

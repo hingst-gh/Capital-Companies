@@ -91,7 +91,7 @@ export function tunedRecipes(): Record<ProductId, TunedRecipe> {
       target = share === 0 ? 0 : Math.min(K.maxMaterialShare, Math.max(K.minMaterialShare, target));
       turnover = (targetRoic / (1 - K.corpTaxRate) + capexCosts) / (qm - target * spread - laborShare - K.sgaRevenueShare);
     }
-    const inputScale = share > 0 ? target / share : 1;
+    const inputScale = ov.inputScale ?? (share > 0 ? target / share : 1);
     const inputs: TunedInput[] = material.map((i) => ({
       productId: i.productId,
       qty: (i.quantity * inputScale) / def.batchOutputUnits,
@@ -106,7 +106,7 @@ export function tunedRecipes(): Record<ProductId, TunedRecipe> {
       tier,
       inputs,
       catalogShare: catalogCost / revenue,
-      tunedShare: share > 0 ? target : 0,
+      tunedShare: share * inputScale,
       inputScale,
       targetRoic,
       turnover,

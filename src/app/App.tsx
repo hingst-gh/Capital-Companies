@@ -570,15 +570,25 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0;
   const going = E.shelfGoing(s, id) * E.qualityMult(id, h?.quality ?? K.marketQuality);
   // The markup the current price works out to, which is where the steppers start from.
-  const markup = set ?? (cost > 0 ? Math.round((unit / cost - 1) * 100) / 100 : K.retailMarkupRef);
   const name = RECIPES[id].name;
   const waiting = pend && (pend.shelfMarkup !== undefined || pend.shelfPrice !== undefined);
+  // A good we make is marked up from our own wholesale price; one we buy in, from what the stock cost us.
+  const own = s.facilities.some((f) => f.recipe === id);
+  const basis = own ? E.sellUnitPrice(s, id, h?.quality ?? K.marketQuality) : cost > 0 ? cost : E.priceOf(s, id);
+  const basisName = own ? 'our wholesale price' : cost > 0 ? 'what the stock cost us' : 'the market price';
+  // The markup the current price works out to, which is where the steppers start from.
+  const markup = set ?? (basis > 0 && (own || cost > 0) ? Math.round((unit / basis - 1) * 100) / 100 : K.retailMarkupRef);
+  // The price the setting on screen leads to, so a change shows its effect before it publishes.
+  const target = fixed !== null ? fixed : set !== null ? Math.round(basis * (1 + set)) : Math.round(Math.max(going, cost));
+  const rule = fixed !== null ? `Fixed price: stays at ${px(fixed)} whatever our cost or the market does.`
+    : set !== null ? `Markup: ${basisName} ${px(basis)} + ${pct(set)} = ${px(target)}. It moves when that cost moves.`
+    : `Going: matches other stores for this quality, never below cost${cost > 0 ? `. That is ${unit >= basis ? '+' : ''}${pct(unit / basis - 1)} on ${own ? 'our wholesale price' : 'cost'}` : ''}.`;
   const next = () => act(fixed !== null ? E.setShelf(s, id, { price: null, markup: null }) : set !== null ? E.setShelf(s, id, { price: unit }) : E.setShelf(s, id, { markup }));
   return (
     <div className="ctl">
-      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)}{target !== unit && <span className="amber"> → {px(target)} next cycle</span>} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && target === unit && <span className="amber"> · publishes next cycle</span>}<span style={{ display: 'block' }}>{rule}{set !== null && going > 0 && ` That is ${target >= going ? '+' : ''}${pct(target / going - 1)} against the going price.`}</span></span></span>
       <button className="step" aria-label={`Lower ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 0.98 }) : E.setShelf(s, id, { markup: markup - 0.01 }))}>−</button>
-      <button className="v lnk" aria-label={`${name}: switch between going price, markup and fixed price`} onClick={next}>{fixed !== null ? px(fixed) : set !== null ? `+${pct(set)}` : 'GOING'}</button>
+      <button className="v lnk" aria-label={`${name}: switch between going price, markup and fixed price`} onClick={next}>{fixed !== null ? <>{px(fixed)}<br /><small>FIXED</small></> : set !== null ? <>{set >= 0 ? '+' : ''}{pct(set)}<br /><small>ON COST</small></> : 'GOING'}</button>
       <button className="step" aria-label={`Raise ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 1.02 }) : E.setShelf(s, id, { markup: markup + 0.01 }))}>+</button>
     </div>
   );
@@ -632,6 +642,7 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
           {stores.map((id) => { const cap = s.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + E.capacityOf(f, s.tick + 1), 0); const fl = s.flows[id]; return <div className="kv" style={{ padding: '7px 12px' }} key={id}><span>{RECIPES[id].name}<br /><span className="tag muted">{pct(cap > 0 ? (fl?.sold ?? 0) / cap : 0)} of shelf space used</span></span><span style={{ textAlign: 'right' }}>sales {k(fl?.revenue ?? 0)}<br /><span className="tag muted">margin {k(fl?.norm ?? 0)}</span></span></div>; })}
           {shelf.map((id) => <ShelfRow key={id} s={s} id={id} act={act} />)}
         </div>
+        <p className="sub pad" style={{ paddingBottom: 0 }}>Three ways to price a shelf. GOING follows other stores. Press − or + to switch to a markup on what the goods cost us: the percentage shown is always price over cost, and it starts at whatever the going price works out to, so the price does not jump. Tap the value to cycle to a fixed price and back to GOING. Changes publish next cycle; the amber arrow shows where the price is heading.</p>
         <p className="sub pad">A store buys these goods from any maker (set the most you will pay and the lowest Q under STOCK) and resells them. Shoppers compare the price with the going price for that quality. Foot traffic comes from shelf space, store quality and marketing. Above each product's limit nothing sells. A store follows the going price until you set a markup on cost or a fixed price: tap a value to move between the three.</p>
       </>}
       {direct.length > 0 && <>

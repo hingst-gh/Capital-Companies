@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -531,5 +531,28 @@ describe('computer-run companies', () => {
     expect(staffOutputFactor(general, 120)).toBeCloseTo(staffOutputFactor(degreed, 120), 9);
     expect(staffOutputFactor(general, 175)).toBeLessThan(staffOutputFactor(degreed, 175) * 0.3);
     expect(staffOutputFactor(general, 200)).toBeLessThan(0.02);
+  });
+
+  it('charges nothing extra up to the Complexity cap, then cuts labor value and raises overhead steeply', () => {
+    expect(laborValueAt(0.6)).toBe(1);
+    expect(laborValueAt(1)).toBe(1);
+    expect(laborValueAt(1.25)).toBeLessThan(0.8);
+    const s = newGame(9, { personalCash: 900_000_000_00, injection: 800_000_000_00, rivals: false });
+    for (let i = 0; i < 5; i++) build(s, 'F18', i % 3);
+    advance(s, K.buildTicks + 2);
+    const under = complexity(s);
+    expect(under.ratio).toBeLessThan(1);
+    expect(under.adminRate).toBeCloseTo(K.adminBaseRate, 9);
+    expect(s.facilities[0].laborValue).toBe(1);
+    const capBefore = capacityOf(s.facilities[0], s.tick + 1);
+    for (let i = 0; i < 20; i++) build(s, 'F18', i % 3);
+    advance(s, K.buildTicks + 2);
+    const over = complexity(s);
+    expect(over.ratio).toBeGreaterThan(1.2);
+    expect(over.adminRate).toBeGreaterThan(K.adminBaseRate * 3);
+    expect(s.facilities[0].laborValue!).toBeLessThan(0.85);
+    expect(capacityOf(s.facilities[0], s.tick + 1)).toBeLessThan(capBefore);
+    expect(s.exceptions.some((x) => x.text.startsWith('Over the Complexity cap'))).toBe(true);
+    assertBalanced(s.ledger);
   });
 });

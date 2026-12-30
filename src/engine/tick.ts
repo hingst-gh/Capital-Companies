@@ -16,7 +16,7 @@ import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheap
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { rivalStep } from './rivals.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
+import { laborValueAt, capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -363,6 +363,13 @@ function begin(c: GameState): Run {
     if (p.pendingAskOffset !== null) { p.askOffset = p.pendingAskOffset; p.pendingAskOffset = null; }
   }
   for (const f of c.facilities) if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+  // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
+  const cu = complexity(c);
+  const value = c.ai ? 1 : laborValueAt(cu.ratio);
+  for (const f of c.facilities) f.laborValue = value;
+  if (value < 0.995)
+    c.exceptions.push({ level: 'warn', role: 'COO', text: `Over the Complexity cap · labor counts for ${Math.round(value * 100)}%`,
+      note: `The company runs at ${Math.round(cu.ratio * 100)}% of what its managers can handle. Every building makes less, and admin overhead is up.` });
   return run;
 }
 

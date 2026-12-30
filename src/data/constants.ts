@@ -128,8 +128,10 @@ export const K = {
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,
   /** Past the cap the surcharge is adminOverScale x (e^(adminOverK x share over the cap) - 1). */
-  adminOverScale: 0.25,
-  adminOverK: 2,
+  adminOverScale: 0.5,
+  adminOverK: 3,
+  /** Past the cap each Employee's work counts for e^(-overCapLaborK x share over the cap) of its normal value. */
+  overCapLaborK: 1,
   sgaFixedWeekly: 100_00,
   sgaRevenueShare: 0.03,
 

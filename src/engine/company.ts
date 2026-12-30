@@ -137,7 +137,7 @@ export function normalCrew(recipe: ProductId, level: number): number {
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
+  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * (f.laborValue ?? 1) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
 }
 
 export function weeklyWages(f: Facility): number {
@@ -152,7 +152,11 @@ export function headcount(f: Facility): number {
 }
 
 export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
-export function complexity(s: GameState): Complexity {
+/** How much of an Employee's work counts at a given Complexity load: all of it up to the cap, less beyond. */
+export function laborValueAt(ratio: number): number {
+  return Math.exp(-K.overCapLaborK * Math.max(0, ratio - 1));
+}
+export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate };
   const recipes = new Set<ProductId>();
@@ -164,6 +168,13 @@ export function complexity(s: GameState): Complexity {
     domains.add(RECIPES[f.recipe].domain);
     sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1));
     labor += K.cuPerFte * headcount(f);
+  }
+  if (extra) {
+    // What the load would be with one more building.
+    recipes.add(extra.recipe);
+    domains.add(RECIPES[extra.recipe].domain);
+    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (extra.level - 1));
+    labor += K.cuPerFte * extra.crew;
   }
   const vertical = K.cuPerExtraRecipe * Math.max(0, recipes.size - 1);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
@@ -197,12 +208,20 @@ export interface Estimate {
   demandLimited: boolean;
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
+/** Last week's sales, from the flows the tick recorded. */
+function trailingRevenue(s: GameState): number {
+  let r = 0;
+  for (const fl of Object.values(s.flows)) r += fl?.revenue ?? 0;
+  return r;
+}
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
-  const out = staffOutputFactor(recipe, staffPct);
+  const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }) : complexity(s);
+  // Over the cap every hour is still paid, but each unit takes more of them.
+  const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
   let units = (t.capacityMilli * levelScale(level) * out) / 1000;
   const local = s.econ?.[city];
   let demandLimited = false;
@@ -222,8 +241,16 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const capex = capexFor(recipe, level, siteIndex ?? s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
   const depreciation = capex / K.depreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
-  const admin = complexity(s).adminRate;
-  const overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin;
+  const now = complexity(s).adminRate;
+  const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }).adminRate : now;
+  let overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin;
+  // A new building that pushes the company past its Complexity cap raises the admin rate on everything it already runs.
+  if (admin > now) {
+    let payroll = 0;
+    for (const f of s.facilities) payroll += weeklyWages(f);
+    const last = trailingRevenue(s);
+    overhead += (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
+  }
   // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
   let freight = 0;
   if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {

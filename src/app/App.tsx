@@ -604,7 +604,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       </div>
       <Sec title="Controls" right="apply next week" />
       <div className="rows">
-        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{E.hoursPerUnit(f.recipe, auto).toFixed(1)} h per unit · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {E.floorAreaM2(f.recipe, f.level).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
+        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.hoursPerUnit(f.recipe, auto) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.hoursPerUnit(f.recipe, auto).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {E.floorAreaM2(f.recipe, f.level).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
           <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
           <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
         <StaffCurve recipe={f.recipe} staff={staff} />

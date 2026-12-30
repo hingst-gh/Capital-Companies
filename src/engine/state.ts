@@ -18,6 +18,8 @@ export interface Facility {
   wageRate?: number;
   /** Share of the Employees it wants that the city could supply this week (1 = all). */
   laborFill?: number;
+  /** Share of each Employee's work that counts while the company is over its Complexity cap (1 = all of it). */
+  laborValue?: number;
   level: number;
   /** Identical buildings run as one block. Computer-run companies use blocks; a player's building is 1. */
   count?: number;

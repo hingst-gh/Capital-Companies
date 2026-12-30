@@ -200,7 +200,8 @@ describe('balance', () => {
     const manager = runBot('m', strategies.manager(true), 480);
     const spam = runBot('s', strategies.horizontal('F18'), 480);
     const neglect = runBot('n', strategies.neglect('F18'), 480);
-    expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.5);
+    // Rivals now price from cost at a fixed return, so margins are thinner and the manager's lead is smaller than it was.
+    expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.25);
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
     expect(neglect.netWorth[10]).toBeLessThan(neglect.netWorth[0]);
   });
@@ -431,6 +432,41 @@ describe('cities, jobs and household demand', () => {
 });
 
 describe('computer-run companies', () => {
+  it('prices rivals from cost, caps their quality, and leaves no anonymous seller for goods they make and use', () => {
+    const s = newGame(1);
+    advance(s, 12);
+    for (const c of s.rivals!) {
+      checkInvariants(c);
+      for (const f of c.facilities) {
+        expect(policyOf(c, f.recipe).askPrice, `${c.ai!.name} ${f.recipe}`).toBeGreaterThan(0);
+        if (f.lastQuality !== undefined) expect(f.lastQuality).toBeLessThanOrEqual(K.aiQualityCap + 1e-9);
+      }
+    }
+    // A stored input that rivals both make and use is offered only by real companies and the import desk.
+    const id = ALL_PRODUCT_IDS.find((x) => RECIPES[x].storable && s.realmMakers?.[x] && (s.realmNeeds?.[x] ?? 0) > 0 && !inputOffers(s, x).some((o) => o.kind === 'exchange'))!;
+    expect(id).toBeDefined();
+    for (const x of ALL_PRODUCT_IDS) {
+      if (!RECIPES[x].storable || !s.realmMakers?.[x] || !((s.realmNeeds?.[x] ?? 0) > 0)) continue;
+      if (inputOffers(s, x).some((o) => o.kind === 'company')) expect(inputOffers(s, x).some((o) => o.kind === 'exchange'), x).toBe(false);
+    }
+  });
+  it('lets a cheap upstream product pull the market price down', () => {
+    // The Complexity cap is lifted for this run so one company can be a large share of the market.
+    const tune = K as { cuCap: number };
+    const cap = tune.cuCap;
+    tune.cuCap = 1e9;
+    try {
+      const s = newGame(1, { personalCash: 9e13, injection: 8e13 });
+      advance(s, 8);
+      const before = s.market.price.M3!;
+      for (let i = 0; i < 40; i++) build(s, 'M3');
+      setAskOffset(s, 'M3', -0.3);
+      advance(s, 60);
+      checkInvariants(s);
+      expect(s.flows.M3!.sold).toBeGreaterThan(0);
+      expect(s.market.price.M3!).toBeLessThan(before * 0.95);
+    } finally { tune.cuCap = cap; }
+  });
   it('seeds the same rivals for the same seed, each with balanced books and real hires', () => {
     const a = newGame(4), b = newGame(4);
     expect(a.rivals!.length).toBeGreaterThanOrEqual(8);

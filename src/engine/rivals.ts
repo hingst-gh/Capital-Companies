@@ -15,6 +15,7 @@ import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { capexFor, countOf, creditAvailable, estimate } from './company.ts';
+import { priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally } from './economy.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
@@ -84,6 +85,7 @@ export function seedRivals(s: GameState): void {
       const cash = Math.round(weeklyRevenue * K.aiStartCashWeeks);
       post(c.ledger, { cash, paidIn: -cash }, c.cf, 'financing');
       c.history.push({ tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } });
+      priceFromCost(c);
       rivals.push(c);
     });
   }
@@ -119,37 +121,78 @@ export function rivalStep(c: GameState): void {
     post(l, { overdraft: -l.overdraft, cash: l.overdraft }, c.cf, 'financing');
     c.ai!.rescues = (c.ai!.rescues ?? 0) + 1;
   }
-  if (tick % K.ticksPerMonth === 0) {
-    // Prices follow how well the output is selling.
-    for (const id of new Set(c.facilities.map((f) => f.recipe))) {
-      const p = policyOf(c, id);
-      const sites = c.facilities.filter((f) => f.recipe === id);
-      const fl = c.flows[id];
-      const util = sites.reduce((x, f) => x + f.lastUtil * countOf(f), 0) / Math.max(1, sites.reduce((x, f) => x + countOf(f), 0));
-      const slow = util < 0.8;
-      const soldOut = util > 0.97;
-      const now = p.pendingAskOffset ?? p.askOffset;
-      if (slow && now > -K.aiAskBand) p.pendingAskOffset = Math.round((now - 0.01) * 100) / 100;
-      else if (soldOut && now < K.aiAskBand) p.pendingAskOffset = Math.round((now + 0.01) * 100) / 100;
-    }
+  // They price from cost: what a unit costs to make and sell today, plus a fixed return on the building.
+  if (tick % K.ticksPerMonth === 0 || c.facilities.some((f) => policyOf(c, f.recipe).askPrice === undefined)) {
+    priceFromCost(c);
   }
-  if (tick % K.ticksPerQuarter === 0) {
+  // They follow their custom: a block that sells all it can make grows, one that sits idle shrinks.
+  if (tick % K.ticksPerMonth === 0) {
+    const closed: Facility[] = [];
     for (const f of c.facilities) {
       const n = countOf(f);
       const step = Math.max(1, Math.round(n * K.aiGrowStep));
-      const e = estimate(c, f.recipe, 1, 100, false, 0, f.city ?? 0, 1);
-      const busy = f.lastUtil > 0.97;
-      const idle = f.lastUtil < 0.6;
-      if (busy && e.roic > K.roicAtSimplest * K.aiHurdleShare) {
+      const util = f.lastUtil;
+      const busy = util > 0.97;
+      const idle = util < K.aiShrinkBelow;
+      if (busy) {
         const cost = capexFor(f.recipe, 1, 1) * step;
         if (cost < l.cash * 0.5) { post(l, { ppe: cost, cash: -cost }, c.cf, 'investing'); f.book += cost; f.count = n + step; }
-      } else if ((idle || e.roic < 0) && n > step) {
-        const share = step / n;
+      } else if (idle && n === 1 && util < K.aiCloseBelow && c.facilities.some((x) => x !== f && x.recipe === f.recipe)) {
+        // A lone building with next to no custom is sold; the company's other sites carry the product.
+        const proceeds = Math.round((f.book - f.accumDep) * K.divestRecovery);
+        post(l, { cash: proceeds, accumDep: f.accumDep, disposal: f.book - f.accumDep - proceeds, ppe: -f.book }, c.cf, 'investing');
+        closed.push(f);
+      } else if (idle && n > 1) {
+        // The emptier it sits, the more of it they close, up to a quarter a month.
+        const cut = Math.min(n - 1, Math.max(1, Math.round(n * Math.min(K.aiShrinkMax, 1 - util / K.aiPlanUtil))));
+        const share = cut / n;
         const book = Math.round(f.book * share), dep = Math.round(f.accumDep * share);
         const proceeds = Math.round((book - dep) * K.divestRecovery);
         post(l, { cash: proceeds, accumDep: dep, disposal: book - dep - proceeds, ppe: -book }, c.cf, 'investing');
-        f.book -= book; f.accumDep -= dep; f.count = n - step;
+        f.book -= book; f.accumDep -= dep; f.count = n - cut;
       }
     }
+    if (closed.length) c.facilities = c.facilities.filter((f) => !closed.includes(f));
+  }
+}
+
+/** Sets each product's asking price to full unit cost plus the target return on the building, at today's input prices and wages. */
+export function priceFromCost(c: GameState): void {
+  const T = tunedRecipes();
+  const made = [...new Set(c.facilities.map((f) => f.recipe))];
+  // What it makes itself costs it its own asking price, so a chain is priced stage by stage; a few passes settle the order.
+  for (let pass = 0; pass < 3; pass++) for (const id of made) {
+    // The largest block's city stands for the company's cost of making it.
+    const f = c.facilities.filter((x) => x.recipe === id).reduce((a, b) => (countOf(b) > countOf(a) ? b : a));
+    const e = estimate(c, id, 1, 100, false, 0, f.city ?? 0, 1);
+    const units = T[id].capacityMilli / 1000;
+    const mult = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, e.quality);
+    const assumed = e.weeklyRevenue / Math.max(1, priceOf(c, id) * mult);
+    const scale = assumed > 0 ? units / assumed : 1;
+    const admin = K.aiAdminRate;
+    // Materials and freight follow output; the rest is paid whether or not the building is full.
+    let materials = 0;
+    for (const i of T[id].inputs) {
+      if (i.optional) continue;
+      // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
+      const bought = isConsumerProduct(i.productId)
+        ? priceOf(c, i.productId) * (1 + K.defaultBidPremium)
+        : priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, K.aiQualityCap));
+      const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
+      let unit = bought;
+      if (own !== undefined) {
+        // Part made in-house at its own price, part bought in: the cost is the mix it actually used last week.
+        const fl = c.flows[i.productId];
+        const inHouse = Math.max(0, (fl?.produced ?? 0) - (fl?.sold ?? 0));
+        const share = fl && fl.bought + inHouse > 0 ? fl.bought / (fl.bought + inHouse) : 0;
+        unit = own * (1 - share) + bought * share;
+      }
+      materials += units * i.qty * unit;
+    }
+    const variable = materials + e.freight * scale;
+    const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / K.aiPlanUtil;
+    const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
+    const share = K.sgaRevenueShare * (1 + admin);
+    policyOf(c, id).askPrice = Math.max(1, Math.round((variable + fixed + ret / K.aiPlanUtil) / (units * Math.max(0.05, 1 - share))));
   }
 }

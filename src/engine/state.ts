@@ -69,11 +69,13 @@ export interface ProductPolicy {
   /** A new offset published for the next cycle. */
   pendingAskOffset: number | null;
   allowImport: boolean;
+  /** A fixed asking price per unit in cents, whatever the market does. Computer-run companies price from cost this way. */
+  askPrice?: number;
   /** Weeks of unsold output to hold before the buildings stop making it. Unset means the default. */
   stockWeeks?: number;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number }
@@ -121,7 +123,7 @@ export interface GameState {
   econ?: CityEconomy[];
   gov?: Government;
   /** Set on computer-run companies. */
-  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number };
+  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
   rivals?: GameState[];
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
@@ -134,6 +136,8 @@ export interface GameState {
   wanted?: Partial<Record<ProductId, number>>;
   /** Every company's weekly input needs added up, by product, in milli-units. */
   realmNeeds?: Partial<Record<ProductId, number>>;
+  /** Products some computer-run company makes. For these there is no outside buyer and the price comes from real sales. */
+  realmMakers?: Partial<Record<ProductId, true>>;
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;

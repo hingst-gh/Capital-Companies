@@ -169,18 +169,37 @@ export const K = {
   otherEmployersShare: 0.5,
   // --- computer-run companies (supply web, piece 2) ---
   /** Two companies in each product domain, holding these shares of that domain's starting capacity. */
+  /** Computer-run companies make plain goods: their output quality never exceeds this. */
+  aiQualityCap: 60,
+  /** They price as if their buildings run this full, between where they shrink and where they grow. */
+  aiPlanUtil: 0.95,
+  /** They buy an input they also make from another computer-run company only when it is this much better value. */
+  aiSwitchEdge: 0.02,
+  /** A block of their buildings shrinks when it runs below this share of capacity. */
+  aiShrinkBelow: 0.9,
+  /** The most of a block they close in one month. */
+  aiShrinkMax: 0.1,
+  /** A lone building running below this is sold if the company makes the product elsewhere. */
+  aiCloseBelow: 0.3,
+  /** They price at full cost plus this after-tax return on what the building cost. */
+  aiTargetReturn: 0.06,
+  /** How far the market price moves each week toward the average price goods really sold at. */
+  realPriceBlend: 0.5,
   aiSplit: [0.6, 0.4],
   /** Starting capacity of the computer-run companies as a share of household demand. */
   aiCoverage: 0.85,
   aiAdminRate: 0.04,
   aiStartCashWeeks: 8,
   /** They add or shed this share of a block's buildings at a time, once a quarter. */
-  aiGrowStep: 0.05,
+  aiGrowStep: 0.07,
   /** No one seller can take more than this share of a city's spending on a product. */
   maxHouseholdShare: 0.6,
   /** A local service can sell this much more than last week, plus this share of its capacity: customers build up. */
   customGrowth: 1.2,
   customStart: 0.1,
+  /** Computer-run companies know their trade: they make services only a little ahead of last week's custom. */
+  aiCustomGrowth: 1.05,
+  aiCustomStart: 0.02,
   /** How hard household prices react when companies offer more or less than households want. */
   consumerPressure: 0.3,
   /** The exchange's supply of an input grows with what all companies need of it (stand-in until companies trade directly). */
@@ -197,10 +216,6 @@ export const K = {
   priceTieBand: 0.02,
   /** Unsold stock, in weeks of household demand, at which a consumer price holds steady. */
   restingStockWeeks: 0.75,
-  /** Computer-run companies keep their asking price within this band of the market. */
-  aiAskBand: 0.05,
-  /** Computer-run companies add capacity while a new building returns this share of the target. */
-  aiHurdleShare: 0.7,
   /** A computer-run company that runs out of cash is refinanced by its owners up to this many weeks of revenue. */
   aiRescueWeeks: 4,
   /** Weekly unemployment benefit as a share of the city's general-tier wage. */

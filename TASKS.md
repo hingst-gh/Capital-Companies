@@ -71,7 +71,7 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Several companies share one realm: the tick runs every company, then clears households once
 - [x] Computer-run companies seeded per domain, as blocks of buildings, with their own books, hires and tax
 - [x] Households buy from every seller by lowest landed cost (2% tie band, 60% cap per seller per city)
-- [x] Rivals adjust asks monthly and add or close buildings quarterly; owners refinance one that runs dry
+- [x] Rivals adjust asks monthly and add or close buildings (monthly since the cost-pricing change); owners refinance one that runs dry
 - [x] Storable output stops at two weeks of unsold stock; consumer prices follow offered against wanted
 - [x] Sandbox: Rivals view, seller shares on product sheet, compact saves
 - [x] Rivals make raw and intermediate goods too, sized down the whole chain and spread over the cities
@@ -82,6 +82,12 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Input par set per building type
 - [x] Stored non-household inputs are bought straight from other companies' spare stock (cash moves buyer to seller), best value first
 - [x] Max price and min Q per input for each building type, with an exception when the limits leave a building short
+- [x] No outside buyer or anonymous seller for a stored product that companies in the realm make and use; only real companies, then imports
+- [x] Market price is what a product really sold for, restated at standard quality (asks stand in when nothing changed hands)
+- [x] Rivals price each product from full cost plus a fixed return (6% after tax), make at most Q60, and grow or shrink monthly with their sales
+- [x] Rivals that make their own input buy it from a company offering better value (a player wins at equal value) and shrink their own stage
+- [ ] Services and products no rival makes (and construction goods nobody uses yet) still sell to the outside book at the old price rule
+- [ ] Retail rivals run about 2% under break-even; recheck with retail merchandise (Piece 3)
 - [ ] Household goods used as inputs still come through the exchange after households; give them real offers with retail merchandise (Piece 3)
 - [ ] Company-to-company trade has no locations or freight yet; the exchange and import desk are not limited by real supply
 - [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly

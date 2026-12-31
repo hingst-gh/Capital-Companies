@@ -312,7 +312,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
         <Kpi label="ROIC" value={pct(r, 1)} sub={`debt ${pct(K.baseRate + K.revolverSpread, 1)}`} />
         <Kpi label="Tax owed" value={k(owed)} sub={due > 0 ? `${k(due)} in ${s.tax.graceTicksLeft}w` : 'accruing'} tone={due > 0 ? 'bad' : ''} />
         <Kpi label="Debt" value={k(debt)} sub={`of ${k(E.creditLimit(s))} base`} />
-        <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
+        <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap.toFixed(1)}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
       </div>
       <Sec title={`Exceptions · ${s.exceptions.length} · by severity`} right={<NotesToggle ui={ui} setUi={setUi} />} />
       <div className="rows">
@@ -361,7 +361,7 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
               <Kpi label="Sites" value={String(s.facilities.length)} sub={`${new Set(s.facilities.map((f) => f.recipe)).size} products`} />
               <Kpi label="Avg util" value={pct(avgUtil)} />
               <Kpi label="Employees" value={staff.toFixed(1)} sub={`${(staff * K.hoursPerEmployeeWeek).toFixed(0)} h/wk`} />
-              <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
+              <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap.toFixed(1)}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
             </div>
             <div className="tw" style={{ paddingTop: 4 }}><table className="t">
               <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>

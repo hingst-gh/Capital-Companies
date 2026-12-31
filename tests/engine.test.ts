@@ -913,8 +913,11 @@ describe('computer-run companies', () => {
   it('gives a newcomer a share of household custom at the going price', () => {
     const s = newGame(6);
     build(s, 'F15');
-    advance(s, 60);
-    expect(s.flows.F15?.sold ?? 0).toBeGreaterThan(0);
+    advance(s, 56);
+    // Over four weeks, not one: buyers can skip a single week (the week unpaid tax turns into a loan) and catch up the next.
+    let sold = 0;
+    for (let i = 0; i < 4; i++) { advance(s, 1); sold += s.flows.F15?.sold ?? 0; }
+    expect(sold).toBeGreaterThan(0);
     expect(s.facilities[0].lastUtil).toBeGreaterThan(0.5);
   });
 

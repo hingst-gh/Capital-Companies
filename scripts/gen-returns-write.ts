@@ -11,7 +11,7 @@ for (const r of rows) {
   // A product the bot could not build or run alone tells us nothing.
   // Freight capacity (M28) is priced against the public carrier's fixed rate, so its carriers are left alone.
   // A store format the bot cannot run at a profit (it sites stores by wages, not shoppers) says nothing about store prices.
-  if (r.ret === undefined || !r.built || (isStore(r.id) && r.ret < 0.02) || r.id === 'M28' || !Number.isFinite(r.ret)) { delete next[r.id]; continue; }
+  if (r.ret === undefined || !r.built || (isStore(r.id) && r.ret < -0.1) || r.id === 'M28' || !Number.isFinite(r.ret)) { delete next[r.id]; continue; }
   seen.push(r.ret);
   const move = Math.max(-0.04, Math.min(0.04, step * (K.playerTargetReturn - r.ret)));
   const v = Math.max(K.aiTargetReturnRange[0] - K.aiTargetReturn, Math.min(K.aiTargetReturnRange[1] - K.aiTargetReturn, (next[r.id] ?? 0) + move));

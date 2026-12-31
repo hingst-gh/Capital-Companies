@@ -258,7 +258,12 @@ export function companyNameRefusal(name: string): string | null {
 /** What the player's company is called. The capital books keep calling it 'you' (see `keyOf`), so a new name changes nothing there. */
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
+/** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
+export const SAVE_SCHEMA = 3;
+
 export interface GameState {
+  /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
+  schema?: number;
   tick: number;
   /** The name the player gave the company. It stays through a reset. */
   companyName?: string;
@@ -379,6 +384,7 @@ export interface GameState {
 
 export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number } = {}): GameState {
   const s: GameState = {
+    schema: SAVE_SCHEMA,
     tick: 0,
     companyName: DEFAULT_COMPANY_NAME,
     rng: seed >>> 0 || 1,
@@ -408,6 +414,9 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   s.personal.cash -= inj;
   s.personal.invested += inj;
   post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  // The founding deposit counts toward what may go in untaxed; a realm set up with more than that starts with it cleared.
+  s.founder.run.putIn = inj;
+  if (opts.injection !== undefined) s.founder.run.freeIn = inj;
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
   ensureGround(s);

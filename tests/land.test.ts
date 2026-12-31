@@ -277,6 +277,7 @@ describe('old saves', () => {
     E.advance(s, 30);
     // Undo everything this version added: the land goes back into the building's book.
     const old = JSON.parse(JSON.stringify(E.packState(s))) as GameState;
+    delete old.schema;
     for (const f of old.facilities) { f.book += f.land!.cost; old.ledger.ppe += f.land!.cost; delete f.land; if (f.pnl) delete f.pnl.rent; }
     for (const c of [old, ...old.rivals!]) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) { delete (l as Partial<typeof l>).land; delete (l as Partial<typeof l>).rent; }
     // Computer-run companies' rent so far has to stay in their equity, or the stripped books would not balance.

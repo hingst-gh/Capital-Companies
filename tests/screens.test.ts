@@ -616,7 +616,7 @@ describe('company name and saved copies', () => {
     expect(E.resetCompany(s)).toBeNull();
     expect(s.companyName).toBe('Müller 3');
     const old = JSON.parse(packed(s)) as GameState;
-    delete old.companyName;
+    delete old.schema; delete old.companyName;
     expect(E.upgradeSave(old).companyName).toBe(E.DEFAULT_COMPANY_NAME);
   });
 

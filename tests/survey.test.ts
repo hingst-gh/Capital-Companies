@@ -481,6 +481,7 @@ describe('the realm with changing finds and moving people', () => {
     old.ledger.sga += held; old.ledger.surveys = 0;
     for (const c of [old, ...old.rivals!]) { delete (c.ledger as Partial<typeof c.ledger>).surveys; for (const h of c.history) delete (h.ledger as Partial<typeof h.ledger>).surveys; }
     old.surveys = [{ id: 1, city: 0, recipe: 'F1', ticksLeft: 0, expires: 40, grade: 0.6 }, { id: 2, city: 1, recipe: 'M1', ticksLeft: 2, grade: 0.8, reserve: 1_000_000 }] as unknown as GameState['surveys'];
+    old.schema = 2;
     E.upgradeSave(old);
     for (const c of old.cities!) expect('ore' in c).toBe(false);
     for (const id of E.ORES) expect(E.averageFind(old, id)).toBe(1);

@@ -236,6 +236,15 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
+### Entry tax on money put into a company (Drenin, 2026-12-31)
+- [x] `entryTax` / `takeEntryTax` / `entryFree`: everything a founder puts in over a company's life is counted (`run.putIn`); above the restart allowance it pays the exit tax curve, wherever the money came from
+- [x] Routes covered: deposits, new shares in the founder's own listed company, the cash put in at a reset; the founding deposit counts toward the allowance
+- [x] Free: the allowance, the restart grant, and cash that has just passed an exit tax (`run.freeIn`); buying other companies' shares and bonds is untouched
+- [x] Money taken out as a dividend and put back counts again
+- [x] The put-cash-in window shows the tax and how much may still go in free
+- [ ] Not a route today: paying company debt from personal money. If one is added it must go through `takeEntryTax`
+- [ ] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
+
 ### Restart grant on any reset (Drenin, 2026-12-31)
 - [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
@@ -410,6 +419,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 3. Fair order for purchases instead of first in line
 - [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
 - [ ] 5. Many human companies in one world
+  - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
 - [ ] 6. World stored in Postgres as rows
 - [ ] 7. Server with scheduled tick and announced order cutoff
 - [ ] 8. Cloud setup

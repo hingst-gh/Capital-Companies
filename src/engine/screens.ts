@@ -24,7 +24,7 @@ import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent 
 import { dateOf, equity } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { averageReserve } from './physical.ts';
-import { fatigueAt, resetPreview, restAt, restartAllowance, strainAt } from './progression.ts';
+import { entryFree, entryTax, fatigueAt, resetPreview, restAt, restartAllowance, strainAt } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, listingOf } from './shares.ts';
@@ -121,12 +121,15 @@ export interface InjectPreview {
   /** New shares a listed company gives for it. */
   newShares: number;
   partBefore: number; partAfter: number; companyCashAfter: number; ownCashAfter: number;
+  /** Entry tax on this deposit, what may still go in untaxed before it, and what has gone in so far. */
+  tax: number; freeLeft: number; putIn: number;
 }
 /** What putting the founder's own cash into the company would do. */
 export function injectPreview(s: GameState, amount: number): InjectPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
-  const t = trial(s), refusal = inject(t, amount), was = ownStake(s), now = ownStake(t);
-  return { amount, refusal, newShares: now.shares - was.shares, partBefore: was.part, partAfter: now.part, companyCashAfter: t.ledger.cash, ownCashAfter: t.personal.cash };
+  const t = trial(s), tax = entryTax(t, amount), putIn = t.founder?.run.putIn ?? 0, freeLeft = Math.max(0, entryFree(t) - putIn);
+  const refusal = inject(t, amount), was = ownStake(s), now = ownStake(t);
+  return { amount, refusal, newShares: now.shares - was.shares, partBefore: was.part, partAfter: now.part, companyCashAfter: t.ledger.cash, ownCashAfter: t.personal.cash, tax, freeLeft, putIn };
 }
 /** What selling new shares, or making a tender offer at a premium, would do: the engine's own quotes, with the cash each side is left with. */
 export function newSharesPreview(s: GameState, shares: number): ShareDeal & { refusal: string | null; companyCashAfter: number } {
@@ -205,7 +208,7 @@ function movesOf(s: GameState, own: OwnStake): MoneyMove[] {
   const spare = own.held - Math.floor(F.controlShare * own.shares) - 1;
   const n = largest(Math.min(spare, founderSaleQuote(s, 1).most), (k) => founderSaleQuote(s, k).error === null), one = founderSaleQuote(s, 1), sale = n > 0 ? founderSaleQuote(s, n) : null;
   return [
-    { id: 'inject', most, ownCash: -most || 0, companyCash: most, partAfter: put.partAfter, outsidePart: 0, refusal: put.refusal },
+    { id: 'inject', most, ownCash: -most || 0, companyCash: most - (most ? put.tax : 0), partAfter: put.partAfter, outsidePart: 0, refusal: put.refusal },
     { id: 'dividend', most: paid, ownCash: paid ? paying.toFounder : 0, companyCash: -paid || 0, partAfter: own.part, outsidePart: 1 - own.part, refusal: paying.refusal },
     { id: 'sell', most: n, ownCash: sale?.cash ?? 0, companyCash: 0, partAfter: sale?.founderAfter ?? own.part, outsidePart: 0, refusal: n > 0 ? null : one.error ?? 'Selling any shares would leave you with half of the company or less' },
   ];

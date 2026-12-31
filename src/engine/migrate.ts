@@ -1,8 +1,5 @@
-/**
- * Brings a save made by an older version up to date. Every step runs only when what it adds is missing, so calling it on a
- * current save changes nothing.
- */
-import { DEFAULT_COMPANY_NAME, companyNameRefusal } from './state.ts';
+/** Brings saves made by older versions up to date, one numbered shape at a time, and reads and writes copies of the game. */
+import { DEFAULT_COMPANY_NAME, SAVE_SCHEMA, companyNameRefusal } from './state.ts';
 import type { GameState } from './state.ts';
 import type { Ledger } from './ledger.ts';
 import { K } from '../data/constants.ts';
@@ -18,11 +15,20 @@ import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
 
-export function upgradeSave(s: GameState): GameState {
+const NEWER_SAVE = 'This saved game was made by a newer version of the game';
+export const DAMAGED_SAVE = 'This saved game is damaged and cannot be loaded';
+/** A save that must not be loaded. The message is a sentence for the player. */
+export class SaveRefused extends Error {}
+
+/**
+ * 0 to 1: saves from before shapes were numbered. They came from many versions, so each step here runs only when what it adds is
+ * missing. Finished: a save already numbered 1 never comes through here, so anything new to add to saves needs its own entry below.
+ */
+function upgradeUnnumbered(s: GameState): void {
   s.companyName ??= DEFAULT_COMPANY_NAME;
   for (const f of s.facilities) f.city ??= 0;
   // Accounts added since the save was made start at nothing, for every company and in every past close.
-  const open = (l: Ledger): void => { l.freight ??= 0; l.land ??= 0; l.rent ??= 0; l.surveys ??= 0; };
+  const open = (l: Ledger): void => { l.freight ??= 0; l.land ??= 0; l.rent ??= 0; };
   for (const c of [s, ...(s.rivals ?? [])]) { open(c.ledger); for (const h of c.history) open(h.ledger); }
   // Saves from before the city map: redraw the cities.
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
@@ -33,11 +39,6 @@ export function upgradeSave(s: GameState): GameState {
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
-  // Cities used to hold a stock of each mineral. Finds now follow what the whole realm digs and searches for.
-  for (const c of s.cities ?? []) delete (c as { ore?: unknown }).ore;
-  ensureGround(s);
-  // Offers used to lapse. Now everything an old save had found or ordered is one round that waits for its review.
-  for (const x of s.surveys ?? []) delete (x as { expires?: number }).expires;
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;
@@ -53,12 +54,54 @@ export function upgradeSave(s: GameState): GameState {
     if (x > 0) { post(s.ledger, { land: x, ppe: -x }); f.book -= x; }
   }
   if (landless) { recountLand(s); publishLand(s, { settle: true }); }
+}
+
+/**
+ * Shape 1 to 2: the tax on personal money put into a company counts what has gone in this run. A save from before it has
+ * no count, so everything put in so far is taken as this run's and as already cleared: none of it is taxed after the fact,
+ * and the company does not get a second tax-free allowance on top of it.
+ */
+function upgradeEntryTax(s: GameState): void {
+  const run = s.founder?.run;
+  if (!run || run.putIn !== undefined) return;
+  run.putIn = Math.max(0, s.personal?.invested ?? 0);
+  run.freeIn ??= run.putIn;
+}
+
+/**
+ * Shape 2 to 3: minerals follow what the whole realm digs and searches for instead of a stock in each city, and surveys come in
+ * rounds that wait for a review. Everything an old save had found or ordered becomes one round: finds no longer lapse, and as
+ * their fees were expenses when they were paid, nothing is held for them. What else came with this (the public list, prices
+ * asked for land, a founder's own survey limit) starts out missing.
+ */
+function upgradeFinds(s: GameState): void {
+  for (const c of [s, ...(s.rivals ?? [])]) { c.ledger.surveys ??= 0; for (const h of c.history) h.ledger.surveys ??= 0; }
+  linkRealm(s); // computer-run mines need their cities to be counted
+  for (const c of s.cities ?? []) delete (c as { ore?: unknown }).ore;
+  ensureGround(s);
+  for (const x of s.surveys ?? []) { delete (x as { expires?: number }).expires; x.fee ??= 0; }
+}
+
+/** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeFinds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+
+/** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
+export function checkSchema(s: { schema?: unknown }): number {
+  const n = s.schema === undefined ? 0 : s.schema;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new SaveRefused(DAMAGED_SAVE);
+  if (n > SAVE_SCHEMA) throw new SaveRefused(NEWER_SAVE);
+  return n;
+}
+/** Makes a loaded save ready to play: every upgrade it has not had, in order. Throws `SaveRefused`, changing nothing, on a newer save. */
+export function upgradeSave(s: GameState): GameState {
+  for (let n = checkSchema(s); n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
+  linkRealm(s); // a save leaves out what computer-run companies share with the player
   return s;
 }
 
 // --- a copy to keep -------------------------------------------------------------------------
 const SAVE_GAME = 'capital-companies', SAVE_FORMAT = 1;
-const NOT_A_SAVE = 'This is not a saved game of Capital Companies', DAMAGED = 'This saved game is damaged and cannot be loaded';
+const NOT_A_SAVE = 'This is not a saved game of Capital Companies';
 
 /** The whole game as text, to keep outside the browser. */
 export function exportSave(s: GameState): string {
@@ -82,15 +125,17 @@ export function importSave(text: string): GameState | string {
   let file: unknown;
   try { file = JSON.parse(text); } catch { return NOT_A_SAVE; }
   if (!isObject(file) || file.game !== SAVE_GAME || !isWhole(file.format)) return NOT_A_SAVE;
-  if ((file.format as number) > SAVE_FORMAT) return 'This saved game was made by a newer version of the game';
+  if ((file.format as number) > SAVE_FORMAT) return NEWER_SAVE;
   const raw = file.state;
-  if (!hasCompanyParts(raw) || !isObject(raw) || !isWhole(raw.rng) || !isObject(raw.market) || raw.ai !== undefined) return DAMAGED;
-  if (raw.rivals !== undefined && !(Array.isArray(raw.rivals) && raw.rivals.every((r) => hasCompanyParts(r) && isObject(r) && isObject(r.ai)))) return DAMAGED;
-  if (typeof raw.companyName !== 'string' || companyNameRefusal(raw.companyName)) delete raw.companyName;
+  // Before looking at its parts: a newer shape may not have them.
+  try { if (isObject(raw)) checkSchema(raw); } catch (e) { return (e as SaveRefused).message; }
+  if (!hasCompanyParts(raw) || !isObject(raw) || !isWhole(raw.rng) || !isObject(raw.market) || raw.ai !== undefined) return DAMAGED_SAVE;
+  if (raw.rivals !== undefined && !(Array.isArray(raw.rivals) && raw.rivals.every((r) => hasCompanyParts(r) && isObject(r) && isObject(r.ai)))) return DAMAGED_SAVE;
+  if (typeof raw.companyName !== 'string' || companyNameRefusal(raw.companyName)) raw.companyName = DEFAULT_COMPANY_NAME;
   try {
     const s = upgradeSave(raw as unknown as GameState);
     for (const c of companiesOf(s)) assertBalanced(c.ledger);
     assertCapitalConserved(s);
     return s;
-  } catch { return DAMAGED; }
+  } catch { return DAMAGED_SAVE; }
 }

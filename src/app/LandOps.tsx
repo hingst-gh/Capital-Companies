@@ -104,17 +104,19 @@ function AskWindow({ s, plot, worth, act, onClose }: { s: GameState; plot: Plot;
 function ReviewWindow({ s, act, finds, onClose }: { s: GameState; act: Act; finds: E.FindRow[]; onClose: () => void }) {
   const [picked, setPicked] = useState<Record<number, Tenure>>({}), takes = finds.flatMap((f) => (picked[f.id] ? [{ id: f.id, tenure: picked[f.id] }] : [])), q = E.reviewPreview(s, takes), f = finds[0];
   if (!f) return null;
+  // A round is one search of one city, but a save from before rounds can hold several.
+  const mixed = finds.some((x) => x.product !== f.product || x.city !== f.city);
   const options: [Tenure | 'pass', string][] = [['pass', 'PASS'], ...(LAND.allowBuy ? [['buy', 'BUY'] as [Tenure, string]] : []), ...(LAND.allowRent ? [['rent', 'RENT'] as [Tenure, string]] : [])];
   return (
-    <Window title={`${f.name}, ${f.cityName}`} cue={many(finds.length, 'find')} onClose={onClose} strip={<Strip cells={[
-      ['Buy one', money(f.claimCost), 'land price'], ['Rent one', money(f.claimRent), 'a week'], ['You take', String(takes.length), `of ${finds.length}`], ['Paid now', money(q.cost), 'for land'],
+    <Window title={mixed ? 'Survey finds' : `${f.name}, ${f.cityName}`} cue={many(finds.length, 'find')} onClose={onClose} strip={<Strip cells={[
+      ['Buy one', mixed ? '–' : money(f.claimCost), mixed ? 'see below' : 'land price'], ['Rent one', mixed ? '–' : money(f.claimRent), mixed ? 'see below' : 'a week'], ['You take', String(takes.length), `of ${finds.length}`], ['Paid now', money(q.cost), 'for land'],
     ]} />} confirm={{ label: takes.length ? `TAKE ${takes.length}, PASS ON ${q.passed}` : 'PASS ON ALL', refusal: q.refusal, run: () => doing(act, onClose)(E.reviewSurvey(s, takes)) }}>
       {finds.map((x) => (
-        <Setting key={x.id} label={<>Grade <span className="good">{pct(x.grade, 0)}</span></>} note={x.deposit === null ? 'farmland' : `deposit ${pct(x.deposit, 0)} of average`}>
+        <Setting key={x.id} label={<>{mixed && `${x.name}, ${x.cityName} · `}Grade <span className="good">{pct(x.grade, 0)}</span></>} note={`${x.deposit === null ? 'farmland' : `deposit ${pct(x.deposit, 0)} of average`}${mixed ? ` · ${money(x.claimCost)} or ${money(x.claimRent)} a week` : ''}`}>
           <Choice label={`Find of grade ${pct(x.grade, 0)}`} value={picked[x.id] ?? 'pass'} options={options} set={(v) => { const next = { ...picked }; if (v === 'pass') delete next[x.id]; else next[x.id] = v; setPicked(next); }} />
         </Setting>
       ))}
-      <Ln label={`Land each takes, in ${E.DISTRICT_NAMES[homeDistrict(f.product)]}`}>{area(f.units)} units</Ln>
+      {!mixed && <Ln label={`Land each takes, in ${E.DISTRICT_NAMES[homeDistrict(f.product)]}`}>{area(f.units)} units</Ln>}
       {q.weekly > 0 && <Ln label="Rent a week">{usd(q.weekly)}</Ln>}
       {!q.refusal && <><Ln label="Survey fee kept with the land">{usd(q.kept)}</Ln><Ln label="Survey fee written off">{usd(q.lost)}</Ln></>}
       <Ln label="Company cash afterwards">{usd(q.companyCashAfter)}</Ln>

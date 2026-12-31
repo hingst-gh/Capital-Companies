@@ -12,7 +12,8 @@
     "playtest": "node scripts/playtest.ts",
     "gen:returns": "sh scripts/gen-returns.sh",
     "playtest:reset": "node scripts/progression.ts",
-    "gen:labor": "node scripts/gen-labor.ts"
+    "gen:labor": "node scripts/gen-labor.ts",
+    "watch:report": "node scripts/watch.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

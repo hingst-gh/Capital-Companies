@@ -18,26 +18,23 @@ import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../
 import { byCity, byProduct, num, pick } from './plain.ts';
 import { ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
-import { closedPeriod, fullStatement } from './statements.ts';
+import type { Period } from './rules.ts';
+import { closedStatements, fullStatement, lastMonthEnd, TICKS } from './statements.ts';
 
-const ticks = { month: K.ticksPerMonth, quarter: K.ticksPerQuarter, year: K.ticksPerYear };
-type Period = keyof typeof ticks;
-const perPeriod = <T>(of: (weeks: number) => T): Record<Period, T> => ({ month: of(ticks.month), quarter: of(ticks.quarter), year: of(ticks.year) });
-const lastMonthEnd = (c: GameState): number => Math.floor(c.tick / ticks.month) * ticks.month;
+const perPeriod = <T>(of: (period: Period) => T): Record<Period, T> => ({ month: of('month'), quarter: of('quarter'), year: of('year') });
 
 // --- money ----------------------------------------------------------------------------------
 function moneyView(c: GameState) {
-  const end = lastMonthEnd(c), closed = (from: number, to: number) => { const st = closedPeriod(c, from, to); return st && fullStatement(st); };
-  const year = E.trailing(c, ticks.year), weeks = Math.max(ticks.month, year.toTick - year.fromTick), l = c.ledger;
+  const end = lastMonthEnd(c), year = E.trailing(c, TICKS.year), weeks = Math.max(TICKS.month, year.toTick - year.fromTick), l = c.ledger;
   const invested = E.equity(l) - l.revolver - l.overdraft - l.taxLoan - l.acquisitionLoan, before = c.history.find((h) => h.tick === c.tick - 1);
   return {
     ...pick(l, 'cash', 'inventory'), cashLastWeek: before ? num(l.cash - before.ledger.cash) : null,
-    returnOnCapital: invested > 0 ? num((year.income.ebit * (1 - K.corpTaxRate) * ticks.year) / weeks / invested) : null,
+    returnOnCapital: invested > 0 ? num((year.income.ebit * (1 - K.corpTaxRate) * TICKS.year) / weeks / invested) : null,
     tax: { accrued: num(-l.taxesPayable), due: num(-l.taxesDuePriorYear), graceWeeksLeft: c.tax.graceTicksLeft, loan: num(-l.taxLoan), loanWeeksLeft: c.taxLoan.ticksLeft },
     creditLimit: num(E.creditLimit(c)),
     statements: {
       toDate: fullStatement(E.sinceStart(c)),
-      ...perPeriod((n) => ({ current: closed(end - n, end), prior: closed(end - 2 * n, end - n), yearAgo: closed(end - ticks.year - n, end - ticks.year) })),
+      ...perPeriod((period) => closedStatements(c, period, end)),
     },
   };
 }
@@ -72,8 +69,8 @@ function machinesView(c: GameState, f: Facility) {
 }
 function siteResults(c: GameState, f: Facility) {
   const end = lastMonthEnd(c);
-  return perPeriod((n) => {
-    const r = end >= n ? E.siteResult(c, f, end - n, end) : E.siteResult(c, f, 0, c.tick);
+  return perPeriod((period) => {
+    const n = TICKS[period], r = end >= n ? E.siteResult(c, f, end - n, end) : E.siteResult(c, f, 0, c.tick);
     return pick(r, 'output', 'materials', 'wages', 'maintenance', 'depreciation', 'propertyTax', 'rent', 'directCost', 'contribution', 'margin', 'returnOnBook', 'ticks');
   });
 }

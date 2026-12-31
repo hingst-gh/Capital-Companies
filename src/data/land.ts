@@ -85,7 +85,7 @@ export const LAND = {
   rentRiseCap: 0.005,
   /** Lost on every sale of land. */
   sellFee: 0.05,
-  /** Weekly tax on idle land as a share of its market value, or of the price paid to another company for it; the weeks until the city takes it back, and what it then pays. */
+  /** Weekly tax on idle land as a share of its market value, or of the price paid to another company for it when that is higher; the weeks until the city takes it back, and what it then pays. */
   holdingTax: 0.002,
   idleWeeks: 48,
   idleRefund: 0.7,

@@ -35,7 +35,7 @@ export function TenureToggle({ value, set }: { value: Tenure; set: (t: Tenure) =
   if (!LAND.allowBuy || !LAND.allowRent) return null;
   return <div className="seg" style={{ minWidth: 140 }}>{(['buy', 'rent'] as const).map((t) => <button key={t} className={value === t ? 'on' : ''} style={{ height: 32 }} aria-pressed={value === t} onClick={() => set(t)}>{t.toUpperCase()}</button>)}</div>;
 }
-const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value (or of the price paid to another company) a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
+const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value (or of the price paid to another company, if higher) a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
 
 /** Whether a crop likes the city's climate, and what it costs when it does not. Nothing for other buildings. */
 export function ClimateNote({ s, id, city, f }: { s: GameState; id: ProductId; city: number; f?: Facility }) {
@@ -88,8 +88,8 @@ export function LandBlock({ s, id, city, pick, set }: { s: GameState; id: Produc
       {plots.length > 0 && <>
         <div className="lbl" style={{ margin: '8px 0 4px' }}>Or build on land we hold here</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{plots.map((p) => (
-          <button key={p.id} className={'btn sm' + (plot === p ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot === p}
-            onClick={() => set(plot === p ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
+          <button key={p.id} className={'btn sm' + (plot?.id === p.id ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot?.id === p.id}
+            onClick={() => set(plot?.id === p.id ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
             {DISTRICT_NAME[p.district]} · {units(p.owned + p.rented)} units {p.owned > 0 ? 'bought' : 'rented'}{p.find ? ` · ${findText(p.find)}` : ''}
           </button>
         ))}</div>

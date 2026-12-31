@@ -439,12 +439,15 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
     const best = where ?? b.cities.reduce((a, c) => (c.roic > a.roic + 1e-12 ? c : a), b.cities[0]).city;
     return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best), room: b.local ? b.roomByCity[best] : b.room };
   }).sort((a, b) => (where === null ? a.e.capex - b.e.capex : b.e.roic - a.e.roic)), [s, s.tick, s.facilities.length, where]);
-  const city = cityPick ?? where ?? (sel ? E.bestCityFor(s, sel) : 0);
+  // Land surveyed for this product decides the city, unless the player picked one.
+  const city = cityPick ?? where ?? (sel ? s.plots?.find((p) => p.find?.recipe === sel)?.city ?? E.bestCityFor(s, sel) : 0);
   const brief = sel ? E.buildBrief(s, sel) : null;
   const roomText = (r: number) => (r > 0.005 ? `${pct(r)} short` : r < -0.005 ? `${pct(-r)} over` : 'in balance');
   // The district and lease chosen carry over from city to city, unless the city has no such district. A plot stands in one city.
-  const plot = site?.plot && s.plots?.includes(site.plot) && site.plot.city === city ? site.plot : undefined;
-  const spot: SitePick = plot ? { ...site!, plot } : { district: sel ? (site && !site.plot && E.districtOf(s, city, site.district) ? site.district : homeDistrict(sel)) : 'industrial', tenure: site?.tenure ?? E.defaultTenure() };
+  const here = (s.plots ?? []).filter((p) => p.city === city), plot = site?.plot && here.find((p) => p.id === site.plot!.id);
+  // Until the player picks land, a plot we hold here comes first, so it is not left idle for the city to take back.
+  const held = !site && sel ? here.find((p) => p.find?.recipe === sel) ?? here.find((p) => !p.find && p.district === homeDistrict(sel)) : undefined;
+  const spot: SitePick = plot ? { ...site!, plot } : held ? { district: held.district, tenure: held.owned > 0 ? 'buy' : 'rent', plot: held } : { district: sel ? (site && !site.plot && E.districtOf(s, city, site.district) ? site.district : homeDistrict(sel)) : 'industrial', tenure: site?.tenure ?? E.defaultTenure() };
   const roiIn = (c: number) => (sel ? E.estimate(s, sel, 1, 100, true, 0, c, undefined, { district: E.districtOf(s, c, spot.district) ? spot.district : homeDistrict(sel), tenure: spot.tenure }).roic : NaN);
   const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city, undefined, spot) : null;
   const now = sel ? payNow(s, sel, city, spot) : 0;

@@ -7,6 +7,8 @@ import type { Facility, GameState } from './state.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
+import { laborSkill, spanFactors } from './skills.ts';
+import type { Spans } from './skills.ts';
 import { freightForKm } from './economy.ts';
 
 /** Base build cost for a level, before the k-th site step. */
@@ -242,14 +244,19 @@ export function adminRateAt(ratio: number): number {
   const under = K.adminFloorRate + (K.adminBaseRate - K.adminFloorRate) * Math.pow(Math.min(1, Math.max(0, ratio)), K.adminUnderPower);
   return under + K.adminOverScale * (Math.exp(K.adminOverK * Math.max(0, ratio - 1)) - 1);
 }
-export interface Complexity { total: number; cap: number; ratio: number; adminRate: number }
+export interface Complexity {
+  /** Load and cap in Complexity units. The cap is what this founder can run of a company shaped like this one. */
+  total: number; cap: number; ratio: number; adminRate: number;
+  /** The load by the span that carries it, before the founder's skills are counted. */
+  parts: Spans;
+}
 /** How much of an Employee's work counts at a given Complexity load: all of it up to the cap, less beyond. */
 export function laborValueAt(ratio: number): number {
   return Math.exp(-K.overCapLaborK * Math.max(0, ratio - 1));
 }
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
-  if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate };
+  if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
   const recipes = new Set<ProductId>();
   const domains = new Set<string>();
   let sites = 0;
@@ -269,9 +276,14 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   }
   const vertical = K.cuPerExtraRecipe * Math.max(0, recipes.size - 1);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
-  const total = sector * (sites + labor + vertical);
-  const ratio = total / K.cuCap;
-  return { total, cap: K.cuCap, ratio, adminRate: adminRateAt(ratio) };
+  const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
+  const total = parts.workforce + parts.footprint + parts.vertical;
+  // Each span of the founder carries its own kind of load: a span at twice the starting level carries twice as much.
+  const g = spanFactors(s);
+  const felt = parts.workforce / g.workforce + parts.footprint / g.footprint + parts.vertical / g.vertical;
+  const ratio = felt / K.cuCap;
+  const cap = felt > 0 ? (K.cuCap * total) / felt : (K.cuCap * (g.workforce + g.footprint + g.vertical)) / 3;
+  return { total, cap, ratio, adminRate: adminRateAt(ratio), parts };
 }
 
 export function netPpe(s: GameState): number {
@@ -317,7 +329,8 @@ export function naturalQuality(recipe: ProductId): number {
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {
   const t = tunedRecipes()[recipe];
   const w = t.def.qualityWeights;
-  const quality = naturalQuality(recipe);
+  // A player's workforce is as skilled as the founder's expertise in the industry makes it.
+  const quality = naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard);
   const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));

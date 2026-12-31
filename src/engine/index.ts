@@ -12,3 +12,5 @@ export * from './rivals.ts';
 export * from './population.ts';
 export * from './freight.ts';
 export * from './brief.ts';
+export * from './skills.ts';
+export * from './progression.ts';

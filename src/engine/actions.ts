@@ -35,7 +35,8 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: [], machineWant: 0, stance: 'standard', paused: false, condition: 1,
-    site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
+    // Only land is prospected. A lender's capital fit is not a roll of the dice.
+    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   s.facilities.push(f);

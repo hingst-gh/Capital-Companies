@@ -14,6 +14,7 @@ import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
 import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
+import { FounderPanel } from './Founder.tsx';
 
 const SAVE_KEY = 'capital-companies-sandbox-v1';
 const UI_KEY = 'capital-companies-ui-v1';
@@ -1336,7 +1337,8 @@ function Me({ s, act, reset }: { s: GameState; act: Act; reset: () => void }) {
       <Sec title="Across the corporate veil" right="injection or dividend only" />
       <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="veil-amount" value={amount} set={setAmount} />
         <button className="btn pri" onClick={() => act(E.inject(s, cents))}>INJECT</button><button className="btn" onClick={() => act(E.payDividend(s, cents))}>DIVIDEND</button></div>
-      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Brokerage, jobs, skills and education arrive in later slices.</div>
+      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Brokerage, jobs and education arrive in later slices.</div>
+      <FounderPanel s={s} onReset={act} />
       <Sec title="Sandbox" />
       <div className="acts">{confirm
         ? <><button className="btn pri" onClick={() => { setConfirm(false); reset(); }}>CONFIRM NEW GAME</button><button className="btn" onClick={() => setConfirm(false)}>CANCEL</button></>

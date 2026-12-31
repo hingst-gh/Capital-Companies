@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "playtest": "node scripts/playtest.ts",
+    "playtest:reset": "node scripts/progression.ts",
     "gen:labor": "node scripts/gen-labor.ts"
   },
   "devDependencies": {

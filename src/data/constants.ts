@@ -140,6 +140,54 @@ export const K = {
   adminOverK: 3,
   /** Past the cap each Employee's work counts for e^(-overCapLaborK x share over the cap) of its normal value. */
   overCapLaborK: 1,
+  // --- founder skills, learning and reset (numbers are stand-ins until playtested) ----------
+  /** Every founder starts each management span at this level; the Complexity cap is cuCap at this level and grows in step. */
+  skillStart: 10,
+  /** Levels a span gains in a month of full strain at the starting level and normal learning speed. */
+  skillBaseMonthly: 0.125,
+  /** A higher level learns slower: gains are scaled by (skillStart / level)^skillResistPower. */
+  skillResistPower: 1,
+  /** Learning by load against the cap: a trickle when coasting, full from strainFullAt, a little less in chaos. */
+  strainFloor: 0.1,
+  strainFullAt: 0.95,
+  strainPower: 3,
+  strainChaosFrom: 1.3,
+  strainChaos: 0.9,
+  /** Industry expertise: levels gained in a month of full strain by a newcomer, and how fast that slows. */
+  expertiseBaseMonthly: 1,
+  expertiseEase: 10,
+  /** A trade is learned by doing it: expertise earns at least this share of its full rate however lightly the company runs. */
+  expertiseStrainFloor: 0.5,
+  /** Workforce skill (the labor part of quality) runs from skillNovice toward skillMaster; halfway at expertiseHalf levels. */
+  skillNovice: 0.45,
+  skillMaster: 0.75,
+  expertiseHalf: 20,
+  /** The capital part of a financial company's quality until capital markets give it a real solvency cushion. Never rolled. */
+  financeCapitalFit: 0.65,
+  /** Pay stance shifts workforce skill by this much. */
+  stanceSkillOffset: { budget: -0.1, standard: 0, elite: 0.1 },
+  /** Store staff soften a high price by reliefPerSkill x (skill - reliefSkillZero), up to reliefMax of the markup. */
+  reliefSkillZero: 0.45,
+  reliefPerSkill: 2,
+  reliefMax: 0.6,
+  /** A reset pays a bonus only after this many months closed at or above this load against the cap (full learning starts at the same point). */
+  resetGateRatio: 0.95,
+  resetGateMonths: 1,
+  /** Learning speed earned per unit of relative skill growth over the run (5% growth gives 2.5% speed at 0.5). */
+  resetConversion: 0.5,
+  /** Giving up cash at exit lifts the bonus by up to resetCashTopUp: x (1 + top-up x share given^resetCashPower). */
+  resetCashTopUp: 0.2,
+  resetCashPower: 0.5,
+  /** Reserve balancing tool, off at 0: the bonus of reset n is divided by 1 + resetTaper x (n - 1). */
+  resetTaper: 0,
+  /** Spreading the bonus: every span gets at least resetFloor of it, and shares pass through ^resetConcave. */
+  resetFloor: 0.15,
+  resetConcave: 0.85,
+  /** Winding up: buildings sell at this share of net book value and stock at this share of cost. */
+  resetAssetFloor: 0.85,
+  resetInventoryFloor: 0.8,
+  /** Personal tax, charged only at exit, on what the run earned the founder: [gain up to, rate]. */
+  exitTaxBrackets: [[1_000_000_00, 0.15], [10_000_000_00, 0.3], [Number.MAX_SAFE_INTEGER, 0.45]] as [number, number][],
   sgaFixedWeekly: 100_00,
   sgaRevenueShare: 0.03,
 

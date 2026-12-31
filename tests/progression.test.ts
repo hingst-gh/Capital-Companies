@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { K } from '../src/data/constants.ts';
+import {
+  ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
+  payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, setMachineWant, skillAt, spreadOf, strainAt,
+} from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+
+const rich = { personalCash: 900_000_000_00, injection: 800_000_000_00 };
+function build(s: GameState, recipe: ProductId, city?: number): void {
+  expect(buildEmpty(s, recipe, city)).toBeNull();
+  const f = s.facilities[s.facilities.length - 1];
+  setMachineWant(s, f.id, normalMachines(f.recipe, f.level));
+}
+/** Builds cafes until the company sits at or just over its cap. */
+function fillToCap(s: GameState, recipe: ProductId = 'F18'): void {
+  while (complexity(s).ratio < 1.02) build(s, recipe);
+}
+const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+
+describe('learning', () => {
+  it('earns a trickle when coasting, the full rate at the cap, and no more for reckless overload', () => {
+    expect(strainAt(0)).toBeCloseTo(K.strainFloor);
+    expect(strainAt(0.5)).toBeLessThan(0.25);
+    expect(strainAt(0.8)).toBeLessThan(strainAt(0.95));
+    expect(strainAt(0.95)).toBe(1);
+    expect(strainAt(1.15)).toBe(1);
+    expect(strainAt(2)).toBeLessThanOrEqual(1);
+    // Higher levels come slower.
+    expect(resistanceAt(K.skillStart)).toBe(1);
+    expect(resistanceAt(2 * K.skillStart)).toBeLessThan(resistanceAt(1.5 * K.skillStart));
+  });
+
+  it('grows the spans a company actually strains, much faster at the cap than when coasting', () => {
+    const small = newGame(1, rich);
+    build(small, 'F18');
+    advance(small, 48);
+    const big = newGame(1, rich);
+    fillToCap(big);
+    advance(big, 48);
+    const gain = (g: GameState) => sum(founderOf(g).skills) - 3 * K.skillStart;
+    expect(gain(small)).toBeGreaterThan(0);
+    expect(gain(big)).toBeGreaterThan(3 * gain(small));
+    // A chain of one kind of shop is footprint: that span grows most, and vertical not at all.
+    const k = founderOf(big).skills;
+    expect(k.footprint).toBeGreaterThan(k.workforce);
+    expect(k.vertical).toBe(K.skillStart);
+    // Expertise comes only in the industry worked in.
+    expect(founderOf(big).expertise.FOOD_BEV_HOSPITALITY!).toBeGreaterThan(0);
+    expect(founderOf(big).expertise.FINANCIAL_SERVICES).toBeUndefined();
+    expect(founderOf(big).run.monthsAtCap).toBeGreaterThan(0);
+    expect(founderOf(small).run.monthsAtCap).toBe(0);
+  }, 60_000);
+
+  it('learns nothing with no company, and a faster learner gains more', () => {
+    const idle = newGame(1, rich);
+    advance(idle, 8);
+    expect(sum(founderOf(idle).skills)).toBe(3 * K.skillStart);
+    const a = newGame(1, rich), b = newGame(1, rich);
+    founderOf(b).speed.footprint = 2;
+    for (const g of [a, b]) { fillToCap(g); advance(g, 12); }
+    const gained = (g: GameState) => founderOf(g).skills.footprint - K.skillStart;
+    expect(gained(b)).toBeGreaterThan(1.8 * gained(a));
+  }, 60_000);
+});
+
+describe('the Complexity cap grows with the founder', () => {
+  it('carries more of the load a span has grown for, and leaves a new founder at the base cap', () => {
+    const g = newGame(1, rich);
+    for (let i = 0; i < 6; i++) build(g, 'F18');
+    const before = complexity(g);
+    expect(before.cap).toBeCloseTo(K.cuCap, 6);
+    founderOf(g).skills.footprint = 2 * K.skillStart;
+    const after = complexity(g);
+    expect(after.total).toBeCloseTo(before.total, 6);
+    expect(after.ratio).toBeLessThan(before.ratio * 0.6);
+    expect(after.cap).toBeGreaterThan(before.cap * 1.6);
+    // A span the company does not lean on helps it little.
+    founderOf(g).skills = { workforce: K.skillStart, footprint: K.skillStart, vertical: 2 * K.skillStart };
+    expect(complexity(g).ratio).toBeCloseTo(before.ratio, 6);
+    expect(baseCap(founderOf(g).skills)).toBeCloseTo(K.cuCap * 4 / 3, 6);
+  });
+});
+
+describe('skill sets quality', () => {
+  it('starts a newcomer below a seasoned company and passes it with expertise', () => {
+    const g = newGame(1, rich);
+    const seasoned = K.stanceSkill.standard;
+    expect(laborSkill(g, 'K1')).toBeLessThan(seasoned);
+    expect(skillAt(K.expertiseHalf / 2)).toBeCloseTo(seasoned, 6);
+    founderOf(g).expertise.FINANCIAL_SERVICES = 60;
+    expect(laborSkill(g, 'K1')).toBeGreaterThan(seasoned);
+    // Expertise is by industry, and pay still shifts it.
+    expect(laborSkill(g, 'F18')).toBeLessThan(seasoned);
+    expect(laborSkill(g, 'K1', 'elite')).toBeGreaterThan(laborSkill(g, 'K1'));
+    // Computer-run companies stay at the standard numbers.
+    expect(laborSkill(g.rivals![0], 'K1')).toBe(seasoned);
+  });
+
+  it('shows in what a building makes and in the build estimate, most where labor carries the quality', () => {
+    const made = (expertise: number, recipe: ProductId) => {
+      const g = newGame(1, { ...rich, expertise });
+      build(g, recipe);
+      advance(g, 16);
+      return { q: g.facilities[0].lastQuality, est: estimate(g, recipe).quality };
+    };
+    const novice = made(0, 'K1'), expert = made(60, 'K1');
+    expect(expert.q).toBeGreaterThan(novice.q + 10);
+    expect(expert.est).toBeGreaterThan(novice.est + 10);
+  }, 60_000);
+
+  it('lets skilled store staff soften a high price, as pay alone used to', () => {
+    const g = newGame(1, { ...rich, expertise: K.expertiseHalf / 2 });
+    build(g, 'C3');
+    const f = g.facilities[0];
+    // At a seasoned company's skill the numbers match the old pay-stance table.
+    f.stance = 'budget'; expect(priceRelief(g, f)).toBeCloseTo(0, 6);
+    f.stance = 'standard'; expect(priceRelief(g, f)).toBeCloseTo(0.2, 6);
+    f.stance = 'elite'; expect(priceRelief(g, f)).toBeCloseTo(0.4, 6);
+    founderOf(g).expertise.MEDIA_CREATIVE_RETAIL = 0;
+    f.stance = 'standard'; expect(priceRelief(g, f)).toBe(0);
+    founderOf(g).expertise.MEDIA_CREATIVE_RETAIL = 200;
+    expect(priceRelief(g, f)).toBeGreaterThan(0.4);
+    expect(priceRelief(g, f)).toBeLessThanOrEqual(K.reliefMax);
+  });
+});
+
+describe('company reset', () => {
+  it('spreads a bonus with diminishing returns, so an even spread earns the most in total', () => {
+    const even = spreadOf({ workforce: 1, footprint: 1, vertical: 1 });
+    expect(even.workforce).toBeCloseTo(1, 6);
+    const one = spreadOf({ footprint: 1 });
+    const two = spreadOf({ footprint: 1, workforce: 1 });
+    expect(one.footprint).toBeGreaterThan(two.footprint);
+    expect(two.footprint).toBeGreaterThan(even.footprint);
+    expect(one.workforce).toBeGreaterThan(0);
+    expect(sum(even)).toBeGreaterThan(sum(two));
+    expect(sum(two)).toBeGreaterThan(sum(one));
+  });
+
+  it('taxes only what the run earned, more steeply as it grows', () => {
+    expect(exitTax(0)).toBe(0);
+    expect(exitTax(100_000_00)).toBe(15_000_00);
+    expect(exitTax(20_000_000_00) / 20_000_000_00).toBeGreaterThan(exitTax(2_000_000_00) / 2_000_000_00);
+  });
+
+  it('pays no bonus to a company that never reached its cap, and still lets it reset', () => {
+    const g = newGame(1, rich);
+    build(g, 'F18');
+    advance(g, 24);
+    const p = resetPreview(g, 0.5);
+    expect(p.growth).toBeGreaterThan(0);
+    expect(p.eligible).toBe(false);
+    expect(p.points).toBe(0);
+    expect(resetCompany(g)).toBeNull();
+    expect(founderOf(g).speed).toEqual({ workforce: 1, footprint: 1, vertical: 1 });
+    expect(g.facilities.length).toBe(0);
+  }, 60_000);
+
+  it('winds the company up with balanced books, keeps the skills, and pays the bonus on relative growth', () => {
+    const g = newGame(1, rich);
+    fillToCap(g);
+    advance(g, 60);
+    payDividend(g, 1_000_00);
+    const fo = founderOf(g);
+    const skills = { ...fo.skills }, expertise = { ...fo.expertise };
+    const cashBefore = g.personal.cash;
+    const growth = baseCap(fo.skills) / K.cuCap - 1;
+    const plain = resetPreview(g), giving = resetPreview(g, 1), p = resetPreview(g, 0.25, { footprint: 2, workforce: 1, vertical: 1 });
+    expect(plain.eligible).toBe(true);
+    expect(plain.growth).toBeCloseTo(growth, 9);
+    expect(plain.points).toBeCloseTo(K.resetConversion * growth, 9);
+    // Giving up cash lifts the bonus by at most the top-up, with the first dollars counting most.
+    expect(giving.points / plain.points).toBeCloseTo(1 + K.resetCashTopUp, 9);
+    expect(p.points / plain.points).toBeCloseTo(1 + K.resetCashTopUp * 0.5, 9);
+    expect(giving.payout).toBe(0);
+    expect(p.proceeds).toBe(p.assets + p.stock + p.cash - p.debts);
+    expect(p.payout).toBe(p.proceeds - p.given - p.tax);
+    // This company lost money against what was put in, so there is no exit tax.
+    expect(p.tax).toBe(0);
+
+    expect(resetCompany(g, { give: 0.25, weights: { footprint: 2, workforce: 1, vertical: 1 }, injection: 100_000_000_00 })).toBeNull();
+    assertBalanced(g.ledger);
+    for (const a of ACCOUNTS) expect(g.ledger[a]).toBe(a === 'cash' ? 100_000_000_00 : a === 'paidIn' ? -100_000_000_00 : 0);
+    expect(g.personal.cash).toBe(cashBefore + p.payout - 100_000_000_00);
+    expect(g.facilities.length).toBe(0);
+    expect(Object.keys(g.inv).length).toBe(0);
+    expect(fo.skills).toEqual(skills);
+    expect(fo.expertise).toEqual(expertise);
+    expect(fo.speed.footprint).toBeCloseTo(1 + p.gained.footprint, 9);
+    expect(fo.speed.footprint).toBeGreaterThan(fo.speed.workforce);
+    expect(fo.speed.workforce).toBeGreaterThan(1);
+    expect(fo.resets.length).toBe(1);
+    expect(fo.run.monthsAtCap).toBe(0);
+    expect(fo.run.startSkills).toEqual(skills);
+
+    // The next company runs in the same realm, and the next bonus is measured from the level this run starts at.
+    fillToCap(g);
+    advance(g, 24);
+    for (const c of [g, ...g.rivals!]) assertBalanced(c.ledger);
+    const next = resetPreview(g);
+    expect(next.growth).toBeCloseTo(baseCap(fo.skills) / baseCap(skills) - 1, 9);
+    expect(g.ledger.cash).toBeGreaterThanOrEqual(0);
+  }, 120_000);
+
+  it('writes off what a failed company cannot repay and sends the founder nothing', () => {
+    const g = newGame(1, { personalCash: 400_000_00, injection: 350_000_00 });
+    build(g, 'F18');
+    // Debt far beyond what the assets fetch.
+    g.ledger.revolver -= 5_000_000_00; g.ledger.cash += 5_000_000_00; g.cf.financing += 5_000_000_00;
+    g.ledger.cash -= 5_200_000_00; g.ledger.sga += 5_200_000_00; g.cf.operating -= 5_200_000_00;
+    const before = g.personal.cash;
+    const p = resetPreview(g);
+    expect(p.shortfall).toBeGreaterThan(0);
+    expect(p.payout).toBe(0);
+    expect(resetCompany(g, { injection: 0 })).toBeNull();
+    assertBalanced(g.ledger);
+    expect(g.personal.cash).toBe(before);
+    expect(g.ledger.revolver).toBe(0);
+  });
+
+  it('keeps the taper as a setting that is off by default', () => {
+    expect(K.resetTaper).toBe(0);
+    const g = newGame(1, rich);
+    fillToCap(g);
+    advance(g, 12);
+    const first = resetPreview(g).points;
+    founderOf(g).resets.push({ tick: 0, growth: 0, eligible: true, points: 0, gained: { workforce: 0, footprint: 0, vertical: 0 }, payout: 0, given: 0, tax: 0 });
+    expect(resetPreview(g).points).toBeCloseTo(first, 12);
+    const tune = K as { resetTaper: number };
+    tune.resetTaper = 0.5;
+    try { expect(resetPreview(g).points).toBeCloseTo(first / 1.5, 12); } finally { tune.resetTaper = 0; }
+  }, 60_000);
+});

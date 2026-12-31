@@ -102,7 +102,20 @@ export const K = {
    * 1 - (share of life used) ^ exponent. 1 is linear; 2 holds quality early and drops it late.
    */
   machineQualityExponent: 2,
-  /** Each point of machine quality above or below standard moves the machines' share of product quality by this much. */
+  /**
+   * A machine's quality sets the hours it carries each week, and is no part of product quality (Drenin, 2026-12-31).
+   * Wear lowers the same number: a machine at machineRatedCondition and standard quality carries its rated hours, a new one more.
+   */
+  machineRatedCondition: 0.8,
+  /**
+   * What the recipes' machinery share of product quality counts as, now that machines no longer move it: a fixed score.
+   * Spreading the share over inputs and labor instead was tried and pulled every product's quality down a third, because
+   * each tier's inputs are the tier below's output and the machinery share was what held the chain up.
+   */
+  machineQualityFixed: 0.99,
+  /** Until research exists, the best machine the exchange sells gains this share of quality a year, so old machines are outclassed. */
+  machineProgressPerYear: 0.02,
+  /** Each point of machine quality above or below standard moves the hours a machine carries by this much. */
   machineGradePerPoint: 0.01,
   /** A machine sold on fetches this share of what it cost, times its condition: always less than it is worth to keep, so trading machines never pays. */
   machineResale: 0.5,

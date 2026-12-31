@@ -85,7 +85,7 @@ function economics(id: ProductId) {
     .reduce((s, i) => s + i.quantity * refPrice(i.productId), 0);
   const share = requiredCost / revenue;
   const w = def.qualityWeights;
-  const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
+  const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const qm = def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1
     : 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * def.prestigeSensitivity);

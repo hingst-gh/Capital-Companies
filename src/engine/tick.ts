@@ -18,7 +18,7 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { machineContribution, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -53,6 +53,12 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
 }
 /** One source a company can buy an input from this week. */
 export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
+const EQUIPMENT = new Set<ProductId>(Object.values(RECIPES).map((r) => r.maintenanceOemId));
+/** Quality the exchange sells. Machines get better each year, so the ones a company already runs fall behind what is on sale. */
+export function exchangeQuality(s: GameState, id: ProductId): number {
+  if (!EQUIPMENT.has(id)) return K.marketQuality;
+  return Math.min(100, K.marketQuality * Math.pow(1 + K.machineProgressPerYear, s.tick / K.ticksPerYear));
+}
 interface Seller { c: GameState; par: Map<ProductId, number> }
 function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number): InputOffer[] {
   const out: InputOffer[] = [];
@@ -78,7 +84,7 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number):
   // Where companies in the realm make and trade a stored good, there is no anonymous seller either: only them, then imports.
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
   const m = realOnly ? 0 : marketAvailable(s, id);
-  if (m > 0) { const freight = away(K.exchangeFreightKm); out.push({ from: 'Exchange', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: K.marketQuality, score: value(buyUnitPrice(s, id) + freight, K.marketQuality) }); }
+  if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'Exchange', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: value(buyUnitPrice(s, id) + freight, q) }); }
   if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: value(importUnitPrice(id) + freight, K.importQuality) }); }
   const rank = { company: 0, exchange: 1, import: 2 };
   return out.sort((a, b) => a.score - b.score || rank[a.kind] - rank[b.kind]);
@@ -548,7 +554,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
-  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * machineContribution(f)
+  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
     + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
   if (carried) {
     out.cost += carried.cost;
@@ -1142,7 +1148,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const part = total > 0 ? capacityOf(f, tick) / total : 0;
       f.lastUtil = total > 0 ? used / total : 0;
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
-      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * machineContribution(f) + (w.labor ?? 0) * K.stanceSkill[f.stance]
+      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill[f.stance]
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
       f.lastQuality = c.ai ? Math.max(0, q - K.aiQualityGap) : q;
       const site = sitePnlOf(f);

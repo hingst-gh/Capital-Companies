@@ -30,9 +30,16 @@ export function levelScale(level: number): number {
 export function conditionFactor(condition: number): number {
   return condition > 0.001 ? 1 : 0;
 }
-/** Machines still working. A machine carries its full hours however worn, until it reaches nothing and breaks for good. */
+/**
+ * Hours a machine carries, as a multiple of a rated machine's: its quality grade, lowered by wear. A standard machine at
+ * the rated condition carries 1; a new or better one more; at nothing it has broken and carries none.
+ */
+export function machineHours(q: number, c: number): number {
+  return c > 0.001 ? (gradeOf(q) * c) / K.machineRatedCondition : 0;
+}
+/** Rated machines' worth of hours the installed machines carry. Computer-run blocks keep a plain count. */
 export function workingMachines(f: Facility): number {
-  if (f.machines) return f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c), 0);
+  if (f.machines) return f.machines.reduce((a, m) => a + m.n * machineHours(m.q, m.c), 0);
   return machineCount(f) * conditionFactor(f.condition);
 }
 /** Worker hours a week the working machines can carry. A normal set in good repair carries the normal crew. */
@@ -71,13 +78,10 @@ export function gradeOf(q: number): number {
 export function machineGrade(f: Facility): number {
   return gradeOf(f.machineQ ?? K.marketQuality);
 }
-/** The machines' share of product quality: their grade, cut by wear. Each machine counts for itself, weighted by how much of it still works. */
-export function machineContribution(f: Facility): number {
-  if (f.machines) {
-    const w = workingMachines(f);
-    return w > 0 ? f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c) * machineQuality(m.c) * gradeOf(m.q), 0) / w : 0;
-  }
-  return machineQuality(f.condition) * machineGrade(f);
+/** Hours the average installed machine carries against a rated one. */
+export function machineHoursFactor(f: Facility): number {
+  const n = machineCount(f);
+  return n > 0 ? workingMachines(f) / n : 0;
 }
 /** Brings the pooled view in line with the machines: average condition and quality. Groups in the same condition merge. */
 export function poolMachines(f: Facility): void {
@@ -152,7 +156,7 @@ export function weeklyWear(f: Facility, util: number, condition = f.condition): 
   if (n <= 0) return 0;
   // Machines' worth of hours the crew actually works, shared by the machines that run.
   const carried = (staffedPct(f) / 100) * normalMachines(f.recipe, f.level) * countOf(f);
-  return (wearRateAt(condition) * util * carried) / n;
+  return (wearRateAt(condition) * util * Math.min(n, carried)) / n;
 }
 /** Quality contribution of the machines, 0 to 1, falling on a curve as life is used up. */
 export function machineQuality(condition: number): number {
@@ -318,7 +322,7 @@ function trailingRevenue(s: GameState): number {
 /** The quality a well-kept building on standard pay makes from ordinary inputs. */
 export function naturalQuality(recipe: ProductId): number {
   const w = tunedRecipes()[recipe].def.qualityWeights;
-  return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
+  return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
 }
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {

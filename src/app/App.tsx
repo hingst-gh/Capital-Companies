@@ -502,15 +502,43 @@ function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; 
   const p = E.policyOf(s, id);
   const shown = p.pendingAskOffset ?? p.askOffset;
   const quality = quotedQ(s, id, q);
-  const now = E.sellUnitPrice(s, id, quality), next = E.askPriceAt(s, id, quality, shown);
+  const now = E.sellUnitPrice(s, id, quality);
+  // A fixed dollar price, when one is set or waiting to publish, overrides the offset on the going price.
+  const fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null;
+  const next = fixed ?? E.askPriceAt(s, id, quality, shown);
+  const waiting = (p.pendingAskOffset !== null || p.pendingAskPrice !== undefined) && next !== now;
+  const step = Math.max(1, Math.round(RECIPES[id].referenceUnitPriceCents * 0.01));
   const last = s.salesLog?.[id]?.at(-1);
+  // A service sells only where it is made, so it can carry its own price in each city we run it in.
+  const cities = !RECIPES[id].storable && E.sellsLocally(id) ? [...new Set(s.facilities.filter((f) => f.recipe === id).map((f) => f.city ?? 0))] : [];
   return (
-    <div className="ctl">
-      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{p.pendingAskOffset !== null && next !== now && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} last week</span>{last?.cost ? <span className="t2">unit cost {px(last.cost)} · <span className={last.price >= last.cost ? 'good' : 'bad'}>margin {pct((last.price - last.cost) / last.price)}</span> before overhead</span> : null}</span>
-      <button className="step" aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
-      <span className="v">{shown > 0 ? '+' : ''}{pct(shown)}</span>
-      <button className="step" aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
-    </div>
+    <>
+      <div className="ctl">
+        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{waiting && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} made{last?.cost ? ` · cost ${px(last.cost)}` : ''}</span></span>
+        <button className="step" disabled={fixed !== null} aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
+        <span className="v" style={fixed !== null ? { opacity: 0.4 } : undefined}>{shown > 0 ? '+' : ''}{pct(shown)}</span>
+        <button className="step" disabled={fixed !== null} aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
+      </div>
+      <div className="ctl">
+        <span><span className="t1">Fixed price</span><span className="t2">{fixed === null ? 'off: our price follows the going price by the percent above' : 'holds whatever the market does'}{fixed !== null && <button className="lnk" style={{ marginLeft: 6 }} onClick={() => act(E.setAskPrice(s, id, null))}>follow market</button>}</span></span>
+        <button className="step" aria-label={`Lower ${RECIPES[id].name} fixed price`} onClick={() => act(E.setAskPrice(s, id, Math.max(step, (fixed ?? now) - step)))}>−</button>
+        <span className="v">{fixed === null ? 'off' : px(fixed)}</span>
+        <button className="step" aria-label={`Raise ${RECIPES[id].name} fixed price`} onClick={() => act(E.setAskPrice(s, id, (fixed ?? now) + step))}>+</button>
+      </div>
+      {fixed === null && cities.map((city) => {
+        const pend = p.pendingCityOffset?.[city];
+        const own = pend !== undefined ? pend : p.cityOffset?.[city] ?? null;
+        const v = own ?? shown;
+        return (
+          <div className="ctl" key={city}>
+            <span><span className="t1">{cityName(s, city)}</span><span className="t2">our price there {px(E.sellUnitPriceIn(s, id, quality, city))} · going {px(E.priceIn(s, id, city))}{own === null ? ' · same as company' : ''}{pend !== undefined && <span className="amber"> · next cycle</span>}{own !== null && <button className="lnk" style={{ marginLeft: 6 }} onClick={() => act(E.setCityAskOffset(s, id, city, null))}>same as company</button>}</span></span>
+            <button className="step" aria-label={`Lower ${RECIPES[id].name} price in ${cityName(s, city)}`} onClick={() => act(E.setCityAskOffset(s, id, city, v - 0.01))}>−</button>
+            <span className="v" style={own === null ? { opacity: 0.5 } : undefined}>{v > 0 ? '+' : ''}{pct(v)}</span>
+            <button className="step" aria-label={`Raise ${RECIPES[id].name} price in ${cityName(s, city)}`} onClick={() => act(E.setCityAskOffset(s, id, city, v + 0.01))}>+</button>
+          </div>
+        );
+      })}
+    </>
   );
 }
 /** Past weeks grouped by the ask we ran, so the player can see what a price change did to sales. */

@@ -110,6 +110,25 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   return null;
 }
 
+/**
+ * A service's price in one city, as an offset on that city's going price. Null goes back to the company-wide setting.
+ * Public quote: takes effect after the next tick's activation step. Products have one price across the realm.
+ */
+export function setCityAskOffset(s: GameState, product: ProductId, city: number, offset: number | null): Result {
+  if (RECIPES[product].storable) return 'Products have one price across the realm';
+  (policyOf(s, product).pendingCityOffset ??= {})[city] = offset === null ? null : Math.min(1, Math.max(-0.5, offset));
+  return null;
+}
+
+/**
+ * A fixed selling price per unit in cents, whatever the market does. Null goes back to the offset on the going price.
+ * Public quote: takes effect after the next tick's activation step.
+ */
+export function setAskPrice(s: GameState, product: ProductId, price: number | null): Result {
+  policyOf(s, product).pendingAskPrice = price === null ? null : Math.max(1, Math.round(price));
+  return null;
+}
+
 /** Public quote: takes effect after the next tick's activation step. */
 export function setAskOffset(s: GameState, product: ProductId, offset: number): Result {
   policyOf(s, product).pendingAskOffset = Math.min(1, Math.max(-0.5, offset));

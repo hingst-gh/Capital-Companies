@@ -8,7 +8,7 @@ import {
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
-import { setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
+import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -972,6 +972,34 @@ describe('freight on purchases', () => {
   }, 120_000);
 });
 
+describe('service prices by city', () => {
+  it('lets a player fix a selling price in dollars, next cycle, and go back to following the market', () => {
+    const s = newGame(1);
+    advance(s, 2);
+    const was = sellUnitPrice(s, 'F15', 60);
+    setAskPrice(s, 'F15', was + 500);
+    expect(sellUnitPrice(s, 'F15', 60)).toBe(was);
+    advance(s, 1);
+    expect(sellUnitPrice(s, 'F15', 60)).toBe(was + 500);
+    expect(sellUnitPrice(s, 'F15', 80)).toBe(was + 500);
+    setAskPrice(s, 'F15', null);
+    advance(s, 1);
+    expect(sellUnitPrice(s, 'F15', 80)).toBeGreaterThan(sellUnitPrice(s, 'F15', 60));
+  }, 60_000);
+  it('lets a player price a service in one city apart from the rest, next cycle, and refuses it for products', () => {
+    const s = newGame(1);
+    advance(s, 4);
+    expect(setCityAskOffset(s, 'F15', 0, 0.1)).not.toBeNull();
+    const q = 60, before = [0, 1].map((c) => sellUnitPriceIn(s, 'F18', q, c));
+    expect(setCityAskOffset(s, 'F18', 1, 0.1)).toBeNull();
+    expect(sellUnitPriceIn(s, 'F18', q, 1)).toBe(before[1]);
+    advance(s, 1);
+    expect(sellUnitPriceIn(s, 'F18', q, 1) / priceIn(s, 'F18', 1)).toBeGreaterThan(sellUnitPriceIn(s, 'F18', q, 0) / priceIn(s, 'F18', 0) * 1.08);
+    setCityAskOffset(s, 'F18', 1, null);
+    advance(s, 1);
+    expect(sellUnitPriceIn(s, 'F18', q, 1) / priceIn(s, 'F18', 1)).toBeCloseTo(sellUnitPriceIn(s, 'F18', q, 0) / priceIn(s, 'F18', 0), 2);
+  }, 60_000);
+});
 describe('stock has a place', () => {
   it('keeps stock in the city that made or ordered it and charges freight to use it elsewhere', () => {
     const s = newGame(1);

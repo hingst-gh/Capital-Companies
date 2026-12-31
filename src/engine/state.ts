@@ -73,8 +73,13 @@ export interface ProductPolicy {
   allowImport: boolean;
   /** A fixed asking price per unit in cents, whatever the market does. Computer-run companies price from cost this way. */
   askPrice?: number;
+  /** A fixed price published for the next cycle; null clears it. */
+  pendingAskPrice?: number | null;
   /** The same, by city, for what sells only where it is made. */
   cityAsk?: Record<number, number>;
+  /** A player's own offset on a city's going price for a service, where it differs from the company-wide one; and edits waiting to publish. */
+  cityOffset?: Record<number, number>;
+  pendingCityOffset?: Record<number, number | null>;
   /** Weeks of unsold output to hold before the buildings stop making it. Unset means the default. */
   stockWeeks?: number;
   /** In our stores: markup on what the good cost us (0.33 = a third on top). Unset means the going price for the quality. */
@@ -138,6 +143,8 @@ export interface GameState {
     history: Partial<Record<ProductId, number[]>>;
     /** Going price by city (standard quality) for what sells only where it is made. Unset cities use the realm price. */
     cityPrice?: Partial<Record<ProductId, number[]>>;
+    /** How full the realm's computer-run makers of each good ran over about the last year: output over best-case capacity. */
+    runRate?: Partial<Record<ProductId, number>>;
   };
   flows: Partial<Record<ProductId, Flow>>;
   tax: { ytdPretax: number; ytdAccrued: number; graceTicksLeft: number };

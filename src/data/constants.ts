@@ -180,11 +180,16 @@ export const K = {
   aiQualityGap: 5,
   /** They price as if their buildings run this full, between where they shrink and where they grow. */
   aiPlanUtil: 0.95,
+  /** The least full a computer-run maker will assume its buildings run when it prices from cost. */
+  aiPlanUtilFloor: 0.6,
   aiStorePlanUtil: 0.9,
   /** A computer-run store pays at most this multiple of the market price for the quality. */
   aiStoreBuyOver: 1.12,
   /** They buy an input they also make from another computer-run company only when it is this much better value. */
   aiSwitchEdge: 0.02,
+  /** A player's offer counts as equal value to a computer-run maker's own output when it is within this share of it. Two rivals' prices never
+   *  match to the cent, so without it a player priced at the going rate would win only the dearer rival's custom. */
+  playerTieEdge: 0.01,
   /** A block of their buildings shrinks when it runs below this share of capacity. */
   aiShrinkBelow: 0.9,
   /** The most of a block they close in one month. */

@@ -331,7 +331,9 @@ export function priceFromCost(c: GameState): void {
     }
     const variable = materials + e.freight * scale;
     // Stores never run quite as full as a factory: shelf space only counts when it sells.
-    const plan = isStore(id) ? K.aiStorePlanUtil : K.aiPlanUtil;
+    // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
+    // full its buildings really run, so that the price pays for the idle weeks too.
+    const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
     const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / plan;
     const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);

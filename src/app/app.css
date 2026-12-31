@@ -92,3 +92,4 @@ details.lim { border-bottom: 1px solid var(--line); }
 details.lim > summary { min-height: 44px; display: flex; align-items: center; padding: 0 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); cursor: pointer; }
 details.lim[open] > summary { border-bottom: 1px solid var(--line); }
 .ctl button.v.lnk { background: none; border: 0; color: inherit; min-height: 44px; text-decoration: underline dotted; cursor: pointer; }
+.ctl button.lnk { background: none; border: 0; padding: 0; color: var(--amber, #f5b041); font: inherit; font-size: 11px; text-decoration: underline dotted; cursor: pointer; min-height: 24px; }

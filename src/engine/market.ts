@@ -60,6 +60,16 @@ export function refreshPrices(s: GameState): void {
       // Someone in the realm makes this: the price is what it really sold for, restated at standard quality.
       let qty = 0, norm = 0;
       for (const c of companies) { const fl = c.flows[id]; if (fl) { qty += fl.sold; norm += fl.norm ?? 0; } }
+      // What a maker used itself changed hands too, inside the company, at the price it asks. Without it a good that is mostly
+      // used by its own makers would be priced by a handful of outside sales alone.
+      for (const c of companies) {
+        const a = c.policy[id]?.askPrice, fl = c.flows[id];
+        const m = a !== undefined && fl ? c.facilities.find((x) => x.recipe === id) : undefined;
+        if (a === undefined || !fl || !m) continue;
+        const own = Math.max(0, fl.produced - fl.sold);
+        qty += own;
+        norm += (own * a) / 1000 / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, m.lastQuality ?? K.aiQualityCap));
+      }
       const f = fundamental(id, s.tick + 1);
       const old = s.market.price[id] ?? f;
       if (qty > 0) {

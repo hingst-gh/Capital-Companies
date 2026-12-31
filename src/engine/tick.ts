@@ -18,7 +18,7 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
+import { laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -292,10 +292,11 @@ export function sellUnitPrice(s: GameState, id: ProductId, quality: number): num
 /** What a company charges in one city for something sold only where it is made: its ask setting on that city's going price. */
 export function sellUnitPriceIn(s: GameState, id: ProductId, quality: number, city: number): number {
   const p = policyOf(s, id);
-  const fixed = p.cityAsk?.[city] ?? p.askPrice;
+  const own = p.cityOffset?.[city];
+  const fixed = own !== undefined ? undefined : p.cityAsk?.[city] ?? p.askPrice;
   if (fixed !== undefined) return Math.max(1, Math.round(fixed));
   const qm = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality);
-  const offset = askOffsetOf(s, id);
+  const offset = own ?? askOffsetOf(s, id);
   return Math.max(1, Math.round(priceIn(s, id, city) * qm * (offset <= 0 ? 1 + offset / 2 : 1 + offset)));
 }
 /** The unit price an ask setting gives for a quality at today's market price. */
@@ -638,6 +639,11 @@ function begin(c: GameState): Run {
   for (const id of Object.keys(c.policy) as ProductId[]) {
     const p = c.policy[id]!;
     if (p.pendingAskOffset !== null) { p.askOffset = p.pendingAskOffset; p.pendingAskOffset = null; }
+    if (p.pendingAskPrice !== undefined) { if (p.pendingAskPrice === null) delete p.askPrice; else p.askPrice = p.pendingAskPrice; delete p.pendingAskPrice; }
+    if (p.pendingCityOffset) {
+      for (const [city, v] of Object.entries(p.pendingCityOffset)) { if (v === null) delete p.cityOffset?.[Number(city)]; else (p.cityOffset ??= {})[Number(city)] = v; }
+      delete p.pendingCityOffset;
+    }
     if (p.pendingRetail) {
       // (shelf and direct settings published last week take effect now)
       const r = p.pendingRetail;
@@ -684,7 +690,7 @@ function produce(run: Run, tick: number): void {
       if (ask !== undefined) {
         const ownScore = ask / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, q));
         for (const o of offersFor(s, id, activeRuns ?? []))
-          if (o.kind === 'company' && o.score <= ownScore * (o.run?.c.ai ? 1 - K.aiSwitchEdge : 1)) yielded += o.left;
+          if (o.kind === 'company' && o.score <= ownScore * (o.run?.c.ai ? 1 - K.aiSwitchEdge : 1 + K.playerTieEdge)) yielded += o.left;
         yielded = Math.min(yielded, mine);
       }
     }
@@ -727,7 +733,7 @@ function produce(run: Run, tick: number): void {
       if (!fs.length) continue;
       const q = fs[0].lastQuality ?? K.marketQuality;
       const score = sellUnitPrice(c, id, q) / (flat ? 1 : qualityMult(id, q));
-      if (score <= ownScore * (c.ai ? 1 - K.aiSwitchEdge : 1)) for (const x of fs) others += capacityOf(x, tick);
+      if (score <= ownScore * (c.ai ? 1 - K.aiSwitchEdge : 1 + K.playerTieEdge)) for (const x of fs) others += capacityOf(x, tick);
     }
     if (others > 0) (serviceYield ??= new Map()).set(id, Math.min(need, others));
   }
@@ -1331,6 +1337,21 @@ export function advanceTick(s: GameState): void {
   clearHouseholds(s, runs, tick);
   if (runs.length > 1) clearExchange(s, runs);
   for (const run of runs) run.c.lastLocal = run.soldLocal;
+  // How full the realm's computer-run makers of each good really ran last week, against their best-case capacity,
+  // smoothed over about a year. They price on it together, so one falling behind does not price itself out.
+  {
+    const T = tunedRecipes(), full: Partial<Record<ProductId, number>> = {}, made: Partial<Record<ProductId, number>> = {};
+    for (const c of s.rivals ?? []) {
+      const seen = new Set<ProductId>();
+      for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level); seen.add(f.recipe); }
+      for (const id of seen) made[id] = (made[id] ?? 0) + (c.flows[id]?.produced ?? 0);
+    }
+    const rate = (s.market.runRate ??= {});
+    for (const id of Object.keys(full) as ProductId[]) {
+      const now = Math.min(1.5, (made[id] ?? 0) / Math.max(1, full[id]!));
+      rate[id] = (rate[id] ?? K.aiPlanUtil) + (now - (rate[id] ?? K.aiPlanUtil)) / K.ticksPerYear;
+    }
+  }
   for (const run of runs) close(run, tick);
   refreshPrices(s);
 }

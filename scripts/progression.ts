@@ -14,6 +14,8 @@ import type { Spans } from '../src/engine/skills.ts';
 import { resetCompany, resetPreview } from '../src/engine/progression.ts';
 
 const MONTH = 120;
+// The test founder resets once the company has spent this many weeks at the cap (one real week).
+const HOLD = 28;
 const months = Number(process.argv[2] ?? 5);
 // Optional second argument: try another size for the reset bonus (K.resetConversion) without editing the constants.
 if (process.argv[3]) (K as { resetConversion: number }).resetConversion = Number(process.argv[3]);
@@ -34,7 +36,7 @@ function run(name: string, plan: null | { give: number; weights: Partial<Spans> 
     advanceTick(s);
     const fo = founderOf(s);
     if (!reached && complexity(s).ratio >= K.resetGateRatio) { reached = true; console.log(`  month ${mo(t)}: reached the cap, ${mo(t - fo.run.startTick)} months into this company`); }
-    if (fo.run.weeksAtCap >= K.resetGateWeeks && (plan || !earned)) {
+    if (fo.run.weeksAtCap >= HOLD && (plan || !earned)) {
       earned = true;
       const p = resetPreview(s, plan?.give ?? 0, plan?.weights ?? {});
       console.log(`  month ${mo(t)}: bonus earned ${mo(t - fo.run.startTick)} months into this company: skill growth ${pct(p.growth)}, speed ${pct(p.points)} (${three(p.gained, 3)}), proceeds ${usd(p.proceeds)}, given ${usd(p.given)}, exit tax ${usd(p.tax)}, home ${usd(p.payout)}${plan ? ' -> RESET ' + (fo.resets.length + 1) : ''}`);

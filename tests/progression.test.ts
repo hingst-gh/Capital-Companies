@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import {
   ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
-  CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
+  CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, restAt, restartAllowance, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -17,6 +17,8 @@ function build(s: GameState, recipe: ProductId, city?: number): void {
 function fillToCap(s: GameState, recipe: ProductId = 'F18'): void {
   while (complexity(s).ratio < 1.02) build(s, recipe);
 }
+/** Leaves a test founder's own cash out of the exit tax, for tests about something else. */
+const untaxed = (g: GameState) => { founderOf(g).taxedCash = Number.MAX_SAFE_INTEGER; };
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
 describe('learning', () => {
@@ -266,21 +268,36 @@ describe('pacing', () => {
     const stay = newGame(1, rich), leave = newGame(1, rich);
     for (const g of [stay, leave]) { fillToCap(g); advance(g, 60); }
     const mid = baseCap(founderOf(stay).skills);
+    untaxed(leave);
     expect(resetCompany(leave, { injection: 500_000_000_00 })).toBeNull();
     for (const g of [stay, leave]) { fillToCap(g); advance(g, 60); }
     const stayed = baseCap(founderOf(stay).skills) - mid, left = baseCap(founderOf(leave).skills) - mid;
     expect(left).toBeGreaterThan(1.3 * stayed);
   }, 120_000);
 
-  it('asks for a real-time week at the cap before a reset pays', () => {
-    expect(K.resetGateWeeks).toBe(28);
+  it('pays the bonus at any time by growth, and rests a span only as far as it has grown, so a quick reset clears little', () => {
+    expect(K.resetGateWeeks).toBe(0);
+    expect(restAt(0)).toBe(0);
+    expect(restAt(K.resetRestHalf)).toBeCloseTo(0.5, 9);
+    expect(restAt(0.02)).toBeLessThan(0.1);
+    expect(restAt(0.25)).toBeGreaterThan(0.9);
     const g = newGame(1, rich);
+    untaxed(g);
     fillToCap(g);
     advance(g, 8);
-    expect(resetPreview(g).eligible).toBe(false);
-    for (let i = 0; i < 30; i++) { fillToCap(g); advance(g, 1); }
-    expect(founderOf(g).run.weeksAtCap).toBeGreaterThanOrEqual(K.resetGateWeeks);
-    expect(resetPreview(g).eligible).toBe(true);
+    const p = resetPreview(g), fo = founderOf(g);
+    expect(p.eligible).toBe(true);
+    expect(p.growth).toBeGreaterThan(0);
+    expect(p.points).toBeCloseTo(K.resetConversion * p.growth, 12);
+    const rested = { ...fo.run.restSkills! }, now = { ...fo.skills };
+    expect(resetCompany(g)).toBeNull();
+    // Two months at the cap is little growth, so much of the slowdown carries into the next company.
+    for (const k of ['workforce', 'footprint'] as const) {
+      const cleared = restAt(now[k] / rested[k] - 1);
+      expect(cleared).toBeLessThan(0.5);
+      expect(fo.run.restSkills![k]).toBeCloseTo(rested[k] + (now[k] - rested[k]) * cleared, 9);
+    }
+    expect(fo.run.startSkills).toEqual(now);
   }, 120_000);
 });
 
@@ -297,27 +314,63 @@ describe('company reset', () => {
     expect(sum(two)).toBeGreaterThan(sum(one));
   });
 
-  it('taxes only what the run earned, more steeply as it grows', () => {
+  it('taxes the cash a founder walks away with back to a moderate start, allows more for a larger cap, and never taxes twice', () => {
+    const free = K.startingPersonalCash, keep = (x: number) => x - exitTax(x);
     expect(exitTax(0)).toBe(0);
-    expect(exitTax(100_000_00)).toBe(15_000_00);
-    expect(exitTax(20_000_000_00) / 20_000_000_00).toBeGreaterThan(exitTax(2_000_000_00) / 2_000_000_00);
+    expect(exitTax(free)).toBe(0);
+    expect(keep(2_000_000_00)).toBeGreaterThan(850_000_00);
+    expect(keep(2_000_000_00)).toBeLessThan(950_000_00);
+    expect(keep(5_000_000_00)).toBeGreaterThan(950_000_00);
+    expect(keep(5_000_000_00)).toBeLessThan(1_100_000_00);
+    expect(keep(20_000_000_00)).toBeGreaterThan(1_200_000_00);
+    expect(keep(20_000_000_00)).toBeLessThan(1_400_000_00);
+    // A founder whose cap has doubled may keep more, but less than twice as much.
+    const even = (v: number) => ({ workforce: v, footprint: v, vertical: v });
+    expect(restartAllowance(even(K.skillStart))).toBe(free);
+    const veteran = restartAllowance(even(2 * K.skillStart));
+    expect(veteran).toBeGreaterThan(1.5 * free);
+    expect(veteran).toBeLessThan(2 * free);
+    expect(exitTax(veteran, veteran)).toBe(0);
+    // Cash that passed an exit is not taxed at the next one; what was added since is.
+    const kept = keep(5_000_000_00);
+    expect(exitTax(kept, free, kept)).toBe(0);
+    expect(exitTax(kept + 1_000_000_00, free, kept)).toBe(1_000_000_00);
+    expect(exitTax(kept / 2, free, kept)).toBe(0);
   });
 
-  it('pays no bonus to a company that never reached its cap, and still lets it reset', () => {
+  it('takes the tax from a founder\'s own cash too, so money taken out earlier does not escape it', () => {
+    const g = newGame(1, { personalCash: 5_000_000_00, injection: 600_000_00 });
+    const p = resetPreview(g), own = g.personal.cash;
+    expect(p.proceeds).toBe(600_000_00);
+    expect(p.tax).toBe(exitTax(own + p.proceeds, restartAllowance(founderOf(g).skills)));
+    expect(p.payout).toBe(p.proceeds - p.tax);
+    expect(resetCompany(g, { injection: 0 })).toBeNull();
+    expect(g.personal.cash).toBe(own + p.payout);
+    expect(g.personal.cash).toBeLessThan(1_100_000_00);
+    // Resetting again at once costs nothing more.
+    expect(resetPreview(g).tax).toBe(0);
+    // Giving cash up instead of paying it in tax is free above the allowance, and still lifts the bonus.
+    const h = newGame(2, { personalCash: 100_000_00, injection: 50_000_00 });
+    expect(resetPreview(h).tax).toBe(0);
+  });
+
+  it('pays almost nothing to a company run far from its cap, and still lets it reset', () => {
     const g = newGame(1, rich);
+    untaxed(g);
     build(g, 'F18');
     advance(g, 24);
     const p = resetPreview(g, 0.5);
     expect(p.growth).toBeGreaterThan(0);
-    expect(p.eligible).toBe(false);
-    expect(p.points).toBe(0);
+    expect(p.eligible).toBe(true);
+    expect(p.points).toBeLessThan(0.005);
     expect(resetCompany(g)).toBeNull();
-    expect(founderOf(g).speed).toEqual({ workforce: 1, footprint: 1, vertical: 1 });
+    expect(founderOf(g).speed.workforce).toBeLessThan(1.005);
     expect(g.facilities.length).toBe(0);
   }, 60_000);
 
   it('winds the company up with balanced books, keeps the skills, and pays the bonus on relative growth', () => {
     const g = newGame(1, rich);
+    untaxed(g);
     for (let i = 0; i < 60; i++) { fillToCap(g); advance(g, 1); }
     payDividend(g, 1_000_00);
     const fo = founderOf(g);
@@ -334,7 +387,7 @@ describe('company reset', () => {
     expect(giving.payout).toBe(0);
     expect(p.proceeds).toBe(p.assets + p.stock + p.cash - p.debts);
     expect(p.payout).toBe(p.proceeds - p.given - p.tax);
-    // This company lost money against what was put in, so there is no exit tax.
+    // This founder's own cash is left out of the tax here; the tax has its own tests.
     expect(p.tax).toBe(0);
 
     expect(resetCompany(g, { give: 0.25, weights: { footprint: 2, workforce: 1, vertical: 1 }, injection: 100_000_000_00 })).toBeNull();

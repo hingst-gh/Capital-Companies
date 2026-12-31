@@ -47,10 +47,14 @@ export interface Founder {
   clearances?: string[];
   /** capital-markets: all tuition ever paid, in cents. Read it with `tuitionPaid`, which works it out for older saves. */
   tuition?: number;
+  /** Cash the founder held right after the last exit tax, which is not taxed again. */
+  taxedCash?: number;
   /** The company being run now. */
   run: {
     startTick: number;
     startSkills: Spans;
+    /** The level each span last rested at: its slowdown within a company is measured from here. A reset moves it up only as far as the span has grown. */
+    restSkills?: Spans;
     /** Founder money put in and taken out when the run began, to work out what this run earned. */
     startInvested: number; startDividends: number;
     /** capital-markets: income realised on own securities when the run began, and the government restart grant in this company. */
@@ -70,9 +74,9 @@ export function newFounder(): Founder {
   return { skills: each(K.skillStart), speed: each(1), expertise: {}, resets: [], run: newRun(each(K.skillStart)) };
 }
 /** A fresh run. A founder's first run starts from nothing put in or taken out; later runs pass the totals so far. */
-export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number; securities?: number }): Founder['run'] {
+export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number; securities?: number; rest?: Spans }): Founder['run'] {
   return {
-    startTick: at?.tick ?? 0, startSkills: { ...skills }, startInvested: at?.invested ?? 0, startDividends: at?.dividends ?? 0,
+    startTick: at?.tick ?? 0, startSkills: { ...skills }, restSkills: { ...(at?.rest ?? skills) }, startInvested: at?.invested ?? 0, startDividends: at?.dividends ?? 0,
     ...(at?.securities ? { startSecurities: at.securities } : {}), // capital-markets:
     weeksAtCap: 0, weeks: 0, loadSum: 0, strain: each(0), strainBy: {}, lastLoad: 0, lastStrain: 0,
   };

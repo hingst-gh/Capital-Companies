@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { D, F, GRADE_NAMES, gradeFrom, onCurve } from '../src/data/finance.ts';
+import { D, F, GRADE_NAMES, SHARE, gradeFrom, onCurve } from '../src/data/finance.ts';
 import { LAND } from '../src/data/land.ts';
 import type { IndustryDomain } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
@@ -50,9 +50,9 @@ function games(): { listed: GameState; owner: GameState } {
     did(E.buyPlot(s, 1, 'industrial', 5, 'rent'));
     const owner = copy(s);
     s.founder!.clearances = ['ipo'];
-    did(E.goPublic(s, { newShares: 200_000, founderShares: 50_000 }));
+    did(E.goPublic(s, { newShares: 200_000 * SHARE, founderShares: 50_000 * SHARE }));
     const others = E.shareBoard(s).filter((v) => v.key !== 'you');
-    for (const v of others.slice(0, 3)) did(E.buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor(200_000_00 / v.ask))));
+    for (const v of others.slice(0, 3)) did(E.buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor((200_000_00 / v.ask) * SHARE))));
     const bond = E.bondBoard(s).find((b) => b.issuer !== 'you' && b.pool >= 50_000_00);
     expect(bond).toBeDefined();
     did(E.buyBond(s, bond!.id, 50_000_00));
@@ -64,14 +64,16 @@ function games(): { listed: GameState; owner: GameState } {
   }
   return { listed: copy(made.listed), owner: copy(made.owner) };
 }
-/** A realm of one steady company, of which the founder holds exactly half. */
+/** A realm of one steady company of another player, who holds 30% of it. The founder holds exactly half. */
 function atHalf(spans?: number): { s: GameState; key: string } {
   const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 5_000_000_00, spans }), key = 'Quiet Co', c = E.blankCompany(s, key, 'MANUFACTURING_LOGISTICS');
   E.post(c.ledger, { cash: 20_000_000_00, paidIn: -20_000_000_00 }, c.cf, 'financing');
   c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+  c.ai!.player = true; // only a player's company can be taken over
   s.rivals = [c];
   E.ensureCapital(s);
   const x = E.listingOf(s, key)!;
+  x.held.founder = Math.floor(0.3 * x.shares); x.held.pool -= x.held.founder;
   for (;;) {
     const n = Math.min(E.roomThisWeek(s, x), Math.floor(x.shares / 2) - x.held.personal);
     if (n <= 0) break;
@@ -125,7 +127,7 @@ describe('wealth', () => {
     }
     const a = E.wealthView(listed), h = E.holdersOf(listed)!, stake = E.ownStake(listed);
     expect(a.ownStakeAt).toBe('market');
-    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor(E.shareView(listed, 'you')!.mid * h.founder), book: stake.book });
+    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor((E.shareView(listed, 'you')!.mid * h.founder) / SHARE), book: stake.book });
     expect(a.rows.map((r) => r.kind)).toEqual(['cash', 'own', 'share', 'share', 'share', 'bond']);
     expect(a.total - a.rows[1].worth + stake.book).toBe(E.founderNetWorth(listed));
     // The founder's part of the dividend, and only that.
@@ -173,7 +175,7 @@ describe('wealth', () => {
       expect(q.refusal).toBe(i.said);
       expect([q.companyCashAfter, q.ownCashAfter, q.partAfter]).toEqual([i.c.ledger.cash, i.c.personal.cash, E.ownStake(i.c).part]);
     }
-    for (const n of [0, 5_000, 1e9]) {
+    for (const n of [0, 5_000 * SHARE, 1e9 * SHARE]) {
       const p = E.newSharesPreview(s, n), r = on(s, (c) => E.followOn(c, n));
       expect(p.refusal).toBe(r.said);
       if (!r.said) { expect(r.c.ledger.cash).toBe(p.companyCashAfter); expect(E.ownStake(r.c).part).toBe(p.founderAfter); }
@@ -181,9 +183,9 @@ describe('wealth', () => {
       expect(q.refusal).toBe(b.said);
       if (!b.said) { expect(b.c.ledger.cash).toBe(q.companyCashAfter); expect(E.ownStake(b.c).part).toBe(q.founderAfter); }
     }
-    expect(E.newSharesPreview(s, 5_000).refusal).toBeNull();
-    expect(E.tenderPreview(s, 5_000, 0.2).refusal).toBeNull();
-    expect(E.newSharesPreview(owner, 5_000).refusal).toMatch(/not public/);
+    expect(E.newSharesPreview(s, 5_000 * SHARE).refusal).toBeNull();
+    expect(E.tenderPreview(s, 5_000 * SHARE, 0.2).refusal).toBeNull();
+    expect(E.newSharesPreview(owner, 5_000 * SHARE).refusal).toMatch(/not public/);
   }, 120_000);
 });
 
@@ -226,7 +228,7 @@ describe('investing', () => {
       expect(most).toBeGreaterThan(0);
       expect(p.refusal).toBeNull();
       expect(E.shareOrderPreview(s, mine.key, most + 1, side).refusal).not.toBeNull();
-      expect(p.tradingCost).toBe(Math.abs(p.cash - Math.round(most * mid)));
+      expect(p.tradingCost).toBe(Math.abs(p.cash - Math.round((most / SHARE) * mid)));
       expect(Math.sign(p.priceMove)).toBe(side === 'buy' ? 1 : -1);
     }
     expect(E.shareOrderPreview(s, 'Nobody', 1, 'buy')).toMatchObject({ most: 0, tradingCost: 0, priceMove: 0 });
@@ -259,8 +261,10 @@ describe('investing', () => {
     expect(t.fromCash + t.fromCredit + t.loan).toBe(t.bill);
     const r = on(s, (c) => E.buyShares(c, key, need, { confirmTakeover: true })), deal = r.c.capital!.takeovers!.at(-1)!;
     expect(r.said).toBeNull();
-    expect(t).toMatchObject({ bill: deal.toPool, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
-    expect(t.shares).toBe(E.listingOf(s, key)!.held.pool - need);
+    expect(t).toMatchObject({ bill: deal.toFounder, premium: deal.premium, newForYou: deal.newShares.founder, newForOthers: deal.newShares.pool, lists: true, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
+    expect(t.bill).toBeGreaterThan(0);
+    expect(t.premium / (t.bill - t.premium)).toBeCloseTo(F.controlPremium, 6);
+    expect(Math.min(t.newForYou, t.newForOthers)).toBeGreaterThan(0);
     expect(r.c.personal.cash).toBe(p.ownCashAfter);
     expect(r.c.ledger.cash).toBe(s.ledger.cash - t.fromCash + t.cashGained);
     expect(E.debtOf(r.c)).toBe(t.debtAfter);
@@ -274,7 +278,7 @@ describe('investing', () => {
   it('gives a listed founder new shares of their own company in a takeover', () => {
     const { s, key } = atHalf(), x = E.listingOf(s, 'you')!;
     // The own company is made public by hand: this realm has no record to list on.
-    Object.assign(x, { public: true, held: { founder: 600_000, pool: 400_000, personal: 0 }, poolCost: 0 });
+    Object.assign(x, { public: true, held: { founder: 600_000 * SHARE, pool: 400_000 * SHARE, personal: 0 }, poolCost: 0 });
     E.reprice(s, x);
     const t = E.shareOrderPreview(s, key, 1, 'buy').takeover!;
     expect(t.ownPartBefore).toBe(0.6);
@@ -343,7 +347,7 @@ describe('reset', () => {
   it('settles as shown, pays its bonus at any time and rests each span as shown', () => {
     const { listed: s } = games(), v = E.resetView(s, 0.2, { workforce: 2, footprint: 1, vertical: 1 });
     expect(add([v.owed.creditLine, v.owed.takeoverLoan, v.owed.bonds, v.owed.taxesAndInterest], (x) => x)).toBe(v.debts);
-    expect(v.assets + v.stock + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
+    expect(v.assets + v.stock + v.heldBonds + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
     expect(v.founderPart - v.grantBack - v.given - v.tax).toBe(v.payout);
     const r = on(s, (c) => E.resetCompany(c, { give: 0.2, weights: { workforce: 2, footprint: 1, vertical: 1 } }));
     expect(r.said).toBeNull();
@@ -470,7 +474,7 @@ describe('funding', () => {
     expect(E.bondCallPreview(owner, -1)).toBeNull();
   }, 120_000);
 
-  it('previews a bond as it is then sold, and refuses it in the same words', () => {
+  it('previews a bond as it is then sold to investors in the next week, and refuses it in the same words', () => {
     const { listed, owner } = games(), broke = copy(owner);
     broke.credit!.grade = D;
     for (const s of [listed, owner, broke]) {
@@ -478,15 +482,22 @@ describe('funding', () => {
       for (const [amount, years, coupon, mode] of [[100_000_00, 5, floor, 'partial'], [100_000_00, 10, floor + 0.01, 'all'], [100_000_00, 5, floor - 0.001, 'all'], [100_000_00, 5, 0.5, 'all'], [50_00, 5, floor, 'all'], [60_000_50, 5, floor, 'all'], [100_000_00, 7, floor, 'all'], [1e13, 5, floor, 'all'], [1e13, 5, floor, 'partial']] as const) {
         const p = E.bondIssuePreview(s, amount, years, coupon, mode), r = on(s, (c) => E.issueBond(c, p.order));
         expect(p.refusal, `${amount} ${years} ${coupon} ${mode}`).toBe(r.said);
-        expect(p.buys - p.fee).toBe(p.cash);
-        expect([r.c.ledger.cash - s.ledger.cash, -(r.c.ledger.bonds - s.ledger.bonds) || 0]).toEqual(r.said ? [0, 0] : [p.cash, p.buys]);
+        expect(p.sells - p.fee).toBe(p.cash);
+        if (!r.said) {
+          // The offer waits for the next week. Then the fund buys what was shown, when no other company has an offer out.
+          expect([r.c.ledger.cash, r.c.ledger.bonds]).toEqual([s.ledger.cash, s.ledger.bonds]);
+          r.c.capital!.offers = r.c.capital!.offers!.filter((o) => o.issuer === 'you');
+          E.settleOffers(r.c, r.c.tick + 1);
+          checkBooks(r.c);
+        }
+        expect([r.c.ledger.cash - s.ledger.cash, -(r.c.ledger.bonds - s.ledger.bonds) || 0]).toEqual(r.said ? [0, 0] : [p.cash, p.sells]);
         const f = E.fundingView(r.c);
         expect([p.debtAfter, p.debtCapAfter, p.creditAfter]).toEqual([f.debt, f.debtCap, f.unused]);
         expect(p.scoreAfter).toBeCloseTo(f.score, 10);
         expect(p.creditBefore).toBe(E.creditAvailable(s));
         E.rerate(r.c, r.c.tick);
         expect(p.nextWith).toBe(GRADE_NAMES[r.c.credit!.grade]);
-        if (r.said) continue;
+        if (r.said || !p.sells) continue;
         const b = r.c.capital!.bonds.at(-1)!;
         expect([p.repaidTick, p.perPayment]).toEqual([b.matures, E.quarterCoupon(b)]);
       }

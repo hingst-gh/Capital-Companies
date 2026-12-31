@@ -355,8 +355,23 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A founder whose company is bought is paid and starts again by the ordinary reset (engine and tests only; nothing in the game triggers it)
 - [x] Buybacks are tender offers: a higher premium brings in more shares
 - [x] Share panels show the weekly allowance, control warning, takeover preview, takeover loan and tender offer
-- [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a computer-run company
+- [x] One player may own at most 5% of a computer-run company (`F.aiOwnershipCap`); the buy form shows the limit and the room left; larger holdings are never sold by force
+- [x] Computer-run companies cannot be taken over; the merge code stays for takeovers between players, tested with a stand-in player company
+- [x] Test that only the investor pool and the player ever hold shares or bonds
+- [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a company as large as the computer-run ones (matters once players can buy each other)
 - [ ] Owner to decide: whether computer-run companies may take over players (`F.aiTakeovers`, off; trigger not built)
+
+### Stage 17: shares on demand, parts of a share, share-for-share takeovers, bond offers (plan section 17)
+- [x] Computer-run companies sell new shares when investors have none left, only for growth or debt, at most 1% a week
+- [x] Shares are counted in thousandths; old saves are converted; the order form takes an amount of money or a number of shares
+- [x] A takeover pays only the other founder in cash; every other share becomes shares of the buyer's company at equal value
+- [x] New bonds are offers that sell next week: investors first, then standing orders of players' companies; unsold parts stay until withdrawn
+- [x] Companies hold bonds (`bondsHeld`, `bondIncome`), sell them, lose on defaults, and cannot lend in circles (`src/engine/offers.ts`)
+- [x] Panels for offers, automatic buying, bonds held and the new takeover preview
+- [x] The founder of a bought company is paid 15% over the takeover price for their own shares (`F.controlPremium`), on its own line in the preview
+- [x] Study of whether takeovers pay (`scripts/takeover-study.ts`, plan 17.8): yes with room under the Complexity cap, no for a buyer already at it
+- [ ] Before real players can buy each other: the merge drops land the bought company owns and counts its machines' wear twice (stand-ins rent, so today nothing is affected)
+- [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
@@ -414,14 +429,16 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
+- [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
 - [x] 1. Input checks and a tick that one bad order cannot break: every player order checks its arguments (`src/engine/validate.ts`) and refuses a bad one without changing anything; `tryAdvanceTick` (`src/engine/guard.ts`) runs a week on a copy, checks the books and every number, and keeps the week before if it fails; `tests/hostile.test.ts` sends hostile values to every order and fails when a new order is not on its list
 - [ ] 2. Per-player view that hides other companies' private data
 - [ ] 3. Fair order for purchases instead of first in line
-- [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+- [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
 - [ ] 5. Many human companies in one world
+  - [x] Save shape 5 for the capital-markets follow-ups: share counts in thousandths, accounts for bonds held, bond offers and takeover records, tested on a save written by the version before (shape 4), an older one (shape 2), and a round trip through the database rows
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
 - [ ] 6. World stored in Postgres as rows

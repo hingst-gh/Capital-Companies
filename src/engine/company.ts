@@ -467,20 +467,40 @@ export function clearance(s: GameState, failed = false): { land: number; total: 
   for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
   return { land, total: Math.max(0, Math.round(factor * K.resetAssetFloor * built) + Math.round(factor * (laneWorth?.(s) ?? 0))) + land };
 }
+/** capital-markets: what the bonds a company holds are worth: at this week's prices, or at the part lenders count of them. */
+export function heldBondsWorth(s: GameState, how: 'price' | 'lenders'): number {
+  let sum = 0;
+  for (const [id, h] of Object.entries(s.bondsOwned ?? {})) {
+    const b = s.capital?.bonds.find((x) => x.id === Number(id));
+    if (b) sum += Math.floor(h.face * (how === 'price' ? b.mark ?? 1 : F.heldBondShare[b.grade ?? b.gradeAtIssue]));
+  }
+  return sum;
+}
+/**
+ * capital-markets: the bonds held that a company paid for itself: what lenders count of them, less everything it owes that carries
+ * interest. Lenders ignore the rest, so borrowing to lend lifts neither a rating nor a limit. Negative when debt is larger.
+ */
+function ownHeldBonds(s: GameState): number {
+  const l = s.ledger;
+  return s.bondsOwned ? heldBondsWorth(s, 'lenders') + l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan : 0;
+}
 /** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
 export function borrowingBase(s: GameState): number {
-  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory;
+  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory + F.heldBondLtv * Math.max(0, ownHeldBonds(s)); // capital-markets: the last one
 }
 export function creditLimit(s: GameState): number {
   return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
 }
 export function creditAvailable(s: GameState): number {
-  const line = creditLimit(s) + s.ledger.revolver;
+  let line = creditLimit(s) + s.ledger.revolver;
+  // capital-markets: drawing the line uses up what the bonds held add to it, so less is left than the limit shows.
+  const held = ownHeldBonds(s), part = ltvMult(s.credit?.grade) * F.heldBondLtv;
+  if (held > 0 && line > 0) line = Math.floor(line / (1 + part) <= held ? line / (1 + part) : line - part * held);
   return Math.max(0, s.ledger.bonds + s.ledger.acquisitionLoan < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds and a takeover loan use up part of the debt cap
 }
 /** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
 export function creditAssets(s: GameState): number {
-  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
+  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash) + Math.max(0, ownHeldBonds(s));
 }
 /** capital-markets: how far the credit line, bonds and takeover loan together are below the most the rating allows. Negative when over it. */
 export function debtRoom(s: GameState): number {
@@ -492,7 +512,7 @@ export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWo
 export function founderNetWorth(s: GameState): number {
   const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land + s.ledger.surveys
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
-    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan; // capital-markets:
+    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan + s.ledger.bondsHeld; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
   const own = s.capital?.listings.find((x) => x.key === 'you');
   return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);

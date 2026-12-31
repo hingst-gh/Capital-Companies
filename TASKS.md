@@ -444,6 +444,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
+  - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither; market share by product waits for month-end closes that record sales by product
 - [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
@@ -452,6 +453,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
 - [ ] 8. Server with scheduled tick and announced order cutoff
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
+  - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
 - [ ] 9. Cloud setup
 
 

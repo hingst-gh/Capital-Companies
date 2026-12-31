@@ -427,3 +427,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Many human companies: the adapter and the engine know one; the goals that compare founders stay without enough data until then
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
+- [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)

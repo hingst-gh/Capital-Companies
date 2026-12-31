@@ -1954,3 +1954,24 @@ describe('building upgrades', () => {
     assertBalanced(s.ledger);
   });
 });
+
+describe('a computer-run company pricing an input it mostly imports', () => {
+  it('spreads the freight it paid over everything that arrived, not over the few units it bought locally', async () => {
+    const { priceFromCost } = await import('../src/engine/rivals.ts');
+    const { advanceTick, newGame } = await import('../src/engine/index.ts');
+    const s = newGame(10);
+    for (let t = 0; t < 8; t++) advanceTick(s);
+    // A product whose input the company does not make itself, so the input's cost is what it pays to bring it in.
+    const buysIn = (r: GameState, f: { recipe: ProductId }) => tunedRecipes()[f.recipe].inputs.find((i) => !i.optional && !r.facilities.some((x) => x.recipe === i.productId));
+    const c = s.rivals!.find((r) => r.facilities.some((f) => buysIn(r, f)))!;
+    const made = c.facilities.find((f) => buysIn(c, f))!;
+    const id = made.recipe, input = buysIn(c, made)!.productId;
+    priceFromCost(c);
+    const before = policyOf(c, id).askPrice!;
+    // One thousandth of a unit bought, the rest imported, and a freight bill that is small per unit carried.
+    const imported = 24_000_000, perUnit = Math.max(1, Math.round(RECIPES[input].referenceUnitPriceCents * 0.1));
+    c.flows[input] = { ...(c.flows[input] ?? { produced: 0, sold: 0, revenue: 0, avgPrice: 0 }), bought: 1, imported, freightIn: Math.round((imported / 1000) * perUnit) } as never;
+    priceFromCost(c);
+    expect(policyOf(c, id).askPrice!).toBeLessThan(before * 2);
+  });
+});

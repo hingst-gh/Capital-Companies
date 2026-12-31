@@ -1,16 +1,13 @@
 /**
  * The founder's own investing (docs/plans/capital-markets.md, sections 4.4 and 6). Orders trade at once
  * against the investor pool and touch only personal cash, the portfolio and the pool, never a company ledger.
- * Bonds here; shares join in stage C.
  */
 import { F } from '../data/finance.ts';
-import { bondBoard, fairPrice, portfolioOf } from './bonds.ts';
+import { bondBoard, companyOf, fairPrice, portfolioOf } from './bonds.ts';
 import type { BondView } from './bonds.ts';
-import { keyOf } from './credit.ts';
+import { keyOf, ratingOf } from './credit.ts';
+import { costPart, equityValue, fairValue, fillOrder, listingOf, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
-
-/** Cost of a part of a position: all of it for the last piece, so nothing is left over. */
-const costPart = (cost: number, n: number, held: number): number => (n === held ? cost : Math.round(cost * (n / held)));
 
 export interface TradeQuote {
   /** Cash the founder pays or gets, and the price it comes to per $100 of face. */
@@ -62,16 +59,117 @@ export function sellBond(s: GameState, id: number, face: number): string | null 
   return null;
 }
 
+// --- shares ---------------------------------------------------------------------------------
+export interface ShareTradeQuote {
+  /** Cash the founder pays or gets, and the average price per share. */
+  cash: number; average: number;
+  /** What the order does to the price: the share of a price move from trading, before and after. */
+  pressure: number; after: number;
+  /** The founder's part of the company afterwards. */
+  stakeAfter: number;
+  error: string | null;
+}
+/** What an order for a computer-run company's shares would trade at now. Changes nothing. */
+export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy' | 'sell'): ShareTradeQuote {
+  const book = s.capital, x = listingOf(s, key), c = companyOf(s, key), pressure = x?.pressure ?? 0;
+  const none = (error: string): ShareTradeQuote => ({ cash: 0, average: 0, pressure, after: pressure, stakeAfter: x ? x.held.personal / x.shares : 0, error });
+  if (s.ai) return none('Only a founder can trade');
+  if (!book || !x || !c) return none('No such company');
+  if (c === s) return none('Founders cannot trade their own company\'s shares');
+  if (!x.public) return none('The company is not public');
+  if (!Number.isSafeInteger(n) || n <= 0) return none('Enter a whole number of shares');
+  const fair = fairValue(c);
+  if (fair <= 0) return none('The company is worth less than it owes, so its shares have no price');
+  if (side === 'buy' && n > x.held.pool) return none('Investors do not hold that many of these shares');
+  if (side === 'sell' && n > x.held.personal) return none('You do not hold that many of these shares');
+  const { cash, after } = fillOrder(x, fair, n, side), held = x.held.personal + (side === 'buy' ? n : -n);
+  const error = side === 'buy'
+    ? held > F.passiveCap * x.shares ? `A founder may hold at most ${Math.round(F.passiveCap * 100)}% of another company` : cash > s.personal.cash ? 'Not enough personal cash' : null
+    : cash > book.pool.cash ? 'Investors do not have the cash to buy them' : null;
+  return { cash, average: cash / n, pressure, after, stakeAfter: held / x.shares, error: error ?? (Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null) };
+}
+export function buyShares(s: GameState, key: string, n: number): string | null {
+  const q = shareTradeQuote(s, key, n, 'buy');
+  if (q.error) return q.error;
+  const { pool } = s.capital!, x = listingOf(s, key)!, p = portfolioOf(s), cost = costPart(x.poolCost, n, x.held.pool);
+  s.personal.cash -= q.cash;
+  pool.cash += q.cash; pool.income += q.cash - cost; x.poolCost -= cost;
+  x.held.pool -= n; x.held.personal += n; x.pressure = q.after;
+  const mine = (p.shares[key] ??= { n: 0, cost: 0 });
+  mine.n += n; mine.cost += q.cash; p.bought += q.cash;
+  reprice(companyOf(s, key)!, x);
+  return null;
+}
+export function sellShares(s: GameState, key: string, n: number): string | null {
+  const q = shareTradeQuote(s, key, n, 'sell');
+  if (q.error) return q.error;
+  const { pool } = s.capital!, x = listingOf(s, key)!, p = portfolioOf(s), mine = p.shares[key], cost = costPart(mine.cost, n, mine.n);
+  s.personal.cash += q.cash;
+  pool.cash -= q.cash; x.poolCost += q.cash;
+  x.held.pool += n; x.held.personal -= n; x.pressure = q.after;
+  mine.n -= n; mine.cost -= cost; p.sold += q.cash; p.gains += q.cash - cost;
+  if (mine.n === 0) delete p.shares[key];
+  reprice(companyOf(s, key)!, x);
+  return null;
+}
+
+export interface ShareView {
+  key: string; name: string; public: boolean; gradeName: string;
+  shares: number;
+  /** Company value, and per share: middle, buying and selling price, in cents. */
+  fair: number; mid: number; bid: number; ask: number;
+  /** The founder's own holding, what investors hold, and the most the founder could still buy under the holding limit. */
+  mine: number; pool: number; roomToBuy: number;
+  /** Change of the middle price over a year, or since the oldest price kept; null without one. */
+  yearChange: number | null;
+  /** It owes more than it is worth, so it has no price. */
+  worthless: boolean;
+}
+/** One company's shares as a screen would show them. Changes nothing. */
+export function shareView(s: GameState, key: string): ShareView | null {
+  const x = listingOf(s, key), c = companyOf(s, key);
+  if (!x || !c) return null;
+  const fair = fairValue(c), mid = (fair / x.shares) * (1 + x.pressure), was = x.history.find((h) => h.tick >= s.tick - 48 && h.tick < s.tick)?.mid;
+  const mine = c === s ? x.held.founder : x.held.personal;
+  return {
+    key, name: key === 'you' ? 'Your company' : key, public: x.public, gradeName: ratingOf(s, key)!.name, shares: x.shares, fair, mid,
+    bid: mid * (1 - F.shareHalfSpread), ask: mid * (1 + F.shareHalfSpread), mine, pool: x.held.pool,
+    roomToBuy: c === s ? 0 : Math.max(0, Math.min(x.held.pool, Math.floor(F.passiveCap * x.shares) - mine)), yearChange: was ? mid / was - 1 : null, worthless: equityValue(c) <= 0,
+  };
+}
+/** Every public company, in realm order. */
+export const shareBoard = (s: GameState): ShareView[] => (s.capital?.listings ?? []).filter((x) => x.public).map((x) => shareView(s, x.key)).filter((v) => v !== null);
+/** A company's prices and what buying and selling `n` of its shares would come to. */
+export function shareQuote(s: GameState, key: string, n: number): (ShareView & { buy: ShareTradeQuote; sell: ShareTradeQuote }) | null {
+  const v = shareView(s, key);
+  return v && { ...v, buy: shareTradeQuote(s, key, n, 'buy'), sell: shareTradeQuote(s, key, n, 'sell') };
+}
+
+// --- the founder's portfolio -------------------------------------------------------------------
+/** Income the founder has realised on securities so far: interest, dividends, gains and sales of their own shares. */
+export function realizedOf(s: GameState): number {
+  const p = s.personal.portfolio;
+  return p ? p.coupons + p.dividends + p.gains + p.ownSales : 0;
+}
 export interface PortfolioView {
+  /** Each stake with what it cost and what it would fetch now, before the order's own effect on the price. */
+  shares: (ShareView & { cost: number; worth: number; stake: number })[];
   /** Each bond with what it cost and what it would fetch now, before the order's own effect on the price. */
   bonds: (BondView & { cost: number; worth: number })[];
-  worth: number; cost: number; coupons: number; gains: number;
+  worth: number; cost: number; coupons: number; dividends: number; gains: number; ownSales: number;
+  /** Realised income that will count at the exit tax of this run. */
+  taxable: number;
 }
 const bidFor = (b: BondView): number => Math.floor(b.mine * (b.price / 100) * (1 - F.bondHalfSpread));
 /** The founder's securities. Changes nothing. */
 export function portfolioView(s: GameState): PortfolioView {
   const p = s.personal.portfolio;
   const bonds = Object.keys(p?.bonds ?? {}).length ? bondBoard(s).filter((b) => b.mine > 0).map((b) => ({ ...b, cost: p!.bonds[b.id]?.cost ?? 0, worth: bidFor(b) })) : [];
-  return { bonds, worth: bonds.reduce((a, b) => a + b.worth, 0), cost: bonds.reduce((a, b) => a + b.cost, 0), coupons: p?.coupons ?? 0, gains: p?.gains ?? 0 };
+  const shares = Object.keys(p?.shares ?? {}).length ? shareBoard(s).filter((v) => p!.shares[v.key]).map((v) => ({ ...v, cost: p!.shares[v.key].cost, worth: Math.floor(v.mine * v.bid), stake: v.mine / v.shares })) : [];
+  const all = [...shares, ...bonds];
+  return {
+    shares, bonds, worth: all.reduce((a, b) => a + b.worth, 0), cost: all.reduce((a, b) => a + b.cost, 0), coupons: p?.coupons ?? 0, dividends: p?.dividends ?? 0,
+    gains: p?.gains ?? 0, ownSales: p?.ownSales ?? 0, taxable: F.taxSecurities ? realizedOf(s) - (s.founder?.run.startSecurities ?? 0) : 0,
+  };
 }
 export const portfolioWorth = (s: GameState): number => portfolioView(s).worth;

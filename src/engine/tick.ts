@@ -17,7 +17,7 @@ import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
-import { learningStep } from './progression.ts';
+import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
@@ -1665,7 +1665,7 @@ export function advanceTick(s: GameState): void {
     }
   }
   for (const run of runs) close(run, tick);
-  capitalStep(s, tick); // capital-markets: pool, ratings and bonds, after every company has closed
+  capitalStep(s, tick, windUpPlayer); // capital-markets: pool, ratings, bonds and shares, after every company has closed
   refreshPrices(s);
 }
 

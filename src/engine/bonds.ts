@@ -1,7 +1,8 @@
 /**
  * Company bonds: price, issue, weekly interest, coupons, repayment and default
  * (docs/plans/capital-markets.md, sections 4 and 8). The investor pool buys every new issue.
- * A bond's price per cent of face already contains the interest earned so far.
+ * A bond's price per cent of face already contains the interest earned so far. Prices follow the grade a company's
+ * figures already earn (`marketGrade`), so nobody can buy ahead of a published rating on its way up.
  *
  * This module must not import `tick.ts` or `carriers.ts`: `state.ts` loads it through `capital.ts`.
  */
@@ -10,8 +11,8 @@ import { BBB, CCC, D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import type { Bond, CapitalBook, Portfolio } from './capital.ts';
 import { capexFor, countOf, creditAssets, creditLimit, debtRoom, siteWorth } from './company.ts';
-import { keyOf, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
-import { post } from './ledger.ts';
+import { keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
+import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
 import type { GameState } from './state.ts';
 
@@ -55,7 +56,7 @@ export function yieldAt(couponBp: number, weeksLeft: number, price: number): num
 export function fairPrice(s: GameState, b: Bond): number {
   const c = companyOf(s, b.issuer);
   if (!c) return 0;
-  const grade = gradeOf(c), left = Math.max(0, b.matures - s.tick);
+  const grade = marketGrade(c), left = Math.max(0, b.matures - s.tick);
   return grade === D ? recoveryShare(c) : priceAt(b.couponBp, left, requiredBp(grade, left));
 }
 export const midPrice = (s: GameState, b: Bond): number => fairPrice(s, b) * (1 + b.pressure);
@@ -65,7 +66,7 @@ export interface Waterfall { buildings: number; stock: number; pot: number; paid
 /** Who would get what if the company were wound up today. Changes nothing. */
 export function waterfallOf(c: GameState): Waterfall {
   const buildings = Math.max(0, Math.round(F.distressFactor * K.resetAssetFloor * siteWorth(c)));
-  const stock = c.ledger.inventory, pot = Math.max(0, buildings + stock + c.ledger.cash);
+  const stock = c.ai ? c.ledger.inventory : Math.round(c.ledger.inventory * K.resetInventoryFloor), pot = Math.max(0, buildings + stock + c.ledger.cash);
   const paid: Waterfall['paid'] = {};
   let left = pot;
   for (const group of F.waterfall) {
@@ -265,8 +266,8 @@ export function callBond(s: GameState, id: number): string | null {
   return null;
 }
 
-/** Pays bondholders from what is left in a wound-up company, all in the same proportion, and writes off the rest. */
-export function settleBonds(s: GameState): void {
+/** Pays bondholders from what is left in a wound-up company, all in the same proportion, and writes off the rest. `founder` holds the founder's own bonds. */
+export function settleBonds(s: GameState, founder: GameState = s): void {
   const book = s.capital, l = s.ledger;
   if (!book || !l.bonds) return;
   const mine = bondsIssuedBy(book, keyOf(s)), owed = -(l.bonds + l.bondInterest), pot = Math.min(owed, Math.max(0, l.cash));
@@ -282,13 +283,14 @@ export function settleBonds(s: GameState): void {
     if (loss) post(l, { bonds: b.face - principal, bondInterest: b.accrued - interest, disposal: -loss });
     payHolders(book, b, interest, principal, loss ? 'defaulted' : 'repaid', s.tick, b.face - principal);
   });
-  settleDues(s);
+  settleDues(founder);
 }
 
-/** Why a payment to owners would break a promise to bondholders, or null. A company without bonds has made none. */
+/** Why a payment to owners would break a promise to bondholders or to the government, or null. */
 export function dividendRefusal(s: GameState, amount: number): string | null {
-  const grade = gradeOf(s);
+  const grade = gradeOf(s), grant = s.founder?.run.grant ?? 0;
   if (grade === D) return 'A company in default cannot pay its owners';
+  if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
   if (!s.ledger.bonds) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';
   if (grade > 4) return `Bondholders do not allow payments to owners at a ${GRADE_NAMES[grade]} rating`;

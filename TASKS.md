@@ -297,6 +297,12 @@ Stage B: bonds and the investor pool
 - [ ] Bond and pool screens; the balance sheet in the App shows bonds only inside total liabilities
 
 Stage C: shares, IPO, dividends, brokerage, reset settlement
-- [ ] Listings and fair value, rival dividends, personal brokerage
-- [ ] IPO gate: track record plus a paid securities course, which has to be added to the study list
-- [ ] Forced reset without a bonus when the player's company fails, with a government restart grant (grant is our proposal, to confirm)
+- [x] Every company has a listing and a live fair value: half operating assets, half earnings at the return its rating asks, plus net cash (`src/engine/shares.ts`)
+- [x] Founders buy and sell shares of computer-run companies from personal cash, up to 20% of each; every round trip and pump attempt loses
+- [x] Computer-run companies pay down their credit line and pay dividends quarterly; owner refinancing is a rights issue and is refused a third time in two years
+- [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares; the founder always keeps more than half
+- [x] A company in default has four weeks to recover, then is wound up: rivals pass to a successor (`src/engine/insolvency.ts`), the player is reset without a bonus
+- [x] A government grant tops a broke founder's restart up to $320,000; it cannot be paid out and goes back at the next exit (our proposal, to confirm)
+- [x] Reset pays lenders, tax, bondholders, then every shareholder; income realised on own securities joins the exit tax; the player's freight lanes are sold too (they were left behind before)
+- [x] Computer-run companies are rated on their figures from the start, which closes the free gain on their early bonds
+- [ ] Share, portfolio, listing and reset-settlement screens (the read functions exist)

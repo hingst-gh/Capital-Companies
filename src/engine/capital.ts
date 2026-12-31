@@ -1,7 +1,6 @@
 /**
  * The realm's capital book and its weekly step (docs/plans/capital-markets.md): every company's
- * credit file, the investor pool that household savings pay into, and the bonds it holds.
- * Share listings join in stage C.
+ * credit file, the investor pool that household savings pay into, and the bonds and shares it holds.
  *
  * This module must not import `tick.ts` or `carriers.ts`: `state.ts` loads it, and the carriers
  * register themselves with `company.ts` as they load.
@@ -14,6 +13,8 @@ import { portfolioWorth } from './brokerage.ts';
 import { creditAssets, creditAvailable, setPortfolioWorth } from './company.ts';
 import { keyOf, newCreditFile, rerate } from './credit.ts';
 import { ACCOUNTS, assertBalanced } from './ledger.ts';
+import { windUpRival } from './insolvency.ts';
+import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
 import type { GameState } from './state.ts';
 
 export interface Bond {
@@ -78,10 +79,14 @@ export function ensureCapital(s: GameState): void {
     };
   }
   for (const r of s.rivals ?? []) r.capital = s.capital;
+  ensureListings(s);
 }
 
-/** The weekly test for default. A company that fails it is rated D at once; good standing for a while brings it back to CCC. */
-export function defaultCheck(c: GameState, tick: number): void {
+/**
+ * The weekly test for default. A company that fails it is rated D at once; good standing for a while brings it back to CCC.
+ * Returns true when it has not been put right in time and the company has to be wound up.
+ */
+export function defaultCheck(c: GameState, tick: number): boolean {
   const file = (c.credit ??= newCreditFile(tick)), owed = -c.ledger.overdraft;
   const over = owed > 0 && owed > F.defaultOverdraftShare * creditAssets(c);
   file.overdraftWeeks = over ? file.overdraftWeeks + 1 : 0;
@@ -91,21 +96,30 @@ export function defaultCheck(c: GameState, tick: number): void {
     const last = file.history.at(-1);
     if (last?.tick === tick) last.grade = grade;
   };
+  const ends = F.insolvency[c.ai ? 'rivals' : 'player'] === 'windUp';
   if (file.grade !== D) {
+    delete file.defaultWeeks;
     if (failing) {
       set(D);
-      c.exceptions.push({ level: 'bad', role: 'CFO', text: 'The company is in default', note: `${file.missed ? 'A bond payment was missed.' : 'The overdraft was too large for too long.'} It gets no new credit and cannot pay its owners until this is put right for ${F.cureWeeks} weeks.` });
+      file.defaultWeeks = 0;
+      c.exceptions.push({ level: 'bad', role: 'CFO', text: 'The company is in default', note: `${file.missed ? 'A bond payment was missed.' : 'The overdraft was too large for too long.'} It gets no new credit and cannot pay its owners until this is put right for ${F.cureWeeks} weeks.${ends ? ` In ${F.windUpWeeks} weeks it is wound up.` : ''}` });
     } else if (over) {
       const left = F.defaultWeeks - file.overdraftWeeks;
       c.exceptions.push({ level: 'bad', role: 'CFO', amount: owed, text: `Default in ${left} wk unless the overdraft shrinks`, note: `It is over ${Math.round(F.defaultOverdraftShare * 100)}% of what the company owns. Raise cash or cut costs.` });
     }
-    return;
+    return false;
   }
-  file.cureWeeks = file.missed || over ? 0 : file.cureWeeks + 1;
+  const bad = file.missed !== undefined || over;
+  file.defaultWeeks = (file.defaultWeeks ?? 0) + (bad ? 1 : 0);
+  if (ends && bad && file.defaultWeeks >= F.windUpWeeks) return true;
+  const left = F.windUpWeeks - file.defaultWeeks;
+  file.cureWeeks = bad ? 0 : file.cureWeeks + 1;
   if (file.cureWeeks >= F.cureWeeks) {
     set(CCC);
     c.exceptions.push({ level: 'info', role: 'CFO', text: 'The company is out of default', note: 'It is rated CCC and can earn back one grade a month.' });
-  } else if (file.missed) c.exceptions.push({ level: 'bad', role: 'CFO', text: 'Bond money is overdue', note: 'It costs extra interest and is paid as soon as there is cash for it.' });
+  } else if (bad && ends) c.exceptions.push({ level: 'bad', role: 'CFO', amount: owed || undefined, text: `Wound up in ${left} wk unless ${file.missed ? 'the bond money is paid' : 'the overdraft shrinks'}`, note: 'Lenders are then paid first, you keep what is left, and a new company starts without a bonus.' });
+  else if (file.missed) c.exceptions.push({ level: 'bad', role: 'CFO', text: 'Bond money is overdue', note: 'It costs extra interest and is paid as soon as there is cash for it.' });
+  return false;
 }
 
 /** Warns the player while a bond that falls due within a quarter is not covered. */
@@ -117,23 +131,28 @@ function warnMaturities(s: GameState): void {
   }
 }
 
-/** One week of capital markets, after every company has closed its books. The order is fixed: see the plan, section 7. */
-export function capitalStep(s: GameState, tick: number): void {
+/** One week of capital markets, after every company has closed its books. The order is fixed: see the plan, section 7. `windUpPlayer` resets a failed player company. */
+export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameState) => void): void {
   const companies = [s, ...(s.rivals ?? [])], book = s.capital;
   settleDues(s);
   const saving = weekSaving(s);
   if (book) {
     if (F.poolFromSavings) { const paid = Math.floor(F.poolSavingsShare * saving); book.pool.cash += paid; book.pool.contributed += paid; }
-    for (const b of book.bonds) { b.pressure *= 1 - F.pressureDecay; if (Math.abs(b.pressure) < 1e-9) b.pressure = 0; }
+    for (const x of [...book.listings, ...book.bonds]) fadePressure(x);
   }
   if (tick % K.ticksPerMonth === 0) for (const c of companies) rerate(c, tick);
-  for (const c of companies) defaultCheck(c, tick);
+  for (const c of companies) {
+    if (!defaultCheck(c, tick)) continue;
+    if (c.ai) { if (book) windUpRival(s, c, tick); } else windUpPlayer?.(s);
+  }
   if (book) {
     if (tick % 12 === 0) {
       rivalIssues(s, tick);
+      rivalPayouts(s, tick);
       const spare = book.pool.cash - Math.floor(F.poolTargetWeeks * saving);
       if (spare > 0) { book.pool.cash -= spare; book.pool.distributed += spare; }
     }
+    repriceAll(s, tick);
     book.pool.weekLeft = Math.floor(F.poolWeeklyShare * book.pool.cash);
     warnMaturities(s);
   }
@@ -168,6 +187,17 @@ export function assertCapitalConserved(s: GameState): void {
     face.delete(key);
   }
   if (face.size) fail(`bonds without a company: ${[...face.keys()].join(', ')}`);
+  const names = new Set(companies.map(keyOf));
+  if (book.listings.length !== companies.length || new Set(book.listings.map((x) => x.key)).size !== companies.length) fail('there is not one listing for each company');
+  for (const x of book.listings) {
+    if (!names.has(x.key)) fail(`${x.key} is listed and does not exist`);
+    if (![x.shares, x.held.founder, x.held.pool, x.held.personal, x.poolCost].every(whole)) fail(`${x.key} has a bad share count`);
+    if (x.held.founder + x.held.pool + x.held.personal !== x.shares) fail(`the shares of ${x.key} are not fully held`);
+    if (!x.public && x.held.pool + x.held.personal > 0) fail(`${x.key} is private and has outside shareholders`);
+    if (x.key === keyOf(s) ? x.held.founder * 2 <= x.shares : x.held.founder > 0) fail(`${x.key} is held by the wrong founder`);
+    if ((p?.shares[x.key]?.n ?? 0) !== x.held.personal) fail(`the founder's holding of ${x.key} differs`);
+    costs += x.poolCost;
+  }
   const { pool } = book;
   if (![pool.cash, pool.contributed, pool.distributed, pool.weekLeft].every(whole)) fail('the pool has a bad amount');
   if (pool.cash + costs !== pool.contributed - pool.distributed + pool.income) fail(`the pool is off by ${pool.cash + costs - (pool.contributed - pool.distributed + pool.income)}`);
@@ -176,14 +206,16 @@ export function assertCapitalConserved(s: GameState): void {
     const held = [...Object.values(p.bonds), ...Object.values(p.shares)].reduce((a, x) => a + x.cost, 0);
     if (held !== p.bought - p.sold + p.gains) fail('the founder\'s portfolio does not add up');
     for (const id of Object.keys(p.bonds)) if (!book.bonds.some((b) => b.id === Number(id))) fail(`the founder holds bond ${id}, which no longer exists`);
+    for (const key of Object.keys(p.shares)) if (!names.has(key)) fail(`the founder holds shares of ${key}, which no longer exists`);
   }
 }
 
-export interface PoolView { cash: number; bondsAtCost: number; bondsAtPrice: number; assets: number; weekLeft: number; contributed: number; distributed: number; income: number; fees: number; weekSaving: number }
-/** The investor pool as a screen would show it. Changes nothing. */
+export interface PoolView { cash: number; bondsAtCost: number; bondsAtPrice: number; sharesAtCost: number; sharesAtPrice: number; assets: number; weekLeft: number; contributed: number; distributed: number; income: number; fees: number; weekSaving: number }
+/** The investor pool as a screen would show it. `assets` is everything at cost. Changes nothing. */
 export function poolView(s: GameState): PoolView | null {
   const book = s.capital;
   if (!book) return null;
-  const { cash, weekLeft, contributed, distributed, income, fees } = book.pool, assets = poolAssets(book);
-  return { cash, bondsAtCost: assets - cash, bondsAtPrice: book.bonds.reduce((a, b) => a + Math.floor(b.held.pool * midPrice(s, b)), 0), assets, weekLeft, contributed, distributed, income, fees, weekSaving: Math.floor(weekSaving(s)) };
+  const { cash, weekLeft, contributed, distributed, income, fees } = book.pool, bondsAtCost = poolAssets(book) - cash;
+  const sharesAtCost = book.listings.reduce((a, x) => a + x.poolCost, 0), assets = cash + bondsAtCost + sharesAtCost;
+  return { cash, bondsAtCost, sharesAtCost, sharesAtPrice: book.listings.reduce((a, x) => a + Math.floor(x.held.pool * x.mid), 0), bondsAtPrice: book.bonds.reduce((a, b) => a + Math.floor(b.held.pool * midPrice(s, b)), 0), assets, weekLeft, contributed, distributed, income, fees, weekSaving: Math.floor(weekSaving(s)) };
 }

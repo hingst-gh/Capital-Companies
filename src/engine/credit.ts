@@ -6,6 +6,7 @@
 import { K } from '../data/constants.ts';
 import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
+import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
 import type { GameState } from './state.ts';
 import { trailing } from './statements.ts';
@@ -14,6 +15,8 @@ export interface ScoreParts { leverage: number; coverage: number; liquidity: num
 export interface Notches { overdraft: number; taxDue: number; taxLoan: number }
 export interface CreditFile {
   grade: Grade;
+  /** The grade the figures already earn. The published one climbs to it a step a month; market prices do not wait. */
+  target?: Grade;
   /** Too young to be scored: the grade is BBB less any notches. */
   provisional: boolean;
   /** The week the grade last changed. */
@@ -25,6 +28,8 @@ export interface CreditFile {
   /** Weeks in a row over the default line, and weeks of good standing since. */
   overdraftWeeks: number;
   cureWeeks: number;
+  /** Weeks in default without putting it right. */
+  defaultWeeks?: number;
   /** Bond money that was not paid on its day. */
   missed?: { bond: number; tick: number };
   /** Monthly, most recent last. */
@@ -65,13 +70,33 @@ export function weeklyCosts(s: GameState, t = trailing(s, F.scoreWeeks)): number
   const i = t.income;
   return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.interest) / Math.max(1, t.toTick - t.fromTick));
 }
+/** What a computer-run company's buildings are planned to earn in a year before interest and tax: the return its prices aim at. */
+export function plannedEbit(c: GameState): number {
+  if (!c.ai) return 0;
+  const [lo, hi] = K.aiTargetReturnRange;
+  return c.facilities.reduce((a, f) => a + (f.book - f.accumDep) * Math.min(hi, Math.max(lo, K.aiTargetReturn + (RIVAL_RETURN_ADJ[f.recipe] ?? 0))), 0) / (1 - K.corpTaxRate);
+}
+/**
+ * A year's operating profit. Computer-run companies open as going concerns, so the weeks they have no books for count at
+ * plan: otherwise their first year reads as a start-up's, and everything priced on it would rise on a known date.
+ */
+export function yearEbit(s: GameState, t = trailing(s, F.scoreWeeks), disposal = false): number {
+  const weeks = t.toTick - t.fromTick, got = t.income.ebit - (disposal ? t.income.disposal : 0);
+  const year = (got * F.scoreWeeks) / Math.max(1, weeks), plan = s.ai ? Math.min(1, Math.max(0, 2 - weeksOnBooks(s) / F.scoreWeeks)) : 0;
+  return plan > 0 ? plan * plannedEbit(s) + (1 - plan) * year : year;
+}
+/** The grade markets price a company at: the one its figures earn, without waiting for the monthly steps up to it. */
+export function marketGrade(c: GameState | undefined): Grade {
+  const grade = c?.credit?.grade ?? BBB;
+  return grade === D ? D : (Math.min(grade, c?.credit?.target ?? grade) as Grade);
+}
 /** The score today, 0 to 100, with its four parts. Changes nothing. */
 export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
   const l = s.ledger;
   const assets = creditAssets(s), debt = debtOf(s);
   const t = trailing(s, F.scoreWeeks);
   const weeks = Math.max(1, t.toTick - t.fromTick);
-  const ebit = (t.income.ebit * F.scoreWeeks) / weeks, interest = (t.income.interest * F.scoreWeeks) / weeks;
+  const ebit = yearEbit(s, t), interest = (t.income.interest * F.scoreWeeks) / weeks;
   const weekly = weeklyCosts(s, t);
   const taxes = taxOwedOf(s);
   const parts: ScoreParts = {
@@ -130,15 +155,18 @@ export function rerate(s: GameState, tick: number): void {
   const file = (s.credit ??= newCreditFile(tick));
   const { score, parts } = scoreOf(s);
   const was = file.notches, notches = notchesOf(s);
-  const provisional = weeksOnBooks(s) < F.provisionalWeeks;
+  const young = weeksOnBooks(s) < F.provisionalWeeks;
+  // A computer-run company opens as a going concern: it is scored from the start, and its first rating goes straight to its grade.
+  const provisional = young && !s.ai, first = young && !!s.ai && file.history.length === 0;
   const ceiling = sizeCeiling(creditAssets(s)), earned = gradeFrom(score);
   let to = provisional ? BBB : Math.max(ceiling, earned);
   to += notches.overdraft + notches.taxDue + notches.taxLoan;
   if (notches.taxLoan > 0) to = Math.max(to, F.notches.taxLoanCeiling);
   const from = file.grade;
   // Only good standing ends a default (`defaultCheck`).
-  const grade = from === D ? D : Math.max(Math.min(CCC, to), from - 1) as Grade;
-  Object.assign(file, { score, parts, notches, provisional });
+  const target = Math.min(CCC, to) as Grade;
+  const grade = from === D ? D : first ? target : Math.max(target, from - 1) as Grade;
+  Object.assign(file, { score, parts, notches, provisional, target });
   if (grade !== from) {
     file.grade = grade;
     file.since = tick;

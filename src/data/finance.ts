@@ -1,5 +1,5 @@
 /**
- * Tuning for the capital markets: credit ratings, the investor pool and bonds, with shares to follow
+ * Tuning for the capital markets: credit ratings, the investor pool, bonds and shares
  * (docs/plans/capital-markets.md). Rates are whole basis points (100 bp = 1%), money is cents.
  * This file imports constants only, so `company.ts` can use it without a circular import.
  */
@@ -146,6 +146,8 @@ export const F = {
   defaultOverdraftShare: 0.05, defaultWeeks: 8,
   /** Weeks of good standing that end a default. */
   cureWeeks: 4,
+  /** Weeks a company in default has to put things right before it is wound up. */
+  windUpWeeks: 4,
   /** What buildings fetch in a failure, against an orderly sale. */
   distressFactor: 0.75,
   /** Who is paid first when a company is wound up. Within a class everyone gets the same share. */
@@ -153,14 +155,65 @@ export const F = {
   /** Check every week that no money appeared or vanished in the capital markets. */
   checks: true,
 
-  // --- owner decisions the later stages read (plan, section 14) ----------------------
+  // --- shares ----------------------------------------------------------------------------
+  /** Earnings are worth at most this many times the operating assets that make them. */
+  capMultipleMax: 2.5,
+  /** Weight of earnings in a company's value once it has a year of them; the rest is its operating assets. */
+  earningsWeight: 0.5,
+  /** Weeks of books before earnings count at all, for a company that started from nothing. */
+  earningsFromWeeks: 12,
+  /** Shares of a private company, all the founder's, and the opening book value per share of a computer-run one. */
+  privateShares: 1_000_000,
+  rivalSharePrice: 25_00,
+  /** At listing the founder's holding is restated so that a share is worth about this before the sale. */
+  ipoPrice: 10_00, ipoMinShares: 1000,
+  /** Track record for going public: rating, company value, and quarters in a row with a net profit. */
+  ipoGrade: BBB as Grade,
+  /** A quarter above the money a founder starts a company with, so a company has to have grown to list. */
+  ipoMinValue: Math.round(K.startingInjection * 1.25),
+  ipoQuarters: 4,
+  /** Least part of the company that has to be sold at listing. */
+  ipoMinFloat: 0.1,
+  /** Investors pay this much under fair value, plus the second figure times the part sold. Half of both on a later issue. */
+  issueDiscount: 0.05, issueDiscountFloat: 0.2, followOnDiscount: 0.5,
+  /** Fees to the pool on what is raised, and the lowest rating that can sell more shares after listing. */
+  ipoFee: 0.04, followOnFee: 0.03, followOnGrade: 4 as Grade,
+  /** Weeks between issues, and between buying back and selling. */
+  shareGapWeeks: 12,
+  /** Most of the company the founder may sell, or the company buy back, in one quarter. */
+  quarterShare: 0.05,
+  /** Weeks of prices a buyback may not go under. */
+  buybackAverageWeeks: 12,
+  /** Trading: half the gap between buying and selling price, and how far buying the whole company would move the price. */
+  shareHalfSpread: 0.01, shareImpact: 0.5,
+  /** Most of another company a founder may hold. */
+  passiveCap: 0.2,
+  /** Weekly prices kept per listing. */
+  priceHistory: 96,
+  /** New shares in one owner refinancing or injection, at most this many times the shares there are. */
+  rescueDilution: 9,
+
+  // --- shares of computer-run companies -----------------------------------------------------
+  rivalDividends: true,
+  /** Cash they keep: weeks of costs, and this many times the cost of their pending growth steps (they spend at most half their cash on one). */
+  rivalReserveWeeks: 8, rivalReserveSteps: 2,
+  /** Most they pay out: this share of the cash a year's business brings in. */
+  payoutShare: 0.9,
+  /** Owners refinance a company at most this often in this many weeks. */
+  rescueMax: 2, rescueWindow: 96,
+  /** Weeks of costs the investors behind a failed company's successor put in as cash. */
+  successorWeeks: 8,
+
+  // --- owner decisions (plan, section 14) ----------------------------------------------
+  /** Realised income on the founder's own securities joins the exit tax at a reset. Nothing is taxed before that. */
+  taxSecurities: true,
   /** Household savings pay into the investor pool. */
   poolFromSavings: true,
   /** Going public needs the paid securities course as well as the track record. */
   ipoNeedsCourse: true,
   /** What a default does: 'windUp' ends the company (for the player a forced reset with no bonus), 'rateOnly' only rates it D. */
   insolvency: { rivals: 'windUp', player: 'windUp' } as { rivals: 'windUp' | 'rateOnly'; player: 'windUp' | 'rateOnly' },
-  /** After a forced reset a government grant tops the founder's restart money up to this. Our proposal, not yet confirmed. */
+  /** After a forced reset a government grant tops the founder's restart money up to this. It cannot be taken out of the company. Our proposal, not yet confirmed. */
   restartFloor: Math.round(K.startingInjection * 0.5),
 };
 

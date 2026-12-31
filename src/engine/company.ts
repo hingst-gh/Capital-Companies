@@ -437,9 +437,12 @@ export function debtRoom(s: GameState): number {
 let portfolioWorth: ((s: GameState) => number) | null = null;
 export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
-  return s.personal.cash + s.ledger.cash + s.ledger.inventory + netPpe(s)
+  const company = s.ledger.cash + s.ledger.inventory + netPpe(s)
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
-    + s.ledger.bonds + s.ledger.bondInterest + (portfolioWorth?.(s) ?? 0); // capital-markets:
+    + s.ledger.bonds + s.ledger.bondInterest; // capital-markets:
+  // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
+  const own = s.capital?.listings.find((x) => x.key === 'you');
+  return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);
 }
 
 export interface Estimate {

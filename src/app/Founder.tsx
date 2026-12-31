@@ -43,7 +43,7 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
       <div className="sec"><h2>Education</h2><span>test panel · paid from your own cash · kept across companies</span></div>
       <div className="pad">
         <div className="kv"><span>Your own cash</span><span>{usd(s.personal.cash)}</span></div>
-        <div className="kv"><span>Studying now</span><span>{fo.study ? `${fo.study.level === E.CONTINUING ? K.continuing.name : K.courses[fo.study.level - 1].name} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
+        <div className="kv"><span>Studying now</span><span>{fo.study ? `${E.courseName(fo.study.level)} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
         {(Object.keys(DOMAIN_NAMES) as IndustryDomain[]).map((d) => {
           const e = fo.education?.[d];
           const open = E.coursesOpen(s, d);

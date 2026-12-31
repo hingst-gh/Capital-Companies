@@ -5,6 +5,7 @@
  * Computer-run companies have no founder and use the standard numbers.
  */
 import { K } from '../data/constants.ts';
+import { F } from '../data/finance.ts'; // capital-markets:
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import type { Facility, GameState, Stance } from './state.ts';
@@ -24,6 +25,8 @@ export interface ResetRecord {
   gained: Spans;
   /** Cents the founder took home, gave up for the bonus, and paid in exit tax. */
   payout: number; given: number; tax: number;
+  /** capital-markets: the company failed and was wound up. */
+  forced?: boolean;
 }
 
 export interface Founder {
@@ -38,12 +41,16 @@ export interface Founder {
   education?: Partial<Record<IndustryDomain, { held: number[]; continuing: number }>>;
   /** The course being taken now, if any. One at a time. Level 4 is continuing education. */
   study?: { domain: IndustryDomain; level: number; ticksLeft: number };
+  /** capital-markets: licences earned by a course, such as 'ipo' for the securities course. Kept across companies. */
+  clearances?: string[];
   /** The company being run now. */
   run: {
     startTick: number;
     startSkills: Spans;
     /** Founder money put in and taken out when the run began, to work out what this run earned. */
     startInvested: number; startDividends: number;
+    /** capital-markets: income realised on own securities when the run began, and the government restart grant in this company. */
+    startSecurities?: number; grant?: number;
     /** Weeks spent at or above the cap. */
     weeksAtCap: number;
     /** This month so far: weeks counted, load summed, and strain earned by span and by industry. */
@@ -59,9 +66,10 @@ export function newFounder(): Founder {
   return { skills: each(K.skillStart), speed: each(1), expertise: {}, resets: [], run: newRun(each(K.skillStart)) };
 }
 /** A fresh run. A founder's first run starts from nothing put in or taken out; later runs pass the totals so far. */
-export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number }): Founder['run'] {
+export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number; securities?: number }): Founder['run'] {
   return {
     startTick: at?.tick ?? 0, startSkills: { ...skills }, startInvested: at?.invested ?? 0, startDividends: at?.dividends ?? 0,
+    ...(at?.securities ? { startSecurities: at.securities } : {}), // capital-markets:
     weeksAtCap: 0, weeks: 0, loadSum: 0, strain: each(0), strainBy: {}, lastLoad: 0, lastStrain: 0,
   };
 }
@@ -113,6 +121,13 @@ export function industryRelief(s: GameState): Partial<Record<IndustryDomain, num
   return out;
 }
 export const CONTINUING = K.courses.length + 1;
+/** capital-markets: the securities course. A fixed number well clear of the degrees, because saves hold it. */
+export const SECURITIES = 100;
+/** capital-markets: whether the founder holds a licence. Every founder does while the course is switched off. */
+export function hasClearance(s: GameState, id: string): boolean {
+  return !F.ipoNeedsCourse || (s.founder?.clearances ?? []).includes(id);
+}
+export const courseName = (level: number): string => (level === SECURITIES ? K.securitiesCourse : level === CONTINUING ? K.continuing : K.courses[level - 1])?.name ?? 'Course';
 export interface Course { level: number; name: string; tuition: number; ticks: number; xp: number }
 /** How many rounds of continuing education a founder has taken, over all industries. */
 export function continuingTaken(s: GameState): number {
@@ -127,6 +142,8 @@ export function coursesOpen(s: GameState, domain: IndustryDomain): Course[] {
     const c = K.continuing;
     out.push({ level: CONTINUING, name: c.name, tuition: Math.round(c.tuition * Math.pow(c.growth, continuingTaken(s))), ticks: c.ticks, xp: c.xp });
   }
+  // capital-markets: the licence to go public, open to anyone.
+  if (domain === 'FINANCIAL_SERVICES' && !hasClearance(s, K.securitiesCourse.clears)) { const { name, tuition, ticks, xp } = K.securitiesCourse; out.push({ level: SECURITIES, name, tuition, ticks, xp }); }
   return out;
 }
 /** Starts a course in an industry. Tuition leaves the founder's own cash at once; the company is not involved. */
@@ -137,7 +154,7 @@ export function enroll(s: GameState, domain: IndustryDomain, level = 1): string 
   const c = coursesOpen(s, domain).find((x) => x.level === level);
   if (!c) {
     const held = fo.education?.[domain]?.held ?? [];
-    if (held.includes(level)) return 'That course is already held';
+    if (held.includes(level) || (level === SECURITIES && domain === 'FINANCIAL_SERVICES')) return 'That course is already held';
     const needs = level === CONTINUING ? K.courses.length : K.courses[level - 1]?.needs;
     return needs ? `Needs the ${K.courses[needs - 1].name.toLowerCase()} in this industry first` : 'No such course';
   }
@@ -145,6 +162,7 @@ export function enroll(s: GameState, domain: IndustryDomain, level = 1): string 
   s.personal.cash -= c.tuition;
   // Tuition goes to the public school system, so the money is accounted for.
   if (s.gov) s.gov.taxesReceived += c.tuition;
+  if (level === SECURITIES) { fo.study = { domain, level, ticksLeft: c.ticks }; return null; } // capital-markets:
   // Continuing education is counted when paid for, so the next one is priced higher at once.
   const e = ((fo.education ??= {})[domain] ??= { held: [], continuing: 0 });
   if (level === CONTINUING) e.continuing++;
@@ -157,6 +175,7 @@ export function studyStep(s: GameState): void {
   if (!fo?.study) return;
   if (--fo.study.ticksLeft > 0) return;
   const { domain, level } = fo.study;
+  if (level === SECURITIES) { (fo.clearances ??= []).push(K.securitiesCourse.clears); fo.study = undefined; return; } // capital-markets:
   const e = ((fo.education ??= {})[domain] ??= { held: [], continuing: 0 });
   if (level !== CONTINUING) e.held.push(level);
   // A set amount of experience, on top of whatever running companies has taught.

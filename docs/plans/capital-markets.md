@@ -377,7 +377,7 @@ Default test, weekly: (a) `credit.missed` is set, or (b) the overdraft has been 
 
 **`windUp` for the player (built, on: the owner chose a forced reset without a bonus).** Calls `resetCompany(s, { forced: true, give: 0 })`: no bonus points, buildings and lanes at `F.distressFactor` (0.75) of the voluntary value, same waterfall. The run's skills are kept. The player gets a CFO exception each week the default test is counting (missed money, or an overdraft over the line) with the weeks left, so the reset never comes unannounced.
 
-**Restart grant (our proposal, a stand-in for the owner to confirm).** A founder with no personal cash could not start again after a forced reset. The government then pays a new-business grant that tops the restart injection up to `F.restartFloor`, half of `K.startingInjection` ($225,000 today, which covers the building cost of 29 of the 91 recipes).
+**Restart grant (our proposal, a stand-in for the owner to confirm).** A founder with no personal cash could not start again after a forced reset. The government then pays a new-business grant that tops the restart injection up to `F.restartFloor`, half of `K.startingInjection` ($320,000 today, which covers the building cost of 44 of the 91 recipes).
 - `own = min(K.startingInjection, personal.cash)`; `grant = max(0, F.restartFloor - own - max(0, personal.cash - own) - portfolio at bid)`. A founder who still has money or securities uses those first. Forced resets only.
 - Entry on the new ledger: Dr cash `grant`, Cr paidIn `grant` (financing). It is recorded as government spending in a new `gov.grantsPaid`, and `money(s)` in the tests allows for it.
 - It does not count in `personal.invested`: the founder did not put it in, so it is taxed as a gain when it comes out at the next exit.
@@ -493,15 +493,28 @@ Each stage ends with `npm test`, `npm run typecheck`, `npm run playtest` before 
 
 8. **Built in stage B, differing in detail from sections 1, 2 and 4.** `Bond.overdue` (the part of `accrued` that was due and not paid) and `CapitalBook.dues` (the list behind `personalDue`) were added. Principal repaid from the credit line frees its own room under the debt cap, so swapping a bond for the credit line is possible where total debt does not rise. `creditAssets` moved to `company.ts` beside `debtRoom`, because `creditAvailable` needs both. The bond half of hooks 12 and 14 (`dividendRefusal` in `payDividend`, bonds and the founder's portfolio in `founderNetWorth`) is already in. `ensureCapital` sets the portfolio value function, so no new module acts on import.
 
+9. **Built in stage C, differing in detail from the sections above.**
+   - **Four weeks' notice before a wind-up** (`F.windUpWeeks`). A default (missed bond money, or eight weeks of large overdraft) rates the company D as before; if it is not put right in four more weeks it is wound up. The CFO counts the weeks down. The same holds for rivals.
+   - **`src/engine/insolvency.ts` added** for the rival wind-up and successor. The player's forced reset is `windUpPlayer` in `progression.ts`; `advanceTick` hands it to `capitalStep`, because `capital.ts` is loaded by `state.ts` and must stay clear of the tick and its helpers.
+   - **Seeded rivals are rated from the start.** They open as going concerns, so their first year counts at the profit their prices aim at (`plannedEbit`) and fades to their own books over the second year (`yearEbit`). Their first rating goes straight to its grade. Bond prices and required returns use the grade the figures already earn (`marketGrade`), not the published one on its way up a step a month. Before this, a bond bought in the first weeks gained up to 5% on a known date (test C15).
+   - **The company value for the listing gate is 1.25 times `K.startingInjection`** (`F.ipoMinValue`, $800,000 today), not $1M, so that it moves with the starting money.
+   - **An injection or owner refinancing into a public company worth nothing** gives at most nine new shares for each old one, in place of being refused: otherwise a founder could not save the company.
+   - **The restart grant goes back to the government at the next exit**, out of the founder's part and untaxed. As a taxed gain, a founder could have reset at once, kept 85% of it, spent it on courses and failed again.
+   - **The securities course has its own number**, `SECURITIES = 100`, in saves and in `enroll`.
+   - `poolAssets`, which caps a single bond issue, still counts cash and bonds only. With $10B of rival shares in it the cap would never bind.
+   - A reset removes the player's lanes itself instead of calling `closeLane`; the proceeds are the same and `progression.ts` needs no import from `carriers.ts`.
+
+Measured after stage C (seeds 1 to 3): rival cash at year 10 $2.5B to $3.0B, against $7.1B to $8.1B without dividends; rival fixed assets within 2% (seed 1). No rival refinanced or failed. Rival shares return 5.5% to 5.8% a year with dividends, weighted by size, against the 10% they are priced for: rivals earn less on their assets than their prices aim at, sell plant at a loss when they move or shrink, and hold cash. Energy and property return 7% to 8%, retail about 0%. Returns swing from about -10% to +30% a year with the macro cycle, so a patient founder can time them.
+
 ## 14. Structural choices for the owner
 
 | Choice | Recommended | Built, and flag |
 |---|---|---|
 | Who funds the pool | 10% of household saving plus a six-week endowment. **Confirmed by the owner** | on: `F.poolFromSavings` |
 | Where the pool's surplus goes | back to savers, outside household spending | on: `F.poolTargetWeeks` |
-| IPO gate | **Owner's decision:** the track record (BBB, $1M value, four profitable quarters, no tax loan) plus a paid securities course | both on: `F.ipoNeedsCourse = true`; the course is built in stage C. Its price and length are our proposal |
-| What happens when the player's company fails | **Owner's decision:** forced reset, no bonus | on: `F.insolvency.player = 'windUp'`, built in stage C |
-| How a founder with no personal cash starts again | **Our proposal, to confirm:** a government new-business grant tops the restart injection up to half the normal one, $225,000 | stage C: `F.restartFloor` |
+| IPO gate | **Owner's decision:** the track record (BBB, $1M value, four profitable quarters, no tax loan) plus a paid securities course | both on: `F.ipoNeedsCourse = true`. Course price ($25,000) and length (12 weeks) are our proposal; the value gate is $800,000 |
+| What happens when the player's company fails | **Owner's decision:** forced reset, no bonus | on: `F.insolvency.player = 'windUp'`, after four weeks' notice |
+| How a founder with no personal cash starts again | **Our proposal, to confirm:** a government new-business grant tops the restart injection up to half the normal one | on: `F.restartFloor`, now $320,000 (44 of 91 recipes can be built with it); it goes back at the next exit |
 | What happens when a rival fails | wound up, successor takes the plants | on: `F.insolvency.rivals = 'windUp'` |
 | Largest passive stake | 20% | on: `F.passiveCap` |
 | Player holding their own company's bonds | no | off: `F.ownBonds` |
@@ -517,4 +530,5 @@ Each stage ends with `npm test`, `npm run typecheck`, `npm run playtest` before 
 4. **Rival tests** that require zero overdraft and at most two refinancings over five years. The 8-week reserve guards them. If one fails, raise `F.rivalReserveWeeks` before anything else.
 5. **Earlier tax payment by rivals** (hook 5) can delay a growth step by up to seven weeks once a year.
 6. **Existing bug found while planning:** `resetCompany` ignores the player's freight lanes. The new company keeps the old lane and books its depreciation against zero fixed assets (reproduced: `ppe` 0, `accumDep` -$20,833 after one week). Section 9 fixes it, which raises reset proceeds for a player with lanes.
+   Fixed in stage C (test C10c).
 7. **Merge conflicts:** `creditLimit`, the interest line and `advanceTick` are one-line edits; take them last and rebase on the store-balance and land work. If land gets its own value, add it inside `siteWorth` and both rating and limits follow.

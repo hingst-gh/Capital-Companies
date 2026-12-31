@@ -1,8 +1,7 @@
 /**
- * Land on screen: the Land block of the build sheet and of a building, land surveys and their finds, empty land, and what
+ * Land on other screens: the Land block of the build sheet and of a building, empty land under the balance sheet, and what
  * a city has of districts, minerals, ports and airfields.
  */
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
@@ -136,7 +135,6 @@ const weeksLeft = (s: GameState, p: Plot): number | null => (LAND.useIt ? Math.m
 /** Land with nothing on it: what it costs to hold and how long it can stay empty. */
 export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (p: Plot) => void }) {
   const plots = s.plots ?? [];
-  const [asking, setAsking] = useState<{ id: number; price: string } | null>(null);
   if (!plots.length) return null;
   return (
     <>
@@ -152,136 +150,20 @@ export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (
               {p.owned > 0 ? `paid ${cash(p.cost)} · worth ${cash(value)} · tax ${cash(tax)}/wk` : `rent ${cash(E.weeklyRent(p.rented, p.rent))}/wk`}
               {left !== null && <> · <span className={left <= K.ticksPerQuarter ? 'bad' : ''}>back to the city in {left} wk</span></>}
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6 }}>
               {build && <button className="btn sm pri" onClick={() => build(p)}>BUILD ON IT</button>}
-              <button className="btn sm" onClick={() => act(E.sellPlot(s, p.id))}>{p.owned > 0 ? `SELL TO CITY · ${cash(E.saleProceeds(value))}` : 'END LEASE'}</button>
-              {p.owned > 0 && (p.ask !== undefined
-                ? <button className="btn sm" onClick={() => act(E.askForPlot(s, p.id, null))}>TAKE OFF LIST · {cash(p.ask)}</button>
-                : <button className="btn sm" onClick={() => setAsking(asking?.id === p.id ? null : { id: p.id, price: String(Math.round((p.cost + (p.find?.fee ?? 0)) / 100)) })}>LIST FOR SALE</button>)}
+              <button className="btn sm" onClick={() => act(E.sellPlot(s, p.id))}>{p.owned > 0 ? `SELL · ${cash(E.saleProceeds(value))}` : 'END LEASE'}</button>
             </div>
-            {asking?.id === p.id && p.ask === undefined && <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}>
-              <input className="inp" inputMode="numeric" aria-label="Asking price in dollars" value={asking.price} onChange={(e) => setAsking({ id: p.id, price: e.target.value })} />
-              <button className="btn sm pri" onClick={() => { act(E.askForPlot(s, p.id, Math.round(Number(asking.price.replace(/[$,\s]/g, '')) * 100))); setAsking(null); }}>ASK THIS PRICE</button>
-            </div>}
           </div>
         );
       })}
-      <p className="sub pad" style={{ margin: 0 }}>{emptyRule()}{LAND.useIt ? ` Selling land on does not restart that year. The city then pays ${pct(LAND.idleRefund)} of what bought land cost or is worth, whichever is less.` : ''}</p>
+      <p className="sub pad" style={{ margin: 0 }}>{emptyRule()}{LAND.useIt ? ` The city then pays ${pct(LAND.idleRefund)} of what bought land cost or is worth, whichever is less.` : ''}</p>
     </>
   );
 }
 
-const SURVEYABLE = ALL_PRODUCT_IDS.filter((id) => E.canSurvey(id));
-/** A round that has come back: every find side by side. The ones ticked are taken, the rest go on the public list. */
-function Review({ s, act }: { s: GameState; act: Act }) {
-  const finds = E.surveyFinds(s);
-  const [picked, setPicked] = useState<Record<number, Tenure>>({});
-  if (!finds.length) return null;
-  const takes = finds.filter((x) => picked[x.id]).map((x) => ({ id: x.id, tenure: picked[x.id] })), cost = E.reviewCost(s, takes), rest = finds.length - takes.length;
-  return (
-    <>
-      <div className="sec"><h2>Survey to review</h2><span>{finds.length} find{finds.length > 1 ? 's' : ''}</span></div>
-      {finds.map((x) => {
-        const d = homeDistrict(x.recipe), lot = E.quoteLand(s, x.city, d, landUnits(x.recipe, 1)), set = (v?: Tenure) => { const next = { ...picked }; if (v) next[x.id] = v; else delete next[x.id]; setPicked(next); };
-        return (
-          <div className="pad" key={x.id} style={{ borderBottom: '1px solid var(--line)' }}>
-            <b>{RECIPES[x.recipe].name}, {cityOf(s, x.city)}</b>
-            <div className="mono" style={{ fontSize: 12, margin: '3px 0 6px' }}>grade <span className="good">{pct(x.grade)}</span>{x.reserve !== undefined && <> · deposit {pct(x.reserve / E.averageReserve(x.recipe, 1))} of average</>} <span className="muted">· {units(lot.units)} units of {DISTRICT_NAME[d]}</span></div>
-            <div className="seg">
-              <button className={!picked[x.id] ? 'on' : ''} style={{ height: 32 }} aria-pressed={!picked[x.id]} onClick={() => set()}>PASS</button>
-              {LAND.allowBuy && <button className={picked[x.id] === 'buy' ? 'on' : ''} style={{ height: 32 }} aria-pressed={picked[x.id] === 'buy'} onClick={() => set('buy')}>BUY · {cash(lot.cost)}</button>}
-              {LAND.allowRent && <button className={picked[x.id] === 'rent' ? 'on' : ''} style={{ height: 32 }} aria-pressed={picked[x.id] === 'rent'} onClick={() => set('rent')}>RENT · {cash(lot.weekly)}/WK</button>}
-            </div>
-          </div>
-        );
-      })}
-      <div className="pad"><button className="btn pri" style={{ width: '100%' }} onClick={() => { const bad = E.reviewSurvey(s, takes); if (!bad) setPicked({}); act(bad); }}>
-        {takes.length ? `TAKE ${takes.length}${cost ? ` · PAY ${cash(cost)}` : ''}${rest ? ` · PASS ON ${rest}` : ''}` : `PASS ON ${rest > 1 ? 'ALL' : 'IT'}`}</button></div>
-      <p className="sub pad" style={{ margin: 0 }}>Nobody else sees these yet. What you pass on goes on the public list, where any company can take it. Land you take waits empty until you build on it, and the building gets exactly this grade{finds.some((x) => x.reserve !== undefined) ? ' and deposit' : ''}. {emptyRule()}</p>
-    </>
-  );
-}
-/** Finds companies passed on, at the normal land price, and empty land companies ask a price for. */
-function LandForSale({ s, act }: { s: GameState; act: Act }) {
-  const finds = s.listed ?? [], offers = E.plotsForSale(E.companiesOf(s));
-  return (
-    <>
-      <div className="sec"><h2>Surveyed land for sale</h2><span>{finds.length + offers.length}</span></div>
-      {!finds.length && !offers.length && <p className="sub pad" style={{ margin: 0 }}>Nothing is on the public list. Finds that companies pass on show up here for {LAND.listWeeks} weeks.</p>}
-      {finds.map((x) => { const lot = E.quoteLand(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1)); return (
-        <div className="pad" key={'f' + x.id} style={{ borderBottom: '1px solid var(--line)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{RECIPES[x.recipe].name}, {cityOf(s, x.city)}</b><span className="mono amber" style={{ fontSize: 12 }}>{Math.max(0, x.until - s.tick)} wk left</span></div>
-          <div className="mono" style={{ fontSize: 12, margin: '3px 0 6px' }}>grade <span className="good">{pct(x.grade)}</span>{x.reserve !== undefined && <> · deposit {pct(x.reserve / E.averageReserve(x.recipe, 1))} of average</>}</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {LAND.allowBuy && <button className="btn sm pri" onClick={() => act(E.takeListed(s, x.id, 'buy'))}>BUY LAND · {cash(lot.cost)}</button>}
-            {LAND.allowRent && <button className="btn sm pri" onClick={() => act(E.takeListed(s, x.id, 'rent'))}>RENT · {cash(lot.weekly)}/WK</button>}
-          </div>
-        </div>
-      ); })}
-      {offers.map(({ seller, plot: p }) => { const left = weeksLeft(s, p); return (
-        <div className="pad" key={`p${seller.ai?.name ?? 'you'}${p.id}`} style={{ borderBottom: '1px solid var(--line)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{DISTRICT_NAME[p.district]}, {cityOf(s, p.city)}</b><span className="muted" style={{ fontSize: 12 }}>{seller === s ? 'yours' : seller.ai?.name}</span></div>
-          <div className="mono" style={{ fontSize: 12, margin: '3px 0 6px' }}>{p.find && <><span className="good">{findText(p.find)}</span> · </>}{units(p.owned)} units, worth {cash(E.landValue(seller, p.city, p))} as plain land{left !== null && ` · back to the city in ${left} wk`}</div>
-          {seller === s ? <button className="btn sm" onClick={() => act(E.askForPlot(s, p.id, null))}>TAKE OFF LIST · {cash(p.ask!)}</button>
-            : <button className="btn sm pri" onClick={() => act(E.buyFromCompany(s, seller, p.id))}>BUY · {cash(p.ask!)}</button>}
-        </div>
-      ); })}
-    </>
-  );
-}
 /** How finds of a mineral stand against normal, in plain words. */
 const findWord = (size: number): string => (size > 0.985 ? 'normal' : size > 0.9 ? 'a little poorer' : size > 0.75 ? 'poorer' : 'much poorer');
-/** OPS > LAND: order a survey round, review what it found, buy from the public list, and look after empty land. */
-export function LandScreen({ s, act, build }: { s: GameState; act: Act; build: (p: Plot) => void }) {
-  const [city, setCity] = useState(0);
-  const [id, setId] = useState<ProductId>(SURVEYABLE.find((x) => E.isCrop(x)) ?? SURVEYABLE[0]);
-  const [want, setWant] = useState(1);
-  const limit = E.surveyLimitOf(s), plots = Math.min(want, limit), busy = E.surveyBlock(s);
-  const q = E.surveyQuote(s, city, id, plots), going = (s.surveys ?? []).filter((x) => x.ticksLeft > 0);
-  const crop = E.isCrop(id), ore = E.ORES.includes(id), average = E.averageReserve(id, 1);
-  return (
-    <>
-      <Review s={s} act={act} />
-      {going.length > 0 && <>
-        <div className="sec"><h2>Survey under way</h2><span>{going.length} plot{going.length > 1 ? 's' : ''}</span></div>
-        <div className="pad" style={{ paddingTop: 0 }}><div className="kv"><span>{RECIPES[going[0].recipe].name}, {cityOf(s, going[0].city)}</span><span>{going[0].ticksLeft} wk left</span></div></div>
-      </>}
-      <EmptyLand s={s} act={act} build={build} />
-      <LandForSale s={s} act={act} />
-      <div className="sec"><h2>Order a survey</h2><span>{q.weeks} weeks</span></div>
-      <div className="pad" style={{ paddingTop: 0 }}>
-        <p className="sub" style={{ margin: '0 0 8px' }}>A survey looks for good farmland or a deposit and shows what is there before you pay for land. A building put up without one takes its chances.</p>
-        <label className="lbl" htmlFor="survey-for">Look for</label>
-        <select id="survey-for" className="inp" style={{ margin: '4px 0 8px' }} value={id} onChange={(e) => setId(e.target.value as ProductId)}>
-          <optgroup label="Farmland">{SURVEYABLE.filter((x) => E.isCrop(x)).map((x) => <option key={x} value={x}>{RECIPES[x].name}</option>)}</optgroup>
-          <optgroup label="Deposits, forests, fishing grounds">{SURVEYABLE.filter((x) => !E.isCrop(x)).map((x) => <option key={x} value={x}>{RECIPES[x].name}</option>)}</optgroup>
-        </select>
-        <div className="lbl">Where</div>
-        <div className="tw" style={{ padding: 0 }}><table className="t">
-          <thead><tr><th scope="col">City</th>{crop && <><th scope="col">Harvest</th><th scope="col">Climate</th></>}<th scope="col">Land</th><th scope="col">Rent</th></tr></thead>
-          <tbody>{(s.cities ?? []).map((c) => { const x = E.surveyQuote(s, c.id, id); return (
-            <tr key={c.id} className={'tap' + (c.id === city ? ' sel' : '')} onClick={() => setCity(c.id)} aria-label={`Survey in ${c.name}`}>
-              <th scope="row">{c.name}</th>{crop && <><td className={x.climate < 1 ? 'bad' : ''}>{pct(x.climate)}</td><td>{c.climate ? CLIMATE_NAME[c.climate] : ''}</td></>}
-              <td>{cash(x.land.cost)}</td><td>{cash(x.land.weekly)}/wk</td>
-            </tr>
-          ); })}</tbody>
-        </table></div>
-        {crop && <p className="muted" style={{ margin: '4px 0 6px', fontSize: 11.5 }}>Harvest: share of a full harvest in this climate.</p>}
-        {ore && <p className={q.size > 0.9 ? 'muted' : 'amber'} style={{ margin: '4px 0 6px', fontSize: 11.5 }}>Finds of {RECIPES[id].name} are {findWord(q.size)} in the whole realm today: the average deposit is {pct(q.size)} of the usual size. Heavy digging and searching anywhere makes finds poorer for a while; they recover when it eases. A very good one can always turn up.</p>}
-        <div className="kv"><span>Grade it can find</span><span>{pct(q.grade[0])} to {pct(q.grade[1])}, {pct(q.average)} on average</span></div>
-        {q.reserve && <div className="kv"><span>Deposit it can find, against an average one</span><span>{pct(q.reserve[0] / average)} to {pct(q.reserve[1] / average)}</span></div>}
-        {q.bigOdds > 0 && <div className="kv"><span>Chance of a very big one, {LAND.bigFind[0]} to {LAND.bigFind[1]} times as large</span><span>{pct(q.bigOdds, 1)} a plot</span></div>}
-        <div className="kv"><span>Land a find takes, {units(q.land.units)} units</span><span>{cash(q.land.cost)} or {cash(q.land.weekly)}/wk</span></div>
-        <div className="ctl" style={{ padding: '8px 0' }}><span><span className="t1">Plots in this round</span><span className="t2">{q.next === undefined ? `the most you can have in a round is ${limit}` : `one more costs ${cash(q.next)}`}</span></span>
-          <button className="step" aria-label="Fewer plots" disabled={plots <= 1} onClick={() => setWant(plots - 1)}>−</button><span className="v">{plots}</span>
-          <button className="step" aria-label="More plots" disabled={plots >= limit} onClick={() => setWant(plots + 1)}>+</button></div>
-        <div className="acts" style={{ padding: '10px 0 0' }}><button className="btn pri" disabled={!!busy} onClick={() => act(E.surveyLand(s, city, id, plots))}>SURVEY {cityOf(s, city).toUpperCase()} · {cash(q.cost)} · {q.weeks} WK</button></div>
-        {busy && <p className="amber" style={{ margin: '6px 0 0', fontSize: 12 }}>{busy}.</p>}
-      </div>
-    </>
-  );
-}
-
 const plain = (n: number) => (n > 0 ? units(n) : '–');
 const Bar = ({ x }: { x: number }): ReactNode => <span className={x > 1 ? 'bad' : x > 0.8 ? 'amber' : ''}>{pct(x)}</span>;
 /** What a port or airfield handled last week against its room, companies' own first and the city's after them. */

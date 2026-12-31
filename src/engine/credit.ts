@@ -12,6 +12,8 @@ import type { GameState } from './state.ts';
 import { trailing } from './statements.ts';
 
 export interface ScoreParts { leverage: number; coverage: number; liquidity: number; profit: number }
+/** What each part of the score is read from: debt against assets, profit against interest (null when no interest was paid), weeks of costs covered, and profit against assets. */
+export interface ScoreInputs { leverage: number; coverage: number | null; liquidity: number; profit: number }
 export interface Notches { overdraft: number; taxDue: number; taxLoan: number }
 export interface CreditFile {
   grade: Grade;
@@ -96,8 +98,8 @@ export function marketGrade(c: GameState | undefined): Grade {
   const grade = c?.credit?.grade ?? BBB;
   return grade === D ? D : (Math.min(grade, c?.credit?.target ?? grade) as Grade);
 }
-/** The score today, 0 to 100, with its four parts. Changes nothing. */
-export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
+/** The score today, 0 to 100, with its four parts and what each was read from. Changes nothing. */
+export function scoreOf(s: GameState): { score: number; parts: ScoreParts; inputs: ScoreInputs } {
   const l = s.ledger;
   const assets = creditAssets(s), debt = debtOf(s);
   const t = trailing(s, F.scoreWeeks);
@@ -105,14 +107,20 @@ export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
   const ebit = yearEbit(s, t), interest = (t.income.interest * F.scoreWeeks) / weeks + mergedPart(s, 'interest');
   const weekly = weeklyCosts(s, t);
   const taxes = taxOwedOf(s);
+  const inputs: ScoreInputs = {
+    leverage: debt <= 0 ? 0 : assets > 0 ? debt / assets : Infinity,
+    coverage: interest > 0 ? ebit / interest : null,
+    liquidity: (l.cash + baseUndrawn(s) - taxes.accrued - taxes.bill) / weekly,
+    profit: ebit / Math.max(1, assets),
+  };
   const parts: ScoreParts = {
-    leverage: onCurve(F.curves.leverage, debt <= 0 ? 0 : assets > 0 ? debt / assets : Infinity),
-    coverage: interest > 0 ? onCurve(F.curves.coverage, ebit / interest) : ebit > 0 ? F.noInterest.profit : F.noInterest.loss,
-    liquidity: onCurve(F.curves.liquidity, (l.cash + baseUndrawn(s) - taxes.accrued - taxes.bill) / weekly),
-    profit: onCurve(F.curves.profit, ebit / Math.max(1, assets)),
+    leverage: onCurve(F.curves.leverage, inputs.leverage),
+    coverage: inputs.coverage !== null ? onCurve(F.curves.coverage, inputs.coverage) : ebit > 0 ? F.noInterest.profit : F.noInterest.loss,
+    liquidity: onCurve(F.curves.liquidity, inputs.liquidity),
+    profit: onCurve(F.curves.profit, inputs.profit),
   };
   const w = F.weights;
-  return { score: parts.leverage * w.leverage + parts.coverage * w.coverage + parts.liquidity * w.liquidity + parts.profit * w.profit, parts };
+  return { score: parts.leverage * w.leverage + parts.coverage * w.coverage + parts.liquidity * w.liquidity + parts.profit * w.profit, parts, inputs };
 }
 
 /** Steps taken off the grade for an overdraft, last year's unpaid tax and a tax loan. */

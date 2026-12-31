@@ -244,8 +244,21 @@ export interface Exception {
   product?: ProductId;
 }
 
+export const DEFAULT_COMPANY_NAME = 'My Company';
+/** Why a company cannot be called this, or null. */
+export function companyNameRefusal(name: string): string | null {
+  const n = [...name].length;
+  return n < 3 || n > 32 ? 'A company name has 3 to 32 characters'
+    : !/^[\p{L}\p{Nd} &.,'-]+$/u.test(name) ? "A company name can use letters, digits, spaces and & . , ' -"
+    : null;
+}
+/** What the player's company is called. The capital books keep calling it 'you' (see `keyOf`), so a new name changes nothing there. */
+export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
+
 export interface GameState {
   tick: number;
+  /** The name the player gave the company. It stays through a reset. */
+  companyName?: string;
   rng: number;
   ledger: Ledger;
   cf: CashFlows;
@@ -364,6 +377,7 @@ export interface GameState {
 export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number } = {}): GameState {
   const s: GameState = {
     tick: 0,
+    companyName: DEFAULT_COMPANY_NAME,
     rng: seed >>> 0 || 1,
     ledger: newLedger(),
     cf: { operating: 0, investing: 0, financing: 0 },

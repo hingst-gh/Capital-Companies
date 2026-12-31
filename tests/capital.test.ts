@@ -7,7 +7,7 @@ import {
   founderNetWorth, issueBond, payDividend, poolView, portfolioView, recoveryShare, repay, requiredBp, resetPreview, sellBond, statementsBetween, waterfallOf,
   borrow, build, companiesOf, creditAssets, creditAvailable, creditLimit, creditView, keyOf, linkRealm,
   marketValue, netPpe, newCreditFile, newGame, newLedger, notchesOf, packState, payTaxes, post, ratingOf, rerate, resetCompany, scoreOf,
-  SECURITIES, bookRights, buyShares, buyback, buybackQuote, coursesOpen, enroll, equity, equityValue, exitTax, fairValue, followOn, followOnQuote, founderSaleQuote, goPublic, holdersOf, inject,
+  SECURITIES, bookRights, buyShares, buyback, buybackQuote, coursesOpen, enroll, equity, equityValue, exitTax, restartAllowance, fairValue, followOn, followOnQuote, founderSaleQuote, goPublic, holdersOf, inject,
   ipoGates, ipoPreview, listingOf, ownersWillFund, plannedEbit, realmSitesOf, realizedOf, rivalStep, runBot, sellFounderShares, sellShares, shareBoard, shareQuote,
   shareTradeQuote, acquisitionWeek, bidRefusal, complexity, countOf, debtOf, divest, repayTakeoverLoan, restartGrant, sellToBidder, takeoverPreview, takeoverPrice, tenderedAt, totalAssets, tuitionPaid, upgrade, saleProceeds, siteWorth, buyPlot, isCoastal, openTerminal, strategies, studyStep, successorName, windUpRival,
 } from '../src/engine/index.ts';
@@ -1048,8 +1048,9 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     const x = listingOf(s)!, l = s.ledger, r = s.founder!.run;
     const p = resetPreview(s), left = l.cash - p.debts, outside = Number((BigInt(left) * BigInt(x.held.pool)) / BigInt(x.shares));
     expect(p).toMatchObject({ proceeds: left, outside, founderPart: left - outside, bondsPaid: 1_000_000_00 - l.bondInterest, shortfall: 0, securities: s.personal.portfolio!.ownSales });
-    const gain = left - outside + s.personal.dividends - r.startDividends + p.securities - (s.personal.invested - r.startInvested);
-    expect(p.tax).toBe(exitTax(Math.max(0, gain)));
+    // The tax falls on the cash the founder would hold, their own included, above what their skills let them keep.
+    expect(r.grant ?? 0).toBe(0);
+    expect(p.tax).toBe(exitTax(Math.max(0, s.personal.cash) + left - outside, restartAllowance(s.founder!.skills), s.founder!.taxedCash ?? 0));
     const pool = s.capital!.pool.cash, cash = s.personal.cash, bonds = p.bonds;
     expect(resetCompany(s, { injection: 0 })).toBeNull();
     checkBooks(s);
@@ -1069,7 +1070,9 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     p.dividends += 2_000_000_00; s.personal.cash += 2_000_000_00;
     const held = JSON.stringify(p.shares);
     const first = resetPreview(s);
-    expect(first).toMatchObject({ securities: 2_000_000_00, tax: exitTax(2_000_000_00) });
+    const taxOn = (cash: number) => exitTax(cash, restartAllowance(s.founder!.skills), s.founder!.taxedCash ?? 0);
+    expect(first).toMatchObject({ securities: 2_000_000_00, tax: taxOn(s.personal.cash + first.founderPart - first.grantBack) });
+    expect(first.tax).toBeGreaterThan(0);
     const gov = s.gov!.taxesReceived;
     expect(resetCompany(s, { injection: 0 })).toBeNull();
     expect(s.gov!.taxesReceived - gov).toBe(first.tax);
@@ -1077,7 +1080,8 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(resetPreview(s)).toMatchObject({ securities: 0, tax: 0 });
     checkBooks(s);
     p.dividends += 500_000_00; s.personal.cash += 500_000_00;
-    expect(resetPreview(s)).toMatchObject({ proceeds: 0, tax: exitTax(500_000_00), payout: -exitTax(500_000_00) });
+    expect(taxOn(s.personal.cash)).toBeGreaterThan(0);
+    expect(resetPreview(s)).toMatchObject({ proceeds: 0, tax: taxOn(s.personal.cash), payout: -taxOn(s.personal.cash) });
     // A public company that owes more than it has: bondholders share what is left, shareholders get nothing.
     const t = listed();
     expect(issueBond(t, order(1_000_000, 625))).toBeNull();
@@ -1144,7 +1148,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       const values = s.facilities.map((f) => marketValue(s, f)), land = values.reduce((a, v) => a + saleProceeds(v.land), 0);
       const assets = Math.round(values.reduce((a, v) => a + v.shell + v.machines, 0) * K.resetAssetFloor) + land, stock = Math.round(l.inventory * K.resetInventoryFloor);
       const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable), proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
-      const tax = Math.min(proceeds - given, exitTax(Math.max(0, proceeds - given + s.personal.dividends - fo.run.startDividends - (s.personal.invested - fo.run.startInvested))));
+      const tax = exitTax(Math.max(0, s.personal.cash) + proceeds - given, restartAllowance(fo.skills), fo.taxedCash ?? 0);
       expect(resetPreview(s, 0.3)).toMatchObject({ assets, land, stock, cash: l.cash, debts, proceeds, given, tax, payout: proceeds - given - tax, outside: 0, founderPart: proceeds, grantBack: 0 });
       const c = copy(s);
       if (c.ledger.cash > 200_00) {
@@ -1182,9 +1186,13 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(resetPreview(s)).toMatchObject({ proceeds: K.startingPersonalCash, grantBack: K.startingPersonalCash, payout: 0, tax: 0 });
     advance(s, 4);
     checkBooks(s);
+    const back = resetPreview(s).grantBack;
     keeps(s, () => resetCompany(s));
     expect(s.personal.cash).toBe(0);
-    expect(s.gov!.grantsPaid).toBe(0);
+    // A reset of the founder's own choosing hands the old grant back as far as the company can, and a new one tops them up again.
+    expect(s.founder!.run.grant).toBe(K.startingPersonalCash);
+    expect(s.ledger.cash).toBe(K.startingPersonalCash);
+    expect(s.gov!.grantsPaid).toBe(2 * K.startingPersonalCash - back);
   });
 
   it('C12b gives no grant to a founder with money, and keeps a failed company going when set to rate only', () => {
@@ -1194,7 +1202,11 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(s.founder!.resets.length).toBe(1);
     expect(s.gov!.grantsPaid ?? 0).toBe(0);
     expect(s.ledger.cash).toBe(K.startingInjection);
-    expect(s.personal.cash).toBe(own - K.startingInjection);
+    // A failure is an exit like any other: cash above the allowance is taxed.
+    const paid = s.founder!.resets[0].tax;
+    expect(paid).toBe(exitTax(own, restartAllowance(s.founder!.run.startSkills)));
+    expect(paid).toBeGreaterThan(0);
+    expect(s.personal.cash).toBe(own - paid - K.startingInjection);
     F.insolvency.player = 'rateOnly';
     try {
       const r = rich();
@@ -1520,8 +1532,10 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
       expect(deal).toMatchObject({ buyer: 'Bidder Co', target: 'you', toFounder: Math.ceil(price * founder), toPool });
       expect(s.capital!.pool.cash - pool).toBe(toPool);
       expect(deal.loan).toBeGreaterThan(0);
-      const tax = exitTax(Math.max(0, s.personal.portfolio!.ownSales + taken - invested));
-      expect(reset).toMatchObject({ soldTo: 'Bidder Co', eligible: false, points: 0, tax });
+      const tax = exitTax(cash + deal.toFounder, restartAllowance(s.founder!.run.startSkills));
+      expect(invested + taken).toBeGreaterThanOrEqual(0);
+      expect(reset).toMatchObject({ soldTo: 'Bidder Co', eligible: true, tax });
+      expect(reset.points).toBeCloseTo(K.resetConversion * reset.growth, 12);
       expect(reset.forced).toBeUndefined();
       expect(s.personal.cash + s.ledger.cash).toBe(cash + deal.toFounder - tax);
       expect(s.ledger).toMatchObject({ cash: K.startingInjection, paidIn: -K.startingInjection });
@@ -1601,7 +1615,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
       expect(due).toBe(Math.max(0, K.startingPersonalCash - (o.cash ?? 0) - held - tuitionPaid(s)));
       expect(resetCompany(s, { forced: true })).toBeNull();
       expect(s.founder!.run.grant ?? 0).toBe(due);
-      expect(s.ledger.cash + s.personal.cash).toBe(due + (o.cash ?? 0));
+      expect(s.ledger.cash + s.personal.cash).toBe(due + (o.cash ?? 0) - s.founder!.resets.at(-1)!.tax);
       checkBooks(s);
       return due / 100;
     };

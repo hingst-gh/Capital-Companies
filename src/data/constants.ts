@@ -256,9 +256,17 @@ export const K = {
   reliefSkillZero: 0.45,
   reliefPerSkill: 2,
   reliefMax: 0.6,
-  /** A reset pays a bonus only after this many weeks at or above this load against the cap (28 weeks is one week of real time). */
+  /**
+   * A reset pays its bonus at any time (Drenin, 2026-12-31): the bonus follows skill growth, and growth is slow away from the cap.
+   * resetGateWeeks is a reserve setting, off at 0: weeks at or above resetGateRatio of the cap before a reset pays a bonus.
+   */
   resetGateRatio: 0.95,
-  resetGateWeeks: 28,
+  resetGateWeeks: 0,
+  /**
+   * A reset rests a span only as far as it has grown since it last rested: the share of its slowdown cleared is
+   * g^2 / (g^2 + resetRestHalf^2) for growth g. A quick reset clears almost nothing, so resetting often earns no more than staying.
+   */
+  resetRestHalf: 0.08,
   /** Learning speed earned per unit of relative skill growth over the run (5% growth gives 2.5% speed at 0.5). */
   resetConversion: 0.5,
   /** Giving up cash at exit lifts the bonus by up to resetCashTopUp: x (1 + top-up x share given^resetCashPower). */
@@ -272,8 +280,15 @@ export const K = {
   /** Winding up: buildings sell at this share of their market value (which already marks machines down to resale) and stock at this share of cost. */
   resetAssetFloor: 1,
   resetInventoryFloor: 0.8,
-  /** Personal tax, charged only at exit, on what the run earned the founder: [gain up to, rate]. */
-  exitTaxBrackets: [[1_000_000_00, 0.15], [10_000_000_00, 0.3], [Number.MAX_SAFE_INTEGER, 0.45]] as [number, number][],
+  /**
+   * Personal tax, charged only at exit, on the cash a founder would walk away with (Drenin: back to a moderate start, a little
+   * more than a beginner, never enough to buy straight to the cap). Free up to the money everyone starts with, scaled by how far
+   * the founder's cap has grown ^exitFreeCapPower. Above that a founder keeps exitKeepScale x (excess / $1M)^exitKeepPower:
+   * about $200k of the next $1.3M, $330k of $4.3M, $600k of $19M. Cash that already passed an exit is not taxed again.
+   */
+  exitFreeCapPower: 0.9,
+  exitKeepScale: 180_000_00,
+  exitKeepPower: 0.4,
   sgaFixedWeekly: 100_00,
   sgaRevenueShare: 0.03,
 

@@ -75,7 +75,7 @@ export function learningStep(s: GameState, tick: number): void {
   const weeks = K.ticksPerMonth;
   let speed = 0;
   for (const k of SPANS) {
-    fo.skills[k] += K.skillBaseMonthly * fo.speed[k] * (run.strain[k] / weeks) * resistanceAt(fo.skills[k]) * fatigueAt(fo.skills[k] / run.startSkills[k] - 1);
+    fo.skills[k] += K.skillBaseMonthly * fo.speed[k] * (run.strain[k] / weeks) * resistanceAt(fo.skills[k]) * fatigueAt(fo.skills[k] / (run.restSkills ?? run.startSkills)[k] - 1);
     speed += fo.speed[k] / SPANS.length;
   }
   for (const d of Object.keys(run.strainBy) as IndustryDomain[]) {
@@ -87,15 +87,24 @@ export function learningStep(s: GameState, tick: number): void {
   run.weeks = 0; run.loadSum = 0; run.strain = { workforce: 0, footprint: 0, vertical: 0 }; run.strainBy = {};
 }
 
-/** Exit tax on what a run earned the founder, by bracket. */
-export function exitTax(gain: number): number {
-  let tax = 0, from = 0;
-  for (const [upTo, rate] of K.exitTaxBrackets) {
-    if (gain <= from) break;
-    tax += (Math.min(gain, upTo) - from) * rate;
-    from = upTo;
-  }
-  return Math.round(tax);
+/** Cash a founder with these skills may take through an exit untaxed: what everyone starts with, more for a larger cap. */
+export function restartAllowance(skills: Spans): number {
+  return Math.round(K.startingPersonalCash * Math.pow(Math.max(1, baseCap(skills) / K.cuCap), K.exitFreeCapPower));
+}
+/** What a founder keeps of this much cash at an exit: all of it up to the allowance, then less and less of each further dollar. */
+export function exitKeep(cash: number, free: number = K.startingPersonalCash): number {
+  const over = cash - free;
+  if (over <= 0) return Math.max(0, cash);
+  return free + Math.min(over, K.exitKeepScale * Math.pow(over / 1_000_000_00, K.exitKeepPower));
+}
+/** Exit tax on the cash a founder would hold after a reset. `taxed` is cash that already passed an exit and is not taxed again. */
+export function exitTax(cash: number, free: number = K.startingPersonalCash, taxed = 0): number {
+  return Math.max(0, Math.round(cash - Math.max(Math.min(taxed, cash), exitKeep(cash, free))));
+}
+/** How much of a span's slowdown a reset clears, for its growth since it last rested. */
+export function restAt(growth: number): number {
+  const g = Math.max(0, growth);
+  return (g * g) / (g * g + K.resetRestHalf * K.resetRestHalf);
 }
 
 /** How a bonus is spread: each span's multiple of the bonus for the chosen weights (an even spread gives 1 each). */
@@ -126,8 +135,10 @@ export interface ResetPreview {
   bonds: number; bondsPaid: number;
   /** capital-markets: the proceeds split between outside shareholders and the founder, and the part of a restart grant that goes back. */
   outside: number; founderPart: number; grantBack: number;
-  /** capital-markets: income realised on the founder's own securities in this run, which the exit tax counts. */
+  /** capital-markets: income realised on the founder's own securities in this run. The exit tax reads it as part of their own cash, not apart. */
   securities: number;
+  /** The cash the exit tax is read on: what the founder would hold after the reset, their own cash included. */
+  taxed: number;
 }
 
 /** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
@@ -148,17 +159,17 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const founderPart = proceeds - outside, grantBack = Math.min(founderPart, fo.run.grant ?? 0), mine = founderPart - grantBack;
   const securities = F.taxSecurities ? realizedOf(s) - (fo.run.startSecurities ?? 0) : 0;
   const given = Math.round(mine * give);
-  // The exit tax falls on what the run earned: everything taken out, less everything put in. Money given up is not taxed.
-  const out = mine - given + (s.personal.dividends - fo.run.startDividends) + securities;
-  // Tax on securities can take personal cash too, so that resetting an empty company does not escape it.
-  const tax = Math.min(mine - given + Math.min(Math.max(0, s.personal.cash), Math.max(0, securities)), exitTax(Math.max(0, out - (s.personal.invested - fo.run.startInvested))));
+  // The exit tax falls on the cash the founder would walk away with, whatever its source: what the company leaves them and
+  // what they already hold, dividends and realised securities income included. Money given up is not taxed.
+  const holds = Math.max(0, s.personal.cash) + mine - given;
+  const tax = exitTax(holds, restartAllowance(fo.skills), fo.taxedCash ?? 0);
   const growth = baseCap(fo.skills) / baseCap(fo.run.startSkills) - 1;
   const eligible = fo.run.weeksAtCap >= K.resetGateWeeks;
   const taper = 1 / (1 + K.resetTaper * fo.resets.length);
   const points = eligible && !forced ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities };
+  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, taxed: holds };
 }
 
 /**
@@ -197,6 +208,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const mine = left - p.outside - p.grantBack; // capital-markets:
   if (p.grantBack && s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - p.grantBack; // capital-markets:
   s.personal.cash += mine - p.given - p.tax;
+  fo.taxedCash = Math.max(0, s.personal.cash);
   s.personal.dividends += mine;
   if (s.gov) s.gov.taxesReceived += p.tax;
   // 4. The bonus.
@@ -222,9 +234,13 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.exceptions = [];
   s.lastAdminRate = 0;
   s.frozen = false;
-  fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s) });
-  // capital-markets: after a failure the government tops the founder up to the money everyone starts with.
-  const grant = opts.forced ? restartGrant(s) : 0;
+  // A span rests only as far as it has grown since it last did, so a quick reset clears little of its slowdown.
+  const was = fo.run.restSkills ?? fo.run.startSkills, rest = {} as Spans;
+  for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
+  fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s), rest });
+  // After any reset, chosen or forced, the government tops the founder up to the money everyone starts with. Money given
+  // up for a larger bonus counts as money they still have, so the grant never pays for the bonus.
+  const grant = Math.max(0, restartGrant(s) - p.given);
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;
@@ -239,7 +255,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
 }
 
 /**
- * capital-markets: what a founder who starts again after a failure gets: the money everyone starts with, less cash, securities at what
+ * capital-markets: what a founder who starts again gets, after a failure or a reset of their own choosing: the money everyone starts with, less cash, securities at what
  * they would fetch, and all tuition ever paid. Tuition counts as money they still have, so failing never pays for study.
  */
 export function restartGrant(s: GameState): number {
@@ -257,7 +273,7 @@ export function bidRefusal(s: GameState, key: string): string | null {
 }
 /**
  * capital-markets: a company in the realm buys the player's company. The founder is paid for their shares, any restart grant goes back,
- * and the player starts a new company by the ordinary reset: with the bonus if the cap was reached, and with the exit tax. Nothing in the
+ * and the player starts a new company by the ordinary reset: with the bonus for the run's skill growth, and with the exit tax. Nothing in the
  * game calls this yet (`F.aiTakeovers`): it stands ready for other players, and for computer-run bidders if the owner wants them.
  */
 export function sellToBidder(s: GameState, key: string, opts: { weights?: Partial<Spans>; injection?: number } = {}): string | null {

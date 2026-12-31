@@ -1,7 +1,6 @@
 /**
  * Sandbox UI in the approved "Terminal, revised" (B2) design. Screens here cover what the engine
- * supports today; settings, personal wealth, skills, education and building comparison are not
- * designed or decided yet.
+ * supports today. The ME tab, FIN > FUNDING, OPS > LAND and the settings have their own files.
  */
 import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import type { ReactNode } from 'react';
@@ -13,20 +12,21 @@ import { isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
-import type { ExecRole, Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
+import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
-import { FounderPanel } from './Founder.tsx';
-import { CompanyCapital, PersonalCapital } from './Capital.tsx'; // capital-markets:
+import { Funding } from './Funding.tsx';
+import { LandOps } from './LandOps.tsx';
+import { MeScreens } from './MeScreens.tsx';
+import { GearIcon, Settings } from './Settings.tsx';
+import { Badge, Chev, ExecRead, gradeTone, setExact } from './kit.tsx';
 import { Freight } from './Freight.tsx';
-import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, LandScreen, payNow, salePrice } from './Land.tsx';
+import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { homeDistrict } from '../data/land.ts';
 
 const SAVE_KEY = 'capital-companies-sandbox-v1';
 const UI_KEY = 'capital-companies-ui-v1';
-const COMPANY = 'FOUNDER & CO LLC';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const ROLE_COLOR: Record<ExecRole, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)' };
 const DOMAINS: [string, string][] = [
   ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'],
   ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FIN'],
@@ -49,7 +49,7 @@ function dpct(x: number): string {
 }
 
 // --- persistence ------------------------------------------------------------------------
-interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product' }
+interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product'; /** ME sub-tab, exact numbers, and the game date of the last saved copy. */ me?: string; exact?: boolean; copySaved?: string }
 const DEFAULT_UI: UiPrefs = { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] };
 function loadJson<T>(key: string): T | null {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
@@ -125,6 +125,8 @@ export function App({ restored }: { restored: GameState | null }) {
   const [toast, setToast] = useState('');
   const [auto, setAuto] = useState(0);
   const [tuning, setTuning] = useState(false);
+  const [settings, setSettings] = useState(false);
+  setExact(!!ui.exact);
 
   const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
   const commit = () => { saveJson(SAVE_KEY, E.packState(game.current!)); setV((v) => v + 1); };
@@ -133,23 +135,25 @@ export function App({ restored }: { restored: GameState | null }) {
     try { E.advance(game.current, n); } catch (e) { setToast('Engine error: ' + (e as Error).message); setAuto(0); }
     commit();
   };
+  /** Puts another game in place of this one. */
+  const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setTab('brief'); setUi({ copySaved: undefined }); commit(); };
   useEffect(() => { window.claude?.hot?.snapshot(() => ({ game: game.current })); }, []);
   useEffect(() => { if (!auto) return; const t = setInterval(() => step(1), auto); return () => clearInterval(t); });
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
 
-  const d = E.dateOf(s.tick + 1);
+  const d = E.dateOf(s.tick + 1), rated = E.creditView(s).name;
   const opsCount = s.exceptions.filter((e) => e.role !== 'CFO').length;
   const finCount = s.exceptions.filter((e) => e.role === 'CFO').length;
   const openException = (e: Exception) => {
     if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
-    else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'CREDIT' }); setTab('fin'); }
+    else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'FUNDING' }); setTab('fin'); }
     // Surveys, offers and empty land are looked after on the land screen.
-    else { setSite(null); setUi({ ops: /^(Survey found|The offer on|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
+    else { setSite(null); setUi({ ops: /^(Survey (found|of|finds)|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
   };
   const nav: [Tab, string, number][] = [['brief', 'BRIEF', s.exceptions.length], ['ops', 'OPS', opsCount], ['mkts', 'MKTS', 0], ['fin', 'FIN', finCount], ['me', 'ME', 0]];
   return (
     <div className="app">
-      <div className="hdr"><span style={{ fontWeight: 600 }}>{COMPANY}</span><span className="muted">{MONTHS[d.month - 1]} Y{d.year} · WK {d.week} · {d.seasonName.toUpperCase()} · {(K.baseRate * 100).toFixed(2)}%</span></div>
+      <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
       <div className="clock">
         <span className="lbl amber" style={{ width: 34 }}>SBX</span>
         {([[1, '+1W'], [4, '+4W'], [12, '+12W'], [48, '+48W']] as [number, string][]).map(([n, l]) => <button key={n} className={'cbtn' + (n === 1 ? ' on' : '')} onClick={() => step(n)}>{l}</button>)}
@@ -162,28 +166,18 @@ export function App({ restored }: { restored: GameState | null }) {
         : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
       {tab === 'mkts' && <Markets s={s} act={act} />}
       {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} />}
-      {tab === 'me' && <Me s={s} act={act} reset={() => { game.current = fresh(); setAuto(0); setSite(null); setTab('brief'); commit(); }} />}
+      {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} />}
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
         {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => { setTab(key); if (key === 'ops') setSite(null); }}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
+      {settings && <Settings s={s} ui={ui} setUi={setUi} act={act} load={swap} newGame={() => swap(fresh())} onClose={() => setSettings(false)} />}
       {tuning && <Tuning onClose={() => { setTuning(false); commit(); }} />}
     </div>
   );
 }
 
 // --- shared pieces ----------------------------------------------------------------------
-function Badge({ role }: { role: ExecRole }) {
-  return (
-    <span className="badge" style={{ color: ROLE_COLOR[role] ?? 'var(--coo)' }}>
-      <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 11a4 4 0 100-8 4 4 0 000 8z M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>{role}
-    </span>
-  );
-}
-function Chev({ dir = 'r' }: { dir?: 'r' | 'd' | 'u' | 'l' }) {
-  const path = { r: 'M9 6l6 6-6 6', d: 'M6 9l6 6 6-6', u: 'M6 15l6-6 6 6', l: 'M15 6l-6 6 6 6' }[dir];
-  return <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><path d={path} /></svg>;
-}
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
   return <div className="kpi"><span className="lbl">{label}</span><b>{value}</b><i className={tone}>{sub ?? '\u00a0'}</i></div>;
 }
@@ -192,17 +186,6 @@ function Sec({ title, right }: { title: string; right?: ReactNode }) {
 }
 function NotesToggle({ ui, setUi }: { ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void }) {
   return <button className={'toggle' + (ui.notes ? ' on' : '')} aria-pressed={ui.notes} onClick={() => setUi({ notes: !ui.notes })}>EXEC NOTES <u /></button>;
-}
-/** An executive's read of a section: hidden until asked for, and placed under the numbers. */
-function ExecRead({ role, text }: { role: ExecRole; text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <button className={'read' + (open ? ' open' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Badge role={role} />
-      <span style={{ flex: 1 }}>{open ? text : `${role}'S READ · HIDDEN`}</span>
-      {!open && <span className="amber">SHOW</span>}<Chev dir={open ? 'u' : 'd'} />
-    </button>
-  );
 }
 function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
@@ -355,7 +338,7 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
   const staff = s.facilities.reduce((x, f) => x + E.headcount(f), 0);
   return (
     <>
-      <div className="body">
+      {cur === 'LAND' ? <LandOps s={s} act={act} openSite={openSite} build={(p) => { setOnPlot(p); setUi({ ops: 'BUILD' }); }} /> : <div className="body">
         {cur === 'SITES' && (
           <>
             <div className="kpis">
@@ -387,10 +370,9 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
         )}
         {cur === 'COMPARE' && <Compare s={s} ui={ui} setUi={setUi} openSite={openSite} />}
         {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
-        {cur === 'LAND' && <LandScreen s={s} act={act} build={(p) => { setOnPlot(p); setUi({ ops: 'BUILD' }); }} />}
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
-      </div>
+      </div>}
       <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setOnPlot(null); setUi({ ops: t }); }}>{t}</button>)}</div>
     </>
   );
@@ -526,8 +508,9 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
           <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
+          {e.stock ? <div className="kv"><span>Goods on the shelves, bought as it opens</span><span>{k(e.stock)}</span></div> : null}
           {E.usesMachines(sel) ? <>
-          <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the cheapest on offer</span><span>{k(e.machines)}</span></div>
+          <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the best value on offer</span><span>{k(e.machines)}</span></div>
           <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
           <div className="acts" style={{ padding: '12px 0 0' }}>
@@ -1281,9 +1264,6 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
 }
 
 // --- 4. Corporate finance ----------------------------------------------------------------
-function MoneyInput({ id, value, set }: { id: string; value: string; set: (v: string) => void }) {
-  return <input id={id} className="inp" inputMode="numeric" aria-label="Amount in dollars" value={value} onChange={(e) => set(e.target.value.replace(/[^0-9]/g, ''))} />;
-}
 const TIER_NAMES = ['General', 'Skilled', 'Degreed'];
 type Jump = { site: number } | { ops: string } | { fin: string } | { me: true };
 interface Driver { name: string; sub: string; amount: number; jump: Jump }
@@ -1327,8 +1307,8 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
       const a = snapAt(s, per.from).ledger, b = per.to === s.tick ? l : snapAt(s, per.to).ledger;
       // Each row names who the cash came from or went to.
       const debt = (who: string, what: string, d: number, j: Jump): [string, string, number, Jump] => [`${who} · ${what}`, d >= 0 ? 'borrowed from them' : 'repaid to them', d, j];
-      return bal([debt('The bank', 'credit line', -(b.revolver - a.revolver), { fin: 'CREDIT' }), debt('The bank', 'overdraft', -(b.overdraft - a.overdraft), { fin: 'CREDIT' }),
-        debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }), debt('The bank', 'takeover loan', -((b.acquisitionLoan ?? 0) - (a.acquisitionLoan ?? 0)), { fin: 'CREDIT' }), // capital-markets: the last one
+      return bal([debt('The bank', 'credit line', -(b.revolver - a.revolver), { fin: 'FUNDING' }), debt('The bank', 'overdraft', -(b.overdraft - a.overdraft), { fin: 'FUNDING' }),
+        debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }), debt('The bank', 'takeover loan', -((b.acquisitionLoan ?? 0) - (a.acquisitionLoan ?? 0)), { fin: 'FUNDING' }), // capital-markets: the last one
         ['You, the owner · money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['You, the owner · dividends', 'paid out to you', -(b.dividends - a.dividends), { me: true }]], per.label);
     }
     case 'Net change in cash': {
@@ -1339,21 +1319,19 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return bal([['Credit line', 'drawn', l.revolver, { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'CREDIT' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'CREDIT' }] /* capital-markets: */, ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
+      return bal([['Credit line', 'drawn', l.revolver, { fin: 'FUNDING' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'FUNDING' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'FUNDING' }] /* capital-markets: */, ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
       return bal([['Tax accrued this year', 'not yet due', l.taxesPayable, { fin: 'TAX' }], ['Tax due from last year', 'pay within the grace weeks', l.taxesDuePriorYear, { fin: 'TAX' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }]], 'balances now');
     default: return { drivers: [], basis: '' };
   }
 }
 function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void; openMe: () => void }) {
-  const tabs = ['IS', 'BS', 'CF', 'CREDIT', 'TAX'];
-  const cur = tabs.includes(ui.fin) ? ui.fin : 'IS';
+  const tabs = ['IS', 'BS', 'CF', 'FUNDING', 'TAX'];
+  const cur = ui.fin === 'CREDIT' ? 'FUNDING' : tabs.includes(ui.fin) ? ui.fin : 'IS'; // an older version called it CREDIT
   const [help, setHelp] = useState<string | null>(null);
-  const [amount, setAmount] = useState('50000');
   const c = compare(s, ui.report, ui.versus);
   const i = c.cur.income, p = c.cmp?.income;
   const om = i.revenue ? i.ebit / i.revenue : NaN, pom = p && p.revenue ? p.ebit / p.revenue : NaN;
-  const cents = Math.round(Number(amount) * 100) || 0;
   const due = -s.ledger.taxesDuePriorYear;
   const statement = cur === 'IS' || cur === 'BS' || cur === 'CF';
   const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
@@ -1365,7 +1343,8 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
   useEffect(() => { if (help) bodyRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [help]);
   return (
     <>
-      <div className="body" ref={bodyRef}>
+      {cur === 'FUNDING' && <Funding s={s} ui={ui} act={act} openTax={() => setUi({ fin: 'TAX' })} />}
+      {cur !== 'FUNDING' && <div className="body" ref={bodyRef}>
         {statement && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
@@ -1385,19 +1364,6 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
             {cur === 'IS' && ui.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
           </>
         )}
-        {cur === 'CREDIT' && (
-          <>
-            <Sec title="Credit line" right={`rate ${pct(E.creditView(s).rate, 1)} · rated ${E.creditView(s).name}`} /* capital-markets: */ />
-            <div className="kpis">
-              <Kpi label="Base" value={k(E.creditLimit(s))} sub="50% sites" /><Kpi label="Drawn" value={k(-s.ledger.revolver)} />
-              <Kpi label="Unused" value={k(E.creditAvailable(s))} /><Kpi label="Overdraft" value={k(-s.ledger.overdraft)} tone={s.ledger.overdraft < 0 ? 'bad' : ''} sub={pct(K.baseRate + K.overdraftSpread, 1)} />
-            </div>
-            <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="credit-amount" value={amount} set={setAmount} />
-              <button className="btn pri" onClick={() => act(E.borrow(s, cents))}>BORROW</button><button className="btn" onClick={() => act(E.repay(s, cents))}>REPAY</button></div>
-            {ui.notes && <div className="pad sub">You can borrow up to half of what your buildings, machines and land would fetch today plus 40% of inventory, and repay at any time.</div>}
-          </>
-        )}
-        {cur === 'CREDIT' && <CompanyCapital s={s} act={act} /> /* capital-markets: */}
         {cur === 'TAX' && (
           <>
             <Sec title="Tax float" right={due > 0 ? `${s.tax.graceTicksLeft} wk to pay` : 'accruing'} />
@@ -1409,7 +1375,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
             {ui.notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end, then you have {K.taxGraceTicks} weeks to pay before it becomes a loan at {pct(K.baseRate + K.taxLoanSpread, 1)} with a {pct(K.taxLoanFee)} fee.</div>}
           </>
         )}
-      </div>
+      </div>}
       {help && statement && (
         <div className="panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>Finance parallel · {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
@@ -1432,32 +1398,6 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
       )}
       <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setUi({ fin: t }); setHelp(null); }}>{t}</button>)}</div>
     </>
-  );
-}
-
-// --- 5. Personal ledger ------------------------------------------------------------------
-function Me({ s, act, reset }: { s: GameState; act: Act; reset: () => void }) {
-  const [amount, setAmount] = useState('10000');
-  const [confirm, setConfirm] = useState(false);
-  const cents = Math.round(Number(amount) * 100) || 0;
-  return (
-    <div className="body">
-      <Sec title="Founder" right="personal ledger" />
-      <div className="kpis">
-        <Kpi label="Net worth" value={k(E.founderNetWorth(s))} /><Kpi label="Pers cash" value={k(s.personal.cash)} />
-        <Kpi label="Invested" value={k(s.personal.invested)} /><Kpi label="Dividends" value={k(s.personal.dividends)} />
-      </div>
-      <Sec title="Across the corporate veil" right="injection or dividend only" />
-      <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="veil-amount" value={amount} set={setAmount} />
-        <button className="btn pri" onClick={() => act(E.inject(s, cents))}>INJECT</button><button className="btn" onClick={() => act(E.payDividend(s, cents))}>DIVIDEND</button></div>
-      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Jobs arrive in a later slice.</div>
-      <PersonalCapital s={s} act={act} /> {/* capital-markets: */}
-      <FounderPanel s={s} onReset={act} />
-      <Sec title="Sandbox" />
-      <div className="acts">{confirm
-        ? <><button className="btn pri" onClick={() => { setConfirm(false); reset(); }}>CONFIRM NEW GAME</button><button className="btn" onClick={() => setConfirm(false)}>CANCEL</button></>
-        : <button className="btn" onClick={() => setConfirm(true)}>NEW GAME</button>}</div>
-    </div>
   );
 }
 

@@ -236,6 +236,33 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
+### Restart grant on any reset (Drenin, 2026-12-31)
+- [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
+- [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
+- [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
+- [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; needs a guard when players can trade with each other
+- [ ] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
+
+### Reset pacing re-measured with a founder test player (2026-12-31)
+- [x] `strategies.founder`: builds only what fits under the cap, one project at a time, keeps a month of materials and wages in cash; with `rideCap(..., false)` it takes on extra crew only where that reaches the edge
+- [x] `npm run playtest:reset -- [never|hold|ticks] [months] [span]` runs one founder and one reset policy
+- [x] Cause of the day-two cap: the cap holds about 3.6 median buildings (load 7.8 each, about $42k per load unit), $640k buys three, and 30% extra crew covers the rest; the old manager bot also spent its last cash on buildings and starved
+- [x] New founder, five months: never resets 148% of starting skills; resets every week 114%, two weeks 128%, month 143% with speed x1.19, two months 149% with speed x1.21
+- [x] Veteran with the restart allowance and no bonus speed: twice the cap ($1.31M) reaches it in 0.9 months, four times ($2.44M) in 1.9 months, neither wound up
+- [ ] First climb takes days, not three weeks: needs a larger starting cap or less starting money (Drenin's numbers), recommendation sent
+- [ ] Balance: a novice founder's build estimates are under 9% a year for all but one product; a store's estimate is far above what it earns (C4: $2,479 a week estimated, a small loss earned); first-year depreciation runs at twice the estimate
+
+### Reset at any time, and an exit tax back to a moderate start (Drenin, 2026-12-31)
+- [x] The bonus no longer needs time at the cap (K.resetGateWeeks 0, kept as a reserve setting): it follows skill growth, which is slow away from the cap
+- [x] A reset rests a span only as far as it has grown since it last rested (`restAt`, K.resetRestHalf 0.08), so resetting often clears little of the slowdown
+- [x] Exit tax on the cash a founder would hold after the reset, their own included (`exitTax`, `exitKeep`): free up to $700k x (cap growth)^0.9 (`restartAllowance`), then $180k x (excess / $1M)^0.4; $2M keeps $0.9M, $5M $1.0M, $20M $1.3M
+- [x] Cash that passed an exit is not taxed again (`founder.taxedCash`); a failure and a takeover are exits too
+- [x] ME > RESET, SKILLS and the closing window follow these rules: no weeks-held figures while K.resetGateWeeks is 0, the tax on all the cash held with the part kept free, and how much slowdown a reset clears per span (`resetView.rest`)
+- [x] Measured over six months: a new founder resetting every week ends at 112% of a new founder's skills, every month 124%, after a week held at the cap 148%; a founder with $50M who buys to the cap gained 251% by resetting weekly before, and is now taxed to about $1.3M at the first exit
+- [ ] Not closed: cash parked in other companies' shares and bonds is outside the tax; options are with Drenin
+- [ ] The manager bot fails with a veteran's cap and cash, so veteran climb times are not measured
+
 ### Experience and study by industry (Drenin, 2026-12-31): one level per industry, earned by running and bought by study
 - [x] One number per industry (`founder.expertise`): earned by running a company there, slower at each level, and added to in set chunks by study
 - [x] It sets workforce skill as before and now takes load off that industry's Employees and buildings: 40% x level / (level + 20) (`reliefAt`); production steps are not discounted
@@ -370,3 +397,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] The online store (C7) loses money run alone, as it did before land
 - [ ] No screen to take empty land without a survey (`buyPlot`), or to build a port on a plot
 - [ ] In a realm's first weeks the estimate has no store sales to go by, so it shows a store in a poor district earning as much as on a commercial street
+
+## Missing screens (wealth, investing, skills, reset, funding, land, settings)
+- [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
+- [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
+- [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)

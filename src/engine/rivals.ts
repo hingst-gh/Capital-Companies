@@ -360,9 +360,10 @@ export function priceFromCost(c: GameState): void {
       // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
       const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - rivalQualityGap(i.productId))));
       const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
-      // What it actually paid to have bought-in units carried here last week.
-      const carried = c.flows[i.productId];
-      let unit = bought + (carried?.freightIn && carried.bought > 0 ? (carried.freightIn * 1000) / carried.bought : 0);
+      // What it actually paid to have bought-in units carried here last week, spread over all that arrived: the freight counts
+      // imports too, so dividing by purchases alone priced a nearly all-imported input at thousands of times its cost.
+      const carried = c.flows[i.productId], arrived = (carried?.bought ?? 0) + (carried?.imported ?? 0);
+      let unit = bought + (carried?.freightIn && arrived > 0 ? (carried.freightIn * 1000) / arrived : 0);
       const boughtIn = unit;
       if (own !== undefined) {
         // Part made in-house at its own price, part bought in: the cost is the mix it actually used last week.

@@ -5,7 +5,7 @@
  */
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { tunedRecipes } from '../src/data/balance.ts';
+import { tunedRecipes, buildCostCents } from '../src/data/balance.ts';
 import { runBot, strategies } from '../src/engine/bots.ts';
 import type { BotResult } from '../src/engine/bots.ts';
 import { isStore } from '../src/data/retail.ts';
@@ -19,7 +19,7 @@ const pct = (x: number) => (x * 100).toFixed(1) + '%';
 export function standaloneTable(): { id: ProductId; roic: number; r: BotResult }[] {
   const rows = [];
   for (const id of ALL_PRODUCT_IDS) {
-    const capex = RECIPES[id].baseFacilityCapexCents;
+    const capex = buildCostCents(id);
     // A store also needs money for the goods on its shelves.
     const stock = isStore(id) ? shelfStockCost(id) : 0;
     const r = runBot(id, strategies.standalone(id), ticks, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });

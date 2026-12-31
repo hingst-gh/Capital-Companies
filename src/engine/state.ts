@@ -67,6 +67,38 @@ export interface Facility {
   lastUtil: number;
   lastQuality: number;
   lastNote: string;
+  /**
+   * Crops in the ground: one lot for each week of growing, oldest first. What they cost so far is part of inventory.
+   * `share` is how much of that week's full work was done (1 = all the fields were tended).
+   */
+  crop?: (Holding & { share?: number })[];
+  /** A farm's soil today, 0 to 1. It starts at the grade the land was prospected at. */
+  soil?: number;
+  /** The soil level the farm buys chemicals to hold (0 or unset: none), and the most it may spend on them in a week, in cents. */
+  soilFloor?: number;
+  chemCap?: number;
+  /** Rest the fields in winter: nothing is tended, the crew is on the paused rate and the soil wins some back. */
+  winterFallow?: boolean;
+  /** Set by the tick for the week: the fields are resting. */
+  resting?: boolean;
+  /** What is left in the deposit and what it held when found, in milli-units, and the number of sites that was sized for. */
+  reserve?: number;
+  reserve0?: number;
+  reserveSites?: number;
+  /** What finding this deposit cost, in cents. It is written down as the deposit is dug, on top of ordinary depreciation. */
+  depositCost?: number;
+  /** Deposit written down this week and not yet booked, in cents. */
+  depletionDue?: number;
+  /** The number of sites a computer-run block's fields were sown for. */
+  cropSites?: number;
+  /** A search for a new deposit under way: weeks left, and the grade and size it will find. */
+  prospect?: { ticksLeft: number; site: number; reserve: number; cost?: number };
+  /** Order the next search without being asked once the deposit runs low. */
+  autoProspect?: boolean;
+  /** A power plant's reserve: switched in while the city's going price is at or above `minPrice` (cents per MWh). */
+  peaker?: { on: boolean; minPrice: number };
+  /** Set by the tick for the week: the reserve is switched in. */
+  peaking?: boolean;
   /** Cumulative site-level results since the site was built (see sites.ts for the rule). */
   pnl: SitePnl;
   /** Site results as they stood a week ago, for last week's unit cost. */

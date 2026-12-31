@@ -16,3 +16,4 @@ export * from './skills.ts';
 export * from './progression.ts';
 export * from './routes.ts';
 export * from './carriers.ts';
+export * from './physical.ts';

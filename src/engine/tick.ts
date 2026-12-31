@@ -21,8 +21,9 @@ import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
+import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -492,7 +493,9 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     let total = 0;
     for (const x of s.facilities) if (x.recipe === f.recipe && x.buildTicksLeft === 0 && !x.paused) total += capacityOf(x, tick);
     const unsold = (s.inv[f.recipe]?.qty ?? 0) - (par.get(f.recipe) ?? 0);
-    const room = Math.max(0, Math.floor((((policyOf(s, f.recipe).stockWeeks ?? K.finishedStockWeeks) * total - unsold) * cap) / Math.max(1, total)));
+    const weeks = policyOf(s, f.recipe).stockWeeks ?? K.finishedStockWeeks;
+    // A farm sows for sales a growth time away, so it also counts what is already in the ground.
+    const room = isCrop(f.recipe) ? cropRoom(s, f, cap, total, unsold, weeks, tick) : Math.max(0, Math.floor(((weeks * total - unsold) * cap) / Math.max(1, total)));
     if (room < limit) { limit = room; note = 'Limited by unsold stock'; }
   }
   // Work a service prepared but did not sell last week is delivered first and needs no new inputs.
@@ -548,7 +551,16 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       qSum += weight * used.quality;
     }
   }
-  const w = def.qualityWeights;
+  // Output from a power plant's peaker reserve burns more fuel than its ordinary output.
+  const boost = peakerUnits(f, fresh, cap);
+  if (boost > 0) for (const i of t.inputs) {
+    if (i.optional || !RECIPES[i.productId].storable) continue;
+    const t = takeStock(s, i.productId, Math.round(boost * i.qty * (K.peakerFuelMult - 1)), f.city ?? 0);
+    if (t.freight > 0) { payHaul(s, t); site.materials += t.freight; }
+    out.cost += t.lot.cost;
+    site.materials += valueOf(t.lot.qty, priceOf(s, i.productId));
+  }
+  const w = qualityWeightsOf(f.recipe);
   let chem = 0;
   if (w.agChem && f.useOptional) {
     for (const i of t.inputs) {
@@ -565,22 +577,31 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
   out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
-    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * f.site + (w.agChem ?? 0) * chem);
+    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem);
   if (carried) {
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
   }
   if (s.ai) out.quality = Math.max(0, out.quality - K.aiQualityGap);
   f.lastQuality = out.quality;
-  site.output += valueOf(fresh, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, out.quality)));
-  flowOf(s, f.recipe).produced += fresh;
+  // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
+  const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
+  const made = done === out ? fresh : done?.qty ?? 0;
+  deplete(f, runs);
+  if (done) {
+    site.output += valueOf(made, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, done.quality)));
+    flowOf(s, f.recipe).produced += made;
+    if (done !== out && !s.ai)
+      s.exceptions.push({ level: 'info', role: 'COO', facilityId: f.id, product: f.recipe, text: `${RECIPES[f.recipe].facilityName} brought in its harvest · ${Math.round(made / 1000).toLocaleString()} ${def.unitLabel}`,
+        note: 'The crop is in stock and on sale. The fields are sown again next week.' });
+  }
   if (sellsLocally(f.recipe)) {
     const own = Math.min(runs, needLeft.get(f.recipe) ?? 0);
     needLeft.set(f.recipe, (needLeft.get(f.recipe) ?? 0) - own);
     const key = `${f.city ?? 0}:${f.recipe}`;
     local.set(key, (local.get(key) ?? 0) + runs - own);
   }
-  if (def.storable) putStock(s, f.recipe, out, f.city ?? 0);
+  if (def.storable) { if (done) putStock(s, f.recipe, done, f.city ?? 0); }
   else {
     const p = pool.get(f.recipe) ?? { qty: 0, cost: 0, quality: out.quality };
     addTo(p, out);
@@ -631,7 +652,7 @@ export function equipmentQuote(s: GameState, recipe: ProductId, level: number, c
 setEquipQuote(equipmentQuote);
 /** Buys the machines a building is set to hold and does not have yet. They join as new machines beside the worn ones. */
 function equip(s: GameState, f: Facility): void {
-  if (s.ai) return;
+  if (s.ai || !usesMachines(f.recipe)) return;
   // A building from before machines were tracked one by one: its set becomes one group in the state it was in.
   if (!f.machines) { const n = machineCount(f); const v = machineUnitCost(s, f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition, v, d: f.book > 0 ? Math.round((f.accumDep * Math.min(f.book, v * n)) / f.book) : 0 }]; f.machineWant = n; }
   if (f.buildTicksLeft > 0) return;
@@ -646,6 +667,36 @@ function equip(s: GameState, f: Facility): void {
   f.book += got.cost;
   f.machines.push({ n: got.qty / unit, q: got.quality, c: 1, v: (got.cost * unit) / got.qty, d: 0 });
   poolMachines(f);
+}
+/**
+ * A farm below the soil level it is set to hold spreads chemicals: its own stock first, then bought from real offers
+ * delivered to its city, within the week's spend cap. The chemicals and the labor to spread them are expensed.
+ */
+function tendSoil(s: GameState, f: Facility): void {
+  const want = soilWanted(s, f);
+  if (want <= 0) return;
+  const perPoint = chemPerSoilPoint(f);
+  let need = Math.max(1, Math.round(want * perPoint));
+  const quote = offersFor(s, CHEMICALS, activeRuns ?? [], f.city ?? 0).find((o) => offerPasses(CHEMICALS, o, buyLimitOf(s, f.recipe, CHEMICALS)));
+  const unit = quote ? quote.unit + quote.freight : priceOf(s, CHEMICALS);
+  if (f.chemCap !== undefined) need = Math.min(need, Math.floor((f.chemCap * 1000) / Math.max(1, unit * (1 + K.soilRestoreLaborShare))));
+  if (need <= 0) return;
+  const held = takeStock(s, CHEMICALS, need, f.city ?? 0);
+  if (held.freight > 0) payHaul(s, held);
+  const got = held.lot;
+  if (got.qty < need) addTo(got, buy(s, CHEMICALS, need - got.qty, buyLimitOf(s, f.recipe, CHEMICALS), undefined, f.city ?? 0));
+  if (got.qty <= 0) {
+    if (!s.ai) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, product: CHEMICALS, text: `${RECIPES[f.recipe].facilityName} soil ${Math.round(soilOf(f) * 100)} · no farm chemicals bought`,
+      note: 'No offer passed our price and quality limits, or cash ran short. The soil keeps wearing and crop quality falls with it.' });
+    return;
+  }
+  if (got.cost > 0) post(s.ledger, { cogs: got.cost, inventory: -got.cost });
+  const labor = Math.round(valueOf(got.qty, priceOf(s, CHEMICALS)) * K.soilRestoreLaborShare);
+  if (labor > 0) post(s.ledger, { wages: labor, cash: -labor }, s.cf, 'operating');
+  const site = sitePnlOf(f);
+  site.materials += got.cost + held.freight;
+  site.wages += labor;
+  f.soil = Math.min(1, soilOf(f) + got.qty / perPoint);
 }
 /** A machine worn to nothing expires: it leaves the building, and what is left of its cost is written off. Only a new one brings its hours back. */
 function expireMachines(s: GameState, f: Facility): void {
@@ -687,7 +738,7 @@ function subscribe(s: GameState, f: Facility): void {
   f.saasLive = got.qty / 10;
 }
 function maintain(s: GameState, f: Facility): void {
-  if (f.buildTicksLeft > 0) return;
+  if (f.buildTicksLeft > 0 || !usesMachines(f.recipe)) return;
   if (f.machines) {
     // Each machine is repaired from where it stands, the most worn first, with parts bought under this building's own limits.
     const unit = unitsPerMachine(f.recipe, f.level) * 1000;
@@ -800,6 +851,7 @@ function begin(c: GameState): Run {
   }
   for (const id of Object.keys(c.brand ?? {}) as ProductId[]) { c.brand![id] = Math.floor(c.brand![id]! * (1 - K.brandDecay)); if (c.brand![id]! <= 0) delete c.brand![id]; }
   for (const f of c.facilities) if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+  beginPhysical(c);
   // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
   const cu = complexity(c);
   const value = c.ai ? 1 : laborValueAt(cu.ratio);
@@ -888,13 +940,15 @@ function produce(run: Run, tick: number): void {
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     expireMachines(s, f);
     maintain(s, f);
+    wearSoil(f, f.lastUtil, tick);
+    tendSoil(s, f);
     if (!s.ai && f.machines) {
       const near = f.machines.filter((m) => m.n > 0 && m.c < K.machineExpiryWarn).reduce((a, m) => a + m.n, 0);
       if (near > 0) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} has ${near.toFixed(near % 1 ? 1 : 0)} machine${near > 1 ? 's' : ''} near the end of ${near > 1 ? 'their' : 'its'} life`,
         note: 'It still carries its full hours, but quality is falling and it wears faster the lower it gets. At nothing it breaks for good and has to be replaced. Raise the condition floor so parts are bought, or plan for the replacement.' });
     }
-    if (f.machines && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {
+    if (f.machines && usesMachines(f.recipe) && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {
       const have = machineCount(f), norm = normalMachines(f.recipe, f.level), want = f.machineWant ?? 0;
       s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${have.toFixed(have % 1 ? 1 : 0)} of ${norm} machines`}`,
@@ -913,7 +967,7 @@ function produce(run: Run, tick: number): void {
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} short of Employees · ${Math.round((f.laborFill ?? 1) * 100)}% hired`,
         note: `${s.cities?.[f.city ?? 0]?.name ?? 'The city'} has too few people free to hire. Build elsewhere or automate.` });
-    if (f.buildTicksLeft === 0 && f.condition < f.maintFloor - 0.02)
+    if (f.buildTicksLeft === 0 && usesMachines(f.recipe) && f.condition < f.maintFloor - 0.02)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,
         note: 'Repairs could not reach the upkeep level: cash ran short, or no parts on offer met this building\'s machine quality and max price. Worn machines lower quality and wear faster the lower they get; at nothing they break for good.' });
@@ -1153,7 +1207,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
     }
     if (cost > 0) post(c.ledger, { cogs: cost, inventory: -cost });
     flowOf(c, store).produced += used;
-    const w = t.def.qualityWeights;
+    const w = qualityWeightsOf(store);
     for (const f of mine) {
       const part = total > 0 ? capacityOf(f, tick) / total : 0;
       f.lastUtil = total > 0 ? used / total : 0;
@@ -1359,7 +1413,7 @@ function close(run: Run, tick: number): void {
     const surplus = h.qty - reserve;
     if (surplus > 0 && !isConsumerProduct(id) && !run.joint) revenue += sell(s, id, h, surplus);
     const weekly = own.get(id) ?? 0;
-    if (weekly > 0 && h.qty - reserve > weekly * 4)
+    if (weekly > 0 && h.qty - reserve > weekly * (4 + Math.max(0, ...s.facilities.filter((f) => f.recipe === id).map(extraStockWeeks))))
       s.exceptions.push({ level: 'warn', role: 'CMO', product: id, amount: h.cost,
         text: `${RECIPES[id].name} unsold · ${Math.round((h.qty - reserve) / weekly)} wk of output`,
         note: 'Stock is piling up at our ask. Cash is tied up until it sells.' });
@@ -1412,6 +1466,8 @@ function close(run: Run, tick: number): void {
       d += Math.max(0, Math.min(shell - shellDep, Math.ceil(shell / K.depreciationTicks)));
       d = Math.min(d, f.book - f.accumDep);
     } else d = Math.min(f.book - f.accumDep, Math.ceil(f.book / K.depreciationTicks));
+    // A mine's deposit is also written down as it is dug.
+    d = Math.min(f.book - f.accumDep, d + takeDepletion(f));
     f.accumDep += d;
     dep += d;
     const pt = Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);

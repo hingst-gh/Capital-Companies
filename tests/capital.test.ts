@@ -1186,9 +1186,13 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(resetPreview(s)).toMatchObject({ proceeds: K.startingPersonalCash, grantBack: K.startingPersonalCash, payout: 0, tax: 0 });
     advance(s, 4);
     checkBooks(s);
+    const back = resetPreview(s).grantBack;
     keeps(s, () => resetCompany(s));
     expect(s.personal.cash).toBe(0);
-    expect(s.gov!.grantsPaid).toBe(0);
+    // A reset of the founder's own choosing hands the old grant back as far as the company can, and a new one tops them up again.
+    expect(s.founder!.run.grant).toBe(K.startingPersonalCash);
+    expect(s.ledger.cash).toBe(K.startingPersonalCash);
+    expect(s.gov!.grantsPaid).toBe(2 * K.startingPersonalCash - back);
   });
 
   it('C12b gives no grant to a founder with money, and keeps a failed company going when set to rate only', () => {

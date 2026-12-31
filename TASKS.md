@@ -236,6 +236,14 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
+### Restart grant on any reset (Drenin, 2026-12-31)
+- [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
+- [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
+- [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
+- [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; needs a guard when players can trade with each other
+- [ ] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
+
 ### Reset pacing re-measured with a founder test player (2026-12-31)
 - [x] `strategies.founder`: builds only what fits under the cap, one project at a time, keeps a month of materials and wages in cash; with `rideCap(..., false)` it takes on extra crew only where that reaches the edge
 - [x] `npm run playtest:reset -- [never|hold|ticks] [months] [span]` runs one founder and one reset policy

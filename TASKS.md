@@ -433,6 +433,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
 - [x] Company page (`src/engine/companyView.ts`, `Company.tsx`, `tests/companyView.test.ts`): main figures in total or per share and the three statements of any listed company as of the last closed month, opened from INVEST, WEALTH and RIVALS; a private company shows only who it is (market share is left out: sales by product are not kept per month)
+- [x] MKTS > RIVALS shows only what companies publish (`rivalRows` in `src/engine/companyView.ts`, `Rivals.tsx`): sales and net profit of the last 12 closed months, rating and share price, nothing for a private company; a row opens the company page, and the old sheet with sites, how busy they are, prices and live cash is gone
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
@@ -479,3 +480,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
 - [x] Calibration with the five government goods (median 10.0%, 95 of 95 within 2 points); build preview shows the lasting return for a good nobody makes yet and names the early premium apart
+
+## New player quick start (`src/engine/quickstart.ts`, `tests/quickstart.test.ts`)
+- [x] First days: twelve ticks from joining, kept by the founder (`welcomeUntil`), not renewed by a reset
+- [x] Finish now: buildings, upgrades and terminals under construction done at once in the first days
+- [x] Source Now: buys what the coming tick would, with rules for scarce goods and one company's share, a premium after the first days, and cash only unless the player allows an amount of credit
+- [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
+- [x] Complete wipe of the account, once in 120 ticks; saves of version 6
+- [ ] Screens for all of it
+- [ ] Other purchases between ticks still use the credit line without asking

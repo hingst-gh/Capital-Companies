@@ -26,7 +26,7 @@ import { terminalLevels, terminalUnits } from './routes.ts';
 import { clearHeldBonds, dropOffers, markBonds, mergeHeldBonds } from './offers.ts';
 import { companiesOf } from './realm.ts';
 import { averageMid, fairValue, listingOf, perShare, reprice } from './shares.ts';
-import { holdingOf, policyOf, zeroSitePnl } from './state.ts';
+import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
 import { trailing } from './statements.ts';
 import { badNumber } from './validate.ts';
@@ -162,6 +162,15 @@ function convert(s: GameState, buyer: GameState, f: Facility): void {
  */
 export function takeOver(s: GameState, buyer: GameState, target: GameState): TakeoverRecord {
   if (computerRun(target)) throw new Error(`${keyOf(target)} is computer-run and cannot be taken over`);
+  takeBackBatches(target);
+  // What the target sold since the last tick is not taxed or charged overhead yet: that passes to the buyer, and so do the customers.
+  // The first days and the account belong to the founder and stay behind.
+  if (target.early) {
+    const e = target.early, mine = (buyer.early ??= { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: [], took: {} });
+    mine.revenue += e.revenue; mine.pretax += e.pretax; mine.trades.push(...e.trades);
+    for (const [k, n] of Object.entries(e.soldLocal)) mine.soldLocal[k] = (mine.soldLocal[k] ?? 0) + n;
+    delete target.early;
+  }
   const book = s.capital!, key = keyOf(buyer), old = keyOf(target), x = listingOf(s, old)!, y = listingOf(s, key)!;
   const swap = exchangeOf(s, buyer, target), l = buyer.ledger, t = target.ledger, p = portfolioOf(s), { price, fresh } = swap;
   if (swap.error) throw new Error(swap.error);

@@ -47,7 +47,7 @@ const SHARED: Record<keyof World, true> = {
 };
 const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);
 /** What belongs to the person and not to the company. Computer-run companies have a `personal` too, but nobody behind it, so it stays with them. */
-const isFounders = (k: string): boolean => k === 'founder' || k === 'personal' || k === 'surveyLimit';
+const isFounders = (k: string): boolean => k === 'founder' || k === 'personal' || k === 'account' || k === 'surveyLimit';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const row = (value: unknown): Row => { const text = JSON.stringify(value); return { text, hash: sha256(text) }; };

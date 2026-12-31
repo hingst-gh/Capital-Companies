@@ -16,7 +16,7 @@ import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { companyOf } from './bonds.ts';
 import { countOf } from './company.ts';
-import { computerRun, weeksOnBooks } from './credit.ts';
+import { computerRun, keyOf, weeksOnBooks } from './credit.ts';
 import { dateOf } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { INDUSTRY_NAMES } from './screens.ts';
@@ -151,6 +151,27 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
     },
     holding: { shares: mine, part: mine / x.shares, value: Math.round((mid * mine) / SHARE), canTrade: c !== s && !s.ai && !worthless },
   };
+}
+
+// --- the list of companies --------------------------------------------------------------------------------
+/** One line of the list of other companies. A private company has only its name, who runs it and its industry; the rest is null. */
+export interface RivalRow {
+  key: string; name: string; runBy: CompanySummary['runBy']; industry: IndustryDomain | null; industryName: string | null; listed: boolean;
+  rating: string | null;
+  /** Live, cents a share; also null when the company owes more than it is worth. */
+  price: number | null;
+  /** Of the last 12 closed months, or as many as `monthsCovered`, up to the month end `toTick`; null until the first month has closed. */
+  books: { toTick: number; monthsCovered: number; revenue: number; netIncome: number } | null;
+}
+/** Every company but the player's own, in realm order, with what `companySummary` lets anyone see. */
+export function rivalRows(s: GameState): RivalRow[] {
+  return (s.rivals ?? []).map((c) => {
+    const { key, name, runBy, industry, industryName, listed, market, books } = companySummary(s, keyOf(c))!;
+    return {
+      key, name, runBy, industry, industryName, listed, rating: market && market.rating, price: market && market.price.now,
+      books: books && { toTick: books.toTick, monthsCovered: books.monthsCovered, revenue: books.year.revenue, netIncome: books.year.netIncome },
+    };
+  });
 }
 
 // --- the statements ----------------------------------------------------------------------------------------

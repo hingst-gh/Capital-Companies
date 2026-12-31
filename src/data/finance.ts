@@ -14,6 +14,14 @@ export const CCC: Grade = 6;
 /** In default. Set only by a missed bond payment or a long overdraft, never by score. */
 export const D: Grade = 7;
 
+/**
+ * Share counts are whole numbers of thousandths: this many make one share. Everybody can then afford a piece of a company,
+ * however dear its shares are. Prices stay per whole share.
+ */
+export const SHARE = 1000;
+/** The most of them a company can have, so that every count stays an exact integer. */
+export const MAX_SHARES = 1e15;
+
 export interface GradeTerms {
   /** Lowest score that earns the grade. D is never earned by score. */
   scoreFrom: number;
@@ -128,6 +136,11 @@ export const F = {
   bondImpact: 0.1,
   /** Share of a price move from trading that fades each week, and the furthest trading may move a price. */
   pressureDecay: 0.1, pressureMax: 0.3,
+  /** Most offers one company may have open. */
+  bondOffers: 5,
+  /** What lenders count of a bond a company holds, by its issuer's rating, and the part of that its credit line lends on. */
+  heldBondShare: [0.95, 0.9, 0.85, 0.8, 0.65, 0.5, 0.25, 0] as readonly number[],
+  heldBondLtv: 0.5,
   /** Whether founders may hold their own company's bonds. */
   ownBonds: false,
   /** Closed issues kept on record. */
@@ -165,8 +178,9 @@ export const F = {
   /**
    * What operating assets ordinarily earn in a year after tax: about what computer-run companies make. Against the 10%
    * investors ask of a BBB company, an asset with no record of its own is worth 70 cents on the dollar. Measured with land rents, once computer-run companies sold idle sites near book (K.aiShrinkRecovery): 6.6% to 7.4%.
+   * Set a little above that so that a typical computer-run share returns 6% to 11% a year (test C17).
    */
-  assetReturn: 0.085,
+  assetReturn: 0.095,
   /** Months of results a computer-run company is priced on: one business cycle. */
   valueMonths: K.macroPeriodTicks / K.ticksPerMonth,
   /** Before it has those, the missing months count at this share of what its prices are planned to earn. Measured with land rents: they reach 0.63 to 0.78. */
@@ -174,10 +188,10 @@ export const F = {
   /** Weeks of books before earnings count at all, for a company that started from nothing. */
   earningsFromWeeks: 12,
   /** Shares of a private company, all the founder's, and the opening book value per share of a computer-run one. */
-  privateShares: 1_000_000,
+  privateShares: 1_000_000 * SHARE,
   rivalSharePrice: 25_00,
   /** At listing the founder's holding is restated so that a share is worth about this before the sale. */
-  ipoPrice: 10_00, ipoMinShares: 1000,
+  ipoPrice: 10_00, ipoMinShares: 1000 * SHARE,
   /** Track record for going public: rating, company value, and quarters in a row with a net profit. */
   ipoGrade: BBB as Grade,
   /** The money a founder starts a company with: a company must be worth at least what was put in to list. */
@@ -204,8 +218,24 @@ export const F = {
   shareHalfSpread: 0.01, shareImpact: 0.5,
   /** Most of one company's shares that one buyer may buy in a week, however the orders are split. Selling has no such limit. */
   buyPerTick: 0.1,
-  /** A holder with more than this part of a company has to buy out everyone else. */
+  /**
+   * Most of one computer-run company that one player may own, as a part of its shares, so that every player has a chance to buy in.
+   * Companies run by players have no such limit. A holding that ends up above it without a purchase is never sold by force: it only
+   * cannot grow. With this limit nobody can take over a computer-run company.
+   *
+   * Rule: computer-run companies never buy shares or bonds of other companies. They are there to steady the markets for goods, and
+   * owning securities does not serve that. Only the investor pool and players hold securities (test C19).
+   */
+  aiOwnershipCap: 0.05,
+  /** New shares a computer-run company may sell in a week, as a part of those there are: only once investors have none left, and only for money it can use. */
+  aiIssuePerWeek: 0.01,
+  /** A holder with more than this part of a company has to buy out everyone else. Only a company run by a player can be bought this way. */
   controlShare: 0.5,
+  /**
+   * What the buyer pays the founder of a bought company on top of the takeover price, for the founder's own shares only: the price of
+   * giving up the company. Paid in cash with the rest of the bill. Everyone else's shares are exchanged at the plain price.
+   */
+  controlPremium: 0.15,
   /** Whether computer-run companies may take over a player's company. Off until the owner decides; the rule for when they would is only in the plan. */
   aiTakeovers: false,
   /** Weeks over which the loan that closes a takeover is repaid, and over which goodwill is written off. */

@@ -1,7 +1,9 @@
 /**
- * People move between cities for work. A city far more jobless than the realm on average loses a few people each week to cities
- * that have fewer jobless than average. Nobody is created or lost: the opening population of both cities moves with them, so the
- * realm's own growth (population.ts) goes on from there. Jobs with other employers stay where they are.
+ * People move between cities for work and for nothing else. Every city has a jobless share that is usual for it, against the
+ * realm's. When jobs go, more people than that are out of work, and week by week a small part of them leaves for cities that have
+ * fewer out of work than usual. It ends when the people left are as many as the jobs left support, and runs the other way when
+ * jobs come back. Nobody is created or lost: the opening population of both cities moves with them, so the realm's own growth
+ * (population.ts) goes on from there. Jobs with other employers stay where they are, and hold a town that has lost a trade.
  */
 import { LAND } from '../data/land.ts';
 import type { GameState } from './state.ts';
@@ -30,12 +32,23 @@ export function migrationStep(s: GameState): number {
   const scale = all / sum(base.map(sum));
   if (!(scale > 0)) return 0;
 
-  // Who wants to leave, by city and tier: a tenth of a percent of the city at most, and no city under its smallest size.
-  const pools: { city: number; tier: number; n: number }[] = [];
-  cities.forEach((c, i) => {
-    if (rate[i] <= average + LAND.moveGap) return;
+  // How jobless each city usually is against the realm: as when people settled there, but nobody puts up with much more than the rest.
+  const usual = (s.usualIdle ??= rate.map((r) => r - average)).map((x) => Math.min(x, LAND.moveGap));
+  const middle = usual.reduce((a, x, i) => a + x * people[i], 0) / all;
+  // People out of work beyond that share. Over the realm it comes to nothing: what one city has too many, others have too few.
+  const extra = rate.map((r, i) => (r - average - (usual[i] - middle)) * people[i]);
+
+  // Who leaves, by city and tier: from where clearly too many are out of work, and from anywhere with some to spare once a city is clearly short of people.
+  const short = extra.some((x, i) => -x > LAND.moveSlack * people[i]);
+  const wish = cities.map((c, i) => {
+    if (extra[i] <= (short ? 0 : LAND.moveSlack * people[i])) return 0;
     const now = sum(base[i]), opened = now - (c.moved ?? 0);
-    const go = Math.floor(Math.min(LAND.moveRate * people[i], (rate[i] - average) * people[i], (now - LAND.moveFloor * opened) * scale));
+    return Math.max(0, Math.min(LAND.moveSpeed * extra[i], Math.floor(LAND.moveRate * people[i]), Math.floor((now - LAND.moveFloor * opened) * scale)));
+  });
+  // Rounded over all cities together: a few spare people in each of many cities still fill one that is short.
+  const pools: { city: number; tier: number; n: number }[] = [];
+  apportion(Math.floor(sum(wish)), wish).forEach((go, i) => {
+    const c = cities[i];
     // Some of last week's jobless may have left the realm since, so only half of them can be counted on.
     apportion(go, econ[i].unemployed).forEach((n, tier) => {
       const can = Math.min(n, Math.floor(econ[i].unemployed[tier] / 2), c.people[tier]);
@@ -45,8 +58,8 @@ export function migrationStep(s: GameState): number {
   const leaving = pools.reduce((a, p) => a + p.n, 0);
   if (leaving <= 0) return 0;
 
-  // Where they go: where the fewest are out of work, for as many as each city takes in a week. A full city passes the rest on.
-  const pull = people.map((n, i) => Math.max(0, average - rate[i]) * n), room = people.map((n, i) => (pull[i] > 0 ? Math.floor(LAND.moveInCap * n) : 0));
+  // Where they go: where the fewest are out of work for that city, for as many as each city takes in a week. A full city passes the rest on.
+  const pull = extra.map((x) => Math.max(0, -x)), room = people.map((n, i) => (pull[i] > 0 ? Math.floor(LAND.moveInCap * n) : 0));
   const inflow = people.map(() => 0);
   let left = leaving;
   while (left > 0) {

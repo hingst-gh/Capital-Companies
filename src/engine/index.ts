@@ -23,6 +23,7 @@ export * from './physical.ts';
 export * from './credit.ts';
 export * from './capital.ts';
 export * from './bonds.ts';
+export * from './offers.ts';
 export * from './shares.ts';
 export * from './insolvency.ts';
 export * from './takeover.ts';

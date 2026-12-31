@@ -1,7 +1,7 @@
 /**
  * What a player may order. An order arrives as a name and a plain object of named arguments; the list the engine's function takes is
  * put together here, from the arguments described below and nothing else. So the arguments that are the engine's own cannot be sent:
- * `forced` of `resetCompany`, `budget` of `issueBond` and `owner` of `buyback`. The values are the engine's to check.
+ * `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond`, and `owner` of `buyback`. The values are the engine's to check.
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
@@ -10,8 +10,10 @@ import type { GameState } from '../../engine/index.ts';
 type Name = string;
 /** An object of named values inside a settings object. */
 interface Group { name: Name; fields: Name[] }
-/** One argument of the engine's function: a value by itself, or a settings object that takes its fields from the order's arguments. */
-export type Arg = Name | (Name | Group)[];
+/** An argument sent under a name of its own: a list of objects with these fields, or one such object or null, which clears the setting. */
+interface Whole extends Group { is: 'list' | 'orNull' }
+/** One argument of the engine's function: a value by itself, a settings object that takes its fields from the order's arguments, or a `Whole`. */
+export type Arg = Name | (Name | Group)[] | Whole;
 export type Args = Record<string, unknown>;
 
 export interface OrderType {
@@ -60,9 +62,11 @@ export const ORDER_TYPES: Registry = {
   // Land and freight
   buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?'),
   sellPlot: queued(E.sellPlot, 'id'),
-  surveyLand: queued(E.surveyLand, 'city', 'id'),
-  claimSurvey: queued(E.claimSurvey, 'surveyId', 'tenure?'),
-  dropSurvey: queued(E.dropSurvey, 'surveyId'),
+  askForPlot: queued(E.askForPlot, 'id', 'price'),
+  buyOffer: queued(E.buyOffer, 'seller', 'id'),
+  surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?'),
+  reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }),
+  takeListed: queued(E.takeListed, 'id', 'tenure?'),
   openTerminal: queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?']),
   expandTerminal: queued(E.expandTerminal, 'id', 'levels?', 'tenure?'),
   closeTerminal: queued(E.closeTerminal, 'id'),
@@ -75,7 +79,10 @@ export const ORDER_TYPES: Registry = {
   inject: queued(E.inject, 'amount'),
   payDividend: queued(E.payDividend, 'amount'),
   issueBond: queued(E.issueBond, ['face', 'termTicks', 'couponBp', 'mode']),
+  withdrawOffer: queued(E.withdrawOffer, 'id'),
   callBond: queued(E.callBond, 'id'),
+  setBondOrder: queued(E.setBondOrder, { is: 'orNull', name: 'order', fields: ['minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer'] }),
+  sellHeldBond: queued(E.sellHeldBond, 'id', 'face'),
   goPublic: queued(E.goPublic, ['newShares', 'founderShares']),
   followOn: queued(E.followOn, 'n'),
   sellFounderShares: queued(E.sellFounderShares, 'n'),
@@ -114,14 +121,17 @@ export function readArgs(type: OrderType, sent: unknown): Args | string {
     }
     return out;
   };
-  const all = type.args.flat(), values = take(sent, all.filter((a) => typeof a === 'string'));
+  const all = type.args.flat() as (Name | Group | Whole)[], values = take(sent, all.filter((a) => typeof a === 'string'));
   if (typeof values === 'string') return values;
   for (const g of all) {
     if (typeof g === 'string') continue;
     const v = read(sent, g.name);
     if (v === undefined && g.name.endsWith('?')) continue;
-    const inner = isObject(v) ? take(v, g.fields) : `"${plain(g.name)}" cannot be read`;
-    if (typeof inner === 'string') return inner;
+    const one = (x: unknown): Args | string => (isObject(x) ? take(x, g.fields) : `"${plain(g.name)}" cannot be read`), is = 'is' in g ? g.is : null;
+    if (is === 'orNull' && v === null) { values[plain(g.name)] = null; continue; }
+    const inner = is === 'list' && Array.isArray(v) ? v.map(one) : is === 'list' ? one(null) : one(v);
+    const wrong = typeof inner === 'string' ? inner : Array.isArray(inner) ? inner.find((x) => typeof x === 'string') : undefined;
+    if (wrong !== undefined) return wrong;
     values[plain(g.name)] = inner;
   }
   return values;
@@ -137,7 +147,12 @@ export function argList(type: OrderType, args: Args): unknown[] {
     }
     return out;
   };
-  return type.args.map((a) => (typeof a === 'string' ? read(args, a) : pick(args, a)));
+  return type.args.map((a) => {
+    if (typeof a === 'string') return read(args, a);
+    if (Array.isArray(a)) return pick(args, a);
+    const v = read(args, a.name), one = (x: unknown): unknown => (isObject(x) ? pick(x, a.fields) : x);
+    return Array.isArray(v) ? v.map(one) : one(v);
+  });
 }
 
 /** Carries out a queued order on its company: null, or a sentence on why it was refused. If it throws, the company's world may be half changed and must be thrown away. */

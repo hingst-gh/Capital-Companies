@@ -57,6 +57,13 @@ function makeWorld(): GameState {
   rated(s);
   expect(E.issueBond(c, bond(c))).toBeNull();
   expect(E.issueBond(s, bond(s))).toBeNull();
+  goodWeeks(s, 1); // an offer sells in the week after
+  expect(s.capital!.bonds.map((b) => b.issuer)).toEqual(['Quiet Co', 'you']);
+  // The company holds a part of the quiet company's bond, bought from the investors at par.
+  const lent = s.capital!.bonds[0], part = 50_000_00;
+  E.post(s.ledger, { bondsHeld: part, cash: -part }, s.cf, 'investing');
+  lent.held.pool -= part; lent.poolCost -= part; lent.held.companies = { you: part }; s.capital!.pool.cash += part;
+  s.bondsOwned = { [lent.id]: { face: part, cost: part } };
   expect(E.buyBond(s, s.capital!.bonds[0].id, 100_000_00)).toBeNull();
   expect(E.buyShares(s, 'Quiet Co', 100)).toBeNull();
   expect(E.surveyLand(s, 0, 'F1')).toBeNull();
@@ -70,12 +77,12 @@ function makeWorld(): GameState {
   E.post(s.ledger, { cash: 200_000_00, acquisitionLoan: -200_000_00 }, s.cf, 'financing');
   s.takeoverLoan = { ticksLeft: 100, rate: 0.05 };
   rated(s);
-  expect(trouble(structuredClone(s), 6)).toBeNull();
+  expect(trouble(E.cloneWorld(s), 6)).toBeNull();
   return s;
 }
 /** The same founder after going public, with the waiting time between share deals over. */
 function makeListed(from: GameState): GameState {
-  const s = structuredClone(from), shares = E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000;
+  const s = E.cloneWorld(from), shares = E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000;
   expect(E.goPublic(s, { newShares: shares, founderShares: 0 })).toBeNull();
   goodWeeks(s, F.shareGapWeeks);
   rated(s);
@@ -96,7 +103,7 @@ export interface Order {
 const on = (id: ProductId, ...rest: unknown[]): Order => ({ args: (s) => [at(s, id).id, ...rest] });
 const plain = (...args: unknown[]): Order => ({ args: () => args });
 /**
- * Every order a player can give. Left out on purpose are arguments that are not the player's to send: `budget` of `issueBond`, `owner` of
+ * Every order a player can give. Left out on purpose are arguments that are not the player's to send: `realm` of `callBond` and `sellHeldBond`, `owner` of
  * `buyback` and `forced` of `resetCompany`. A server must not pass those on.
  */
 export const ORDERS: Record<string, Order | Order[]> = {
@@ -114,11 +121,19 @@ export const ORDERS: Record<string, Order | Order[]> = {
   payTaxes: { args: () => [], prepare: (s) => { E.post(s.ledger, { incomeTax: 1000_00, taxesDuePriorYear: -1000_00 }); } },
   renameCompany: { args: () => ['Some Name'], text: true },
   buyPlot: [plain(0, 'downtown', 5, 'buy'), plain(0, 'downtown', 5, 'rent')], sellPlot: { args: (s) => [s.plots![0].id] },
-  surveyLand: plain(0, 'M1'), claimSurvey: { args: (s) => [s.surveys![0].id, 'rent'] }, dropSurvey: { args: (s) => [s.surveys![0].id] },
+  // The world has a round that waits for its review, which has to be closed before the next.
+  surveyLand: { args: () => [0, 'M1', 2], prepare: (s) => { E.reviewSurvey(s); } },
+  reviewSurvey: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.surveys!.map((x) => ({ id: x.id, tenure }))] })),
+  takeListed: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.listed![0].id, tenure], prepare: (s) => { E.reviewSurvey(s); } })),
+  askForPlot: { args: (s) => [s.plots![0].id, 50_000_00] },
+  buyOffer: { args: (s) => [1, s.rivals![0].plots![0].id], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
   openTerminal: [plain('airport', 1, { levels: 2, tenure: 'rent' }), plain('airport', 1, { levels: 2, tenure: 'buy' })],
   expandTerminal: { args: (s) => [E.terminalsOf(s)[0].id, 2, 'rent'] }, closeTerminal: { args: (s) => [E.terminalsOf(s)[0].id] },
   openLane: plain('air', 0, 2), closeLane: { args: (s) => [E.lanesOf(s)[0].id] },
   issueBond: { args: (s) => [bond(s)] }, callBond: { args: (s) => [s.capital!.bonds[1].id] },
+  setBondOrder: { args: () => [{ minCouponBp: 100, worstGrade: 5, minFace: 0, maxFace: 1_000_000_00, maxTerm: F.bondTerms[1], limit: 500_000_00, perIssuer: 200_000_00 }] },
+  withdrawOffer: { args: (s) => [s.capital!.offers![0].id], prepare: (s) => { expect(E.issueBond(s, bond(s))).toBeNull(); } },
+  sellHeldBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
   buyBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] }, sellBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
   buyShares: plain('Quiet Co', 100, { confirmTakeover: true }), sellShares: plain('Quiet Co', 50),
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
@@ -128,7 +143,8 @@ export const ORDERS: Record<string, Order | Order[]> = {
 };
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
 export const NOT_ORDERS = [
-  'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal',
+  'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'surveyBlock',
+  'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the seller by number in `buyOffer`
   'injectForShares', 'payDividendProRata', // steps of `inject` and `payDividend`, which check the amount
   'sellToBidder', // off (`F.aiTakeovers`); tested by itself below
 ];
@@ -138,7 +154,7 @@ let world: GameState | null = null, listed: GameState | null = null;
 export const fresh = (o: Order): GameState => {
   world ??= makeWorld();
   if (o.listed) listed ??= makeListed(world);
-  const s = structuredClone(o.listed ? listed! : world);
+  const s = E.cloneWorld(o.listed ? listed! : world);
   o.prepare?.(s);
   return s;
 };

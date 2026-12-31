@@ -7,6 +7,7 @@
  *   - the generator itself (`rng`), and the grade the next monthly rating will move towards.
  */
 import { K } from '../../data/constants.ts';
+import { F } from '../../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
@@ -139,12 +140,14 @@ function landView(c: GameState) {
   return {
     ...pick(v, 'units', 'cities', 'worth', 'weekly', 'idleUnits', 'idleWeeksLeft'),
     holdings: v.holdings.map((r) => ({
-      ...pick(r, 'city', 'cityName', 'district', 'districtName', 'units', 'bought', 'rented', 'worth', 'rent', 'tax', 'weekly', 'weeksLeft'),
+      ...pick(r, 'city', 'cityName', 'district', 'districtName', 'units', 'bought', 'rented', 'worth', 'rent', 'tax', 'weekly', 'weeksLeft', 'ask'),
       use: pick(r.use, 'kind', 'id', 'name', 'building'), find: r.find ? pick(r.find, 'product', 'name', 'grade') : null,
     })),
-    found: v.found.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'grade', 'deposit', 'units', 'claimCost', 'claimRent', 'weeksLeft')),
+    found: v.found.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'grade', 'deposit', 'units', 'claimCost', 'claimRent')),
+    /** What the land of each find on the public list would cost us. The finds themselves are in the part everybody sees. */
+    listed: v.listed.map((r) => pick(r, 'id', 'units', 'claimCost', 'claimRent')),
     searching: v.searching.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'weeksLeft', 'paid')),
-    survey: { ...pick(v.survey, 'weeks', 'from'), options: v.survey.options.map((o) => pick(o, 'product', 'name', 'cost')) },
+    survey: { ...pick(v.survey, 'weeks', 'from', 'limit', 'blocked'), options: v.survey.options.map((o) => pick(o, 'product', 'name', 'cost')) },
   };
 }
 const terminalView = (c: GameState, t: Terminal) => ({
@@ -159,6 +162,12 @@ function freightView(c: GameState) {
     lanes: E.lanesOf(c).map((l) => ({ ...pick(l, 'id', 'mode', 'a', 'b', 'level', 'book', 'accumDep'), fees: num(c.laneFees?.[l.id] ?? 0) })),
     terminals: E.terminalsOf(c).map((t) => terminalView(c, t)),
   };
+}
+
+/** What the savings fund alone would buy of a bond on offer next week, by the rules of the weekly sale. */
+function fundBuys(c: GameState, o: E.OfferView): number {
+  const q = E.bondQuote(c, { face: o.face, termTicks: o.termTicks, couponBp: o.couponBp, mode: o.mode }), sold = c.credit?.missed || o.couponBp < q.floorBp ? 0 : Math.max(0, q.sold);
+  return sold < (o.mode === 'all' ? o.face : Math.min(F.bondMin, o.face)) ? 0 : sold;
 }
 
 // --- the founder ----------------------------------------------------------------------------
@@ -177,9 +186,9 @@ function wealthView(c: GameState) {
 function investingView(c: GameState) {
   const v = E.brokerageView(c);
   return {
-    ...pick(v, 'ownCash', 'holdings', 'cost', 'sellsFor', 'gain', 'gainPct', 'received', 'weeklyLimit'),
+    ...pick(v, 'ownCash', 'holdings', 'cost', 'sellsFor', 'gain', 'gainPct', 'received', 'weeklyLimit', 'ownershipCap'),
     // Prices and ratings are on the public board; here is what only this founder sees.
-    companies: v.companies.map((r) => pick(r, 'key', 'mine', 'part', 'canBuy')), bonds: v.bonds.map((r) => pick(r, 'id', 'mine')),
+    companies: v.companies.map((r) => pick(r, 'key', 'mine', 'part', 'canBuy', 'capRoom')), bonds: v.bonds.map((r) => pick(r, 'id', 'mine')),
   };
 }
 function skillsView(c: GameState) {
@@ -202,6 +211,10 @@ function fundingView(c: GameState) {
   return {
     ...pick(v, 'gradeName', 'provisional', 'score', 'ratedScore', 'rate', 'baseRate', 'spread', 'unused', 'limit', 'debt', 'debtCap', 'room', 'allDebt', 'sizeCap'),
     borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), next: b.next && pick(b.next, 'amount', 'principal', 'weeks') })),
+    /** Bonds on offer. `fundBuys` is what the savings fund alone would take: the engine's own forecast counts other companies' standing orders, which are theirs to know. */
+    offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
+    bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyByKey(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
+    bondOrder: c.bondOrder ? pick(c.bondOrder, 'minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer', 'spent') : null,
     shares: {
       ...pick(v.shares, 'listed', 'total', 'price', 'change', 'changeWeeks', 'sinceListing', 'worth', 'paidYear', 'unmet'),
       holders: v.shares.holders.map((h) => pick(h, 'id', 'shares', 'part', 'worth', 'paidYear')), gates: v.shares.gates.map((g) => pick(g, 'id', 'ok', 'text')),
@@ -213,7 +226,7 @@ function fundingView(c: GameState) {
 function closingView(c: GameState) {
   const v = E.resetView(c);
   return {
-    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed',
+    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
     owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
     rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },

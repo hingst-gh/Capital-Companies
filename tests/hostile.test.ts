@@ -15,14 +15,14 @@ function variants(args: unknown[]): { args: unknown[]; good: unknown; bad: unkno
   const out: { args: unknown[]; good: unknown; bad: unknown }[] = [];
   const spots = (x: unknown, rebuild: (v: unknown) => unknown[]): void => {
     for (const bad of HOSTILE) out.push({ args: rebuild(bad), good: x, bad });
-    if (typeof x === 'object' && x !== null) for (const [k, v] of Object.entries(x)) spots(v, (y) => rebuild({ ...x, [k]: y }));
+    if (typeof x === 'object' && x !== null) for (const [k, v] of Object.entries(x)) spots(v, (y) => rebuild(Array.isArray(x) ? x.map((z, i) => (String(i) === k ? y : z)) : { ...x, [k]: y }));
   };
   args.forEach((x, i) => spots(x, (v) => args.map((a, j) => (j === i ? v : a))));
   return out;
 }
-/** A value no order may take here: the wrong type, or a number that is none. Leaving something out, and null, may be fine. */
+/** A value no order may take here: the wrong type, or a number that is none. Leaving something out, null, and an empty list in place of a list may be fine. */
 const mustRefuse = (good: unknown, bad: unknown, text?: boolean): boolean => bad !== undefined && bad !== null
-  && (typeof bad !== typeof good || Array.isArray(bad) || (typeof bad === 'number' && !Number.isFinite(bad)) || (typeof bad === 'string' && !text));
+  && (typeof bad !== typeof good || (Array.isArray(bad) && !(Array.isArray(good) && !bad.length)) || (typeof bad === 'number' && !Number.isFinite(bad)) || (typeof bad === 'string' && !text));
 
 describe('orders that broke the realm before', () => {
   const cases: [string, (s: GameState) => unknown][] = [
@@ -35,7 +35,7 @@ describe('orders that broke the realm before', () => {
     ['rent land without end', (s) => E.buyPlot(s, 0, 'downtown', 1e15, 'rent')],
   ];
   it.each(cases)('%s is refused and changes nothing', (_, act) => {
-    const s = fresh({ args: () => [] }), before = structuredClone(s);
+    const s = fresh({ args: () => [] }), before = E.cloneWorld(s);
     expect(act(s)).toEqual(expect.any(String));
     expect(s).toEqual(before);
     expect(trouble(s, 4)).toBeNull();
@@ -54,11 +54,11 @@ describe('hostile orders', () => {
   it.each(Object.keys(ORDERS))('%s', (name) => {
     const wrong: string[] = [];
     for (const o of [ORDERS[name]].flat()) {
-      const start = fresh(o), good = o.args(start), ok = structuredClone(start);
+      const start = fresh(o), good = o.args(start), ok = E.cloneWorld(start);
       expect(engine[name](ok, ...good), `${name} with good arguments`).toBeNull();
       expect(trouble(ok, 6)).toBeNull();
       for (const v of variants(good)) {
-        const s = structuredClone(start), call = `${name}(${v.args.map(show).join(', ')})`;
+        const s = E.cloneWorld(start), call = `${name}(${v.args.map(show).join(', ')})`;
         let r: unknown;
         try { r = engine[name](s, ...v.args); } catch (e) { wrong.push(`${call} throws ${(e as Error).message}`); continue; }
         if (typeof r === 'string') { if (!r || !isDeepStrictEqual(s, start)) wrong.push(`${call} was refused (${r}) and changed the state`); continue; }
@@ -72,7 +72,7 @@ describe('hostile orders', () => {
   });
 
   it('refuses a sale to a bidder with bad terms before anything changes hands', () => {
-    const s = fresh({ args: () => [], listed: true }), before = structuredClone(s);
+    const s = fresh({ args: () => [], listed: true }), before = E.cloneWorld(s);
     for (const opts of [null, 5, { injection: NaN }, { weights: { vertical: 'x' } }]) expect(engine.sellToBidder(s, 'Quiet Co', opts)).toEqual(expect.any(String));
     expect(s).toEqual(before);
   });
@@ -84,7 +84,7 @@ describe('hostile orders', () => {
     E.advance(start, 8);
     const settings = Object.keys(ORDERS).filter((n) => n.startsWith('set') || n === 'configure');
     for (const x of [-1, 0, 1.5, 1e11, 1e13]) {
-      const s = structuredClone(start);
+      const s = E.cloneWorld(start);
       for (const name of settings) for (const o of [ORDERS[name]].flat()) for (const v of variants(o.args(s))) if (v.bad === x) engine[name](s, ...v.args);
       expect(trouble(s, 8), `every setting at ${x}`).toBeNull();
     }
@@ -96,7 +96,7 @@ describe('the guarded tick', () => {
     const s = E.newGame(3);
     E.build(s, 'F18');
     E.advance(s, 2);
-    const before = structuredClone(s), plain = structuredClone(s), r = E.tryAdvanceTick(s);
+    const before = E.cloneWorld(s), plain = E.cloneWorld(s), r = E.tryAdvanceTick(s);
     E.advanceTick(plain);
     expect(r.ok && isDeepStrictEqual(r.state, plain)).toBe(true);
     expect(isDeepStrictEqual(s, before)).toBe(true);
@@ -116,7 +116,7 @@ describe('the guarded tick', () => {
   it.each(spoil)('refuses a week with %s and keeps the week before', (_, act, why) => {
     const s = fresh({ args: () => [] });
     act(s);
-    const before = structuredClone(s), r = E.tryAdvanceTick(s);
+    const before = E.cloneWorld(s), r = E.tryAdvanceTick(s);
     expect(r).toEqual({ ok: false, error: expect.stringMatching(why) });
     expect(isDeepStrictEqual(s, before)).toBe(true);
     // A week that failed leaves nothing behind that could spoil another realm's.

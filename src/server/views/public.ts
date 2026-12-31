@@ -53,6 +53,8 @@ export function marketView(w: World) {
   const s = host(w), sellers = E.companiesOf(w);
   return {
     phase: E.macroPhase(w.tick + 1), baseRate: K.baseRate,
+    /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
+    finds: Object.fromEntries(E.ORES.map((id) => [id, { size: num(E.averageFind(s, id)), grade: num(E.averageGrade(s, id)) }])),
     products: Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, {
       price: num(E.priceOf(s, id)), history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null,
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
@@ -93,11 +95,23 @@ export function citiesView(w: World) {
       /** What the buildings of all companies here can make a week. */
       capacity: byProduct(w.realmSites, (at) => num(at[c.id] ?? 0)),
       districts: districtsOf(s, c.id),
-      /** Part of each mineral not dug yet, and the size of deposits still to be found against the first ones. */
-      ore: Object.fromEntries(E.ORES.map((id) => [id, { left: num(E.oreLeft(s, id, c.id)), outlook: num(E.outlook(s, id, c.id)) }])),
       terminals: Object.fromEntries(TERMINAL_KINDS.map((kind) => [kind, terminalUse(s, kind, c.id)])),
     };
   });
+}
+
+// --- land for all to take --------------------------------------------------------------------
+const depositOf = (x: { recipe: ProductId; reserve?: number } | undefined) => (x?.reserve === undefined ? null : num(x.reserve / E.averageReserve(x.recipe, 1)));
+/** The public list. Nobody is told whose land is for sale, what they paid for it or who passed on a find. What a find's land costs depends on who asks: that is in their own part. `worth` goes by the price of the district, not by what any one company's land would fetch. */
+export function landListView(w: World) {
+  const s = host(w);
+  return {
+    finds: (w.listed ?? []).map((x) => ({ id: x.id, product: x.recipe, city: x.city, grade: num(x.grade), deposit: depositOf(x), weeksLeft: Math.max(0, x.until - w.tick) })),
+    offers: E.plotsForSale(E.companiesOf(w)).map(({ plot: p }) => ({
+      city: p.city, district: p.district, units: num(p.owned), worth: num(Math.round(p.owned * E.landPrice(s, p.city, p.district))), ask: num(p.ask), product: p.find?.recipe ?? null, grade: num(p.find?.grade), deposit: depositOf(p.find),
+      weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - w.tick) : null,
+    })),
+  };
 }
 
 // --- freight --------------------------------------------------------------------------------
@@ -116,7 +130,7 @@ export function freightView(w: World) {
 }
 
 // --- shares and bonds --------------------------------------------------------------------------
-/** The boards, without who holds what. What investors hold of a bond is what can be bought. */
+/** The boards, without who holds what. What investors hold of a bond is what can be bought. Shares are counted in thousandths. New bonds a company has on offer are its own business until they are sold. */
 export function securitiesView(w: World) {
   const s = host(w);
   return {
@@ -128,5 +142,5 @@ export function securitiesView(w: World) {
 export function publicView(world: World) {
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const w = E.worldOf(E.cloneWorld(host(world)));
-  return { market: marketView(w), cities: citiesView(w), companies: E.companiesOf(w).map(companyView), freight: freightView(w), securities: securitiesView(w) };
+  return { market: marketView(w), cities: citiesView(w), companies: E.companiesOf(w).map(companyView), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
 }

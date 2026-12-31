@@ -355,8 +355,23 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A founder whose company is bought is paid and starts again by the ordinary reset (engine and tests only; nothing in the game triggers it)
 - [x] Buybacks are tender offers: a higher premium brings in more shares
 - [x] Share panels show the weekly allowance, control warning, takeover preview, takeover loan and tender offer
-- [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a computer-run company
+- [x] One player may own at most 5% of a computer-run company (`F.aiOwnershipCap`); the buy form shows the limit and the room left; larger holdings are never sold by force
+- [x] Computer-run companies cannot be taken over; the merge code stays for takeovers between players, tested with a stand-in player company
+- [x] Test that only the investor pool and the player ever hold shares or bonds
+- [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a company as large as the computer-run ones (matters once players can buy each other)
 - [ ] Owner to decide: whether computer-run companies may take over players (`F.aiTakeovers`, off; trigger not built)
+
+### Stage 17: shares on demand, parts of a share, share-for-share takeovers, bond offers (plan section 17)
+- [x] Computer-run companies sell new shares when investors have none left, only for growth or debt, at most 1% a week
+- [x] Shares are counted in thousandths; old saves are converted; the order form takes an amount of money or a number of shares
+- [x] A takeover pays only the other founder in cash; every other share becomes shares of the buyer's company at equal value
+- [x] New bonds are offers that sell next week: investors first, then standing orders of players' companies; unsold parts stay until withdrawn
+- [x] Companies hold bonds (`bondsHeld`, `bondIncome`), sell them, lose on defaults, and cannot lend in circles (`src/engine/offers.ts`)
+- [x] Panels for offers, automatic buying, bonds held and the new takeover preview
+- [x] The founder of a bought company is paid 15% over the takeover price for their own shares (`F.controlPremium`), on its own line in the preview
+- [x] Study of whether takeovers pay (`scripts/takeover-study.ts`, plan 17.8): yes with room under the Complexity cap, no for a buyer already at it
+- [ ] Before real players can buy each other: the merge drops land the bought company owns and counts its machines' wear twice (stand-ins rent, so today nothing is affected)
+- [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
@@ -370,11 +385,24 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Climate per city, every crop suitable somewhere in realms of three cities or more; half the harvest elsewhere; rivals farm only where the crop grows; farms in old saves keep full harvests
 - [x] A company reset sells the land and closes the player's freight lanes
 - [x] `tests/land.test.ts`; 147 tests
-### Stage B: surveys, ore, migration
-- [x] Land surveys (`src/engine/survey.ts`): pay and wait 4 weeks, see the grade and deposit, then claim the land (buy or rent) within 12 weeks or drop it; the building takes the find with no new dice; a claim left empty falls under the use-it rule
-- [x] Every city has its own stock of each mineral, drawn down by every mine; finds get smaller (to 35%) and poorer (to 70%) as it empties, the survey quote shows it, and mining there costs more
-- [x] People move from cities far more jobless than the realm to those with fewer (`src/engine/migration.ts`), at most 0.1% a week out and 0.2% in, never under 60% of opening size
-- [x] `tests/survey.test.ts`; 15 tests
+### Stage B: surveys, finds, migration
+- [x] Survey rounds (`src/engine/survey.ts`): 1 to 3 plots at once (`LAND.surveyPlots`; `surveyLimit` per founder, never over 5), 4 weeks, each further plot dearer (10%, 12.5%, 15%, 17.5%, 20% of build cost). One round open per company until it is reviewed: buy or rent any of the finds, the rest go to the public list
+- [x] The fee is an asset until the review; a find taken carries its part into the deposit or the land, the rest is an expense (`surveys` account)
+- [x] Public list: finds passed on, for 12 weeks, at the normal land price; it belongs to the realm and survives a reset. A company can offer land it bought at its own price (`askForPlot`, `buyFromCompany`); rented land cannot be sold and the year to build does not start over. The company that sold a plot cannot buy it back for less than it got; no other limit on prices. Resold empty land is taxed on the price paid or its market value, whichever is higher
+- [x] A frozen company's finds are released to the list and its round closes
+- [x] Minerals never run out: size and grade of a find come from one distribution (`findAverage`, `gradeAverage`), poorer while the realm digs and searches more than it needs, back to normal after; a find of 2 to 4 times normal is always possible
+- [x] A building put up on unsurveyed ground and sold within a year loses the price of one search, so building to look is no way round the survey
+- [x] A mine whose deposit is dug out employs nobody, the player's or a computer-run one
+- [x] People follow jobs (`src/engine/migration.ts`): each week 2% of those out of work beyond a city's usual share leave, at most 0.4% of its people; half of a loss takes 63 to 75 weeks; they come back when jobs do. Only a 10% backstop is left of the old 60% minimum
+- [x] `tests/survey.test.ts`, `tests/migration.test.ts`
+- [ ] Mining towns keep their mines for good, since ground is the same everywhere: a town only shrinks when jobs go for another reason
+- [ ] Nothing sets `frozen` yet: it needs the week a founder last played, a check at 40 weeks, and a way back
+- [ ] Real second players for the list: several founders in one realm, a sale of land saved for both at once, offers gathered over a week with the highest winning
+- [x] Store chains no longer run out of cash: seeds 4, 5 and 6 stay solvent for 40 years (`scripts/store-chains.ts`)
+- [x] Mine and well prices recalibrated with `npm run gen:returns` after minerals stopped running out
+- [x] Saves numbered 3 become 4: an old survey, paid for or returned, is one round that waits for its review, with no claim date (`upgradeFinds`)
+- [ ] Test C17: `F.assetReturn` is now 0.095; confirm it passes with household classes and government buying in
+- [x] `priceFromCost` in `src/engine/rivals.ts` spreads freight over imports as well as purchases
 ### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
 - [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
 - [x] They count toward Complexity, expertise, the credit limit and a reset, and their crews are hired in the city
@@ -386,7 +414,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] C1: port and airport handling split and public terminals
 ### Stage D: screens and balance
 - [x] Build sheet: Land block with every district of the city (price, land or rent, shoppers, return), buy or rent, climate note, building on land we hold; the button shows what is paid now (`src/app/Land.tsx`)
-- [x] OPS > LAND: order a survey, surveys under way, finds (buy, rent or drop), empty land with its weekly tax and the weeks until it returns to the city
+- [x] OPS > LAND: order a round of surveys, review its finds side by side, the public list, empty land with its weekly tax, the weeks until it returns to the city and a price to sell it at
 - [x] Building page shows its land; expanding and divesting include it
 - [x] MKTS > CITIES: climate, districts, minerals, port and airfield. MKTS > FREIGHT: our ports and airfields, every city's room, quote, build, expand and close; city handling fees shown apart from the public carrier
 - [x] Finance: land on the balance sheet, rent on the income statement, empty land under the balance sheet
@@ -401,17 +429,19 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
+- [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
 - [x] 1. Input checks and a tick that one bad order cannot break: every player order checks its arguments (`src/engine/validate.ts`) and refuses a bad one without changing anything; `tryAdvanceTick` (`src/engine/guard.ts`) runs a week on a copy, checks the books and every number, and keeps the week before if it fails; `tests/hostile.test.ts` sends hostile values to every order and fails when a new order is not on its list
 - [x] 2. Fair order for purchases and a shared offer index: one ranked list of offers per product and city for all buyers (`src/engine/purchasing.ts`); players' companies buy in an order drawn from the week and their keys, ahead of the computer-run ones, which keep their fixed order; players' offers tied at equal value share the sale by what they have; the week's sales between companies are listed in `trades` on the realm, which is not saved; `node scripts/bench-tick.ts` times a tick
 - [ ] 3. Many human companies in one world (split world from companies, stable company and founder ids)
+  - [x] Save shape 5 for the capital-markets follow-ups: share counts in thousandths, accounts for bonds held, bond offers and takeover records, tested on a save written by the version before (shape 4), an older one (shape 2), and a round trip through the database rows
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
-- [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+- [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
 - [ ] 7. World stored in Postgres as rows

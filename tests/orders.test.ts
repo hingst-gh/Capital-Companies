@@ -17,11 +17,11 @@ import { fresh, NOT_ORDERS, ORDERS } from './orderCases.ts';
 /** The arguments of a call as a client would name them. */
 function named(type: OrderType, list: unknown[]): Args {
   const out: Args = {};
-  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : list[i]); });
+  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : Array.isArray(a) ? list[i] : { [a.name.replace('?', '')]: list[i] }); });
   return out;
 }
 /** What the engine's functions take that no player may send. */
-const ENGINE_ONLY: Record<string, string[]> = { issueBond: ['budget'], buyback: ['owner'] };
+const ENGINE_ONLY: Record<string, string[]> = { callBond: ['realm'], sellHeldBond: ['realm'], buyback: ['owner'] };
 
 describe('the order registry', () => {
   it('has every order the engine takes from players, and nothing else', () => {
@@ -38,7 +38,7 @@ describe('the order registry', () => {
     expect(type.args).toHaveLength(known.length);
     type.args.forEach((a, i) => { if (typeof a === 'string') expect(a.replace('?', '')).toBe(known[i]); });
     for (const o of [ORDERS[name]].flat()) {
-      const s = fresh(o), good = o.args(s), direct = structuredClone(s);
+      const s = fresh(o), good = o.args(s), direct = E.cloneWorld(s);
       const args = readArgs(type, JSON.parse(JSON.stringify(named(type, good))));
       if (typeof args === 'string') throw new Error(args);
       expect(argList(type, args).slice(0, good.length)).toEqual(good);
@@ -54,17 +54,31 @@ describe('the order registry', () => {
     expect(argList(ORDER_TYPES.resetCompany, reset)).toEqual([{ give: 0.5, weights: { workforce: 1 } }]);
     const bond = { face: 1, termTicks: 2, couponBp: 3, mode: 'all' };
     expect(argList(ORDER_TYPES.issueBond, { ...bond, budget: 9, 1: 9 })).toEqual([bond]);
+    for (const name of ['callBond', 'sellHeldBond']) expect(argList(ORDER_TYPES[name], { id: 1, face: 2, realm: {} })).toEqual(name === 'callBond' ? [1] : [1, 2]);
+    const conditions = { minCouponBp: 1, worstGrade: 2, minFace: 3, maxFace: 4, maxTerm: 5, limit: 6, perIssuer: 7 };
+    for (const get of [(a: Args) => argList(ORDER_TYPES.setBondOrder, a)[0], (a: Args) => (readArgs(ORDER_TYPES.setBondOrder, a) as Args).order]) {
+      expect(get({ order: { ...conditions, spent: -9 } })).toEqual(conditions);
+      expect(get({ order: null })).toBeNull();
+    }
+    const takes = [{ id: 1, tenure: 'buy', fee: 9 }];
+    expect(readArgs(ORDER_TYPES.reviewSurvey, { takes })).toEqual({ takes: [{ id: 1, tenure: 'buy' }] });
+    expect(argList(ORDER_TYPES.reviewSurvey, { takes })).toEqual([[{ id: 1, tenure: 'buy' }]]);
     expect(argList(ORDER_TYPES.buyback, { n: 1, premium: 0.1, owner: {} })).toEqual([1, 0.1]);
     expect(argList(ORDER_TYPES.build, { recipe: 'F18' })).toEqual(['F18', undefined, {}]);
   });
 
   it('refuses arguments that are missing or that JSON cannot carry', () => {
-    const { setAskPrice, resetCompany, borrow } = ORDER_TYPES;
+    const { setAskPrice, resetCompany, borrow, setBondOrder, reviewSurvey } = ORDER_TYPES;
     expect(readArgs(setAskPrice, { product: 'F18', price: null })).toEqual({ product: 'F18', price: null });
     for (const bad of [null, [], 'x', undefined]) expect(readArgs(borrow, bad)).toMatch(/object/);
     expect(readArgs(borrow, {})).toMatch(/amount/);
     expect(readArgs(borrow, Object.create({ amount: 5 }))).toMatch(/amount/);
     for (const amount of [{}, [1], JSON.parse('1e999'), NaN]) expect(readArgs(borrow, { amount })).toMatch(/cannot be read/);
+    expect(readArgs(reviewSurvey, {})).toEqual({});
+    for (const takes of [5, null, {}, [5], [[]], [{ id: 1, tenure: {} }]]) expect(readArgs(reviewSurvey, { takes })).toMatch(/cannot be read/);
+    expect(readArgs(reviewSurvey, { takes: [{ id: 1 }] })).toMatch(/tenure/);
+    expect(readArgs(setBondOrder, {})).toMatch(/order/);
+    for (const order of [5, [], 'x']) expect(readArgs(setBondOrder, { order })).toMatch(/cannot be read/);
     for (const weights of [5, null, { workforce: {} }]) expect(readArgs(resetCompany, { weights })).toMatch(/cannot be read/);
   });
 

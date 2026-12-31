@@ -235,7 +235,15 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Starting money $500k with $450k put into the company (was $400k / $350k); a reset still puts in only the founder's own cash
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
-- [ ] Education by industry (paid courses, kept after a reset) lowering load inside its industry
+
+### Education by industry (Drenin, 2026-12-31): paid courses that take time, one at a time, kept after a reset
+- [x] Three courses per industry, in order (`K.courses`): Certificate $15k / 12 weeks / 10% less load, Bachelor's $60k / 48 weeks / 20%, Advanced $150k / 96 weeks / 30%
+- [x] `enroll` takes tuition from the founder's own cash; `studyStep` runs each week whatever happens to the company; a reset keeps courses and a course under way
+- [x] A course takes its share off the Employee and building load of its industry (`educationRelief` in `complexity`); production steps are not discounted
+- [x] Strongest field counts in full, each further field 60% of the one before (K.educationFocus), so all seven fields at the top course give 30%, 18%, 11%, 6%, 4%, 2%, 1%
+- [x] A course starts the graduate at expertise 5 / 10 / 16 if below it; experience past that is kept
+- [x] All recipes stay open; no recipe study
+- [ ] Not built: a little from related fields, employer-paid tuition, city education, bank / IPO / REIT clearances, finance explainers
 
 ## Machines on one number (Drenin 2026-12-31)
 - [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it

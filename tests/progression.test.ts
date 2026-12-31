@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import {
   ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
-  payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
+  educationRelief, enroll, nextCourse, payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -115,6 +115,68 @@ describe('what each kind of growth weighs', () => {
     expect(pair).toBeLessThan(1);
     expect(ratio(['F5', 'F15', 'C3'])).toBeGreaterThan(1.1);
   }, 60_000);
+});
+
+describe('education', () => {
+  it('is paid from the founder\'s own cash, one course at a time, and leaves a new founder able to build', () => {
+    const g = newGame(1);
+    // What a new founder keeps back after funding the company covers a first course.
+    expect(g.personal.cash).toBeGreaterThanOrEqual(K.courses[0].tuition);
+    const cash = g.personal.cash, company = g.ledger.cash;
+    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBeNull();
+    expect(g.personal.cash).toBe(cash - K.courses[0].tuition);
+    expect(g.ledger.cash).toBe(company);
+    expect(enroll(g, 'TECH_SOFTWARE')).toBe('Already taking a course');
+    expect(educationRelief(g).FOOD_BEV_HOSPITALITY).toBeUndefined();
+    advance(g, K.courses[0].ticks);
+    expect(founderOf(g).study).toBeUndefined();
+    expect(founderOf(g).education!.FOOD_BEV_HOSPITALITY!.level).toBe(1);
+    expect(educationRelief(g).FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[0].relief, 9);
+    expect(founderOf(g).expertise.FOOD_BEV_HOSPITALITY).toBeGreaterThanOrEqual(K.courses[0].expertise);
+    expect(nextCourse(g, 'FOOD_BEV_HOSPITALITY')!.level).toBe(2);
+    g.personal.cash = 0;
+    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBe('Not enough personal cash');
+    assertBalanced(g.ledger);
+  });
+  it('lowers load only in its industry, counts each further field for less, and never lowers expertise', () => {
+    const g = newGame(1, rich);
+    for (let i = 0; i < 3; i++) build(g, 'F18');
+    build(g, 'M18');
+    const before = complexity(g).parts;
+    const fo = founderOf(g);
+    fo.expertise.FOOD_BEV_HOSPITALITY = 30;
+    fo.education = { FOOD_BEV_HOSPITALITY: { level: 3, at: 1 } };
+    const food = complexity(g).parts;
+    // Three cafes weigh 3 + 1.5 + 1.5 and the garment factory 3, across two industries.
+    const sector = 1 + K.cuSectorPenalty;
+    expect(before.footprint).toBeCloseTo(sector * 3 * K.cuPerSite, 9);
+    expect(food.footprint).toBeCloseTo(sector * K.cuPerSite * (2 * (1 - K.courses[2].relief) + 1), 9);
+    expect(food.vertical).toBeCloseTo(before.vertical, 9);
+    // A second field, held at the same level but finished later, counts for less; a veteran with every field gains little from the last.
+    fo.education.MANUFACTURING_LOGISTICS = { level: 3, at: 2 };
+    const r = educationRelief(g);
+    expect(r.FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[2].relief, 9);
+    expect(r.MANUFACTURING_LOGISTICS).toBeCloseTo(K.courses[2].relief * K.educationFocus, 9);
+    for (const d of ['TECH_SOFTWARE', 'ENERGY_UTILITIES', 'REAL_ESTATE_CONSTRUCTION', 'MEDIA_CREATIVE_RETAIL', 'FINANCIAL_SERVICES'] as const) fo.education[d] = { level: 3, at: 3 };
+    expect(Math.min(...Object.values(educationRelief(g)) as number[])).toBeLessThan(0.02);
+    // Finishing a course below what experience already taught changes nothing.
+    fo.education = {};
+    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBeNull();
+    advance(g, K.courses[0].ticks);
+    expect(fo.expertise.FOOD_BEV_HOSPITALITY).toBeGreaterThanOrEqual(30);
+  });
+  it('survives a reset, with a course under way carrying on', () => {
+    const g = newGame(1, rich);
+    build(g, 'F18');
+    founderOf(g).education = { FOOD_BEV_HOSPITALITY: { level: 2, at: 1 } };
+    expect(enroll(g, 'TECH_SOFTWARE')).toBeNull();
+    advance(g, 4);
+    expect(resetCompany(g)).toBeNull();
+    expect(founderOf(g).education!.FOOD_BEV_HOSPITALITY!.level).toBe(2);
+    expect(founderOf(g).study!.ticksLeft).toBe(K.courses[0].ticks - 4);
+    advance(g, K.courses[0].ticks - 4);
+    expect(founderOf(g).education!.TECH_SOFTWARE!.level).toBe(1);
+  });
 });
 
 describe('skill sets quality', () => {

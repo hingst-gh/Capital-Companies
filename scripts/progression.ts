@@ -3,7 +3,7 @@
  * Usage: npm run playtest:reset -- [policy] [realMonths] [span]
  *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
  *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
- * Environment: CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
+ * Environment: WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
  * hold the cap, SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
@@ -26,6 +26,10 @@ const usd = (c: number) => '$' + Math.round(c / 100000).toLocaleString() + 'k';
 const mo = (t: number) => (t / 120).toFixed(2);
 let reached = -1, runStart = 0, fails = 0; const log: string[] = [];
 const cap0 = baseCap(s.founder!.skills);
+// WAIT: the realm runs this many ticks before the founder joins (336 is seven game years).
+const wait = Number(env.WAIT ?? 0);
+for (let i = 0; i < wait; i++) advanceTick(s);
+if (wait) console.log(`joined a realm ${wait} ticks old with net worth ${usd(founderNetWorth(s))}`);
 for (let t = 1; t <= T; t++) {
   bot(s);
   for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));

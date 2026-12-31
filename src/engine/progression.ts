@@ -13,9 +13,10 @@
  * capital-markets: bondholders are paid after other lenders and tax, then outside shareholders take their part. A company
  * that fails is reset by force: buildings at a distressed price, no bonus, and a grant if the founder is left with too little.
  */
-import { settleBonds, shareOf } from './bonds.ts'; // capital-markets:
+import { companyOf, settleBonds, shareOf } from './bonds.ts'; // capital-markets:
 import { portfolioWorth, realizedOf } from './brokerage.ts'; // capital-markets:
-import { closeListing, listingOf } from './shares.ts'; // capital-markets:
+import { closeListing, fairValue, isPublic, keepsControl, listingOf } from './shares.ts'; // capital-markets:
+import { takeOver, takeoverPrice, takeoverRefusal } from './takeover.ts'; // capital-markets:
 import { F } from '../data/finance.ts'; // capital-markets:
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -24,9 +25,9 @@ import { newLedger, post } from './ledger.ts';
 import type { GameState } from './state.ts';
 import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
-import { clearance, complexity, headcount } from './company.ts';
+import { clearance, complexity, countOf, headcount } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
-import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
+import { SPANS, baseCap, founderOf, newRun, tuitionPaid } from './skills.ts';
 import type { Spans } from './skills.ts';
 
 /** Share of the full learning rate earned at a load against the cap. */
@@ -59,7 +60,7 @@ export function learningStep(s: GameState, tick: number): void {
     const by: Partial<Record<IndustryDomain, number>> = {};
     let all = 0;
     for (const f of s.facilities) {
-      const w = K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + K.cuPerFte * headcount(f);
+      const w = K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) * countOf(f) + K.cuPerFte * headcount(f);
       const d = RECIPES[f.recipe].domain;
       by[d] = (by[d] ?? 0) + w; all += w;
     }
@@ -136,7 +137,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const { total: assets, land } = clearance(s, forced);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
-  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest); // capital-markets: bonds rank last
+  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const gross = assets + stock + cash;
   const proceeds = Math.max(0, gross - debts);
@@ -177,14 +178,15 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   if (s.haul && lanes.length) { s.haul.lanes = s.haul.lanes.filter((x) => !lanes.includes(x)); s.haul.net++; }
   if (s.haul?.terminals) { const gone = terminalsOf(s); s.haul.terminals = s.haul.terminals.filter((x) => !gone.includes(x)); }
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
-  // 2. Debts in order: the credit line and overdraft, the tax loan, then taxes. What cannot be paid is written off.
-  for (const a of ['revolver', 'overdraft', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
+  if (l.goodwill) post(l, { disposal: l.goodwill, goodwill: -l.goodwill }); // capital-markets: nobody buys goodwill
+  // 2. Debts in order: the credit line, overdraft and takeover loan, the tax loan, then taxes. What cannot be paid is written off.
+  for (const a of ['revolver', 'overdraft', 'acquisitionLoan', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
     const owed = -l[a];
     if (owed <= 0) continue;
     const paid = Math.min(owed, Math.max(0, l.cash));
     if (paid) post(l, { [a]: paid, cash: -paid }, s.cf, a === 'taxesDuePriorYear' || a === 'taxesPayable' ? 'operating' : 'financing');
     if (owed > paid) post(l, { [a]: owed - paid, disposal: -(owed - paid) });
-    if (s.gov && a !== 'revolver' && a !== 'overdraft') s.gov.taxesReceived += paid;
+    if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
   }
   settleBonds(s); // capital-markets: then bondholders, who lose what is missing
   // 3. What is left goes to the founder; the part given up and the exit tax leave the founder's pocket.
@@ -211,6 +213,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.policy = {}; s.flows = {};
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   s.taxLoan = { ticksLeft: 0, rate: 0 };
+  s.takeoverLoan = undefined; s.goodwillWeekly = undefined; s.merged = undefined; // capital-markets:
   s.credit = undefined; // capital-markets: a new company starts unrated (BBB terms)
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
@@ -219,8 +222,8 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.lastAdminRate = 0;
   s.frozen = false;
   fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s) });
-  // capital-markets: after a failure the government tops the founder up to the least it takes to start again.
-  const grant = opts.forced ? Math.max(0, F.restartFloor - s.personal.cash - portfolioWorth(s)) : 0;
+  // capital-markets: after a failure the government tops the founder up to the money everyone starts with.
+  const grant = opts.forced ? restartGrant(s) : 0;
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;
@@ -231,6 +234,41 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
     if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) + grant;
   }
   s.history = [{ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } }];
+  return null;
+}
+
+/**
+ * capital-markets: what a founder who starts again after a failure gets: the money everyone starts with, less cash, securities at what
+ * they would fetch, and all tuition ever paid. Tuition counts as money they still have, so failing never pays for study.
+ */
+export function restartGrant(s: GameState): number {
+  return Math.max(0, F.restartWealth - s.personal.cash - portfolioWorth(s) - tuitionPaid(s));
+}
+/** capital-markets: why another company cannot take over the player's now, or null. */
+export function bidRefusal(s: GameState, key: string): string | null {
+  const buyer = companyOf(s, key), x = listingOf(s);
+  return !F.aiTakeovers ? 'Computer-run companies do not take over players'
+    : !buyer?.ai ? 'No such company'
+    : !x || !isPublic(s) ? 'The company is not public'
+    : keepsControl(x.held.founder, x.shares) ? 'The founder still holds more than half'
+    : fairValue(s) <= 0 ? 'The company is worth less than it owes'
+    : takeoverRefusal(buyer);
+}
+/**
+ * capital-markets: a company in the realm buys the player's company. The founder is paid for their shares, any restart grant goes back,
+ * and the player starts a new company by the ordinary reset: with the bonus if the cap was reached, and with the exit tax. Nothing in the
+ * game calls this yet (`F.aiTakeovers`): it stands ready for other players, and for computer-run bidders if the owner wants them.
+ */
+export function sellToBidder(s: GameState, key: string, opts: { weights?: Partial<Spans>; injection?: number } = {}): string | null {
+  const refused = bidRefusal(s, key);
+  if (refused) return refused;
+  const buyer = companyOf(s, key)!, fo = founderOf(s), price = takeoverPrice(s, 'you'), deal = takeOver(s, buyer, s);
+  const back = Math.min(deal.toFounder, fo.run.grant ?? 0);
+  if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; }
+  fo.run.grant = undefined;
+  resetCompany(s, opts);
+  fo.resets.at(-1)!.soldTo = key;
+  s.exceptions.push({ level: 'bad', role: 'CFO', amount: deal.toFounder, text: `${key} took over your company`, note: `It passed half of the shares and paid $${(price / 100).toFixed(2)} for each of yours. You keep your skills and your money, and a new company is ready.` });
   return null;
 }
 

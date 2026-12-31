@@ -12,6 +12,7 @@ import { seedRivals } from './rivals.ts';
 import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { CreditFile } from './credit.ts'; // capital-markets:
+import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureOre } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
@@ -273,6 +274,12 @@ export interface GameState {
   flows: Partial<Record<ProductId, Flow>>;
   tax: { ytdPretax: number; ytdAccrued: number; graceTicksLeft: number };
   taxLoan: { ticksLeft: number; rate: number };
+  /** capital-markets: the terms of the loan that closed a takeover (its balance is in the ledger), the goodwill written off each week, and the last year of companies bought. */
+  takeoverLoan?: { ticksLeft: number; rate: number };
+  goodwillWeekly?: number;
+  merged?: MergedYear[];
+  /** capital-markets: products whose last computer-run maker was taken over, and when. */
+  orphaned?: Partial<Record<ProductId, number>>;
   /** The realm's cities, generated once from the seed. */
   cities?: City[];
   /** This week's jobs, wages, income and demand per city. */

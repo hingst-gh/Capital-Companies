@@ -3,7 +3,7 @@
  * founder's own investing (under ME). The personal wealth screens are not designed yet; this only puts the engine's
  * numbers and actions within reach in the sandbox. Every order shows what it will do before it can be confirmed.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES } from '../data/finance.ts';
@@ -23,11 +23,13 @@ const gradeTone = (name: string) => (['AAA', 'AA', 'A'].includes(name) ? 'var(--
 const HINTS: Record<string, string> = {
   'Credit rating': 'How safe lenders think the company is, from AAA (safest) down to CCC, and D when it has failed to pay. It is looked at again every month. A better rating borrows more, for less.',
   'Bonds': 'A loan split into pieces that investors buy. The company pays interest every 12 weeks and the whole amount back on the last day.',
-  'Going public': 'Selling part of the company to investors for the first time. They then own shares, get their part of every dividend, and you keep more than half.',
+  'Going public': 'Selling part of the company to investors for the first time. They then own shares, get their part of every dividend. While you keep more than half, nobody can take the company from you.',
   'Shares': 'Equal pieces of ownership in a company.',
   'Interest rate': 'What the bond pays a year, as a share of the amount borrowed. Offering more than the least brings in more buyers.',
   'Dividend': 'Cash the company pays its owners. Every share gets the same, so outside shareholders get their part too.',
-  'Buyback': 'The company buys its own shares from investors and cancels them, so everyone else owns a larger part.',
+  'Buyback': 'The company offers its shareholders more than the market price and cancels what they hand in, so everyone else owns a larger part. The more it offers, the more shares they hand in.',
+  'Takeover': 'Whoever holds more than half of a company has to buy out everyone else. Your company pays: from its cash, its credit line, and a loan for the rest. The other company then becomes part of yours, with its buildings, stock, debts and taxes.',
+  'Load': 'How much the company asks of you as its manager, against what you can handle. Past 100% people get less done and overhead climbs steeply.',
   'Selling price': 'What investors would pay you now. It is a little under the middle price: that gap is the cost of trading.',
   'Yield': 'For a share: dividends of the last year against its price. For a bond: what you earn a year if you buy now and hold to the last day.',
   'Investor fund': 'Household savings, invested for them by a fund. It buys every new bond and share, and is on the other side of each of your trades.',
@@ -114,7 +116,7 @@ function Rating({ s }: { s: GameState }) {
         <Row label="Tax owed: this year · last year · loan" tone={v.taxOwed.bill + v.taxOwed.loan > 0 ? 'amber' : ''}>{short(v.taxOwed.accrued)} · {short(v.taxOwed.bill)} · {short(v.taxOwed.loan)}</Row>
         <Row label="Credit line costs">{pct(v.rate, 2)} a year</Row>
         <Row label="Credit line limit · still unused">{short(v.limit)} · {short(v.available)}</Row>
-        <Row label="Most debt at this rating, bonds included">{short(v.debtCap)}</Row>
+        <Row label="Most debt at this rating, bonds and takeover loan included">{short(v.debtCap)}</Row>
       </div>
     </>
   );
@@ -180,11 +182,12 @@ function Listing({ s, act }: { s: GameState; act: Act }) {
         <Row label="The company is worth">{usd(q.fair)}</Row>
         <Fold title="Plan the sale">
           <div className="sub" style={{ paddingBottom: 4 }}>The company is first split into {count(q.shares)} shares, all yours. New shares raise cash for the company. Selling your own raises cash for you.</div>
-          <Field label="New shares to sell" note={`${count(least)} to ${count(q.mostNew)}`} value={String(plan.newShares)} set={setFresh} />
+          <Field label="New shares to sell" note={`${count(least)} to ${count(q.mostNew)} · up to ${count(q.keepNew)} keeps you over half`} value={String(plan.newShares)} set={setFresh} />
           <Field label="Your own shares to sell" value={own} set={setOwn} />
           <Row label="Investors pay, per share">{cents(q.price)}</Row>
           <Row label="Discount they ask for a new company">{pct(q.discount)}</Row>
           <Row label="Part sold · part you keep">{pct(q.float)} · {pct(q.founderAfter)}</Row>
+          <Risk text={q.warning} />
           <Row label="Fee">{usd(q.fee)}</Row>
           <Row label="Cash the company gets"><b>{usd(q.companyNet)}</b></Row>
           <Row label="Cash you get">{usd(q.founderNet)}</Row>
@@ -192,6 +195,32 @@ function Listing({ s, act }: { s: GameState; act: Act }) {
         </Fold>
       </div>
     </>
+  );
+}
+/** The warning before a founder gives up control. */
+function Risk({ text }: { text: string | null }) {
+  return text ? <div className="banner" role="alert" style={{ flex: 'none', margin: '6px 0' }}><span><b className="bad">You could lose the company</b><br /><span className="sub">{text}</span></span></div> : null;
+}
+/** A tender offer: how many shares, and how much over the market price. */
+function Tender({ s, act }: { s: GameState; act: Act }) {
+  const [text, setText] = useState('10000'), [premium, setPremium] = useState(20);
+  const n = Number(text) || 0, q = E.buybackQuote(s, n, premium / 100);
+  return (
+    <Fold title="Buy back shares">
+      <div className="sub">{HINTS.Buyback}</div>
+      <Field label="Shares wanted" value={text} set={setText} />
+      <div className="ctl" style={{ padding: '4px 0' }}>
+        <span><span className="t1">Over the market price</span><span className="t2">0% to {pct(F.tenderMaxPremium, 0)}</span></span>
+        <button className="step" aria-label="Offer less" onClick={() => setPremium(Math.max(0, premium - 5))}>−</button><span className="v">{premium}%</span>
+        <button className="step" aria-label="Offer more" onClick={() => setPremium(Math.min(F.tenderMaxPremium * 100, premium + 5))}>+</button>
+      </div>
+      <Row label="Market price · your offer">{cents(q.market)} · {cents(q.price)}</Row>
+      <Row label="Holders would hand in">{count(q.offered)} shares</Row>
+      <Row label="The company buys"><b>{count(q.taken)}</b> of {count(n)}</Row>
+      <Row label="Costs the company"><b>{usd(q.cash)}</b></Row>
+      <Row label="Your part afterwards">{pct(q.founderAfter)}</Row>
+      <Confirm label="MAKE THE OFFER" order={`${n}/${premium}@${s.tick}`} error={q.error} run={() => act(E.buyback(s, n, premium / 100))} />
+    </Fold>
   );
 }
 function ShareForm({ s, title, button, note, quote, run, gets, act }: { s: GameState; title: string; button: string; note: string; quote: (n: number) => E.ShareDeal; run: (n: number) => string | null; gets: string; act: Act }) {
@@ -205,6 +234,7 @@ function ShareForm({ s, title, button, note, quote, run, gets, act }: { s: GameS
       {q.fee > 0 && <Row label="Fee">{usd(q.fee)}</Row>}
       <Row label={gets}><b>{usd(q.cash)}</b></Row>
       <Row label="Your part afterwards">{pct(q.founderAfter)}</Row>
+      <Risk text={q.warning} />
       <Confirm label={button} order={`${n}@${s.tick}`} error={q.error} run={() => act(run(n))} />
     </Fold>
   );
@@ -228,9 +258,27 @@ function PublicCompany({ s, act }: { s: GameState; act: Act }) {
           <Row label="You get">{usd(amount - outside)}</Row><Row label="Outside shareholders get">{usd(outside)}</Row>
           <Confirm label="PAY DIVIDEND" order={`${amount}@${s.tick}`} error={error} run={() => act(E.payDividend(s, amount))} />
         </Fold>
-        <ShareForm s={s} act={act} title="Buy back shares" button="BUY BACK" gets="Costs the company" note={HINTS.Buyback} quote={(n) => E.buybackQuote(s, n)} run={(n) => E.buyback(s, n)} />
-        <ShareForm s={s} act={act} title="Sell more new shares" button="SELL NEW SHARES" gets="Cash the company gets" note="Raises cash for the company. Everyone's part, yours too, gets smaller." quote={(n) => E.followOnQuote(s, n)} run={(n) => E.followOn(s, n)} />
+        {!E.keepsControl(h.founder, h.shares) && <Risk text="You hold half of the company or less. Anyone who buys more than half takes it over and has to buy you out at the market price. A buyback, or putting in your own cash, can lift you back over half." />}
+        <Tender s={s} act={act} />
+        <ShareForm s={s} act={act} title="Sell more new shares" button="SELL NEW SHARES" gets="Cash the company gets" note="Raises cash for the company. Everyone's part, yours too, gets smaller. One sale adds at most a quarter to the shares there are." quote={(n) => E.followOnQuote(s, n)} run={(n) => E.followOn(s, n)} />
         <ShareForm s={s} act={act} title="Sell some of your own" button="SELL MY SHARES" gets="Cash you get" note="The cash goes to you, not to the company." quote={(n) => E.founderSaleQuote(s, n)} run={(n) => E.sellFounderShares(s, n)} />
+      </div>
+    </>
+  );
+}
+/** The loan that closed a takeover, and paying it off early. */
+function TakeoverLoan({ s, act }: { s: GameState; act: Act }) {
+  const [text, setText] = useState('100000');
+  const amount = (Number(text) || 0) * 100, owed = -s.ledger.acquisitionLoan, loan = s.takeoverLoan, pay = Math.min(amount, owed);
+  return (
+    <>
+      <Head hint="Takeover" right={`${short(owed)} owed`}>Takeover loan</Head>
+      <div className="pad">
+        <Row label="Yearly interest · time left">{pct(loan?.rate ?? 0, 2)} · {LEFT(loan?.ticksLeft ?? 0)}</Row>
+        <Fold title="Pay some of it early">
+          <Field label="Amount" note={`company cash ${usd(s.ledger.cash)}`} unit="$" value={text} set={setText} />
+          <Confirm label={`PAY ${usd(pay)}`} order={`${amount}@${s.tick}`} error={pay <= 0 ? 'Enter an amount' : pay > s.ledger.cash ? 'Not enough corporate cash' : null} run={() => act(E.repayTakeoverLoan(s, amount))} />
+        </Fold>
       </div>
     </>
   );
@@ -238,7 +286,7 @@ function PublicCompany({ s, act }: { s: GameState; act: Act }) {
 /** Under FIN, CREDIT: rating, bonds and shares of the player's company. */
 export function CompanyCapital({ s, act }: { s: GameState; act: Act }) {
   if (!s.capital) return <Rating s={s} />;
-  return <><Rating s={s} /><CompanyBonds s={s} act={act} />{E.isPublic(s) ? <PublicCompany s={s} act={act} /> : <Listing s={s} act={act} />}</>;
+  return <><Rating s={s} />{s.ledger.acquisitionLoan < 0 && <TakeoverLoan s={s} act={act} />}<CompanyBonds s={s} act={act} />{E.isPublic(s) ? <PublicCompany s={s} act={act} /> : <Listing s={s} act={act} />}</>;
 }
 
 // --- the founder ---------------------------------------------------------------------------------
@@ -258,20 +306,47 @@ function Line({ grade, name, sub, price, right, open, toggle, children }: { grad
 }
 type Side = 'buy' | 'sell';
 const SIDES: [Side, string][] = [['buy', 'BUY'], ['sell', 'SELL']];
+/** What passing half of a company sets off, before it is confirmed. */
+function Takeover({ v, p }: { v: E.ShareView; p: E.TakeoverPreview }) {
+  const d = p.deal;
+  if (!d) return null;
+  const grade = (g: number) => <b style={{ color: gradeTone(GRADE_NAMES[g]) }}>{GRADE_NAMES[g]}</b>;
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', marginTop: 8, paddingTop: 4 }}>
+      <Row label={<b>This order takes over {v.name}</b>} hint="Takeover">{''}</Row>
+      <Row label="Everyone else is paid, per share">{cents(d.price)}</Row>
+      <Row label="Your company pays them"><b>{usd(p.bill)}</b></Row>
+      <Row label="· from its cash">{usd(d.cash)}</Row>
+      <Row label="· from its credit line">{usd(d.credit)}</Row>
+      <Row label={`· with a ${F.acquisitionTicks / 48}-year loan at ${pct(d.rate, 2)}`} tone={d.loan > 0 ? 'amber' : ''}>{usd(d.loan)}</Row>
+      {d.loan > 0 && <Row label="That loan costs, a week">{usd(d.weekly)}</Row>}
+      <Row label="Your own shares go into your company">{usd(d.contributed)}</Row>
+      <Row label="You get · cash">{usd(d.cashGained)}</Row>
+      <Row label="· buildings">{count(p.buildings)}</Row>
+      <Row label="· debts and taxes to pay" tone={d.assumed > 0 ? 'amber' : ''}>{usd(d.assumed)}</Row>
+      <Row label="All debt afterwards">{usd(p.debtAfter)}</Row>
+      <Row label="Credit rating">{grade(p.gradeBefore)} → {grade(p.gradeAfter)}</Row>
+      <Row label="Management load" hint="Load" tone={p.loadAfter > 1 ? 'bad' : ''}>{pct(p.loadBefore, 0)} → {count(Math.round(p.loadAfter * 100))}%</Row>
+      {p.loadAfter > 1 && <div className="banner" role="alert" style={{ flex: 'none', margin: '6px 0' }}><span><b className="bad">More than you can manage</b><br /><span className="sub">Your people would get {pct(p.workAfter, 0)} of their work done, and overhead would be {short(p.overheadAfter)} a week. Sell buildings before the next week starts, or this can sink your company.</span></span></div>}
+    </div>
+  );
+}
 function ShareOrder({ s, v, act }: { s: GameState; v: E.ShareView; act: Act }) {
   const [side, setSide] = useState<Side>('buy'), [text, setText] = useState('100');
   const n = Number(text) || 0, q = E.shareTradeQuote(s, v.key, n, side), fair = Math.round(n * v.mid);
+  const plan = useMemo(() => (q.takeover && !q.error ? E.takeoverPreview(s, v.key, n) : null), [s, s.tick, s.personal.cash, s.ledger.cash, v.key, v.mine, n, q.takeover, q.error]);
   const most = side === 'sell' ? v.mine : Math.min(v.roomToBuy, Math.max(0, Math.floor(s.personal.cash / (v.ask * 1.1))));
   return (
     <>
       <Choice value={side} set={setSide} options={SIDES} />
-      <Field label="Shares" note={side === 'buy' ? `room for ${count(v.roomToBuy)}: at most ${pct(F.passiveCap, 0)} of a company` : `you hold ${count(v.mine)}`} value={text} set={setText} />
+      <Field label="Shares" note={side === 'buy' ? `${count(v.roomToBuy)} left this week: at most ${pct(F.buyPerTick, 0)} of a company a week` : `you hold ${count(v.mine)}`} value={text} set={setText} />
       <div style={{ textAlign: 'right' }}><button className="btn sm" onClick={() => setText(String(most))}>{side === 'buy' ? 'AS MANY AS I CAN PAY FOR' : 'ALL I HOLD'}</button></div>
       <Row label={side === 'buy' ? 'You pay' : 'You get'}><b>{usd(q.cash)}</b>{q.cash > 0 && ` · ${cents(q.average)} each`}</Row>
       <Row label="Cost of trading, in that">{q.cash > 0 ? usd(Math.abs(q.cash - fair)) : '$0'}</Row>
       <Row label="Your order moves the price" hint="Price effect">{pct(q.after - q.pressure, 2)}</Row>
       <Row label="Your part of the company afterwards">{pct(q.stakeAfter, 2)}</Row>
-      <Confirm label={side === 'buy' ? 'BUY SHARES' : 'SELL SHARES'} order={`${side}${n}@${s.tick}`} error={q.error} run={() => act(side === 'buy' ? E.buyShares(s, v.key, n) : E.sellShares(s, v.key, n))} />
+      {plan && <Takeover v={v} p={plan} />}
+      <Confirm label={plan ? 'BUY AND TAKE OVER' : side === 'buy' ? 'BUY SHARES' : 'SELL SHARES'} order={`${side}${n}@${s.tick}`} error={q.error ?? plan?.error ?? null} run={() => act(side === 'buy' ? E.buyShares(s, v.key, n, { confirmTakeover: plan !== null }) : E.sellShares(s, v.key, n))} />
     </>
   );
 }

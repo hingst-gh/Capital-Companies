@@ -291,11 +291,12 @@ export function dividendRefusal(s: GameState, amount: number): string | null {
   const grade = gradeOf(s), grant = s.founder?.run.grant ?? 0;
   if (grade === D) return 'A company in default cannot pay its owners';
   if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
-  if (!s.ledger.bonds) return null;
+  const lender = s.ledger.bonds ? 'Bondholders do' : 'The takeover lender does';
+  if (!s.ledger.bonds && !s.ledger.acquisitionLoan) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';
-  if (grade > 4) return `Bondholders do not allow payments to owners at a ${GRADE_NAMES[grade]} rating`;
-  const debt = -(s.ledger.revolver + s.ledger.bonds);
-  if (debt > termsOf(grade).debtCap * (creditAssets(s) - amount)) return 'Bondholders do not allow it: debt would be too high for what is left in the company';
+  if (grade > 4) return `${lender} not allow payments to owners at a ${GRADE_NAMES[grade]} rating`;
+  const debt = -(s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan);
+  if (debt > termsOf(grade).debtCap * (creditAssets(s) - amount)) return `${lender} not allow it: debt would be too high for what is left in the company`;
   return null;
 }
 

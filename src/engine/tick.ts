@@ -9,6 +9,7 @@ import { K } from '../data/constants.ts';
 import { revolverSpread } from '../data/finance.ts'; // capital-markets:
 import { capitalStep, ensureCapital } from './capital.ts'; // capital-markets:
 import { bondWeek } from './bonds.ts'; // capital-markets:
+import { acquisitionWeek } from './takeover.ts'; // capital-markets:
 import { FEATURE_RULES } from '../data/features.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
@@ -766,7 +767,7 @@ function subscribe(s: GameState, f: Facility): void {
   const pct = f.saasPct ?? 0;
   if (pct <= 0 || f.buildTicksLeft > 0 || f.paused || !usesComputers(f.recipe)) return;
   const comp = computerCrew(f);
-  const crew = (normalCrew(f.recipe, f.level) * staffPctOf(f) * (f.laborFill ?? 1)) / 100;
+  const crew = (normalCrew(f.recipe, f.level) * countOf(f) * staffPctOf(f) * (f.laborFill ?? 1)) / 100;
   const seats = Math.min(crew - comp, (comp * pct) / 100);
   if (seats <= 0.001) return;
   // The product's unit is 100 seats.
@@ -1023,8 +1024,8 @@ function produce(run: Run, tick: number): void {
         text: `${RECIPES[f.recipe].facilityName} has ${near.toFixed(near % 1 ? 1 : 0)} machine${near > 1 ? 's' : ''} near the end of ${near > 1 ? 'their' : 'its'} life`,
         note: 'It carries fewer hours each week and wears faster the lower it gets. At nothing it breaks for good. Upkeep only slows this: trade it in for a new one, or set the building to replace machines under a quality.' });
     }
-    if (f.machines && usesMachines(f.recipe) && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {
-      const have = machineCount(f), norm = normalMachines(f.recipe, f.level), want = f.machineWant ?? 0;
+    if (f.machines && usesMachines(f.recipe) && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) * countOf(f) - 0.01) {
+      const have = machineCount(f), norm = normalMachines(f.recipe, f.level) * countOf(f), want = f.machineWant ?? 0;
       s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${have.toFixed(have % 1 ? 1 : 0)} of ${norm} machines`}`,
         note: want <= have + 0.01
@@ -1576,6 +1577,7 @@ function close(run: Run, tick: number): void {
     s.taxLoan.ticksLeft--;
   }
 
+  acquisitionWeek(s); // capital-markets: the loan and goodwill of a takeover
   bondWeek(s, tick); // capital-markets: bond interest, coupons and repayments
 
   // Income tax accrues on year-to-date profit and never drops below zero for the year.

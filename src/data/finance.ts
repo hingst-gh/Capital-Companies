@@ -151,7 +151,7 @@ export const F = {
   /** What buildings fetch in a failure, against an orderly sale. */
   distressFactor: 0.75,
   /** Who is paid first when a company is wound up. Within a class everyone gets the same share. */
-  waterfall: [['revolver', 'overdraft'], ['taxLoan', 'taxesDuePriorYear', 'taxesPayable'], ['bonds', 'bondInterest']] as const,
+  waterfall: [['revolver', 'overdraft', 'acquisitionLoan'], ['taxLoan', 'taxesDuePriorYear', 'taxesPayable'], ['bonds', 'bondInterest']] as const,
   /** Check every week that no money appeared or vanished in the capital markets. */
   checks: true,
 
@@ -187,16 +187,29 @@ export const F = {
   issueDiscount: 0.05, issueDiscountFloat: 0.2, followOnDiscount: 0.5,
   /** Fees to the pool on what is raised, and the lowest rating that can sell more shares after listing. */
   ipoFee: 0.04, followOnFee: 0.03, followOnGrade: 4 as Grade,
-  /** Weeks between issues, and between buying back and selling. */
+  /** Weeks between issues, between tender offers, and between buying back and selling. */
   shareGapWeeks: 12,
-  /** Most of the company the founder may sell, or the company buy back, in one quarter. */
-  quarterShare: 0.05,
-  /** Weeks of prices a buyback may not go under. */
+  /** Most new shares in one later issue, as a share of those there are. They all go to the investors, so an issue can neither make a takeover nor quickly water down a holder who is near one. */
+  followOnShare: 0.25,
+  /** Weeks of prices that a tender offer and a takeover may not go under. */
   buybackAverageWeeks: 12,
+  /** Tender offers: the highest premium over the market, and the part of their shares investors hand in at a premium. */
+  tenderMaxPremium: 0.5,
+  tenderCurve: [[0, 0.05], [0.1, 0.35], [0.2, 0.6], [0.3, 0.8], [0.5, 1]] as Points,
+  /** Another founder's holding is handed in whole at this premium or more, and not at all below it. */
+  tenderHolderPremium: 0.1,
   /** Trading: half the gap between buying and selling price, and how far buying the whole company would move the price. */
   shareHalfSpread: 0.01, shareImpact: 0.5,
-  /** Most of another company a founder may hold. */
-  passiveCap: 0.2,
+  /** Most of one company's shares that one buyer may buy in a week, however the orders are split. Selling has no such limit. */
+  buyPerTick: 0.1,
+  /** A holder with more than this part of a company has to buy out everyone else. */
+  controlShare: 0.5,
+  /** Whether computer-run companies may take over a player's company. Off until the owner decides; the rule for when they would is only in the plan. */
+  aiTakeovers: false,
+  /** Weeks over which the loan that closes a takeover is repaid, and over which goodwill is written off. */
+  acquisitionTicks: 240, goodwillTicks: 480,
+  /** Weeks over which a rating stops counting the bought company's own last year and relies on the buyer's books alone. */
+  mergedWeeks: 48,
   /** Weekly prices kept per listing. */
   priceHistory: 96,
   /** New shares in one owner refinancing or injection, at most this many times the shares there are. */
@@ -222,8 +235,8 @@ export const F = {
   ipoNeedsCourse: true,
   /** What a default does: 'windUp' ends the company (for the player a forced reset with no bonus), 'rateOnly' only rates it D. */
   insolvency: { rivals: 'windUp', player: 'windUp' } as { rivals: 'windUp' | 'rateOnly'; player: 'windUp' | 'rateOnly' },
-  /** After a forced reset a government grant tops the founder's restart money up to this. It cannot be taken out of the company. Our proposal, not yet confirmed. */
-  restartFloor: Math.round(K.startingInjection * 0.5),
+  /** After a forced reset a government grant tops the founder up to this, counting cash, securities and all tuition ever paid as money they still have. It cannot be taken out of the company. */
+  restartWealth: K.startingPersonalCash,
 };
 
 export function termsOf(grade: Grade | undefined): GradeTerms {

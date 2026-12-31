@@ -72,7 +72,7 @@ export function featureCost(s: GameState, f: Facility, id: FeatureId): number {
 }
 /** Machines a building has room for. */
 export function machineRoom(f: Facility): number {
-  return normalMachines(f.recipe, f.level) * (featureLive(f, 'machineRoom') ? K.machineMaxMultiple : FEATURE_RULES.machineBaseMultiple);
+  return normalMachines(f.recipe, f.level) * countOf(f) * (featureLive(f, 'machineRoom') ? K.machineMaxMultiple : FEATURE_RULES.machineBaseMultiple);
 }
 /** Whether a company can sell a good straight to households: one of its working buildings that make it ships to homes. */
 export function shipsHome(c: GameState, id: ProductId): boolean {
@@ -278,7 +278,7 @@ export function floorAreaM2(recipe: ProductId, level: number): number {
 }
 /** The most Employees a building's floor area has room for. */
 export function maxEmployees(f: Facility): number {
-  return floorAreaM2(f.recipe, f.level) / areaPerEmployee();
+  return (floorAreaM2(f.recipe, f.level) * countOf(f)) / areaPerEmployee();
 }
 /** The most work hours a building has room for in a week. Its floor area sets it. */
 export function maxWeeklyHours(f: Facility): number {
@@ -362,8 +362,8 @@ export function laborValueAt(ratio: number): number {
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
-  const built: { recipe: ProductId; level: number; crew: number; features?: number }[] = s.facilities.map((f) => ({
-    recipe: f.recipe, level: f.level, crew: headcount(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
+  const built: { recipe: ProductId; level: number; crew: number; features?: number; count?: number }[] = s.facilities.map((f) => ({
+    recipe: f.recipe, level: f.level, crew: headcount(f), count: countOf(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
   }));
   // A port or airfield is one more site of the freight trade, with its crew.
   for (const t of terminalsOf(s)) built.push({ recipe: 'M28', level: Math.max(1, t.level), crew: terminalStaff(t) });
@@ -377,13 +377,13 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   let labor = 0;
   for (const b of built) {
     // Running wide: every building after the first of one type weighs less, wherever it stands.
-    const nth = count.get(b.recipe) ?? 0;
-    count.set(b.recipe, nth + 1);
+    const nth = count.get(b.recipe) ?? 0, n = b.count ?? 1;
+    count.set(b.recipe, nth + n);
     tiers.add(RECIPES[b.recipe].tier);
     domains.add(RECIPES[b.recipe].domain);
     // A founder who knows the industry runs its people and buildings with less effort.
     const ease = 1 - (schooled[RECIPES[b.recipe].domain] ?? 0);
-    sites += ease * (K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * (nth ? K.cuSiteRepeat : 1) + FEATURE_RULES.cuEach * (b.features ?? 0));
+    sites += ease * (K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * ((nth ? K.cuSiteRepeat : 1) + (n - 1) * K.cuSiteRepeat) /* capital-markets: a bought block counts every building in it */ + FEATURE_RULES.cuEach * (b.features ?? 0));
     labor += ease * K.cuPerFte * b.crew;
   }
   // Running tall: each further kind of facility (farm or mine, utility, materials plant, goods plant, store or
@@ -467,15 +467,15 @@ export function creditLimit(s: GameState): number {
 }
 export function creditAvailable(s: GameState): number {
   const line = creditLimit(s) + s.ledger.revolver;
-  return Math.max(0, s.ledger.bonds < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds use up part of the debt cap
+  return Math.max(0, s.ledger.bonds + s.ledger.acquisitionLoan < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds and a takeover loan use up part of the debt cap
 }
 /** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
 export function creditAssets(s: GameState): number {
   return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
 }
-/** capital-markets: how far the credit line and bonds together are below the most the rating allows. Negative when over it. */
+/** capital-markets: how far the credit line, bonds and takeover loan together are below the most the rating allows. Negative when over it. */
 export function debtRoom(s: GameState): number {
-  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds;
+  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan;
 }
 /** capital-markets: set by `ensureCapital`: what the founder's own securities would sell for. */
 let portfolioWorth: ((s: GameState) => number) | null = null;
@@ -483,7 +483,7 @@ export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWo
 export function founderNetWorth(s: GameState): number {
   const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
-    + s.ledger.bonds + s.ledger.bondInterest; // capital-markets:
+    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
   const own = s.capital?.listings.find((x) => x.key === 'you');
   return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);

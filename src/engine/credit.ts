@@ -19,6 +19,8 @@ export interface CreditFile {
   target?: Grade;
   /** Too young to be scored: the grade is BBB less any notches. */
   provisional: boolean;
+  /** A takeover ends that grace: from then on the figures count. */
+  scored?: boolean;
   /** The week the grade last changed. */
   since: number;
   /** 0 to 100, before size limits and notches. */
@@ -50,7 +52,7 @@ export function newCreditFile(tick: number): CreditFile {
 /** Everything owed that carries interest. */
 export function debtOf(s: GameState): number {
   const l = s.ledger;
-  return -(l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest);
+  return -(l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan);
 }
 export function taxOwedOf(s: GameState): { accrued: number; bill: number; loan: number; total: number } {
   const accrued = Math.max(0, -s.ledger.taxesPayable), bill = Math.max(0, -s.ledger.taxesDuePriorYear), loan = Math.max(0, -s.ledger.taxLoan);
@@ -65,10 +67,14 @@ function baseUndrawn(s: GameState): number {
   return borrowingBase(s) + s.ledger.revolver;
 }
 
+/** What the last year of companies bought since then adds to a figure. It fades over `F.mergedWeeks` as the buyer's own books come to hold it. */
+export function mergedPart(s: GameState, what: 'ebit' | 'costs' | 'interest'): number {
+  return (s.merged ?? []).reduce((a, m) => a + m[what] * Math.max(0, 1 - (s.tick - m.tick) / F.mergedWeeks), 0);
+}
 /** An ordinary week's costs over the last year, in cents. Never below 1. */
 export function weeklyCosts(s: GameState, t = trailing(s, F.scoreWeeks)): number {
   const i = t.income;
-  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / Math.max(1, t.toTick - t.fromTick));
+  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
 }
 /** What a computer-run company's buildings are planned to earn in a year before interest and tax: the return its prices aim at. */
 export function plannedEbit(c: GameState): number {
@@ -83,7 +89,7 @@ export function plannedEbit(c: GameState): number {
 export function yearEbit(s: GameState, t = trailing(s, F.scoreWeeks), disposal = false): number {
   const weeks = t.toTick - t.fromTick, got = t.income.ebit - (disposal ? t.income.disposal : 0);
   const year = (got * F.scoreWeeks) / Math.max(1, weeks), plan = s.ai ? Math.min(1, Math.max(0, 2 - weeksOnBooks(s) / F.scoreWeeks)) : 0;
-  return plan > 0 ? plan * plannedEbit(s) + (1 - plan) * year : year;
+  return (plan > 0 ? plan * plannedEbit(s) + (1 - plan) * year : year) + mergedPart(s, 'ebit');
 }
 /** The grade markets price a company at: the one its figures earn, without waiting for the monthly steps up to it. */
 export function marketGrade(c: GameState | undefined): Grade {
@@ -96,7 +102,7 @@ export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
   const assets = creditAssets(s), debt = debtOf(s);
   const t = trailing(s, F.scoreWeeks);
   const weeks = Math.max(1, t.toTick - t.fromTick);
-  const ebit = yearEbit(s, t), interest = (t.income.interest * F.scoreWeeks) / weeks;
+  const ebit = yearEbit(s, t), interest = (t.income.interest * F.scoreWeeks) / weeks + mergedPart(s, 'interest');
   const weekly = weeklyCosts(s, t);
   const taxes = taxOwedOf(s);
   const parts: ScoreParts = {
@@ -157,7 +163,7 @@ export function rerate(s: GameState, tick: number): void {
   const was = file.notches, notches = notchesOf(s);
   const young = weeksOnBooks(s) < F.provisionalWeeks;
   // A computer-run company opens as a going concern: it is scored from the start, and its first rating goes straight to its grade.
-  const provisional = young && !s.ai, first = young && !!s.ai && file.history.length === 0;
+  const provisional = young && !s.ai && !file.scored, first = young && !!s.ai && file.history.length === 0;
   const ceiling = sizeCeiling(creditAssets(s)), earned = gradeFrom(score);
   let to = provisional ? BBB : Math.max(ceiling, earned);
   to += notches.overdraft + notches.taxDue + notches.taxLoan;
@@ -176,6 +182,7 @@ export function rerate(s: GameState, tick: number): void {
       note: `${causeOf(was, notches, parts, !provisional, ceiling > earned, fell)} The credit line now costs ${((K.baseRate + revolverSpread(grade)) * 100).toFixed(2)}% a year.`,
     });
   }
+  if (file.history.at(-1)?.tick === tick) file.history.pop(); // rated again in the same week, after a takeover
   file.history.push({ tick, grade, taxOwed: taxOwedOf(s).total });
   if (file.history.length > F.ratingHistory) file.history.splice(0, file.history.length - F.ratingHistory);
 }

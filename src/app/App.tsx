@@ -102,7 +102,7 @@ function sitePeriod(s: GameState, n: number): { from: number; to: number; label:
   return end >= n ? { from: end - n, to: end, label: periodLabel(end, n) } : { from: 0, to: s.tick, label: 'to date' };
 }
 function investedCapital(s: GameState): number {
-  return E.equity(s.ledger) - s.ledger.revolver - s.ledger.overdraft - s.ledger.taxLoan;
+  return E.equity(s.ledger) - s.ledger.revolver - s.ledger.overdraft - s.ledger.taxLoan - s.ledger.acquisitionLoan /* capital-markets: */;
 }
 function roic(s: GameState): number {
   const st = E.trailing(s, 48);
@@ -252,9 +252,10 @@ const IS_LINES: Line[] = [
 ];
 const BS_LINES: Line[] = [
   { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
-  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
+  { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true }, // capital-markets:
   { label: 'Bonds and interest owed', get: (x) => x.balance.bonds + x.balance.bondInterest, costUp: true, hideZero: true }, // capital-markets:
   { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
   { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
@@ -290,7 +291,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
   const i = c.cur.income, p = c.cmp?.income;
   const cu = E.complexity(s);
   const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear), due = -s.ledger.taxesDuePriorYear;
-  const debt = -(s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan);
+  const debt = -(s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.acquisitionLoan); // capital-markets: the last one
   const prev = s.history.length ? snapAt(s, s.tick - 1) : null;
   const wk = prev && prev.tick === s.tick - 1 ? s.ledger.cash - prev.ledger.cash : null;
   const gm = i.revenue ? i.grossProfit / i.revenue : NaN, pgm = p && p.revenue ? p.grossProfit / p.revenue : NaN;
@@ -370,7 +371,7 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
                 const run = f.buildTicksLeft === 0 && !f.paused;
                 return (
                   <tr key={f.id} className="tap" onClick={() => openSite(f.id)}>
-                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}</span><br /><span className="tag muted">{RECIPES[f.recipe].name} · {cityName(s, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span><br /><span className="tag muted">{RECIPES[f.recipe].name} · {cityName(s, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
                     <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil) : '—'}</td>
                     <td className={(f.machineQ ?? K.marketQuality) < K.machineWarnQ ? 'bad' : ''}>{E.usesMachines(f.recipe) ? (E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none') : `soil ${pct(E.soilOf(f))}`}</td>
                     <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? k(r.contribution) : '—'}</td>
@@ -405,7 +406,7 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
     return saved !== undefined && s.facilities.some((f) => f.id === saved) ? saved : worst[i] ?? null;
   });
   const setSlot = (i: number, v: number | null) => { const next = [...slots]; next[i] = v; setUi({ cmpSites: next }); };
-  const name = (f: Facility) => `${RECIPES[f.recipe].facilityName} L${f.level} #${f.id}`;
+  const name = (f: Facility) => `${RECIPES[f.recipe].facilityName} L${f.level} #${f.id}${E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : ''}`; // capital-markets: blocks
   const cols = slots.map((id) => s.facilities.find((f) => f.id === id)).filter((f): f is Facility => !!f);
   const rs = cols.map(res);
   const rows: [string, (r: E.SiteResult, f: Facility) => string, ((r: E.SiteResult) => string)?, boolean?][] = [
@@ -952,11 +953,11 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
     <div className="body">
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
         <button className="step" style={{ border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
-        <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
+        <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span></span>
       </div>
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
       {ex && /machines$/.test(ex.text) && f.machines && (() => {
-        const norm = E.normalMachines(f.recipe, f.level), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
+        const norm = E.normalMachines(f.recipe, f.level) * E.countOf(f), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
         return (
           <>
             <Sec title="Fix it here" right="buys at the week's close" />
@@ -995,7 +996,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       </div>
       <Sec title="Controls" right="apply next week" />
       <div className="rows">
-        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.hoursPerUnit(f.recipe, auto) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.hoursPerUnit(f.recipe, auto).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {E.floorAreaM2(f.recipe, f.level).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
+        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.hoursPerUnit(f.recipe, auto) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.hoursPerUnit(f.recipe, auto).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
           <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
           <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
         <StaffCurve recipe={f.recipe} staff={staff} />
@@ -1005,7 +1006,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         {E.usesMachines(f.recipe) && (() => {
           const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(s, f);
           const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
-          const norm = E.normalMachines(f.recipe, f.level), want = f.machineWant ?? Math.round(all), groups = f.machines ?? [];
+          const norm = E.normalMachines(f.recipe, f.level) * E.countOf(f), want = f.machineWant ?? Math.round(all), groups = f.machines ?? [];
           const fmtN = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
           const below = E.replaceBelowOf(f), weakest = groups.filter((m) => m.n > 0).sort((a, b) => a.q - b.q)[0];
           const mq = f.machineQ ?? K.marketQuality, pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * 0.02));
@@ -1130,7 +1131,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <FacilityLand s={s} f={f} />
       <Upgrades s={s} f={f} act={act} />
       <div className="acts">
-        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>
+        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => act(E.divest(s, f.id, n))}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
         <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
@@ -1327,7 +1328,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
       // Each row names who the cash came from or went to.
       const debt = (who: string, what: string, d: number, j: Jump): [string, string, number, Jump] => [`${who} · ${what}`, d >= 0 ? 'borrowed from them' : 'repaid to them', d, j];
       return bal([debt('The bank', 'credit line', -(b.revolver - a.revolver), { fin: 'CREDIT' }), debt('The bank', 'overdraft', -(b.overdraft - a.overdraft), { fin: 'CREDIT' }),
-        debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }),
+        debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }), debt('The bank', 'takeover loan', -((b.acquisitionLoan ?? 0) - (a.acquisitionLoan ?? 0)), { fin: 'CREDIT' }), // capital-markets: the last one
         ['You, the owner · money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['You, the owner · dividends', 'paid out to you', -(b.dividends - a.dividends), { me: true }]], per.label);
     }
     case 'Net change in cash': {
@@ -1338,7 +1339,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return bal([['Credit line', 'drawn', l.revolver, { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'CREDIT' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
+      return bal([['Credit line', 'drawn', l.revolver, { fin: 'CREDIT' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'CREDIT' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'CREDIT' }] /* capital-markets: */, ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
       return bal([['Tax accrued this year', 'not yet due', l.taxesPayable, { fin: 'TAX' }], ['Tax due from last year', 'pay within the grace weeks', l.taxesDuePriorYear, { fin: 'TAX' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }]], 'balances now');
     default: return { drivers: [], basis: '' };

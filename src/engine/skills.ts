@@ -27,6 +27,8 @@ export interface ResetRecord {
   payout: number; given: number; tax: number;
   /** capital-markets: the company failed and was wound up. */
   forced?: boolean;
+  /** capital-markets: the company that took this one over. */
+  soldTo?: string;
 }
 
 export interface Founder {
@@ -43,6 +45,8 @@ export interface Founder {
   study?: { domain: IndustryDomain; level: number; ticksLeft: number };
   /** capital-markets: licences earned by a course, such as 'ipo' for the securities course. Kept across companies. */
   clearances?: string[];
+  /** capital-markets: all tuition ever paid, in cents. Read it with `tuitionPaid`, which works it out for older saves. */
+  tuition?: number;
   /** The company being run now. */
   run: {
     startTick: number;
@@ -159,6 +163,7 @@ export function enroll(s: GameState, domain: IndustryDomain, level = 1): string 
     return needs ? `Needs the ${K.courses[needs - 1].name.toLowerCase()} in this industry first` : 'No such course';
   }
   if (c.tuition > s.personal.cash) return 'Not enough personal cash';
+  fo.tuition = tuitionPaid(s) + c.tuition; // capital-markets:
   s.personal.cash -= c.tuition;
   // Tuition goes to the public school system, so the money is accounted for.
   if (s.gov) s.gov.taxesReceived += c.tuition;
@@ -168,6 +173,15 @@ export function enroll(s: GameState, domain: IndustryDomain, level = 1): string 
   if (level === CONTINUING) e.continuing++;
   fo.study = { domain, level, ticksLeft: c.ticks };
   return null;
+}
+/** capital-markets: everything the founder has ever paid for courses. Older saves have no total: it is worked out from the courses held and the one under way. */
+export function tuitionPaid(s: GameState): number {
+  const fo = founderOf(s);
+  if (fo.tuition !== undefined) return fo.tuition;
+  let sum = (fo.clearances ?? []).includes(K.securitiesCourse.clears) || fo.study?.level === SECURITIES ? K.securitiesCourse.tuition : 0;
+  for (const e of Object.values(fo.education ?? {})) for (const level of e?.held ?? []) sum += K.courses[level - 1]?.tuition ?? 0;
+  for (let i = continuingTaken(s) - 1; i >= 0; i--) sum += Math.round(K.continuing.tuition * Math.pow(K.continuing.growth, i));
+  return sum + (fo.study && fo.study.level <= K.courses.length ? K.courses[fo.study.level - 1].tuition : 0);
 }
 /** One week of study. Runs on the founder's own clock, whatever happens to the company. */
 export function studyStep(s: GameState): void {

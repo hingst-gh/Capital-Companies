@@ -50,11 +50,12 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   const land = plot ? settlePlot(s, plot, need, tenure) : takeLand(s, where, district, need, tenure);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   const w = def.qualityWeights;
-  const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
+  const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) > 0;
   const f: Facility = {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
-    // Only land is prospected. A lender's capital fit is not a roll of the dice, and a location is chosen: its district sets how good it is.
-    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe, where) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
+    // Only land is prospected. Capital fit and creative alignment (a lender, a lab, an agency, a studio) are not a roll of the
+    // dice: a lucky lab used to earn twice the target for good. A location is chosen: its district sets how good it is.
+    site: def.qualityModel === 'FINANCIAL_SOLVENCY' || (w.capitalOrAlignment ?? 0) > 0 ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe, where) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
     features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   // A survey has already found this deposit; otherwise the prospecting roll also sets how much the deposit holds.

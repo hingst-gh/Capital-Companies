@@ -17,10 +17,10 @@ import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { distanceDiscount, inboundFreight } from './freight.ts';
+import { distanceDiscount, goodsFreightShare, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
-import { freightForKm, freightPerUnit } from './economy.ts';
+import { freightForKm, freightPerUnit, shelfStockCost, storeThroughput } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
 import { outlook } from './survey.ts';
 
@@ -493,6 +493,8 @@ export interface Estimate {
   capex: number;
   /** For a player's new building: the part of `capex` that is machines, bought after it is built, and the quality that price buys. */
   machines: number; machineQ: number;
+  /** A player's store: the goods it keeps on its shelves, which `roic` counts as money tied up beside `capex`. */
+  stock?: number;
   /** Land it needs, in units, where, and how it is taken: the price to buy it (part of `capex`), or a week's rent. */
   landUnits: number; district: DistrictId; tenure: Tenure; land: number; rent: number;
   weeklyRevenue: number; materials: number; wages: number; maintenance: number;
@@ -599,6 +601,10 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   }
   // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
   materials += units * inboundFreight(s, recipe, city);
+  // A store's takings are its margin over the wholesale price, but the goods reach it for more than that: its bids
+  // sit above the going price and the goods are carried in. On a margin this thin that is most of the profit.
+  const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
+  if (stock > 0) materials += ((units * storeThroughput(recipe)) / (1 + K.retailMarkupRef)) * (K.defaultBidPremium / 2 + goodsFreightShare(s, recipe, city));
   // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
   let freight = s.ai ? 0 : units * distanceDiscount(s, recipe, city);
   if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {
@@ -615,7 +621,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
   return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
-    roic: (afterTax * K.ticksPerYear) / capex, quality, demandLimited };
+    stock, roic: (afterTax * K.ticksPerYear) / (capex + stock), quality, demandLimited };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

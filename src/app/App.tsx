@@ -508,8 +508,9 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
           <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
+          {e.stock ? <div className="kv"><span>Goods on the shelves, bought as it opens</span><span>{k(e.stock)}</span></div> : null}
           {E.usesMachines(sel) ? <>
-          <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the cheapest on offer</span><span>{k(e.machines)}</span></div>
+          <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the best value on offer</span><span>{k(e.machines)}</span></div>
           <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
           <div className="acts" style={{ padding: '12px 0 0' }}>

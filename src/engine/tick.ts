@@ -650,17 +650,22 @@ export function machineQuote(s: GameState, f: Facility): { cost: number; quality
   return left > 0 ? null : { cost, quality: q / want };
 }
 const quoteMemo = new WeakMap<GameState, { tick: number; low: Map<string, InputOffer | null> }>();
-/** The cheapest delivered offer for a building's equipment in a city: what a new, empty building is expected to pay for a normal set. */
+/**
+ * The offer a new, empty building would buy its machines from first, delivered to a city, and what a normal set costs there.
+ * It was the cheapest offer, but that is a worn-out machine no building buys by default, so the estimate ran at a quarter of
+ * the real machine cost and half the real depreciation.
+ */
 export function equipmentQuote(s: GameState, recipe: ProductId, level: number, city: number): { cost: number; quality: number } | null {
   const oem = RECIPES[recipe].maintenanceOemId;
-  // Offers only change at a week's close, so the cheapest one is looked up once a week per product and city.
+  // Offers only change at a week's close, so it is looked up once a week per product and city.
   let memo = quoteMemo.get(s);
   if (!memo || memo.tick !== s.tick) quoteMemo.set(s, memo = { tick: s.tick, low: new Map() });
   const key = `${oem}:${city}`;
   let low = memo.low.get(key);
   if (low === undefined) {
     low = null;
-    for (const o of inputOffers(s, oem, city)) if (o.left > 0 && (!low || o.unit + o.freight < low.unit + low.freight)) low = o;
+    // Offers come best value for the quality first, which is the order a building with no limits set buys them in.
+    low = inputOffers(s, oem, city).find((o) => o.left > 0) ?? null;
     memo.low.set(key, low);
   }
   if (!low) return null;

@@ -12,6 +12,7 @@ import { post } from './ledger.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
+import { badCents, badCity, badNumber } from './validate.ts';
 
 /** Makes sure an amount is in cash, drawing on the credit line for what is missing. False when there is not enough of either. */
 export function pay(s: GameState, amount: number): boolean {
@@ -120,14 +121,15 @@ export function growLand(s: GameState, f: Facility): void {
 
 /** Takes an empty piece of land, to build on later. */
 export function buyPlot(s: GameState, city: number, district: DistrictId, units: number, tenure: Tenure = 'buy'): string | null {
+  const wrong = badCity(s, city) ?? badNumber(units);
+  if (wrong) return wrong;
   const bad = landError(s, city, district, tenure);
   if (bad) return bad;
   units = roundUnits(units);
   if (!Number.isFinite(units) || units < LAND.minUnits) return `The smallest piece of land is ${LAND.minUnits} units`;
-  if (tenure === 'buy') {
-    const { cost } = quoteLand(s, city, district, units);
-    if (!Number.isSafeInteger(cost) || !pay(s, cost)) return shortOf(cost);
-  }
+  const { cost } = quoteLand(s, city, district, units);
+  // Renting costs nothing today, so only its size stops an endless lease.
+  if (tenure === 'buy' ? !Number.isSafeInteger(cost) || !pay(s, cost) : badCents(cost)) return tenure === 'buy' ? shortOf(cost) : 'That is more land than anyone can rent';
   const land = takeLand(s, city, district, units, tenure);
   s.nextPlotId ??= 1;
   (s.plots ??= []).push({ ...land, id: s.nextPlotId++, city, since: s.tick });

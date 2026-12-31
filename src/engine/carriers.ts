@@ -24,6 +24,9 @@ import { addBlock } from './rivals.ts';
 import { handlingAt, isCoastal, linkCapacity, linkEnds, linkKey, linkShares, newHaulBook, ownerKey, pairKey, roomOfTerminal, terminalKey } from './routes.ts';
 import type { HaulBook, Lane } from './routes.ts';
 import { buildTerminals } from './terminals.ts';
+import { badChoice, badCity } from './validate.ts';
+
+const badMode = badChoice(Object.keys(TRANSPORT.lanes));
 
 export const FREIGHT: ProductId = 'M28';
 /** What the public carrier charges for one unit of Freight Capacity, in cents. */
@@ -296,6 +299,8 @@ export function lanesOf(s: GameState): Lane[] {
 
 /** Opens a sea or air lane between two cities, or adds a level to one we already run. Needs a working depot at one end. */
 export function openLane(s: GameState, mode: LaneMode, a: number, b: number): string | null {
+  const bad = badMode(mode) ?? badCity(s, a) ?? badCity(s, b);
+  if (bad) return bad;
   const q = laneQuote(s, mode, a, b);
   if (q.error) return q.error;
   if (!depots(s).some((f) => (f.city ?? 0) === a || (f.city ?? 0) === b)) return `Needs a working ${RECIPES[FREIGHT].facilityName} in one of the two cities.`;

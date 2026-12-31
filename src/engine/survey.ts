@@ -25,6 +25,7 @@ import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
 import type { GameState, Plot, Survey, Tenure } from './state.ts';
+import { badCity, badProduct } from './validate.ts';
 
 // --- What there is to find -----------------------------------------------------------------
 
@@ -139,6 +140,8 @@ export function surveyBlock(s: GameState): string | null {
 }
 /** Orders a round of searches. The fee is paid now and is held as an asset, an equal part on each plot, until the round is reviewed. */
 export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1): string | null {
+  const wrong = badCity(s, city) ?? badProduct(id);
+  if (wrong) return wrong;
   if (!s.cities?.[city]) return 'No such city';
   if (!canSurvey(id)) return 'Only farmland and deposits can be surveyed';
   if (!Number.isInteger(plots) || plots < 1) return 'Enter how many plots to survey';

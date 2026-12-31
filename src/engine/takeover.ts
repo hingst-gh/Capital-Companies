@@ -25,6 +25,7 @@ import { averageMid, fairValue, listingOf, reprice, sharesFor } from './shares.t
 import { holdingOf, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding } from './state.ts';
 import { trailing } from './statements.ts';
+import { badNumber } from './validate.ts';
 
 /** What a bought company earned (as far as its new owner can still get the work done), cost and paid in interest in its last year, plus the interest on the money that bought it. Costs are per week. */
 export interface MergedYear { tick: number; ebit: number; costs: number; interest: number }
@@ -235,6 +236,8 @@ export function acquisitionWeek(c: GameState): void {
 }
 /** Pays off part or all of the loan early, from cash. */
 export function repayTakeoverLoan(c: GameState, amount: number): string | null {
+  const bad = badNumber(amount);
+  if (bad) return bad;
   const pay = Math.min(Math.round(amount), -c.ledger.acquisitionLoan);
   if (!(pay > 0)) return 'Nothing to repay';
   if (pay > c.ledger.cash) return 'Not enough corporate cash';

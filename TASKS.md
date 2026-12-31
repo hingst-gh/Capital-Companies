@@ -402,3 +402,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
+
+## Multiplayer server
+- [x] 1. Input checks and a tick that one bad order cannot break: every player order checks its arguments (`src/engine/validate.ts`) and refuses a bad one without changing anything; `tryAdvanceTick` (`src/engine/guard.ts`) runs a week on a copy, checks the books and every number, and keeps the week before if it fails; `tests/hostile.test.ts` sends hostile values to every order and fails when a new order is not on its list
+- [ ] 2. Per-player view that hides other companies' private data
+- [ ] 3. Fair order for purchases instead of first in line
+- [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+- [ ] 5. Many human companies in one world
+- [ ] 6. World stored in Postgres as rows
+- [ ] 7. Server with scheduled tick and announced order cutoff
+- [ ] 8. Cloud setup

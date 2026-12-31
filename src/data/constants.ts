@@ -117,7 +117,7 @@ export const K = {
   /** What a dealer keeps when a machine is traded in or sold: the rest of its market value at its quality is paid. */
   machineTradeInFee: 0.3,
   /** A new building replaces machines that fall under this quality, when it can buy better within its limits. 0 = never. */
-  machineReplaceBelow: 15,
+  machineReplaceBelow: 30,
   /** A machine this close to worn out raises a warning. At zero it expires and leaves the building. */
   machineExpiryWarn: 0.15,
   /** Machines are worth this share of a building's base build cost, priced at the OEM product. */

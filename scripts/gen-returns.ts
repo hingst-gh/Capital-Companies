@@ -1,5 +1,5 @@
 /**
- * Measures what a single standalone building of each product earns a year on its cost, years 3 to 5.
+ * Measures what a single standalone building of each product earns a year on its cost, years 3 to 8, long enough to take in one round of machine replacement.
  * Usage: node scripts/gen-returns.ts measure <ids...>   prints one JSON line per product
  * `npm run gen:returns` runs it over the catalog in parallel and rewrites src/data/rivalReturns.ts (scripts/gen-returns.sh).
  */
@@ -10,8 +10,8 @@ import { runBot, strategies } from '../src/engine/index.ts';
 for (const id of process.argv.slice(3) as ProductId[]) {
   const capex = RECIPES[id].baseFacilityCapexCents;
   try {
-    const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3), spans: 1000 });
-    const y = r.yearlyIncome.slice(2, 5).map((x: number) => x / capex);
+    const r = runBot(id, strategies.standalone(id), 384, { personalCash: capex * 2, injection: Math.round(capex * 1.3), spans: 1000 });
+    const y = r.yearlyIncome.slice(2, 8).map((x: number) => x / capex);
     console.log(JSON.stringify({ id, ret: y.reduce((a: number, b: number) => a + b, 0) / y.length, built: r.state.facilities.length }));
   } catch (e) { console.log(JSON.stringify({ id, error: String(e).slice(0, 80) })); }
 }

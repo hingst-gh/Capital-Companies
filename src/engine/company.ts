@@ -3,7 +3,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { FEATURES, FEATURE_RULES, RESTAURANTS } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
-import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
+import { K, wearRateAt, machineHoursAt } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
 import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
@@ -17,10 +17,10 @@ import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { distanceDiscount, goodsFreightShare, inboundFreight } from './freight.ts';
+import { distanceDiscount, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
-import { freightForKm, freightPerUnit, shelfStockCost, storeThroughput } from './economy.ts';
+import { freightForKm, freightPerUnit, shelfStockCost } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
 import { outlook } from './survey.ts';
 
@@ -194,9 +194,12 @@ export function blockCost(recipe: ProductId, level: number, k: number): number {
 function machinePart(recipe: ProductId, capex: number): number {
   return usesMachines(recipe) ? capex - Math.round(capex * (1 - K.restoreCostShareOfCapex)) : 0;
 }
-/** Set by the tick module: what a normal machine set costs a new building in a city from the cheapest offer, or null with none on offer. */
+/** Set by the tick module: what a normal machine set costs a new building in a city from the offer it would buy first, or null with none on offer. */
 let equipQuote: ((s: GameState, recipe: ProductId, level: number, city: number) => { cost: number; quality: number } | null) | null = null;
 export function setEquipQuote(fn: typeof equipQuote): void { equipQuote = fn; }
+/** Set by the tick module: what a player's store keeps on a unit of shelf space sold, from today's shelf prices and the goods on offer. */
+let storeMargin: ((s: GameState, store: ProductId, city: number) => number | null) | null = null;
+export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn; }
 export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
@@ -569,17 +572,24 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     }
     if (space > 0 && sold < space * 0.97) { units = Math.min(units, (units * sold * traffic) / (space + (extraSite ? units : 0))); demandLimited = true; }
   }
-  const weeklyRevenue = units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
+  // A player's store keeps the going shelf price less what the goods cost delivered. The city's figure for the store type is
+  // what all its stores kept, computer-run ones on their thinner markup included, and a store's own quality draws shoppers
+  // but adds nothing to the price of the goods, so neither is a guide to it.
+  const kept = isStore(recipe) && !s.ai ? storeMargin?.(s, recipe, city) ?? null : null;
+  const weeklyRevenue = kept !== null ? units * kept : units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' || isStore(recipe) ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
+  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;
   const machines = s.ai ? 0 : mq ? mq.cost : machinePart(recipe, capexFor(recipe, level, kth));
+  // A player's machines are written down on their own clock below, so upkeep here is the parts alone. Counting the wearing
+  // out as well, as the rate for a pooled set does, charged for the same machine twice.
+  if (!s.ai && usesMachines(recipe)) maintenance += K.wearPerShiftTick * K.defaultUpkeep * K.machineUpkeepMaxUndo * K.machineRepairCostShare * out * machines;
   // The land is bought at today's price or rented by the week. A building we already run holds its land, so nothing is added to our share.
   const need = landUnits(recipe, level);
   const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need : 0);
@@ -601,10 +611,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   }
   // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
   materials += units * inboundFreight(s, recipe, city);
-  // A store's takings are its margin over the wholesale price, but the goods reach it for more than that: its bids
-  // sit above the going price and the goods are carried in. On a margin this thin that is most of the profit.
+  // A store also ties money up in the goods on its shelves.
   const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
-  if (stock > 0) materials += ((units * storeThroughput(recipe)) / (1 + K.retailMarkupRef)) * (K.defaultBidPremium / 2 + goodsFreightShare(s, recipe, city));
   // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
   let freight = s.ai ? 0 : units * distanceDiscount(s, recipe, city);
   if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {

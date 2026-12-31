@@ -13,6 +13,7 @@ import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, listingOf
 import { takeOver, takeoverRefusal } from './takeover.ts';
 import type { TakeoverRecord } from './takeover.ts';
 import type { GameState } from './state.ts';
+import { badFields, badSwitch } from './validate.ts';
 
 export interface TradeQuote {
   /** Cash the founder pays or gets, and the price it comes to per $100 of face. */
@@ -102,6 +103,8 @@ export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy
 }
 /** Buys shares. An order that takes the founder past half is refused unless `confirmTakeover` is set; it then closes the takeover in the same operation. */
 export function buyShares(s: GameState, key: string, n: number, opts: { confirmTakeover?: boolean } = {}): string | null {
+  const bad = badFields(opts, { confirmTakeover: badSwitch });
+  if (bad) return bad;
   const q = shareTradeQuote(s, key, n, 'buy');
   if (q.error) return q.error;
   if (q.takeover && !opts.confirmTakeover) return 'This order takes you past half of the company, so your company has to buy out everyone else. Confirm the takeover to go ahead';

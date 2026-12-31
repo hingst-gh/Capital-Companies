@@ -236,6 +236,14 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
+### Restart grant on any reset (Drenin, 2026-12-31)
+- [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
+- [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
+- [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
+- [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; needs a guard when players can trade with each other
+- [ ] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
+
 ### Reset pacing re-measured with a founder test player (2026-12-31)
 - [x] `strategies.founder`: builds only what fits under the cap, one project at a time, keeps a month of materials and wages in cash; with `rideCap(..., false)` it takes on extra crew only where that reaches the edge
 - [x] `npm run playtest:reset -- [never|hold|ticks] [months] [span]` runs one founder and one reset policy
@@ -383,6 +391,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Missing screens (wealth, investing, skills, reset, funding, land, settings)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
+- [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
+
+## Multiplayer server
+- [x] 1. Input checks and a tick that one bad order cannot break: every player order checks its arguments (`src/engine/validate.ts`) and refuses a bad one without changing anything; `tryAdvanceTick` (`src/engine/guard.ts`) runs a week on a copy, checks the books and every number, and keeps the week before if it fails; `tests/hostile.test.ts` sends hostile values to every order and fails when a new order is not on its list
+- [ ] 2. Per-player view that hides other companies' private data
+- [ ] 3. Fair order for purchases instead of first in line
+- [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+- [ ] 5. Many human companies in one world
+- [ ] 6. World stored in Postgres as rows
+- [ ] 7. Server with scheduled tick and announced order cutoff
+- [ ] 8. Cloud setup
+
 
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise

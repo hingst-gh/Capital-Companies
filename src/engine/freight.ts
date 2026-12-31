@@ -5,7 +5,6 @@
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { merchOf } from '../data/retail.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { freightForKm, freightPerUnit } from './economy.ts';
 import type { GameState } from './state.ts';
@@ -34,13 +33,6 @@ export function inboundFreight(c: GameState, id: ProductId, city: number): numbe
   let sum = 0;
   for (const i of tunedRecipes()[id].inputs) if (!i.optional) sum += i.qty * carry(c, i.productId, c.realmSites?.[i.productId], city, true);
   return sum;
-}
-/** Freight on the goods a store puts on its shelves, as a share of what they cost at the wholesale price. */
-export function goodsFreightShare(c: GameState, store: ProductId, city: number): number {
-  const goods = merchOf(store);
-  let sum = 0;
-  for (const g of goods) sum += carry(c, g, c.realmSites?.[g], city, true) / RECIPES[g].referenceUnitPriceCents;
-  return goods.length ? sum / goods.length : 0;
 }
 /** Where a product's customers are, by city: buildings that use it (by size) and, if asked, households (by what they want). */
 function customers(c: GameState, id: ProductId, households: boolean): number[] {

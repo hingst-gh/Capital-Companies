@@ -29,6 +29,7 @@ import { clearance, complexity, countOf, headcount } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { SPANS, baseCap, founderOf, newRun, tuitionPaid } from './skills.ts';
 import type { Spans } from './skills.ts';
+import { badFields, badNumber, badSwitch } from './validate.ts';
 
 /** Share of the full learning rate earned at a load against the cap. */
 export function strainAt(ratio: number): number {
@@ -172,12 +173,18 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, taxed: holds };
 }
 
+/** What is wrong with the choices for a reset, or null. */
+function badReset(opts: unknown): string | null {
+  return badFields(opts, { give: badNumber, injection: badNumber, forced: badSwitch, weights: (w) => badFields(w, { workforce: badNumber, footprint: badNumber, vertical: badNumber }) });
+}
 /**
  * Winds the company up and starts a new one. `give` is the share of the proceeds given up for a larger bonus,
  * `weights` spreads the bonus over the spans, and `injection` is the founder cash put into the new company.
  */
 export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number; /** capital-markets: the company failed. */ forced?: boolean } = {}): string | null {
   if (s.ai) return 'Only a player can reset';
+  const bad = badReset(opts);
+  if (bad) return bad;
   const fo = founderOf(s);
   const p = resetPreview(s, opts.forced ? 0 : opts.give ?? 0, opts.weights ?? {}, opts.forced);
   const l = s.ledger;
@@ -237,8 +244,9 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const was = fo.run.restSkills ?? fo.run.startSkills, rest = {} as Spans;
   for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
   fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s), rest });
-  // capital-markets: after a failure the government tops the founder up to the money everyone starts with.
-  const grant = opts.forced ? restartGrant(s) : 0;
+  // After any reset, chosen or forced, the government tops the founder up to the money everyone starts with. Money given
+  // up for a larger bonus counts as money they still have, so the grant never pays for the bonus.
+  const grant = Math.max(0, restartGrant(s) - p.given);
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;
@@ -253,7 +261,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
 }
 
 /**
- * capital-markets: what a founder who starts again after a failure gets: the money everyone starts with, less cash, securities at what
+ * capital-markets: what a founder who starts again gets, after a failure or a reset of their own choosing: the money everyone starts with, less cash, securities at what
  * they would fetch, and all tuition ever paid. Tuition counts as money they still have, so failing never pays for study.
  */
 export function restartGrant(s: GameState): number {
@@ -275,7 +283,7 @@ export function bidRefusal(s: GameState, key: string): string | null {
  * game calls this yet (`F.aiTakeovers`): it stands ready for other players, and for computer-run bidders if the owner wants them.
  */
 export function sellToBidder(s: GameState, key: string, opts: { weights?: Partial<Spans>; injection?: number } = {}): string | null {
-  const refused = bidRefusal(s, key);
+  const refused = badReset(opts) ?? bidRefusal(s, key);
   if (refused) return refused;
   const buyer = companyOf(s, key)!, fo = founderOf(s), price = takeoverPrice(s, 'you'), deal = takeOver(s, buyer, s);
   const back = Math.min(deal.toFounder, fo.run.grant ?? 0);

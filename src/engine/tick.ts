@@ -34,7 +34,7 @@ import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, setStoreMargin, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -672,6 +672,31 @@ export function equipmentQuote(s: GameState, recipe: ProductId, level: number, c
   return { cost: valueOf(Math.round(normalMachines(recipe, level) * unitsPerMachine(recipe, level) * 1000), low.unit + low.freight), quality: low.quality };
 }
 setEquipQuote(equipmentQuote);
+const marginMemo = new WeakMap<GameState, { tick: number; kept: Map<string, number | null> }>();
+/**
+ * What a store with nothing set keeps on a unit of shelf space sold in a city: for each good it carries, the going shelf
+ * price for the quality on offer less what that offer costs delivered. Null when a good has nobody offering it.
+ */
+export function storeMarginQuote(s: GameState, store: ProductId, city: number): number | null {
+  let memo = marginMemo.get(s);
+  if (!memo || memo.tick !== s.tick) marginMemo.set(s, memo = { tick: s.tick, kept: new Map() });
+  const key = `${store}:${city}`;
+  let kept = memo.kept.get(key);
+  if (kept === undefined) {
+    const goods = merchOf(store);
+    let sum = 0;
+    kept = goods.length ? 0 : null;
+    for (const g of goods) {
+      const o = inputOffers(s, g, city).find((x) => x.left > 0);
+      if (!o) { kept = null; break; }
+      sum += (shelfGoing(s, g) * stdMult(g, o.quality) - (o.unit + o.freight)) / shelfRef(g);
+    }
+    if (kept !== null) kept = Math.max(0, (sum / goods.length) * storeThroughput(store));
+    memo.kept.set(key, kept);
+  }
+  return kept;
+}
+setStoreMargin(storeMarginQuote);
 /** Buys the machines a building is set to hold and does not have yet. They join as new machines beside the worn ones. */
 function equip(s: GameState, f: Facility): void {
   if (s.ai || !usesMachines(f.recipe)) return;

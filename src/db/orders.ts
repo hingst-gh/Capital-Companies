@@ -1,0 +1,129 @@
+/** The order queue: what players want done when the next week is resolved. */
+import type { GameState } from '../engine/index.ts';
+import { cloneWorld } from '../engine/realm.ts';
+import { applyOrder, orderType, ORDER_TYPES, readArgs } from '../server/orders/registry.ts';
+import type { Args, Registry } from '../server/orders/registry.ts';
+import type { Db, Queryable } from './client.ts';
+import { companyById } from './worldRows.ts';
+
+/** How many orders a company can have waiting. */
+export const MAX_WAITING = 500;
+/** The longest an order's arguments may be, as JSON text. */
+export const MAX_ARGS = 4096;
+/** The first number of the advisory lock that lets a company's orders in one by one. (The world's own lock is 4201.) */
+const COMPANY_LOCK = 4202;
+
+export interface Order {
+  seq: number; worldId: number; founderId: string; companyId: string; clientId: string; forTick: number; type: string; args: Args;
+  source: 'player' | 'system'; status: 'queued' | 'applied' | 'rejected' | 'cancelled'; reason: string | null; receivedAt: Date; appliedTick: number | null;
+}
+export interface NewOrder { worldId: number; founderId: string; companyId: string; clientId: string; type: string; args: unknown }
+/** Either the order as it is stored, or a sentence on why it was not taken. */
+export type Taken = { ok: true; order: Order } | { ok: false; error: string };
+const refuse = (error: string): Taken => ({ ok: false, error });
+
+const COLUMNS = `seq, world_id as "worldId", founder_id as "founderId", company_id as "companyId", client_id as "clientId", for_tick as "forTick", type,
+  args::text as args, source, status, reason, received_at as "receivedAt", applied_tick as "appliedTick"`;
+/** `pg` gives a bigint as text. */
+const asOrder = (r: Omit<Order, 'seq' | 'args'> & { seq: unknown; args: string }): Order => ({ ...r, seq: Number(r.seq), args: JSON.parse(r.args) as Args });
+/** Orders in the order they came in, those of the system first. */
+async function select(q: Queryable, where: string, params: unknown[]): Promise<Order[]> {
+  return (await q.query<Parameters<typeof asOrder>[0]>(`select ${COLUMNS} from game.orders where ${where} order by source = 'player', seq`, params)).map(asOrder);
+}
+/** The orders waiting for a week. */
+export const ordersFor = (q: Queryable, worldId: number, tick: number): Promise<Order[]> => select(q, `world_id = $1 and for_tick = $2 and status = 'queued'`, [worldId, tick]);
+
+/**
+ * The week that an order given now is for: the open one, or the one after it once its cutoff has passed. The week's row stays locked
+ * until the transaction ends, so the week cannot be closed under the order. `now` stands in for the database's clock, in tests.
+ */
+async function weekOpen(q: Queryable, worldId: number, now?: Date): Promise<number> {
+  const [last] = await q.query<{ number: number }>('select number from game.ticks where world_id = $1 order by number desc limit 1 for share', [worldId]);
+  if (!last) throw new Error(`World ${worldId} has no week open`);
+  // Read again, and the clock with it, now that the lock is held: getting it can take until the week has closed.
+  const [{ open }] = await q.query<{ open: boolean }>(
+    `select status = 'open' and (cutoff_at is null or coalesce($3::timestamptz, clock_timestamp()) < cutoff_at) as open from game.ticks where world_id = $1 and number = $2`,
+    [worldId, last.number, now ?? null],
+  );
+  return open ? last.number : last.number + 1;
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * Takes in an order from a player. Sent again with the same `clientId`, it gives back the order already stored, whatever has become of
+ * it. What the order would do is not looked at: the engine decides that when the week is resolved, and `stagedView` shows it before.
+ */
+export function submitOrder(db: Db, o: NewOrder, now?: Date, registry: Registry = ORDER_TYPES): Promise<Taken> {
+  const { worldId, founderId, companyId, clientId } = o, type = typeof o.type === 'string' ? orderType(o.type, registry) : undefined;
+  if (!type) return Promise.resolve(refuse('There is no such order'));
+  if (type.when === 'immediate') return Promise.resolve(refuse('This trade happens at once and cannot wait in the queue'));
+  if (typeof clientId !== 'string' || !UUID.test(clientId)) return Promise.resolve(refuse('The order needs an id of its own'));
+  const args = readArgs(type, o.args);
+  if (typeof args === 'string') return Promise.resolve(refuse(args));
+  const text = JSON.stringify(args);
+  if (Buffer.byteLength(text) > MAX_ARGS) return Promise.resolve(refuse('The order is too long'));
+
+  return db.tx(async (q) => {
+    await q.query('select pg_advisory_xact_lock($1::int, hashtext($2::text))', [COMPANY_LOCK, `${worldId}:${companyId}`]);
+    const [had] = await select(q, 'founder_id = $1 and client_id = $2::uuid', [founderId, clientId]);
+    if (had) {
+      const same = had.worldId === worldId && had.companyId === companyId && had.type === o.type && JSON.stringify(had.args) === text;
+      return same ? { ok: true, order: had } : refuse('Another order already has this id');
+    }
+    const [theirs] = await q.query(
+      `select 1 from game.founders f join game.companies c on c.world_id = f.world_id and c.id = f.company_id
+       where f.world_id = $1 and f.id = $2 and f.company_id = $3 and c.status = 'active'`, [worldId, founderId, companyId]);
+    if (!theirs) return refuse('This is not your company');
+    const [{ n }] = await q.query<{ n: number }>(`select count(*)::int as n from game.orders where world_id = $1 and company_id = $2 and status = 'queued' and source = 'player'`, [worldId, companyId]);
+    if (n >= MAX_WAITING) return refuse(`A company can have ${MAX_WAITING} orders waiting. Cancel some first`);
+    const [{ seq }] = await q.query<{ seq: unknown }>(
+      `insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args, received_at)
+       values ($1, $2, $3, $4, $5, $6, $7::json, coalesce($8::timestamptz, clock_timestamp())) returning seq`,
+      [worldId, founderId, companyId, clientId, await weekOpen(q, worldId, now), o.type, text, now ?? null]);
+    return { ok: true, order: (await select(q, 'seq = $1', [seq]))[0] };
+  });
+}
+
+/** Takes back an order that is still waiting, up to the cutoff of its week. Cancelling twice is fine. */
+export function cancelOrder(db: Db, o: { worldId: number; founderId: string; seq: number }, now?: Date): Promise<Taken> {
+  if (!Number.isSafeInteger(o.seq)) return Promise.resolve(refuse('There is no such order'));
+  return db.tx(async (q) => {
+    const open = await weekOpen(q, o.worldId, now); // first, so that the week cannot close in between
+    const [order] = await select(q, `world_id = $1 and founder_id = $2 and seq = $3 and source = 'player'`, [o.worldId, o.founderId, o.seq]);
+    if (!order) return refuse('There is no such order');
+    if (order.status === 'cancelled') return { ok: true, order };
+    if (order.status !== 'queued') return refuse('The order has already been dealt with');
+    if (order.forTick < open) return refuse('The week of this order has closed');
+    await q.query(`update game.orders set status = 'cancelled' where seq = $1 and status = 'queued'`, [o.seq]);
+    return { ok: true, order: (await select(q, 'seq = $1', [o.seq]))[0] };
+  });
+}
+
+/** A company with its waiting orders carried out, in a world of its own, and the orders that would be refused as things stand. */
+export interface Staged { company: GameState; refused: { seq: number; type: string; error: string }[] }
+
+/**
+ * What a company looks like with its own waiting orders carried out, as far as can be told before the week is resolved. Neither the state
+ * passed in nor the database changes. The copy knows things the player must not see yet, such as what a survey that has only been
+ * ordered will find: views have to leave those out.
+ */
+export async function stagedView(q: Queryable, state: GameState, o: { worldId: number; companyId: string }, registry: Registry = ORDER_TYPES): Promise<Staged> {
+  const c = companyById(state, o.companyId);
+  if (!c) throw new Error(`There is no company ${o.companyId}`);
+  const orders = await select(q, `world_id = $1 and company_id = $2 and status = 'queued'`, [o.worldId, o.companyId]);
+  orders.sort((a, b) => a.forTick - b.forTick); // the sort is stable
+  const threw = new Set<number>();
+  for (;;) {
+    const company = cloneWorld(c), refused: Staged['refused'] = [];
+    let again = false;
+    for (const { seq, type, args } of orders) {
+      let error: string | null = THREW;
+      if (!threw.has(seq)) try { error = applyOrder(company, { type, args }, registry); } catch { threw.add(seq); again = true; break; }
+      if (error !== null) refused.push({ seq, type, error });
+    }
+    if (!again) return { company, refused };
+  }
+}
+/** What a player reads about an order that made the engine throw. */
+export const THREW = 'This order could not be carried out';

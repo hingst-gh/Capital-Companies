@@ -37,7 +37,7 @@ describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);
 
   it('run once, and a second run does nothing', async () => {
-    expect(await tables()).toEqual(['companies', 'founders', 'snapshots', 'ticks', 'worlds']);
+    expect(await tables()).toEqual(['companies', 'founders', 'orders', 'snapshots', 'ticks', 'worlds']);
     await createWorld(db, 1, E.newGame(1));
     expect(await migrate(db)).toEqual([]);
     expect((await loadWorld(db, 1)).state.tick).toBe(0);
@@ -235,10 +235,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
 });
 
 describe('the browser game', () => {
-  it('never reaches the database code', () => {
+  it('never reaches the database or server code', () => {
     const src = new URL('../src/', import.meta.url).pathname;
-    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('db/'));
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    expect(files.filter((f) => /from '(pg|@electric-sql\/[^']*|[^']*\/db\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    expect(files.filter((f) => /from '(pg|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
   });
 });

@@ -408,6 +408,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 2. Per-player view that hides other companies' private data
 - [ ] 3. Fair order for purchases instead of first in line
 - [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+  - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 5. Many human companies in one world
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was

@@ -13,6 +13,8 @@ import type { Db, Queryable } from './client.ts';
 
 /** A company's row id. Today's keys ('you', or the name of a computer-run company); stable ids will change this one line. */
 export const rowIdOf = (c: GameState): string => keyOf(c);
+/** The company with this row id, or undefined. */
+export const companyById = (w: World, id: string): GameState | undefined => companiesOf(w).find((c) => rowIdOf(c) === id);
 /** A founder's row id. Until founders have ids of their own it is the company's. */
 const founderIdOf = (c: GameState): string => rowIdOf(c);
 

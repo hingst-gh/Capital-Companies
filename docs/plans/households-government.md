@@ -120,3 +120,12 @@ Return of one building run alone (method of `scripts/gen-returns.ts`, seed 1; in
 - Two years after a player first sells one of the four open goods a computer-run company enters it, and grows on sales to the outside book, as it already did for trucks and heavy gear.
 - Saves from before have no bus makers. One enters two years after a player first sells buses.
 - The 44% of the budget that still lapses is for the goods nobody makes.
+
+### Bringing the four player-first goods to 10% (2026-12-31)
+
+M31, M32, T15 and T16 measure 9.6%, 12.6%, 13.5% and 12.6% (mean of seeds 1 to 4, years 3 to 8). Raising the building cost does
+not move them: the recipe solver rescales the inputs to cancel it, and the computer-run company that enters about two years
+after a player's first sale prices from that same cost. Cutting returns through heavier inputs works but bends the recipes
+(motors came to about 41% of a satellite), so it was tried and dropped. The lever is the usual one: once a computer-run company
+has entered, it prices with `RIVAL_RETURN_ADJ[id]`, so `npm run gen:returns` moves these goods like any other. Tried in memory
+only: -0.025 took M32 to 10.5%, -0.03 took T15 to 10.8% and T16 to 9.8%.

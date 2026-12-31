@@ -17,3 +17,5 @@ export * from './progression.ts';
 export * from './routes.ts';
 export * from './carriers.ts';
 export * from './physical.ts';
+export * from './credit.ts';
+export * from './capital.ts';

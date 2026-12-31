@@ -173,6 +173,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.policy = {}; s.flows = {};
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   s.taxLoan = { ticksLeft: 0, rate: 0 };
+  s.credit = undefined; // capital-markets: a new company starts unrated (BBB terms)
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
   s.parTicks = K.parTicks;

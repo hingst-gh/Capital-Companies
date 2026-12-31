@@ -8,6 +8,9 @@ import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
+import { ensureCapital } from './capital.ts'; // capital-markets:
+import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
+import type { CreditFile } from './credit.ts'; // capital-markets:
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -199,7 +202,11 @@ export interface GameState {
   rng: number;
   ledger: Ledger;
   cf: CashFlows;
-  personal: { cash: number; invested: number; dividends: number };
+  personal: { cash: number; invested: number; dividends: number; /** capital-markets: the founder's own securities. */ portfolio?: Portfolio };
+  /** capital-markets: this company's credit rating. */
+  credit?: CreditFile;
+  /** capital-markets: the realm's investor pool, bonds and listings, shared by every company. Unset until bonds exist. */
+  capital?: CapitalBook;
   /** The player's skills, learning speeds and reset record. They belong to the person, not the company. */
   founder?: Founder;
   facilities: Facility[];
@@ -315,6 +322,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
   if (opts.rivals !== false) seedRivals(s);
+  ensureCapital(s); // capital-markets:
   return s;
 }
 

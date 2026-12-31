@@ -5,6 +5,7 @@ import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
+import { ltvMult } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
@@ -409,10 +410,16 @@ export function setLaneWorth(fn: typeof laneWorth): void { laneWorth = fn; }
 export function netPpe(s: GameState): number {
   return s.ledger.ppe + s.ledger.accumDep;
 }
+/** capital-markets: what a lender counts for the buildings, machines and lanes: what they would fetch today, not what the books still carry. */
+export function siteWorth(s: GameState): number {
+  return s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (laneWorth?.(s) ?? 0);
+}
+/** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
+export function borrowingBase(s: GameState): number {
+  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory;
+}
 export function creditLimit(s: GameState): number {
-  // A lender looks at what the buildings and machines would fetch today, not at what the books still carry.
-  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (laneWorth?.(s) ?? 0);
-  return Math.max(0, Math.round(K.ltvPpe * sites + K.ltvInventory * s.ledger.inventory));
+  return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
 }
 export function creditAvailable(s: GameState): number {
   return Math.max(0, creditLimit(s) + s.ledger.revolver);

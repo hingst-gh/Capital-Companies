@@ -1,0 +1,127 @@
+/**
+ * Tuning for the capital markets: credit ratings here, with bonds and shares to follow
+ * (docs/plans/capital-markets.md). Rates are whole basis points (100 bp = 1%), money is cents.
+ * This file imports constants only, so `company.ts` can use it without a circular import.
+ */
+import { K } from './constants.ts';
+
+/** AAA AA A BBB BB B CCC D. A higher number is a weaker rating. */
+export type Grade = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export const GRADE_NAMES = ['AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'CCC', 'D'] as const;
+/** The rating of a new company, and the one at which every borrowing term equals the plain `K` figures. */
+export const BBB: Grade = 3;
+export const CCC: Grade = 6;
+
+export interface GradeTerms {
+  /** Lowest score that earns the grade. D is never earned by score. */
+  scoreFrom: number;
+  /** Credit line interest above the base rate. */
+  revolverBp: number;
+  /** Multiple of the ordinary borrowing limit. */
+  ltvMult: number;
+  /** Credit line and bonds together, at most this share of the company's assets. */
+  debtCap: number;
+  /** Bond interest above the base rate, before the term premium. */
+  bondBp: number;
+  /** Yearly return shareholders ask for. */
+  returnBp: number;
+  /** Share of the company's assets investors will hold in its bonds. */
+  appetite: number;
+}
+
+type Points = readonly (readonly [number, number])[];
+
+export const F = {
+  grades: [
+    { scoreFrom: 90, revolverBp: 150, ltvMult: 1.2, debtCap: 0.75, bondBp: 50, returnBp: 925, appetite: 0.4 },
+    { scoreFrom: 80, revolverBp: 190, ltvMult: 1.12, debtCap: 0.7, bondBp: 75, returnBp: 950, appetite: 0.36 },
+    { scoreFrom: 68, revolverBp: 240, ltvMult: 1.06, debtCap: 0.65, bondBp: 115, returnBp: 975, appetite: 0.32 },
+    { scoreFrom: 50, revolverBp: 300, ltvMult: 1, debtCap: 0.6, bondBp: 175, returnBp: 1000, appetite: 0.26 },
+    { scoreFrom: 38, revolverBp: 425, ltvMult: 0.85, debtCap: 0.5, bondBp: 325, returnBp: 1150, appetite: 0.16 },
+    { scoreFrom: 22, revolverBp: 650, ltvMult: 0.65, debtCap: 0.35, bondBp: 525, returnBp: 1400, appetite: 0.08 },
+    { scoreFrom: 0, revolverBp: 1000, ltvMult: 0.4, debtCap: 0.2, bondBp: 900, returnBp: 1800, appetite: 0.02 },
+    { scoreFrom: Infinity, revolverBp: 1400, ltvMult: 0, debtCap: 0, bondBp: Infinity, returnBp: 2500, appetite: 0 },
+  ] as readonly GradeTerms[],
+
+  // --- score -------------------------------------------------------------------
+  weights: { leverage: 0.35, coverage: 0.25, liquidity: 0.15, profit: 0.25 },
+  /** Straight lines between [input, points]; flat beyond the ends. */
+  curves: {
+    leverage: [[0, 100], [0.2, 85], [0.35, 65], [0.5, 45], [0.65, 25], [0.8, 0]] as Points,
+    coverage: [[0, 0], [1, 25], [2, 50], [4, 75], [8, 100]] as Points,
+    liquidity: [[0, 0], [4, 40], [12, 80], [26, 100]] as Points,
+    profit: [[-0.05, 0], [0, 25], [0.05, 50], [0.1, 75], [0.15, 100]] as Points,
+  },
+  /** Coverage points of a company that pays no interest: with an operating profit, and without one. */
+  noInterest: { profit: 100, loss: 40 },
+  /** Weeks of results the score looks at. Rivals keep just enough monthly closes for this. */
+  scoreWeeks: 48,
+  /** A company with assets under the first figure rates no better than the grade beside it. */
+  sizeCaps: [[1_000_000_00, 3], [3_000_000_00, 2], [10_000_000_00, 1]] as readonly (readonly [number, Grade])[],
+  /**
+   * Weeks of history before the score counts. Two years, so that the opening year has left the scored window: judged on
+   * its start-up losses, a sound young company lost its credit line and with it the money to buy stock, and never recovered.
+   */
+  provisionalWeeks: 96,
+  /** Monthly ratings kept for the history line. */
+  ratingHistory: 60,
+
+  // --- notches -------------------------------------------------------------------
+  notches: {
+    overdraft: 1, overdraftLarge: 2, overdraftLargeShare: 0.05,
+    /** An unpaid tax bill: notches once at most this many grace weeks are left, tightest first. */
+    taxDue: [[4, 2], [8, 1]] as readonly (readonly [number, number])[],
+    /** A bill up to this share of assets is small change to a lender and costs nothing until it becomes a loan. */
+    taxDueFromShare: 0.02,
+    /** A bill of any size that cash and unused credit cannot cover. */
+    taxUncovered: 1,
+    /** A live Government Tax Loan: notches once it is over this share of assets, largest first. */
+    taxLoan: [[0.15, 4], [0.05, 3], [0, 2]] as readonly (readonly [number, number])[],
+    /** Best rating a company with a tax loan can have. */
+    taxLoanCeiling: 4 as Grade, // BB
+  },
+  /** Computer-run companies settle last year's tax with this many grace weeks left, before it can cost them a notch. */
+  rivalTaxPayWeeks: 9,
+
+  // --- owner decisions the later stages read (plan, section 14) ----------------------
+  /** Household savings pay into the investor pool. */
+  poolFromSavings: true,
+  /** Going public needs the paid securities course as well as the track record. */
+  ipoNeedsCourse: true,
+  /** What a default does: 'windUp' ends the company (for the player a forced reset with no bonus), 'rateOnly' only rates it D. */
+  insolvency: { rivals: 'windUp', player: 'windUp' } as { rivals: 'windUp' | 'rateOnly'; player: 'windUp' | 'rateOnly' },
+  /** After a forced reset a government grant tops the founder's restart money up to this. Our proposal, not yet confirmed. */
+  restartFloor: Math.round(K.startingInjection * 0.5),
+};
+
+export function termsOf(grade: Grade | undefined): GradeTerms {
+  return F.grades[grade ?? BBB];
+}
+/** The multiple a rating puts on the borrowing limit: exactly 1 at BBB and for an unrated company. */
+export function ltvMult(grade: Grade | undefined): number {
+  return termsOf(grade).ltvMult / F.grades[BBB].ltvMult;
+}
+/** Credit line interest above the base rate, as a fraction. `K.revolverSpread` itself at BBB, and moves with it. */
+export function revolverSpread(grade: Grade | undefined): number {
+  const bp = termsOf(grade).revolverBp - F.grades[BBB].revolverBp;
+  return bp === 0 ? K.revolverSpread : K.revolverSpread + bp / 10000;
+}
+/** Reads a value off a straight-line curve. */
+export function onCurve(points: Points, x: number): number {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    if (x <= x1) { const [x0, y0] = points[i - 1]; return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  }
+  return points[points.length - 1][1];
+}
+/** The grade a score earns before size limits and notches. Never D. */
+export function gradeFrom(score: number): Grade {
+  for (let g = 0; g < CCC; g++) if (score >= F.grades[g].scoreFrom) return g as Grade;
+  return CCC;
+}
+/** Best grade a company of this size can have. */
+export function sizeCeiling(assets: number): Grade {
+  for (const [under, grade] of F.sizeCaps) if (assets < under) return grade;
+  return 0;
+}

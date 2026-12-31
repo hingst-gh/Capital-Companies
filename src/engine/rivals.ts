@@ -10,6 +10,7 @@ import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { K } from '../data/constants.ts';
+import { F } from '../data/finance.ts'; // capital-markets:
 import { tunedRecipes } from '../data/balance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
@@ -166,7 +167,7 @@ export function entryStep(s: GameState): void {
 export function rivalStep(c: GameState): void {
   const tick = c.tick + 1;
   const l = c.ledger;
-  if (l.taxesDuePriorYear < 0 && c.tax.graceTicksLeft <= 2) {
+  if (l.taxesDuePriorYear < 0 && c.tax.graceTicksLeft <= F.rivalTaxPayWeeks) { // capital-markets: before an unpaid bill costs a notch
     const due = -l.taxesDuePriorYear;
     if (due <= l.cash + creditAvailable(c)) { post(l, { taxesDuePriorYear: due, cash: -due }, c.cf, 'operating'); if (c.gov) c.gov.taxesReceived += due; }
   }

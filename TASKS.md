@@ -271,3 +271,21 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Computer-run companies pay nothing for upgrades
 - [x] Control station, computerization, AI integration, special menu (measured with and without; none is always right); 122 tests
 - [ ] More upgrades: private label, cold storage, loading dock, signage for local services
+
+## Slice: capital markets core (docs/plans/capital-markets.md)
+Stage A: credit rating and rating-driven borrowing
+- [x] Every company, player and computer-run, is rated AAA to CCC each month on debt, interest cover, cash and profit (`src/engine/credit.ts`, tuning in `src/data/finance.ts`)
+- [x] The rating sets the credit line's rate and size; BBB equals the terms from before ratings, to the cent
+- [x] An overdraft, an unpaid prior-year tax bill over 2% of assets and a Government Tax Loan each cost grades; tax owed is kept as a monthly line
+- [x] New companies hold a provisional BBB for two years; scoring them on their opening losses starved sound start-ups of working credit
+- [x] Computer-run companies pay their yearly tax before it costs them a grade
+- [x] `creditView` and `ratingOf` for a later screen; the player's CFO reports each rating change with its main cause; 141 tests
+- [ ] Rating on the Finance screen; the App's three credit line rate labels still show the BBB rate
+
+Stage B: bonds and the investor pool
+- [ ] Investor pool funded from household savings, bond issues, coupons, secondary market, default check
+
+Stage C: shares, IPO, dividends, brokerage, reset settlement
+- [ ] Listings and fair value, rival dividends, personal brokerage
+- [ ] IPO gate: track record plus a paid securities course, which has to be added to the study list
+- [ ] Forced reset without a bonus when the player's company fails, with a government restart grant (grant is our proposal, to confirm)

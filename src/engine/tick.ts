@@ -6,6 +6,8 @@
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
+import { revolverSpread } from '../data/finance.ts'; // capital-markets:
+import { capitalStep, ensureCapital } from './capital.ts'; // capital-markets:
 import { FEATURE_RULES } from '../data/features.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
@@ -874,12 +876,14 @@ export function companiesOf(s: GameState): GameState[] {
 }
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
+  ensureCapital(s); // capital-markets:
+  for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
   for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -1541,7 +1545,7 @@ function close(run: Run, tick: number): void {
   if (dep) post(l, { depreciation: dep, accumDep: -dep });
   if (propertyTax) post(l, { propertyTax, taxesPayable: -propertyTax });
 
-  const interest = Math.round((-l.revolver * (K.baseRate + K.revolverSpread)) / K.ticksPerYear)
+  const interest = Math.round((-l.revolver * (K.baseRate + revolverSpread(s.credit?.grade))) / K.ticksPerYear) // capital-markets: the rating sets the spread
     + Math.round((-l.overdraft * (K.baseRate + K.overdraftSpread)) / K.ticksPerYear);
   if (interest) post(l, { interest, cash: -interest }, s.cf, 'operating');
   if (s.taxLoan.ticksLeft > 0 && l.taxLoan < 0) {
@@ -1654,6 +1658,7 @@ export function advanceTick(s: GameState): void {
     }
   }
   for (const run of runs) close(run, tick);
+  capitalStep(s, tick); // capital-markets: ratings, after every company has closed
   refreshPrices(s);
 }
 

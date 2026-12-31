@@ -1068,7 +1068,7 @@ describe('computer-run companies', () => {
     expect(adminRateAt(0.5)).toBeLessThan(adminRateAt(0.9));
     expect(s.facilities[0].laborValue).toBe(1);
     const capBefore = capacityOf(s.facilities[0], s.tick + 1);
-    for (let i = 0; i < 20; i++) build(s, 'F18', i % 3);
+    for (let i = 0; i < 30; i++) build(s, 'F18', i % 3);
     advance(s, K.buildTicks + 2);
     const over = complexity(s);
     expect(over.ratio).toBeGreaterThan(1.2);

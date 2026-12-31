@@ -23,8 +23,8 @@ export const K = {
   ticksPerQuarter: 12,
   ticksPerYear: 48,
 
-  startingPersonalCash: 400_000_00,
-  startingInjection: 350_000_00,
+  startingPersonalCash: 500_000_00,
+  startingInjection: 450_000_00,
 
   // --- tax -----------------------------------------------------------------
   corpTaxRate: 0.25,
@@ -173,12 +173,18 @@ export const K = {
   macroPeriodTicks: 144,
 
   // --- organisation ----------------------------------------------------------
-  cuCap: 12,
-  cuPerSite: 2,
+  /** A new founder's cap: five small buildings of one type fit; a plant with its own store takes most of it. */
+  cuCap: 28,
+  cuPerSite: 3,
   cuPerSiteLevel: 0.25,
-  cuPerFte: 4,
-  cuPerExtraRecipe: 2,
-  cuSectorPenalty: 0.15,
+  /** Every building after the first of one type weighs this share of the first (running wide). */
+  cuSiteRepeat: 0.5,
+  cuPerFte: 3,
+  /** Each further kind of facility, by the product's tier: farm or mine, utility, materials, finished goods, store or office. */
+  cuPerExtraKind: 8,
+  /** Each further product inside a kind the company already runs. */
+  cuPerExtraRecipe: 1.5,
+  cuSectorPenalty: 0.05,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,
   /** Admin rate of a company with almost no load. Equal to adminBaseRate means flat under the cap. */
@@ -416,7 +422,7 @@ export const K = {
   /** How fast the measured gap follows the latest week (0.1 = a tenth of the way each week). */
   basketGapBlend: 0.1,
   /** People a company brings to the realm for each point of Complexity it has put to use: 25 x a cap of 12 = 300 people, about 105 of them free to hire. */
-  popPerCu: 25,
+  popPerCu: 11,
   /** The realm's population changes by at most this share a week. */
   popMaxWeeklyChange: 0.02,
   /** On top of that, the last people in a city are dear: this share of the base wage is added as a labor tier runs out, on a steep curve. */

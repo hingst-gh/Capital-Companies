@@ -226,6 +226,17 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `rideCap` bot wrapper and `npm run playtest:reset [realMonths]`: on the combined game the bot resets at months 2.3, 3.6 and 4.3; after five months its skills are at 174% of a new founder's against 144% for one who stays
 - [ ] The first company takes the cautious bot 2.3 months, not 1; later companies take 3 to 5 weeks each rather than two months
 
+### What each span carries (Drenin, 2026-12-31): five buildings to start, wide is discounted, tall is costly
+- [x] Vertical: each further production step the company runs (the product's tier: farm or mine, utility, materials, finished goods, store or office) adds K.cuPerExtraKind 8; a further product inside a step adds K.cuPerExtraRecipe 1.5
+- [x] Footprint: a building weighs K.cuPerSite 3; every repeat of one type weighs half (K.cuSiteRepeat), in any city
+- [x] Workforce: K.cuPerFte 3 per Employee, no discount; carries more buildings or bigger ones
+- [x] Unrelated industries multiply the whole load by 5% each (K.cuSectorPenalty, was 15%), since a chain already pays for its steps
+- [x] Starting cap 28 (K.cuCap), K.popPerCu 11: five cafes 75%, five supermarkets 96%, food plant + supermarket 83%, farm + plant + supermarket 130%
+- [x] Starting money $500k with $450k put into the company (was $400k / $350k); a reset still puts in only the founder's own cash
+- [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
+- [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
+- [ ] Education by industry (paid courses, kept after a reset) lowering load inside its industry
+
 ## Machines on one number (Drenin 2026-12-31)
 - [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it
 - [x] Upkeep (the building's `maintFloor`, now effort 0 to 1) undoes at most K.machineUpkeepMaxUndo of a week's wear; parts cost K.machineRepairCostShare of the wear undone

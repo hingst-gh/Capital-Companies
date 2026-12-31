@@ -87,6 +87,36 @@ describe('the Complexity cap grows with the founder', () => {
   });
 });
 
+describe('what each kind of growth weighs', () => {
+  it('discounts repeats of one type, charges a little for a product of the same kind and a lot for a new step', () => {
+    const footprint = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); return complexity(g).parts; };
+    // Buildings under construction have no crew yet, so only buildings and what they make count here.
+    const one = footprint(['F18']);
+    const two = footprint(['F18', 'F18']);
+    expect(two.footprint - one.footprint).toBeCloseTo(K.cuPerSite * K.cuSiteRepeat, 9);
+    expect(two.vertical).toBe(0);
+    // A restaurant is another product of the same kind as a cafe, in the same industry.
+    const sameKind = footprint(['F18', 'F19']);
+    expect(sameKind.vertical).toBeCloseTo(K.cuPerExtraRecipe, 9);
+    expect(sameKind.footprint).toBeCloseTo(2 * K.cuPerSite, 9);
+    // A roastery supplying the cafe is a further step of the chain, still in the same industry.
+    const chain = footprint(['F12', 'F18']);
+    expect(chain.vertical).toBeCloseTo(K.cuPerExtraKind, 9);
+    expect(chain.vertical).toBeGreaterThan(4 * sameKind.vertical);
+    // A store from another industry adds the step and the spread across industries.
+    const mixed = footprint(['F15', 'C3']);
+    expect(mixed.vertical).toBeCloseTo(K.cuPerExtraKind * (1 + K.cuSectorPenalty), 9);
+  });
+  it('fits five small buildings of one type under a new founder\'s cap, a plant with its store too, and not a full chain', () => {
+    const ratio = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); advance(g, K.buildTicks + 2); return complexity(g).ratio; };
+    expect(ratio(['F18', 'F18', 'F18', 'F18', 'F18'])).toBeLessThan(0.9);
+    const pair = ratio(['F15', 'C3']);
+    expect(pair).toBeGreaterThan(0.6);
+    expect(pair).toBeLessThan(1);
+    expect(ratio(['F5', 'F15', 'C3'])).toBeGreaterThan(1.1);
+  }, 60_000);
+});
+
 describe('skill sets quality', () => {
   it('starts a newcomer below a seasoned company and passes it with expertise', () => {
     const g = newGame(1, rich);

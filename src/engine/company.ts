@@ -287,24 +287,27 @@ export function laborValueAt(ratio: number): number {
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
-  const recipes = new Set<ProductId>();
+  const built = s.facilities.map((f) => ({ recipe: f.recipe, level: f.level, crew: headcount(f) }));
+  // What the load would be with one more building.
+  if (extra) built.push(extra);
+  const count = new Map<ProductId, number>();
+  const tiers = new Set<string>();
   const domains = new Set<string>();
   let sites = 0;
   let labor = 0;
-  for (const f of s.facilities) {
-    recipes.add(f.recipe);
-    domains.add(RECIPES[f.recipe].domain);
-    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1));
-    labor += K.cuPerFte * headcount(f);
+  for (const b of built) {
+    // Running wide: every building after the first of one type weighs less, wherever it stands.
+    const nth = count.get(b.recipe) ?? 0;
+    count.set(b.recipe, nth + 1);
+    tiers.add(RECIPES[b.recipe].tier);
+    domains.add(RECIPES[b.recipe].domain);
+    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * (nth ? K.cuSiteRepeat : 1);
+    labor += K.cuPerFte * b.crew;
   }
-  if (extra) {
-    // What the load would be with one more building.
-    recipes.add(extra.recipe);
-    domains.add(RECIPES[extra.recipe].domain);
-    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (extra.level - 1));
-    labor += K.cuPerFte * extra.crew;
-  }
-  const vertical = K.cuPerExtraRecipe * Math.max(0, recipes.size - 1);
+  // Running tall: each further kind of facility (farm or mine, utility, materials plant, goods plant, store or
+  // office) weighs heavily, each further product inside a kind lightly. This is what makes self-supply a choice.
+  const kinds = Math.max(0, tiers.size - 1);
+  const vertical = K.cuPerExtraKind * kinds + K.cuPerExtraRecipe * Math.max(0, count.size - 1 - kinds);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
   const total = parts.workforce + parts.footprint + parts.vertical;

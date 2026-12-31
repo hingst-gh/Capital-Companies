@@ -6,6 +6,8 @@ import { K } from '../data/constants.ts';
 import { F, SHARE } from '../data/finance.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Span } from '../engine/index.ts';
+import { CompanyButton } from './Company.tsx';
+import type { OpenCompany } from './Company.tsx';
 import { DividendWindow, SellSharesWindow } from './Funding.tsx';
 import { Chev, Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, ShareStepper, Stepper, Strip, Table, To, Window, briefName, count, fewShares, gradeTone, many, manyShares, money, niceStep, one, partText, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
 import type { Act, Cell, KitPrefs, SetUi } from './kit.tsx';
@@ -15,12 +17,12 @@ type Side = 'buy' | 'sell';
 /** An order window to open: a company's key or a bond's number. */
 export type Order = { kind: 'share'; key: string; side: Side } | { kind: 'bond'; id: number; side: Side };
 
-export function MeScreens({ s, ui, setUi, act, openFunding }: { s: GameState; ui: KitPrefs; setUi: SetUi; act: Act; openFunding: () => void }) {
+export function MeScreens({ s, ui, setUi, act, openFunding, openCompany }: { s: GameState; ui: KitPrefs; setUi: SetUi; act: Act; openFunding: () => void; openCompany: OpenCompany }) {
   const cur = ui.me && TABS.includes(ui.me) ? ui.me : 'WEALTH', [order, setOrder] = useState<Order | null>(null);
   return (
     <>
-      {cur === 'WEALTH' && <Wealth s={s} ui={ui} act={act} openOrder={setOrder} openFunding={openFunding} openInvest={() => setUi({ me: 'INVEST' })} />}
-      {cur === 'INVEST' && <Invest s={s} openOrder={setOrder} />}
+      {cur === 'WEALTH' && <Wealth s={s} ui={ui} act={act} openOrder={setOrder} openFunding={openFunding} openInvest={() => setUi({ me: 'INVEST' })} openCompany={openCompany} />}
+      {cur === 'INVEST' && <Invest s={s} openOrder={setOrder} openCompany={openCompany} />}
       {cur === 'SKILLS' && <Skills s={s} act={act} />}
       {cur === 'RESET' && <Reset s={s} act={act} />}
       {order?.kind === 'share' && <ShareOrder key={order.key} s={s} act={act} company={order.key} start={order.side} onClose={() => setOrder(null)} />}
@@ -34,7 +36,7 @@ const gainTone = (x: number): string => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
 
 // --- wealth ---------------------------------------------------------------------------------------------------------
-function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameState; ui: KitPrefs; act: Act; openOrder: (o: Order) => void; openFunding: () => void; openInvest: () => void }) {
+function Wealth({ s, ui, act, openOrder, openFunding, openInvest, openCompany }: { s: GameState; ui: KitPrefs; act: Act; openOrder: (o: Order) => void; openFunding: () => void; openInvest: () => void; openCompany: OpenCompany }) {
   const v = E.wealthView(s), [sel, setSel] = useState<string | null>(null), [win, setWin] = useState<'dividend' | 'sell' | null>(null), name = briefName(E.companyNameOf(s)), listed = v.ownStakeAt === 'market';
   const idOf = (r: E.WealthRow) => r.kind + r.id, row = v.rows.find((r) => idOf(r) === sel), move = (id: E.MoneyMove['id']) => v.moves.find((m) => m.id === id)!;
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null);
@@ -50,7 +52,7 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
         ['Income', money(v.income), 'a year'], ['Gain', money(v.gain, true), v.gainPct === null ? 'no holdings' : pct(v.gainPct, 1, true), v.gainPct === null ? '' : gainTone(v.gainPct)],
       ]} />} dock={
         sel === 'inject' ? <InjectPanel s={s} act={act} onClose={close} />
-          : row && <HoldingPanel s={s} v={v} row={row} name={name} onClose={close} foot={
+          : row && <HoldingPanel s={s} v={v} row={row} name={name} onClose={close} openCompany={openCompany} foot={
             row.kind === 'cash' ? <><button className="btn" onClick={openInvest}>INVEST IT</button><button className="btn" onClick={() => setSel('inject')}>PUT INTO COMPANY</button></>
               : row.kind === 'own' ? <button className="btn" onClick={openFunding}>OPEN FUNDING</button>
               : row.kind === 'share' ? <><button className="btn" onClick={() => openOrder({ kind: 'share', key: row.id, side: 'buy' })}>BUY MORE</button><button className="btn" onClick={() => openOrder({ kind: 'share', key: row.id, side: 'sell' })}>SELL</button></>
@@ -78,10 +80,11 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
     </>
   );
 }
-function HoldingPanel({ s, v, row, name, foot, onClose }: { s: GameState; v: E.WealthView; row: E.WealthRow; name: string; foot: ReactNode; onClose: () => void }) {
+function HoldingPanel({ s, v, row, name, foot, onClose, openCompany }: { s: GameState; v: E.WealthView; row: E.WealthRow; name: string; foot: ReactNode; onClose: () => void; openCompany: OpenCompany }) {
   const p = E.portfolioView(s), held = row.kind === 'share' ? p.shares.find((x) => x.key === row.id) : row.kind === 'bond' ? p.bonds.find((x) => String(x.id) === row.id) : undefined, own = E.ownStake(s);
   return (
     <Panel title={row.kind === 'own' ? `${name} stake` : row.name} cue={`${pct(row.share)} of your wealth`} onClose={onClose} foot={foot}>
+      {(row.kind === 'share' || (row.kind === 'own' && own.listed)) && <CompanyButton onClick={() => openCompany({ key: row.kind === 'own' ? 'you' : row.id, from: 'WEALTH', start: 'total' })} />}
       {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into this company so far">{usd(v.entry.putIn)}</Ln><Ln kind="s" label="of that, tax on the way in">{usd(v.entry.paid)}</Ln><Ln label="May still go in tax-free">{usd(v.entry.left)}</Ln><Ln label="Dividends it paid you so far">{usd(v.dividendsHere)}</Ln></>}
       {row.kind === 'own' && <>
         <Ln label="You hold">{own.listed ? `${shares(own.held)} of ${shares(own.shares)} shares` : 'all of it'}</Ln>
@@ -113,7 +116,7 @@ function InjectPanel({ s, act, onClose }: { s: GameState; act: Act; onClose: () 
 
 // --- investing ------------------------------------------------------------------------------------------------------
 const FIRST = 7;
-function Invest({ s, openOrder }: { s: GameState; openOrder: (o: Order) => void }) {
+function Invest({ s, openOrder, openCompany }: { s: GameState; openOrder: (o: Order) => void; openCompany: OpenCompany }) {
   const v = E.brokerageView(s), [list, setList] = useState<'all' | 'shares' | 'bonds'>('all'), [all, setAll] = useState(false), [allBonds, setAllBonds] = useState(false), [sel, setSel] = useState<string | null>(null);
   // Held first, the largest part on top; the rest in realm order. The own company's shares are traded under FIN, not here.
   const companies = v.companies.filter((c) => c.runBy !== 'you').sort((a, b) => b.part - a.part), bonds = [...v.bonds].sort((a, b) => b.mine - a.mine);
@@ -125,7 +128,7 @@ function Invest({ s, openOrder }: { s: GameState; openOrder: (o: Order) => void 
       ['Own cash', money(v.ownCash), 'to invest'], ['Cost you', money(v.cost), many(v.holdings, 'holding')],
       ['Sells for', money(v.sellsFor), v.gainPct === null ? 'nothing yet' : pct(v.gainPct, 1, true), v.gainPct === null ? '' : gainTone(v.gainPct)], ['Received', money(v.received), 'in all'],
     ]} /><div style={{ flex: 'none', padding: '6px 12px', borderBottom: '1px solid var(--line)' }}><Choice label="Show" value={list} set={(x) => { setList(x); close(); }} options={[['all', 'ALL'], ['shares', `SHARES ${companies.length}`], ['bonds', `BONDS ${bonds.length}`]]} /></div></>}
-      dock={company ? <CompanyPanel s={s} c={company} onClose={close} openOrder={openOrder} /> : bond ? <BondPanel s={s} b={bond} onClose={close} openOrder={openOrder} /> : undefined}>
+      dock={company ? <CompanyPanel s={s} c={company} onClose={close} openOrder={openOrder} openCompany={openCompany} /> : bond ? <BondPanel s={s} b={bond} onClose={close} openOrder={openOrder} openCompany={openCompany} /> : undefined}>
       {list !== 'bonds' && <>
         <Sec title="Shares" right={`computer-run: own up to ${pct(v.ownershipCap, 0)}`} />
         <Table cols={[['Company', 37], ['Price', 19], ['Year', 17], ['Pays', 12], ['Yours', 15]]}>
@@ -149,10 +152,11 @@ function Invest({ s, openOrder }: { s: GameState; openOrder: (o: Order) => void 
   );
 }
 const Grade = ({ name }: { name: string }) => <span className={'mono ' + gradeTone(name)} style={{ fontSize: 11 }}>{name}</span>;
-function CompanyPanel({ s, c, onClose, openOrder }: { s: GameState; c: E.CompanyRow; onClose: () => void; openOrder: (o: Order) => void }) {
+function CompanyPanel({ s, c, onClose, openOrder, openCompany }: { s: GameState; c: E.CompanyRow; onClose: () => void; openOrder: (o: Order) => void; openCompany: OpenCompany }) {
   const v = E.shareView(s, c.key), mine = E.portfolioView(s).shares.find((x) => x.key === c.key);
   return (
     <Panel title={c.name} cue={<>rated <Grade name={c.gradeName} /></>} onClose={onClose} foot={<><button className="btn" onClick={() => openOrder({ kind: 'share', key: c.key, side: 'buy' })}>BUY</button><button className="btn" disabled={c.mine <= 0} onClick={() => openOrder({ kind: 'share', key: c.key, side: 'sell' })}>SELL</button></>}>
+      <CompanyButton onClick={() => openCompany({ key: c.key, from: 'INVEST', start: 'share' })} />
       <Ln label="Run by">{c.runBy === 'computer' ? 'the computer, no takeovers' : 'another player'}</Ln>
       <Ln label="The whole company is worth">{c.worthless ? 'less than it owes' : usd(v?.fair ?? 0)}</Ln>
       <Ln label="You could buy, this week">{manyShares(c.canBuy)}</Ln>
@@ -161,10 +165,11 @@ function CompanyPanel({ s, c, onClose, openOrder }: { s: GameState; c: E.Company
     </Panel>
   );
 }
-function BondPanel({ s, b, onClose, openOrder }: { s: GameState; b: E.BondRow; onClose: () => void; openOrder: (o: Order) => void }) {
+function BondPanel({ s, b, onClose, openOrder, openCompany }: { s: GameState; b: E.BondRow; onClose: () => void; openOrder: (o: Order) => void; openCompany: OpenCompany }) {
   const mine = E.portfolioView(s).bonds.find((x) => x.id === b.id);
   return (
     <Panel title={`${b.name} bond`} cue={<>rated <Grade name={b.gradeName} /></>} onClose={onClose} foot={<><button className="btn" disabled={b.issuer === 'you'} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'buy' })}>BUY</button><button className="btn" disabled={b.mine <= 0} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'sell' })}>SELL</button></>}>
+      <CompanyButton onClick={() => openCompany({ key: b.issuer, from: 'INVEST', start: 'total' })} />
       <Ln label="Yearly interest on each $100">{rate(b.coupon)}</Ln><Ln label="Earns a year, bought now and held to the end">{rate(b.yield)}</Ln>
       <Ln label="Paid back in">{timeLeft(b.weeksLeft)}</Ln><Ln label="On offer">{usd(b.onOffer)}</Ln>
       {mine ? <Ln label={`Your ${usd(b.mine)} cost · would sell for`}>{usd(mine.cost)} · <span className={gainTone(mine.worth - mine.cost)}>{usd(mine.worth)}</span></Ln> : <Ln label="You hold">none</Ln>}
@@ -173,7 +178,7 @@ function BondPanel({ s, b, onClose, openOrder }: { s: GameState; b: E.BondRow; o
 }
 const SIDES: [Side, string][] = [['buy', 'BUY'], ['sell', 'SELL']];
 /** An order for a company's shares. When the engine says it goes past half, the whole takeover is listed with it. */
-function ShareOrder({ s, act, company, start, onClose }: { s: GameState; act: Act; company: string; start: Side; onClose: () => void }) {
+export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; act: Act; company: string; start: Side; onClose: () => void }) {
   const [side, setSide] = useState<Side>(start), [typed, setTyped] = useState<number | null>(null), [by, setBy] = useState<'shares' | 'money'>('shares'), [dollars, setDollars] = useState(1000);
   const row = E.brokerageView(s).companies.find((c) => c.key === company), base = useMemo(() => E.shareOrderPreview(s, company, 0, side), [s, s.tick, s.personal.cash, company, side]);
   const limit = side === 'buy' ? base.weekLeft : base.held, step = niceStep(Math.max(base.most, 1)), mostDollars = side === 'buy' ? Math.floor(base.mostCash / 100) : Math.ceil(base.mostCash / 100), n = by === 'money' ? (side === 'sell' && dollars === mostDollars ? base.most : E.sharesForMoney(s, company, dollars * 100, side)) : typed ?? Math.min(base.most, step * 10);

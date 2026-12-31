@@ -175,3 +175,34 @@ input.val { text-decoration: underline dotted var(--muted); text-underline-offse
 .six { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--panel); }
 .six .btn { background: var(--bg); padding: 0 4px; }
 .app [tabindex]:focus-visible, .app button:focus-visible, .app input:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+
+/* --- One company (Company.tsx) --- */
+.co-head { flex: none; display: flex; align-items: center; height: 44px; border-bottom: 1px solid var(--line); }
+.co-head button { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 11px 0 9px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--sub); font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; }
+.co-head div { flex: 1; min-width: 0; padding: 0 12px 0 10px; line-height: 1.3; }
+.co-head h1, .co-head span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-head h1 { font-size: 13px; font-weight: 600; }
+.co-head span { font-size: 11px; color: var(--muted); }
+.co-sec { flex: none; display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 12px; }
+.co-sec h2 { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); font-weight: 600; }
+.co-sec > div > span, .co-right { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.co-sec .seg { flex: none; width: 196px; }
+.figs { flex: none; }
+.figs thead th:nth-child(2) { color: var(--amber); }
+.t.fx tr.band th { height: 22px; padding: 0 4px 0 6px; background: var(--panel); font-family: var(--mono); font-size: 11px; letter-spacing: 0.03em; color: var(--muted); }
+.band th > span { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.band th > span > span:first-child { text-transform: uppercase; }
+.band th > span > span:last-child { letter-spacing: 0; }
+.ratios { border-top: 1px solid var(--line); }
+.ratios .t.fx.low th, .ratios .t.fx.low td { height: 28px; }
+.ratios .t.fx.low tr:last-child > * { border-bottom: 0; }
+.co-note { margin: 0; padding: 6px 12px 10px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.stmt { flex: none; padding-bottom: 8px; }
+.stmt .t.fx.low th, .stmt .t.fx.low td { height: 27px; }
+.stmt .t.fx.low thead th { height: auto; }
+.stmt .in { padding-left: 10px; color: var(--sub); }
+.co-hold { flex: none; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 2px 8px 2px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.co-hold > div { flex: 1; min-width: 0; font-size: 12px; line-height: 1.35; white-space: nowrap; }
+.co-hold small { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.co-hold .btn { width: 92px; font-size: 11px; } .co-hold .btn.go { width: 112px; }
+.more.way-in { padding: 0; border-bottom: 1px solid var(--line); color: var(--text); }

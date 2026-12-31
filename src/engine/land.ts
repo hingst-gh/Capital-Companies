@@ -6,7 +6,7 @@ import type { DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { DISTRICT_IDS, LAND, landUnits, roundUnits } from '../data/land.ts';
 import { creditAvailable } from './company.ts';
-import { districtOf, landValue, quoteLand, saleProceeds, weeklyRent } from './districts.ts';
+import { blockRent, districtOf, landValue, quoteLand, saleProceeds, weeklyRent } from './districts.ts';
 import { post } from './ledger.ts';
 import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
@@ -149,7 +149,7 @@ export function settlePlot(s: GameState, p: Plot, need: number, tenure: Tenure):
 export function chargeLand(s: GameState): void {
   let rent = 0, tax = 0;
   for (const f of s.facilities) {
-    const r = f.land ? weeklyRent(f.land.rented, f.land.rent) : 0;
+    const r = s.ai ? Math.round(blockRent(s, f.recipe, f.level, f.city ?? 0) * (f.count ?? 1)) : f.land ? weeklyRent(f.land.rented, f.land.rent) : 0;
     if (r <= 0) continue;
     rent += r;
     const site = sitePnlOf(f);

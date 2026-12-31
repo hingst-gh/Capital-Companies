@@ -11,7 +11,7 @@ import { dateOf } from './ledger.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
-import { defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
+import { blockRent, defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
@@ -181,6 +181,10 @@ export function replaceBelowOf(f: Facility): number { return f.replaceBelowQ ?? 
 export function shellCost(recipe: ProductId, level: number, k: number, district?: DistrictId): number {
   const all = capexFor(recipe, level, k);
   return Math.round((all - machinePart(recipe, all) - landRef(recipe) * level) * misfitFactor(recipe, district));
+}
+/** What one computer-run building costs without its land. Their blocks rent the land they stand on. */
+export function blockCost(recipe: ProductId, level: number, k: number): number {
+  return capexFor(recipe, level, k) - landRef(recipe) * level;
 }
 /** The part of a catalog price that is machines. */
 function machinePart(recipe: ProductId, capex: number): number {
@@ -524,8 +528,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // The land is bought at today's price or rented by the week. A building we already run holds its land, so nothing is added to our share.
   const need = landUnits(recipe, level);
   const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need : 0);
-  const land = lot && tenure === 'buy' ? lot.cost : 0, rent = lot && tenure === 'rent' ? lot.weekly : 0;
-  const capex = (s.ai ? capexFor(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level);
+  const land = lot && tenure === 'buy' ? lot.cost : 0, rent = !lot ? blockRent(s, recipe, level, city) : tenure === 'rent' ? lot.weekly : 0;
+  const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level);
   // The shell is written down over twenty years, the machines on their own five-year clock. Land is not written down.
   const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines - land) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;

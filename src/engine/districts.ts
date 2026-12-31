@@ -142,6 +142,11 @@ export function recountLand(s: GameState): void {
 /** Land a computer-run block stands on. It is worked out from the block, never stored. */
 export function blockUnits(f: Facility): number { return landUnits(f.recipe, f.level) * (f.count ?? 1); }
 
+/** A week's rent for the land of one computer-run building: its footprint at the published price of its home district. */
+export function blockRent(s: GameState, recipe: ProductId, level: number, city: number): number {
+  return (landUnits(recipe, level) * landPrice(s, city, homeDistrict(recipe)) * LAND.rentYield) / K.ticksPerYear;
+}
+
 /** Publishes next week's land prices, part of the way to what today's use asks for (all of the way with `settle`), and reprices the player's leases. */
 export function publishLand(s: GameState, opts: { settle?: boolean } = {}): void {
   s.cities?.forEach((c, city) => {

@@ -7,7 +7,7 @@ import { F, SHARE } from '../data/finance.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Span } from '../engine/index.ts';
 import { DividendWindow, SellSharesWindow } from './Funding.tsx';
-import { Chev, Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, ShareStepper, Stepper, Strip, Table, To, Window, briefName, count, gradeTone, many, manyShares, money, niceStep, one, partText, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
+import { Chev, Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, ShareStepper, Stepper, Strip, Table, To, Window, briefName, count, fewShares, gradeTone, many, manyShares, money, niceStep, one, partText, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
 import type { Act, Cell, KitPrefs, SetUi } from './kit.tsx';
 
 const TABS = ['WEALTH', 'INVEST', 'SKILLS', 'RESET'];
@@ -39,7 +39,7 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
   const idOf = (r: E.WealthRow) => r.kind + r.id, row = v.rows.find((r) => idOf(r) === sel), move = (id: E.MoneyMove['id']) => v.moves.find((m) => m.id === id)!;
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null);
   const sub = (r: E.WealthRow): string => r.kind === 'cash' ? 'ready to spend' : r.kind === 'own' ? (listed ? `${pct(r.part)} · book ${money(r.book ?? 0)}` : `${pct(r.part)} · at book value`)
-    : r.kind === 'share' ? `${shares(r.units)} shares, ${partText(r.part ?? 0)}` : `${usd(r.units)}, ${timeLeft(r.weeksLeft ?? 0)} left`;
+    : r.kind === 'share' ? `${fewShares(r.units)} shares, ${partText(r.part ?? 0)}` : `${usd(r.units)}, ${timeLeft(r.weeksLeft ?? 0)} left`;
   const inject = move('inject'), dividend = move('dividend'), sell = move('sell');
   const moved = (c: number, off: boolean): Cell => (off ? { text: '–' } : { text: money(c, true), tone: gainTone(c) });
   const read = `${v.cashShare > 0.5 ? 'Most of what you own is cash, which earns nothing.' : `${pct(v.rows[1].share, 0)} of what you own is ${name}, so your wealth moves with it.`} ${v.income > 0 ? `Your holdings brought in ${money(v.income)} over the last year.` : 'Nothing you own has paid you in the last year.'}`;
@@ -50,7 +50,7 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
         ['Income', money(v.income), 'a year'], ['Gain', money(v.gain, true), v.gainPct === null ? 'no holdings' : pct(v.gainPct, 1, true), v.gainPct === null ? '' : gainTone(v.gainPct)],
       ]} />} dock={
         sel === 'inject' ? <InjectPanel s={s} act={act} onClose={close} />
-          : row && <HoldingPanel s={s} row={row} name={name} onClose={close} foot={
+          : row && <HoldingPanel s={s} v={v} row={row} name={name} onClose={close} foot={
             row.kind === 'cash' ? <><button className="btn" onClick={openInvest}>INVEST IT</button><button className="btn" onClick={() => setSel('inject')}>PUT INTO COMPANY</button></>
               : row.kind === 'own' ? <button className="btn" onClick={openFunding}>OPEN FUNDING</button>
               : row.kind === 'share' ? <><button className="btn" onClick={() => openOrder({ kind: 'share', key: row.id, side: 'buy' })}>BUY MORE</button><button className="btn" onClick={() => openOrder({ kind: 'share', key: row.id, side: 'sell' })}>SELL</button></>
@@ -67,9 +67,9 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
         </Table></div>
         <Sec title="Move money across" right={`company cash ${money(v.companyCash)}`} />
         <Table cols={[['Action', 31], ['Most now', 23], ['Your cash', 27], ['You hold', 19]]}>
-          <Row sel={sel === 'inject'} tap={() => pick('inject')} head={{ text: 'Put cash in', sub: listed ? 'for new shares' : 'adds to its equity' }} cells={[money(inject.most), moved(inject.ownCash, inject.most <= 0), pct(inject.partAfter)]} />
+          <Row sel={sel === 'inject'} tap={() => pick('inject')} head={{ text: 'Put cash in', sub: v.entry.left > 0 ? `${short(v.entry.left)} tax-free` : 'taxed on the way in' }} cells={[{ text: money(inject.most), sub: inject.tax > 0 ? `tax ${short(inject.tax)}` : undefined, subTone: 'amber' }, moved(inject.ownCash, inject.most <= 0), pct(inject.partAfter)]} />
           <Row tap={() => { close(); setWin('dividend'); }} head={{ text: 'Pay a dividend', sub: dividend.outsidePart > 0 ? `${pct(dividend.outsidePart)} goes outside` : 'all of it is yours' }} cells={[money(dividend.most), moved(dividend.ownCash, dividend.most <= 0), pct(dividend.partAfter)]} />
-          <Row tap={() => { close(); setWin('sell'); }} head={{ text: 'Sell your shares', sub: listed ? 'and still keep control' : 'once the company is public' }} cells={[shares(sell.most), moved(sell.ownCash, sell.most <= 0), pct(sell.partAfter)]} />
+          <Row tap={() => { close(); setWin('sell'); }} head={{ text: 'Sell your shares', sub: listed ? 'and still keep control' : 'once it is public' }} cells={[fewShares(sell.most), moved(sell.ownCash, sell.most <= 0), pct(sell.partAfter)]} />
         </Table>
         {ui.notes && <ExecRead role="CFO" text={read} />}
       </Screen>
@@ -78,11 +78,11 @@ function Wealth({ s, ui, act, openOrder, openFunding, openInvest }: { s: GameSta
     </>
   );
 }
-function HoldingPanel({ s, row, name, foot, onClose }: { s: GameState; row: E.WealthRow; name: string; foot: ReactNode; onClose: () => void }) {
+function HoldingPanel({ s, v, row, name, foot, onClose }: { s: GameState; v: E.WealthView; row: E.WealthRow; name: string; foot: ReactNode; onClose: () => void }) {
   const p = E.portfolioView(s), held = row.kind === 'share' ? p.shares.find((x) => x.key === row.id) : row.kind === 'bond' ? p.bonds.find((x) => String(x.id) === row.id) : undefined, own = E.ownStake(s);
   return (
     <Panel title={row.kind === 'own' ? `${name} stake` : row.name} cue={`${pct(row.share)} of your wealth`} onClose={onClose} foot={foot}>
-      {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into this company so far">{usd(s.personal.invested)}</Ln><Ln label="Dividends it paid you so far">{usd(s.personal.dividends)}</Ln></>}
+      {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into this company so far">{usd(v.entry.putIn)}</Ln><Ln kind="s" label="of that, tax on the way in">{usd(v.entry.paid)}</Ln><Ln label="May still go in tax-free">{usd(v.entry.left)}</Ln><Ln label="Dividends it paid you so far">{usd(v.dividendsHere)}</Ln></>}
       {row.kind === 'own' && <>
         <Ln label="You hold">{own.listed ? `${shares(own.held)} of ${shares(own.shares)} shares` : 'all of it'}</Ln>
         {own.listed && <Ln label={`Worth at ${price(own.price ?? 0)} a share`}>{usd(own.market ?? 0)}</Ln>}
@@ -102,7 +102,8 @@ function InjectPanel({ s, act, onClose }: { s: GameState; act: Act; onClose: () 
   return (
     <Panel title="Put cash in" cue={`own cash ${usd(s.personal.cash)}`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E.inject(s, n * 100))}>PUT IN {usd(n * 100)}</button>}>
       <Stepper label="Amount" note={p.newShares > 0 ? `for ${shares(p.newShares)} new shares` : 'yours to the company'} value={n} set={setN} step={niceStep(most)} max={most} most={most} show={(x) => '$' + count(x)} />
-      <Ln label={<>Tax on money put in <span className="muted">· the next {usd(p.freeLeft)} is free, counted over this company's life</span></>} tone={p.tax > 0 ? 'amber' : undefined}>{usd(p.tax)}</Ln>
+      <Ln label="Tax on the way in" tone={p.tax > 0 ? 'amber' : undefined}>{usd(p.tax)}</Ln><Ln label="Reaches the company">{usd(p.reaches)}</Ln>
+      <Ln label="Still tax-free, before this">{usd(p.freeLeft)}</Ln><Ln label="Tax paid so far, over this company's life">{usd(p.taxPaid)}</Ln>
       <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln><Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
       <Ln label="Your part of the company"><To from={pct(p.partBefore)} to={pct(p.partAfter)} tone="good" /></Ln>
       {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}
@@ -128,7 +129,7 @@ function Invest({ s, openOrder }: { s: GameState; openOrder: (o: Order) => void 
       {list !== 'bonds' && <>
         <Sec title="Shares" right={`computer-run: own up to ${pct(v.ownershipCap, 0)}`} />
         <Table cols={[['Company', 37], ['Price', 19], ['Year', 17], ['Pays', 12], ['Yours', 15]]}>
-          {shown.map((c) => <Row key={c.key} sel={sel === 's' + c.key} tap={() => pick('s' + c.key)} head={{ text: <>{c.name} <Grade name={c.gradeName} /></>, sub: c.mine > 0 ? `${shares(c.mine)} shares` : undefined }}
+          {shown.map((c) => <Row key={c.key} sel={sel === 's' + c.key} tap={() => pick('s' + c.key)} head={{ text: <>{c.name} <Grade name={c.gradeName} /></>, sub: c.mine > 0 ? `${fewShares(c.mine)} shares` : undefined }}
             cells={[c.worthless ? 'none' : price(c.price), c.yearChange === null ? '–' : { text: pct(c.yearChange, 1, true), tone: gainTone(c.yearChange) }, c.dividendYield === null ? '–' : pct(c.dividendYield), c.mine > 0 ? { text: partText(c.part), tone: 'amber' } : '–']} />)}
         </Table>
         {!companies.length && <div className="pad sub">No company has its shares on the market.</div>}
@@ -152,10 +153,10 @@ function CompanyPanel({ s, c, onClose, openOrder }: { s: GameState; c: E.Company
   const v = E.shareView(s, c.key), mine = E.portfolioView(s).shares.find((x) => x.key === c.key);
   return (
     <Panel title={c.name} cue={<>rated <Grade name={c.gradeName} /></>} onClose={onClose} foot={<><button className="btn" onClick={() => openOrder({ kind: 'share', key: c.key, side: 'buy' })}>BUY</button><button className="btn" disabled={c.mine <= 0} onClick={() => openOrder({ kind: 'share', key: c.key, side: 'sell' })}>SELL</button></>}>
-      <Ln label="Run by">{c.runBy === 'computer' ? 'the computer' : 'another player'}</Ln>
+      <Ln label="Run by">{c.runBy === 'computer' ? 'the computer, no takeovers' : 'another player'}</Ln>
       <Ln label="The whole company is worth">{c.worthless ? 'less than it owes' : usd(v?.fair ?? 0)}</Ln>
       <Ln label="You could buy, this week">{manyShares(c.canBuy)}</Ln>
-      {c.capRoom !== null && <Ln label={`Left for you, as one player may own ${pct(F.aiOwnershipCap, 0)}`}>{c.capRoom > 0 ? manyShares(c.capRoom) : 'none'}</Ln>}
+      {c.capRoom !== null && <Ln label={`Left for you under the ${pct(F.aiOwnershipCap, 0)} limit`}>{c.capRoom > 0 ? manyShares(c.capRoom) : 'none'}</Ln>}
       {mine ? <><Ln label={`Your ${manyShares(c.mine)} cost`}>{usd(mine.cost)}</Ln><Ln label="They would sell for" tone={gainTone(mine.worth - mine.cost)}>{usd(mine.worth)}</Ln></> : <Ln label="You hold">none</Ln>}
     </Panel>
   );
@@ -175,23 +176,23 @@ const SIDES: [Side, string][] = [['buy', 'BUY'], ['sell', 'SELL']];
 function ShareOrder({ s, act, company, start, onClose }: { s: GameState; act: Act; company: string; start: Side; onClose: () => void }) {
   const [side, setSide] = useState<Side>(start), [typed, setTyped] = useState<number | null>(null), [by, setBy] = useState<'shares' | 'money'>('shares'), [dollars, setDollars] = useState(1000);
   const row = E.brokerageView(s).companies.find((c) => c.key === company), base = useMemo(() => E.shareOrderPreview(s, company, 0, side), [s, s.tick, s.personal.cash, company, side]);
-  const limit = side === 'buy' ? base.weekLeft : base.held, step = niceStep(Math.max(base.most, 1)), n = by === 'money' ? E.sharesForMoney(s, company, dollars * 100, side) : typed ?? Math.min(base.most, step * 10);
+  const limit = side === 'buy' ? base.weekLeft : base.held, step = niceStep(Math.max(base.most, 1)), mostDollars = side === 'buy' ? Math.floor(base.mostCash / 100) : Math.ceil(base.mostCash / 100), n = by === 'money' ? (side === 'sell' && dollars === mostDollars ? base.most : E.sharesForMoney(s, company, dollars * 100, side)) : typed ?? Math.min(base.most, step * 10);
   // A takeover is worked out on a copy of the whole realm, so only when something it depends on has changed.
   const p = useMemo(() => E.shareOrderPreview(s, company, n, side), [s, s.tick, s.personal.cash, s.ledger.cash, s.ledger.revolver, base.held, base.weekLeft, company, n, side]);
   const t = p.takeover, name = briefName(E.companyNameOf(s)), over = p.partAfter > 0.5, buy = side === 'buy';
-  const refusal = n <= 0 ? (base.most > 0 ? 'Enter a number of shares' : E.shareOrderPreview(s, company, 1, side).refusal ?? p.refusal) : p.refusal;
+  const refusal = n <= 0 ? (base.most > 0 ? (by === 'money' ? 'Enter a larger amount' : 'Enter a number of shares') : E.shareOrderPreview(s, company, 1, side).refusal ?? p.refusal) : p.refusal;
   const past = `Past 50% ${name} takes it over. Its founder is paid in cash, ${pct(F.controlPremium, 0)} above the market value, and all other shares become shares of ${name}.`;
   if (!row) return null;
   return (
     <Window title={`${p.name} · shares`} cue="trades at once" onClose={onClose} strip={<Strip cells={[
       ['Price', row.worthless ? 'none' : price(row.price), row.yearChange === null ? 'no year yet' : `${pct(row.yearChange, 1, true)} year`, row.yearChange === null ? '' : gainTone(row.yearChange)], ['Run by', row.runBy === 'computer' ? 'computer' : row.runBy === 'you' ? 'you' : 'a player', `rated ${row.gradeName}`],
-      ['You hold', partText(p.partBefore), shares(p.held)], ['After', partText(p.partAfter), over ? 'over half' : shares(p.heldAfter), over ? 'amber' : '', over ? 'amber' : ''],
+      ['You hold', partText(p.partBefore), fewShares(p.held)], ['After', partText(p.partAfter), over ? 'over half' : fewShares(p.heldAfter), over ? 'amber' : '', over ? 'amber' : ''],
     ]} />} confirm={{ label: t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${manyShares(n).toUpperCase()}`, refusal, run: () => doing(act, onClose)(buy ? E.buyShares(s, company, n, { confirmTakeover: p.crossesControl }) : E.sellShares(s, company, n)) }}>
       <div style={{ padding: '7px 0 2px' }}><Choice label="Side" value={side} set={(x) => { setSide(x); setTyped(null); }} options={SIDES} /></div>
       <div style={{ padding: '4px 0 2px' }}><Choice label="Order by" value={by} set={setBy} options={[['shares', 'BY SHARES'], ['money', 'BY AMOUNT']]} /></div>
       {by === 'shares' ? <ShareStepper label={buy ? 'Shares to buy' : 'Shares to sell'} note={buy ? `${shares(base.weekLeft)} left this week (${pct(F.buyPerTick, 0)})` : `you hold ${shares(p.held)}`} value={n} set={setTyped} step={step} max={limit} most={base.most} />
-        : <Stepper label={buy ? 'Spend, at most' : 'Raise, at most'} note={`that ${buy ? 'buys' : 'sells'} ${manyShares(n)}`} value={dollars} set={setDollars} step={niceStep(Math.max(dollars, 1000))} show={(x) => '$' + count(x)} />}
-      {buy && base.capRoom !== null && <Ln label={`Left for you, as one player may own ${pct(F.aiOwnershipCap, 0)}`}>{base.capRoom > 0 ? manyShares(base.capRoom) : 'none'}</Ln>}
+        : <Stepper label={buy ? 'Spend, at most' : 'Raise, at most'} note={`that ${buy ? 'buys' : 'sells'} ${manyShares(n)}`} value={dollars} set={setDollars} step={niceStep(Math.max(dollars, 1000))} most={mostDollars} show={(x) => '$' + count(x)} />}
+      {buy && base.capRoom !== null && <Ln label={`Left for you under the ${pct(F.aiOwnershipCap, 0)} limit`}>{base.capRoom > 0 ? manyShares(base.capRoom) : 'none'}</Ln>}
       <Ln kind="b" label={buy ? `You pay, from your own ${usd(s.personal.cash)}` : 'You get'}>{p.cash < 100_00 ? price(p.cash) : usd(p.cash)}</Ln>
       {p.fresh > 0 && <Ln label="New shares the company sells for this">{shares(p.fresh)}</Ln>}
       {t && <Note bad head="This order takes over the company.">{past}</Note>}
@@ -207,7 +208,7 @@ function ShareOrder({ s, act, company, start, onClose }: { s: GameState; act: Ac
         {t.lists && <p className="sub" style={{ margin: '4px 0' }}>{name} is private. This makes it public, because the other holders get shares of it.</p>}
         <Ln label={`${name} gets`}>{many(t.buildings, 'building')} · {usd(t.cashGained)} cash</Ln>
         <Ln kind="s" label="and takes on debts and taxes of" tone={t.debtsAssumed > 0 ? 'amber' : ''}>{usd(t.debtsAssumed)}</Ln>
-        <Ln label="All its debt afterwards">{usd(t.debtAfter)}</Ln>
+        <Ln label="All its debt"><To from={usd(E.debtOf(s))} to={usd(t.debtAfter)} tone="amber" /></Ln>
         <Ln label="Complexity load"><To from={pct(t.loadBefore)} to={pct(t.loadAfter)} tone={t.loadAfter > 1 ? 'bad' : ''} /></Ln>
         <Ln label="Work your people get done"><To from={pct(t.workBefore)} to={pct(t.workAfter)} tone={t.workAfter < t.workBefore ? 'bad' : ''} /></Ln>
         <Ln label="Overhead a week, afterwards">{usd(t.overheadAfter)}</Ln>
@@ -343,6 +344,12 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
           <Row head="Exit tax on all your cash" cells={[{ text: `over ${short(v.taxFree)}`, tone: 'muted' }, minus(v.tax)]} />
           <Row bold head="Take home" cells={[{ text: 'to own cash', tone: 'muted' }, { text: usd(v.payout), tone: v.payout < 0 ? 'bad' : 'good' }]} />
         </Table>
+        <Sec title="Cash you put in" right="over this company's life" />
+        <Table low cols={[['', 60], ['', 40]]}>
+          <Row head="Put in so far" cells={[usd(v.entry.putIn)]} />
+          <Row head="Tax paid on the way in" cells={[{ text: usd(v.entry.paid), tone: v.entry.paid > 0 ? 'amber' : '' }]} />
+          <Row head="May still go in tax-free" cells={[usd(v.entry.left)]} />
+        </Table>
         <div className="pad lbl" style={{ padding: '4px 12px' }}>After</div>
         <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln label="Companies closed so far">{E.founderOf(s).resets.length}</Ln></div>
       </Screen>
@@ -365,6 +372,8 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <Ln label="Exit tax" tone={v.tax ? 'bad' : ''}>{usd(-v.tax)}</Ln><Ln kind="s" label="on the cash you would hold, your own included">{usd(v.taxed)}</Ln>
         <Ln kind="s" label={v.taxedBefore > v.allowance ? 'free, as it was taxed at an earlier exit, up to' : 'free of tax, up to'}>{usd(v.taxFree)}</Ln>
         <Ln kind="b" label="You take home" tone={v.payout < 0 ? 'bad' : 'good'}>{usd(v.payout)}</Ln>
+        <div className="grp">Cash you put into it</div>
+        <Ln label="Put in so far">{usd(v.entry.putIn)}</Ln><Ln kind="s" label="tax paid on the way in, not given back" tone={v.entry.paid ? 'amber' : ''}>{usd(v.entry.paid)}</Ln><Ln kind="s" label="could still go in tax-free">{usd(v.entry.left)}</Ln>
         <div className="grp">Kept and new start</div>
         <Ln label="You keep">skills, experience, courses</Ln><Ln kind="s" label="and your investments">{usd(v.investments)}</Ln>
         <Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln kind="s" label="Your own cash after that">{usd(v.ownCashAfter)}</Ln>

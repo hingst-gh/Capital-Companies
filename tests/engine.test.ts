@@ -1387,35 +1387,40 @@ describe('physical rules: soil', () => {
     expect(f.lastQuality).toBeGreaterThan(dead + 100 * (qualityWeightsOf('F5').fertility ?? 0) * 0.5);
     checkInvariants(s);
   });
-  it('runs farms without machines: nothing to buy, set or repair, a build price without them, and quality from the other parts', () => {
+  it('gives farms machines like any other building, with a switch that takes them off', () => {
     const s = newGame(12, { rivals: false });
-    const before = s.ledger.cash;
     build(s, 'F1');
     const f = s.facilities[0];
-    // The price leaves the machine set out, and the building is complete as built.
-    expect(buildCostCents('F1')).toBe(Math.round(RECIPES.F1.baseFacilityCapexCents * (1 - K.restoreCostShareOfCapex)));
-    expect(before - s.ledger.cash).toBe(buildCostCents('F1'));
-    expect(usesMachines('F1')).toBe(false);
-    expect(usesMachines('M4')).toBe(true);
-    expect(f.machines).toBeUndefined();
-    expect(setMachineWant(s, f.id, 3)).not.toBeNull();
-    const w = qualityWeightsOf('F1');
-    expect(w.machinery).toBeUndefined();
-    expect(Object.values(w).reduce((a: number, v) => a + (v as number), 0)).toBeCloseTo(1, 9);
-    expect(estimateOf(s, 'F1').machines).toBe(0);
-    // It works with a full crew from the first week, and a year on nothing has worn but the soil.
-    advance(s, K.ticksPerYear);
-    expect(f.lastUtil).toBeGreaterThan(0.5);
-    expect(f.condition).toBe(1);
-    expect(f.machines).toBeUndefined();
-    expect(soilOf(f)).toBeLessThan(f.site);
-    expect(s.exceptions.some((e) => /machine|cond\./.test(e.text))).toBe(false);
-    checkInvariants(s);
-    // Switched off, a farm is a building like any other again.
+    // As shipped: a farm goes up empty, its machines are bought, wear and count toward crop quality.
+    expect(usesMachines('F1')).toBe(true);
+    expect(buildCostCents('F1')).toBe(RECIPES.F1.baseFacilityCapexCents);
+    expect(f.machines).toEqual([]);
+    expect(qualityWeightsOf('F1').machinery).toBeGreaterThan(0);
+    expect(estimateOf(s, 'F1').machines).toBeGreaterThan(0);
+    // Switched off, a farm runs on its land alone.
     const tune = K as unknown as { farmsHaveNoMachines: boolean };
-    tune.farmsHaveNoMachines = false;
-    try { expect(usesMachines('F1')).toBe(true); expect(buildCostCents('F1')).toBe(RECIPES.F1.baseFacilityCapexCents); expect(qualityWeightsOf('F1').machinery).toBeGreaterThan(0); }
-    finally { tune.farmsHaveNoMachines = true; }
+    tune.farmsHaveNoMachines = true;
+    try {
+      const t = newGame(12, { rivals: false });
+      const before = t.ledger.cash;
+      build(t, 'F1');
+      const g = t.facilities[0];
+      expect(buildCostCents('F1')).toBe(Math.round(RECIPES.F1.baseFacilityCapexCents * (1 - K.restoreCostShareOfCapex)));
+      expect(before - t.ledger.cash).toBe(buildCostCents('F1'));
+      expect(usesMachines('F1')).toBe(false);
+      expect(usesMachines('M4')).toBe(true);
+      expect(g.machines).toBeUndefined();
+      expect(setMachineWant(t, g.id, 3)).not.toBeNull();
+      const w = qualityWeightsOf('F1');
+      expect(w.machinery).toBeUndefined();
+      expect(Object.values(w).reduce((a: number, v) => a + (v as number), 0)).toBeCloseTo(1, 9);
+      expect(estimateOf(t, 'F1').machines).toBe(0);
+      advance(t, 16);
+      expect(g.lastUtil).toBeGreaterThan(0.5);
+      expect(g.condition).toBe(1);
+      expect(soilOf(g)).toBeLessThan(g.site);
+      checkInvariants(t);
+    } finally { tune.farmsHaveNoMachines = false; }
   });
   it('respects the weekly spend cap on chemicals', () => {
     const s = newGame(12, { rivals: false });

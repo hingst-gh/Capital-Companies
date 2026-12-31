@@ -390,11 +390,11 @@ export const K = {
   /** Computer-run farms hold their soil at this level. */
   aiSoilFloor: 0.65,
   /**
-   * Farms run on their land, not on machinery that wears (Drenin, 2026-12-30): a crop farm has no machines to buy or repair,
-   * its build price leaves the machine set out, and the machinery share of crop quality is spread over the other parts.
-   * False puts farms back on machines like every other building.
+   * True takes machinery off crop farms: nothing to buy or repair, a build price without the machine set, and the machinery
+   * share of crop quality spread over the other parts. Drenin tried this on 2026-12-30 and then asked for machines back, so
+   * that a farm has machines wearing and depreciating beside its soil. Kept as a switch.
    */
-  farmsHaveNoMachines: true,
+  farmsHaveNoMachines: false,
   /**
    * Years of full work that take completely neglected soil from the grade the land was found at down to nothing.
    * 0 uses the catalog's wear per harvest instead.

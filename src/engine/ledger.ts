@@ -4,19 +4,19 @@
  * when every account sums to zero, which `assertBalanced` checks.
  */
 export const ACCOUNTS = [
-  'cash', 'inventory', 'ppe', 'accumDep',
+  'cash', 'inventory', 'ppe', 'accumDep', 'land',
   'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear',
   'paidIn', 'dividends',
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest',
-  'propertyTax', 'incomeTax', 'disposal', 'freight',
+  'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
 ] as const;
 export type Account = (typeof ACCOUNTS)[number];
 export type Ledger = Record<Account, number>;
 
-export const ASSET_ACCOUNTS: Account[] = ['cash', 'inventory', 'ppe', 'accumDep'];
+export const ASSET_ACCOUNTS: Account[] = ['cash', 'inventory', 'ppe', 'accumDep', 'land'];
 export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear'];
 export const PNL_ACCOUNTS: Account[] = [
-  'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest', 'propertyTax', 'incomeTax', 'disposal', 'freight',
+  'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest', 'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
 ];
 
 export type CashCategory = 'operating' | 'investing' | 'financing';

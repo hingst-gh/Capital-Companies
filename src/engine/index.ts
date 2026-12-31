@@ -17,3 +17,4 @@ export * from './progression.ts';
 export * from './routes.ts';
 export * from './carriers.ts';
 export * from './physical.ts';
+export * from './migrate.ts';

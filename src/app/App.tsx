@@ -55,16 +55,7 @@ function saveJson(key: string, v: unknown): void {
 }
 /** Brings a save made before cities up to date: it gets cities, and its buildings stand in the first one. */
 function migrate(s: GameState): GameState {
-  for (const f of s.facilities) f.city ??= 0;
-  // Saves from before freight or the city map: add the freight account and redraw the cities.
-  s.ledger.freight ??= 0;
-  for (const h of s.history) h.ledger.freight ??= 0;
-  if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
-  E.economyOf(s);
-  // Saves from before computer-run companies get them now.
-  if (!s.rivals) E.seedRivals(s);
-  E.linkRealm(s);
-  return s;
+  return E.upgradeSave(s);
 }
 function cityName(s: GameState, id: number | undefined): string {
   return s.cities?.[id ?? 0]?.name ?? '';

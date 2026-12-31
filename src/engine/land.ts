@@ -6,8 +6,9 @@ import type { DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { DISTRICT_IDS, LAND, landUnits, roundUnits } from '../data/land.ts';
 import { creditAvailable } from './company.ts';
-import { blockRent, districtOf, landValue, quoteLand, saleProceeds, weeklyRent } from './districts.ts';
+import { blockRent, districtOf, landValue, quoteLand, saleProceeds, terminalRent, weeklyRent } from './districts.ts';
 import { post } from './ledger.ts';
+import { terminalLevels, terminalsOf } from './routes.ts';
 import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
 
@@ -154,6 +155,11 @@ export function chargeLand(s: GameState): void {
     rent += r;
     const site = sitePnlOf(f);
     site.rent = (site.rent ?? 0) + r;
+  }
+  for (const t of terminalsOf(s)) {
+    const r = t.land ? weeklyRent(t.land.rented, t.land.rent) : Math.round(terminalRent(s, t.kind, terminalLevels(t), t.city));
+    rent += r;
+    if (t.last) t.last.rent = r;
   }
   for (const p of s.plots ?? []) {
     rent += weeklyRent(p.rented, p.rent);

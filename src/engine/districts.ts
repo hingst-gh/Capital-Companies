@@ -8,7 +8,9 @@ import type { City, Climate, District, DistrictId } from '../data/cities.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, roundUnits, useFactor } from '../data/land.ts';
-import { isCoastal } from './routes.ts';
+import { TRANSPORT } from '../data/transport.ts';
+import type { TerminalKind } from '../data/transport.ts';
+import { isCoastal, terminalLevels, terminalUnits, terminalsOf } from './routes.ts';
 import type { Facility, GameState, LandHolding, Tenure } from './state.ts';
 
 /** A fixed number from 0 to 1 for a city and a purpose. It comes from the city itself, so new realms and old saves agree. */
@@ -102,10 +104,11 @@ export function landPrice(s: GameState, city: number, id: DistrictId): number {
   return districtOf(s, city, id)?.price ?? LAND.districts[id].ref;
 }
 
-/** Every piece of land a company holds, under buildings and empty. */
+/** Every piece of land a company holds, under buildings, ports and airfields, and empty. */
 export function holdingsOf(s: GameState): { city: number; land: LandHolding }[] {
   const out: { city: number; land: LandHolding }[] = [];
   for (const f of s.facilities) if (f.land) out.push({ city: f.city ?? 0, land: f.land });
+  for (const t of terminalsOf(s)) if (t.land) out.push({ city: t.city, land: t.land });
   for (const p of s.plots ?? []) out.push({ city: p.city, land: p });
   return out;
 }
@@ -180,6 +183,7 @@ export function recountLand(s: GameState): void {
   const add = (city: number, id: DistrictId, units: number): void => { const d = cities[city]?.districts?.[id]; if (d) d.used += units; };
   for (const h of holdingsOf(s)) add(h.city, h.land.district, h.land.owned + h.land.rented);
   for (const r of s.rivals ?? []) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
+  for (const t of s.haul?.terminals ?? []) if (!t.land) add(t.city, TRANSPORT.terminals[t.kind].district, terminalUnits(t.kind, terminalLevels(t)));
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = roundUnits(d.used);
 }
 /** Land a computer-run block stands on. It is worked out from the block, never stored. */
@@ -188,6 +192,11 @@ export function blockUnits(f: Facility): number { return landUnits(f.recipe, f.l
 /** A week's rent for the land of one computer-run building: its footprint at the published price of its home district. */
 export function blockRent(s: GameState, recipe: ProductId, level: number, city: number): number {
   return (landUnits(recipe, level) * landPrice(s, city, homeDistrict(recipe)) * LAND.rentYield) / K.ticksPerYear;
+}
+
+/** A week's rent for the land under this many levels of a computer-run terminal. */
+export function terminalRent(s: GameState, kind: TerminalKind, levels: number, city: number): number {
+  return (terminalUnits(kind, levels) * landPrice(s, city, TRANSPORT.terminals[kind].district) * LAND.rentYield) / K.ticksPerYear;
 }
 
 /** Publishes next week's land prices, part of the way to what today's use asks for (all of the way with `settle`), and reprices the player's leases. */

@@ -289,7 +289,13 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Every city has its own stock of each mineral, drawn down by every mine; finds get smaller (to 35%) and poorer (to 70%) as it empties, the survey quote shows it, and mining there costs more
 - [x] People move from cities far more jobless than the realm to those with fewer (`src/engine/migration.ts`), at most 0.1% a week out and 0.2% in, never under 60% of opening size
 - [x] `tests/survey.test.ts`; 15 tests
+### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
+- [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
+- [x] They count toward Complexity, expertise, the credit limit and a reset, and their crews are hired in the city
+- [x] Company terminals work first, the city's own takes the rest; computer-run carriers build toward 85% of the work and ahead of their lanes
+- [x] A lane level costs $185k (was $225k) and a terminal level $210k plus about $15k of land: about 10% a year after tax each at 90% use and the usual freight price
+- [x] The cities' own room doubled ($0.60 and $0.30 a week per person); over ten years on eight realms freight costs 4% less to 1% more than before terminals had limits (C1 alone: 2% to 17% more)
+- [ ] Computer-run carriers never close a lane or terminal that has lost its traffic
 ### Later stages
-- [ ] C1: port and airport handling split and public terminals
-- [ ] C2: company terminals
+- [x] C1: port and airport handling split and public terminals
 - [ ] D: district picker, land on the building and finance pages, then recalibrate returns (`npm run gen:returns`)

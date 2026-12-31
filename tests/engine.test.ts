@@ -35,8 +35,8 @@ function checkInvariants(s: GameState): void {
   for (const f of s.facilities) { if (f.reserve !== undefined) expect(f.reserve).toBeGreaterThanOrEqual(0); if (f.soil !== undefined) { expect(f.soil).toBeGreaterThanOrEqual(K.soilMin - 1e-9); expect(f.soil).toBeLessThanOrEqual(1); } }
   for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
-  // Buildings and the sea and air lanes the company runs make up its fixed assets.
-  const lanes = (s.haul?.lanes ?? []).filter((l) => l.owner === (s.ai?.name ?? 'you'));
+  // Buildings, the sea and air lanes and the ports and airfields the company runs make up its fixed assets.
+  const lanes = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((l) => l.owner === (s.ai?.name ?? 'you'));
   expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0) + lanes.reduce((x, l) => x + l.book, 0));
   expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0) + lanes.reduce((x, l) => x + l.accumDep, 0)).toBe(0);
   // Land is carried at what was paid for it, and no holding is ever negative.

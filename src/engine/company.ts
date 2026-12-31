@@ -12,6 +12,8 @@ import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
+import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
+import type { Terminal } from './routes.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
@@ -362,6 +364,8 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   const built: { recipe: ProductId; level: number; crew: number; features?: number }[] = s.facilities.map((f) => ({
     recipe: f.recipe, level: f.level, crew: headcount(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
   }));
+  // A port or airfield is one more site of the freight trade, with its crew.
+  for (const t of terminalsOf(s)) built.push({ recipe: 'M28', level: Math.max(1, t.level), crew: terminalStaff(t) });
   // What the load would be with one more building.
   if (extra) built.push(extra);
   const schooled = industryRelief(s);
@@ -415,6 +419,12 @@ export function marketValue(s: GameState, f: Facility): { shell: number; machine
   const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)) * landFactor(f));
   return { shell, machines: Math.round(machines), land, total: shell + Math.round(machines) + land };
 }
+/** The same for a port or airfield: its works at their cost less age, never under the residual share, and the land it owns. */
+export function terminalValue(s: GameState, t: Terminal): { works: number; land: number; total: number } {
+  const works = Math.round(t.book * Math.max(K.shellResidual, 1 - (t.book > 0 ? t.accumDep / t.book : 0)));
+  const land = landValue(s, t.city, t.land);
+  return { works, land, total: works + land };
+}
 /** What the land under a building does to its worth: a mine with half its deposit dug, or a farm on worn soil, fetches less. 1 for other buildings. */
 export function landFactor(f: Facility): number {
   if (f.reserve !== undefined && f.reserve0) return 1 - K.depositShareOfValue * (1 - Math.min(1, Math.max(0, f.reserve / f.reserve0)));
@@ -429,7 +439,8 @@ export function netPpe(s: GameState): number {
 }
 export function creditLimit(s: GameState): number {
   // A lender looks at what the buildings and machines would fetch today, not at what the books still carry.
-  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (s.plots ?? []).reduce((a, p) => a + landValue(s, p.city, p), 0) + (laneWorth?.(s) ?? 0);
+  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (s.plots ?? []).reduce((a, p) => a + landValue(s, p.city, p), 0)
+    + terminalsOf(s).reduce((a, t) => a + terminalValue(s, t).total, 0) + (laneWorth?.(s) ?? 0);
   return Math.max(0, Math.round(K.ltvPpe * sites + K.ltvInventory * s.ledger.inventory));
 }
 export function creditAvailable(s: GameState): number {
@@ -457,7 +468,7 @@ export interface Estimate {
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
-function trailingRevenue(s: GameState): number {
+export function trailingRevenue(s: GameState): number {
   let r = 0;
   for (const fl of Object.values(s.flows)) r += fl?.revenue ?? 0;
   return r;
@@ -544,6 +555,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   if (admin > now) {
     let payroll = 0;
     for (const f of s.facilities) payroll += weeklyWages(f);
+    for (const t of terminalsOf(s)) payroll += terminalWages(t);
     const last = trailingRevenue(s);
     overhead += (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }

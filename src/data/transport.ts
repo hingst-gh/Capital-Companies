@@ -3,6 +3,8 @@
  * Carriers are companies that run Logistics Depots (M28). Goods moving between cities pay freight, and that
  * money goes to the carriers that hauled it. What they cannot carry rides with the public carrier.
  */
+import type { DistrictId } from './cities.ts';
+
 export type LaneMode = 'sea' | 'air';
 /** Where a lane starts and ends: sea lanes at ports, air lanes at airports. */
 export type TerminalKind = 'port' | 'airport';
@@ -13,6 +15,17 @@ export interface TerminalTuning {
   publicPerPersonCents: number;
   /** ...but never less than this. */
   publicMinCents: number;
+  /** The district a company's terminal stands in, and the land units each level takes. */
+  district: DistrictId;
+  landPerLevel: number;
+  /** What one level costs to build without its land, in cents. */
+  worksCents: number;
+  /** Handling one level can do a week with a full crew, in cents of fees at the base rate. */
+  capacityCents: number;
+  /** General Employees one level needs. */
+  crewPerLevel: number;
+  /** Share of its fees that goes on upkeep. */
+  upkeepShare: number;
 }
 
 export interface LaneTuning {
@@ -23,7 +36,7 @@ export interface LaneTuning {
    * goes to the terminals, half at each end, not to the lane.
    */
   terminalKm: number;
-  /** What one level of a lane costs to open, in cents. */
+  /** What one level of a lane costs to open, in cents. Ports and airfields are not part of it. */
   capexCents: number;
   /** Freight one level can carry a week, in cents of lane fees (handling left out) at the base rate. */
   capacityCents: number;
@@ -60,15 +73,27 @@ export const TRANSPORT = {
   laneRecovery: 0.5,
   lanes: {
     // Sea is cheap per km for everything, with heavy port handling: it wins on long hauls and for bulk.
-    sea: { perKm: 0.45, terminalKm: 60, capexCents: 22_500_000, capacityCents: 300_000, runningShare: 0.6 },
+    sea: { perKm: 0.45, terminalKm: 60, capexCents: 18_500_000, capacityCents: 300_000, runningShare: 0.6 },
     // Air charges by size alone (no bulk rate), with light handling: it wins for small goods over middle distances.
-    air: { perKm: 0.6, terminalKm: 30, capexCents: 22_500_000, capacityCents: 300_000, runningShare: 0.6 },
+    air: { perKm: 0.6, terminalKm: 30, capexCents: 18_500_000, capacityCents: 300_000, runningShare: 0.6 },
   } as Record<LaneMode, LaneTuning>,
-  /** Every coastal city runs a port and every city an airfield. Their fees leave the realm. */
+  /**
+   * Every coastal city runs a port and every city an airfield, which take what company terminals have no room for; their
+   * fees leave the realm. A level of a company terminal earns about 10% a year after tax at 90% use, at the usual price of
+   * freight (0.9 of the base rate) and land. It takes little land, so that a busy port can grow to a hundred levels before
+   * its district gets dear.
+   */
   terminals: {
-    port: { publicPerPersonCents: 30, publicMinCents: 1_000_000 },
-    airport: { publicPerPersonCents: 12, publicMinCents: 600_000 },
+    port: { publicPerPersonCents: 60, publicMinCents: 2_000_000, district: 'harbor', landPerLevel: 3, worksCents: 21_000_000, capacityCents: 250_000, crewPerLevel: 1, upkeepShare: 0.15 },
+    airport: { publicPerPersonCents: 30, publicMinCents: 1_200_000, district: 'airfield', landPerLevel: 7.5, worksCents: 21_000_000, capacityCents: 250_000, crewPerLevel: 1, upkeepShare: 0.15 },
   } as Record<TerminalKind, TerminalTuning>,
+  /** Computer-run carriers build terminals until companies handle this share of what passes through a port or airfield... */
+  aiTerminalCoverage: 0.85,
+  /** ...adding this share of what is missing each quarter, and only where a level should return at least this much a year after tax. */
+  aiTerminalStep: 0.25,
+  /** They build for lanes that will have grown by this share of what they lack by the time the next quarter's are open. */
+  aiTerminalLead: 0.45,
+  aiTerminalReturn: 0.04,
   /** A save from before terminals keeps this much times the handling its lanes were doing, if that is more. */
   publicKeepRoom: 1.1,
 };

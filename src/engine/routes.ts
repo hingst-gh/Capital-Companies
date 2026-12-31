@@ -12,7 +12,8 @@ import { TERMINAL_OF, TRANSPORT } from '../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import { distanceKm } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
-import type { GameState } from './state.ts';
+import { roundUnits } from '../data/land.ts';
+import type { GameState, LandHolding } from './state.ts';
 
 /** A sea or air service a carrier runs between two cities. Several carriers may serve the same pair. */
 export interface Lane {
@@ -28,6 +29,31 @@ export interface Lane {
   book: number;
   accumDep: number;
   opened: number;
+}
+
+/** What a company's terminal took in and cost in its last week, in cents. */
+export interface TerminalWeek { fee: number; upkeep: number; wages: number; depreciation: number; propertyTax: number; rent: number }
+/** A port or airfield a company runs in a city, next to the city's own. It loads and unloads what sea and air lanes carry. */
+export interface Terminal {
+  id: number;
+  kind: TerminalKind;
+  city: number;
+  /** 'you' for the player, a computer-run company's name otherwise. */
+  owner: string;
+  /** Levels open for work, and levels being built. */
+  level: number;
+  adding?: { levels: number; ticksLeft: number };
+  /** Gross book value of the works and write-off so far, in cents. */
+  book: number;
+  accumDep: number;
+  /** The land it stands on. Computer-run companies rent theirs; it is worked out from the level and never stored. */
+  land?: LandHolding;
+  opened: number;
+  /** Set each week: the share of its crew it could hire, what it pays each of them, and what their work counts for (see Facility). */
+  laborFill?: number;
+  wageRate?: number;
+  laborValue?: number;
+  last?: TerminalWeek;
 }
 
 /** What the realm's freight did in one week. */
@@ -55,6 +81,9 @@ export interface HaulBook {
   index: number;
   lanes: Lane[];
   nextLaneId: number;
+  /** Ports and airfields run by companies. */
+  terminals?: Terminal[];
+  nextTerminalId?: number;
   /** Goes up whenever a lane opens or closes, so route tables are rebuilt. */
   net: number;
   /** Share of each sea or air link's traffic that its lanes and the terminals at both ends have room for, by link key. Published for the next week. */
@@ -79,9 +108,11 @@ export interface HaulBook {
 }
 
 export function newHaulBook(): HaulBook {
-  return { index: 1, lanes: [], nextLaneId: 1, net: 0, fill: {}, paid: 0, linkCents: {}, linkWant: {}, pair: {}, publicRoom: {} };
+  return { index: 1, lanes: [], nextLaneId: 1, net: 0, fill: {}, paid: 0, linkCents: {}, linkWant: {}, pair: {}, publicRoom: {}, terminals: [], nextTerminalId: 1 };
 }
 
+/** The name a company's lanes and terminals are listed under. */
+export const ownerKey = (c: GameState): string => c.ai?.name ?? 'you';
 export const linkKey = (mode: LaneMode, a: number, b: number): string => `${mode}:${Math.min(a, b)}:${Math.max(a, b)}`;
 export const terminalKey = (kind: TerminalKind, city: number): string => `${kind}:${city}`;
 export const pairKey = (a: number, b: number): string => `${Math.min(a, b)}:${Math.max(a, b)}`;
@@ -205,9 +236,31 @@ export function publicTerminalRoom(s: GameState, kind: TerminalKind, city: numbe
   const t = TRANSPORT.terminals[kind];
   return Math.max(t.publicMinCents, Math.round(t.publicPerPersonCents * c.people.reduce((a, b) => a + b, 0)), s.haul?.publicRoom?.[terminalKey(kind, city)] ?? 0);
 }
-/** Weekly handling room of every terminal of a kind in a city. Company terminals will add theirs here. */
+/** The ports and airfields a company runs. */
+export function terminalsOf(c: GameState): Terminal[] {
+  return (c.haul?.terminals ?? []).filter((t) => t.owner === ownerKey(c));
+}
+/** Every level of a terminal, open or being built. */
+export const terminalLevels = (t: Terminal): number => t.level + (t.adding?.levels ?? 0);
+/** Land units this many levels of a terminal need. */
+export const terminalUnits = (kind: TerminalKind, levels: number): number => roundUnits(TRANSPORT.terminals[kind].landPerLevel * levels);
+/** Employees a terminal wants, those it has, and what it pays them a week in cents. */
+export const terminalCrew = (t: Terminal): number => t.level * TRANSPORT.terminals[t.kind].crewPerLevel;
+export const terminalStaff = (t: Terminal): number => terminalCrew(t) * (t.laborFill ?? 1);
+export const terminalWages = (t: Terminal): number => Math.round(terminalStaff(t) * (t.wageRate ?? K.weeklyWage[1]));
+/** Weekly room of one company terminal with the crew it has, in cents of handling fees at the base rate. */
+export function roomOfTerminal(t: Terminal): number {
+  return Math.floor(t.level * TRANSPORT.terminals[t.kind].capacityCents * (t.laborFill ?? 1) * (t.laborValue ?? 1));
+}
+/** Weekly room of all company terminals of a kind in a city. */
+export function companyTerminalRoom(s: GameState, kind: TerminalKind, city: number): number {
+  let room = 0;
+  for (const t of s.haul?.terminals ?? []) if (t.kind === kind && t.city === city) room += roomOfTerminal(t);
+  return room;
+}
+/** Weekly handling room of every terminal of a kind in a city: the companies' and the city's own. */
 export function terminalRoom(s: GameState, kind: TerminalKind, city: number): number {
-  return publicTerminalRoom(s, kind, city);
+  return companyTerminalRoom(s, kind, city) + publicTerminalRoom(s, kind, city);
 }
 
 /** The two terminals a link uses, and the handling fee paid at each of them per cent of lane fee. */
@@ -230,9 +283,11 @@ export function handlingAt(s: GameState, fees: Record<string, number>): Record<s
 /**
  * The share of each link's traffic that can really move: the least of what its lanes and the terminals at both ends have
  * room for. A full terminal serves the same share of every link, except that a link whose lanes bring less than that
- * leaves its room to the others. `fees` is the traffic in cents of lane fees at `level` times the base rate.
+ * leaves its room to the others. `fees` is the traffic in cents of lane fees at `level` times the base rate. `roomAt` can
+ * stand in for the terminals' real room, to ask what would move if one were larger.
  */
-export function linkShares(s: GameState, fees: Record<string, number>, caps: Record<string, number>, level = 1): Record<string, number> {
+export function linkShares(s: GameState, fees: Record<string, number>, caps: Record<string, number>, level = 1,
+  roomAt: (kind: TerminalKind, city: number) => number = (kind, city) => terminalRoom(s, kind, city)): Record<string, number> {
   const share: Record<string, number> = {};
   const calls = new Map<string, { kind: TerminalKind; city: number; loads: { load: number; most: number }[]; links: string[] }>();
   for (const link of Object.keys(fees).sort()) {
@@ -248,7 +303,7 @@ export function linkShares(s: GameState, fees: Record<string, number>, caps: Rec
   }
   const limits: [string, number][] = [];
   for (const t of calls.values()) {
-    let room = terminalRoom(s, t.kind, t.city), rest = t.loads.reduce((a, l) => a + l.load, 0), limit = 1;
+    let room = roomAt(t.kind, t.city), rest = t.loads.reduce((a, l) => a + l.load, 0), limit = 1;
     for (const l of t.loads.sort((x, y) => x.most - y.most)) {
       if (rest > 0 && l.most * rest >= room) { limit = Math.min(1, room / rest); break; }
       room -= l.most * l.load; rest -= l.load;

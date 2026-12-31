@@ -26,6 +26,8 @@ import { drawDown, surveyStep } from './survey.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
+import { chargeTerminals, terminalTimers } from './terminals.ts';
+import { terminalWages, terminalsOf } from './routes.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
@@ -915,12 +917,14 @@ function begin(c: GameState): Run {
     // Upgrades going in get nearer to working; ones coming out free their slot when the work ends.
     if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
   }
+  terminalTimers(c);
   beginPhysical(c);
   if (!c.ai) surveyStep(c);
   // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
   const cu = complexity(c);
   const value = c.ai ? 1 : laborValueAt(cu.ratio);
   for (const f of c.facilities) f.laborValue = value;
+  for (const t of terminalsOf(c)) t.laborValue = value;
   if (value < 0.995)
     c.exceptions.push({ level: 'warn', role: 'COO', text: `Over the Complexity cap · labor counts for ${Math.round(value * 100)}%`,
       note: `The company runs at ${Math.round(cu.ratio * 100)}% of what its managers can handle. Every building makes less, and admin overhead is up.` });
@@ -1508,10 +1512,12 @@ function close(run: Run, tick: number): void {
   // Computerized buildings carry less admin: part of their payroll is left out of what overhead is charged on.
   let adminRelief = 0;
   for (const f of s.facilities) { const w = weeklyWages(f); wages += w; sitePnlOf(f).wages += w; adminRelief += w * (f.compLive ?? 0) * FEATURE_RULES.computerAdminCut; }
+  const docks = terminalsOf(s);
+  for (const t of docks) { const w = terminalWages(t); wages += w; if (t.last) t.last.wages = w; }
   if (wages) post(l, { wages, cash: -wages }, s.cf, 'operating');
   const cu = complexity(s);
   s.lastAdminRate = cu.adminRate;
-  const baseSga = s.facilities.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;
+  const baseSga = s.facilities.length + docks.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;
   const sga = baseSga + Math.round((wages - adminRelief + baseSga) * cu.adminRate);
   if (sga) post(l, { sga, cash: -sga }, s.cf, 'operating');
 
@@ -1546,6 +1552,7 @@ function close(run: Run, tick: number): void {
   }
   if (dep) post(l, { depreciation: dep, accumDep: -dep });
   if (propertyTax) post(l, { propertyTax, taxesPayable: -propertyTax });
+  chargeTerminals(s);
   chargeLand(s);
 
   const interest = Math.round((-l.revolver * (K.baseRate + K.revolverSpread)) / K.ticksPerYear)

@@ -18,7 +18,8 @@ import { newLedger, post } from './ledger.ts';
 import type { GameState } from './state.ts';
 import { lanesOf, laneWorth } from './carriers.ts';
 import { landValue, recountLand, saleProceeds } from './districts.ts';
-import { complexity, headcount, marketValue } from './company.ts';
+import { complexity, headcount, marketValue, terminalValue } from './company.ts';
+import { terminalStaff, terminalsOf } from './routes.ts';
 import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
 import type { Spans } from './skills.ts';
 
@@ -54,6 +55,11 @@ export function learningStep(s: GameState, tick: number): void {
     for (const f of s.facilities) {
       const w = K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + K.cuPerFte * headcount(f);
       const d = RECIPES[f.recipe].domain;
+      by[d] = (by[d] ?? 0) + w; all += w;
+    }
+    for (const t of terminalsOf(s)) {
+      const w = K.cuPerSite * (1 + K.cuPerSiteLevel * (Math.max(1, t.level) - 1)) + K.cuPerFte * terminalStaff(t);
+      const d = RECIPES.M28.domain;
       by[d] = (by[d] ?? 0) + w; all += w;
     }
     for (const d of Object.keys(by) as IndustryDomain[]) run.strainBy[d] = (run.strainBy[d] ?? 0) + (K.expertiseStrainFloor + (1 - K.expertiseStrainFloor) * phi) * (by[d]! / all);
@@ -98,7 +104,7 @@ export function spreadOf(weights: Partial<Spans>): Spans {
 }
 
 export interface ResetPreview {
-  /** Winding up: what the buildings, land, freight lanes and stock fetch, what is owed, and debt the lenders lose if it falls short. */
+  /** Winding up: what the buildings, land, freight lanes, terminals and stock fetch, what is owed, and debt the lenders lose if it falls short. */
   assets: number; /** The part of `assets` that is land, sold back to the cities. */ land: number; stock: number; cash: number; debts: number; shortfall: number;
   /** Left for the founder before the choice of how much to give up. */
   proceeds: number;
@@ -117,6 +123,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const l = s.ledger;
   let land = (s.plots ?? []).reduce((a, p) => a + saleProceeds(landValue(s, p.city, p)), 0), built = 0;
   for (const f of s.facilities) { const v = marketValue(s, f); built += v.shell + v.machines; land += saleProceeds(v.land); }
+  for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
   const assets = Math.round(built * K.resetAssetFloor) + land + laneWorth(s);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
@@ -147,12 +154,13 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const fo = founderOf(s);
   const p = resetPreview(s, opts.give ?? 0, opts.weights ?? {});
   const l = s.ledger;
-  // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes are closed.
+  // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
   const net = l.ppe + l.accumDep + l.land;
   if (l.ppe || l.land) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land }, s.cf, 'investing');
   if (s.gov) s.gov.landBuybacks = (s.gov.landBuybacks ?? 0) + p.land;
   const mine = lanesOf(s);
   if (s.haul && mine.length) { s.haul.lanes = s.haul.lanes.filter((x) => !mine.includes(x)); s.haul.net++; }
+  if (s.haul?.terminals) { const gone = terminalsOf(s); s.haul.terminals = s.haul.terminals.filter((x) => !gone.includes(x)); }
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
   // 2. Debts in order: the credit line and overdraft, the tax loan, then taxes. What cannot be paid is written off.
   for (const a of ['revolver', 'overdraft', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {

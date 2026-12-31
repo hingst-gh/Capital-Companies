@@ -74,7 +74,11 @@ function upgradeEntryTax(s: GameState): void {
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+/** Shape 2 to 3: a purse for each city's company owners, and the government's purchase counts. */
+function upgradeHouseholds(s: GameState): void {
+  ensureHouseholds(s);
+}
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

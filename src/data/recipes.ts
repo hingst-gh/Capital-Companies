@@ -1,5 +1,5 @@
 /**
- * Capital Companies (v1.3) — Complete 91-Item Product, Retail & Financial Service Matrix
+ * Capital Companies (v1.3) — Complete 96-Item Product, Retail & Financial Service Matrix
  *
  * Pure zero-DOM declarative data catalog for `/src/engine`.
  * All prices are stored in integer cents (100 = $1.00) to preserve strict accounting invariants.
@@ -37,13 +37,15 @@ export type ProductId =
   // Domain 2: Food, Beverage & Hospitality (19)
   | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9'
   | 'F10' | 'F11' | 'F12' | 'F13' | 'F14' | 'F15' | 'F16' | 'F17' | 'F18' | 'F19'
-  // Domain 3: Manufacturing & Logistics (29)
+  // Domain 3: Manufacturing & Logistics (32)
   | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9' | 'M10'
   | 'M11' | 'M12' | 'M13' | 'M14' | 'M15' | 'M16' | 'M17' | 'M18' | 'M19' | 'M20'
   | 'M21' | 'M22' | 'M23' | 'M24' | 'M25' | 'M26' | 'M27' | 'M28' | 'M29'
-  // Domain 4: Tech & Software (14)
+  | 'M30' | 'M31' | 'M32'
+  // Domain 4: Tech & Software (16)
   | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7'
   | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T14'
+  | 'T15' | 'T16'
   // Domain 5: Real Estate & Construction (11)
   | 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7' | 'R8' | 'R9' | 'R10' | 'R11'
   // Domain 6: Media, Creative & Retail (7)
@@ -848,7 +850,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
   },
 
   // ============================================================================
-  // DOMAIN 3: MANUFACTURING & LOGISTICS (29 Items — Skill: MANUFACTURING_LOGISTICS)
+  // DOMAIN 3: MANUFACTURING & LOGISTICS (32 Items — Skill: MANUFACTURING_LOGISTICS)
   // ============================================================================
   M1: {
     id: 'M1',
@@ -1643,9 +1645,97 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     ],
     qualityWeights: { input: 0.35, machinery: 0.25, labor: 0.40 },
   },
+  M30: {
+    // Bought by the government (government.ts).
+    id: 'M30',
+    name: 'City Buses',
+    domain: 'MANUFACTURING_LOGISTICS',
+    tier: 'TIER_D_FINISHED_OEM',
+    facilityName: 'Bus & Coach Plant',
+    unitLabel: 'bus',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 90,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 40,
+    baseFacilityCapexCents: 70_000_000,
+    referenceUnitPriceCents: 9_500_000,
+    maintenanceOemId: 'M26',
+    prestigeSensitivity: 0.20,
+    inputs: [
+      { productId: 'M16', quantity: 7.0 },
+      { productId: 'M15', quantity: 5.0 },
+      { productId: 'T6', quantity: 9.0 },
+      { productId: 'M7', quantity: 5.0 },
+      { productId: 'T4', quantity: 3.0 },
+      { productId: 'M11', quantity: 3.0 },
+      { productId: 'E3', quantity: 25.0 },
+    ],
+    qualityWeights: { input: 0.30, machinery: 0.50, labor: 0.20 },
+  },
+  M31: {
+    // Bought by the government (government.ts).
+    id: 'M31',
+    name: 'Aircraft',
+    domain: 'MANUFACTURING_LOGISTICS',
+    tier: 'TIER_D_FINISHED_OEM',
+    facilityName: 'Aircraft Assembly Plant',
+    unitLabel: 'aircraft',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 300,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 46,
+    baseFacilityCapexCents: 185_000_000,
+    referenceUnitPriceCents: 48_000_000,
+    maintenanceOemId: 'M26',
+    prestigeSensitivity: 0.45,
+    inputs: [
+      { productId: 'M5', quantity: 110.0 },
+      { productId: 'M6', quantity: 75.0 },
+      { productId: 'M15', quantity: 40.0 },
+      { productId: 'T4', quantity: 50.0 },
+      { productId: 'T5', quantity: 20.0 },
+      { productId: 'M7', quantity: 15.0 },
+      { productId: 'E3', quantity: 150.0 },
+    ],
+    qualityWeights: { input: 0.40, machinery: 0.35, labor: 0.25 },
+  },
+  M32: {
+    // Bought by the government (government.ts).
+    id: 'M32',
+    name: 'Rail Cars & Locomotives',
+    domain: 'MANUFACTURING_LOGISTICS',
+    tier: 'TIER_D_FINISHED_OEM',
+    facilityName: 'Rolling Stock Works',
+    unitLabel: 'rail unit',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 250,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 42,
+    baseFacilityCapexCents: 165_000_000,
+    referenceUnitPriceCents: 18_000_000,
+    maintenanceOemId: 'M26',
+    prestigeSensitivity: 0.25,
+    inputs: [
+      { productId: 'M4', quantity: 105.0 },
+      { productId: 'M15', quantity: 22.0 },
+      { productId: 'M5', quantity: 30.0 },
+      { productId: 'M11', quantity: 12.0 },
+      { productId: 'E3', quantity: 90.0 },
+    ],
+    qualityWeights: { input: 0.30, machinery: 0.50, labor: 0.20 },
+  },
 
   // ============================================================================
-  // DOMAIN 4: TECH & SOFTWARE (14 Items — Skill: TECH_SOFTWARE)
+  // DOMAIN 4: TECH & SOFTWARE (16 Items — Skill: TECH_SOFTWARE)
   // ============================================================================
   T1: {
     id: 'T1',
@@ -2029,6 +2119,64 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'T9', quantity: 0.05, isEquipmentWear: true, substitute: { productId: 'M26', quantity: 0.05 } },
     ],
     qualityWeights: { machinery: 0.25, labor: 0.60, capitalOrAlignment: 0.15 },
+  },
+  T15: {
+    // Bought by the government (government.ts).
+    id: 'T15',
+    name: 'Satellites',
+    domain: 'TECH_SOFTWARE',
+    tier: 'TIER_D_FINISHED_OEM',
+    facilityName: 'Satellite Integration Plant',
+    unitLabel: 'satellite',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 25,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 48,
+    baseFacilityCapexCents: 170_000_000,
+    referenceUnitPriceCents: 36_000_000,
+    maintenanceOemId: 'M26',
+    prestigeSensitivity: 0.35,
+    inputs: [
+      { productId: 'T4', quantity: 34.0 },
+      { productId: 'T6', quantity: 30.0 },
+      { productId: 'T2', quantity: 40.0 },
+      { productId: 'M5', quantity: 110.0 },
+      { productId: 'T14', quantity: 0.4 },
+      { productId: 'E3', quantity: 100.0 },
+    ],
+    qualityWeights: { input: 0.40, machinery: 0.40, labor: 0.20 },
+  },
+  T16: {
+    // Bought by the government (government.ts).
+    id: 'T16',
+    name: 'Medical Equipment',
+    domain: 'TECH_SOFTWARE',
+    tier: 'TIER_D_FINISHED_OEM',
+    facilityName: 'Medical Device Plant',
+    unitLabel: 'system',
+    batchOutputUnits: 1,
+    qualityModel: 'STANDARD_PROCESSING',
+    storable: true,
+    freightWeightPer100: 12,
+    isStarterRoot: false,
+    garageEligible: false,
+    baseStudyTicks: 34,
+    baseFacilityCapexCents: 95_000_000,
+    referenceUnitPriceCents: 6_200_000,
+    maintenanceOemId: 'M26',
+    prestigeSensitivity: 0.50,
+    inputs: [
+      { productId: 'T4', quantity: 8.0 },
+      { productId: 'T5', quantity: 6.0 },
+      { productId: 'M6', quantity: 8.0 },
+      { productId: 'M15', quantity: 3.0 },
+      { productId: 'M8', quantity: 8.0 },
+      { productId: 'E3', quantity: 25.0 },
+    ],
+    qualityWeights: { input: 0.35, machinery: 0.40, labor: 0.25 },
   },
 
   // ============================================================================
@@ -2696,7 +2844,7 @@ export interface RecipeAdjacency {
 }
 
 /**
- * Computes the complete bidirectional N-1 / N+1 relational graph across all 91 items,
+ * Computes the complete bidirectional N-1 / N+1 relational graph across all 96 items,
  * including substitute inputs and retail merchandising links.
  */
 export function buildAdjacencyGraph(): Record<ProductId, RecipeAdjacency> {
@@ -2822,14 +2970,14 @@ export function calculateProcessStudyCostCents(
 }
 
 /**
- * Validates at boot/test time that all 91 items have normalized quality weights summing to 1.00
+ * Validates at boot/test time that all 96 items have normalized quality weights summing to 1.00
  * (except E3 Grid Power, which is pure qualityless capacity).
  */
 export function validateRecipeCatalog(): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
-  if (ALL_PRODUCT_IDS.length !== 91) {
-    errors.push(`Expected 91 recipes, found ${ALL_PRODUCT_IDS.length}`);
+  if (ALL_PRODUCT_IDS.length !== 96) {
+    errors.push(`Expected 96 recipes, found ${ALL_PRODUCT_IDS.length}`);
   }
 
   for (const recipe of Object.values(RECIPES)) {

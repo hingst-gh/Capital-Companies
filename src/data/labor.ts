@@ -62,6 +62,9 @@ export const LABOR: Record<string, LaborSpec> = {
   M27: { hoursPerUnit: 88.817, sizeHours: 216 }, // Heavy Mobile & Extr. Gear, per rig-unit
   M28: { hoursPerUnit: 14.592, sizeHours: 8 }, // Freight Capacity, per 100 ton-mi
   M29: { hoursPerUnit: 20.24, sizeHours: 44 }, // Ind. & Fleet Maintenance, per 10 jobs
+  M30: { hoursPerUnit: 347.72, sizeHours: 140 }, // City Buses, per bus
+  M31: { hoursPerUnit: 1743.6, sizeHours: 364 }, // Aircraft, per aircraft
+  M32: { hoursPerUnit: 720, sizeHours: 276 }, // Rail Cars & Locomotives, per rail unit
   T1: { hoursPerUnit: 0.99508, sizeHours: 44 }, // Silica Sand, per ton
   T2: { hoursPerUnit: 8.4828, sizeHours: 100 }, // Lithium & Rare Earths, per ton
   T3: { hoursPerUnit: 3.5217, sizeHours: 112 }, // Silicon Wafers, per cassette
@@ -76,6 +79,8 @@ export const LABOR: Record<string, LaborSpec> = {
   T12: { hoursPerUnit: 66.133, sizeHours: 200 }, // Telecom & Mobile Network, per 100 subs
   T13: { hoursPerUnit: 72, sizeHours: 36 }, // Enterprise SaaS, per 100 seats
   T14: { hoursPerUnit: 119.47, sizeHours: 160 }, // Tech Blueprints (R&D IP), per blueprint-pt
+  T15: { hoursPerUnit: 1313.6, sizeHours: 336 }, // Satellites, per satellite
+  T16: { hoursPerUnit: 226.51, sizeHours: 188 }, // Medical Equipment, per system
   R1: { hoursPerUnit: 0.85, sizeHours: 40 }, // Limestone & Aggregates, per ton
   R2: { hoursPerUnit: 1.3824, sizeHours: 36 }, // Raw Timber, per m3
   R3: { hoursPerUnit: 1.5709, sizeHours: 60 }, // Cement & Concrete, per ton

@@ -12,6 +12,8 @@ import { RECIPES } from '../data/recipes.ts';
 import { freightIndex, routeCents, terminalCrew } from './routes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
+import { F } from '../data/finance.ts';
+import { GOVERNMENT_BASKET, GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { distanceKm, generateCities } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
@@ -306,6 +308,16 @@ export function householdDemand(s: GameState, id: ProductId): number {
   let d = 0;
   for (const c of economyOf(s)) d += c.demand[id] ?? 0;
   return d;
+}
+/** What the government can spend on goods in a city this week: part of the household saving that is not paid into the investor pool. */
+export function governmentBudget(e: CityEconomy): number {
+  return Math.floor(K.govBuyShare * e.spending.saved * (F.poolFromSavings ? 1 - F.poolSavingsShare : 1));
+}
+/** Units of a good, in milli-units a week, that the government's money for it buys at today's price, for the goods computer-run companies are set up to make for it. */
+export function governmentWants(s: GameState, id: ProductId): number {
+  if (!GOVERNMENT_SUPPLIED.has(id)) return 0;
+  const all = Object.values(GOVERNMENT_BASKET).reduce((a, w) => a + w, 0), money = economyOf(s).reduce((a, e) => a + governmentBudget(e), 0);
+  return Math.floor((money * (GOVERNMENT_BASKET[id] ?? 0) * 1000) / all / marketPrice(s, id));
 }
 /** The weekly volume a seller's price is measured against: household demand for consumer products, the exchange's depth for the rest. */
 export function sellDepth(s: GameState, id: ProductId): number {

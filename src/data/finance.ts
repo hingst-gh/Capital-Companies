@@ -164,7 +164,7 @@ export const F = {
    * What operating assets ordinarily earn in a year after tax: about what computer-run companies make. Against the 10%
    * investors ask of a BBB company, an asset with no record of its own is worth 70 cents on the dollar. Measured with land rents, once computer-run companies sold idle sites near book (K.aiShrinkRecovery): 6.6% to 7.4%.
    */
-  assetReturn: 0.083,
+  assetReturn: 0.095,
   /** Months of results a computer-run company is priced on: one business cycle. */
   valueMonths: K.macroPeriodTicks / K.ticksPerMonth,
   /** Before it has those, the missing months count at this share of what its prices are planned to earn. Measured with land rents: they reach 0.63 to 0.78. */

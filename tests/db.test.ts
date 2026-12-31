@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPg, pgliteDb } from '../src/db/client.ts';
+import { accountsForFounders } from '../src/db/accounts.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { createWorld, fromRows, loadWorld, saveWorld, toRows } from '../src/db/worldRows.ts';
@@ -109,6 +110,27 @@ describe('a world as rows', () => {
     expect(person.surveyLimit).toBe(5);
     expect(mine).not.toHaveProperty('surveyLimit');
     E.advance(s, 10); E.advance(back, 10);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
+  it('keeps what was sourced and made between two weeks with the company, and the first days and the record of wipes with the founder', () => {
+    const s = E.newGame(1);
+    E.advance(s, 3);
+    expect(E.build(s, 'M4', 0)).toBeNull();
+    expect(E.finishNow(s, { kind: 'building', id: s.facilities[0].id })).toBeNull();
+    expect(E.setMachineWant(s, s.facilities[0].id, 3)).toBeNull();
+    expect(E.sourceNow(s)).toBeNull();
+    s.account = { wipes: 1, lastWipeTick: 2 };
+    expect(s.early).toBeDefined();
+    expect(s.ahead!.length).toBeGreaterThan(0);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['early', 'ahead']) { expect(mine[k]).toBeDefined(); expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    expect(person.account).toEqual({ wipes: 1, lastWipeTick: 2 });
+    expect((person.founder as { welcomeUntil: number }).welcomeUntil).toBe(s.founder!.welcomeUntil);
+    expect(mine).not.toHaveProperty('account');
+    E.advance(s, 3); E.advance(back, 3);
     expect(packed(back) === packed(s)).toBe(true);
   });
 
@@ -270,6 +292,25 @@ describe('saving and loading', () => {
     expect(applyOrder(a, { type: 'renameCompany', args: { name: 'FIRST' } })).toMatch(/already has this name/);
     a.name = 'FIRST';
     await expect(saveWorld(db, s, at)).rejects.toThrow(/companies_human_name/);
+  });
+
+  it('moves the account on to the new founder when a player wipes everything', async () => {
+    const s = played(1, 3), { saved: at } = await createWorld(db, 1, s), [account] = await accountsForFounders(db, 1), was = [s.id, s.founder!.id];
+    expect(applyOrder(s, { type: 'wipeAccount', args: { confirmName: E.nameOf(s) } })).toBeNull();
+    const { written, saved: after } = await saveWorld(db, s, at);
+    expect(written.closed).toEqual([was[0]]);
+    expect(written.founders).toEqual([s.founder!.id]);
+    expect(was).not.toContain(s.id); expect(was).not.toContain(s.founder!.id);
+    expect(await accountsForFounders(db, 1)).toEqual([{ id: account.id, companyId: s.id }]); // and nobody new for the old founder
+    expect(await db.query('select founder_id, wipe_count, last_wipe_at is not null as at, welcome_until from game.accounts')).toEqual([{ founder_id: s.founder!.id, wipe_count: 1, at: true, welcome_until: s.founder!.welcomeUntil }]);
+    const back = await loadWorld(db, 1);
+    expect(packed(back.state)).toBe(packed(s));
+    expect(back.saved).toEqual(after);
+    E.advance(s, 1);
+    await saveWorld(db, s, after);
+    // Any other way to lose a founder is a fault.
+    s.founder = E.newFounder('f9');
+    await expect(saveWorld(db, s, (await loadWorld(db, 1)).saved)).rejects.toThrow(/no longer in the world/);
   });
 
   it('leaves the last world in place when a save fails halfway', async () => {

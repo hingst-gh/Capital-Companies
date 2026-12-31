@@ -36,8 +36,10 @@ export interface ResetRecord {
 }
 
 export interface Founder {
-  /** Given by the world when the founder first appears, and kept through every reset. */
+  /** Given by the world when the founder first appears, and kept through every reset. A complete wipe brings another founder. */
   id: string;
+  /** After a complete wipe: the founder the same account had before. The server moves the account on by it. */
+  replaces?: string;
   /** Level of each management span. */
   skills: Spans;
   /** Learning speed of each span (1 = normal). Raised only by reset bonuses. */
@@ -53,6 +55,14 @@ export interface Founder {
   clearances?: string[];
   /** capital-markets: all tuition ever paid, in cents. Read it with `tuitionPaid`, which works it out for older saves. */
   tuition?: number;
+  /**
+   * The first days' boost runs while the realm's tick is under this one (see quickstart.ts). A new game sets it. In a shared world the
+   * server writes it, when an account joins and after a complete wipe, from its own record of the account, so the boost follows the
+   * person: a reset, a takeover or a failed company must leave it alone. The engine reads no clock and only this field.
+   */
+  welcomeUntil?: number;
+  /** The tick of the last use of Source Now after the first days. */
+  sourcedTick?: number;
   /** Cash the founder held right after the last exit tax, which is not taxed again. */
   taxedCash?: number;
   /** The company being run now. */

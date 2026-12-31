@@ -98,15 +98,18 @@ const sameName = (name: string): string => name.normalize('NFC').toLowerCase().t
 export function humanNameRefusal(w: World, name: string, c?: GameState): string | null {
   return companyNameRefusal(name) ?? (humansOf(w).some((x) => x !== c && sameName(nameOf(x)) === sameName(name)) ? 'Another company already has this name' : null);
 }
+/** The name, or if another person's company has it the name with the first number that makes it free. */
+export function freeName(w: World, name: string, c?: GameState): string {
+  for (let n = 1; ; n++) { const next = n === 1 ? name : `${name} ${n}`; if (humanNameRefusal(w, next, c) === null) return next; }
+}
 /** The name that goes with an id, also of a company that no longer exists. */
 export const nameOfId = (w: World, id: string): string => { const c = companyById(w, id); return c ? nameOf(c) : w.gone?.[id] ?? 'A former company'; };
 /** Keeps the name of a company that ends: old bonds, takeovers and resets still name it by its id. */
 export function rememberGone(w: World, c: GameState): void { (w.gone ??= {})[c.id] = nameOf(c); }
-/** Makes a company a new one in the books, and the person behind it, if there is one, a new founder. The old ids stay with what ended. */
-export function renewIds(w: World, c: GameState): void {
+/** Makes a company a new one in the books: after a failure of a computer-run one, or a wipe of an account. The old id stays with what ended. */
+export function renewId(w: World, c: GameState): void {
   rememberGone(w, c);
   c.id = takeCompanyId(w);
-  if (c.founder) c.founder.id = takeFounderId(w);
 }
 
 /** A separate copy of the whole world, its companies linked to it. Gives back the copy of the company that was passed in. */

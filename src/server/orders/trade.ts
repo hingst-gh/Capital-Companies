@@ -1,4 +1,4 @@
-/** The founder's own trades, which happen at once: the orders the registry marks `immediate`. */
+/** The orders the registry marks `immediate`, which happen at once: the founder's own trades, Source Now and Finish now. */
 import type { Db, Queryable } from '../../db/client.ts';
 import { admitOrder, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
 import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';

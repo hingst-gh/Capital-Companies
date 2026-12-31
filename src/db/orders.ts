@@ -78,7 +78,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function readOrder(o: NewOrder, when: OrderType['when'], registry: Registry): { ok: true; type: OrderType; args: Args; text: string } | Refusal {
   const type = typeof o.type === 'string' ? orderType(o.type, registry) : undefined;
   if (!type) return refuse('unknown_order', 'There is no such order');
-  if (type.when !== when) return refuse('unknown_order', when === 'queued' ? 'This trade happens at once and cannot wait in the queue' : 'This order waits for the week to be resolved');
+  if (type.when !== when) return refuse('unknown_order', when === 'queued' ? 'This order happens at once and cannot wait in the queue' : 'This order waits for the week to be resolved');
   if (typeof o.clientId !== 'string' || !UUID.test(o.clientId)) return refuse('bad_client_id', 'The order needs an id of its own');
   const args = readArgs(type, o.args);
   if (typeof args === 'string') return refuse('bad_arguments', args);

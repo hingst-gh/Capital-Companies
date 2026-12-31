@@ -443,7 +443,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
   - [x] World accessors, part 2: every other file asks `realm.ts` too (`tick`, `capital`, `shares`, `bonds`, `credit`, `owners`, `takeover`, the app); `tests/realm.test.ts` lists the few lines that may still read `rivals`; `linkRealm` ties every company to its world
-  - [x] Ids: every company (`c1`), founder (`f1`) and offer of land (`o1`) has one from the world's counters, never used twice; books and records keep the id, people read `nameOf` and `nameOfId`, and `gone` keeps the names of companies that ended. A person cannot take the name of another person's company, capitals or not (`humanNameRefusal`); `scripts/parity.ts --financial` shows a change of keys alone moved no number
+  - [x] Ids: every company (`c1`), founder (`f1`) and offer of land (`o1`) has one from the world's counters, never used twice; books and records keep the id, people read `nameOf` and `nameOfId`, and `gone` keeps the names of companies that ended. A complete wipe gives a new founder and company new ids, and the account moves on to them (`Founder.replaces`). A person cannot take the name of another person's company, capitals or not (`humanNameRefusal`); `scripts/parity.ts --financial` shows a change of keys alone moved no number
   - [ ] Still in the way of several people in one world: `assertCapitalConserved`, land counts and portfolios know one founder (the host)
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
@@ -481,3 +481,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
 - [x] Calibration with the five government goods (median 10.0%, 95 of 95 within 2 points); build preview shows the lasting return for a good nobody makes yet and names the early premium apart
+
+## New player quick start (`src/engine/quickstart.ts`, `tests/quickstart.test.ts`)
+- [x] First days: twelve ticks from joining, kept by the founder (`welcomeUntil`), not renewed by a reset
+- [x] Finish now: buildings, upgrades and terminals under construction done at once in the first days
+- [x] Source Now: buys what the coming tick would, with rules for scarce goods and one company's share, a premium after the first days, and cash only unless the player allows an amount of credit
+- [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
+- [x] Complete wipe of the account, once in 120 ticks; saves of version 6
+- [ ] Screens for all of it
+- [ ] Other purchases between ticks still use the credit line without asking

@@ -40,7 +40,7 @@ for (const seed of [1, 2, 3]) {
 if (financial) {
   const dir = new URL('../tests/fixtures/saves/', import.meta.url);
   // Only the shapes every branch can read.
-  for (const file of readdirSync(dir).filter((f) => /^v[0-5]-/.test(f))) {
+  for (const file of readdirSync(dir).filter((f) => /^v[0-6]-/.test(f))) {
     const s = upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL(file, dir))).toString()) as GameState);
     advance(s, 50);
     show(`${file} and 50 weeks`, s);

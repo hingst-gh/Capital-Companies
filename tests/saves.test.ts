@@ -1,8 +1,9 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: the last that knew companies by name), and must stay as it is. */
+/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name), and must stay as it is. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEY, SAVE_KEY, openGame } from '../src/app/device.ts';
+import { K } from '../src/data/constants.ts';
 import { SHARE } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
@@ -20,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(file[1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
@@ -47,6 +48,24 @@ describe('numbered saves', () => {
     E.advance(s, 3); E.advance(again, 3);
     expect(packed(again)).toBe(packed(s));
   }, 120_000);
+
+  it('gives an old save a founder whose first days ended at the usual tick, and an account that never wiped', () => {
+    for (const file of FILES) {
+      const s = E.upgradeSave(read(file));
+      expect(s.founder!.welcomeUntil).toBe(K.welcomeTicks);
+      expect(s.account).toEqual({ wipes: 0 });
+      expect(E.welcomeLeft(s)).toBe(Math.max(0, K.welcomeTicks - s.tick));
+    }
+    expect(E.welcomeLeft(E.upgradeSave(read('v0-fresh.json.gz')))).toBeGreaterThan(0);
+    expect(E.welcomeLeft(E.upgradeSave(read('v0-week-60.json.gz')))).toBe(0);
+    // A save of the shape before, with a founder who has none of it.
+    const last = E.newGame(1);
+    last.schema = 5; delete last.founder!.welcomeUntil; delete last.account;
+    E.upgradeSave(last);
+    expect(last.schema).toBe(E.SAVE_SCHEMA);
+    expect(last.founder!.welcomeUntil).toBe(K.welcomeTicks);
+    expect(last.account).toEqual({ wipes: 0 });
+  });
 
   it('turns the surveys and ore of a save numbered 2 into a round that waits for its review', () => {
     type Old = { surveys: { expires?: number; ticksLeft: number }[]; cities: { ore: Record<string, { left: number }> }[]; ledger: Record<string, number> };
@@ -149,8 +168,8 @@ describe('numbered saves', () => {
     expect(namesLeft(s, names).length).toBe(2);
   });
 
-  it.each(['v3-late.json.gz', 'v5-late.json.gz'])('puts an id in every book and record of %s that named a company', (file) => {
-    const late = file.startsWith('v5'), old = read(file), next = read(file);
+  it.each(['v3-late.json.gz', 'v5-late.json.gz', 'v6-late.json.gz'])('puts an id in every book and record of %s that named a company', (file) => {
+    const late = !file.startsWith('v3'), old = read(file), next = read(file);
     // Money on its way to a company is there only within a week.
     for (const x of [old, next]) x.capital!.dues = [{ to: 'you', amount: 0 }] as unknown as NonNullable<GameState['capital']>['dues'];
     const upgraded = E.upgradeSave(next), s = upgraded, by = (id: string): string => (id === s.id ? 'you' : E.nameOfId(s, id));
@@ -161,6 +180,7 @@ describe('numbered saves', () => {
       ...(late ? {
         held: x.capital!.bonds.map((b) => Object.entries(b.held.companies ?? {}).map(([k, n]) => [name(k), n])).filter((l) => l.length), offers: x.capital!.offers!.map((o) => name(o.issuer)),
         sellers: [x, ...x.rivals!].flatMap((c) => (c.plots ?? []).filter((p) => p.from).map((p) => name(p.from!))),
+        ...(file.startsWith('v6') ? { early: [x, ...x.rivals!].flatMap((c) => (c.early?.trades ?? []).map((t) => [name(t.buyer), name(t.seller)])) } : {}),
       } : { soldTo: x.founder!.resets.filter((r) => r.soldTo).map((r) => name(r.soldTo!)) }),
     });
     const was = records(old, (k) => k);

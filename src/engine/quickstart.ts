@@ -1,0 +1,309 @@
+/**
+ * What helps a new founder get going, and starting over. All of it happens between two ticks, on the player's word:
+ *
+ *  - Finish now: construction under way is done at once. Only in a founder's first days (`welcomeLeft`).
+ *  - Source Now: buys at once what the coming tick would buy for this company, under the player's own settings, at the prices of the
+ *    last tick. Free and without limit in the first days; after them a use a day, at a premium for speed.
+ *    It spends cash. The credit line is used only as far as the player says for that purchase.
+ *    Every building that can then starts on the goods at once and shows up to a week's output.
+ *  - A complete wipe of the account, which starts a new founder with new first days.
+ *
+ * Source Now is a stated exception to the rule that company activity resolves on the 6-hour tick, wanted by the owner. It keeps to it in
+ * substance: an early trade counts in the figures, overhead and tax of the tick that follows, once, and what is made early is taken back
+ * at the tick and made again in the ordinary way, so starting early changes nothing that lasts.
+ *
+ * Each order runs the same code as its preview, which works on a copy of the world.
+ */
+import { RECIPES } from '../data/recipes.ts';
+import type { ProductId } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import type { FeatureId } from '../data/features.ts';
+import { portfolioWorth } from './brokerage.ts';
+import { capacityOf, creditAvailable } from './company.ts';
+import { debtOf } from './credit.ts';
+import { post } from './ledger.ts';
+import { isCrop } from './physical.ts';
+import { resetPreview, startAgain } from './progression.ts';
+import type { ResetPreview } from './progression.ts';
+import { cloneWorld, companiesOf, worldOf } from './realm.ts';
+import { terminalsOf } from './routes.ts';
+import { founderOf, newFounder } from './skills.ts';
+import type { Founder } from './skills.ts';
+import { companyNameOf, holdingOf, takeBackBatches } from './state.ts';
+import type { AheadBatch, Facility, GameState } from './state.ts';
+import { betweenTicks, inWorkOrder, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
+import type { EarlyFill, InputOffer } from './tick.ts';
+import { isStore } from '../data/retail.ts';
+import { badCents, badFields } from './validate.ts';
+
+type Result = string | null;
+const OVER = 'The welcome boost has ended.';
+const weeks = (n: number): string => `${n} week${n === 1 ? '' : 's'}`;
+
+/** Ticks left of a founder's first days: 0 once they are over, and for a company without a founder. */
+export function welcomeLeft(s: GameState): number {
+  return s.ai ? 0 : Math.max(0, (s.founder?.welcomeUntil ?? 0) - s.tick);
+}
+
+// --- finish now ----------------------------------------------------------------------------------
+/** Something being built: a building (new, or closed for an expansion or automation), an upgrade going into one, or works on a terminal. */
+export type BuildTarget = { kind: 'building' | 'terminal'; id: number } | { kind: 'feature'; id: number; feature: FeatureId };
+export interface BuildUnderWay { target: BuildTarget; /** What the building makes; nothing for a terminal. */ recipe?: ProductId; city: number; weeksLeft: number }
+export interface FinishPreview { refusal: string | null; /** Ticks the boost still runs. */ left: number; items: BuildUnderWay[] }
+
+/** Everything of the player's that is still being built, with the weeks it normally has left. Upgrades being taken out are not on it: they add nothing. */
+export function finishNowPreview(s: GameState): FinishPreview {
+  const items: BuildUnderWay[] = [], left = welcomeLeft(s);
+  if (!s.ai) {
+    for (const f of s.facilities) {
+      if (f.buildTicksLeft > 0) items.push({ target: { kind: 'building', id: f.id }, recipe: f.recipe, city: f.city ?? 0, weeksLeft: f.buildTicksLeft });
+      for (const x of f.features ?? []) if (x.ticksLeft > 0 && !x.leaving) items.push({ target: { kind: 'feature', id: f.id, feature: x.id }, recipe: f.recipe, city: f.city ?? 0, weeksLeft: x.ticksLeft });
+    }
+    for (const t of terminalsOf(s)) if (t.adding && t.adding.ticksLeft > 0) items.push({ target: { kind: 'terminal', id: t.id }, city: t.city, weeksLeft: t.adding.ticksLeft });
+  }
+  return { refusal: left > 0 ? null : `${OVER} Building takes its normal time.`, left, items };
+}
+/** Finishes one thing under construction, for free, so that it works at the coming tick. Nothing but its timer changes. */
+export function finishNow(s: GameState, target: BuildTarget): Result {
+  const bad = badFields(target, {});
+  if (bad) return bad;
+  const { refusal, items } = finishNowPreview(s);
+  if (refusal) return refusal;
+  const same = (t: BuildTarget): boolean => t.kind === target.kind && t.id === target.id && (t.kind !== 'feature' || t.feature === (target as typeof t).feature);
+  if (!items.some((x) => same(x.target))) return 'Nothing is being built there';
+  if (target.kind === 'terminal') { terminalsOf(s).find((t) => t.id === target.id)!.adding!.ticksLeft = 0; return null; }
+  const f = s.facilities.find((x) => x.id === target.id)!;
+  if (target.kind === 'feature') { const { feature } = target; f.features!.find((x) => x.id === feature && !x.leaving)!.ticksLeft = 0; }
+  else f.buildTicksLeft = 0;
+  return null;
+}
+
+// --- source now ----------------------------------------------------------------------------------
+export interface SourceOffer {
+  from: string; kind: InputOffer['kind']; /** The id of the company that sells it, and the city it comes from. */ seller?: string; city?: number;
+  /** Milli-units bought, and per unit: the price, the speed premium on it and the freight, in cents. */
+  qty: number; unit: number; premium: number; freight: number;
+  quality: number;
+  /** All of it delivered, in cents, and what of that is the premium and the freight. */
+  cost: number; premiumCost: number; freightCost: number;
+}
+export type ShortReason = 'limits' | 'scarce' | 'share' | 'cash' | 'none';
+export interface SourceLine {
+  product: ProductId;
+  /** The building type that uses it, and for machines the building they go into. */
+  recipe: ProductId; facility?: number;
+  /** Milli-units the coming tick would try to buy, and what is bought now. */
+  wanted: number; got: number;
+  offers: SourceOffer[]; cost: number;
+  /** Companies have too little to spare of it, so it came from the import desk alone. */
+  scarce: boolean;
+  /** Why the order is not filled. Empty when it is. */
+  short: { reason: ShortReason; text: string }[];
+}
+export interface SourcePreview {
+  /** Why pressing now would do nothing, or null. */
+  refusal: string | null;
+  /** Whether a use is available, the ticks to the next one, and the ticks left in which it is free and without limit. */
+  available: boolean; wait: number; welcome: number;
+  lines: SourceLine[];
+  /** Inputs that cannot be stored, so they are bought as they are used. */
+  atTick: { product: ProductId; text: string }[];
+  /** What the buildings make at once from the stock on hand, in the order they work in. */
+  batches: BatchPreview[];
+  /** Cents for the goods at their sellers' prices, for speed, for freight, and in all. */
+  goods: number; premium: number; freight: number; total: number;
+  /** Cents in cash now, what the order would cost if money were no limit, and how much of that cash does not cover. */
+  cash: number; fullCost: number; cashShort: number;
+  /** Cents of the credit line that could be used, and what this order draws of it at the credit given. */
+  creditAvailable: number; creditUsed: number;
+  /** Cents in cash after the order, and everything the company owes to lenders before and after it. */
+  cashAfter: number; debt: number; debtAfter: number;
+}
+/** `credit`: the most to draw from the credit line for this purchase, in cents. Without it only cash is spent. */
+export interface SourceOptions { credit?: number }
+const badSource = (o: SourceOptions): Result => badFields(o, { credit: (x) => badCents(x) ?? (Number.isInteger(x) && (x as number) >= 0 ? null : 'Enter the credit to use in whole cents, 0 or more') });
+/** What one building makes ahead of the coming tick. */
+export interface BatchPreview {
+  facility: number; recipe: ProductId;
+  /** Milli-units it stands ahead by after the press, never more than its coming week makes, and how much of that an earlier press had made. */
+  units: number; already: number;
+  quality: number;
+  /** Cents the goods are booked at: the stock in them, in all and per unit. Wages, power and services join at the tick. */
+  cost: number; unitCost: number;
+}
+type Sourced = Pick<SourcePreview, 'lines' | 'atTick' | 'batches'>;
+
+/** Ticks until Source Now can be used again. */
+function sourceWait(s: GameState): number {
+  const last = s.founder?.sourcedTick;
+  return welcomeLeft(s) > 0 || last === undefined ? 0 : Math.max(0, last + K.sourceNowEveryTicks - s.tick);
+}
+/** What every company needs of a product in a week: as the last tick counted it, or counted now in a world that has not had one. */
+function needsOfRealm(s: GameState): NonNullable<GameState['realmNeeds']> {
+  if (s.realmNeeds) return s.realmNeeds;
+  const out: NonNullable<GameState['realmNeeds']> = {}, world = worldOf(s);
+  for (const c of companiesOf(world)) for (const [id, n] of weeklyNeeds(c, world.tick + 1)) out[id] = (out[id] ?? 0) + n;
+  return out;
+}
+/** Buys everything the company would order at the coming tick: machines first, since a building without them needs no inputs. Changes the state it is given. */
+function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'> {
+  const needs = needsOfRealm(s), lines: SourceLine[] = [];
+  return betweenTicks(s, welcomeLeft(s) > 0 ? 0 : K.sourceNowPremium, credit, (desk) => {
+    /** Runs one order under the rules on scarce goods and on how much one company may take, and writes down what came of it. */
+    const place = (product: ProductId, recipe: ProductId, order: () => EarlyFill | null, facility?: number): void => {
+      const { units: spare, lots } = desk.spareOf(product), line = Math.ceil(K.sourceNowScarceWeeks * (needs[product] ?? 0)), scarce = spare < line;
+      const before = desk.took[product], share = Math.floor((before?.spare ?? spare) * K.sourceNowShare) - (before?.units ?? 0);
+      // Each lot's part of a seller's stock is rounded down, so a sale can lower what is on show by a hair more than it took.
+      const room = scarce ? 0 : Math.max(0, Math.min(share, spare - line - lots));
+      desk.allow(room, !scarce);
+      const fill = order();
+      if (!fill || fill.wanted <= 0) return;
+      const local = fill.bought.reduce((a, x) => a + (x.offer.kind === 'company' ? x.units : 0), 0), got = fill.bought.reduce((a, x) => a + x.units, 0);
+      if (local > 0) desk.took[product] = { spare: before?.spare ?? spare, units: (before?.units ?? 0) + local };
+      const short: SourceLine['short'] = [];
+      if (got < fill.wanted) {
+        const why = (reason: ShortReason, text: string): void => { short.push({ reason, text }); };
+        if (fill.ruledOut > 0) why('limits', `Our limits ruled out ${fill.ruledOut} offer${fill.ruledOut === 1 ? '' : 's'}`);
+        if (scarce) why('scarce', 'It is scarce this week, so what other companies have waits for the tick');
+        else if (spare > 0 && local >= room) why('share', 'We have taken all that one company may take of it before the tick');
+        if (fill.broke) why('cash', credit > 0 ? 'Not enough cash, even with the credit allowed for this order' : 'Not enough cash');
+        if (!short.length) why('none', 'Nothing more is on offer');
+      }
+      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
+      lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
+    };
+    for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f.id);
+    const { orders, unstored } = inputOrders(s);
+    for (const { id, by } of orders) for (const [recipe, units] of by) place(id, recipe, () => desk.input(id, units, recipe));
+    return { lines, atTick: unstored.map((product) => ({ product, text: `${RECIPES[product].name} is bought as it is used, at the tick` })) };
+  });
+}
+/** Works out one building's coming week on a copy of the world, from the stock on hand. Null when it would make nothing that can be stored. */
+function planBatch(s: GameState, f: Facility): AheadBatch | null {
+  if (f.buildTicksLeft > 0 || f.paused || isStore(f.recipe) || isCrop(f.recipe) || !RECIPES[f.recipe].storable || capacityOf(f, s.tick + 1) <= 0) return null;
+  const c = cloneWorld(s), stocked = Object.keys(s.inv) as ProductId[], places = new Map(stocked.map((id) => [id, [...placeOf(c, id)]]));
+  const { made, quality } = workAhead(c, c.facilities.find((x) => x.id === f.id)!);
+  if (made <= 0) return null;
+  const had = s.inv[f.recipe], used: AheadBatch['used'] = [];
+  for (const id of stocked) {
+    const h = s.inv[id]!, left = c.inv[id]!;
+    if (id === f.recipe || left.qty >= h.qty) continue;
+    used.push({ id, lot: { qty: h.qty - left.qty, cost: h.cost - left.cost, quality: h.quality }, at: places.get(id)!.map((n, i) => n - (c.invAt![id]![i] ?? 0)) });
+  }
+  return { facility: f.id, product: f.recipe, city: f.city ?? 0, goods: { qty: made, cost: used.reduce((a, u) => a + u.lot.cost, 0), quality }, was: had ? { qty: had.qty, quality: had.quality } : null, used };
+}
+/** Takes back what was made ahead, and says how much that was at each building. */
+function takeBack(s: GameState): Map<number, number> {
+  const before = new Map((s.ahead ?? []).map((b) => [b.facility, b.goods.qty]));
+  takeBackBatches(s);
+  return before;
+}
+/**
+ * Starts the coming week in every building that can: stock on hand goes in and up to a week's goods stand in stock. They are not for sale
+ * yet, and no wages, wear or skill come of it. When the tick begins the goods go back into what they were made of and the week runs as if
+ * they had not been made, so the game is the same to the cent. What was made ahead before is taken back first, so nothing gets further
+ * than one week ahead. Not an order of its own: it is the second half of Source Now.
+ */
+export function startProduction(s: GameState, before = takeBack(s)): BatchPreview[] {
+  const out: BatchPreview[] = [];
+  for (const f of inWorkOrder(s)) {
+    const b = planBatch(s, f);
+    if (!b) continue;
+    const { product, city, goods, used } = b;
+    for (const { id, lot, at } of used) {
+      const h = holdingOf(s, id), row = placeOf(s, id);
+      h.qty -= lot.qty; h.cost -= lot.cost;
+      at.forEach((n, i) => { row[i] -= n; });
+    }
+    const h = holdingOf(s, product), row = placeOf(s, product);
+    h.quality = (h.quality * h.qty + goods.quality * goods.qty) / (h.qty + goods.qty);
+    h.qty += goods.qty; h.cost += goods.cost;
+    row[city] = (row[city] ?? 0) + goods.qty;
+    (s.ahead ??= []).push(b);
+    out.push({ facility: f.id, recipe: product, units: goods.qty, already: Math.min(goods.qty, before.get(f.id) ?? 0), quality: goods.quality, cost: goods.cost, unitCost: Math.round((goods.cost * 1000) / goods.qty) });
+  }
+  return out;
+}
+/** Buys, and unless told not to starts production on what is in stock. Only for `sourceNow`, its preview and tests: it checks nothing. */
+export function runSource(s: GameState, { credit = 0, start = true }: SourceOptions & { start?: boolean } = {}): Sourced {
+  // Goods made ahead by an earlier press go back first, so that orders count the stock as the tick will find it.
+  const before = takeBack(s), bought = buyAll(s, credit);
+  return { ...bought, batches: start ? startProduction(s, before) : [] };
+}
+/** What Source Now would buy at this moment, from whom and for how much, what it could not, and what would be made at once. Changes nothing. */
+export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): SourcePreview {
+  const wait = sourceWait(s), welcome = welcomeLeft(s), available = !s.ai && wait === 0;
+  const bad = badSource(opts), credit = bad ? 0 : opts.credit ?? 0, after = cloneWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
+  const { lines, atTick, batches }: Sourced = s.ai ? { lines: [], atTick: [], batches: [] } : runSource(after, { credit });
+  let premium = 0, freight = 0, total = 0;
+  for (const l of lines) for (const o of l.offers) { total += o.cost; freight += o.freightCost; premium += o.premiumCost; }
+  let fullCost = total;
+  if (lines.some((l) => l.short.some((x) => x.reason === 'cash'))) {
+    // The same order in a company with money to spare.
+    const flush = cloneWorld(s);
+    post(flush.ledger, { cash: 1e13, paidIn: -1e13 }, flush.cf, 'financing');
+    fullCost = runSource(flush, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
+  }
+  const refusal = bad ? bad : s.ai ? 'Only a player can source early'
+    : !available ? `Source Now can be used again in ${weeks(wait)}`
+    : lines.some((l) => l.got > 0) || batches.some((b) => b.units > b.already) ? null
+    : !lines.length ? 'Nothing to buy: stock and machines are at the levels you set'
+    : `Nothing could be bought. ${[...new Set(lines.flatMap((l) => l.short.map((x) => x.text)))].join('. ')}`;
+  return { refusal, available, wait, welcome, lines, atTick, batches, goods: total - freight - premium, premium, freight, total,
+    cash, fullCost, cashShort: Math.max(0, fullCost - Math.max(0, cash)), creditAvailable: s.ai ? 0 : creditAvailable(s), creditUsed: s.ledger.revolver - after.ledger.revolver, cashAfter: after.ledger.cash, debt, debtAfter: debtOf(after) + 0 };
+}
+/**
+ * Buys what the preview shows and starts production on it. A press that would neither buy nor start anything is refused, and one that
+ * buys nothing uses nothing up. It never draws on the credit line beyond `credit`, nor more of that than the purchase needs.
+ */
+export function sourceNow(s: GameState, opts: SourceOptions = {}): Result {
+  const { refusal, welcome } = sourceNowPreview(s, opts);
+  if (refusal) return refusal;
+  const { lines } = runSource(s, { credit: opts.credit });
+  if (welcome <= 0 && lines.some((l) => l.got > 0)) founderOf(s).sourcedTick = s.tick;
+  return null;
+}
+
+// --- a complete wipe -----------------------------------------------------------------------------
+export interface WipePreview {
+  /** Why the account cannot be wiped now, or null, and the ticks until it can. */
+  refusal: string | null; wait: number;
+  /** The name that has to be typed to confirm. */
+  company: string;
+  /** How the company is wound up: lenders, bondholders and outside shareholders are paid from it as when a company fails. */
+  windUp: ResetPreview; buildings: number;
+  /** The founder's own money and what their investments would fetch, in cents, and all the personal money that leaves the game in the end. */
+  cash: number; investments: number; discarded: number;
+  skills: Founder['skills']; speed: Founder['speed']; expertise: Founder['expertise'];
+  education: NonNullable<Founder['education']>; study?: Founder['study']; clearances: string[];
+  /** Companies run before this one, and the monthly closes on record. */
+  resets: number; history: number;
+  /** What the new founder starts with: cash in the company and in their own pocket, and the ticks of their first days. */
+  start: { company: number; personal: number; welcome: number };
+}
+/** Everything a complete wipe would take away. Changes nothing. */
+export function wipePreview(s: GameState): WipePreview {
+  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true);
+  return {
+    refusal: s.ai ? 'Only a player can wipe an account' : wait > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(wait)} left` : null,
+    wait, company: companyNameOf(s), windUp, buildings: s.facilities.length,
+    cash: s.personal.cash, investments: portfolioWorth(s), discarded: s.ai ? 0 : startAgain(cloneWorld(s)),
+    skills: { ...fo.skills }, speed: { ...fo.speed }, expertise: { ...fo.expertise }, education: structuredClone(fo.education ?? {}), ...(fo.study ? { study: { ...fo.study } } : {}), clearances: [...(fo.clearances ?? [])],
+    resets: fo.resets.length, history: s.history.length,
+    start: { company: K.startingInjection, personal: K.startingPersonalCash - K.startingInjection, welcome: K.welcomeTicks },
+  };
+}
+/**
+ * Wipes the account: the company is wound up, the founder's investments go back to the investors, their money leaves the game, and a new
+ * founder joins the same world as anyone new would. `confirmName` has to be the company's name, letter for letter.
+ */
+export function wipeAccount(s: GameState, opts: { confirmName: string }): Result {
+  const bad = badFields(opts, {});
+  if (bad) return bad;
+  const { refusal, company } = wipePreview(s);
+  if (refusal) return refusal;
+  if (opts.confirmName !== company) return 'Type the name of your company exactly as it is to confirm';
+  startAgain(s);
+  s.account = { wipes: (s.account?.wipes ?? 0) + 1, lastWipeTick: s.tick };
+  return null;
+}

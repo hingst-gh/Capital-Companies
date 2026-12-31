@@ -76,7 +76,7 @@ export function shelfRef(good: ProductId): number {
   return RECIPES[good].referenceUnitPriceCents * (1 + K.retailMarkupRef);
 }
 
-export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number; /** capital-markets: restart grants to founders whose company failed, less what came back. */ grantsPaid?: number; /** Goods bought from companies, and the freight on them, in cents to date. */ purchases?: number; purchaseFreight?: number; /** This week's buying over all cities: milli-units, and cents paid to sellers and carriers. */ week?: Partial<Record<ProductId, { qty: number; paid: number; freight: number }>> }
+export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number; /** capital-markets: restart grants to founders whose company failed, less what came back. */ grantsPaid?: number; /** Complete wipes: personal money that left the game with them, and the starting money handed out again, in cents to date. */ wipedOut?: number; wipeStarts?: number; /** Goods bought from companies, and the freight on them, in cents to date. */ purchases?: number; purchaseFreight?: number; /** This week's buying over all cities: milli-units, and cents paid to sellers and carriers. */ week?: Partial<Record<ProductId, { qty: number; paid: number; freight: number }>> }
 
 export function newCities(seed: number, count = K.startingCities): City[] {
   return generateCities(seed, count, K.cities);

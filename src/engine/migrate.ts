@@ -135,7 +135,13 @@ function upgradeCapital(s: GameState): void {
   if (!book.takeovers) delete book.takeovers;
 }
 
-/** A company as saves had it before shape 6: known by its name, or as 'you'. */
+/** Shape 5 to 6: the end of the founder's first days, which a game past them has had, and the account's record of wipes. */
+function upgradeWelcome(s: GameState): void {
+  founderOf(s).welcomeUntil ??= K.welcomeTicks;
+  s.account ??= { wipes: 0 };
+}
+
+/** A company as saves had it before shape 7: known by its name, or as 'you'. */
 type Named = GameState & { companyName?: string; ai?: { name?: string } };
 /**
  * Gives every company and founder an id, and puts it wherever a book or record named a company. It runs before the numbered upgrades, whatever shape
@@ -165,7 +171,7 @@ function giveIds(s: GameState): void {
   for (const b of book?.bonds ?? []) if (b.held.companies) b.held.companies = refile(b.held.companies);
   for (const d of book?.dues ?? []) if (d.to !== undefined) d.to = idOf(d.to);
   for (const x of book?.listings ?? []) { x.key = idOf(x.key); if (x.bought) x.bought.by = refile(x.bought.by); }
-  for (const x of [...(book?.takeovers ?? []), ...(s.trades ?? [])] as { buyer: string; target?: string; seller?: string }[]) {
+  for (const x of [...(book?.takeovers ?? []), ...(s.trades ?? []), ...all.flatMap((c) => c.early?.trades ?? [])] as { buyer: string; target?: string; seller?: string }[]) {
     x.buyer = idOf(x.buyer);
     if (x.target !== undefined) x.target = idOf(x.target);
     if (x.seller !== undefined) x.seller = idOf(x.seller);
@@ -177,14 +183,14 @@ function giveIds(s: GameState): void {
     for (const r of c.founder?.resets ?? []) if (r.soldTo !== undefined) r.soldTo = idOf(r.soldTo);
   }
 }
-/** Shape 5 to 6: a founder behind every person's company, and an id for each offer of land. The ids of companies and founders are given out by then (`giveIds`). */
+/** Shape 6 to 7: a founder behind every person's company, and an id for each offer of land. The ids of companies and founders are given out by then (`giveIds`). */
 function upgradeIds(s: GameState): void {
   for (const c of humansOf(s)) founderOf(c);
   for (const c of companiesOf(s)) for (const p of c.plots ?? []) if (p.ask !== undefined) p.offerId ??= takeLandOfferId(s);
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeIds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {
@@ -196,7 +202,7 @@ export function checkSchema(s: { schema?: unknown }): number {
 /** Makes a loaded save ready to play: every upgrade it has not had, in order. Throws `SaveRefused`, changing nothing, on a newer save. */
 export function upgradeSave(s: GameState): GameState {
   const from = checkSchema(s);
-  if (from < 6) giveIds(s);
+  if (from < 7) giveIds(s);
   for (let n = from; n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
   linkRealm(s); // a save leaves out what computer-run companies share with the player
   return s;

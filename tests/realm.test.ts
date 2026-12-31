@@ -85,17 +85,31 @@ describe('ids', () => {
     E.resetCompany(s);
     expect([s.id, s.founder!.id]).toEqual(['c1', 'f1']);
   });
-  it('change for a founder who starts over as somebody new, and the old ones stay with what ended', () => {
+  it('are new after a complete wipe, and the old ones stay with what ended', () => {
     const s = E.newGame(1);
     s.name = 'Hill & Sons';
-    E.renewIds(s, s);
-    const first = [s.id, s.founder!.id];
-    expect(first).toEqual([`c${s.nextCompanyId! - 1}`, 'f2']);
+    E.advance(s, 2);
+    const seen = new Set(E.companiesOf(s).map((c) => c.id)), first = s.founder!.id;
+    expect(E.wipeAccount(s, { confirmName: 'Hill & Sons' })).toBeNull();
+    expect(seen.has(s.id)).toBe(false);
     expect(E.nameOfId(s, 'c1')).toBe('Hill & Sons');
+    expect(s.founder).toMatchObject({ id: 'f2', replaces: first });
+    expect(E.listingOf(s, s.id)).toBeDefined(); expect(E.listingOf(s, 'c1')).toBeUndefined();
+    E.assertIds(s); E.assertCapitalConserved(s);
+    const second = s.id;
+    s.account!.lastWipeTick = -1000;
+    expect(E.wipeAccount(s, { confirmName: E.nameOf(s) })).toBeNull();
+    expect([second, ...seen]).not.toContain(s.id);
+    expect(s.founder).toMatchObject({ id: 'f3', replaces: 'f2' });
+    E.advance(s, 2);
     E.assertIds(s);
-    E.renewIds(s, s);
-    expect(first).not.toContain(s.id); expect(first).not.toContain(s.founder!.id);
-    E.assertIds(s);
+  });
+  it('leave a new founder a name nobody else has', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second Street');
+    s.rivals!.push(other);
+    expect(E.renameCompany(s, 'Hill & Sons')).toBeNull();
+    expect(E.renameCompany(other, E.DEFAULT_COMPANY_NAME)).toBeNull();
+    expect(E.freeName(s, E.DEFAULT_COMPANY_NAME, s)).toBe(`${E.DEFAULT_COMPANY_NAME} 2`);
   });
   it('keep two companies of one name apart', () => {
     const play = (same: boolean): GameState => {

@@ -344,7 +344,7 @@ export const K = {
   /** What a player's single building should earn a year on its cost once settled; src/data/rivalReturns.ts is calibrated to it. */
   playerTargetReturn: 0.1,
   /** Their target return after the per-product adjustment never leaves this range. */
-  aiTargetReturnRange: [0.01, 0.2] as [number, number],
+  aiTargetReturnRange: [-0.05, 0.2] as [number, number],
   /** How far the market price moves each week toward the average price goods really sold at. */
   realPriceBlend: 0.5,
   aiSplit: [0.6, 0.4],

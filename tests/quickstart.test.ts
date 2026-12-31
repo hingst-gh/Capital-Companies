@@ -573,12 +573,24 @@ describe('a takeover between two ticks', () => {
     expect(s.ahead!.length).toBeGreaterThan(0);
     // It stands for another player's company, all of it held by investors, so it is paid for in new shares alone.
     target.ai!.player = true;
+    target.founder = { ...E.newFounder(), welcomeUntil: 999, sourcedTick: 1 }; target.account = { wipes: 7 };
+    const person = structuredClone([s.founder, s.account]), inputs = structuredClone(target.inv);
+    expect(E.startProduction(target).length).toBeGreaterThan(0);
+    expect(target.inv).not.toEqual(inputs);
+    const stock = structuredClone(s.inv), ahead = structuredClone(s.ahead);
     expect(E.takeoverRefusal(s, s, target)).toBeNull();
     const deal = E.takeOver(s, s, target);
     expect(deal).toMatchObject({ toFounder: 0, listed: true });
     expect(deal.newShares.pool).toBeGreaterThan(0);
     expect(others).toBe(x.shares);
     expect([s.early!.revenue, s.early!.pretax]).toEqual([mine.revenue + sold.revenue, mine.pretax + sold.pretax]);
+    expect(s.early!.soldLocal).toEqual(sold.soldLocal);
+    // Its goods made ahead went back into their inputs first; the boost and the account are the founder's and do not move.
+    for (const [id, h] of Object.entries(inputs) as [ProductId, { qty: number }][]) expect(s.inv[id]!.qty).toBe(h.qty + (stock[id]?.qty ?? 0));
+    expect(s.ahead).toEqual(ahead);
+    expect([target.early, target.ahead]).toEqual([undefined, undefined]);
+    expect([s.founder, s.account]).toEqual(person);
+    expect([target.founder!.welcomeUntil, target.account]).toEqual([999, { wipes: 7 }]);
     sound(s);
     E.advance(s, 4);
     sound(s);

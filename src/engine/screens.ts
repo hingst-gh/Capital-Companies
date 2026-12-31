@@ -39,8 +39,7 @@ import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyF
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
-import { linkCompany, worldOf } from './realm.ts';
-import { companiesOf } from './tick.ts';
+import { companiesOf, linkCompany, replaceCompanies, worldOf } from './realm.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -67,12 +66,10 @@ function trial(s: GameState): GameState {
     ...s, ledger: { ...s.ledger }, cf: { ...s.cf }, tax: { ...s.tax }, taxLoan: { ...s.taxLoan }, gov: s.gov && { ...s.gov },
     personal: structuredClone(s.personal), credit: structuredClone(s.credit), capital: structuredClone(s.capital), founder: structuredClone(founderIn(s)),
     history: [...s.history], exceptions: [...s.exceptions],
-    rivals: s.rivals?.map((c) => (c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c)),
   };
   // A spread loses the way to the world, which only the player's own state can do without.
   if (worldOf(s) !== s) linkCompany(t, worldOf(s));
-  // The copied bondholders live in the copy; the companies it shares with the game keep their own world.
-  t.rivals?.forEach((c, i) => { if (c !== s.rivals![i]) linkCompany(c, t); });
+  replaceCompanies(t, (c) => (c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
   return t;
 }
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */

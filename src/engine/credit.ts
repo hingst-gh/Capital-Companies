@@ -8,6 +8,7 @@ import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCe
 import type { Grade } from '../data/finance.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
+import { companyByKey, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { trailing } from './statements.ts';
 
@@ -200,7 +201,7 @@ export function rerate(s: GameState, tick: number): void {
 export interface RatingView { key: string; grade: Grade; name: string; provisional: boolean }
 /** The published rating of a company in the realm, by its key. */
 export function ratingOf(s: GameState, key = keyOf(s)): RatingView | null {
-  const c = [s, ...(s.rivals ?? [])].find((x) => keyOf(x) === key);
+  const c = companyByKey(worldOf(s), key);
   if (!c) return null;
   const grade = c.credit?.grade ?? BBB;
   return { key, grade, name: GRADE_NAMES[grade], provisional: c.credit?.provisional ?? true };

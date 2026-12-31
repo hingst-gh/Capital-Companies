@@ -14,6 +14,7 @@ import { creditAssets, creditAvailable, setPortfolioWorth } from './company.ts';
 import { computerRun, keyOf, newCreditFile, rerate } from './credit.ts';
 import { ACCOUNTS, assertBalanced } from './ledger.ts';
 import { ownersOff, payOwners } from './owners.ts';
+import { companiesOf } from './realm.ts';
 import { windUpRival } from './insolvency.ts';
 import { lendsTo, markBonds, settleOffers, withdrawComputerOffers } from './offers.ts';
 import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
@@ -93,7 +94,7 @@ const weekSaving = (s: GameState): number => (s.econ ?? []).reduce((a, e) => a +
 /** Gives every company in the realm whatever capital records it lacks. Safe to call at any time. */
 export function ensureCapital(s: GameState): void {
   setPortfolioWorth(portfolioWorth);
-  for (const c of [s, ...(s.rivals ?? [])]) {
+  for (const c of companiesOf(s)) {
     c.credit ??= newCreditFile(c.tick);
     if (ACCOUNTS.some((a) => c.ledger[a] === undefined))
       for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const a of ACCOUNTS) l[a] ??= 0;
@@ -109,7 +110,7 @@ export function ensureCapital(s: GameState): void {
       bonds: [], nextBondId: 1, closed: [], listings: [], personalDue: 0, dues: [],
     };
   }
-  for (const r of s.rivals ?? []) r.capital = s.capital;
+  for (const r of companiesOf(s)) r.capital = s.capital;
   if (!old) ensureListings(s);
 }
 
@@ -164,7 +165,7 @@ function warnMaturities(s: GameState): void {
 
 /** One week of capital markets, after every company has closed its books. The order is fixed: see the plan, section 7. `windUpPlayer` resets a failed player company. */
 export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameState) => void): void {
-  const companies = [s, ...(s.rivals ?? [])], book = s.capital;
+  const companies = companiesOf(s), book = s.capital;
   settleDues(s);
   const saving = weekSaving(s);
   if (book) {
@@ -199,7 +200,7 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
 export function assertCapitalConserved(s: GameState): void {
   const fail = (what: string): never => { throw new Error(`Capital book, week ${s.tick}: ${what}`); };
   const whole = (n: number) => Number.isSafeInteger(n) && n >= 0;
-  const companies = [s, ...(s.rivals ?? [])], book = s.capital;
+  const companies = companiesOf(s), book = s.capital;
   for (const c of companies) assertBalanced(c.ledger);
   if (ownersOff(s)) fail(`the purse of company owners in city ${ownersOff(s)} does not add up`);
   if (!book) return;

@@ -15,7 +15,7 @@ import { newFounder, tuitionPaid } from '../engine/skills.ts';
 import type { Spans } from '../engine/skills.ts';
 import { zeroSitePnl } from '../engine/state.ts';
 import type { GameState } from '../engine/state.ts';
-import { companiesOf } from '../engine/tick.ts';
+import { companiesOf } from '../engine/realm.ts';
 
 export interface FounderRow {
   id: string; companyKey: string;

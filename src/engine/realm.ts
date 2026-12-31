@@ -20,7 +20,7 @@ type Linked = GameState & { [LINK]?: GameState };
 export function linkCompany(c: GameState, world: World): void {
   Object.defineProperty(c, LINK, { value: hostOf(world as GameState), enumerable: false, writable: true, configurable: true });
 }
-/** Ties every company in a world to it. Needed after a world is loaded or copied by hand; `cloneWorld` does it itself. */
+/** Ties every company in a world to it. `linkRealm` and `cloneWorld` do it; anything else that copies or loads a world by hand has to. */
 export function linkWorld(w: World): void { for (const c of (w as GameState).rivals ?? []) linkCompany(c, w); }
 
 function hostOf(c: GameState): GameState {
@@ -43,6 +43,21 @@ export function computersOf(w: World): GameState[] { return ((w as GameState).ri
 export const hasComputers = (w: World): boolean => !!(w as GameState).rivals?.some((c) => c.ai);
 /** Every company, always in the same order: those people run, then the computer-run ones, each in the order they joined. Pass the world (`worldOf`), not one of its companies. */
 export function companiesOf(w: World): GameState[] { return [...humansOf(w), ...computersOf(w)]; }
+
+/** Takes a computer-run company that no longer exists out of the world. */
+export function removeCompany(w: World, c: GameState): void {
+  const host = w as GameState;
+  host.rivals = host.rivals!.filter((x) => x !== c);
+}
+
+/**
+ * Gives a spread of a world's state its own copies of some of the companies in it: `copy` returns a new one, or the same one to go on
+ * sharing it with the original. The copies live in `w`; the companies it shares keep the world they had.
+ */
+export function replaceCompanies(w: World, copy: (c: GameState) => GameState): void {
+  const host = w as GameState;
+  host.rivals = host.rivals?.map((c) => { const n = copy(c); if (n !== c) linkCompany(n, w); return n; });
+}
 
 /** The company with this key in the capital and freight books. */
 export const companyByKey = (w: World, key: string): GameState | undefined => companiesOf(w).find((c) => keyOf(c) === key);

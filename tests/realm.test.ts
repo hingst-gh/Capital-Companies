@@ -1,7 +1,8 @@
 /** The way from a company to its world, and the world's companies in a fixed order. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { RECIPES } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -36,6 +37,22 @@ describe('the companies of a world', () => {
     expect(E.computersOf(s)).toEqual([]);
     expect(E.hasComputers(s)).toBe(false);
     expect(E.worldOf(s)).toBe(s);
+  });
+
+  it('shows a second person the same machines on offer as the first', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second', 'FOOD_BEV_HOSPITALITY');
+    delete other.ai;
+    E.advance(s, 3);
+    const maker = s.rivals![0], machine = RECIPES.F18.maintenanceOemId;
+    E.policyOf(maker, machine).sell = true;
+    maker.inv[machine] = { qty: 9_000_000, cost: 0, quality: 60 };
+    E.addBlock(other, 'F18', 0, 1);
+    s.rivals!.push(other);
+    for (const k of ['tick', 'policy'] as const) Object.assign(other, { [k]: structuredClone(s[k]) });
+    const offered = (c: GameState): string[] => E.inputOffers(c, machine, 0).filter((o) => o.kind === 'company').map((o) => o.from);
+    expect(offered(s)).toContain(E.nameOf(maker));
+    expect(offered(other)).toEqual(offered(s));
+    expect(E.machineQuote(other, other.facilities[0])).toEqual(E.machineQuote(s, other.facilities[0]));
   });
 
   it('finds a company by its key and gives its name', () => {
@@ -104,16 +121,24 @@ describe('the link to the world', () => {
 });
 
 describe('reading the shape of the state', () => {
-  /** Files that ask `realm.ts` who is in the world. Add a file here once it is converted. */
-  const CONVERTED = ['market.ts', 'economy.ts', 'districts.ts', 'company.ts', 'carriers.ts', 'guard.ts'];
+  const src = new URL('../src/', import.meta.url);
+  /** The files that make or change the shape themselves, and lines elsewhere that take a save apart or put it together. Nothing else may read `rivals`: ask `realm.ts`. */
+  const SHAPE = ['engine/realm.ts', 'engine/migrate.ts', 'engine/state.ts', 'engine/rivals.ts'];
+  const LINES: Record<string, string[]> = {
+    'engine/tick.ts': ['return { ...s, trades: undefined, rivals: s.rivals?.map('],
+    'db/worldRows.ts': ['for (const c of [host, ...(host.rivals ?? [])]) {', "if (Object.hasOwn(host, 'rivals')) host.rivals = others;"],
+  };
   const DIRECT = /\.rivals\b|\[\s*['"`]rivals\b|\{[^{}]*\brivals\b[^{}]*\}\s*=[^=]/;
 
   it('knows a direct use when it sees one', () => {
     for (const x of ['s.rivals ?? []', 's?.rivals', "s['rivals']", 'const { rivals } = s;']) expect(x).toMatch(DIRECT);
     for (const x of ["import { addBlock } from './rivals.ts';", 'computersOf(s)']) expect(x).not.toMatch(DIRECT);
   });
-  it.each(CONVERTED)('%s does not touch `rivals`', (file) => {
-    const lines = readFileSync(new URL(`../src/engine/${file}`, import.meta.url), 'utf8').split('\n');
-    expect(lines.flatMap((x, i) => (DIRECT.test(x) ? [`${file}:${i + 1} ${x.trim()}`] : []))).toEqual([]);
+  it('happens only where the shape is made or saved', () => {
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !SHAPE.includes(f));
+    expect(files.length).toBeGreaterThan(50);
+    const found = files.flatMap((f) => readFileSync(new URL(f, src), 'utf8').split('\n').map((x) => x.trim()).filter((x) => DIRECT.test(x)).map((x) => [f, x] as const));
+    expect(found.filter(([f, x]) => !LINES[f]?.some((y) => x.startsWith(y))).map(([f, x]) => `${f}: ${x}`)).toEqual([]);
+    expect(found).toHaveLength(Object.values(LINES).flat().length);
   });
 });

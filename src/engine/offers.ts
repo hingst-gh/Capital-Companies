@@ -12,6 +12,7 @@ import type { Bond, BondOffer, CapitalBook } from './capital.ts';
 import { debtRoom } from './company.ts';
 import { computerRun, keyOf } from './credit.ts';
 import { post } from './ledger.ts';
+import { companiesOf, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { badFields } from './validate.ts';
 
@@ -28,7 +29,7 @@ export interface BondStandingOrder {
   spent: number;
 }
 const usd = (cents: number) => `$${Math.floor(cents / 100).toLocaleString('en-US')}`;
-const realmOf = (s: GameState): GameState[] => [s, ...(s.rivals ?? [])];
+const realmOf = (s: GameState): GameState[] => companiesOf(worldOf(s));
 
 // --- who holds what ---------------------------------------------------------------------------
 /** Whether `from` holds bonds of `to`, directly or through companies whose bonds it holds. */

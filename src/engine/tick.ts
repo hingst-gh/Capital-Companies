@@ -37,6 +37,7 @@ import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
+import { companiesOf, computersOf, linkWorld, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -181,7 +182,9 @@ export function offerPasses(id: ProductId, offer: { unit: number; quality: numbe
 /** What is on offer for an input right now, best value first: other companies' spare stock, the exchange, the import desk. */
 export function inputOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const tick = s.tick + 1;
-  return offersFor(s, id, (s.rivals ?? []).map((c) => ({ c, par: parTargets(c, tick) })), to);
+  // Computer-run companies plan with outside prices only.
+  const others = s.ai ? [] : companiesOf(worldOf(s)).filter((c) => c !== s);
+  return offersFor(s, id, others.map((c) => ({ c, par: parTargets(c, tick) })), to);
 }
 
 /**
@@ -971,7 +974,7 @@ function sweepCash(s: GameState): void {
 /** One company's working state for a tick. */
 /** What a maker may plan to sell to other companies: last week's sales and a little more. */
 function exchangeAllowance(s: GameState, id: ProductId, tick: number): number {
-  if (!s.ai && !s.rivals?.length) return 0;
+  if (!s.ai && companiesOf(worldOf(s)).length < 2) return 0;
   let cap = 0;
   for (const f of s.facilities) if (f.recipe === id) cap += capacityOf(f, tick);
   return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * (s.ai ? K.aiCustomGrowth : K.customGrowth) + cap * (s.ai ? K.aiCustomStart : K.customStart));
@@ -987,16 +990,12 @@ interface Run {
   joint: boolean;
 }
 
-/** The companies of a realm: the player's first, then the computer-run ones. */
-export function companiesOf(s: GameState): GameState[] {
-  return [s, ...(s.rivals ?? [])];
-}
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
+  linkWorld(s);
   ensureCapital(s); // capital-markets:
   ensureHouseholds(s);
-  for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; r.ground = s.ground; }
+  for (const r of companiesOf(s)) if (r !== s) { r.capital = s.capital; /* capital-markets: one shared book, saved on the player */ r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; r.ground = s.ground; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player, and the week's trades stay behind. */
@@ -1847,7 +1846,7 @@ export function advanceTick(s: GameState): void {
   linkRealm(s);
   entryStep(s);
   carrierStep(s);
-  for (const r of s.rivals ?? []) rivalStep(r);
+  for (const r of computersOf(s)) rivalStep(r);
   const runs = companiesOf(s).map(begin);
   populationStep(s);
   migrationStep(s);
@@ -1858,7 +1857,7 @@ export function advanceTick(s: GameState): void {
   for (const run of runs) for (const [id, n] of weeklyNeeds(run.c, tick)) realmNeeds[id] = (realmNeeds[id] ?? 0) + n;
   s.realmNeeds = realmNeeds;
   const makers: Partial<Record<ProductId, true>> = {};
-  for (const r of s.rivals ?? []) for (const f of r.facilities) makers[f.recipe] = true;
+  for (const r of computersOf(s)) for (const f of r.facilities) makers[f.recipe] = true;
   s.realmMakers = makers;
   s.realmSites = realmSitesOf(companiesOf(s), s.cities?.length ?? 1);
   linkRealm(s);
@@ -1883,7 +1882,7 @@ export function advanceTick(s: GameState): void {
   // smoothed over about a year. They price on it together, so one falling behind does not price itself out.
   {
     const T = tunedRecipes(), full: Partial<Record<ProductId, number>> = {}, made: Partial<Record<ProductId, number>> = {};
-    for (const c of s.rivals ?? []) {
+    for (const c of computersOf(s)) {
       const seen = new Set<ProductId>();
       for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level) * (f.climateFit ?? 1); seen.add(f.recipe); }
       for (const id of seen) made[id] = (made[id] ?? 0) + (c.flows[id]?.produced ?? 0);

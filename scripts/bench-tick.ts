@@ -4,7 +4,8 @@
  * as well, with the same twelve or so computer-run companies in larger blocks.
  */
 import { newGame } from '../src/engine/state.ts';
-import { advance, advanceTick, companiesOf } from '../src/engine/tick.ts';
+import { companiesOf } from '../src/engine/realm.ts';
+import { advance, advanceTick } from '../src/engine/tick.ts';
 
 const ticks = Number(process.argv[2] ?? 100), sizes = process.argv.slice(3).map(Number), WARM_UP = 20;
 for (const cities of [undefined, ...sizes]) {

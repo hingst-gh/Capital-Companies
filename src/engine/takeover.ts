@@ -24,7 +24,7 @@ import type { Account } from './ledger.ts';
 import { originsOf } from './economy.ts';
 import { terminalLevels, terminalUnits } from './routes.ts';
 import { clearHeldBonds, dropOffers, markBonds, mergeHeldBonds } from './offers.ts';
-import { companiesOf } from './realm.ts';
+import { companiesOf, computersOf, removeCompany } from './realm.ts';
 import { averageMid, fairValue, listingOf, perShare, reprice } from './shares.ts';
 import { holdingOf, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
@@ -286,9 +286,9 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);
     for (const y of book.listings) delete y.bought?.by[old];
-    s.rivals = s.rivals!.filter((c) => c !== target);
+    removeCompany(s, target);
     // A product that no computer-run company makes any more is open to a new maker, after the usual wait.
-    const made = new Set(s.rivals.flatMap((c) => c.facilities.map((f) => f.recipe)));
+    const made = new Set(computersOf(s).flatMap((c) => c.facilities.map((f) => f.recipe)));
     for (const id of new Set(buyer.facilities.map((f) => f.recipe))) if (s.realmMakers?.[id] && !made.has(id)) {
       delete s.realmMakers[id];
       (s.firstSale ??= {})[id] = s.tick;

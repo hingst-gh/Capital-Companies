@@ -152,7 +152,8 @@ describe('a world as rows', () => {
     expect(rows.companies.map((c) => c.id)).toEqual(E.companiesOf(s).map(rowIdOf));
     expect(rows.companies.map((c) => c.kind)).toEqual(['human', ...s.rivals!.map(() => 'computer')]);
     expect(rows.founders.map((f) => [f.id, f.companyId])).toEqual([[rows.companies[0].founderId, rows.companies[0].id]]);
-    for (const c of rows.companies) for (const shared of ['market', 'cities', 'econ', 'gov', 'capital', 'haul', 'rivals', 'tick']) expect(Object.keys(JSON.parse(c.text))).not.toContain(shared);
+    for (const c of rows.companies) for (const shared of ['market', 'cities', 'econ', 'gov', 'owners', 'capital', 'haul', 'rivals', 'tick']) expect(Object.keys(JSON.parse(c.text))).not.toContain(shared);
+    expect(JSON.parse(rows.world.text).shared.owners).toEqual(s.owners); // the purses of the cities' company owners belong to everybody
     const mine = Object.keys(JSON.parse(rows.companies[0].text));
     expect(mine).not.toContain('personal');
     expect(mine).not.toContain('founder');

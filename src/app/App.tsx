@@ -1143,7 +1143,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
   const [sel, setSel] = useState<ProductId | null>(null);
   const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'>('PRICES');
   const [rivalOpen, setRivalOpen] = useState<number | null>(null);
-  const rivals = s.rivals ?? [];
+  const rivals = E.computersOf(s);
   const staff = (c: GameState, city?: number) => c.facilities.reduce((a, f) => a + (city === undefined || (f.city ?? 0) === city ? E.headcount(f) : 0), 0);
   const sitesOf = (c: GameState) => c.facilities.reduce((a, f) => a + E.countOf(f), 0);
   const or = rivalOpen !== null ? rivals[rivalOpen] : undefined;
@@ -1253,7 +1253,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
           {isConsumerProduct(sel) && (() => {
-            const all = [s, ...rivals].map((c) => ({ name: c.ai?.name ?? 'Us', sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
+            const all = E.companiesOf(s).map((c) => ({ name: c.ai?.name ?? 'Us', sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
             const total = all.reduce((a, x) => a + x.sold, 0);
             return total > 0 && <>
               <div className="lbl" style={{ marginTop: 10 }}>Who sold to households last week</div>

@@ -20,6 +20,7 @@ import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
 import type { GameState, Survey, Tenure } from './state.ts';
+import { badCity, badProduct } from './validate.ts';
 
 // --- Ore ------------------------------------------------------------------------------------
 
@@ -88,6 +89,8 @@ export function surveyQuote(s: GameState, city: number, id: ProductId): SurveyQu
 }
 /** Orders a search. It is paid for now and is an expense: nothing is owned until a find is claimed. */
 export function surveyLand(s: GameState, city: number, id: ProductId): string | null {
+  const bad = badCity(s, city) ?? badProduct(id);
+  if (bad) return bad;
   if (!s.cities?.[city]) return 'No such city';
   if (!canSurvey(id)) return 'Only farmland and deposits can be surveyed';
   const cost = surveyCost(id);

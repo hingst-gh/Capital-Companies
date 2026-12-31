@@ -114,7 +114,6 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A weak demand exception shows the price and Employees controls directly under it
 - [x] Services pay for inputs only on work that sells (Drenin's decision): the inputs of unsold work carry over to next week (`GameState.wip`), wages and upkeep are paid in full
 - [ ] Retail companies still run about 1% under break-even: their marketing and salon arms waste unsold capacity (older issue, not the stores)
-- [ ] A company's stock has no location: freight is charged at purchase to the city that uses it (Piece 4)
 - [ ] Marketing covers stored household goods only; services and computer-run companies do not advertise yet
 - [ ] Skilled labor softening a high price uses the store's staffing stance as a stand-in until progression
 - [ ] The standalone bot picks a store's city by wages, not by local demand; small towns leave specialist stores half empty
@@ -125,7 +124,13 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Local services priced city by city (`market.cityPrice`, `policy.cityAsk`, `priceIn`)
 - [x] Build estimate counts inbound freight and the discount needed to match nearer makers; buying card shows delivered price and freight
 - [ ] General-labor wages differ by city again (about 1.4x) because bulky goods stay near customers; skilled and degreed converge
-- [ ] Player cannot set a price per city for local services; stored goods still have one realm price
+- [x] Stock has a city (`invAt`, `placeOf`): it sits where it was made or where the ordering building type mainly runs; using or selling it elsewhere takes the nearest pile and pays freight; a seller's offer is split by the city it ships from
+- [x] Each product has its own freight rate per km (`freightRatePerKm`), shown on the build sheet
+- [x] Services can be priced per city by the player (`setCityAskOffset`); products have one price across the realm (Drenin's rule)
+- [x] A selling price can be a fixed dollar amount (`setAskPrice`)
+- [x] Going price counts what makers used themselves at their ask; rivals price on the realm's real run rate per good (`market.runRate`, floor 60%); a player within 1% of a rival's own value counts as equal (`playerTieEdge`)
+- [ ] Goods sold to other businesses still earn a lone player 0 to 7% (target 10%): fixed company overhead of $100 a week weighs on cheap buildings, and integrated rivals buy little from outside at the going rate
+- [ ] Purchases for a building type land in its main city only; stores in other cities pay freight to bring stock over
 - [ ] Freight carriers as companies, land/air/sea legs, land and nodes
 ### Piece 5: physical rules
 

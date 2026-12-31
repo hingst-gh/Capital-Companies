@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import {
-  ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
+  ACCOUNTS, advance, assertBalanced, baseCap, entryFree, entryTax, inject, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
   CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, restAt, restartAllowance, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
@@ -301,6 +301,68 @@ describe('pacing', () => {
     }
     expect(fo.run.startSkills).toEqual(now);
   }, 120_000);
+});
+
+describe('entry tax on money put into a company', () => {
+  const start = () => newGame(1, { personalCash: 6_000_000_00 });
+
+  it('lets the restart allowance in free over the company\'s life and taxes the rest on the exit curve, however it is split', () => {
+    const g = start(), fo = founderOf(g), free = restartAllowance(fo.skills);
+    expect(fo.run.putIn).toBe(K.startingInjection);
+    expect(entryFree(g)).toBe(free);
+    const room = free - K.startingInjection;
+    expect(entryTax(g, room)).toBe(0);
+    expect(entryTax(g, room + 1_000_000_00)).toBe(exitTax(free + 1_000_000_00, free));
+    // One deposit of $2M.
+    const cash = g.ledger.cash, own = g.personal.cash, taxes = g.gov!.taxesReceived, due = entryTax(g, 2_000_000_00);
+    expect(inject(g, 2_000_000_00)).toBeNull();
+    expect(g.ledger.cash).toBe(cash + 2_000_000_00 - due);
+    expect(g.personal.cash).toBe(own - 2_000_000_00);
+    expect(g.gov!.taxesReceived).toBe(taxes + due);
+    expect(fo.run.entryTaxPaid).toBe(due);
+    assertBalanced(g.ledger);
+    // The same $2M in forty parts pays the same, to the rounding of each part.
+    const h = start();
+    let paid = 0;
+    for (let i = 0; i < 40; i++) { paid += entryTax(h, 50_000_00); expect(inject(h, 50_000_00)).toBeNull(); }
+    expect(Math.abs(paid - due)).toBeLessThanOrEqual(40);
+    expect(Math.abs(h.ledger.cash - g.ledger.cash)).toBeLessThanOrEqual(40);
+    // Most of a large deposit above the allowance is lost: there is no buying straight to a large company.
+    expect(due).toBeGreaterThan(0.8 * (2_000_000_00 - room));
+  });
+
+  it('counts money taken out and put back again, so taking it home is a real decision', () => {
+    const g = newGame(1), fo = founderOf(g);
+    g.personal.cash = 0;
+    expect(payDividend(g, 300_000_00)).toBeNull();
+    const room = restartAllowance(fo.skills) - K.startingInjection, due = entryTax(g, 300_000_00);
+    expect(due).toBe(exitTax(restartAllowance(fo.skills) + 300_000_00 - room, restartAllowance(fo.skills)));
+    expect(due).toBeGreaterThan(0);
+    const cash = g.ledger.cash;
+    expect(inject(g, 300_000_00)).toBeNull();
+    expect(g.ledger.cash).toBe(cash + 300_000_00 - due);
+  });
+
+  it('lets cash that has just paid the exit tax into the new company free, with the grant on top, and taxes what turns up later', () => {
+    const g = newGame(1, { personalCash: 5_000_000_00, injection: 600_000_00 });
+    expect(resetCompany(g, { injection: 0 })).toBeNull();
+    const fo = founderOf(g), kept = g.personal.cash;
+    expect(kept).toBeGreaterThan(restartAllowance(fo.skills));
+    expect(fo.run.freeIn).toBe(kept);
+    expect(entryTax(g, kept)).toBe(0);
+    expect(inject(g, kept)).toBeNull();
+    expect(g.ledger.cash).toBe(kept);
+    // Money that was parked outside the exit tax and sold later does not come in free.
+    g.personal.cash = 2_000_000_00;
+    expect(entryTax(g, 2_000_000_00)).toBe(exitTax(kept + 2_000_000_00, kept));
+    expect(entryTax(g, 2_000_000_00)).toBeGreaterThan(1_500_000_00);
+    // A founder topped up by the grant has put nothing of their own in.
+    const h = newGame(1);
+    h.personal.cash = 0;
+    expect(resetCompany(h, { injection: 0 })).toBeNull();
+    expect(founderOf(h).run.grant).toBeGreaterThan(0);
+    expect(founderOf(h).run.putIn ?? 0).toBe(0);
+  });
 });
 
 describe('restart grant on a chosen reset', () => {

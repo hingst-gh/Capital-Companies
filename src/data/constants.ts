@@ -23,7 +23,7 @@ export const K = {
   ticksPerQuarter: 12,
   ticksPerYear: 48,
 
-  startingPersonalCash: 500_000_00,
+  startingPersonalCash: 510_000_00,
   startingInjection: 450_000_00,
 
   // --- tax -----------------------------------------------------------------
@@ -219,7 +219,7 @@ export const K = {
   /** A trade is learned by doing it: expertise earns at least this share of its full rate however lightly the company runs. */
   expertiseStrainFloor: 0.5,
   /**
-   * Courses by industry, taken in order and one at a time, paid from the founder's own cash and kept across companies.
+   * Courses by industry, one at a time and any level above the one held, paid from the founder's own cash and kept across companies.
    * Each takes `relief` off the Employee and building load of that industry and starts the graduate at `expertise` or better.
    */
   courses: [

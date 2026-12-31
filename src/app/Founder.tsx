@@ -51,8 +51,10 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
             <div className="ctl" style={{ padding: '4px 0' }} key={d}>
               <span><span className="t1">{DOMAIN_NAMES[d]}</span>
                 <span className="t2">{held ? `${K.courses[held.level - 1].name} · ${pct(relief[d] ?? 0, 1)} less load from its Employees and buildings` : 'no course yet'}
-                  {next ? ` · next: ${next.name}, ${usd(next.tuition)}, ${next.ticks} weeks` : ''}</span></span>
-              {next && <button className="btn" disabled={!!fo.study || next.tuition > s.personal.cash} onClick={() => onReset(E.enroll(s, d))}>ENROLL</button>}
+                  {next ? ` · ${E.coursesOpen(s, d).map((c) => `${c.name} ${usd(c.tuition)}, ${c.ticks} weeks, ${pct(c.relief)} in all`).join(' · ')}` : ''}</span></span>
+              {E.coursesOpen(s, d).map((c) => (
+                <button className="btn" key={c.level} title={`${c.name}: ${usd(c.tuition)}, ${c.ticks} weeks`} disabled={!!fo.study || c.tuition > s.personal.cash} onClick={() => onReset(E.enroll(s, d, c.level))}>{c.name.split(' ')[0].toUpperCase()}</button>
+              ))}
             </div>
           );
         })}

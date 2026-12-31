@@ -120,8 +120,21 @@ describe('what each kind of growth weighs', () => {
 describe('education', () => {
   it('is paid from the founder\'s own cash, one course at a time, and leaves a new founder able to build', () => {
     const g = newGame(1);
-    // What a new founder keeps back after funding the company covers a first course.
-    expect(g.personal.cash).toBeGreaterThanOrEqual(K.courses[0].tuition);
+    // What a new founder keeps back after funding the company covers four certificates or a bachelor's, taken directly.
+    expect(g.personal.cash).toBe(60_000_00);
+    expect(g.personal.cash).toBeGreaterThanOrEqual(4 * K.courses[0].tuition);
+    const direct = newGame(2);
+    expect(enroll(direct, 'TECH_SOFTWARE', 2)).toBeNull();
+    expect(direct.personal.cash).toBe(0);
+    advance(direct, K.courses[1].ticks);
+    expect(founderOf(direct).education!.TECH_SOFTWARE!.level).toBe(2);
+    expect(educationRelief(direct).TECH_SOFTWARE).toBeCloseTo(K.courses[1].relief, 9);
+    expect(enroll(direct, 'TECH_SOFTWARE', 1)).toBe('That course is already held');
+    // Several industries can be studied, one after another.
+    direct.personal.cash = K.courses[0].tuition;
+    expect(enroll(direct, 'FOOD_BEV_HOSPITALITY')).toBeNull();
+    advance(direct, K.courses[0].ticks);
+    expect(educationRelief(direct).FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[0].relief * K.educationFocus, 9);
     const cash = g.personal.cash, company = g.ledger.cash;
     expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBeNull();
     expect(g.personal.cash).toBe(cash - K.courses[0].tuition);

@@ -43,7 +43,7 @@ export interface Plot extends LandHolding {
   since: number;
   /** The price its owner asks for it on the public list, in cents. */
   ask?: number;
-  /** Land bought from another company: who sold it (`keyOf`) and the cents paid. That company cannot buy it back for less, and the tax on idle land goes by this price. */
+  /** Land bought from another company: who sold it (`keyOf`) and the cents paid. That company cannot buy it back for less, and the tax on idle land goes by this price when it is above the land's value. */
   from?: string;
   paid?: number;
   /** What a survey found here. A building of this kind takes the grade and the deposit as they are, with no dice. */

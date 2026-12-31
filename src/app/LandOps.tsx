@@ -65,7 +65,7 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
 }
 /** Grade and deposit of a piece of ground, as two cells. */
 const ground = (f: { grade: number | null; deposit: number | null }): Cell[] => [f.grade === null ? { text: '–' } : { text: pct(f.grade, 0), tone: 'good' }, f.deposit === null ? { text: '–', sub: f.grade === null ? 'not surveyed' : 'farmland' } : { text: pct(f.deposit, 0), tone: f.deposit >= 1 ? 'good' : '', sub: 'of average' }];
-const EMPTY_RULE = (): string => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax)} of its value, or of the price paid to another company, a week and goes back to the city after ${LAND.idleWeeks} weeks. The city then pays ${pct(LAND.idleRefund, 0)} of what bought land cost or is worth, whichever is less. Selling it on does not start the ${LAND.idleWeeks} weeks over.` : '');
+const EMPTY_RULE = (): string => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax)} of its value, or of the price paid to another company if that is higher, a week and goes back to the city after ${LAND.idleWeeks} weeks. The city then pays ${pct(LAND.idleRefund, 0)} of what bought land cost or is worth, whichever is less. Selling it on does not start the ${LAND.idleWeeks} weeks over.` : '');
 function HeldPanel({ s, r, how, act, build, openSite, onClose }: { s: GameState; r: E.LandRow; how: string; act: Act; build: (p: Plot) => void; openSite: (id: number) => void; onClose: () => void }) {
   const plot = r.use.kind === 'empty' ? s.plots?.find((p) => p.id === r.use.id) : undefined, land = plot ?? (r.use.kind === 'building' ? s.facilities.find((f) => f.id === r.use.id)?.land : undefined);
   const [asking, setAsking] = useState(false), done = doing(act, onClose);

@@ -5,6 +5,8 @@ import {
   CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, restAt, restartAllowance, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { rideCap, strategies } from '../src/engine/bots.ts';
+import { founderNetWorth } from '../src/engine/company.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 
 const rich = { personalCash: 900_000_000_00, injection: 800_000_000_00 };
@@ -298,6 +300,26 @@ describe('pacing', () => {
       expect(fo.run.restSkills![k]).toBeCloseTo(rested[k] + (now[k] - rested[k]) * cleared, 9);
     }
     expect(fo.run.startSkills).toEqual(now);
+  }, 120_000);
+});
+
+describe('founder test player', () => {
+  it('fills the cap with buildings that fit, keeps money for its running costs, and never has to be wound up', () => {
+    const g = newGame(1);
+    const bot = rideCap(strategies.founder(), false);
+    let peak = 0;
+    for (let t = 0; t < 72; t++) {
+      bot(g);
+      for (const f of g.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
+      advance(g, 1);
+      peak = Math.max(peak, complexity(g).ratio);
+      expect(complexity(g).ratio).toBeLessThan(1.1);
+    }
+    expect(peak).toBeGreaterThanOrEqual(K.resetGateRatio);
+    expect(g.facilities.length).toBeGreaterThanOrEqual(2);
+    expect(founderOf(g).resets.length).toBe(0);
+    expect(g.ledger.overdraft).toBe(0);
+    expect(founderNetWorth(g)).toBeGreaterThan(0.75 * K.startingPersonalCash);
   }, 120_000);
 });
 

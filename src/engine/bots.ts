@@ -14,7 +14,7 @@ import { shelfStockCost } from './economy.ts';
 import type { Site } from './actions.ts';
 import { growTenure, landError, upgradeLandCost } from './land.ts';
 import { suitedDistricts } from '../data/land.ts';
-import { featureFits, featureSlots, bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, shellCost, upgradeCost } from './company.ts';
+import { featureFits, featureSlots, bestCityFor, normalCrew, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, shellCost, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 import { isCrop, isExtraction } from './physical.ts';
 
@@ -191,6 +191,51 @@ export const strategies = {
       if (act) act();
     };
   },
+  /**
+   * Stand-in for a founder who plays for skill. Each month it adds the best-paying building or level that still fits
+   * under the Complexity cap, one project at a time, and only while a month of materials and wages for everything it
+   * runs stays in the bank. Wrapped in `rideCap`, it then holds the edge of the cap with crew size.
+   */
+  founder(allow: (id: ProductId) => boolean = () => true): Strategy {
+    return (s) => {
+      settleTaxes(s);
+      repriceOutputs(s);
+      if (s.tick % 4 !== 0 || s.facilities.some((f) => f.buildTicksLeft > 0)) return;
+      const weekly = (e: { materials: number; wages: number }) => e.materials + e.wages;
+      const running = s.facilities.reduce((a, f) => a + weekly(estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), f.city, undefined, siteOf(f))), 0);
+      const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
+      // Credit is for a shortfall, not for building: only a third of the line counts as money to spend.
+      const spare = (more: number) => s.ledger.cash - owed - 25_000_00 - K.ticksPerMonth * (running + more) + creditAvailable(s) / 3;
+      // Extra crew taken on to hold the cap makes way for a real project: room is judged at normal crews.
+      const padded = s.facilities.filter((f) => f.staffPct > 100);
+      const atNormal = <T>(fn: () => T): T => {
+        const was = padded.map((f) => f.staffPct);
+        for (const f of padded) f.staffPct = 100;
+        try { return fn(); } finally { padded.forEach((f, i) => { f.staffPct = was[i]; }); }
+      };
+      const room = (recipe: ProductId, crew: number) => atNormal(() => complexity(s, { recipe, level: 1, crew }).ratio <= 1);
+      let bestRoic = HURDLE * 0.8;
+      let act: (() => void) | null = null;
+      for (const id of ALL_PRODUCT_IDS) {
+        if (!allow(id) || shellCost(id, 1, s.facilities.length + 1) > spare(0) || !room(id, normalCrew(id, 1))) continue;
+        const city = bestCityFor(s, id);
+        for (const site of sitesFor(s, id, city)) {
+          const e = estimate(s, id, 1, 100, true, 0, city, undefined, site);
+          if (e.roic <= bestRoic || buildNeed(s, id, city, site) > spare(weekly(e))) continue;
+          bestRoic = e.roic; act = () => build(s, id, city, site);
+        }
+      }
+      for (const f of s.facilities) {
+        if (f.lastUtil < 0.95 || !room(f.recipe, normalCrew(f.recipe, f.level + 1) - normalCrew(f.recipe, f.level))) continue;
+        const now = estimate(s, f.recipe, f.level, f.staffPct, false, 0, f.city, undefined, siteOf(f)), then = estimate(s, f.recipe, f.level + 1, f.staffPct, false, 0, f.city, undefined, siteOf(f));
+        const cost = growCost(s, f);
+        const roic = ((then.afterTax - now.afterTax) * K.ticksPerYear) / cost;
+        if (roic <= bestRoic || cost > spare(weekly(then) - weekly(now))) continue;
+        bestRoic = roic; act = () => upgrade(s, f.id);
+      }
+      if (act) { for (const f of padded) configure(s, f.id, { staffPct: 100 }); act(); }
+    };
+  },
   /** Like horizontal, but never repairs anything and never trades a machine in: each runs until it breaks. */
   neglect(recipe: ProductId): Strategy {
     const inner = strategies.horizontal(recipe);
@@ -212,10 +257,18 @@ export const strategies = {
  * Wraps a strategy so the company sits at the edge of its Complexity cap, as a player chasing the reset bonus would:
  * once it is close, it adds or sheds Employees a step at a time to stay between the gate and the cap.
  */
-export function rideCap(inner: Strategy): Strategy {
+export function rideCap(inner: Strategy, grow = true): Strategy {
   return (s) => {
     inner(s);
     const live = s.facilities.filter((f) => f.buildTicksLeft === 0 && !f.paused);
+    // Extra crew is only worth its wages if it reaches the edge: where even full crews everywhere fall short, none is kept.
+    if (!grow && live.length) {
+      const was = live.map((f) => f.staffPct);
+      for (const f of live) f.staffPct = Math.max(f.staffPct, K.staffPeakRatio * 100);
+      const reach = complexity(s).ratio;
+      live.forEach((f, i) => { f.staffPct = was[i]; });
+      if (reach < K.resetGateRatio) { for (const f of live) if (f.staffPct > 100) configure(s, f.id, { staffPct: 100 }); return; }
+    }
     for (let i = 0; i < 40 && live.length; i++) {
       const r = complexity(s).ratio;
       if (r < 0.6 || (r >= K.resetGateRatio + 0.01 && r <= 1)) break;
@@ -227,7 +280,7 @@ export function rideCap(inner: Strategy): Strategy {
       configure(s, f.id, { staffPct: next });
     }
     // With every crew full and still short of the edge, grow the cheapest building one level if the money is there.
-    if (live.length && complexity(s).ratio < K.resetGateRatio && complexity(s).ratio >= 0.6) {
+    if (grow && live.length && complexity(s).ratio < K.resetGateRatio && complexity(s).ratio >= 0.6) {
       const f = [...live].sort((a, b) => growCost(s, a) - growCost(s, b))[0];
       if (freeCash(s, true) >= growCost(s, f)) upgrade(s, f.id);
     }

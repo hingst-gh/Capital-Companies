@@ -236,6 +236,15 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
+### Reset pacing re-measured with a founder test player (2026-12-31)
+- [x] `strategies.founder`: builds only what fits under the cap, one project at a time, keeps a month of materials and wages in cash; with `rideCap(..., false)` it takes on extra crew only where that reaches the edge
+- [x] `npm run playtest:reset -- [never|hold|ticks] [months] [span]` runs one founder and one reset policy
+- [x] Cause of the day-two cap: the cap holds about 3.6 median buildings (load 7.8 each, about $42k per load unit), $640k buys three, and 30% extra crew covers the rest; the old manager bot also spent its last cash on buildings and starved
+- [x] New founder, five months: never resets 148% of starting skills; resets every week 114%, two weeks 128%, month 143% with speed x1.19, two months 149% with speed x1.21
+- [x] Veteran with the restart allowance and no bonus speed: twice the cap ($1.31M) reaches it in 0.9 months, four times ($2.44M) in 1.9 months, neither wound up
+- [ ] First climb takes days, not three weeks: needs a larger starting cap or less starting money (Drenin's numbers), recommendation sent
+- [ ] Balance: a novice founder's build estimates are under 9% a year for all but one product; a store's estimate is far above what it earns (C4: $2,479 a week estimated, a small loss earned); first-year depreciation runs at twice the estimate
+
 ### Reset at any time, and an exit tax back to a moderate start (Drenin, 2026-12-31)
 - [x] The bonus no longer needs time at the cap (K.resetGateWeeks 0, kept as a reserve setting): it follows skill growth, which is slow away from the cap
 - [x] A reset rests a span only as far as it has grown since it last rested (`restAt`, K.resetRestHalf 0.08), so resetting often clears little of the slowdown

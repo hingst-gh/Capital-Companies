@@ -1,7 +1,10 @@
 /**
- * Headless progression report. Usage: npm run playtest:reset [-- realMonths] [conversion]
- * Runs a manager bot that rides its Complexity cap, as founders who never reset or who reset as soon as the bonus
- * is earned. One real month is 120 ticks (2.5 game years).
+ * Headless progression report: one founder, one reset policy.
+ * Usage: npm run playtest:reset -- [policy] [realMonths] [span]
+ *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
+ *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
+ * Environment: CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
+ * hold the cap, SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
 import { isStore } from '../src/data/retail.ts';
@@ -10,46 +13,37 @@ import { rideCap, strategies } from '../src/engine/bots.ts';
 import { advanceTick } from '../src/engine/tick.ts';
 import { complexity, founderNetWorth, normalMachines } from '../src/engine/company.ts';
 import { baseCap, founderOf } from '../src/engine/skills.ts';
-import type { Spans } from '../src/engine/skills.ts';
-import { resetCompany, resetPreview } from '../src/engine/progression.ts';
-
-const MONTH = 120;
-// The test founder resets once the company has spent this many weeks at the cap (one real week).
-const HOLD = 28;
-const months = Number(process.argv[2] ?? 5);
-// Optional second argument: try another size for the reset bonus (K.resetConversion) without editing the constants.
-if (process.argv[3]) (K as { resetConversion: number }).resetConversion = Number(process.argv[3]);
-const usd = (c: number) => '$' + Math.round(c / 100).toLocaleString();
-const pct = (x: number) => (x * 100).toFixed(1) + '%';
-const mo = (t: number) => (t / MONTH).toFixed(2);
-const three = (o: Spans, d = 2) => `${o.workforce.toFixed(d)}/${o.footprint.toFixed(d)}/${o.vertical.toFixed(d)}`;
-
-function run(name: string, plan: null | { give: number; weights: Partial<Spans> }): void {
-  const s = newGame(1);
-  // No stores: the manager bot with a veteran's cash piles into car dealerships and loses it (a store balance matter, not a reset one).
-  const bot = rideCap(strategies.manager(true, (id) => !isStore(id)));
-  console.log(`\n-- ${name} --`);
-  let reached = false, earned = false;
-  for (let t = 1; t <= months * MONTH; t++) {
-    bot(s);
-    for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
-    advanceTick(s);
-    const fo = founderOf(s);
-    if (!reached && complexity(s).ratio >= K.resetGateRatio) { reached = true; console.log(`  month ${mo(t)}: reached the cap, ${mo(t - fo.run.startTick)} months into this company`); }
-    if (fo.run.weeksAtCap >= HOLD && (plan || !earned)) {
-      earned = true;
-      const p = resetPreview(s, plan?.give ?? 0, plan?.weights ?? {});
-      console.log(`  month ${mo(t)}: bonus earned ${mo(t - fo.run.startTick)} months into this company: skill growth ${pct(p.growth)}, speed ${pct(p.points)} (${three(p.gained, 3)}), proceeds ${usd(p.proceeds)}, given ${usd(p.given)}, exit tax ${usd(p.tax)}, home ${usd(p.payout)}${plan ? ' -> RESET ' + (fo.resets.length + 1) : ''}`);
-      if (plan) { resetCompany(s, { give: plan.give, weights: plan.weights, injection: Math.max(0, s.personal.cash + p.payout - 50_000_00) }); reached = false; }
-    }
-    if (t % MONTH === 0) {
-      const c = complexity(s);
-      console.log(`  month ${t / MONTH}: net worth ${usd(founderNetWorth(s))}, ${s.facilities.length} buildings, load ${c.total.toFixed(1)} of cap ${c.cap.toFixed(1)} (${pct(c.ratio)}), spans ${three(fo.skills)}, speed ${three(fo.speed)}, skills at ${pct(baseCap(fo.skills) / K.cuCap)} of a new founder's`);
-    }
+import { resetCompany, resetPreview, restartAllowance } from '../src/engine/progression.ts';
+const env = process.env;
+const every = process.argv[2] ?? 'never', T = Math.round(Number(process.argv[3] ?? 5) * 120), span = Number(process.argv[4] ?? K.skillStart), hold = 28;
+const stores = env.STORES !== '0', quiet = false;
+const even = { workforce: span, footprint: span, vertical: span };
+const cash = env.CASH ? Number(env.CASH) * 100 : restartAllowance(even);
+const s = newGame(Number(env.SEED ?? 1), { personalCash: cash, injection: cash - 60_000_00, spans: span });
+const inner = strategies.founder((id) => stores || !isStore(id));
+const bot = env.PAD === '0' ? inner : rideCap(inner, false);
+const usd = (c: number) => '$' + Math.round(c / 100000).toLocaleString() + 'k';
+const mo = (t: number) => (t / 120).toFixed(2);
+let reached = -1, runStart = 0, fails = 0; const log: string[] = [];
+const cap0 = baseCap(s.founder!.skills);
+for (let t = 1; t <= T; t++) {
+  bot(s);
+  for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
+  const n = founderOf(s).resets.length;
+  advanceTick(s);
+  const fo = founderOf(s);
+  if (fo.resets.length > n) { fails++; log.push(`  ${mo(t)}: FORCED wind-up`); reached = -1; runStart = t; continue; }
+  const c = complexity(s);
+  if (reached < 0 && c.ratio >= 0.95) { reached = t; log.push(`  ${mo(t)}: at the cap ${mo(t - runStart)} months into company ${n + 1}, ${s.facilities.length} buildings (${[...new Set(s.facilities.map((f) => f.recipe))].join(' ')}), net worth ${usd(founderNetWorth(s))}`); }
+  const due = every === 'never' ? false : every === 'hold' ? fo.run.weeksAtCap >= hold : t - runStart >= Number(every);
+  if (due) {
+    const p = resetPreview(s);
+    log.push(`  ${mo(t)}: reset ${n + 1} after ${mo(t - runStart)} months: growth ${(p.growth * 100).toFixed(1)}%, proceeds ${usd(p.proceeds)} of net worth ${usd(founderNetWorth(s))}, tax ${usd(p.tax)}`);
+    resetCompany(s, { injection: Math.max(0, s.personal.cash + p.payout - 60_000_00) });
+    reached = -1; runStart = t;
   }
+  if (!quiet && t % 60 === 0) log.push(`  ${mo(t)}: net worth ${usd(founderNetWorth(s))}, load ${(c.ratio * 100).toFixed(0)}% of cap ${c.cap.toFixed(1)}, ${s.facilities.map((f) => `${f.recipe}L${f.level}`).join(' ')}`);
 }
-
-console.log(`== Founders over ${months} real months, bonus conversion ${K.resetConversion} (workforce/footprint/vertical) ==`);
-run('Never resets', null);
-run('Resets when the bonus is earned, keeps all cash, even spread', { give: 0, weights: { workforce: 1, footprint: 1, vertical: 1 } });
-run('Resets when the bonus is earned, gives up 25%, all on workforce', { give: 0.25, weights: { workforce: 1 } });
+const fo = founderOf(s);
+console.log(`span ${span} cash ${usd(cash)} policy ${every}${every === 'hold' ? hold : ''} stores ${stores}: skills ${(baseCap(fo.skills) / cap0 * 100).toFixed(1)}% of start, speed x${((fo.speed.workforce + fo.speed.footprint + fo.speed.vertical) / 3).toFixed(3)}, resets ${fo.resets.length} (forced ${fails}), net worth ${usd(founderNetWorth(s))}`);
+console.log(log.join('\n'));

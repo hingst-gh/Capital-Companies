@@ -23,7 +23,7 @@ import { noteHaul } from './routes.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -582,7 +582,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
   }
-  if (s.ai) out.quality = Math.max(0, out.quality - K.aiQualityGap);
+  if (s.ai) out.quality = Math.max(0, out.quality - rivalQualityGap(f.recipe));
   f.lastQuality = out.quality;
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
   const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
@@ -1214,7 +1214,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
       const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
-      f.lastQuality = c.ai ? Math.max(0, q - K.aiQualityGap) : q;
+      f.lastQuality = c.ai ? Math.max(0, q - rivalQualityGap(store)) : q;
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);
       site.output += valueOf(Math.round(used * part), Math.round(priceOf(c, store) * qualityMult(store, f.lastQuality)));

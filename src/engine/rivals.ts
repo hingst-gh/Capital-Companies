@@ -8,13 +8,14 @@
  */
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
+import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { baseCapex, capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
+import { rivalQualityGap, baseCapex, capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
@@ -130,7 +131,7 @@ export function seedRivals(s: GameState): void {
   }
   // Their fields are already sown: the harvests of the coming weeks are in the ground.
   for (const c of rivals) {
-    for (const f of c.facilities) sowGoingConcern(c, f, Math.max(0, naturalQuality(f.recipe) - K.aiQualityGap));
+    for (const f of c.facilities) sowGoingConcern(c, f, Math.max(0, naturalQuality(f.recipe) - rivalQualityGap(f.recipe)));
     c.history[0] = { tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } };
   }
   for (const c of rivals) priceFromCost(c);
@@ -326,7 +327,7 @@ export function priceFromCost(c: GameState): void {
     for (const i of T[id].inputs) {
       if (i.optional) continue;
       // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
-      const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - K.aiQualityGap)));
+      const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - rivalQualityGap(i.productId))));
       const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
       // What it actually paid to have bought-in units carried here last week.
       const carried = c.flows[i.productId];
@@ -349,7 +350,8 @@ export function priceFromCost(c: GameState): void {
     // full its buildings really run, so that the price pays for the idle weeks too.
     const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
     const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue, base) + e.depreciation + e.propertyTax) / plan;
-    const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
+    const want = Math.min(K.aiTargetReturnRange[1], Math.max(K.aiTargetReturnRange[0], K.aiTargetReturn + (RIVAL_RETURN_ADJ[id] ?? 0)));
+    const ret = ((want / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);
     return Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
   };
@@ -371,7 +373,7 @@ export function priceFromCost(c: GameState): void {
     // Each unit of a good takes its share of a batch, so it must carry that share of the batch's price on top of what it cost.
     const perShelfCent = (policyOf(c, id).askPrice ?? RECIPES[id].referenceUnitPriceCents) / storeThroughput(id);
     for (const g of merchOf(id)) {
-      const cost = priceOf(c, g) * (RECIPES[g].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(g, Math.max(0, naturalQuality(g) - K.aiQualityGap)));
+      const cost = priceOf(c, g) * (RECIPES[g].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(g, Math.max(0, naturalQuality(g) - rivalQualityGap(g))));
       policyOf(c, g).shelfAdd = Math.round(perShelfCent * shelfRef(g));
       policyOf(c, g).shelfMarkup = Math.min(1.5, (perShelfCent * shelfRef(g)) / Math.max(1, cost));
     }

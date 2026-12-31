@@ -359,6 +359,14 @@ function trailingRevenue(s: GameState): number {
   return r;
 }
 /** The quality a well-kept building on standard pay makes from ordinary inputs. */
+/** How many quality points a computer-run maker of this product trails by: worth K.aiQualityEdge of return on its buildings. */
+export function rivalQualityGap(id: ProductId): number {
+  const t = tunedRecipes()[id];
+  if (t.def.qualityModel === 'QUALITYLESS_CAPACITY') return K.aiQualityGap;
+  const slope = K.qualityPremiumBase + K.qualityPremiumPrestige * t.def.prestigeSensitivity;
+  const [lo, hi] = K.aiQualityGapRange;
+  return Math.min(hi, Math.max(lo, (50 * K.aiQualityEdge) / Math.max(0.01, slope * t.turnover)));
+}
 export function naturalQuality(recipe: ProductId): number {
   const w = qualityWeightsOf(recipe);
   return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard

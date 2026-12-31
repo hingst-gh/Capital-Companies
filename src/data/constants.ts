@@ -256,6 +256,13 @@ export const K = {
   aiQualityCap: 60,
   /** Computer-run companies make goods this many quality points below what the same building would make for a player. */
   aiQualityGap: 5,
+  /**
+   * What trailing in quality costs a computer-run company, as yearly return on its buildings: the gap in quality points is
+   * sized per product so that its price premium times the product's turnover comes to this. A flat gap handed fast-turning,
+   * prestige-priced services three times the edge it gave slow raw goods.
+   */
+  aiQualityEdge: 0.05,
+  aiQualityGapRange: [1, 10] as [number, number],
   /** They price as if their buildings run this full, between where they shrink and where they grow. */
   aiPlanUtil: 0.95,
   /** The least full a computer-run maker will assume its buildings run when it prices from cost. */
@@ -276,6 +283,10 @@ export const K = {
   aiCloseBelow: 0.3,
   /** They price at full cost plus this after-tax return on what the building cost. */
   aiTargetReturn: 0.09,
+  /** What a player's single building should earn a year on its cost once settled; src/data/rivalReturns.ts is calibrated to it. */
+  playerTargetReturn: 0.1,
+  /** Their target return after the per-product adjustment never leaves this range. */
+  aiTargetReturnRange: [0.01, 0.2] as [number, number],
   /** How far the market price moves each week toward the average price goods really sold at. */
   realPriceBlend: 0.5,
   aiSplit: [0.6, 0.4],

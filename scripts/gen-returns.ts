@@ -1,0 +1,17 @@
+/**
+ * Measures what a single standalone building of each product earns a year on its cost, years 3 to 5.
+ * Usage: node scripts/gen-returns.ts measure <ids...>   prints one JSON line per product
+ * `npm run gen:returns` runs it over the catalog in parallel and rewrites src/data/rivalReturns.ts (scripts/gen-returns.sh).
+ */
+import { RECIPES } from '../src/data/recipes.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import { runBot, strategies } from '../src/engine/index.ts';
+
+for (const id of process.argv.slice(3) as ProductId[]) {
+  const capex = RECIPES[id].baseFacilityCapexCents;
+  try {
+    const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+    const y = r.yearlyIncome.slice(2, 5).map((x: number) => x / capex);
+    console.log(JSON.stringify({ id, ret: y.reduce((a: number, b: number) => a + b, 0) / y.length, built: r.state.facilities.length }));
+  } catch (e) { console.log(JSON.stringify({ id, error: String(e).slice(0, 80) })); }
+}

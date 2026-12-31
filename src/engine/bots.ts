@@ -169,12 +169,12 @@ export const strategies = {
       if (act) act();
     };
   },
-  /** Like horizontal, but never repairs anything. */
+  /** Like horizontal, but never repairs anything and never trades a machine in: each runs until it breaks. */
   neglect(recipe: ProductId): Strategy {
     const inner = strategies.horizontal(recipe);
     return (s) => {
       inner(s);
-      for (const f of s.facilities) f.maintFloor = 0;
+      for (const f of s.facilities) { f.maintFloor = 0; f.replaceBelowQ = 0; }
     };
   },
   /** Like horizontal, but never pays the tax bill by hand. */

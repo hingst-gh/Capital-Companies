@@ -19,7 +19,7 @@ import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { machineContribution, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { machineContribution, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -638,7 +638,7 @@ setEquipQuote(equipmentQuote);
 function equip(s: GameState, f: Facility): void {
   if (s.ai) return;
   // A building from before machines were tracked one by one: its set becomes one group in the state it was in.
-  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition }]; f.machineWant = n; }
+  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition, v: machineUnitCost(s, f) }]; f.machineWant = n; }
   if (f.buildTicksLeft > 0) return;
   const short = Math.min(f.machineWant ?? 0, normalMachines(f.recipe, f.level) * K.machineMaxMultiple) - machineCount(f);
   if (short < 0.01) return;
@@ -649,7 +649,7 @@ function equip(s: GameState, f: Facility): void {
   // The cash left as a purchase of goods; it is really money invested in the building.
   s.cf.operating += got.cost; s.cf.investing -= got.cost;
   f.book += got.cost;
-  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1 });
+  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1, v: (got.cost * unit) / got.qty });
   poolMachines(f);
 }
 /**
@@ -681,6 +681,23 @@ function tendSoil(s: GameState, f: Facility): void {
   site.materials += got.cost + held.freight;
   site.wages += labor;
   f.soil = Math.min(1, soilOf(f) + got.qty / perPoint);
+}
+/** Rents this week's SaaS seats: only for crew hours the working computers cannot carry, and no more than the building's setting. */
+function subscribe(s: GameState, f: Facility): void {
+  if (s.ai) return;
+  f.saasLive = 0;
+  const pct = f.saasPct ?? 0;
+  if (pct <= 0 || f.buildTicksLeft > 0 || f.paused || !usesComputers(f.recipe)) return;
+  const comp = computerCrew(f);
+  const crew = (normalCrew(f.recipe, f.level) * staffPctOf(f) * (f.laborFill ?? 1)) / 100;
+  const seats = Math.min(crew - comp, (comp * pct) / 100);
+  if (seats <= 0.001) return;
+  // The product's unit is 100 seats.
+  const got = buy(s, 'T13', Math.max(1, Math.round(seats * 10)), buyLimitOf(s, f.recipe, 'T13'), undefined, f.city ?? 0);
+  if (got.qty <= 0) return;
+  post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
+  sitePnlOf(f).maintenance += got.cost;
+  f.saasLive = got.qty / 10;
 }
 function maintain(s: GameState, f: Facility): void {
   if (f.buildTicksLeft > 0) return;
@@ -881,6 +898,7 @@ function produce(run: Run, tick: number): void {
   const order = [...s.facilities].sort((a, b) => TIER_ORDER[T[a.recipe].tier] - TIER_ORDER[T[b.recipe].tier] || a.id - b.id);
   for (const f of order) {
     equip(s, f);
+    subscribe(s, f);
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     maintain(s, f);
     wearSoil(f, f.lastUtil, tick);

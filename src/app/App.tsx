@@ -973,6 +973,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
               {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>cond. {pct(f.condition)} · Q{mq.toFixed(0)} · gives {pct(E.machineContribution(f))}</span></div>}
               {groups.length > 1 && groups.map((m, gi) => <div className="kv pad muted" key={gi} style={{ fontSize: 11 }}><span>{fmtN(m.n)} at {pct(m.c)}{m.c < 0.8 ? ` · ${fmtN(m.n * (1 - E.conditionFactor(m.c)))} broken` : ''}</span><span>Q{m.q.toFixed(0)} · {Math.round((1 - m.c) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used</span></div>)}
+              {all >= 0.01 && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.sellMachine(s, f.id))}>sell the most worn machine for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
               {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{pct(E.weeklyWear(f, 1), 2)} a week each</span></div>}
               <div className="ctl"><span><span className="t1">Machine target Q</span><span className="t2">lowest quality of machine or part this building buys · {ok.length} of {offers.length} offers in reach · installed Q{mq.toFixed(0)}, standard is Q{K.marketQuality}</span></span>
                 <button className="step" aria-label="Lower machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) - 5 }))}>−</button><span className="v">{f.machineMinQ ? `Q${f.machineMinQ}` : 'any'}</span>
@@ -984,6 +985,11 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             </>
           );
         })()}
+        {E.usesComputers(f.recipe) && (
+          <div className="ctl"><span><span className="t1">Enterprise SaaS seats</span><span className="t2">a top-up, not a stand-in: lets the crew work up to {f.saasPct ?? 0}% more hours than our working computers carry · rented each week only for hours the computers cannot carry · {f.saasLive ? `${f.saasLive.toFixed(1)} seats live` : 'none live'}</span><span className="cost">a seat costs about ${k(Math.round(E.buyUnitPrice(s, 'T13') / 100))} a week</span></span>
+            <button className="step" aria-label="Less SaaS" disabled={(f.saasPct ?? 0) <= 0} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) - 10))}>−</button><span className="v">{f.saasPct ?? 0}%</span>
+            <button className="step" aria-label="More SaaS" disabled={(f.saasPct ?? 0) >= K.saasMaxTopUp * 100} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) + 10))}>+</button></div>
+        )}
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>

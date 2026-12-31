@@ -13,10 +13,10 @@ import type { Grade } from '../data/finance.ts';
 import { DISTRICT_IDS, LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
-import { inject, payDividend } from './actions.ts';
-import { bondBoard, bondQuote, bondsOf, companyOf, dividendRefusal, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
+import { borrow, inject, payDividend, repay } from './actions.ts';
+import { bondBoard, bondQuote, bondsOf, callBond, callQuote, companyOf, dividendRefusal, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
 import type { BondOrder } from './bonds.ts';
-import { portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
+import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
 import { complexity, creditAssets, creditAvailable, laborValueAt } from './company.ts';
 import { creditView, debtOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
@@ -33,7 +33,10 @@ import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName,
 import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
 import type { GameState, LandHolding } from './state.ts';
-import { canSurvey, surveyCost, surveyOffers } from './survey.ts';
+import { pay, shortOf } from './land.ts';
+import { canSurvey, surveyCost, surveyLand, surveyOffers, surveyQuote } from './survey.ts';
+import type { SurveyQuote } from './survey.ts';
+import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
 
 /** The seven industries in the order a screen lists them. */
@@ -279,6 +282,10 @@ export interface ShareOrderPreview {
   refusal: string | null;
   /** Cents the founder pays or gets, and the average per share. */
   cash: number; average: number; ownCashAfter: number;
+  /** What trading costs, inside `cash`: how far it is from the middle price. And how far the order moves that price (0.01 = 1% up). */
+  tradingCost: number; priceMove: number;
+  /** The largest order of this kind that would go through now, whatever it sets off. */
+  most: number;
   /** What one buyer may buy of this company in a week, and how much of that is left. */
   weekLimit: number; weekLeft: number;
   held: number; heldAfter: number; partBefore: number; partAfter: number;
@@ -297,6 +304,8 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const out: ShareOrderPreview = {
     key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, refusal: q.error ?? plan?.error ?? null,
     cash: q.cash, average: Math.round(q.average), ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash : q.cash),
+    tradingCost: q.cash > 0 && v ? Math.abs(q.cash - Math.round(shares * v.mid)) : 0, priceMove: q.after - q.pressure,
+    most: largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null),
     weekLimit: own ? 0 : Math.floor(F.buyPerTick * total), weekLeft: x && !own ? roomThisWeek(s, x) : 0,
     held, heldAfter, partBefore: ratio(held, total), partAfter: ratio(heldAfter, total), toControl: own || !x ? 0 : Math.max(0, Math.floor(F.controlShare * total) + 1 - held),
     crossesControl: q.takeover, takeover: null,
@@ -311,6 +320,27 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
     gradeBefore: GRADE_NAMES[plan.gradeBefore], gradeAfter: GRADE_NAMES[plan.gradeAfter], debtAfter: plan.debtAfter, ownPartBefore: me.part, ownPartAfter: (me.held + d.newShares) / (me.shares + d.newShares),
   };
   return out;
+}
+
+export interface BondOrderPreview {
+  id: number; side: 'buy' | 'sell'; /** Cents of face. */ face: number; refusal: string | null;
+  /** Cents the founder pays or gets, that per $100 of face, what trading costs in it, and how far the order moves the price. */
+  cash: number; per100: number; tradingCost: number; priceMove: number; ownCashAfter: number;
+  held: number; heldAfter: number;
+  /** Interest on this much of the bond, each quarter, and the weeks between payments. */
+  perPayment: number; paymentWeeks: number;
+  /** Orders are in steps of this much face, and the largest that would go through now. */
+  lot: number; most: number;
+}
+/** What an order for an existing bond would do. */
+export function bondOrderPreview(s: GameState, id: number, face: number, side: 'buy' | 'sell'): BondOrderPreview {
+  const b = bondBoard(s).find((x) => x.id === id), q = bondTradeQuote(s, id, face, side), held = b?.mine ?? 0, filled = q.error === null, lots = Math.floor((side === 'buy' ? b?.pool ?? 0 : held) / F.bondLot);
+  return {
+    id, side, face, refusal: q.error, cash: q.cash, per100: Math.round(q.per100 * 100), tradingCost: q.cash > 0 && b ? Math.abs(q.cash - Math.round((face * b.price) / 100)) : 0, priceMove: q.after - q.pressure,
+    ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash : q.cash), held, heldAfter: filled ? held + (side === 'buy' ? face : -face) : held,
+    perPayment: b && Number.isFinite(face) ? quarterCoupon({ face, couponBp: b.couponBp }) : 0, paymentWeeks: K.ticksPerQuarter,
+    lot: F.bondLot, most: F.bondLot * largest(lots, (n) => bondTradeQuote(s, id, n * F.bondLot, side).error === null),
+  };
 }
 
 // --- ME, skills --------------------------------------------------------------------------------------------
@@ -382,11 +412,11 @@ export interface CourseView {
   /** Weeks until the founder is free to start another course: 0 when not studying. */
   weeksUntilFree: number;
   study: StudyView | null;
-  /** Experience in this industry before and after the course under way here, or else its first open course. Null when neither adds any. */
+  /** Experience in this industry before and after the chosen course, or else the one under way here, or else its first open one. Null when neither adds any. */
   next: { level: number; name: string; levelBefore: number; levelAfter: number; skillBefore: number; skillAfter: number; reliefBefore: number; reliefAfter: number } | null;
 }
-/** Every course of one industry. */
-export function courseView(s: GameState, domain: IndustryDomain): CourseView {
+/** Every course of one industry. `next` follows `chosen` when that course adds experience. */
+export function courseView(s: GameState, domain: IndustryDomain, chosen?: number): CourseView {
   const g = withFounder(s), fo = g.founder!, study = studyOf(fo), here = study?.domain === domain ? study : null, open = coursesOpen(g, domain), held = fo.education?.[domain]?.held ?? [];
   const licensed = (fo.clearances ?? []).includes(K.securitiesCourse.clears);
   const levels = [...K.courses.map((_, i) => i + 1), CONTINUING, ...(domain === 'FINANCIAL_SERVICES' ? [SECURITIES] : [])];
@@ -401,7 +431,7 @@ export function courseView(s: GameState, domain: IndustryDomain): CourseView {
       : study ? `One course at a time: free in ${study.weeksLeft} wk` : refusal;
     return { level, name: courseName(level), cost, weeks: ticks, levels: xp, state, ...(level === CONTINUING ? { rounds: (fo.education?.[domain]?.continuing ?? 0) - (here?.level === CONTINUING ? 1 : 0) } : {}), refusal, reason };
   });
-  const now = fo.expertise[domain] ?? 0, pick = [here?.level, ...courses.filter((c) => c.state === 'open').map((c) => c.level)].find((level) => level !== undefined && termOf(level).xp > 0);
+  const now = fo.expertise[domain] ?? 0, pick = [chosen, here?.level, ...courses.filter((c) => c.state === 'open').map((c) => c.level)].find((level) => level !== undefined && termOf(level).xp > 0);
   const after = now + (pick === undefined ? 0 : termOf(pick).xp);
   return {
     domain, industry: INDUSTRY_NAMES[domain], level: now, ownCash: s.personal.cash, courses, weeksUntilFree: study?.weeksLeft ?? 0, study,
@@ -524,6 +554,32 @@ export function fundingView(s: GameState): FundingView {
   };
 }
 
+export interface DebtMove {
+  kind: 'borrow' | 'repay' | 'repayTakeoverLoan'; amount: number; refusal: string | null;
+  /** The largest amount that would go through now. */
+  most: number;
+  /** That debt, what is left to draw on the credit line and the company's cash, before and after. */
+  owed: number; owedAfter: number; unusedAfter: number; companyCashAfter: number;
+  /** Interest on that debt for a week, at today's rate, before and after. */
+  weekly: number; weeklyAfter: number;
+}
+/** What drawing on the credit line, paying it down, or paying a takeover loan down would do. Paying more than is owed pays all of it. */
+export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: number): DebtMove {
+  amount = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const loan = kind === 'repayTakeoverLoan', t = trial(s), refusal = kind === 'borrow' ? borrow(t, amount) : loan ? repayTakeoverLoan(t, amount) : repay(t, amount);
+  const owed = (g: GameState): number => -(loan ? g.ledger.acquisitionLoan : g.ledger.revolver) || 0, rate = loan ? s.takeoverLoan?.rate ?? 0 : creditView(s).rate, week = (cents: number): number => Math.round((cents * rate) / K.ticksPerYear);
+  return {
+    kind, amount, refusal, most: kind === 'borrow' ? creditAvailable(s) : Math.min(owed(s), Math.max(0, s.ledger.cash)), owed: owed(s), owedAfter: owed(t), unusedAfter: creditAvailable(t),
+    companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)),
+  };
+}
+export interface BondCallPreview { principal: number; interest: number; premium: number; total: number; refusal: string | null; companyCashAfter: number; /** Drawn on the credit line because cash does not cover it. */ fromCredit: number }
+/** What paying one of the company's own bonds back early would cost. Null when it has no such bond. */
+export function bondCallPreview(s: GameState, id: number): BondCallPreview | null {
+  const q = callQuote(s, id), t = trial(s);
+  return q && { ...q, refusal: callBond(t, id), companyCashAfter: t.ledger.cash, fromCredit: s.ledger.revolver - t.ledger.revolver };
+}
+
 export interface BondIssuePreview {
   /** The order as `issueBond` takes it. */
   order: BondOrder; refusal: string | null;
@@ -624,3 +680,11 @@ export function landView(s: GameState, city: number): LandView {
     }),
   };
 }
+/** What a new survey would cost and could find, and what the company has left after paying for it. */
+export function surveyPreview(s: GameState, city: number, product: ProductId): SurveyQuote & { refusal: string | null; companyCashAfter: number } {
+  const t = trial(s);
+  t.surveys = [...(s.surveys ?? [])];
+  return { ...surveyQuote(s, city, product), refusal: surveyLand(t, city, product), companyCashAfter: t.ledger.cash };
+}
+/** Why the company cannot buy the land of a find now, or null. Renting it asks for no money up front. */
+export const claimRefusal = (s: GameState, find: Pick<FindRow, 'claimCost'>): string | null => (pay(trial(s), find.claimCost) ? null : shortOf(find.claimCost));

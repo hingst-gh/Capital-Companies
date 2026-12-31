@@ -226,9 +226,10 @@ describe('balance', () => {
     expect(all[all.length >> 1]).toBeLessThan(0.2);
   }, 400_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
-    const manager = runBot('m', strategies.manager(true), 480);
-    const spam = runBot('s', strategies.horizontal('F18'), 480);
-    const neglect = runBot('n', strategies.neglect('F18'), 480);
+    const start = {};
+    const manager = runBot('m', strategies.manager(true), 480, start);
+    const spam = runBot('s', strategies.horizontal('F18'), 480, start);
+    const neglect = runBot('n', strategies.neglect('F18'), 480, start);
     // Rivals now price from cost at a fixed return, so margins are thinner and the manager's lead is smaller than it was.
     expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.15);
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
@@ -910,8 +911,11 @@ describe('computer-run companies', () => {
   it('gives a newcomer a share of household custom at the going price', () => {
     const s = newGame(6);
     build(s, 'F15');
-    advance(s, 60);
-    expect(s.flows.F15?.sold ?? 0).toBeGreaterThan(0);
+    advance(s, 56);
+    // Over four weeks, not one: buyers can skip a single week (the week unpaid tax turns into a loan) and catch up the next.
+    let sold = 0;
+    for (let i = 0; i < 4; i++) { advance(s, 1); sold += s.flows.F15?.sold ?? 0; }
+    expect(sold).toBeGreaterThan(0);
     expect(s.facilities[0].lastUtil).toBeGreaterThan(0.5);
   });
 

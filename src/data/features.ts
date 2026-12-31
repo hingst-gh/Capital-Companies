@@ -18,7 +18,7 @@ export interface FeatureDef {
 export const FEATURES: Record<FeatureId, FeatureDef> = {
   shipHome: { name: 'Ship to home', blurb: 'Sell what this building makes straight to households, by parcel.', costShare: 0.08, fits: 'consumerGoods' },
   machineRoom: { name: 'Extra machine room', blurb: 'Room for twice as many machines, for bigger crews or more basic machines.', costShare: 0.1, fits: 'machines' },
-  signage: { name: 'Signage', blurb: 'More shoppers walk into this store.', costShare: 0.1, fits: 'stores' },
+  signage: { name: 'Signage', blurb: 'More shoppers walk into this store.', costShare: 0.25, fits: 'stores' },
   controlStation: { name: 'Control station', blurb: 'Each automation level saves 20% of the work hours instead of 15%.', costShare: 0.1, fits: 'makers' },
   computerization: { name: 'Computerization', blurb: 'Office work moves onto rented software: it rents software seats and draws power for each Employee, for half the admin overhead on this crew and far fewer office supplies.', costShare: 0.06, fits: 'noComputers' },
   aiIntegration: { name: 'AI integration', blurb: 'Rented software does up to 30% of the crew\'s work hours, eight seats for each Employee it stands in for.', costShare: 0.1, fits: 'computers' },
@@ -40,7 +40,7 @@ export const FEATURE_RULES = {
   /** Machines a building has room for without the extra room, as a multiple of its normal set. With it: K.machineMaxMultiple. */
   machineBaseMultiple: 1.5,
   /** Share more foot traffic a store with signage draws. */
-  signageLift: 0.25,
+  signageLift: 0.05,
   /** Points more of the work hours each automation level saves with a control station. */
   controlStationCut: 0.05,
   /** Computerization: software seats per Employee, the power they draw, the share of office supplies still needed, the share of this crew's admin overhead it removes. */

@@ -242,7 +242,9 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] The industry known best counts in full, each further one 60% of the one before (K.educationFocus); whoever is ahead in levels ranks first
 - [x] Degrees, once per industry, paid from the founder's own cash, one course at a time (`K.courses`): Certificate $15k / 12 weeks / +3 levels, Bachelor's $60k / 48 weeks / +9 (no certificate needed), Advanced $150k / 96 weeks / +15 (needs the bachelor's)
 - [x] Continuing education after the advanced degree, repeatable (`K.continuing`): 12 weeks, +4 levels, $100k rising 25% with every one taken in any industry
-- [x] $60k kept back at the start ($510k, $450k into the company; Drenin): four certificates or a bachelor's
+- [x] $60k kept back at the start (Drenin): four certificates or a bachelor's
+- [x] Starting money $700k, $640k into the company (Drenin, 2026-12-31): first bonus at month 1.6 (cap reached at 0.6), next cap 2.6 months after the reset; after five months a resetter is at 161% of a new founder's skills, a stayer at 148%
+- [ ] At $700k the manager bot ends ten years behind the cafe chain bot; the test that compares them is pinned to the old starting money
 - [x] `enroll` takes tuition at once; `studyStep` runs each week whatever happens to the company; a reset keeps courses and a course under way
 - [x] All recipes stay open; no recipe study
 - [ ] Not built: a little from related fields, employer-paid tuition, city education, bank / IPO / REIT clearances, finance explainers

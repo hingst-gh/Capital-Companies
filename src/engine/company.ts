@@ -500,7 +500,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     for (const f of s.facilities) if (f.recipe === recipe && f.buildTicksLeft === 0 && !f.paused && f.lastNote.startsWith('Limited')) spare += capacityOf(f, s.tick + 1) * (1 - f.lastUtil);
     if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
   }
-  if (isStore(recipe) && !s.ai && s.tick >= 4) {
+  if (isStore(recipe) && !s.ai) {
     // A store sells only what the city's shoppers buy. Where the stores of this kind already there have shelf space
     // going unused, one more shares the same trade: it can expect their sales spread over all the space, its own included.
     // A realm's first weeks have no sales to go by, so nothing is assumed then.
@@ -508,7 +508,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) {
       if (f.recipe !== recipe || (f.city ?? 0) !== city || f.buildTicksLeft > 0 || f.paused) continue;
       const k = (capacityOf(f, s.tick + 1) * countOf(f)) / 1000;
-      space += k; sold += k * Math.min(1, f.lastUtil ?? 0);
+      space += k; sold += k * (s.tick >= 4 ? Math.min(1, f.lastUtil ?? 0) : 0.95);
     }
     if (space > 0 && sold < space * 0.97) { units = Math.min(units, (units * sold) / (space + (extraSite ? units : 0))); demandLimited = true; }
   }

@@ -24,5 +24,39 @@ export const CONSUMER_PRODUCTS: ProductId[] = [...new Set(Object.values(HOUSEHOL
 const CONSUMER_SET = new Set<string>(CONSUMER_PRODUCTS);
 export function isConsumerProduct(id: string): boolean { return CONSUMER_SET.has(id); }
 
+/**
+ * The classes households are counted in, city by city. A class is not a job tier: it says where its income comes from. Job tiers
+ * decide who is hired and what the work pays; this list only decides how the people paid that way are grouped when they shop.
+ */
+export interface HouseholdClass {
+  id: string; name: string;
+  /** Pay of the employed of one job tier, the benefit of the jobless, or what company owners are paid out. */
+  source: 'wage' | 'benefit' | 'profits';
+  /** Job tier, from 0. For `wage` only. */
+  tier?: 0 | 1 | 2;
+  /** Share of the people on this source who are in the class (1 when left out), and their income against the average of the source. */
+  people?: number; payMult?: number;
+}
+/** Another class is one more line. The classes of a source must share out all of its people and all of its money (`setHouseholdClasses`). */
+export const HOUSEHOLD_CLASSES: readonly HouseholdClass[] = [
+  { id: 'general', name: 'General workers', source: 'wage', tier: 0 },
+  { id: 'skilled', name: 'Skilled workers', source: 'wage', tier: 1 },
+  { id: 'degreed', name: 'Degreed workers', source: 'wage', tier: 2 },
+  { id: 'jobless', name: 'Jobless', source: 'benefit' },
+  { id: 'owners', name: 'Company owners', source: 'profits' },
+];
+let classes = HOUSEHOLD_CLASSES;
+export const householdClasses = (): readonly HouseholdClass[] => classes;
+/** Runs the game on another list of classes, for tests and trials. Without one it goes back to the list above. Throws if the list would lose or create people or money. */
+export function setHouseholdClasses(list: readonly HouseholdClass[] = HOUSEHOLD_CLASSES): void {
+  if (new Set(list.map((c) => c.id)).size !== list.length) throw new Error('Two household classes have the same id');
+  for (const [source, tier] of [['wage', 0], ['wage', 1], ['wage', 2], ['benefit', undefined], ['profits', undefined]] as const) {
+    const on = list.filter((c) => c.source === source && c.tier === tier);
+    const people = on.reduce((a, c) => a + (c.people ?? 1), 0), pay = on.reduce((a, c) => a + (c.people ?? 1) * (c.payMult ?? 1), 0);
+    if (!(Math.abs(people - 1) < 1e-9 && Math.abs(pay - 1) < 1e-9)) throw new Error(`Household classes do not share out ${source}${tier === undefined ? '' : ` of tier ${tier + 1}`} exactly`);
+  }
+  classes = list;
+}
+
 /** The grocery products whose prices set the price of an "average food item". */
 export const FOOD_INDEX_PRODUCTS: ProductId[] = ['F15', 'F16', 'F17'];

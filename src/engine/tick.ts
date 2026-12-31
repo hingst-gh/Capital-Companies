@@ -6,7 +6,7 @@
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { revolverSpread } from '../data/finance.ts'; // capital-markets:
+import { F, revolverSpread } from '../data/finance.ts'; // capital-markets:
 import { capitalStep, ensureCapital } from './capital.ts'; // capital-markets:
 import { bondWeek } from './bonds.ts'; // capital-markets:
 import { acquisitionWeek } from './takeover.ts'; // capital-markets:
@@ -15,18 +15,21 @@ import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
+import type { CityEconomy, Government } from './economy.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
+import { GOVERNMENT_BASKET } from '../data/government.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
 import { drawDown, surveyStep } from './survey.ts';
+import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
@@ -149,13 +152,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     const carried = valueOf(q, o.freight);
     noteHaul(s, carried, id, o.kind === 'company' ? o.city : undefined, to);
     if (o.run) {
-      const c = o.run.c;
-      const slice = takeStock(c, id, q, o.city ?? to).lot;
-      post(c.ledger, { cash: cost, revenue: -cost }, c.cf, 'operating');
-      if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
-      const sf = flowOf(c, id);
-      sf.sold += q; sf.revenue += cost; sf.avgPrice = o.unit; noteSale(sf, id, cost, o.quality);
-      o.run.revenue += cost;
+      noteSale(sellStock(o.run, id, q, o.unit, o.city ?? to), id, cost, o.quality);
       o.run.soldLocal[`x:${id}`] = (o.run.soldLocal[`x:${id}`] ?? 0) + q;
       fl.direct = (fl.direct ?? 0) + q;
     }
@@ -181,6 +178,16 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   }
   if (got.cost > 0) post(s.ledger, { inventory: got.cost, cash: -got.cost }, s.cf, 'operating');
   return got;
+}
+
+/** Books the sale of a stored good out of a company's stock: cash and revenue in, the goods out at cost. Returns the seller's week in that good. */
+function sellStock(run: Run, id: ProductId, qty: number, unit: number, city?: number): Flow {
+  const c = run.c, revenue = valueOf(qty, unit), slice = takeStock(c, id, qty, city).lot, fl = flowOf(c, id);
+  post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
+  if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
+  fl.sold += qty; fl.revenue += revenue; fl.avgPrice = unit;
+  run.revenue += revenue;
+  return fl;
 }
 
 function addTo(h: Holding, add: Holding): void {
@@ -919,13 +926,14 @@ export function companiesOf(s: GameState): GameState[] {
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
   ensureCapital(s); // capital-markets:
+  ensureHouseholds(s);
   for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -1338,6 +1346,82 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
   }
 }
 
+/** Stock of a good a maker keeps back for the companies that buy it, so that the government and the outside book do not take it first. */
+function keptForCompanies(run: Run, id: ProductId): number {
+  const c = run.c, k = `x:${id}`;
+  let cap = 0;
+  for (const f of c.facilities) if (f.recipe === id) cap += capacityOf(f, c.tick + 1);
+  return Math.floor(Math.max(c.lastLocal?.[k] ?? 0, run.soldLocal[k] ?? 0) * K.customGrowth + cap * K.customStart);
+}
+/**
+ * The most the government pays for a unit of this quality: a little over what makers of it get today, and never more than the
+ * outside book or the import desk would make of it, so that a good with one maker cannot be sold to it at any price.
+ */
+export function governmentCeiling(s: GameState, id: ProductId, quality: number): number {
+  const going = priceOf(s, id), ref = RECIPES[id].referenceUnitPriceCents;
+  return Math.floor(Math.min(K.govCeilingOverGoing * going * makerPremium(s, id), K.govCeilingOverRef * ref, K.importMarkup * going, K.importMarkup * ref) * stdMult(id, quality));
+}
+/** What the government can spend on goods in a city this week: part of the household saving that is not paid into the investor pool. */
+export function governmentBudget(e: CityEconomy): number {
+  return Math.floor(K.govBuyShare * e.spending.saved * (F.poolFromSavings ? 1 - F.poolSavingsShare : 1));
+}
+/**
+ * The government buys for each city from what companies have left once companies, stores and households have bought: best price
+ * for the quality first, freight counted, and nothing over its ceiling. The money is household saving that would otherwise leave
+ * the game. These sales move no market price.
+ */
+function governmentBuys(s: GameState, runs: Run[], tick: number): void {
+  const econ = economyOf(s), gov = s.gov!, week = (gov.week = {} as NonNullable<Government['week']>);
+  const basket = Object.entries(GOVERNMENT_BASKET) as [ProductId, number][], all = basket.reduce((a, [, w]) => a + w, 0);
+  const budgets = econ.map(governmentBudget);
+  for (const e of econ) e.govBought = {};
+  interface Offer { run: Run; city: number; left: number; unit: number; quality: number }
+  for (const [id, weight] of basket) {
+    const offers: Offer[] = [];
+    for (const run of runs) {
+      const c = run.c, h = c.inv[id];
+      if (!h || h.qty <= 0 || !policyOf(c, id).sell || !makes(c, id)) continue;
+      const spare = h.qty - (run.par.get(id) ?? 0) - keptForCompanies(run, id), unit = sellUnitPrice(c, id, h.quality);
+      if (spare <= 0 || unit > governmentCeiling(s, id, h.quality)) continue;
+      placeOf(c, id).forEach((n, city) => {
+        const left = Math.floor((spare * Math.min(n, h.qty)) / h.qty);
+        if (left > 0) offers.push({ run, city, left, unit, quality: h.quality });
+      });
+    }
+    // The cities take turns at going first.
+    if (offers.length) for (let k = 0; k < econ.length; k++) {
+      const to = (k + tick) % econ.length;
+      let money = Math.floor((budgets[to] * weight) / all);
+      const ranked = offers.filter((o) => o.left > 0).map((o) => { const freight = freightPerUnit(s, id, o.city, to); return { o, freight, score: (o.unit + freight) / stdMult(id, o.quality) }; }).sort((a, b) => a.score - b.score);
+      const take = ({ o, freight }: (typeof ranked)[number], most: number): void => {
+        let q = Math.min(o.left, Math.floor((Math.min(most, money) * 1000) / (o.unit + freight)));
+        while (q > 0 && valueOf(q, o.unit) + valueOf(q, freight) > money) q--;
+        const cost = valueOf(q, o.unit), carried = valueOf(q, freight);
+        if (q <= 0 || cost <= 0) return;
+        const fl = sellStock(o.run, id, q, o.unit, o.city);
+        fl.gov = (fl.gov ?? 0) + q;
+        noteHaul(s, carried, id, o.city, to);
+        o.left -= q; money -= cost + carried;
+        gov.purchases = (gov.purchases ?? 0) + cost; gov.purchaseFreight = (gov.purchaseFreight ?? 0) + carried;
+        const w = (week[id] ??= { qty: 0, paid: 0, freight: 0 });
+        w.qty += q; w.paid += cost; w.freight += carried;
+        econ[to].govBought![id] = (econ[to].govBought![id] ?? 0) + cost + carried;
+      };
+      for (let a = 0; a < ranked.length && money > 0;) {
+        let b = a + 1;
+        while (b < ranked.length && ranked[b].score - ranked[a].score <= K.priceTieBand * ranked[a].score) b++;
+        // At equal value a player is served first; the others share by what they have.
+        const group = ranked.slice(a, b);
+        for (const x of group) if (!x.o.run.c.ai) take(x, money);
+        const total = group.reduce((n, x) => n + x.o.left, 0), pot = money;
+        if (total > 0) for (const x of group) take(x, (pot * x.o.left) / total);
+        for (const x of group) take(x, money);
+        a = b;
+      }
+    }
+  }
+}
+
 /**
  * Companies sell to each other. What every company bought of a product this week is the custom;
  * makers fill it cheapest ask first, sharing it when their asks are within the tie band. Anything
@@ -1410,10 +1494,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
     const hold = new Map<Offer, number>();
     const held = (o: Offer): number => {
       if (!storable) return 0;
-      const c = runs[o.r].c, k = `x:${id}`;
-      let cap = 0;
-      for (const f of c.facilities) if (f.recipe === id) cap += capacityOf(f, c.tick + 1);
-      return Math.floor(Math.max(c.lastLocal?.[k] ?? 0, runs[o.r].soldLocal[k] ?? 0) * K.customGrowth + cap * K.customStart);
+      return keptForCompanies(runs[o.r], id);
     };
     if (!consumer && outsideBuys(s, id)) {
       for (const o of offers) {
@@ -1680,6 +1761,7 @@ export function advanceTick(s: GameState): void {
   const runs = companiesOf(s).map(begin);
   populationStep(s);
   migrationStep(s);
+  ownerWeek(s);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};
@@ -1696,6 +1778,7 @@ export function advanceTick(s: GameState): void {
   try { for (const run of runs) produce(run, tick); stockShelves(runs, tick); runCampaigns(s, runs); } finally { activeRuns = null; serviceYield = null; }
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
+  governmentBuys(s, runs, tick);
   if (runs.length > 1) clearExchange(s, runs);
   // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.
   settleHaul(s, runs);

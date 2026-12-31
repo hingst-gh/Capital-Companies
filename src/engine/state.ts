@@ -13,6 +13,8 @@ import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { CreditFile } from './credit.ts'; // capital-markets:
 import type { MergedYear } from './takeover.ts'; // capital-markets:
+import { ensureHouseholds } from './owners.ts';
+import type { OwnerCity } from './owners.ts';
 import { ensureOre } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
@@ -212,7 +214,7 @@ export interface ProductPolicy {
   pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Part of `sold` that the government bought. It moves no market price. */ gov?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
@@ -250,7 +252,7 @@ export function companyNameRefusal(name: string): string | null {
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 2;
+export const SAVE_SCHEMA = 3;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -304,6 +306,8 @@ export interface GameState {
   /** This week's jobs, wages, income and demand per city. */
   econ?: CityEconomy[];
   gov?: Government;
+  /** Households that live off company profits, by city. Shared by every company in the realm. */
+  owners?: OwnerCity[];
   /** Set on computer-run companies. */
   ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
@@ -403,6 +407,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   recountLand(s);
   publishLand(s, { settle: true });
   ensureCapital(s); // capital-markets:
+  ensureHouseholds(s);
   return s;
 }
 

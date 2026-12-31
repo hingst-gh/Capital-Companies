@@ -416,6 +416,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 8. Cloud setup
 
 
+## Households in classes and government buying (`docs/plans/households-government.md`)
+- [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
+- [x] Company owners: a class paid from what the investors give back each quarter, through one purse per city; its number moves slowly with that income, and the purses pay first when a computer-run company asks its owners for money
+- [x] Government buying: a twentieth of the household saving that leaves the game buys fuel, steel, motors, trucks, servers and building goods from whoever makes them, never above what an import costs, and moves no market price (`src/data/government.ts`)
+- [ ] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
+
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders

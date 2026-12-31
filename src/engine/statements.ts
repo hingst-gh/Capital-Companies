@@ -10,7 +10,7 @@ export interface IncomeStatement {
 export interface Statements {
   fromTick: number; toTick: number;
   income: IncomeStatement;
-  balance: { cash: number; inventory: number; netPpe: number; /** Land the company owns, at what it paid. */ land: number; totalAssets: number; revolver: number; overdraft: number;
+  balance: { cash: number; inventory: number; netPpe: number; /** Land the company owns, at what it paid. */ land: number; /** Fees of surveys under way, on offer or claimed and not built on yet. */ surveys: number; totalAssets: number; revolver: number; overdraft: number;
     taxLoan: number; taxesPayable: number; taxesDuePriorYear: number; /** capital-markets: */ bonds: number; bondInterest: number; acquisitionLoan: number; goodwill: number; totalLiabilities: number; paidIn: number;
     retained: number; equity: number };
   cash: CashFlows & { net: number };
@@ -40,7 +40,7 @@ export function statementsBetween(from: Snapshot, to: Snapshot): Statements {
     income: { revenue, cogs: d.cogs, grossProfit, wages: d.wages, maintenance: d.maintenance, sga: d.sga, freight: d.freight, rent: d.rent,
       depreciation: d.depreciation, ebit, interest: d.interest, propertyTax: d.propertyTax, disposal: d.disposal,
       pretax, incomeTax: d.incomeTax, netIncome: pretax - d.incomeTax },
-    balance: { cash: l.cash, inventory: l.inventory, netPpe: l.ppe + l.accumDep, land: l.land ?? 0, totalAssets: totalAssets(l),
+    balance: { cash: l.cash, inventory: l.inventory, netPpe: l.ppe + l.accumDep, land: l.land ?? 0, surveys: l.surveys ?? 0, totalAssets: totalAssets(l),
       revolver: -l.revolver, overdraft: -l.overdraft, taxLoan: -l.taxLoan, taxesPayable: -l.taxesPayable,
       taxesDuePriorYear: -l.taxesDuePriorYear, bonds: -l.bonds, bondInterest: -l.bondInterest, acquisitionLoan: -(l.acquisitionLoan ?? 0), goodwill: l.goodwill ?? 0, /* capital-markets: */ totalLiabilities: totalLiabilities(l), paidIn: -l.paidIn,
       retained: eq + l.paidIn, equity: eq },

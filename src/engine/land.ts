@@ -43,6 +43,17 @@ function bookLandSale(s: GameState, cost: number, proceeds: number): void {
   if (s.gov) s.gov.landBuybacks = (s.gov.landBuybacks ?? 0) + proceeds;
 }
 
+/**
+ * Expenses what is still held of a survey's fee once nothing will come of it. During the week's close the profit is counted from
+ * the books; at any other time it has to be taken off the year's taxable profit here.
+ */
+export function writeOffFee(s: GameState, x: { fee?: number } | undefined, inClose = false): void {
+  if (!x?.fee) return;
+  post(s.ledger, { sga: x.fee, surveys: -x.fee });
+  if (!inClose) s.tax.ytdPretax -= x.fee;
+  delete x.fee;
+}
+
 /** Takes land for a company, onto an existing holding if one is given. The money must already be there (see `pay`). */
 export function takeLand(s: GameState, city: number, district: DistrictId, units: number, tenure: Tenure, onto?: LandHolding): LandHolding {
   const h = onto ?? { district, owned: 0, cost: 0, rented: 0, rent: 0 };
@@ -124,8 +135,39 @@ export function buyPlot(s: GameState, city: number, district: DistrictId, units:
 export function sellPlot(s: GameState, id: number): string | null {
   const p = s.plots?.find((x) => x.id === id);
   if (!p) return 'No such plot';
+  writeOffFee(s, p.find);
   releaseLand(s, p.city, p);
   s.plots = s.plots!.filter((x) => x !== p);
+  return null;
+}
+/** Asks a price for an empty plot on the public list, or takes it off with null. Only bought land can be sold on. */
+export function askForPlot(s: GameState, id: number, price: number | null): string | null {
+  const p = s.plots?.find((x) => x.id === id);
+  if (!p) return 'No such plot';
+  if (price === null) { delete p.ask; return null; }
+  if (p.owned <= 0 || p.rented > 0) return 'Rented land cannot be sold on';
+  if (!Number.isSafeInteger(price) || price <= 0) return 'Enter a price';
+  p.ask = price;
+  return null;
+}
+/**
+ * One company buys another's empty plot at the price asked: the same cents leave the one and reach the other. What was found
+ * there goes with the land. The year until idle land returns to the city runs on, so passing a plot around does not save it.
+ */
+export function buyFromCompany(buyer: GameState, seller: GameState, plotId: number): string | null {
+  const p = seller.plots?.find((x) => x.id === plotId);
+  if (!p || p.ask === undefined) return 'No longer for sale';
+  if (buyer === seller) return 'This land is already yours';
+  const price = p.ask;
+  if (!pay(buyer, price)) return shortOf(price);
+  const fee = p.find?.fee ?? 0, gain = price - p.cost - fee;
+  post(seller.ledger, { cash: price, land: -p.cost, surveys: -fee, disposal: -gain }, seller.cf, 'investing');
+  seller.tax.ytdPretax += gain;
+  seller.plots = seller.plots!.filter((x) => x !== p);
+  post(buyer.ledger, { land: price, cash: -price }, buyer.cf, 'investing');
+  buyer.nextPlotId ??= 1;
+  const { ask: _ask, find, ...land } = p;
+  (buyer.plots ??= []).push({ ...land, id: buyer.nextPlotId++, cost: price, ...(find ? { find: { recipe: find.recipe, grade: find.grade, ...(find.reserve === undefined ? {} : { reserve: find.reserve }) } } : {}) });
   return null;
 }
 /** Cents a building on this plot would still have to pay for land it lacks. Surplus land is not counted. */
@@ -180,6 +222,7 @@ export function idleLandStep(s: GameState): void {
     const place = `${p.district} land in ${s.cities?.[p.city]?.name ?? 'the city'}`;
     if (left <= 0) {
       const refund = Math.round(LAND.idleRefund * Math.min(p.cost, landValue(s, p.city, p)));
+      writeOffFee(s, p.find);
       if (p.owned > 0) bookLandSale(s, p.cost, refund);
       noteUse(s, p.city, p.district, -(p.owned + p.rented));
       s.plots = s.plots.filter((x) => x !== p);

@@ -1,141 +1,247 @@
 /**
- * Looking for land worth having, and what is left in the ground to find.
+ * Looking for land worth having, and how good what is found turns out to be.
  *
- *   Surveys   A company pays to have Outskirts land in a city searched for a deposit or for soil that suits a crop. The dice are
- *             thrown when the search is ordered and shown when it ends. The find is then on offer for a while: claiming it takes
- *             the land as an empty plot that a building can go up on with the find's own grade and deposit.
- *   Ore       Every city was given so much of each mineral. Every mine in the realm draws on it, and as it goes the deposits
- *             still to be found there get smaller and poorer, down to a floor. Forests and fishing grounds grow back and have none.
+ *   Surveys   A company pays for a round: a few plots of Outskirts land in one city searched for a deposit or for soil that suits
+ *             a crop, each plot dearer than the one before. The dice are thrown when the round is ordered and shown when it comes
+ *             back. Then the company reviews it: it buys or rents the plots it wants and passes on the rest. Until then the finds
+ *             touch nothing in the world and no other round can be ordered. The fee is an asset until the round is reviewed; the
+ *             part of a plot that is taken goes with what was found, the rest becomes an expense.
+ *   List      What a company passes on goes on a list open to every company, at the normal land price. A company can also put
+ *             empty land it owns on the list at a price of its own.
+ *   Finds     A search always finds something and no mineral ever runs out. We set how good the average find is. The more of a
+ *             mineral the realm has lately dug and searched for against what it needs, the poorer the average; it comes back when
+ *             things calm down. Even then a very good deposit stays possible, at small odds. Farmland, forests and fishing
+ *             grounds keep the same dice whatever the realm does.
  */
-import type { City, CityKind } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { buildCostCents, tunedRecipes } from '../data/balance.ts';
 import { LAND, homeDistrict, landUnits } from '../data/land.ts';
-import { cityHash, climateYield, defaultTenure, quoteLand } from './districts.ts';
+import { climateYield, defaultTenure, quoteLand } from './districts.ts';
 import type { LandQuote } from './districts.ts';
-import { buyPlot, pay, shortOf } from './land.ts';
+import { buyPlot, landError, pay, shortOf, writeOffFee } from './land.ts';
 import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
-import type { GameState, Survey, Tenure } from './state.ts';
+import type { GameState, Plot, Survey, Tenure } from './state.ts';
 
-// --- Ore ------------------------------------------------------------------------------------
+// --- What there is to find -----------------------------------------------------------------
 
-/** What can run out: everything dug or pumped that does not grow back. */
-export const ORES: ProductId[] = ALL_PRODUCT_IDS.filter((id) => isExtraction(id) && !isRenewable(id));
+/** True for what is dug or pumped and does not grow back. */
+const isOre = (id: ProductId): boolean => isExtraction(id) && !isRenewable(id);
+export const ORES: ProductId[] = ALL_PRODUCT_IDS.filter(isOre);
 
-/** How much of a mineral a city was given against the others, before it is shared out. */
-function oreWeight(c: City, id: ProductId): number {
-  const [lo, hi] = LAND.oreSpread;
-  return (lo + (hi - lo) * cityHash(c, `ore:${id}`)) * LAND.oreKind[c.kind as CityKind];
-}
-/** Gives every city its minerals if it has none yet: `oreYears` of what the realm needs today, shared out by the cities' own traits. */
-export function ensureOre(s: GameState): void {
-  if (!s.cities?.length || s.cities.every((c) => c.ore)) return;
+/**
+ * Starts the realm's record of digging and searching if it has none. Both sums reach back about `findPeriod` weeks, and it opens
+ * as if the realm had always dug just what it needs.
+ */
+export function ensureGround(s: GameState): void {
+  if (s.ground || !s.cities?.length) return;
   const T = tunedRecipes(), sites = realmSiteNeeds(s);
-  for (const c of s.cities) c.ore = {};
+  s.ground = {};
   for (const id of ORES) {
-    const total = Math.max(1, sites[id] ?? 0) * T[id].capacityMilli * K.ticksPerYear * LAND.oreYears;
-    const weights = s.cities.map((c) => oreWeight(c, id)), all = weights.reduce((a, b) => a + b, 0);
-    s.cities.forEach((c, i) => { const size = Math.max(1, Math.round((total * weights[i]) / all)); c.ore![id] = { size, left: size }; });
+    const open = Math.round(Math.max(1, sites[id] ?? 0) * T[id].capacityMilli);
+    s.ground[id] = { open, taken: open * LAND.findPeriod, need: open * LAND.findPeriod };
   }
 }
-/** Share of a city's mineral that has not been dug yet, 0 to 1. 1 for anything that does not run out. */
-export function oreLeft(s: GameState, id: ProductId, city: number): number {
-  const o = s.cities?.[city]?.ore?.[id];
-  return o && o.size > 0 ? Math.min(1, Math.max(0, o.left / o.size)) : 1;
+/** How hard the realm has lately worked a mineral against what it needs of it: 1 when it dug just that and searched for nothing. */
+export function pressureOn(s: GameState, id: ProductId): number {
+  const g = s.ground?.[id];
+  return g ? g.taken / Math.max(1, g.need) : 1;
 }
-/** Size of the deposits still to be found in a city against those it opened with. It never falls under the floor. */
-export function outlook(s: GameState, id: ProductId, city: number): number { return LAND.oreFloor + (1 - LAND.oreFloor) * oreLeft(s, id, city); }
-/** The same for their grade. */
-export function gradeOutlook(s: GameState, id: ProductId, city: number): number { return LAND.gradeFloor + (1 - LAND.gradeFloor) * oreLeft(s, id, city); }
-/** Takes what a mine dug out of the city's stock. */
-export function drawDown(s: GameState, id: ProductId, city: number, qty: number): void {
-  const o = s.cities?.[city]?.ore?.[id];
-  if (o && qty > 0) o.left = Math.max(0, o.left - qty);
+/** Where the realm stands between its normal finds (1) and its poorest (0). */
+function ease(s: GameState, id: ProductId): number { return 1 / Math.max(1, pressureOn(s, id)); }
+/** Size of the average find today against an average deposit. */
+export function averageFind(s: GameState, id: ProductId): number {
+  return isOre(id) ? (LAND.findAverageOf[id] ?? LAND.findAverage) * (LAND.findLow + (1 - LAND.findLow) * ease(s, id)) : 1;
+}
+/** Grade of the average find today. */
+export function averageGrade(s: GameState, id: ProductId): number {
+  return isOre(id) ? LAND.gradeLow + (LAND.gradeAverage - LAND.gradeLow) * ease(s, id) : LAND.gradeAverage;
+}
+/** The chance that a search turns up a very big deposit. It shrinks as finds get poorer, and never to nothing. */
+export function bigFindOdds(s: GameState, id: ProductId): number { return isOre(id) ? LAND.bigFindOdds * averageFind(s, id) : 0; }
+/** Smallest and largest ordinary find against an average deposit, set so that ordinary and very big finds together average `averageFind`. */
+export function ordinaryFinds(s: GameState, id: ProductId): [number, number] {
+  const odds = bigFindOdds(s, id), [lo, hi] = K.reserveSizeSpread, [from, to] = LAND.bigFind;
+  const middle = (averageFind(s, id) - (odds * (from + to)) / 2) / (1 - odds);
+  return [(lo * middle * 2) / (lo + hi), (hi * middle * 2) / (lo + hi)];
+}
+/** Size of a find for one throw of the dice, 0 to 1, against an average deposit. */
+export function findSize(s: GameState, id: ProductId, u: number): number {
+  const odds = bigFindOdds(s, id), [lo, hi] = ordinaryFinds(s, id), [from, to] = LAND.bigFind;
+  return u < 1 - odds ? lo + ((hi - lo) * u) / (1 - odds) : from + ((to - from) * (u - (1 - odds))) / odds;
+}
+/** How far the dice lean toward poor grades: 1 when every grade is as likely as any other. */
+function lean(s: GameState, id: ProductId): number { return (1 - LAND.gradeWorst) / (averageGrade(s, id) - LAND.gradeWorst) - 1; }
+/** Grade of a find for one throw. The worst and the best are always the same; a poorer average only makes good grades rarer. */
+export function findGrade(s: GameState, id: ProductId, u: number): number { return LAND.gradeWorst + (1 - LAND.gradeWorst) * Math.pow(u, lean(s, id)); }
+/** Counts what a mine dug. */
+export function countDug(s: GameState, id: ProductId, qty: number): void { const g = s.ground?.[id]; if (g && qty > 0) g.taken += qty; }
+/** Counts searches for a mineral, each as so many weeks of a mine's digging. */
+export function countSearch(s: GameState, id: ProductId, sites = 1): void { countDug(s, id, Math.round(LAND.searchWeeks * tunedRecipes()[id].capacityMilli * sites)); }
+/** A week goes by: what was dug and searched for long ago stops counting, and this week's need is added. Runs once the week's digging is done. */
+export function groundStep(s: GameState): void {
+  const keep = 1 - 1 / LAND.findPeriod;
+  for (const id of ORES) {
+    const g = s.ground?.[id];
+    if (!g) continue;
+    g.need = Math.round(g.need * keep + Math.max(g.open, s.realmNeeds?.[id] ?? 0));
+    g.taken = Math.round(g.taken * keep);
+  }
 }
 
 // --- Surveys --------------------------------------------------------------------------------
 
 export interface SurveyQuote {
-  /** Cents for the search, and the weeks it takes. */
+  /** Cents for the round, and the weeks it takes. */
   cost: number;
   weeks: number;
+  /** What one more plot in the round would cost. Nothing when the round is as large as this founder's can be. */
+  next?: number;
   /** The land a find would take, at today's price and rent. */
   land: LandQuote;
-  /** Size of the deposits still to be found here against the opening ones, and the share of the city's mineral left. 1 for crops. */
-  outlook: number;
-  left: number;
-  /** The worst and best grade a search can turn up today, and the smallest and largest deposit, in milli-units. */
+  /** The average find today: its size against an average deposit (1 for crops) and its grade. */
+  size: number;
+  average: number;
+  /** The worst and best grade a search can turn up. */
   grade: [number, number];
+  /** The smallest and largest ordinary deposit in milli-units, and the chance of a very big one. */
   reserve?: [number, number];
+  bigOdds: number;
   /** Share of a normal harvest a crop brings in here. */
   climate: number;
 }
 /** True for what land can be searched for: crops and everything taken out of the ground, the forest or the sea. */
 export function canSurvey(id: ProductId): boolean { return isCrop(id) || isExtraction(id); }
-export function surveyCost(id: ProductId): number { return Math.round(LAND.surveyCostShare * buildCostCents(id)); }
-/** What a search in a city costs and what it could find, before paying for it. */
-export function surveyQuote(s: GameState, city: number, id: ProductId): SurveyQuote {
-  const size = outlook(s, id, city), g = gradeOutlook(s, id, city), [lo, hi] = K.reserveSizeSpread, normal = averageReserve(id, 1) * size;
+/** The most plots this founder can have searched in one round. */
+export function surveyLimitOf(s: GameState): number { return Math.min(LAND.surveyMaxPlots, Math.max(1, Math.floor(s.surveyLimit ?? LAND.surveyPlots))); }
+/** What a round of so many plots costs: each plot a step more than the one before. */
+export function surveyCost(id: ProductId, plots = 1): number {
+  let cost = 0;
+  for (let i = 0; i < plots; i++) cost += Math.round(LAND.surveyCostShare * buildCostCents(id) * (1 + LAND.surveyStepUp * i));
+  return cost;
+}
+/** What a round of searches in a city costs and what it could find, before paying for it. */
+export function surveyQuote(s: GameState, city: number, id: ProductId, plots = 1): SurveyQuote {
   return {
-    cost: surveyCost(id), weeks: LAND.surveyWeeks, land: quoteLand(s, city, homeDistrict(id), landUnits(id, 1)),
-    outlook: size, left: oreLeft(s, id, city), grade: [0.3 * g, g], climate: climateYield(s, id, city),
-    ...(isExtraction(id) ? { reserve: [Math.round(normal * lo), Math.round(normal * hi)] as [number, number] } : {}),
+    cost: surveyCost(id, plots), weeks: LAND.surveyWeeks, ...(plots < surveyLimitOf(s) ? { next: surveyCost(id, plots + 1) - surveyCost(id, plots) } : {}),
+    land: quoteLand(s, city, homeDistrict(id), landUnits(id, 1)),
+    size: averageFind(s, id), average: averageGrade(s, id), grade: [LAND.gradeWorst, 1], bigOdds: bigFindOdds(s, id), climate: climateYield(s, id, city),
+    ...(isExtraction(id) ? { reserve: ordinaryFinds(s, id).map((x) => Math.round(averageReserve(id, 1) * x)) as [number, number] } : {}),
   };
 }
-/** Orders a search. It is paid for now and is an expense: nothing is owned until a find is claimed. */
-export function surveyLand(s: GameState, city: number, id: ProductId): string | null {
+/** Why this company cannot order a round now, or null when it can: one round is open at a time, until it has been reviewed. */
+export function surveyBlock(s: GameState): string | null {
+  const wait = Math.max(0, ...(s.surveys ?? []).map((x) => x.ticksLeft));
+  return !s.surveys?.length ? null : wait > 0 ? `A survey is under way: ${wait} wk left` : 'Review the finds of your last survey first';
+}
+/** Orders a round of searches. The fee is paid now and is held as an asset, an equal part on each plot, until the round is reviewed. */
+export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1): string | null {
   if (!s.cities?.[city]) return 'No such city';
   if (!canSurvey(id)) return 'Only farmland and deposits can be surveyed';
-  const cost = surveyCost(id);
+  if (!Number.isInteger(plots) || plots < 1) return 'Enter how many plots to survey';
+  const limit = surveyLimitOf(s), busy = surveyBlock(s), cost = surveyCost(id, plots);
+  if (plots > limit) return `A round can hold ${limit} plot${limit > 1 ? 's' : ''} at most`;
+  if (busy) return busy;
   if (!pay(s, cost)) return shortOf(cost);
-  post(s.ledger, { sga: cost, cash: -cost }, s.cf, 'operating');
-  // Paid between two weeks, so the week's close does not see it: count it in the year's taxable profit here.
-  s.tax.ytdPretax -= cost;
+  post(s.ledger, { surveys: cost, cash: -cost }, s.cf, 'investing');
   s.nextSurveyId ??= 1;
-  // The same dice in the same order as putting a building up unsurveyed.
-  const grade = rollGrade(s, id, city), reserve = isExtraction(id) ? rollReserve(s, id, 1, 1, city) : undefined;
-  (s.surveys ??= []).push({ id: s.nextSurveyId++, city, recipe: id, ticksLeft: LAND.surveyWeeks, grade, ...(reserve === undefined ? {} : { reserve }) });
+  s.surveys ??= [];
+  const each = Math.floor(cost / plots);
+  for (let i = 0; i < plots; i++) {
+    // The same dice in the same order as putting a building up unsurveyed.
+    const grade = rollGrade(s, id), reserve = isExtraction(id) ? rollReserve(s, id, 1, 1) : undefined;
+    s.surveys.push({ id: s.nextSurveyId++, city, recipe: id, ticksLeft: LAND.surveyWeeks, fee: each + (i === 0 ? cost - each * plots : 0), grade, ...(reserve === undefined ? {} : { reserve }) });
+  }
+  // The whole round is searched at the odds it was quoted; what it adds to the realm's searching counts from now on.
+  countSearch(s, id, plots);
   return null;
 }
-/** Searches that have ended and whose find can be claimed. What a search under way will find is not to be shown. */
-export function surveyOffers(s: GameState): Survey[] { return (s.surveys ?? []).filter((x) => x.ticksLeft <= 0); }
-/** Takes the land of a find as an empty plot. From then on it is like any other: taxed while idle, and back to the city after a year. */
-export function claimSurvey(s: GameState, surveyId: number, tenure: Tenure = defaultTenure()): string | null {
-  const x = s.surveys?.find((y) => y.id === surveyId);
-  if (!x) return 'No such survey';
-  if (x.ticksLeft > 0) return `The survey ends in ${x.ticksLeft} wk`;
+/** The finds of a round that has come back and waits for its review. Empty while any plot is still being searched: what that will find is not to be shown. */
+export function surveyFinds(s: GameState): Survey[] { return (s.surveys ?? []).some((x) => x.ticksLeft > 0) ? [] : s.surveys ?? []; }
+/** Cents it takes today to buy these finds, the rented ones counted for free. Each piece of land makes the next a little dearer. */
+export function reviewCost(s: GameState, takes: { id: number; tenure: Tenure }[]): number {
+  const held = new Map<string, number>();
+  let cost = 0;
+  for (const t of takes) {
+    const x = s.surveys?.find((y) => y.id === t.id);
+    if (!x) continue;
+    const need = landUnits(x.recipe, 1), district = homeDistrict(x.recipe), key = `${x.city}:${district}`, units = (held.get(key) ?? 0) + need;
+    held.set(key, units);
+    if (t.tenure === 'buy') cost += quoteLand(s, x.city, district, need, units).cost;
+  }
+  return cost;
+}
+/**
+ * Closes a round: takes these finds as empty plots, bought or rented, and passes on the others, which go on the public list. A
+ * plot taken is like any other from then on: taxed while idle, and back to the city after a year. All or nothing: when the
+ * money does not reach, the round stays open.
+ */
+export function reviewSurvey(s: GameState, takes: { id: number; tenure: Tenure }[] = []): string | null {
+  const finds = surveyFinds(s);
+  if (!finds.length) return s.surveys?.length ? surveyBlock(s) : 'No survey to review';
+  if (new Set(takes.map((t) => t.id)).size !== takes.length || takes.some((t) => !finds.some((x) => x.id === t.id))) return 'No such find';
+  for (const t of takes) { const x = finds.find((y) => y.id === t.id)!, bad = landError(s, x.city, homeDistrict(x.recipe), t.tenure); if (bad) return bad; }
+  const cost = reviewCost(s, takes);
+  if (!pay(s, cost)) return shortOf(cost);
+  for (const t of takes) {
+    const x = finds.find((y) => y.id === t.id)!, bad = takeFind(s, x, t.tenure);
+    if (bad) throw new Error(`Review went wrong after it was paid for: ${bad}`);
+    if (x.fee) s.plots!.at(-1)!.find!.fee = x.fee;
+  }
+  s.surveys = [];
+  for (const x of finds) if (!takes.some((t) => t.id === x.id)) { writeOffFee(s, x); listFind(s, x); }
+  return null;
+}
+/** Buys or rents the land of a find at today's price and notes on the plot what is there. */
+function takeFind(s: GameState, x: { city: number; recipe: ProductId; grade: number; reserve?: number }, tenure: Tenure): string | null {
   const bad = buyPlot(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1), tenure);
   if (bad) return bad;
   s.plots!.at(-1)!.find = { recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }) };
-  s.surveys = s.surveys!.filter((y) => y !== x);
   return null;
 }
-/** Lets a find go, or calls a search off. What it cost is not paid back. */
-export function dropSurvey(s: GameState, surveyId: number): string | null {
-  if (!s.surveys?.some((x) => x.id === surveyId)) return 'No such survey';
-  s.surveys = s.surveys.filter((x) => x.id !== surveyId);
-  return null;
-}
-/** A week of searching: finds come in, and offers nobody claimed lapse. Runs at the start of the week. */
+/** A week of searching. A company that is frozen reviews nothing: its finds go on the public list as they come in. Runs at the start of the week. */
 export function surveyStep(s: GameState): void {
-  if (!s.surveys?.length) return;
   const tick = s.tick + 1;
-  s.surveys = s.surveys.filter((x) => {
-    const what = `${RECIPES[x.recipe].name} in ${s.cities?.[x.city]?.name ?? 'the city'}`;
-    if (x.ticksLeft > 0) {
-      if (--x.ticksLeft > 0) return true;
-      x.expires = tick + LAND.offerWeeks;
-      const size = x.reserve === undefined ? '' : ` It holds about ${Math.round((x.reserve / averageReserve(x.recipe, 1)) * 100)}% of an average deposit.`;
-      s.exceptions.push({ level: 'info', role: 'COO', text: `Survey found ${what} · grade ${Math.round(x.grade * 100)}`, note: `Claim the land within ${LAND.offerWeeks} weeks or let it go.${size}` });
-      return true;
-    }
-    const left = (x.expires ?? tick) - tick;
-    if (left <= 0) { s.exceptions.push({ level: 'info', role: 'COO', text: `The offer on ${what} has lapsed`, note: 'Nobody claimed the land in time.' }); return false; }
-    if (left <= K.ticksPerMonth) s.exceptions.push({ level: 'warn', role: 'COO', text: `The offer on ${what} lapses in ${left} wk`, note: 'Buy or rent the land before then, or let it go.' });
-    return true;
-  });
+  if (s.listed) s.listed = s.listed.filter((x) => x.until > tick);
+  if (!s.surveys?.length) return;
+  const waiting = surveyFinds(s).length > 0;
+  for (const x of s.surveys) if (x.ticksLeft > 0) x.ticksLeft--;
+  const finds = surveyFinds(s);
+  if (!finds.length) return;
+  if (s.frozen) {
+    s.surveys = [];
+    for (const x of finds) { writeOffFee(s, x, true); listFind(s, x, tick); }
+    s.exceptions.push({ level: 'info', role: 'COO', text: 'Survey finds were released', note: 'The company is frozen, so what it found is on the public list.' });
+    return;
+  }
+  const what = `${RECIPES[finds[0].recipe].name} in ${s.cities?.[finds[0].city]?.name ?? 'the city'}`, many = finds.length > 1;
+  if (!waiting) s.exceptions.push({ level: 'info', role: 'COO', text: `Survey found ${what} · ${many ? 'grades' : 'grade'} ${finds.map((x) => Math.round(x.grade * 100)).join(', ')}`, note: 'Review it: take the land you want and pass on the rest.' });
+  else s.exceptions.push({ level: 'info', role: 'COO', text: `Survey of ${what} waits for your review`, note: 'No other survey can be ordered until you take or pass on what was found.' });
+}
+
+// --- The public list ------------------------------------------------------------------------
+
+/** Puts a find nobody owns on the list, for `listWeeks` weeks from `now`. */
+export function listFind(s: GameState, x: { city: number; recipe: ProductId; grade: number; reserve?: number }, now = s.tick): void {
+  s.nextListedId ??= 1;
+  (s.listed ??= []).push({ id: s.nextListedId++, city: x.city, recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }), until: now + LAND.listWeeks });
+}
+/**
+ * Takes a find from the list at the normal land price, bought or rented. The realm has one company that can ask for it, so it is
+ * settled at once. With several, offers would be gathered for the week and handed here: the highest, and of equal ones the earliest.
+ */
+export function takeListed(s: GameState, id: number, tenure: Tenure = defaultTenure()): string | null {
+  const x = s.listed?.find((y) => y.id === id);
+  if (!x) return 'No longer on the list';
+  const bad = takeFind(s, x, tenure);
+  if (bad) return bad;
+  s.listed = s.listed!.filter((y) => y !== x);
+  return null;
+}
+/** Empty land that companies ask a price for, the cheapest first. */
+export function plotsForSale(sellers: GameState[]): { seller: GameState; plot: Plot }[] {
+  return sellers.flatMap((seller) => (seller.plots ?? []).filter((p) => p.ask !== undefined).map((plot) => ({ seller, plot }))).sort((a, b) => a.plot.ask! - b.plot.ask!);
 }

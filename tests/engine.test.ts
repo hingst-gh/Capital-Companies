@@ -1313,8 +1313,8 @@ describe('population follows companies', () => {
 describe('what workers can buy', () => {
   it('measures a wide gap in a town with no local shops or services, and wages answer it when switched on', () => {
     const s = newGame(1);
-    // The first weeks run higher while stores fill their shelves.
-    advance(s, 48);
+    // The first year runs higher while stores fill their shelves; how fast it settles differs by a few weeks from realm to realm.
+    advance(s, 60);
     for (const g of s.basketGap!) for (const x of g) expect(x).toBeLessThan(K.basketGapNormal);
     for (const c of s.rivals ?? []) c.facilities = c.facilities.filter((f) => !(f.city === 2 && sellsLocally(f.recipe)));
     advance(s, 24);

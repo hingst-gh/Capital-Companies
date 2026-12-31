@@ -9,7 +9,8 @@ import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
-import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
+import { surveyCost } from './survey.ts';
+import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
 import { disposeMachines } from './tick.ts';
 import { policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
@@ -55,11 +56,18 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
     // Only land is prospected. Capital fit and creative alignment (a lender, a lab, an agency, a studio) are not a roll of the
     // dice: a lucky lab used to earn twice the target for good. A location is chosen: its district sets how good it is.
-    site: def.qualityModel === 'FINANCIAL_SOLVENCY' || (w.capitalOrAlignment ?? 0) > 0 ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe, where) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
+    site: def.qualityModel === 'FINANCIAL_SOLVENCY' || (w.capitalOrAlignment ?? 0) > 0 ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
     features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   // A survey has already found this deposit; otherwise the prospecting roll also sets how much the deposit holds.
   openDeposit(s, f, find?.reserve);
+  if (prospected && !find) f.unsurveyed = s.tick + LAND.unsurveyedWeeks;
+  // What the survey cost goes with what it found: into a mine's deposit, written down as it is dug, or into a farm's own land
+  // (into the building where the land is rented). A find that something else is built on is written off.
+  const fee = find?.fee ?? 0;
+  if (!fee) writeOffFee(s, plot?.find);
+  else if (land.owned > 0 && !isExtraction(recipe)) { post(s.ledger, { land: fee, surveys: -fee }); land.cost += fee; }
+  else { post(s.ledger, { ppe: fee, surveys: -fee }); f.book += fee; if (f.depositCost !== undefined) f.depositCost += fee; }
   s.facilities.push(f);
   policyOf(s, recipe).sell = true;
   return null;
@@ -208,6 +216,11 @@ function splitBlock(s: GameState, f: Facility, count: number): Facility {
   s.facilities.push(part);
   return part;
 }
+/**
+ * What a sale loses on a building that went up on ground nobody had surveyed, for a year: the price of the search it did without.
+ * Otherwise putting farms up, looking at the soil and selling the poor ones would be a cheaper survey with no limit to it.
+ */
+export function searchOwed(s: GameState, f: Facility): number { return f.unsurveyed !== undefined && s.tick < f.unsurveyed ? surveyCost(f.recipe) : 0; }
 /** Sells a building: the shell at a discount to its market value, the machines at resale value, and its land back to the city. A lease just ends. */
 export function divest(s: GameState, id: number, /** capital-markets: how many of a block's buildings; left out, all. */ count?: number): Result {
   const whole = s.facilities.find((x) => x.id === id);
@@ -217,7 +230,7 @@ export function divest(s: GameState, id: number, /** capital-markets: how many o
   const net = f.book - f.accumDep;
   // The buyer pays for what is there today: the shell at a discount to its market value, the machines at their resale value.
   const mv = marketValue(s, f);
-  const proceeds = Math.round(mv.shell * K.divestRecovery) + mv.machines;
+  const proceeds = Math.max(0, Math.round(mv.shell * K.divestRecovery) + mv.machines - searchOwed(s, f));
   post(s.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: net - proceeds, ppe: -f.book }, s.cf, 'investing');
   releaseLand(s, f.city ?? 0, f.land);
   // Crops still in the ground go with the land.

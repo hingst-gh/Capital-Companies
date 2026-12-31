@@ -171,8 +171,9 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const p = resetPreview(s, opts.forced ? 0 : opts.give ?? 0, opts.weights ?? {}, opts.forced);
   const l = s.ledger;
   // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
-  const net = l.ppe + l.accumDep + l.land;
-  if (l.ppe || l.land) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land }, s.cf, 'investing');
+  // Surveys and finds not built on are worth nothing to a buyer.
+  const net = l.ppe + l.accumDep + l.land + l.surveys;
+  if (l.ppe || l.land || l.surveys) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land, surveys: -l.surveys }, s.cf, 'investing');
   if (s.gov) s.gov.landBuybacks = (s.gov.landBuybacks ?? 0) + p.land;
   const lanes = lanesOf(s);
   if (s.haul && lanes.length) { s.haul.lanes = s.haul.lanes.filter((x) => !lanes.includes(x)); s.haul.net++; }

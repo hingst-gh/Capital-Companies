@@ -12,13 +12,13 @@ import { post } from './ledger.ts';
 import { isCrop } from './physical.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
-import { ensureOre } from './survey.ts';
+import { ensureGround } from './survey.ts';
 import { linkRealm } from './tick.ts';
 
 export function upgradeSave(s: GameState): GameState {
   for (const f of s.facilities) f.city ??= 0;
   // Accounts added since the save was made start at nothing, for every company and in every past close.
-  const open = (l: Ledger): void => { l.freight ??= 0; l.land ??= 0; l.rent ??= 0; };
+  const open = (l: Ledger): void => { l.freight ??= 0; l.land ??= 0; l.rent ??= 0; l.surveys ??= 0; };
   for (const c of [s, ...(s.rivals ?? [])]) { open(c.ledger); for (const h of c.history) open(h.ledger); }
   // Saves from before the city map: redraw the cities.
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
@@ -29,8 +29,11 @@ export function upgradeSave(s: GameState): GameState {
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
-  // Minerals start whole, however long the realm has been dug.
-  ensureOre(s);
+  // Cities used to hold a stock of each mineral. Finds now follow what the whole realm digs and searches for.
+  for (const c of s.cities ?? []) delete (c as { ore?: unknown }).ore;
+  ensureGround(s);
+  // Offers used to lapse. Now everything an old save had found or ordered is one round that waits for its review.
+  for (const x of s.surveys ?? []) delete (x as { expires?: number }).expires;
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;

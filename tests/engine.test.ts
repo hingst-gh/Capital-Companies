@@ -240,6 +240,13 @@ describe('balance', () => {
     // A neglected machine keeps its hours but not its quality, and is bought again at full price when it breaks.
     expect(neglect.netWorth[10]).toBeLessThan(spam.netWorth[10]);
   });
+  it('has the attentive player keep a store staffed: its trade follows its open shelf space', () => {
+    // Cutting the crew because shelves are partly idle only makes the store sell less, and it is as idle as before.
+    const r = runBot('store', strategies.manager(false, (id) => id === 'C3'), 96, { personalCash: 700_000_00, injection: 650_000_00 });
+    const stores = r.state.facilities.filter((f) => f.buildTicksLeft === 0 && f.lastUtil > 0);
+    expect(stores.length).toBeGreaterThan(0);
+    for (const f of stores) expect(f.staffPct).toBeGreaterThanOrEqual(100);
+  }, 60_000);
 });
 
 describe('per-building results', () => {

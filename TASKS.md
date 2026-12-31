@@ -298,4 +298,15 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Computer-run carriers never close a lane or terminal that has lost its traffic
 ### Later stages
 - [x] C1: port and airport handling split and public terminals
-- [ ] D: district picker, land on the building and finance pages, then recalibrate returns (`npm run gen:returns`)
+### Stage D: screens and balance
+- [x] Build sheet: Land block with every district of the city (price, land or rent, shoppers, return), buy or rent, climate note, building on land we hold; the button shows what is paid now (`src/app/Land.tsx`)
+- [x] OPS > LAND: order a survey, surveys under way, finds (buy, rent or drop), empty land with its weekly tax and the weeks until it returns to the city
+- [x] Building page shows its land; expanding and divesting include it
+- [x] MKTS > CITIES: climate, districts, minerals, port and airfield. MKTS > FREIGHT: our ports and airfields, every city's room, quote, build, expand and close; city handling fees shown apart from the public carrier
+- [x] Finance: land on the balance sheet, rent on the income statement, empty land under the balance sheet
+- [x] Returns recalibrated in two passes, measured on what a building really costs in its city: median 12.8% before, 10.1% after; 19, then 74 of 89 products within 2 points of 10%
+- [x] The attentive bot weighs districts and renting, and no longer cuts a store's crew when shelves are partly idle (its trade follows its open shelf space); that habit was why it fell behind the copy-paste bot
+- [ ] C2, C6, K2 to K5, M29, T12 and T14 still return 14% to 26%: their adjustment is at the end of its range, so the range or their recipes need a look
+- [ ] The online store (C7) loses money run alone, as it did before land
+- [ ] No screen to take empty land without a survey (`buyPlot`), or to build a port on a plot
+- [ ] In a realm's first weeks the estimate has no store sales to go by, so it shows a store in a poor district earning as much as on a commercial street

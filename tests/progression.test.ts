@@ -303,6 +303,27 @@ describe('pacing', () => {
   }, 120_000);
 });
 
+describe('failing on purpose', () => {
+  it('never beats resetting: a failure pays no skill bonus however much the founder grew, and its grant goes back at the next exit', () => {
+    const g = newGame(1, rich);
+    untaxed(g);
+    fillToCap(g);
+    advance(g, 24);
+    const chosen = resetPreview(g), failed = resetPreview(g, 0, {}, true);
+    expect(chosen.growth).toBeGreaterThan(0);
+    expect(chosen.points).toBeGreaterThan(0);
+    expect(failed.points).toBe(0);
+    expect(sum(failed.gained)).toBe(0);
+    expect(failed.payout).toBeLessThanOrEqual(chosen.payout);
+    const fo = founderOf(g), speed = { ...fo.speed };
+    expect(resetCompany(g, { forced: true })).toBeNull();
+    expect(fo.speed).toEqual(speed);
+    // Whatever the grant put into the new company is owed back before the founder sees any proceeds.
+    const grant = fo.run.grant ?? 0;
+    expect(resetPreview(g).grantBack).toBe(Math.min(grant, resetPreview(g).founderPart));
+  }, 120_000);
+});
+
 describe('founder test player', () => {
   it('fills the cap with buildings that fit, keeps money for its running costs, and never has to be wound up', () => {
     const g = newGame(1);

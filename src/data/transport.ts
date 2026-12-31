@@ -4,17 +4,30 @@
  * money goes to the carriers that hauled it. What they cannot carry rides with the public carrier.
  */
 export type LaneMode = 'sea' | 'air';
+/** Where a lane starts and ends: sea lanes at ports, air lanes at airports. */
+export type TerminalKind = 'port' | 'airport';
+export const TERMINAL_OF: Record<LaneMode, TerminalKind> = { sea: 'port', air: 'airport' };
+
+export interface TerminalTuning {
+  /** Room of the city's own terminal: this many cents of handling fees a week, at the base rate, for each working person... */
+  publicPerPersonCents: number;
+  /** ...but never less than this. */
+  publicMinCents: number;
+}
 
 export interface LaneTuning {
   /** Cost per km against the land rate (1 = the same as a truck). */
   perKm: number;
-  /** Loading and unloading at both ends, as km of land haul. Makes short lanes pointless. */
+  /**
+   * Loading and unloading at both ends together, as km of land haul. Makes short lanes pointless. This part of the price
+   * goes to the terminals, half at each end, not to the lane.
+   */
   terminalKm: number;
   /** What one level of a lane costs to open, in cents. */
   capexCents: number;
-  /** Freight one level can carry a week, in cents of fees at the base rate. */
+  /** Freight one level can carry a week, in cents of lane fees (handling left out) at the base rate. */
   capacityCents: number;
-  /** Share of a lane's fees that goes on running it (crews, fuel, port and landing dues). */
+  /** Share of a lane's fees that goes on running it (crews and fuel; terminals are paid by the shipper). */
   runningShare: number;
 }
 
@@ -51,4 +64,11 @@ export const TRANSPORT = {
     // Air charges by size alone (no bulk rate), with light handling: it wins for small goods over middle distances.
     air: { perKm: 0.6, terminalKm: 30, capexCents: 22_500_000, capacityCents: 300_000, runningShare: 0.6 },
   } as Record<LaneMode, LaneTuning>,
+  /** Every coastal city runs a port and every city an airfield. Their fees leave the realm. */
+  terminals: {
+    port: { publicPerPersonCents: 30, publicMinCents: 1_000_000 },
+    airport: { publicPerPersonCents: 12, publicMinCents: 600_000 },
+  } as Record<TerminalKind, TerminalTuning>,
+  /** A save from before terminals keeps this much times the handling its lanes were doing, if that is more. */
+  publicKeepRoom: 1.1,
 };

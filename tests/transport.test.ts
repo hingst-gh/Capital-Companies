@@ -89,7 +89,7 @@ describe('freight carriers', () => {
       advanceTick(s);
       const w = haulBook(s).last!;
       expect(w.paid).toBeGreaterThan(0);
-      expect(w.carriers + w.lanes + w.public).toBe(w.paid);
+      expect(w.carriers + w.lanes + w.terminals + w.public).toBe(w.paid);
       expect(w.public).toBeGreaterThanOrEqual(0);
       expect(w.hauledUnits).toBeLessThanOrEqual(w.landUnits);
       expect(haulBook(s).index).toBeGreaterThanOrEqual(TRANSPORT.indexFloor);

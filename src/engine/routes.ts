@@ -8,8 +8,8 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { TRANSPORT } from '../data/transport.ts';
-import type { LaneMode } from '../data/transport.ts';
+import { TERMINAL_OF, TRANSPORT } from '../data/transport.ts';
+import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import { distanceKm } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
 import type { GameState } from './state.ts';
@@ -34,10 +34,16 @@ export interface Lane {
 export interface HaulWeek {
   /** Cents shippers paid in all. */
   paid: number;
-  /** Of that: to company carriers for land haul, to lane owners, and to the public carrier (it leaves the realm). */
+  /**
+   * Of that: to company carriers for land haul, to lane owners, to company terminals, and to the public carrier and the
+   * cities' own terminals (this part leaves the realm).
+   */
   carriers: number;
   lanes: number;
+  terminals: number;
   public: number;
+  /** The part of `public` that was handling fees at the cities' own ports and airfields. */
+  cityTerminals: number;
   /** Land freight in milli-units of Freight Capacity, and how much of it company carriers hauled. */
   landUnits: number;
   hauledUnits: number;
@@ -51,9 +57,12 @@ export interface HaulBook {
   nextLaneId: number;
   /** Goes up whenever a lane opens or closes, so route tables are rebuilt. */
   net: number;
-  /** Share of each sea or air link's traffic its lanes have room for, by link key. Published for the next week. */
+  /** Share of each sea or air link's traffic that its lanes and the terminals at both ends have room for, by link key. Published for the next week. */
   fill: Record<string, number>;
-  /** This week so far. Cents paid in all, cents owed to each link, and the traffic each link would carry with room for all. */
+  /**
+   * This week so far. Cents paid in all, cents owed to each link's lanes, and the lane fees each link would earn with room
+   * for all. Handling is left out of both; `handlingAt` works it out from them.
+   */
   paid: number;
   linkCents: Record<string, number>;
   linkWant: Record<string, number>;
@@ -61,14 +70,20 @@ export interface HaulBook {
   pair: Record<string, [number, number]>;
   lastPair?: Record<string, [number, number]>;
   lastWant?: Record<string, number>;
+  /** Last week at each terminal, by `terminalKey`: handling fees at the base rate with room for all, and cents really paid. */
+  lastTermWant?: Record<string, number>;
+  lastTermPaid?: Record<string, number>;
+  /** Weekly room of a city's own terminal where it is more than the default, by `terminalKey`. Set when an older save is loaded. */
+  publicRoom?: Record<string, number>;
   last?: HaulWeek;
 }
 
 export function newHaulBook(): HaulBook {
-  return { index: 1, lanes: [], nextLaneId: 1, net: 0, fill: {}, paid: 0, linkCents: {}, linkWant: {}, pair: {} };
+  return { index: 1, lanes: [], nextLaneId: 1, net: 0, fill: {}, paid: 0, linkCents: {}, linkWant: {}, pair: {}, publicRoom: {} };
 }
 
 export const linkKey = (mode: LaneMode, a: number, b: number): string => `${mode}:${Math.min(a, b)}:${Math.max(a, b)}`;
+export const terminalKey = (kind: TerminalKind, city: number): string => `${kind}:${city}`;
 export const pairKey = (a: number, b: number): string => `${Math.min(a, b)}:${Math.max(a, b)}`;
 
 /** A city on the coast can be an end of a sea lane. The sea lies beyond the map's edges. */
@@ -95,8 +110,8 @@ export function laneLegCost(id: ProductId, mode: LaneMode, km: number): number {
   return (mode === 'air' ? sizeRate(id) : landRate(id)) * (t.perKm * km + t.terminalKm);
 }
 
-/** One sea or air leg of a route and what it costs per unit at the base rate. */
-export interface Leg { link: string; mode: LaneMode; a: number; b: number; cents: number }
+/** One sea or air leg of a route and what it costs per unit at the base rate. `handle` is the part of `cents` that is handling, both ends together. */
+export interface Leg { link: string; mode: LaneMode; a: number; b: number; cents: number; handle: number }
 /** The cheapest way to carry one unit of a product between two cities, at the base rate, in cents (not rounded). */
 export interface Route {
   /** By truck all the way. */
@@ -124,8 +139,8 @@ function buildRoutes(cities: City[], lanes: Lane[], id: ProductId): Route[] {
     const key = linkKey(l.mode, l.a, l.b);
     if (seen.has(key) || !cities[l.a] || !cities[l.b]) continue;
     seen.add(key);
-    const c = laneLegCost(id, l.mode, distanceKm(cities[l.a], cities[l.b]));
-    for (const [i, j] of [[l.a, l.b], [l.b, l.a]]) if (c < cost[i * n + j]) { cost[i * n + j] = c; hop[i * n + j] = { link: key, mode: l.mode, a: l.a, b: l.b, cents: c }; }
+    const c = laneLegCost(id, l.mode, distanceKm(cities[l.a], cities[l.b])), handle = laneLegCost(id, l.mode, 0);
+    for (const [i, j] of [[l.a, l.b], [l.b, l.a]]) if (c < cost[i * n + j]) { cost[i * n + j] = c; hop[i * n + j] = { link: key, mode: l.mode, a: l.a, b: l.b, cents: c, handle }; }
   }
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
     const ik = cost[i * n + k];
@@ -154,7 +169,7 @@ export function routeOf(s: GameState, id: ProductId, from: number, to: number): 
   return routes[from * cities.length + to];
 }
 
-/** The share of a route's sea and air legs that the lanes have room for this week (the tightest leg decides). */
+/** The share of a route's sea and air legs that lanes and terminals have room for this week (the tightest leg decides). */
 export function routeFill(s: GameState, r: Route): number {
   let fill = 1;
   for (const l of r.legs) fill = Math.min(fill, s.haul?.fill[l.link] ?? 1);
@@ -167,7 +182,7 @@ export function freightIndex(s: GameState): number {
 }
 
 /**
- * Cents to move one unit between two cities this week. Where lanes are too small for all the traffic, only their
+ * Cents to move one unit between two cities this week. Where lanes or terminals are too small for all the traffic, only their
  * share of it rides at the lane price and the rest goes by truck, so the price sits between the two.
  */
 export function routeCents(s: GameState, id: ProductId, from: number, to: number): number {
@@ -176,11 +191,72 @@ export function routeCents(s: GameState, id: ProductId, from: number, to: number
   return Math.round((r.land - fill * (r.land - r.best)) * freightIndex(s));
 }
 
-/** Lanes added together by link: the weekly room in cents at the base rate. */
+/** Lanes added together by link: the weekly room in cents of lane fees at the base rate. */
 export function linkCapacity(book: HaulBook): Record<string, number> {
   const cap: Record<string, number> = {};
   for (const l of book.lanes) { const k = linkKey(l.mode, l.a, l.b); cap[k] = (cap[k] ?? 0) + l.level * TRANSPORT.lanes[l.mode].capacityCents; }
   return cap;
+}
+
+/** Weekly room of the city's own terminal, in cents of handling fees at the base rate. An inland city has no port. */
+export function publicTerminalRoom(s: GameState, kind: TerminalKind, city: number): number {
+  const c = s.cities?.[city];
+  if (!c || (kind === 'port' && !isCoastal(c))) return 0;
+  const t = TRANSPORT.terminals[kind];
+  return Math.max(t.publicMinCents, Math.round(t.publicPerPersonCents * c.people.reduce((a, b) => a + b, 0)), s.haul?.publicRoom?.[terminalKey(kind, city)] ?? 0);
+}
+/** Weekly handling room of every terminal of a kind in a city. Company terminals will add theirs here. */
+export function terminalRoom(s: GameState, kind: TerminalKind, city: number): number {
+  return publicTerminalRoom(s, kind, city);
+}
+
+/** The two terminals a link uses, and the handling fee paid at each of them per cent of lane fee. */
+export function linkEnds(s: GameState, link: string): { kind: TerminalKind; cities: [number, number]; perEnd: number } {
+  const [mode, a, b] = link.split(':') as [LaneMode, string, string];
+  const t = TRANSPORT.lanes[mode], A = s.cities?.[+a], B = s.cities?.[+b];
+  const km = A && B ? Math.max(1, distanceKm(A, B)) : 1;
+  return { kind: TERMINAL_OF[mode], cities: [+a, +b], perEnd: t.terminalKm / (t.perKm * km) / 2 };
+}
+/** Handling fees at each terminal, by `terminalKey`, that come with these lane fees by link. */
+export function handlingAt(s: GameState, fees: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const link of Object.keys(fees).sort()) {
+    const e = linkEnds(s, link);
+    for (const c of e.cities) { const k = terminalKey(e.kind, c); out[k] = (out[k] ?? 0) + fees[link] * e.perEnd; }
+  }
+  return out;
+}
+
+/**
+ * The share of each link's traffic that can really move: the least of what its lanes and the terminals at both ends have
+ * room for. A full terminal serves the same share of every link, except that a link whose lanes bring less than that
+ * leaves its room to the others. `fees` is the traffic in cents of lane fees at `level` times the base rate.
+ */
+export function linkShares(s: GameState, fees: Record<string, number>, caps: Record<string, number>, level = 1): Record<string, number> {
+  const share: Record<string, number> = {};
+  const calls = new Map<string, { kind: TerminalKind; city: number; loads: { load: number; most: number }[]; links: string[] }>();
+  for (const link of Object.keys(fees).sort()) {
+    const e = linkEnds(s, link), want = fees[link] / level;
+    share[link] = want > 0 ? Math.min(1, (caps[link] ?? 0) / want) : 1;
+    for (const city of e.cities) {
+      const k = terminalKey(e.kind, city);
+      let t = calls.get(k);
+      if (!t) { t = { kind: e.kind, city, loads: [], links: [] }; calls.set(k, t); }
+      t.links.push(link);
+      if (want > 0) t.loads.push({ load: want * e.perEnd, most: share[link] });
+    }
+  }
+  const limits: [string, number][] = [];
+  for (const t of calls.values()) {
+    let room = terminalRoom(s, t.kind, t.city), rest = t.loads.reduce((a, l) => a + l.load, 0), limit = 1;
+    for (const l of t.loads.sort((x, y) => x.most - y.most)) {
+      if (rest > 0 && l.most * rest >= room) { limit = Math.min(1, room / rest); break; }
+      room -= l.most * l.load; rest -= l.load;
+    }
+    for (const link of t.links) limits.push([link, limit]);
+  }
+  for (const [link, limit] of limits) share[link] = Math.min(share[link], limit);
+  return share;
 }
 
 /**
@@ -202,7 +278,7 @@ export function noteHaul(s: GameState, cents: number, id?: ProductId, from?: num
   p[0] += units * r.land;
   if (chargedBySize(id)) p[1] += units * r.land;
   for (const l of r.legs) {
-    book.linkWant[l.link] = (book.linkWant[l.link] ?? 0) + units * l.cents;
-    book.linkCents[l.link] = (book.linkCents[l.link] ?? 0) + (cents * fill * l.cents) / price;
+    book.linkWant[l.link] = (book.linkWant[l.link] ?? 0) + units * (l.cents - l.handle);
+    book.linkCents[l.link] = (book.linkCents[l.link] ?? 0) + (cents * fill * (l.cents - l.handle)) / price;
   }
 }

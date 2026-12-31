@@ -7,6 +7,7 @@ import { K } from '../data/constants.ts';
 import { DISTRICT_IDS, LAND, landUnits, roundUnits } from '../data/land.ts';
 import { creditAvailable } from './company.ts';
 import { blockRent, districtOf, landValue, quoteLand, saleProceeds, terminalRent, weeklyRent } from './districts.ts';
+import { keyOf } from './credit.ts';
 import { post } from './ledger.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { sitePnlOf } from './state.ts';
@@ -21,7 +22,8 @@ export function pay(s: GameState, amount: number): boolean {
   }
   return true;
 }
-export function shortOf(cost: number): string { return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`; }
+const dollars = (cents: number): string => `$${Math.round(cents / 100).toLocaleString()}`;
+export function shortOf(cost: number): string { return `Not enough cash or credit: needs ${dollars(cost)}`; }
 
 /** Why land cannot be taken this way here, or null when it can. */
 export function landError(s: GameState, city: number, district: DistrictId, tenure: Tenure): string | null {
@@ -152,13 +154,15 @@ export function askForPlot(s: GameState, id: number, price: number | null): stri
 }
 /**
  * One company buys another's empty plot at the price asked: the same cents leave the one and reach the other. What was found
- * there goes with the land. The year until idle land returns to the city runs on, so passing a plot around does not save it.
+ * there goes with the land. Whoever sold the plot to its present owner cannot have it back for less than that owner paid; anyone
+ * else can buy it at any price. The year until idle land returns to the city runs on, so passing a plot around does not save it.
  */
 export function buyFromCompany(buyer: GameState, seller: GameState, plotId: number): string | null {
   const p = seller.plots?.find((x) => x.id === plotId);
   if (!p || p.ask === undefined) return 'No longer for sale';
   if (buyer === seller) return 'This land is already yours';
   const price = p.ask;
+  if (p.from === keyOf(buyer) && price < (p.paid ?? 0)) return `You sold them this land for ${dollars(p.paid!)}, so you cannot buy it back for less`;
   if (!pay(buyer, price)) return shortOf(price);
   const fee = p.find?.fee ?? 0, gain = price - p.cost - fee;
   post(seller.ledger, { cash: price, land: -p.cost, surveys: -fee, disposal: -gain }, seller.cf, 'investing');
@@ -166,8 +170,8 @@ export function buyFromCompany(buyer: GameState, seller: GameState, plotId: numb
   seller.plots = seller.plots!.filter((x) => x !== p);
   post(buyer.ledger, { land: price, cash: -price }, buyer.cf, 'investing');
   buyer.nextPlotId ??= 1;
-  const { ask: _ask, find, ...land } = p;
-  (buyer.plots ??= []).push({ ...land, id: buyer.nextPlotId++, cost: price, ...(find ? { find: { recipe: find.recipe, grade: find.grade, ...(find.reserve === undefined ? {} : { reserve: find.reserve }) } } : {}) });
+  const { ask: _ask, from: _from, paid: _paid, find, ...land } = p;
+  (buyer.plots ??= []).push({ ...land, id: buyer.nextPlotId++, cost: price, from: keyOf(seller), paid: price, ...(find ? { find: { recipe: find.recipe, grade: find.grade, ...(find.reserve === undefined ? {} : { reserve: find.reserve }) } } : {}) });
   return null;
 }
 /** Cents a building on this plot would still have to pay for land it lacks. Surplus land is not counted. */
@@ -188,6 +192,8 @@ export function settlePlot(s: GameState, p: Plot, need: number, tenure: Tenure):
   return { district: p.district, owned: p.owned, cost: p.cost, rented: p.rented, rent: p.rent };
 }
 
+/** The week's tax on leaving a plot idle: on what it is worth, or on the price paid for it when it was bought from another company. */
+export function idleTax(s: GameState, p: Plot): number { return LAND.useIt ? Math.round((p.paid ?? landValue(s, p.city, p)) * LAND.holdingTax) : 0; }
 /** The week's cost of holding land: rent, property tax on empty land, and the tax on leaving it idle. Taxes accrue and take no cash. */
 export function chargeLand(s: GameState): void {
   let rent = 0, tax = 0;
@@ -205,8 +211,7 @@ export function chargeLand(s: GameState): void {
   }
   for (const p of s.plots ?? []) {
     rent += weeklyRent(p.rented, p.rent);
-    tax += Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear);
-    if (LAND.useIt) tax += Math.round(landValue(s, p.city, p) * LAND.holdingTax);
+    tax += Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear) + idleTax(s, p);
   }
   if (rent > 0) {
     post(s.ledger, { rent, cash: -rent }, s.cf, 'operating');

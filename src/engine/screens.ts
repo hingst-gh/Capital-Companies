@@ -33,7 +33,7 @@ import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName,
 import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
 import type { GameState, LandHolding, Tenure } from './state.ts';
-import { askForPlot, buyFromCompany } from './land.ts';
+import { askForPlot, buyFromCompany, idleTax } from './land.ts';
 import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
@@ -679,7 +679,7 @@ export function landView(s: GameState, city: number): LandView {
     holdings.push(row(t.city, t.land, taxOn(cost + t.land.cost * open) - taxOn(cost), { kind: 'terminal', id: t.id, name: TERMINAL_NAME[t.kind], building: t.level === 0 }));
   }
   for (const p of s.plots ?? []) holdings.push({
-    ...row(p.city, p, taxOn(p.cost) + (LAND.useIt ? Math.round(landValue(s, p.city, p) * LAND.holdingTax) : 0), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
+    ...row(p.city, p, taxOn(p.cost) + idleTax(s, p), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
     ...(p.find ? { find: { product: p.find.recipe, name: RECIPES[p.find.recipe].name, grade: p.find.grade } } : {}),
     ...(p.ask === undefined ? {} : { ask: p.ask }),
   });

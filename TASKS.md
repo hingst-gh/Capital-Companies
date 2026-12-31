@@ -364,7 +364,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ### Stage B: surveys, finds, migration
 - [x] Survey rounds (`src/engine/survey.ts`): 1 to 3 plots at once (`LAND.surveyPlots`; `surveyLimit` per founder, never over 5), 4 weeks, each further plot dearer (10%, 12.5%, 15%, 17.5%, 20% of build cost). One round open per company until it is reviewed: buy or rent any of the finds, the rest go to the public list
 - [x] The fee is an asset until the review; a find taken carries its part into the deposit or the land, the rest is an expense (`surveys` account)
-- [x] Public list: finds passed on, for 12 weeks, at the normal land price; it belongs to the realm and survives a reset. A company can offer land it bought at its own price (`askForPlot`, `buyFromCompany`); rented land cannot be sold and the year to build does not start over
+- [x] Public list: finds passed on, for 12 weeks, at the normal land price; it belongs to the realm and survives a reset. A company can offer land it bought at its own price (`askForPlot`, `buyFromCompany`); rented land cannot be sold and the year to build does not start over. The company that sold a plot cannot buy it back for less than it got; no other limit on prices. Resold land is taxed on the price paid
 - [x] A frozen company's finds are released to the list and its round closes
 - [x] Minerals never run out: size and grade of a find come from one distribution (`findAverage`, `gradeAverage`), poorer while the realm digs and searches more than it needs, back to normal after; a find of 2 to 4 times normal is always possible
 - [x] A building put up on unsurveyed ground and sold within a year loses the price of one search, so building to look is no way round the survey

@@ -303,6 +303,50 @@ describe('the public list', () => {
     expect(seller.plots).toEqual([]);
     sound(seller);
   });
+  it('is not sold back for less to the company it came from; anyone else buys at any price', () => {
+    const a = E.newGame(3, { cities: 6, personalCash: 90_000_000_00, injection: 80_000_000_00 });
+    const [b, c, d] = a.rivals!.slice().sort((x, y) => y.ledger.cash - x.ledger.cash), P = 100_000_00;
+    expect(new Set(E.companiesOf(a).map(E.keyOf)).size).toBe(E.companiesOf(a).length); // the names tell companies apart
+    const saved = (): GameState => { const g = JSON.parse(JSON.stringify(E.packState(a))) as GameState; E.linkRealm(g); return g; };
+    const twin = (g: GameState, r: GameState): GameState => g.rivals!.find((x) => E.keyOf(x) === E.keyOf(r))!;
+    const sell = (from: GameState, to: GameState, price: number): string | null => { const id = from.plots!.at(-1)!.id; E.askForPlot(from, id, price); return E.buyFromCompany(to, from, id); };
+    E.buyPlot(a, 0, 'outskirts', 50);
+    expect(sell(a, b, P)).toBeNull();
+    expect(b.plots!.at(-1)).toMatchObject({ from: E.keyOf(a), paid: P, cost: P });
+    const books = (): string => JSON.stringify([a.ledger, b.ledger, a.plots, a.tax]), before = books();
+    expect(sell(b, a, 90_000_00)).toMatch(/cannot buy it back for less/);
+    expect(books()).toBe(before);
+    // The screen says the same from a save, and a third company may buy at that price.
+    const g = saved(), [o] = E.landView(g, 0).offers;
+    expect(E.offerRefusal(g, o.seller, o.id)).toMatch(/cannot buy it back for less/);
+    expect(E.buyFromCompany(twin(g, d), twin(g, b), o.id)).toBeNull();
+    // At the price it was sold for, or more, it can go back.
+    for (const price of [P, P + 1]) { const h = saved(); E.askForPlot(twin(h, b), o.id, price); expect(E.offerRefusal(h, o.seller, o.id)).toBeNull(); expect(E.buyOffer(h, o.seller, o.id)).toBeNull(); }
+    // Only the seller right before the present owner is held to it.
+    expect(sell(b, c, 95_000_00)).toBeNull();
+    expect(sell(c, b, 94_000_00)).toMatch(/cannot buy it back for less/);
+    expect(sell(c, a, 50_000_00)).toBeNull();
+    expect(a.plots!.at(-1)).toMatchObject({ from: E.keyOf(c), paid: 50_000_00 });
+    for (const x of [a, b, c]) E.assertBalanced(x.ledger);
+  });
+  it('is booked and taxed at the price paid, while loans and market value go by the district', () => {
+    const seller = rich(3), buyer = rich(3);
+    E.buyPlot(seller, 0, 'outskirts', 100);
+    const cost = seller.plots![0].cost, price = cost * 5;
+    E.askForPlot(seller, 1, price);
+    expect(E.buyFromCompany(buyer, seller, 1)).toBeNull();
+    const p = buyer.plots![0], worth = E.landValue(buyer, 0, p), tax = Math.round((price * K.propertyTaxRate) / K.ticksPerYear) + Math.round(price * LAND.holdingTax);
+    expect([buyer.ledger.land, p.cost]).toEqual([price, price]);
+    expect(worth).toBeLessThan(cost * 1.5);
+    const lent = E.creditAssets(buyer);
+    p.cost = p.paid = 1; // what was paid makes no difference to a lender
+    expect(E.creditAssets(buyer)).toBe(lent);
+    p.cost = p.paid = price;
+    expect(E.landView(buyer, 0).holdings[0]).toMatchObject({ worth, tax });
+    E.advance(buyer, 1);
+    expect(buyer.ledger.propertyTax).toBe(tax);
+    sound(buyer);
+  });
   it('takes no rented land and no buyer without the money', () => {
     const s = rich(3), poor = E.newGame(3, { personalCash: 100, injection: 100, rivals: false });
     E.buyPlot(s, 0, 'outskirts', 10, 'rent'); E.buyPlot(s, 0, 'outskirts', 10, 'buy');

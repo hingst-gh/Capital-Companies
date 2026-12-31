@@ -178,8 +178,8 @@ export const F = {
   ipoPrice: 10_00, ipoMinShares: 1000,
   /** Track record for going public: rating, company value, and quarters in a row with a net profit. */
   ipoGrade: BBB as Grade,
-  /** A quarter above the money a founder starts a company with, so a company has to have grown to list. */
-  ipoMinValue: Math.round(K.startingInjection * 1.25),
+  /** The money a founder starts a company with: a company must be worth at least what was put in to list. */
+  ipoMinValue: K.startingInjection,
   ipoQuarters: 4,
   /** Least part of the company that has to be sold at listing. */
   ipoMinFloat: 0.1,

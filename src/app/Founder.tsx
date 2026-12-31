@@ -44,7 +44,7 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
         <div className="kv"><span>Company cash, less what it owes</span><span>{usd(p.cash - p.debts)}</span></div>
         <div className="kv"><span>Left for you</span><span>{usd(p.proceeds)}{p.shortfall > 0 ? ` · lenders lose ${usd(p.shortfall)}` : ''}</span></div>
         <div className="kv"><span>Skill growth this run</span><span>{pct(p.growth, 1)}</span></div>
-        <div className="kv"><span>Bonus</span><span className={p.eligible ? 'good' : 'amber'}>{p.eligible ? `+${pct(p.points, 1)} learning speed` : `none: the company has not closed a month at ${pct(K.resetGateRatio)} of its cap`}</span></div>
+        <div className="kv"><span>Bonus</span><span className={p.eligible ? 'good' : 'amber'}>{p.eligible ? `+${pct(p.points, 1)} learning speed` : `none yet: ${p.weeksAtCap} of ${K.resetGateWeeks} weeks at ${pct(K.resetGateRatio)} of the cap or more`}</span></div>
         <div className="ctl" style={{ padding: '8px 0' }}>
           <span><span className="t1">Give up cash for a larger bonus</span><span className="t2">{usd(p.given)} given · bonus x{(1 + K.resetCashTopUp * Math.pow(give / 100, K.resetCashPower)).toFixed(2)}</span></span>
           <button className="step" aria-label="Give up less cash" onClick={() => setGive(Math.max(0, give - 5))}>−</button><span className="v">{give}%</span>

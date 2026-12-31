@@ -23,8 +23,8 @@ export const K = {
   ticksPerQuarter: 12,
   ticksPerYear: 48,
 
-  startingPersonalCash: 400_000_00,
-  startingInjection: 350_000_00,
+  startingPersonalCash: 500_000_00,
+  startingInjection: 450_000_00,
 
   // --- tax -----------------------------------------------------------------
   corpTaxRate: 0.25,
@@ -173,12 +173,18 @@ export const K = {
   macroPeriodTicks: 144,
 
   // --- organisation ----------------------------------------------------------
-  cuCap: 60,
-  cuPerSite: 4,
+  /** A new founder's cap: five small buildings of one type fit; a plant with its own store takes most of it. */
+  cuCap: 28,
+  cuPerSite: 3,
   cuPerSiteLevel: 0.25,
-  cuPerFte: 0.4,
-  cuPerExtraRecipe: 2,
-  cuSectorPenalty: 0.15,
+  /** Every building after the first of one type weighs this share of the first (running wide). */
+  cuSiteRepeat: 0.5,
+  cuPerFte: 3,
+  /** Each further kind of facility, by the product's tier: farm or mine, utility, materials, finished goods, store or office. */
+  cuPerExtraKind: 8,
+  /** Each further product inside a kind the company already runs. */
+  cuPerExtraRecipe: 1.5,
+  cuSectorPenalty: 0.05,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,
   /** Admin rate of a company with almost no load. Equal to adminBaseRate means flat under the cap. */
@@ -187,19 +193,24 @@ export const K = {
   /** Past the cap the surcharge is adminOverScale x (e^(adminOverK x share over the cap) - 1). */
   adminOverScale: 0.5,
   adminOverK: 3,
+  /** The surcharge stops growing this far past the cap (3 = at four times the cap), so no load can overflow the books. */
+  adminOverMaxShare: 3,
   /** Past the cap each Employee's work counts for e^(-overCapLaborK x share over the cap) of its normal value. */
   overCapLaborK: 1,
   // --- founder skills, learning and reset (numbers are stand-ins until playtested) ----------
   /** Every founder starts each management span at this level; the Complexity cap is cuCap at this level and grows in step. */
   skillStart: 10,
-  /** Levels a span gains in a month of full strain at the starting level and normal learning speed. */
-  skillBaseMonthly: 0.125,
-  /** A higher level learns slower: gains are scaled by (skillStart / level)^skillResistPower. */
-  skillResistPower: 1,
+  /** Levels a span gains in a month of full strain, fresh into a run, at normal learning speed. The gain is in levels, so it is a smaller share of a higher level. */
+  skillBaseMonthly: 0.6,
+  /** Extra slowing by level: gains are scaled by (skillStart / level)^skillResistPower. Off at 0. */
+  skillResistPower: 0,
+  /** Within one company a span learns slower the more it has already grown in that run: gains x 1 / (1 + run growth / runFatigueHalf)^runFatiguePower. A reset clears it. */
+  runFatigueHalf: 0.2,
+  runFatiguePower: 2,
   /** Learning by load against the cap: a trickle when coasting, full from strainFullAt, a little less in chaos. */
-  strainFloor: 0.1,
+  strainFloor: 0.02,
   strainFullAt: 0.95,
-  strainPower: 3,
+  strainPower: 6,
   strainChaosFrom: 1.3,
   strainChaos: 0.9,
   /** Industry expertise: levels gained in a month of full strain by a newcomer, and how fast that slows. */
@@ -219,9 +230,9 @@ export const K = {
   reliefSkillZero: 0.45,
   reliefPerSkill: 2,
   reliefMax: 0.6,
-  /** A reset pays a bonus only after this many months closed at or above this load against the cap (full learning starts at the same point). */
+  /** A reset pays a bonus only after this many weeks at or above this load against the cap (28 weeks is one week of real time). */
   resetGateRatio: 0.95,
-  resetGateMonths: 1,
+  resetGateWeeks: 28,
   /** Learning speed earned per unit of relative skill growth over the run (5% growth gives 2.5% speed at 0.5). */
   resetConversion: 0.5,
   /** Giving up cash at exit lifts the bonus by up to resetCashTopUp: x (1 + top-up x share given^resetCashPower). */
@@ -232,8 +243,8 @@ export const K = {
   /** Spreading the bonus: every span gets at least resetFloor of it, and shares pass through ^resetConcave. */
   resetFloor: 0.15,
   resetConcave: 0.85,
-  /** Winding up: buildings sell at this share of net book value and stock at this share of cost. */
-  resetAssetFloor: 0.85,
+  /** Winding up: buildings sell at this share of their market value (which already marks machines down to resale) and stock at this share of cost. */
+  resetAssetFloor: 1,
   resetInventoryFloor: 0.8,
   /** Personal tax, charged only at exit, on what the run earned the founder: [gain up to, rate]. */
   exitTaxBrackets: [[1_000_000_00, 0.15], [10_000_000_00, 0.3], [Number.MAX_SAFE_INTEGER, 0.45]] as [number, number][],
@@ -410,8 +421,8 @@ export const K = {
   basketGapNormal: 0.05,
   /** How fast the measured gap follows the latest week (0.1 = a tenth of the way each week). */
   basketGapBlend: 0.1,
-  /** People a company brings to the realm for each point of Complexity it has put to use: 5 x a cap of 60 = 300 people, about 105 of them free to hire. */
-  popPerCu: 5,
+  /** People a company brings to the realm for each point of Complexity it has put to use: 25 x a cap of 12 = 300 people, about 105 of them free to hire. */
+  popPerCu: 11,
   /** The realm's population changes by at most this share a week. */
   popMaxWeeklyChange: 0.02,
   /** On top of that, the last people in a city are dear: this share of the base wage is added as a labor tier runs out, on a steep curve. */

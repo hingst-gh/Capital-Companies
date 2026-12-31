@@ -213,7 +213,29 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Wind-up over four weeks with other companies bidding (needs other players or bidding rivals)
 - [ ] Degrees, process study, salaried executives and Specialist careers
 - [ ] Learning that cuts hours per unit (parked on the idea board)
-- [ ] Rebalance the three kinds of load: buildings are about 88% of a typical company's load, Employees about 3%
+- [x] Rebalance the three kinds of load: a building 2, an Employee 4, each further product 2, so load follows the size of the company and staffing gives fine control
+
+### Pacing (Drenin, 2026-12-30): a month to the cap and a week held there, then reset; staying must earn less
+- [x] Within one company a span learns slower the more it has grown there (`fatigueAt`, K.runFatigueHalf 0.2, power 2); a reset clears it
+- [x] Gains are in levels (K.skillBaseMonthly 0.6), so they are a smaller share of a higher level; slowing by level kept as a setting, off
+- [x] Learning concentrates near the cap (K.strainPower 6, floor 2%)
+- [x] Bonus needs 28 weeks (one real week) at 95% of the cap or more (K.resetGateWeeks)
+- [x] Starting cap 12 (K.cuCap): about what the starting money can build in the first weeks; K.popPerCu 25 keeps 300 people per full company
+- [x] Wind-up pays market value for buildings (K.resetAssetFloor 1)
+- [x] Admin surcharge stops growing at four times the cap, so no load can overflow the books
+- [x] `rideCap` bot wrapper and `npm run playtest:reset [realMonths]`: on the combined game the bot resets at months 2.3, 3.6 and 4.3; after five months its skills are at 174% of a new founder's against 144% for one who stays
+- [ ] The first company takes the cautious bot 2.3 months, not 1; later companies take 3 to 5 weeks each rather than two months
+
+### What each span carries (Drenin, 2026-12-31): five buildings to start, wide is discounted, tall is costly
+- [x] Vertical: each further production step the company runs (the product's tier: farm or mine, utility, materials, finished goods, store or office) adds K.cuPerExtraKind 8; a further product inside a step adds K.cuPerExtraRecipe 1.5
+- [x] Footprint: a building weighs K.cuPerSite 3; every repeat of one type weighs half (K.cuSiteRepeat), in any city
+- [x] Workforce: K.cuPerFte 3 per Employee, no discount; carries more buildings or bigger ones
+- [x] Unrelated industries multiply the whole load by 5% each (K.cuSectorPenalty, was 15%), since a chain already pays for its steps
+- [x] Starting cap 28 (K.cuCap), K.popPerCu 11: five cafes 75%, five supermarkets 96%, food plant + supermarket 83%, farm + plant + supermarket 130%
+- [x] Starting money $500k with $450k put into the company (was $400k / $350k); a reset still puts in only the founder's own cash
+- [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
+- [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
+- [ ] Education by industry (paid courses, kept after a reset) lowering load inside its industry
 
 ## Machines on one number (Drenin 2026-12-31)
 - [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it

@@ -214,7 +214,7 @@ describe('balance', () => {
       const capex = buildCostCents(id);
       // A store also needs money for the goods on its shelves.
       const stock = isStore(id) ? shelfStockCost(id) : 0;
-      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });
+      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock, spans: 1000 });
       const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
       // With rivals in every market the return is set by supply and demand, so the band is wide.
       expect(avg, id).toBeGreaterThan(-0.12);
@@ -796,7 +796,7 @@ describe('cities, jobs and household demand', () => {
   });
 
   it('charges the flat freight fee per m3 per km on goods sold in other cities, and none at home', () => {
-    const s = newGame(2, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    const s = newGame(2, { personalCash: 50_000_000_00, injection: 50_000_000_00, spans: 1000 });
     expect(freightPerUnit(s, 'F15', 0, 0)).toBe(0);
     const km = Math.hypot(s.cities![0].x - s.cities![1].x, s.cities![0].y - s.cities![1].y);
     expect(freightPerUnit(s, 'F15', 0, 1)).toBe(Math.round((RECIPES.F15.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents));
@@ -916,7 +916,7 @@ describe('computer-run companies', () => {
   });
 
   it('stops making a storable product that is piling up unsold', () => {
-    const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+    const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00, spans: 1000 });
     for (let i = 0; i < 30; i++) build(s, 'F15');
     policyOf(s, 'F15').askOffset = 0.2;
     advance(s, 40);
@@ -926,7 +926,7 @@ describe('computer-run companies', () => {
 
   it('lets the player hold more unsold stock before production stops', () => {
     const run = (weeks?: number) => {
-      const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00 });
+      const s = newGame(6, { personalCash: 900_000_000_00, injection: 800_000_000_00, spans: 1000 });
       for (let i = 0; i < 30; i++) build(s, 'F15');
       policyOf(s, 'F15').askOffset = 0.2;
       if (weeks !== undefined) setStockWeeks(s, 'F15', weeks);
@@ -1059,7 +1059,7 @@ describe('computer-run companies', () => {
     expect(laborValueAt(0.6)).toBe(1);
     expect(laborValueAt(1)).toBe(1);
     expect(laborValueAt(1.25)).toBeLessThan(0.8);
-    const s = newGame(9, { personalCash: 900_000_000_00, injection: 800_000_000_00, rivals: false });
+    const s = newGame(9, { personalCash: 900_000_000_00, injection: 800_000_000_00, rivals: false, spans: 3 * K.skillStart });
     for (let i = 0; i < 5; i++) build(s, 'F18', i % 3);
     advance(s, K.buildTicks + 2);
     const under = complexity(s);
@@ -1072,7 +1072,7 @@ describe('computer-run companies', () => {
     expect(adminRateAt(0.5)).toBeLessThan(adminRateAt(0.9));
     expect(s.facilities[0].laborValue).toBe(1);
     const capBefore = capacityOf(s.facilities[0], s.tick + 1);
-    for (let i = 0; i < 20; i++) build(s, 'F18', i % 3);
+    for (let i = 0; i < 30; i++) build(s, 'F18', i % 3);
     advance(s, K.buildTicks + 2);
     const over = complexity(s);
     expect(over.ratio).toBeGreaterThan(1.2);

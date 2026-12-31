@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import {
   ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
-  payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, setMachineWant, skillAt, spreadOf, strainAt,
+  payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -27,9 +27,12 @@ describe('learning', () => {
     expect(strainAt(0.95)).toBe(1);
     expect(strainAt(1.15)).toBe(1);
     expect(strainAt(2)).toBeLessThanOrEqual(1);
-    // Higher levels come slower.
+    // Within one company a span learns slower the more it has grown there. Slowing by level is a setting, off.
+    expect(fatigueAt(0)).toBe(1);
+    expect(fatigueAt(K.runFatigueHalf)).toBeCloseTo(Math.pow(2, -K.runFatiguePower), 9);
+    expect(fatigueAt(0.5)).toBeLessThan(fatigueAt(0.25));
     expect(resistanceAt(K.skillStart)).toBe(1);
-    expect(resistanceAt(2 * K.skillStart)).toBeLessThan(resistanceAt(1.5 * K.skillStart));
+    expect(resistanceAt(2 * K.skillStart)).toBeLessThanOrEqual(1);
   });
 
   it('grows the spans a company actually strains, much faster at the cap than when coasting', () => {
@@ -42,15 +45,16 @@ describe('learning', () => {
     const gain = (g: GameState) => sum(founderOf(g).skills) - 3 * K.skillStart;
     expect(gain(small)).toBeGreaterThan(0);
     expect(gain(big)).toBeGreaterThan(3 * gain(small));
-    // A chain of one kind of shop is footprint: that span grows most, and vertical not at all.
+    // A chain of one kind of shop strains its buildings and its Employees, and vertical not at all.
     const k = founderOf(big).skills;
-    expect(k.footprint).toBeGreaterThan(k.workforce);
+    expect(k.footprint).toBeGreaterThan(K.skillStart);
+    expect(k.workforce).toBeGreaterThan(K.skillStart);
     expect(k.vertical).toBe(K.skillStart);
     // Expertise comes only in the industry worked in.
     expect(founderOf(big).expertise.FOOD_BEV_HOSPITALITY!).toBeGreaterThan(0);
     expect(founderOf(big).expertise.FINANCIAL_SERVICES).toBeUndefined();
-    expect(founderOf(big).run.monthsAtCap).toBeGreaterThan(0);
-    expect(founderOf(small).run.monthsAtCap).toBe(0);
+    expect(founderOf(big).run.weeksAtCap).toBeGreaterThan(0);
+    expect(founderOf(small).run.weeksAtCap).toBe(0);
   }, 60_000);
 
   it('learns nothing with no company, and a faster learner gains more', () => {
@@ -61,7 +65,7 @@ describe('learning', () => {
     founderOf(b).speed.footprint = 2;
     for (const g of [a, b]) { fillToCap(g); advance(g, 12); }
     const gained = (g: GameState) => founderOf(g).skills.footprint - K.skillStart;
-    expect(gained(b)).toBeGreaterThan(1.8 * gained(a));
+    expect(gained(b)).toBeGreaterThan(1.2 * gained(a));
   }, 60_000);
 });
 
@@ -81,6 +85,36 @@ describe('the Complexity cap grows with the founder', () => {
     expect(complexity(g).ratio).toBeCloseTo(before.ratio, 6);
     expect(baseCap(founderOf(g).skills)).toBeCloseTo(K.cuCap * 4 / 3, 6);
   });
+});
+
+describe('what each kind of growth weighs', () => {
+  it('discounts repeats of one type, charges a little for a product of the same kind and a lot for a new step', () => {
+    const footprint = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); return complexity(g).parts; };
+    // Buildings under construction have no crew yet, so only buildings and what they make count here.
+    const one = footprint(['F18']);
+    const two = footprint(['F18', 'F18']);
+    expect(two.footprint - one.footprint).toBeCloseTo(K.cuPerSite * K.cuSiteRepeat, 9);
+    expect(two.vertical).toBe(0);
+    // A restaurant is another product of the same kind as a cafe, in the same industry.
+    const sameKind = footprint(['F18', 'F19']);
+    expect(sameKind.vertical).toBeCloseTo(K.cuPerExtraRecipe, 9);
+    expect(sameKind.footprint).toBeCloseTo(2 * K.cuPerSite, 9);
+    // A roastery supplying the cafe is a further step of the chain, still in the same industry.
+    const chain = footprint(['F12', 'F18']);
+    expect(chain.vertical).toBeCloseTo(K.cuPerExtraKind, 9);
+    expect(chain.vertical).toBeGreaterThan(4 * sameKind.vertical);
+    // A store from another industry adds the step and the spread across industries.
+    const mixed = footprint(['F15', 'C3']);
+    expect(mixed.vertical).toBeCloseTo(K.cuPerExtraKind * (1 + K.cuSectorPenalty), 9);
+  });
+  it('fits five small buildings of one type under a new founder\'s cap, a plant with its store too, and not a full chain', () => {
+    const ratio = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); advance(g, K.buildTicks + 2); return complexity(g).ratio; };
+    expect(ratio(['F18', 'F18', 'F18', 'F18', 'F18'])).toBeLessThan(0.9);
+    const pair = ratio(['F15', 'C3']);
+    expect(pair).toBeGreaterThan(0.6);
+    expect(pair).toBeLessThan(1);
+    expect(ratio(['F5', 'F15', 'C3'])).toBeGreaterThan(1.1);
+  }, 60_000);
 });
 
 describe('skill sets quality', () => {
@@ -126,6 +160,29 @@ describe('skill sets quality', () => {
   });
 });
 
+describe('pacing', () => {
+  it('pays more to reset than to stay: a span that has grown in one company learns slowly until the next one', () => {
+    const stay = newGame(1, rich), leave = newGame(1, rich);
+    for (const g of [stay, leave]) { fillToCap(g); advance(g, 60); }
+    const mid = baseCap(founderOf(stay).skills);
+    expect(resetCompany(leave, { injection: 500_000_000_00 })).toBeNull();
+    for (const g of [stay, leave]) { fillToCap(g); advance(g, 60); }
+    const stayed = baseCap(founderOf(stay).skills) - mid, left = baseCap(founderOf(leave).skills) - mid;
+    expect(left).toBeGreaterThan(1.3 * stayed);
+  }, 120_000);
+
+  it('asks for a real-time week at the cap before a reset pays', () => {
+    expect(K.resetGateWeeks).toBe(28);
+    const g = newGame(1, rich);
+    fillToCap(g);
+    advance(g, 8);
+    expect(resetPreview(g).eligible).toBe(false);
+    for (let i = 0; i < 30; i++) { fillToCap(g); advance(g, 1); }
+    expect(founderOf(g).run.weeksAtCap).toBeGreaterThanOrEqual(K.resetGateWeeks);
+    expect(resetPreview(g).eligible).toBe(true);
+  }, 120_000);
+});
+
 describe('company reset', () => {
   it('spreads a bonus with diminishing returns, so an even spread earns the most in total', () => {
     const even = spreadOf({ workforce: 1, footprint: 1, vertical: 1 });
@@ -160,8 +217,7 @@ describe('company reset', () => {
 
   it('winds the company up with balanced books, keeps the skills, and pays the bonus on relative growth', () => {
     const g = newGame(1, rich);
-    fillToCap(g);
-    advance(g, 60);
+    for (let i = 0; i < 60; i++) { fillToCap(g); advance(g, 1); }
     payDividend(g, 1_000_00);
     const fo = founderOf(g);
     const skills = { ...fo.skills }, expertise = { ...fo.expertise };
@@ -192,7 +248,7 @@ describe('company reset', () => {
     expect(fo.speed.footprint).toBeGreaterThan(fo.speed.workforce);
     expect(fo.speed.workforce).toBeGreaterThan(1);
     expect(fo.resets.length).toBe(1);
-    expect(fo.run.monthsAtCap).toBe(0);
+    expect(fo.run.weeksAtCap).toBe(0);
     expect(fo.run.startSkills).toEqual(skills);
 
     // The next company runs in the same realm, and the next bonus is measured from the level this run starts at.

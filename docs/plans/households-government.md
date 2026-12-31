@@ -63,7 +63,7 @@ Ten years without a player, before and after both pieces, seeds 1, 2 and 3. Pric
 | Price of consumer goods | -0.8% to +3.9%, most by 0% to 2% |
 | Capacity for luxury fashion, jewelry, streaming | +19% to +24%, +24% to +37%, +22% to +27% |
 | Government share of capacity for steel and motors | 7% after ten years; 5% to 6% at year five, fuel 5% |
-| Government budget spent | about half: the goods nobody in the realm makes take the rest of the weights, and that part lapses |
+| Government budget spent | about half: the goods nobody in the realm makes take the rest of the weights, and that part lapses (section 5 has it with buses) |
 | A tick | 17.8 ms before, 18.4 ms after |
 
 Return of one building run alone (method of `scripts/gen-returns.ts`), before and after: fuel 9.9% and 10.0%, steel 10.3% and 10.0%, motors 11.3% and 10.0%, office consumables 9.3% and 9.2%, trucks 9.1% and 10.1%, heavy gear 10.3% and 10.4%, servers 8.0% and 8.1%, workstations 9.3% and 9.6%, cement 8.2% and 8.3%, framing 9.1% and 9.2%, building systems 10.7% and 10.7%, luxury fashion 10.1% and 10.0%, jewelry 11.1% and 11.0%, electric vehicles 10.8% and 10.3%, streaming 11.9% and 12.1%, telecom 10.5% and 7.3%, restaurants 8.5% and 8.7%, smartphones 10.8% and 10.7%, department store 11.7% and 10.5%.
@@ -78,15 +78,45 @@ Telecom is not a trend: with owners off and the government's share anywhere from
 - Freight Capacity (M28), Fleet Maintenance (M29), Building Contractors (R10), Cloud Compute (T11) and building shells (R7 to R9) are left out: they cannot be stored and are matched to buyers inside the week they are made.
 - The founder's own dividends never become owner income.
 
-## 5. Proposed, not built
+## 5. New government products
 
-New goods for government orders, all from inputs already in the catalog:
+Five goods made mainly for the government, all storable, all made by skilled labor in a factory (Industrial district), all from inputs already in the catalog. Inputs are per unit, before the solver's scale (0.99 to 1.07).
 
-| Product | Made from | Who else buys it |
+| | M30 City Buses | M31 Aircraft | M32 Rail Cars & Locomotives | T15 Satellites | T16 Medical Equipment |
+|---|---|---|---|---|---|
+| Closest existing good | trucks (M25) | heavy gear (M27) | heavy gear (M27) | servers (T10) | servers (T10) |
+| Inputs | M16 7, M15 5, T6 9, M7 5, T4 3, M11 3, E3 25 | M5 110, M6 75, M15 40, T4 50, T5 20, M7 15, E3 150 | M4 105, M15 22, M5 30, M11 12, E3 90 | T4 34, T6 30, T2 40, M5 110, T14 0.4, E3 100 | T4 8, T5 6, M6 8, M15 3, M8 8, E3 25 |
+| Reference price | $95,000 | $480,000 | $180,000 | $360,000 | $62,000 |
+| Level 1 build cost | $700,000 | $1,850,000 | $1,650,000 | $1,700,000 | $950,000 |
+| Level 1 output a week | 0.40 | 0.21 | 0.38 | 0.26 | 0.83 |
+| Work hours a unit, crew | 348, 3.5 | 1,744, 9.1 | 720, 6.9 | 1,314, 8.4 | 227, 4.7 |
+| Freight weight per 100 | 90 | 300 | 250 | 25 | 12 |
+| Study weeks | 40 | 46 | 42 | 48 | 34 |
+| Share of the basket (weights sum to 1.05) | 0.10 | 0.04 | 0.03 | 0.02 | 0.03 |
+| Made by computer-run companies from the start | yes | no | no | no | no |
+| Bought today by | government, outside book | government, outside book | government, outside book | government, outside book | government, outside book |
+
+- **Basket.** Buses take 0.10 of the 0.13 trucks had as a stand-in. The other four take their weight from heavy gear, servers, workstations, cement, framing and building systems. Fuel, supplies, steel and motors keep theirs, and the weights still sum to 1.05, so what the government spends on those does not change.
+- **Makers.** `GOVERNMENT_SUPPLIED` lists the goods computer-run companies make for the government when a realm opens. Only buses are on it: three plants in the whole realm, sized by the bus money. The government's money for each of the other four fills less than one plant. A rival there would take the custom a first player is meant to find, and satellites need Tech Blueprints that nobody in the realm makes. Adding a good is one id in that list.
+- **They do not export.** With the ordinary rules a maker of a good nobody in the realm uses sells the rest of its output to the outside book. Tried, that grew three bus plants to 93 in five years and the makers of chassis from 59 to 113. So their makers sell to the government alone, and open another plant only when all plants would still be nine tenths full.
+- **Price of a supplied good.** It follows the computer-run makers alone, and the outside book pays a player that price and no more. Without this a player who sold abroad and asked 2% over the going price was the whole of the price, walked it up every week, and earned several times the plant's cost a year.
+- **No saved field.** Products are looked up by id with a fallback, so saves keep their shape number.
+
+Measured, seeds 1 to 3, five years without a player:
+
+| | Before | After |
 |---|---|---|
-| City Buses | Auto Chassis & Frames (M16), Electric Motors (M15), Battery Cells (T6), Tires (M7), Microchips (T4), Industrial Glass (M11), Grid Power (E3) | a future transit operator selling rides to households |
-| Aircraft | Aluminum & Copper Wire (M5), Polymers (M6), Electric Motors (M15), Microchips (T4), Display Panels (T5), Rubber & Tires (M7), Grid Power (E3) | freight carriers with air lanes, a future airline |
-| Satellites | Microchips (T4), Battery Cells (T6), Lithium & Rare Earths (T2), Aluminum & Copper Wire (M5), Tech Blueprints (T14), Grid Power (E3) | telecom networks (T12), cloud and streaming companies |
-| Rail Cars & Locomotives | Structural Steel (M4), Electric Motors (M15), Aluminum & Copper Wire (M5), Industrial Glass (M11), Grid Power (E3) | freight carriers with rail lanes, mines and farms |
-| Medical Equipment | Microchips (T4), Display Panels (T5), Polymers (M6), Electric Motors (M15), Solvents & Chemicals (M8), Grid Power (E3) | private clinics, once health is a household expense (today it is part of `rest`) |
+| Part of the government's budget spent, first year | 15% to 20% | 25% to 27% |
+| Same, years two to five | 47% | 56% |
+| Spent on buses a year | | $7M to $10M |
+| Bus plants | | 3 to 5 |
+| A tick (200 weeks, seed 1) | 19.0 ms | 19.0 ms |
 
+Return of one building run alone (method of `scripts/gen-returns.ts`, seed 1; in brackets the mean of seeds 1 to 4): buses 13.5% (13.7%), aircraft 10.2% (9.4%), rail 11.8% (12.7%), satellites 13.6% (13.5%), medical 13.2% (12.6%). Before and after for others: trucks 9.4% and 10.1%, chassis 9.8% and 9.9%, motors 11.0% and 10.7%, batteries 9.9% and 10.0%, chips 10.6% and 10.8%, wire 10.0% and 10.1%, steel 10.0% and 9.9%. Buses vary most by seed: 10.7% to 17.8%.
+
+### Open
+- The five have no line in `rivalReturns.ts` yet. A missing one counts as no adjustment, so they return a little more than the 10% target until `npm run gen:returns` runs again.
+- Other buyers later: a transit operator for buses, air-freight carriers and an airline for aircraft, rail carriers, mines and farms for rail stock, telecom, cloud and streaming for satellites, private clinics for medical equipment. None is wired: carriers buy lanes and depots with money, not vehicles, and new inputs would move the cost of calibrated products.
+- Two years after a player first sells one of the four open goods a computer-run company enters it, and grows on sales to the outside book, as it already did for trucks and heavy gear.
+- Saves from before have no bus makers. One enters two years after a player first sells buses.
+- The 44% of the budget that still lapses is for the goods nobody makes.

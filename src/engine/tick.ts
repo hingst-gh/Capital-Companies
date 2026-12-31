@@ -8,6 +8,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { revolverSpread } from '../data/finance.ts'; // capital-markets:
 import { capitalStep, ensureCapital } from './capital.ts'; // capital-markets:
+import { bondWeek } from './bonds.ts'; // capital-markets:
 import { FEATURE_RULES } from '../data/features.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
@@ -1557,6 +1558,8 @@ function close(run: Run, tick: number): void {
     s.taxLoan.ticksLeft--;
   }
 
+  bondWeek(s, tick); // capital-markets: bond interest, coupons and repayments
+
   // Income tax accrues on year-to-date profit and never drops below zero for the year.
   s.tax.ytdPretax += pretaxIncome(l) - pretaxBefore;
   const target = Math.max(0, Math.round(s.tax.ytdPretax * K.corpTaxRate));
@@ -1658,7 +1661,7 @@ export function advanceTick(s: GameState): void {
     }
   }
   for (const run of runs) close(run, tick);
-  capitalStep(s, tick); // capital-markets: ratings, after every company has closed
+  capitalStep(s, tick); // capital-markets: pool, ratings and bonds, after every company has closed
   refreshPrices(s);
 }
 

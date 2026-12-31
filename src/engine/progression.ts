@@ -11,6 +11,7 @@
  * company reached its cap during the run; it is sized by the run's skill growth relative to where the run started,
  * lifted a little by cash given up, and spread over the spans with diminishing returns.
  */
+import { settleBonds } from './bonds.ts'; // capital-markets:
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
@@ -107,6 +108,8 @@ export interface ResetPreview {
   growth: number; eligible: boolean; weeksAtCap: number;
   /** Learning speed earned: the base bonus for an even spread, and what each span would gain with these weights. */
   points: number; gained: Spans;
+  /** capital-markets: owed to bondholders, and what they would get. */
+  bonds: number; bondsPaid: number;
 }
 
 /** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
@@ -116,7 +119,8 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const assets = Math.round(s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) * K.resetAssetFloor);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
-  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable);
+  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest); // capital-markets: bonds rank last
+  const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const gross = assets + stock + cash;
   const proceeds = Math.max(0, gross - debts);
   const shortfall = Math.max(0, debts - gross);
@@ -131,7 +135,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const points = eligible ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained };
+  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))) };
 }
 
 /**
@@ -156,6 +160,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
     if (owed > paid) post(l, { [a]: owed - paid, disposal: -(owed - paid) });
     if (s.gov && a !== 'revolver' && a !== 'overdraft') s.gov.taxesReceived += paid;
   }
+  settleBonds(s); // capital-markets: then bondholders, who lose what is missing
   // 3. What is left goes to the founder; the part given up and the exit tax leave the founder's pocket.
   const left = l.cash;
   if (left) post(l, { dividends: left, cash: -left }, s.cf, 'financing');

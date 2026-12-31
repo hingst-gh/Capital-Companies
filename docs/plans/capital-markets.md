@@ -248,6 +248,8 @@ Quarterly, in rival order, if `F.rivalBonds` (default true): `blocked = sum of g
 Refinance: 12 weeks before a maturity, if cash is under principal + 4 weeks of costs and grade is BB or better, issue the same amount again.
 The first rival bonds appear within year 1 from the cash-starved growers.
 
+Built in stage B with `F.rivalBonds` as `'grow' | 'refinanceOnly' | 'off'`, so that risk 3's fallback is one setting. Measured with `'grow'`: the median five-year return of the 31 recipes in the balance test is 8.4% against 8.3% without rival bonds, so growth borrowing stays on.
+
 ### 4.6 A later playable bank
 
 Primary buying goes through one function, `placeIssue(book, quote)`, that walks an ordered list of lenders; today the list is `[pool]`. A playable bank (K3) or credit fund (K2) later joins the list with its own rate, appetite and ledger, takes issues first, and the pool becomes the last lender. The revolver can move to the same list then. K1 to K5 recipes stay untouched; pool fees are not recorded as sales of those products. When the bank arrives, its fee income and the K3 service revenue must be reconciled so that one loan is not paid for twice. `K.financeCapitalFit` in `constants.ts` is marked as waiting for a real solvency figure; leave it, the rating can feed it later.
@@ -488,6 +490,8 @@ Each stage ends with `npm test`, `npm run typecheck`, `npm run playtest` before 
 5. **Owners may refuse a third refinance in 96 weeks.** With today's unlimited refinance a rival cannot meet the failure rule.
 6. **A failed rival's plants go to a successor at 75% of value.** Removing them would take up to 60% of a domain's supply out of the realm, and `K.resetAssetFloor` is 1, at which creditors would rarely lose anything.
 7. **Weekly accrual of bond interest** needs a second account, `bondInterest`. Without it profit and price would jump every quarter.
+
+8. **Built in stage B, differing in detail from sections 1, 2 and 4.** `Bond.overdue` (the part of `accrued` that was due and not paid) and `CapitalBook.dues` (the list behind `personalDue`) were added. Principal repaid from the credit line frees its own room under the debt cap, so swapping a bond for the credit line is possible where total debt does not rise. `creditAssets` moved to `company.ts` beside `debtRoom`, because `creditAvailable` needs both. The bond half of hooks 12 and 14 (`dividendRefusal` in `payDividend`, bonds and the founder's portfolio in `founderNetWorth`) is already in. `ensureCapital` sets the portfolio value function, so no new module acts on import.
 
 ## 14. Structural choices for the owner
 

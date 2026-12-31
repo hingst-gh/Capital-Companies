@@ -283,7 +283,16 @@ Stage A: credit rating and rating-driven borrowing
 - [ ] Rating on the Finance screen; the App's three credit line rate labels still show the BBB rate
 
 Stage B: bonds and the investor pool
-- [ ] Investor pool funded from household savings, bond issues, coupons, secondary market, default check
+- [x] Investor pool: opens with six weeks of household saving, takes in 10% of saving each week, returns what is over twelve weeks' worth each quarter (`src/engine/capital.ts`)
+- [x] Five and ten year bonds (`src/engine/bonds.ts`): the coupon floor comes from the rating, demand from rating, coupon and company size; issue, weekly interest, quarterly coupon, early repayment, maturity
+- [x] Unpaid prior-year tax or a tax loan halves what investors buy at once, and the coupon floor rises as the rating falls
+- [x] Bonds and the credit line share one debt cap; owners are not paid when that would break it, at B or below, or with bond money overdue
+- [x] A missed bond payment, or an overdraft over 5% of assets for eight weeks, is a default: rated D, no new credit, back to CCC after four clean weeks. The CFO warns ahead of an overdraft default and an uncovered maturity
+- [x] Founders buy and sell other companies' bonds from personal cash at a spread that makes every quick round trip lose (`src/engine/brokerage.ts`)
+- [x] Computer-run companies sell bonds for growth their cash cannot pay
+- [x] A reset pays bondholders after secured debt and tax; holders lose what is missing
+- [x] Every week checks that bonds, pool, portfolio and ledgers agree to the cent (`assertCapitalConserved`)
+- [ ] Bond and pool screens; the balance sheet in the App shows bonds only inside total liabilities
 
 Stage C: shares, IPO, dividends, brokerage, reset settlement
 - [ ] Listings and fair value, rival dividends, personal brokerage

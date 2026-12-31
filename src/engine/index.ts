@@ -19,3 +19,5 @@ export * from './carriers.ts';
 export * from './physical.ts';
 export * from './credit.ts';
 export * from './capital.ts';
+export * from './bonds.ts';
+export * from './brokerage.ts';

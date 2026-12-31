@@ -1,5 +1,5 @@
 /**
- * Tuning for the capital markets: credit ratings here, with bonds and shares to follow
+ * Tuning for the capital markets: credit ratings, the investor pool and bonds, with shares to follow
  * (docs/plans/capital-markets.md). Rates are whole basis points (100 bp = 1%), money is cents.
  * This file imports constants only, so `company.ts` can use it without a circular import.
  */
@@ -11,6 +11,8 @@ export const GRADE_NAMES = ['AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'CCC', 'D'] as c
 /** The rating of a new company, and the one at which every borrowing term equals the plain `K` figures. */
 export const BBB: Grade = 3;
 export const CCC: Grade = 6;
+/** In default. Set only by a missed bond payment or a long overdraft, never by score. */
+export const D: Grade = 7;
 
 export interface GradeTerms {
   /** Lowest score that earns the grade. D is never earned by score. */
@@ -82,6 +84,74 @@ export const F = {
   },
   /** Computer-run companies settle last year's tax with this many grace weeks left, before it can cost them a notch. */
   rivalTaxPayWeeks: 9,
+
+  // --- investor pool ---------------------------------------------------------------
+  /** Cash the pool opens with, in weeks of the realm's household saving. */
+  poolEndowmentWeeks: 6,
+  /** Share of each week's household saving paid into the pool. */
+  poolSavingsShare: 0.1,
+  /** Free cash above this many weeks of household saving goes back to the savers each quarter. */
+  poolTargetWeeks: 12,
+  /** Share of the pool's cash that player issues can raise in one week. */
+  poolWeeklyShare: 0.1,
+  /** Share of the pool's cash all computer-run companies together can raise in one quarter. */
+  poolRivalShare: 0.5,
+  /** Most of the pool's assets that one issue may take. */
+  poolIssueShare: 0.1,
+
+  // --- bonds -------------------------------------------------------------------------
+  /** Extra yearly interest per year of term left, in basis points. */
+  termBpPerYear: 10,
+  bondTerms: [240, 480] as readonly number[],
+  /** Bonds are sold and traded in lots of this size, and an issue is at least `bondMin`. */
+  bondLot: 1_000_00,
+  bondMin: 50_000_00,
+  /** Weeks of books a company needs before it can borrow for ten years. */
+  longBondWeeks: 48,
+  /** Highest coupon above the floor. */
+  maxPremiumBp: 1000,
+  /** Each percentage point above the floor lifts what investors will hold by this share, up to the multiple beside it. */
+  premiumAppetite: 0.5, premiumAppetiteMax: 2,
+  /** What investors will hold of a company with last year's tax unpaid or a tax loan, against one without. */
+  taxAppetite: 0.5,
+  /** Part of an issue paid to the pool as a fee. */
+  bondFee: 0.015,
+  /** Premium for repaying early, by third of the term, and the last weeks in which there is none. */
+  callPremium: [0.03, 0.02, 0.01] as readonly number[],
+  callFreeWeeks: 12,
+  /** Extra yearly interest on bond money that was not paid on its day. */
+  missedPenaltyBp: 200,
+  /** Trading: half the gap between the buying and selling price, and how far buying a whole issue moves its price. */
+  bondHalfSpread: 0.005,
+  bondImpact: 0.1,
+  /** Share of a price move from trading that fades each week, and the furthest trading may move a price. */
+  pressureDecay: 0.1, pressureMax: 0.3,
+  /** Whether founders may hold their own company's bonds. */
+  ownBonds: false,
+  /** Closed issues kept on record. */
+  closedKept: 100,
+
+  // --- bonds of computer-run companies --------------------------------------------------
+  /** 'grow' borrows for growth it cannot pay from cash; 'refinanceOnly' only replaces issues that fall due. */
+  rivalBonds: 'grow' as 'grow' | 'refinanceOnly' | 'off',
+  /** Most a computer-run company borrows by bond for growth, as a share of its assets. */
+  rivalBondCap: 0.1,
+  /** What they pay above the coupon floor. */
+  rivalPremiumBp: 25,
+  /** They replace an issue 12 weeks before it falls due when cash would leave fewer than this many weeks of costs. */
+  rivalRefinanceWeeks: 4,
+
+  // --- default ---------------------------------------------------------------------------
+  /** An overdraft above this share of assets for this many weeks in a row is a default. */
+  defaultOverdraftShare: 0.05, defaultWeeks: 8,
+  /** Weeks of good standing that end a default. */
+  cureWeeks: 4,
+  /** What buildings fetch in a failure, against an orderly sale. */
+  distressFactor: 0.75,
+  /** Who is paid first when a company is wound up. Within a class everyone gets the same share. */
+  waterfall: [['revolver', 'overdraft'], ['taxLoan', 'taxesDuePriorYear', 'taxesPayable'], ['bonds', 'bondInterest']] as const,
+  /** Check every week that no money appeared or vanished in the capital markets. */
+  checks: true,
 
   // --- owner decisions the later stages read (plan, section 14) ----------------------
   /** Household savings pay into the investor pool. */

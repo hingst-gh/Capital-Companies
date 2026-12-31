@@ -5,7 +5,7 @@ import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
-import { ltvMult } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
+import { ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
@@ -422,11 +422,24 @@ export function creditLimit(s: GameState): number {
   return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
 }
 export function creditAvailable(s: GameState): number {
-  return Math.max(0, creditLimit(s) + s.ledger.revolver);
+  const line = creditLimit(s) + s.ledger.revolver;
+  return Math.max(0, s.ledger.bonds < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds use up part of the debt cap
 }
+/** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
+export function creditAssets(s: GameState): number {
+  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
+}
+/** capital-markets: how far the credit line and bonds together are below the most the rating allows. Negative when over it. */
+export function debtRoom(s: GameState): number {
+  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds;
+}
+/** capital-markets: set by `ensureCapital`: what the founder's own securities would sell for. */
+let portfolioWorth: ((s: GameState) => number) | null = null;
+export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
   return s.personal.cash + s.ledger.cash + s.ledger.inventory + netPpe(s)
-    + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear;
+    + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
+    + s.ledger.bonds + s.ledger.bondInterest + (portfolioWorth?.(s) ?? 0); // capital-markets:
 }
 
 export interface Estimate {

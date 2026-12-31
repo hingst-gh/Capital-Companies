@@ -205,7 +205,7 @@ export interface GameState {
   personal: { cash: number; invested: number; dividends: number; /** capital-markets: the founder's own securities. */ portfolio?: Portfolio };
   /** capital-markets: this company's credit rating. */
   credit?: CreditFile;
-  /** capital-markets: the realm's investor pool, bonds and listings, shared by every company. Unset until bonds exist. */
+  /** capital-markets: the realm's investor pool, bonds and listings, shared by every company. */
   capital?: CapitalBook;
   /** The player's skills, learning speeds and reset record. They belong to the person, not the company. */
   founder?: Founder;

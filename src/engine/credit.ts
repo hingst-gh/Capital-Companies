@@ -4,9 +4,9 @@
  * grade sets what the credit line costs (`revolverSpread`) and how much it lends (`ltvMult`).
  */
 import { K } from '../data/constants.ts';
-import { BBB, CCC, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
+import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
-import { borrowingBase, creditAvailable, creditLimit, siteWorth } from './company.ts';
+import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
 import type { GameState } from './state.ts';
 import { trailing } from './statements.ts';
 
@@ -22,10 +22,10 @@ export interface CreditFile {
   score: number;
   parts: ScoreParts;
   notches: Notches;
-  /** Weeks in a row over the default line, and weeks of good standing since. Counted once defaults exist (stage B). */
+  /** Weeks in a row over the default line, and weeks of good standing since. */
   overdraftWeeks: number;
   cureWeeks: number;
-  /** Bond money that was not paid (stage B). */
+  /** Bond money that was not paid on its day. */
   missed?: { bond: number; tick: number };
   /** Monthly, most recent last. */
   history: { tick: number; grade: Grade; taxOwed: number }[];
@@ -42,21 +42,17 @@ export function newCreditFile(tick: number): CreditFile {
   };
 }
 
-/** What lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
-export function creditAssets(s: GameState): number {
-  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
-}
 /** Everything owed that carries interest. */
 export function debtOf(s: GameState): number {
   const l = s.ledger;
-  return -(l.revolver + l.overdraft + l.taxLoan);
+  return -(l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest);
 }
 export function taxOwedOf(s: GameState): { accrued: number; bill: number; loan: number; total: number } {
   const accrued = Math.max(0, -s.ledger.taxesPayable), bill = Math.max(0, -s.ledger.taxesDuePriorYear), loan = Math.max(0, -s.ledger.taxLoan);
   return { accrued, bill, loan, total: accrued + bill + loan };
 }
 /** Weeks of books the company has. A reset starts again from nothing. */
-function weeksOnBooks(s: GameState): number {
+export function weeksOnBooks(s: GameState): number {
   return s.tick - (s.history[0]?.tick ?? s.tick);
 }
 /** The credit line at BBB terms, less what is drawn. Using fixed terms keeps one downgrade from causing the next. */
@@ -64,6 +60,11 @@ function baseUndrawn(s: GameState): number {
   return borrowingBase(s) + s.ledger.revolver;
 }
 
+/** An ordinary week's costs over the last year, in cents. Never below 1. */
+export function weeklyCosts(s: GameState, t = trailing(s, F.scoreWeeks)): number {
+  const i = t.income;
+  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.interest) / Math.max(1, t.toTick - t.fromTick));
+}
 /** The score today, 0 to 100, with its four parts. Changes nothing. */
 export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
   const l = s.ledger;
@@ -71,8 +72,7 @@ export function scoreOf(s: GameState): { score: number; parts: ScoreParts } {
   const t = trailing(s, F.scoreWeeks);
   const weeks = Math.max(1, t.toTick - t.fromTick);
   const ebit = (t.income.ebit * F.scoreWeeks) / weeks, interest = (t.income.interest * F.scoreWeeks) / weeks;
-  const costs = t.income.cogs + t.income.wages + t.income.maintenance + t.income.sga + t.income.freight + t.income.interest;
-  const weekly = Math.max(1, costs / weeks);
+  const weekly = weeklyCosts(s, t);
   const taxes = taxOwedOf(s);
   const parts: ScoreParts = {
     leverage: onCurve(F.curves.leverage, debt <= 0 ? 0 : assets > 0 ? debt / assets : Infinity),
@@ -136,7 +136,8 @@ export function rerate(s: GameState, tick: number): void {
   to += notches.overdraft + notches.taxDue + notches.taxLoan;
   if (notches.taxLoan > 0) to = Math.max(to, F.notches.taxLoanCeiling);
   const from = file.grade;
-  const grade = Math.max(Math.min(CCC, to), from - 1) as Grade;
+  // Only good standing ends a default (`defaultCheck`).
+  const grade = from === D ? D : Math.max(Math.min(CCC, to), from - 1) as Grade;
   Object.assign(file, { score, parts, notches, provisional });
   if (grade !== from) {
     file.grade = grade;
@@ -169,6 +170,8 @@ export interface CreditView extends RatingView {
   rate: number; limit: number; available: number;
   /** Most the credit line and bonds together may reach at this grade, and how far off that is. */
   debtCap: number; room: number;
+  /** Weeks in a row the overdraft has been over the default line, of `F.defaultWeeks`; and bond money not paid. */
+  overdraftWeeks: number; missed: CreditFile['missed'];
   history: CreditFile['history'];
 }
 /** Everything a credit screen needs about one company. Changes nothing. */
@@ -179,6 +182,6 @@ export function creditView(s: GameState): CreditView {
     ...ratingOf(s)!, since: file.since, score: file.score, parts: { ...file.parts },
     notches: NOTCH_KEYS.filter((id) => file.notches[id] > 0).map((id) => ({ id, count: file.notches[id], why: NOTCH_WHY[id][0] })),
     taxOwed: taxOwedOf(s), rate: K.baseRate + revolverSpread(file.grade), limit: creditLimit(s), available: creditAvailable(s),
-    debtCap, room: Math.max(0, debtCap + s.ledger.revolver), history: file.history.map((h) => ({ ...h })),
+    debtCap, room: Math.max(0, debtRoom(s)), overdraftWeeks: file.overdraftWeeks, missed: file.missed && { ...file.missed }, history: file.history.map((h) => ({ ...h })),
   };
 }

@@ -237,4 +237,5 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Upgrades scale with the building: cost is a share of the shell, and each expansion costs that share more
 - [x] Upgrades panel on the building page; 119 tests
 - [ ] Computer-run companies pay nothing for upgrades
+- [x] Control station, computerization, AI integration, special menu (measured with and without; none is always right); 122 tests
 - [ ] More upgrades: private label, cold storage, loading dock, signage for local services

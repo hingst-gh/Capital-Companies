@@ -1791,7 +1791,7 @@ describe('physical rules: returns', () => {
   }, 120_000);
 });
 
-import { addFeature, removeFeature, featureSlots, featureCost, featureLive, machineRoom, shipsHome, upgradeCost as growCost, upgrade as grow } from '../src/engine/index.ts';
+import { inputsOf, crewOf, addFeature, removeFeature, featureSlots, featureCost, featureLive, machineRoom, shipsHome, upgradeCost as growCost, upgrade as grow } from '../src/engine/index.ts';
 import { FEATURE_RULES, FEATURES } from '../src/data/features.ts';
 describe('building upgrades', () => {
   const rich = (): GameState => newGame(3, { personalCash: 50_000_000_00, injection: 50_000_000_00, rivals: false });
@@ -1857,6 +1857,53 @@ describe('building upgrades', () => {
     advance(s, FEATURE_RULES.buildTicks);
     expect(grow(s, f.id)).toBeNull();
     expect(f.features![0].v).toBeGreaterThan(paid);
+    assertBalanced(s.ledger);
+  });
+  it('lets a control station make each automation level save more hours', () => {
+    const s = rich();
+    buildEmpty(s, 'M4');
+    const f = s.facilities[0];
+    advance(s, K.buildTicks);
+    expect(automate(s, f.id)).toBeNull();
+    advance(s, K.automationTicks);
+    const before = crewOf(f);
+    expect(addFeature(s, f.id, 'controlStation')).toBeNull();
+    advance(s, FEATURE_RULES.buildTicks);
+    expect(crewOf(f)).toBeCloseTo((before * (1 - K.automationHoursCut - FEATURE_RULES.controlStationCut)) / (1 - K.automationHoursCut), 6);
+    expect(addFeature(s, f.id, 'aiIntegration', 'controlStation')).toMatch(/cannot use/);
+  });
+  it('has rented software do part of an office crew\'s hours with AI integration, and none without seats to rent', () => {
+    const s = newGame(3, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    build(s, 'K1');
+    const f = s.facilities[0];
+    setAllowImport(s, 'T13', true);
+    advance(s, K.buildTicks);
+    const crew = crewOf(f);
+    expect(addFeature(s, f.id, 'aiIntegration')).toBeNull();
+    advance(s, FEATURE_RULES.buildTicks + 2);
+    expect(f.aiLive).toBeGreaterThan(0);
+    expect(f.aiLive).toBeLessThanOrEqual(FEATURE_RULES.aiShare);
+    expect(crewOf(f)).toBeCloseTo(crew * (1 - f.aiLive!), 6);
+    assertBalanced(s.ledger);
+  });
+  it('cuts office supplies and admin for a computerized building, and feeds a special menu more ingredients for a better meal', () => {
+    const s = newGame(3, { personalCash: 50_000_000_00, injection: 50_000_000_00 });
+    build(s, 'F18');
+    build(s, 'C4');
+    const [cafe, store] = s.facilities;
+    setAllowImport(s, 'T13', true);
+    advance(s, K.buildTicks + 8);
+    const q = cafe.lastQuality;
+    const plain = inputsOf(cafe).map((i) => i.qty), supplies = inputsOf(store).find((i) => i.productId === 'M14')!.qty;
+    expect(addFeature(s, cafe.id, 'specialMenu')).toBeNull();
+    expect(addFeature(s, store.id, 'computerization')).toBeNull();
+    expect(addFeature(s, store.id, 'specialMenu')).toMatch(/cannot use|slot/);
+    advance(s, FEATURE_RULES.buildTicks);
+    inputsOf(cafe).forEach((i, k) => expect(i.qty).toBeCloseTo(plain[k] * FEATURE_RULES.menuInputs, 9));
+    expect(inputsOf(store).find((i) => i.productId === 'M14')!.qty).toBeCloseTo(supplies * FEATURE_RULES.computerSupplies, 9);
+    advance(s, 4);
+    expect(cafe.lastQuality).toBeGreaterThan(q + FEATURE_RULES.menuQuality / 2);
+    expect(store.compLive).toBeGreaterThan(0);
     assertBalanced(s.ledger);
   });
 });

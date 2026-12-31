@@ -668,7 +668,7 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
       <div className="rows">
         {held.map((x) => (
           <div className="ctl" key={x.id + (x.leaving ? 'x' : '')}>
-            <span><span className="t1">{FEATURES[x.id].name}</span><span className="t2">{x.leaving ? `Being taken out, slot free in ${x.ticksLeft} wk` : x.ticksLeft > 0 ? `Being built, works in ${x.ticksLeft} wk` : FEATURES[x.id].blurb}</span></span>
+            <span><span className="t1">{FEATURES[x.id].name}</span><span className="t2">{x.leaving ? `Being taken out, slot free in ${x.ticksLeft} wk` : x.ticksLeft > 0 ? `Being built, works in ${x.ticksLeft} wk` : x.id === 'aiIntegration' ? `Software did ${Math.round((f.aiLive ?? 0) * 100)}% of the crew's hours last week. ${(f.aiLive ?? 0) <= 0 ? 'No seats were bought: check the Enterprise SaaS buying limits.' : ''}` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : FEATURES[x.id].blurb}</span></span>
             {!x.leaving && <button className="lnk" onClick={() => act(E.removeFeature(s, f.id, x.id))}>remove</button>}
           </div>
         ))}

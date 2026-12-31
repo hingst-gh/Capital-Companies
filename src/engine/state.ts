@@ -32,6 +32,9 @@ export interface Facility {
    * which keep the old rules (direct selling and full machine room for all).
    */
   features?: { id: FeatureId; ticksLeft: number; v: number; leaving?: boolean }[];
+  /** Share of the crew's work hours rented software did this week (AI integration), and how much of the software computerization needs was rented (0 to 1). */
+  aiLive?: number;
+  compLive?: number;
   /** Identical buildings run as one block. Computer-run companies use blocks; a player's building is 1. */
   count?: number;
   /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */

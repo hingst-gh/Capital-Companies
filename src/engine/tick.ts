@@ -24,7 +24,7 @@ import { noteHaul } from './routes.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { featureLive, machineRoom, shipsHome, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -413,7 +413,7 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
   for (const f of s.facilities) {
     const cap = capacityOf(f, tick);
     if (cap <= 0) continue;
-    for (const i of T[f.recipe].inputs) {
+    for (const i of inputsOf(f)) {
       if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
       needs.set(i.productId, (needs.get(i.productId) ?? 0) + Math.ceil(cap * i.qty));
     }
@@ -438,7 +438,7 @@ export function parParts(s: GameState, tick: number): Map<ProductId, Map<Product
     const cap = capacityOf(f, tick);
     if (cap <= 0) continue;
     const weeks = parWeeksOf(s, f.recipe);
-    for (const i of T[f.recipe].inputs) {
+    for (const i of inputsOf(f)) {
       if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
       let by = parts.get(i.productId);
       if (!by) parts.set(i.productId, by = new Map());
@@ -477,7 +477,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   if (isStore(f.recipe)) {
     // A store opens all the shelf space its building, crew and supplies allow. What it uses is settled after the week's sales.
     let open = cap;
-    for (const i of t.inputs) {
+    for (const i of inputsOf(f)) {
       if (i.optional || !RECIPES[i.productId].storable) continue;
       const lim = Math.floor(holdingOf(s, i.productId).qty / i.qty);
       if (lim < open) { open = Math.max(0, lim); f.lastNote = `Short of ${RECIPES[i.productId].name}`; }
@@ -507,7 +507,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // Work a service prepared but did not sell last week is delivered first and needs no new inputs.
   const wip = def.storable ? undefined : s.wip?.[f.recipe];
   const ready = wip ? Math.min(Math.max(0, Math.floor(limit)), wip.qty) : 0;
-  for (const i of t.inputs) {
+  for (const i of inputsOf(f)) {
     if (i.optional) continue;
     const storable = RECIPES[i.productId].storable;
     let avail = storable ? holdingOf(s, i.productId).qty : pool.get(i.productId)?.qty ?? 0;
@@ -529,7 +529,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const site = sitePnlOf(f);
   let qCost = 0;
   let qSum = 0;
-  if (fresh > 0) for (const i of t.inputs) {
+  if (fresh > 0) for (const i of inputsOf(f)) {
     if (i.optional) continue;
     const need = Math.max(1, Math.round(fresh * i.qty));
     let used: Holding;
@@ -569,7 +569,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const w = qualityWeightsOf(f.recipe);
   let chem = 0;
   if (w.agChem && f.useOptional) {
-    for (const i of t.inputs) {
+    for (const i of inputsOf(f)) {
       if (!i.optional) continue;
       const need = Math.max(1, Math.round(runs * i.qty));
       const t = takeStock(s, i.productId, need, f.city ?? 0);
@@ -588,6 +588,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
   }
+  if (f.features && featureLive(f, 'specialMenu')) out.quality = Math.min(100, out.quality + FEATURE_RULES.menuQuality);
   if (s.ai) out.quality = Math.max(0, out.quality - rivalQualityGap(f.recipe));
   f.lastQuality = out.quality;
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
@@ -765,6 +766,31 @@ function subscribe(s: GameState, f: Facility): void {
   post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
   sitePnlOf(f).maintenance += got.cost;
   f.saasLive = got.qty / 10;
+}
+/**
+ * Rents the software seats a building's upgrades run on. AI integration: seats that do part of the crew's hours, so
+ * fewer Employees are needed. Computerization: seats for the office work. With no seats to be had, neither does anything.
+ */
+function rentUpgradeSeats(s: GameState, f: Facility): void {
+  f.aiLive = 0; f.compLive = 0;
+  if (s.ai || !f.features?.length || f.buildTicksLeft > 0 || f.paused) return;
+  const rent = (seats: number): number => {
+    if (seats <= 0.001) return 0;
+    const ask = Math.max(1, Math.round(seats * 10));
+    const got = buy(s, 'T13', ask, buyLimitOf(s, f.recipe, 'T13'), undefined, f.city ?? 0);
+    if (got.qty <= 0) return 0;
+    post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
+    sitePnlOf(f).maintenance += got.cost;
+    return Math.min(1, got.qty / ask);
+  };
+  const crew = (crewBeforeAi(f) * staffPctOf(f)) / 100;
+  if (featureLive(f, 'aiIntegration')) f.aiLive = FEATURE_RULES.aiShare * rent(crew * FEATURE_RULES.aiShare * FEATURE_RULES.aiSeatsPerEmployee);
+  if (featureLive(f, 'computerization')) {
+    f.compLive = rent(crew * FEATURE_RULES.computerSeats);
+    // The computers draw power whether or not the seats came through.
+    const power = buy(s, 'E3', Math.max(1, Math.round(crew * FEATURE_RULES.computerPowerPerEmployee * 1000)), buyLimitOf(s, f.recipe, 'E3'), undefined, f.city ?? 0);
+    if (power.qty > 0) { post(s.ledger, { maintenance: power.cost, inventory: -power.cost }); sitePnlOf(f).maintenance += power.cost; }
+  }
 }
 function maintain(s: GameState, f: Facility): void {
   if (f.buildTicksLeft > 0 || !usesMachines(f.recipe)) return;
@@ -971,6 +997,7 @@ function produce(run: Run, tick: number): void {
   for (const f of order) {
     equip(s, f);
     subscribe(s, f);
+    rentUpgradeSeats(s, f);
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     expireMachines(s, f);
     maintain(s, f);
@@ -1472,12 +1499,14 @@ function close(run: Run, tick: number): void {
 
   // 6. Weekly accruals.
   let wages = 0;
-  for (const f of s.facilities) { const w = weeklyWages(f); wages += w; sitePnlOf(f).wages += w; }
+  // Computerized buildings carry less admin: part of their payroll is left out of what overhead is charged on.
+  let adminRelief = 0;
+  for (const f of s.facilities) { const w = weeklyWages(f); wages += w; sitePnlOf(f).wages += w; adminRelief += w * (f.compLive ?? 0) * FEATURE_RULES.computerAdminCut; }
   if (wages) post(l, { wages, cash: -wages }, s.cf, 'operating');
   const cu = complexity(s);
   s.lastAdminRate = cu.adminRate;
   const baseSga = s.facilities.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;
-  const sga = baseSga + Math.round((wages + baseSga) * cu.adminRate);
+  const sga = baseSga + Math.round((wages - adminRelief + baseSga) * cu.adminRate);
   if (sga) post(l, { sga, cash: -sga }, s.cf, 'operating');
 
   let dep = 0;

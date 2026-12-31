@@ -1,6 +1,6 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { FEATURES, FEATURE_RULES } from '../data/features.ts';
+import { FEATURES, FEATURE_RULES, RESTAURANTS } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
@@ -39,13 +39,17 @@ export function featureSlots(level: number): number {
 }
 /** Whether a building has an upgrade working: installed, finished, and not being taken out. Old buildings and computer-run blocks count as having the ones that used to be free. */
 export function featureLive(f: Facility, id: FeatureId): boolean {
-  if (!f.features) return id !== 'signage';
+  if (!f.features) return id === 'shipHome' || id === 'machineRoom';
   return f.features.some((x) => x.id === id && x.ticksLeft === 0 && !x.leaving);
 }
 export function featureFits(recipe: ProductId, id: FeatureId): boolean {
   const fits = FEATURES[id].fits;
   if (fits === 'stores') return isStore(recipe);
   if (fits === 'machines') return usesMachines(recipe);
+  if (fits === 'makers') return !isStore(recipe);
+  if (fits === 'computers') return usesComputers(recipe);
+  if (fits === 'noComputers') return !usesComputers(recipe);
+  if (fits === 'restaurants') return RESTAURANTS.includes(recipe);
   return isConsumerProduct(recipe) && RECIPES[recipe].storable && !isStore(recipe);
 }
 /** Cost shares of the upgrades a building holds, being taken out or not. */
@@ -230,7 +234,21 @@ export function automationCost(recipe: ProductId, level: number): number {
 }
 /** The normal crew of a building, after its automation. */
 export function crewOf(f: Facility): number {
-  return normalCrew(f.recipe, f.level) * countOf(f) * automationHoursFactor(automationOf(f));
+  return crewBeforeAi(f) * (1 - (f.aiLive ?? 0));
+}
+/** The crew the building's automation leaves, before any of its hours go to rented software. A control station makes each automation level save more. */
+export function crewBeforeAi(f: Facility): number {
+  const cut = K.automationHoursCut + (f.features && featureLive(f, 'controlStation') ? FEATURE_RULES.controlStationCut : 0);
+  return normalCrew(f.recipe, f.level) * countOf(f) * Math.pow(1 - cut, automationOf(f));
+}
+/** What a building uses of each input per unit: its recipe's, changed by its upgrades. */
+export function inputsOf(f: Facility): ReturnType<typeof tunedRecipes>[ProductId]['inputs'] {
+  const ins = tunedRecipes()[f.recipe].inputs;
+  if (!f.features?.length) return ins;
+  const menu = featureLive(f, 'specialMenu') ? FEATURE_RULES.menuInputs : 1;
+  const comp = featureLive(f, 'computerization');
+  if (menu === 1 && !comp) return ins;
+  return ins.map((i) => ({ ...i, qty: i.qty * menu * (comp && i.productId === 'M14' ? FEATURE_RULES.computerSupplies : 1) }));
 }
 /** Floor area one Employee needs. */
 export function areaPerEmployee(): number { return K.personalSpaceM2; }
@@ -331,7 +349,7 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   for (const f of s.facilities) {
     recipes.add(f.recipe);
     domains.add(RECIPES[f.recipe].domain);
-    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + FEATURE_RULES.cuEach * (f.features ?? []).filter((x) => !x.leaving).length;
+    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + FEATURE_RULES.cuEach * (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length;
     labor += K.cuPerFte * headcount(f);
   }
   if (extra) {

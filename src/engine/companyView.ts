@@ -3,8 +3,8 @@
  *
  * Everything here reads the game and changes nothing. Money is integer cents, share counts are in thousandths of a share, and
  * percentages are plain ratios. Only the share price, and what is worked out from it, is live. The books are read from the month
- * ends the engine keeps, never from the running month. A computer-run company keeps its last 13 month ends, so its last 12 months
- * are always known and the 12 months before the latest one are not: `priorYear` is then null instead of a guess.
+ * ends the engine keeps, never from the running month. A computer-run company keeps its last `K.rivalCloses` month ends, enough for its
+ * last 12 months and the same 12 a month earlier. Where the books do not reach that far, `priorYear` is null instead of a guess.
  *
  * The figures and their names are those of the server's company views: EBITDA is operating profit (after rent and property tax)
  * with depreciation added back, debt includes the interest due on bonds, and dividends are what was declared.

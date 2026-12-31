@@ -20,6 +20,8 @@ export interface TierTuning {
 
 export const K = {
   ticksPerMonth: 4,
+  /** Month ends a computer-run company keeps, next to the start of its books: a year, the same year a month earlier, and one to spare. */
+  rivalCloses: 15,
   ticksPerQuarter: 12,
   ticksPerYear: 48,
 

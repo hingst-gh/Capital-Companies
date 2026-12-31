@@ -35,14 +35,19 @@ function mostOf<T extends string | number>(c: GameState, of: (f: GameState['faci
   for (const f of c.facilities) if (f.buildTicksLeft === 0) size.set(of(f), (size.get(of(f)) ?? 0) + E.countOf(f) * f.level);
   return [...size].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
 }
-/**
- * Its part of what all companies sold of each product in the last closed month. Always null for now, meaning not known: the engine keeps
- * what a computer-run company sold for the running week only (`flows`), which others may not see, and its month-end closes have no sales by
- * product. Once they do, work it out from them here.
- */
-const marketShareOf = (_c: GameState): Partial<Record<ProductId, number>> | null => null;
 /** The last month end others may see the books of. */
 const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
+/**
+ * Its part, from 0 to 1, of the money all companies together took for each product in the last closed month, by the closes alone. Only what
+ * it sold is listed. Null until it has closed a month. A company that has ended since is in nobody's sum.
+ */
+function marketShareOf(c: GameState): Partial<Record<ProductId, number>> | null {
+  const end = booksEnd(c), salesOf = (x: GameState) => x.history.find((h) => h.tick === end)?.sales, mine = salesOf(c);
+  if (!mine) return null;
+  const all = E.companiesOf(E.worldOf(c)).map(salesOf), out: Partial<Record<ProductId, number>> = {};
+  for (const id of ALL_PRODUCT_IDS) if (mine[id]?.revenue) out[id] = mine[id].revenue / all.reduce((a, x) => a + (x?.[id]?.revenue ?? 0), 0);
+  return out;
+}
 /** A company's main figures. Its shares and their price are today's, as on the board; all else is as of a closed month. */
 function summaryOf(c: GameState) {
   const end = booksEnd(c), key = E.keyOf(c), v = E.isPublic(c) ? E.shareView(c, key) : null, x = E.listingOf(c);

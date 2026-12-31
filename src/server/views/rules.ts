@@ -20,7 +20,7 @@ export const OTHER_COMPANY = {
   /** Weeks since its books began. */
   age: 'always',
   rating: 'always',
-  /** Its share of the sales of each product in the last closed month. Null for now, meaning not known: see `marketShareOf` in `public.ts`. */
+  /** Its share of the sales of each product in the last closed month. Null until a month has closed. */
   marketShare: 'always',
   /** The average price its goods went for last week, on the product's page. */
   householdPrice: 'always',
@@ -49,7 +49,7 @@ export const OTHER_BOOKS: BookRules = {
   monthsLate: 0,
   /** Statements are over each of these up to that month end, next to the period before and the same one a year earlier, as far as the books go back. */
   periods: ['month', 'quarter', 'year'],
-  /** How many single months the summary lists. A computer-run company keeps 12. */
+  /** How many single months the summary lists. A computer-run company keeps 14. */
   summaryMonths: 12,
 };
 export const statementsShown = (listed: boolean): boolean => (listed ? OTHER_BOOKS.listedStatements : OTHER_BOOKS.privateStatements);

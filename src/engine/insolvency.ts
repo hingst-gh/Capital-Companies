@@ -77,7 +77,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   c.taxLoan = { ticksLeft: 0, rate: 0 };
   delete c.takeoverLoan; delete c.goodwillWeekly; delete c.merged;
   c.credit = newCreditFile(tick);
-  c.history = [{ tick, ledger: { ...n }, cf: { ...c.cf } }];
+  c.history = [{ tick, ledger: { ...n }, cf: { ...c.cf } }]; c.monthSales = {};
   book.pool.contributed += funds;
   callOwners(s, funds, c);
   book.listings[book.listings.indexOf(x)] = newListing(c, funds);

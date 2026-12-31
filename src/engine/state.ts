@@ -234,7 +234,9 @@ export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxP
 /** One week of selling a product: what we asked, the market price, and how much of what we made sold. */
 export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number; /** Direct cost per unit made that week (inputs at market price, wages, upkeep, depreciation, property tax); 0 if nothing was made. */ cost?: number }
 
-export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
+/** What a company sold of each product over a month: milli-units, and whole cents. A store's sales stand under the store. */
+export type MonthSales = Partial<Record<ProductId, { units: number; revenue: number }>>;
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes and use of its terminals. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
 
 export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
 export interface Exception {
@@ -441,6 +443,8 @@ export interface GameState {
   /** Fees each of our lanes earned last week, in cents, by lane id. */
   laneFees?: Record<number, number>;
   history: Snapshot[];
+  /** Sales since the last month end, which the next close takes. Nobody else sees them before. */
+  monthSales?: MonthSales;
   exceptions: Exception[];
   parTicks: number;
   /** Weeks of inputs to keep on hand, by building type (what the building makes). Falls back to parTicks. */

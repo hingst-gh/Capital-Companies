@@ -1,6 +1,7 @@
 /** What a player may see of a world, and above all what they may not. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder } from '../src/server/orders/registry.ts';
 import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
@@ -52,6 +53,7 @@ const PUBLIC = [
   /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // products and cities, once a building is finished
   /^credit\.grade$/, // an index, shown as the rating
   /^history\.0\.tick$/, // when its books began: its age
+  /^history\.\d+\.(tick|sales\.\w+\.revenue)$/, // its share of the sales of a closed month, never the money itself
   /^policy\.\w+\.(askPrice|askOffset|cityAsk\.\d+|cityOffset\.\d+)$/, /^inv\.\w+\.quality$/, // the offers it makes this week
   /^flows\.\w+\.avgPrice$/, // what its goods went for last week
   /^plots\.0\.(city|district|owned|since|ask|offerId|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
@@ -162,8 +164,8 @@ describe('what is private about another company', () => {
     expect(now.income).toMatchObject({ revenue: start.ledger.revenue - end.ledger.revenue, wages: end.ledger.wages - start.ledger.wages, disposal: end.ledger.disposal - start.ledger.disposal });
     expect(now.cashFlow.net).toBe(end.ledger.cash - start.ledger.cash);
     expect(now.balance.totalAssets).toBe(now.balance.totalLiabilities + now.balance.equity);
-    // A computer-run company keeps 13 month ends: a whole year, but no month of the year before.
-    expect([quarter!.current!.fromTick, year!.current!.fromTick, month!.yearAgo, year!.prior]).toEqual([92, 56, null, null]);
+    // A computer-run company keeps 15 month ends: a whole year and the same month a year before, but not the year before.
+    expect([quarter!.current!.fromTick, year!.current!.fromTick, month!.yearAgo!.toTick, year!.prior]).toEqual([92, 56, 56, null]);
     listing(s).public = true;
     const { toDate, ...own } = playerView(s).me.money.statements;
     expect(toDate.toTick).toBe(106);
@@ -179,8 +181,7 @@ describe('what is private about another company', () => {
       dividends: end.ledger.dividends - c.history.find((h) => h.tick === 56)!.ledger.dividends,
       cash: end.ledger.cash, totalAssets: y.balance.totalAssets, equity: y.balance.equity, price: x.history.find((h) => h.tick === 104)!.mid,
     });
-    // The close a year before the month before last is gone, so that year is a month short.
-    expect(sum.prior).toMatchObject({ toTick: 100, monthsCovered: 11, cash: month!.prior!.balance.cash });
+    expect(sum.prior).toMatchObject({ toTick: 100, monthsCovered: 12, cash: month!.prior!.balance.cash });
     expect(sum.months.map((r) => r.toTick)).toEqual(Array.from({ length: 12 }, (_, i) => 60 + i * 4));
     expect(last).toMatchObject({ revenue: m.income.revenue, ebitda: m.income.ebit + m.income.depreciation, netIncome: m.income.netIncome, cash: end.ledger.cash });
     for (const k of ['revenue', 'ebitda', 'netIncome', 'dividends'] as const) expect(sum.months.reduce((a, r) => a + r[k]!, 0)).toBe(sum.current![k]);
@@ -201,11 +202,11 @@ describe('what is private about another company', () => {
       if (!listed) {
         expect(companyView(x).summary).toBeNull();
         expect(opened(w, x)).toEqual({ refusal: expect.stringMatching(/private/) });
-        plant(x.history, (p) => /^0\.tick$/.test(p), done); // its age
+        plant(x.history, (p) => /^\d+\.(tick|sales\.\w+\.revenue)$/.test(p), done); // its age, and its share of the market
         plant(x.credit!.history, () => false, done); plant(listing(x).history, () => false, done);
       }
       // The books and sales of the running week, and a close in the middle of a month, should the engine ever keep one.
-      plant(x.ledger, () => false, done); plant(x.cf, () => false, done); plant(x.flows, () => false, done);
+      plant(x.ledger, () => false, done); plant(x.cf, () => false, done); plant(x.flows, () => false, done); plant(x.monthSales, () => false, done);
       if (listed) x.history.push({ tick: 106, ledger: x.ledger, cf: x.cf });
       expect(done.count).toBeGreaterThan(30);
       expect(seen()).not.toContain(MARK);
@@ -232,12 +233,36 @@ describe('what is private about another company', () => {
     expect(() => companyStatements(E.worldOf(s), c, E.keyOf(s))).toThrow(/Only a person/);
   });
 
-  it('its market share is in the view, listed or not, but not known: the engine keeps no sales by product of a closed month', () => {
-    const s = midMonth(), c = s.rivals![0];
-    for (const listed of [true, false]) { listing(c).public = listed; expect(companyView(c)).toHaveProperty('marketShare', null); }
-    // When this fails, the closes have a new field. If it is sales by product, `marketShareOf` can be worked out.
-    expect(Object.keys(c.history.at(-1)!).sort()).toEqual(['books', 'cf', 'ledger', 'sites', 'tick']);
-    expect(c.salesLog).toBeUndefined();
+  describe('its market share', () => {
+    const shares = (s: GameState) => E.companiesOf(s).map((c) => companyView(c).marketShare);
+    it('is its part of the closed month\'s sales, listed or not, and the parts of all make a whole', () => {
+      const s = midMonth(), all = shares(s), sold = new Set(all.flatMap((m) => Object.keys(m!)) as ProductId[]);
+      expect(sold.size).toBeGreaterThan(20);
+      for (const id of sold) expect(all.reduce((a, m) => a + (m![id] ?? 0), 0), id).toBeCloseTo(1, 9);
+      const c = s.rivals![0], end = c.history.at(-1)!, [id, mine] = Object.entries(end.sales!).find(([, x]) => x!.revenue > 0) as [ProductId, { units: number; revenue: number }];
+      const total = E.companiesOf(s).reduce((a, x) => a + (x.history.at(-1)!.sales![id]?.revenue ?? 0), 0);
+      for (const listed of [true, false]) { listing(c).public = listed; expect(companyView(c).marketShare![id]).toBeCloseTo(mine.revenue / total, 12); }
+      expect(playerView(s).companies.find((x) => x.id === c.id)!.marketShare).toEqual(companyView(c).marketShare);
+    });
+    it('is not there before the first close, and after a new start not before the next one', () => {
+      const s = E.newGame(3);
+      for (let t = 0; t < 4; t++) { expect(shares(s).every((m) => m === null)).toBe(true); E.advanceTick(s); }
+      expect(shares(s).every((m) => m !== null)).toBe(true);
+      expect(companyView(s).marketShare).toEqual({});
+      expect(E.resetCompany(s)).toBeNull();
+      expect(companyView(s).marketShare).toBeNull();
+    });
+    it('shows nothing of the running month', () => {
+      const s = midMonth(), base = text(shares(s)), done = { count: 0 };
+      for (const c of E.companiesOf(s)) { plant(c.monthSales, () => false, done); plant(c.flows, () => false, done); }
+      expect(done.count).toBeGreaterThan(100);
+      expect(text(shares(s)) === base).toBe(true);
+      expectClean(shares(s));
+    });
+    it('follows the switch for how late books are shown', () => {
+      const s = midMonth(), was = { ...OTHER_BOOKS }, at = (tick: number) => { const c = s.rivals![0]; return Object.keys(c.history.find((h) => h.tick === tick)!.sales!).sort(); };
+      try { OTHER_BOOKS.monthsLate = 1; expect(Object.keys(companyView(s.rivals![0]).marketShare!).sort()).toEqual(at(100)); } finally { Object.assign(OTHER_BOOKS, was); }
+    });
   });
 
   it('each ruling on its books is one switch', () => {

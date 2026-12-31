@@ -1971,7 +1971,17 @@ function close(run: Run, tick: number): void {
     if (locked) post(l, { taxesPayable: locked, taxesDuePriorYear: -locked });
     s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: K.taxGraceTicks };
   }
-  if (tick % K.ticksPerMonth === 0) s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])), books: Object.fromEntries(s.facilities.map((f) => [f.id, f.book])) });
+  const month = (s.monthSales ??= {});
+  for (const id of Object.keys(s.flows) as ProductId[]) {
+    const { sold, revenue: got } = s.flows[id]!;
+    if (!sold && !got) continue;
+    const x = (month[id] ??= { units: 0, revenue: 0 });
+    x.units += sold; x.revenue += got;
+  }
+  if (tick % K.ticksPerMonth === 0) {
+    s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sales: month, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])), books: Object.fromEntries(s.facilities.map((f) => [f.id, f.book])) });
+    s.monthSales = {};
+  }
 
   if (l.taxesDuePriorYear < 0)
     s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', role: 'CFO', amount: -l.taxesDuePriorYear,
@@ -1997,7 +2007,7 @@ function close(run: Run, tick: number): void {
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);
-  if (s.ai && s.history.length > 14) s.history.splice(1, s.history.length - 14);
+  if (s.ai && s.history.length > K.rivalCloses + 1) s.history.splice(1, s.history.length - K.rivalCloses - 1); // the start of its books stays
 }
 
 export function advanceTick(s: GameState): void {

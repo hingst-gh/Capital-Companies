@@ -183,9 +183,10 @@ function giveIds(s: GameState): void {
     for (const r of c.founder?.resets ?? []) if (r.soldTo !== undefined) r.soldTo = idOf(r.soldTo);
   }
 }
-/** Shape 6 to 7: a founder behind every person's company, and an id for each offer of land. The ids of companies and founders are given out by then (`giveIds`). */
+/** Shape 6 to 7: a founder behind every person's company, an id for each offer of land, and a count of the month's sales that starts now: past closes have none. The ids of companies and founders are given out by then (`giveIds`). */
 function upgradeIds(s: GameState): void {
   for (const c of humansOf(s)) founderOf(c);
+  for (const c of companiesOf(s)) c.monthSales ??= {};
   for (const c of companiesOf(s)) for (const p of c.plots ?? []) if (p.ask !== undefined) p.offerId ??= takeLandOfferId(s);
 }
 

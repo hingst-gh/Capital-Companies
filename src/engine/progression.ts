@@ -263,7 +263,7 @@ function emptyCompany(s: GameState): void {
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
   s.parTicks = K.parTicks;
-  s.exceptions = [];
+  s.exceptions = []; s.monthSales = {};
   s.lastAdminRate = 0;
   s.frozen = false;
   delete s.ahead;

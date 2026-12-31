@@ -6,6 +6,9 @@ import type { City } from '../data/cities.ts';
 import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import { seedRivals } from './rivals.ts';
+import type { Founder } from './skills.ts';
+import { newFounder } from './skills.ts';
+import { RECIPES } from '../data/recipes.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
 
@@ -148,6 +151,8 @@ export interface GameState {
   ledger: Ledger;
   cf: CashFlows;
   personal: { cash: number; invested: number; dividends: number };
+  /** The player's skills, learning speeds and reset record. They belong to the person, not the company. */
+  founder?: Founder;
   facilities: Facility[];
   nextFacilityId: number;
   /** Total sites ever built, used for the k-th site capex step. */
@@ -222,7 +227,7 @@ export interface GameState {
   lastAdminRate: number;
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number } = {}): GameState {
   const s: GameState = {
     tick: 0,
     rng: seed >>> 0 || 1,
@@ -244,6 +249,8 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     parTicks: K.parTicks,
     lastAdminRate: 0,
   };
+  s.founder = newFounder();
+  if (opts.expertise) for (const d of new Set(Object.values(RECIPES).map((r) => r.domain))) s.founder.expertise[d] = opts.expertise;
   const inj = Math.min(opts.injection ?? K.startingInjection, s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;

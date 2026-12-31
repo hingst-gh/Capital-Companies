@@ -12,6 +12,8 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { priceIn, priceOf, qualityMult, refreshPrices } from './market.ts';
+import { laborSkill, priceRelief } from './skills.ts';
+import { learningStep } from './progression.ts';
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
@@ -555,7 +557,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
   out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
-    + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
+    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * f.site + (w.agChem ?? 0) * chem);
   if (carried) {
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
@@ -1042,7 +1044,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         if (Number(rr) !== r || rid !== store) continue;
         const f = c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === Number(city) && x.buildTicksLeft === 0);
         const sq = f?.lastQuality || K.marketQuality;
-        offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: K.stancePriceRelief[f?.stance ?? 'standard'], reach: 1,
+        offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: priceRelief(c, f), reach: 1,
           weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100), cap, basis: wholesale });
       }
       if (maker && policyOf(c, id).sell && policyOf(c, id).direct !== false)
@@ -1148,7 +1150,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const part = total > 0 ? capacityOf(f, tick) / total : 0;
       f.lastUtil = total > 0 ? used / total : 0;
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
-      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill[f.stance]
+      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
       f.lastQuality = c.ai ? Math.max(0, q - K.aiQualityGap) : q;
       const site = sitePnlOf(f);
@@ -1472,6 +1474,7 @@ function close(run: Run, tick: number): void {
     log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold, cost: fl.produced > 0 ? Math.round(((weekCost.get(id) ?? 0) * 1000) / fl.produced) : 0 });
     if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
   }
+  if (!s.ai) learningStep(s, tick);
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);

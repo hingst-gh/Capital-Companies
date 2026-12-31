@@ -185,7 +185,7 @@ export const strategies = {
   },
 };
 
-export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number } = {}): BotResult {
+export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number } = {}): BotResult {
   const s = newGame(opts.seed ?? 1, opts);
   const start = founderNetWorth(s);
   const netWorth = [start];

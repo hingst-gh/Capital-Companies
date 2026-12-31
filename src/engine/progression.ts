@@ -1,0 +1,184 @@
+/**
+ * Learning and the company reset.
+ *
+ * Learning (monthly): a founder's spans and industry expertise grow with how hard the company runs against its
+ * Complexity cap. Coasting earns a trickle, running at the cap earns the full rate, and each span grows in
+ * proportion to the kind of load the company actually carries. Higher levels come slower.
+ *
+ * Reset (any time): the company is wound up at audited floor values, debts are paid in order, and what is left goes
+ * to the founder after the exit tax. Skills and expertise are kept. A bonus to learning speed is paid only if the
+ * company reached its cap during the run; it is sized by the run's skill growth relative to where the run started,
+ * lifted a little by cash given up, and spread over the spans with diminishing returns.
+ */
+import { K } from '../data/constants.ts';
+import { RECIPES } from '../data/recipes.ts';
+import type { IndustryDomain } from '../data/recipes.ts';
+import { newLedger, post } from './ledger.ts';
+import type { GameState } from './state.ts';
+import { complexity, headcount } from './company.ts';
+import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
+import type { Spans } from './skills.ts';
+
+/** Share of the full learning rate earned at a load against the cap. */
+export function strainAt(ratio: number): number {
+  if (ratio >= K.strainChaosFrom) return K.strainChaos;
+  if (ratio >= K.strainFullAt) return 1;
+  return K.strainFloor + (1 - K.strainFloor) * Math.pow(Math.max(0, ratio) / K.strainFullAt, K.strainPower);
+}
+/** How much slower a level learns than the starting level. */
+export function resistanceAt(level: number): number {
+  return Math.pow(K.skillStart / Math.max(K.skillStart, level), K.skillResistPower);
+}
+
+/** Called at the end of each week for the player's company; applies the month's learning at month end. */
+export function learningStep(s: GameState, tick: number): void {
+  const fo = founderOf(s);
+  const run = fo.run;
+  const c = complexity(s);
+  if (c.total > 0) {
+    const phi = strainAt(c.ratio);
+    run.weeks++;
+    run.loadSum += c.ratio;
+    for (const k of SPANS) run.strain[k] += phi * (c.parts[k] / c.total);
+    // Expertise grows in the industries the company works in, by their share of its buildings and people.
+    const by: Partial<Record<IndustryDomain, number>> = {};
+    let all = 0;
+    for (const f of s.facilities) {
+      const w = K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + K.cuPerFte * headcount(f);
+      const d = RECIPES[f.recipe].domain;
+      by[d] = (by[d] ?? 0) + w; all += w;
+    }
+    for (const d of Object.keys(by) as IndustryDomain[]) run.strainBy[d] = (run.strainBy[d] ?? 0) + (K.expertiseStrainFloor + (1 - K.expertiseStrainFloor) * phi) * (by[d]! / all);
+  }
+  if (tick % K.ticksPerMonth !== 0) return;
+  const weeks = K.ticksPerMonth;
+  let speed = 0;
+  for (const k of SPANS) {
+    fo.skills[k] += K.skillBaseMonthly * fo.speed[k] * (run.strain[k] / weeks) * resistanceAt(fo.skills[k]);
+    speed += fo.speed[k] / SPANS.length;
+  }
+  for (const d of Object.keys(run.strainBy) as IndustryDomain[]) {
+    const e = fo.expertise[d] ?? 0;
+    fo.expertise[d] = e + K.expertiseBaseMonthly * speed * (run.strainBy[d]! / weeks) * (K.expertiseEase / (K.expertiseEase + e));
+  }
+  run.lastLoad = run.weeks > 0 ? run.loadSum / run.weeks : 0;
+  run.lastStrain = (run.strain.workforce + run.strain.footprint + run.strain.vertical) / weeks;
+  if (run.weeks === weeks && run.lastLoad >= K.resetGateRatio) run.monthsAtCap++;
+  run.weeks = 0; run.loadSum = 0; run.strain = { workforce: 0, footprint: 0, vertical: 0 }; run.strainBy = {};
+}
+
+/** Exit tax on what a run earned the founder, by bracket. */
+export function exitTax(gain: number): number {
+  let tax = 0, from = 0;
+  for (const [upTo, rate] of K.exitTaxBrackets) {
+    if (gain <= from) break;
+    tax += (Math.min(gain, upTo) - from) * rate;
+    from = upTo;
+  }
+  return Math.round(tax);
+}
+
+/** How a bonus is spread: each span's multiple of the bonus for the chosen weights (an even spread gives 1 each). */
+export function spreadOf(weights: Partial<Spans>): Spans {
+  const raw = SPANS.map((k) => Math.max(0, weights[k] ?? 0));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  const out = {} as Spans;
+  SPANS.forEach((k, i) => {
+    const share = K.resetFloor + (1 - SPANS.length * K.resetFloor) * (sum > 0 ? raw[i] / sum : 1 / SPANS.length);
+    out[k] = Math.pow(SPANS.length * share, K.resetConcave);
+  });
+  return out;
+}
+
+export interface ResetPreview {
+  /** Winding up: what the buildings and stock fetch, what is owed, and debt the lenders lose if it falls short. */
+  assets: number; stock: number; cash: number; debts: number; shortfall: number;
+  /** Left for the founder before the choice of how much to give up. */
+  proceeds: number;
+  given: number; tax: number;
+  /** What reaches the founder's own cash. */
+  payout: number;
+  /** Relative skill growth over the run, and whether the company reached its cap. */
+  growth: number; eligible: boolean; monthsAtCap: number;
+  /** Learning speed earned: the base bonus for an even spread, and what each span would gain with these weights. */
+  points: number; gained: Spans;
+}
+
+/** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
+export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetPreview {
+  const fo = founderOf(s);
+  const l = s.ledger;
+  const assets = Math.round((l.ppe + l.accumDep) * K.resetAssetFloor);
+  const stock = Math.round(l.inventory * K.resetInventoryFloor);
+  const cash = l.cash;
+  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable);
+  const gross = assets + stock + cash;
+  const proceeds = Math.max(0, gross - debts);
+  const shortfall = Math.max(0, debts - gross);
+  give = Math.min(1, Math.max(0, give));
+  const given = Math.round(proceeds * give);
+  // The exit tax falls on what the run earned: everything taken out, less everything put in. Money given up is not taxed.
+  const out = proceeds - given + (s.personal.dividends - fo.run.startDividends);
+  const tax = Math.min(proceeds - given, exitTax(Math.max(0, out - (s.personal.invested - fo.run.startInvested))));
+  const growth = baseCap(fo.skills) / baseCap(fo.run.startSkills) - 1;
+  const eligible = fo.run.monthsAtCap >= K.resetGateMonths;
+  const taper = 1 / (1 + K.resetTaper * fo.resets.length);
+  const points = eligible ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
+  const spread = spreadOf(weights);
+  const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
+  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, monthsAtCap: fo.run.monthsAtCap, points, gained };
+}
+
+/**
+ * Winds the company up and starts a new one. `give` is the share of the proceeds given up for a larger bonus,
+ * `weights` spreads the bonus over the spans, and `injection` is the founder cash put into the new company.
+ */
+export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number } = {}): string | null {
+  if (s.ai) return 'Only a player can reset';
+  const fo = founderOf(s);
+  const p = resetPreview(s, opts.give ?? 0, opts.weights ?? {});
+  const l = s.ledger;
+  // 1. Buildings and stock clear at the audited floor.
+  const net = l.ppe + l.accumDep;
+  if (l.ppe) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe }, s.cf, 'investing');
+  if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
+  // 2. Debts in order: the credit line and overdraft, the tax loan, then taxes. What cannot be paid is written off.
+  for (const a of ['revolver', 'overdraft', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
+    const owed = -l[a];
+    if (owed <= 0) continue;
+    const paid = Math.min(owed, Math.max(0, l.cash));
+    if (paid) post(l, { [a]: paid, cash: -paid }, s.cf, a === 'taxesDuePriorYear' || a === 'taxesPayable' ? 'operating' : 'financing');
+    if (owed > paid) post(l, { [a]: owed - paid, disposal: -(owed - paid) });
+    if (s.gov && a !== 'revolver' && a !== 'overdraft') s.gov.taxesReceived += paid;
+  }
+  // 3. What is left goes to the founder; the part given up and the exit tax leave the founder's pocket.
+  const left = l.cash;
+  if (left) post(l, { dividends: left, cash: -left }, s.cf, 'financing');
+  s.personal.cash += left - p.given - p.tax;
+  s.personal.dividends += left;
+  if (s.gov) s.gov.taxesReceived += p.tax;
+  // 4. The bonus.
+  for (const k of SPANS) fo.speed[k] += p.gained[k];
+  fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax });
+  // 5. A new company in the same realm. Skills, expertise and personal money carry over; nothing of the old company does.
+  s.ledger = newLedger();
+  s.cf = { operating: 0, investing: 0, financing: 0 };
+  s.facilities = [];
+  s.inv = {}; s.invAt = {}; s.wip = {};
+  s.policy = {}; s.flows = {};
+  s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
+  s.taxLoan = { ticksLeft: 0, rate: 0 };
+  s.salesLog = {}; s.brand = {}; s.lastLocal = {};
+  s.parByType = {}; s.buyLimits = {};
+  s.parTicks = K.parTicks;
+  s.exceptions = [];
+  s.lastAdminRate = 0;
+  s.frozen = false;
+  fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends });
+  const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
+  s.personal.cash -= inj;
+  s.personal.invested += inj;
+  if (inj) post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  s.history = [{ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } }];
+  return null;
+}

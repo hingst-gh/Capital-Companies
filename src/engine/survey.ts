@@ -221,7 +221,9 @@ export function surveyStep(s: GameState): void {
     s.exceptions.push({ level: 'info', role: 'COO', text: 'Survey finds were released', note: 'The company is frozen, so what it found is on the public list.' });
     return;
   }
-  const what = `${RECIPES[finds[0].recipe].name} in ${s.cities?.[finds[0].city]?.name ?? 'the city'}`, many = finds.length > 1;
+  // After a takeover one review can hold the rounds of both companies.
+  const mixed = finds.some((x) => x.recipe !== finds[0].recipe || x.city !== finds[0].city);
+  const what = mixed ? 'land in several places' : `${RECIPES[finds[0].recipe].name} in ${s.cities?.[finds[0].city]?.name ?? 'the city'}`, many = finds.length > 1;
   if (!waiting) s.exceptions.push({ level: 'info', role: 'COO', text: `Survey found ${what} · ${many ? 'grades' : 'grade'} ${finds.map((x) => Math.round(x.grade * 100)).join(', ')}`, note: 'Review it: take the land you want and pass on the rest.' });
   else s.exceptions.push({ level: 'info', role: 'COO', text: `Survey of ${what} waits for your review`, note: 'No other survey can be ordered until you take or pass on what was found.' });
 }

@@ -236,6 +236,8 @@ function BondOrder({ s, act, id, start, onClose }: { s: GameState; act: Act; id:
 
 // --- skills ----------------------------------------------------------------------------------------------------------
 const SPAN_LOAD: Record<Span, string> = { workforce: 'Employees', footprint: 'buildings', vertical: 'different products' };
+/** A bonus to learning speed, with a second decimal while it is too small for one. */
+const bonus = (x: number): string => pct(x, x > 0 && x < 0.001 ? 2 : 1, true);
 const SPAN_SHORT: Record<Span, string> = { workforce: 'Workforce', footprint: 'Footprint', vertical: 'Vertical' };
 function Skills({ s, act }: { s: GameState; act: Act }) {
   const v = E.skillsView(s), [sel, setSel] = useState<string | null>(null), pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null);
@@ -244,7 +246,7 @@ function Skills({ s, act }: { s: GameState; act: Act }) {
   return (
     <Screen chosen={sel} strip={<><Strip cells={[
       ['Load', one(v.load), `of cap ${one(v.cap)}`], ['Load / cap', pct(v.ratio), over ? 'over the cap' : 'within cap', over ? 'amber' : ''],
-      ['Learning', pct(v.learning), v.load > 0 ? 'of full rate' : 'nothing runs', v.learning >= 1 ? 'good' : ''], ['Bonus', `${v.weeksHeld} of ${v.weeksNeeded}`, 'weeks held', v.weeksHeld >= v.weeksNeeded ? 'good' : ''],
+      ['Learning', pct(v.learning), v.load > 0 ? 'of full rate' : 'nothing runs', v.learning >= 1 ? 'good' : ''], v.weeksHeld >= v.weeksNeeded ? ['Bonus', bonus(v.bonusNow), 'if closed', v.bonusNow > 0 ? 'good' : ''] : ['Bonus', `${v.weeksHeld} of ${v.weeksNeeded}`, 'weeks held'],
     ]} /><div style={{ flex: 'none', padding: '6px 12px 2px', borderBottom: '1px solid var(--line)' }}>
       <div role="img" aria-label={`Load ${one(v.load)} of cap ${one(v.cap)}; learning is fastest from ${pct(v.fullAt, 0)} of the cap`} style={{ position: 'relative', height: 6, borderRadius: 1, background: 'var(--line)' }}>
         <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(1, v.ratio) * 100}%`, background: over ? 'var(--bad)' : 'var(--amber)' }} /><span style={{ position: 'absolute', left: `${mark * 100}%`, top: -3, bottom: -3, width: 2, background: 'var(--text)' }} /></div>
@@ -254,6 +256,7 @@ function Skills({ s, act }: { s: GameState; act: Act }) {
         <Ln label={`Carries the load of ${SPAN_LOAD[span.id]}`}>{one(span.load)} · {pct(span.loadShare)}</Ln>
         <Ln label="Level when this company started">{one(span.level - span.growth)}</Ln><Ln label="Gained since" tone="good">+{span.growth.toFixed(2)}</Ln>
         <Ln label="Learning speed, raised by closing a company">{pct(span.speed)}</Ln>
+        <Ln label="Pace, slowed by its growth, now and if closed"><To from={pct(span.rest.paceNow, 0)} to={pct(span.rest.paceAfter, 0)} tone="good" /></Ln>
         <p className="sub" style={{ margin: '8px 0 0' }}>The higher the level, the more load your people can carry before work slows down. It grows fastest when this kind of load is a large part of the whole.</p>
       </Panel>
     )}>
@@ -298,19 +301,20 @@ function CoursePanel({ s, domain, act, onClose }: { s: GameState; domain: Indust
 // --- reset ------------------------------------------------------------------------------------------------------------
 function Reset({ s, act }: { s: GameState; act: Act }) {
   const [give, setGive] = useState(0), [w, setW] = useState<Record<Span, number>>({ workforce: 1, footprint: 1, vertical: 1 }), [asking, setAsking] = useState(false);
-  const v = E.resetView(s, give / 100, w), parts = w.workforce + w.footprint + w.vertical, name = briefName(E.companyNameOf(s)), minus = (c: number): Cell => (c > 0 ? { text: usd(-c), tone: 'bad' } : { text: '$0' }), ready = v.weeksShort === 0;
-  const nothing = !v.growth && ready;
+  const v = E.resetView(s, give / 100, w), parts = w.workforce + w.footprint + w.vertical, name = briefName(E.companyNameOf(s)), minus = (c: number): Cell => (c > 0 ? { text: usd(-c), tone: 'bad' } : { text: '$0' });
+  const gated = v.weeksNeeded > 0, ready = v.weeksShort === 0;
   return (
     <>
       <Screen strip={<Strip cells={[
-        [`Held ${pct(K.resetGateRatio, 0)}`, `${v.weeksAtCap} of ${v.weeksNeeded}`, ready ? 'bonus is open' : `${v.weeksShort} wk short`, ready ? 'good' : 'amber'], ['Take home', money(v.payout), 'after tax'],
-        ['Growth', pct(v.growth, 1, true), 'this run', v.growth > 0 ? 'good' : ''], ['Bonus', pct(v.pointsWhenReady, 1, true), ready ? 'if closed now' : `from week ${v.weeksNeeded}`, ready ? 'good' : ''],
+        gated ? [`Held ${pct(K.resetGateRatio, 0)}`, `${v.weeksAtCap} of ${v.weeksNeeded}`, ready ? 'bonus is open' : `${v.weeksShort} wk short`, ready ? 'good' : 'amber'] : ['Exit tax', money(v.tax), `over ${short(v.taxFree)}`],
+        ['Take home', money(v.payout), v.payout < 0 ? 'you pay in' : 'after tax', v.payout < 0 ? 'bad' : ''], ['Growth', pct(v.growth, 1, true), 'this run', v.growth > 0 ? 'good' : ''],
+        ['Bonus', bonus(v.pointsWhenReady), ready ? 'if closed' : `after ${v.weeksNeeded} wk`, ready && v.points > 0 ? 'good' : ''],
       ]} />} dock={
         <aside className="panel dock" aria-label="Reset plan" style={{ paddingTop: 8 }}>
-          <div className="dh" style={{ minHeight: 24, marginRight: 0 }}><h2>Reset plan</h2><span>bonus <span className={ready ? 'good' : 'amber'}>{ready ? (nothing ? 'none: no growth' : `${pct(v.points, 1, true)} learning speed`) : `none until ${v.weeksNeeded} weeks`}</span></span></div>
-          <Stepper label="Give up cash" note={`${usd(v.given)}${give > 0 ? ` · makes the bonus ${pct(v.giveLift)} larger` : ' · a larger bonus for cash'}`} value={give} set={setGive} step={5} max={100} typed={false} width={62} show={(x) => `${x}%`} />
-          {v.gainedWhenReady && E.SPANS.map((k) => <Stepper key={k} label={SPAN_SHORT[k]} note={`gains ${pct(v.gainedWhenReady[k], 1, true)} learning speed`} value={w[k]} set={(n) => setW({ ...w, [k]: n })} step={1} max={99} typed={false} width={62} show={(x) => `${x} of ${parts}`} />)}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8 }}><button className="btn stop" style={{ flex: 'none', width: 138 }} onClick={() => setAsking(true)}>CLOSE COMPANY</button><span className="muted" style={{ fontSize: 11.5 }}>Opens a last check first. {v.points > 0 ? `Closing today pays a ${pct(v.points)} bonus.` : 'Closing today pays no bonus.'}</span></div>
+          <div className="dh" style={{ minHeight: 24, marginRight: 0 }}><h2>Reset plan</h2><span>bonus <span className={v.points > 0 ? 'good' : 'amber'}>{ready ? (v.points > 0 ? `${bonus(v.points)} learning speed` : 'none: no growth yet') : `none until ${v.weeksNeeded} weeks`}</span></span></div>
+          <Stepper label="Give up cash" note={`${usd(v.given)}${give === 0 ? ' · a larger bonus for cash' : v.pointsWhenReady > 0 ? ` · makes the bonus ${pct(v.giveLift)} larger` : ' · there is no bonus to raise'}`} value={give} set={setGive} step={5} max={100} typed={false} width={62} show={(x) => `${x}%`} />
+          {v.gainedWhenReady && E.SPANS.map((k) => <Stepper key={k} label={SPAN_SHORT[k]} note={`${bonus(v.gainedWhenReady[k])} speed · clears ${pct(v.rest[k].cleared, 0)} of slowdown`} value={w[k]} set={(n) => setW({ ...w, [k]: n })} step={1} max={99} typed={false} width={62} show={(x) => `${x} of ${parts}`} />)}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8 }}><button className="btn stop" style={{ flex: 'none', width: 138 }} onClick={() => setAsking(true)}>CLOSE COMPANY</button><span className="muted" style={{ fontSize: 11.5 }}>The bonus follows how much your skills grew in this run{gated ? `, once ${v.weeksNeeded} weeks are held` : ''}. A last check opens first.</span></div>
         </aside>
       }>
         <Sec title="If you closed today" right="whole dollars" />
@@ -324,14 +328,14 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
           <Row bold head="Your part" cells={[{ text: pct(v.part), tone: 'muted' }, usd(v.founderPart)]} />
           {v.grantBack > 0 && <Row head="Restart grant goes back" cells={['', minus(v.grantBack)]} />}
           <Row head="Cash given up for bonus" cells={[{ text: `${give}%`, tone: 'muted' }, minus(v.given)]} />
-          <Row head="Exit tax on the run" cells={[{ text: pct(v.taxRate), tone: 'muted' }, minus(v.tax)]} />
+          <Row head="Exit tax on all your cash" cells={[{ text: `over ${short(v.taxFree)}`, tone: 'muted' }, minus(v.tax)]} />
           <Row bold head="Take home" cells={[{ text: 'to own cash', tone: 'muted' }, { text: usd(v.payout), tone: v.payout < 0 ? 'bad' : 'good' }]} />
         </Table>
         <div className="pad lbl" style={{ padding: '4px 12px' }}>After</div>
         <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln label="Companies closed so far">{E.founderOf(s).resets.length}</Ln></div>
       </Screen>
       {asking && <Window title={`Close ${name}?`} cue="cannot be undone" onClose={() => setAsking(false)} confirm={{ label: 'CLOSE THE COMPANY', danger: true, refusal: null, run: () => doing(act, () => { setAsking(false); setGive(0); })(E.resetCompany(s, { give: give / 100, weights: w })) }}>
-        {v.points > 0 ? <Note head={`${pct(v.points, 1, true)} learning speed.`}>{E.SPANS.map((k) => `${SPAN_SHORT[k]} ${pct(v.gained[k], 1, true)}`).join(', ')}.</Note>
+        {v.points > 0 ? <Note head={`${bonus(v.points)} learning speed`}>for skills that grew {pct(v.growth)} in this run. {E.SPANS.map((k) => `${SPAN_SHORT[k]} ${bonus(v.gained[k])}`).join(', ')}.</Note>
           : <Note head="No bonus today.">{ready ? 'Your skills have not grown in this run.' : `The company has held ${pct(K.resetGateRatio, 0)} of its cap for ${v.weeksAtCap} of ${v.weeksNeeded} weeks, ${v.weeksShort} short.`}{v.given > 0 ? ` The ${usd(v.given)} you chose to give up would buy nothing.` : ''}</Note>}
         <div className="grp">Sold</div>
         <Ln label="Buildings and land, at market">{usd(v.assets)}</Ln><Ln label={`Stock, at ${pct(v.stockAt, 0)} of cost`}>{usd(v.stock)}</Ln><Ln label="Cash in the company">{usd(v.cash)}</Ln>
@@ -345,12 +349,14 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <div className="grp">Yours</div>
         <Ln label={`Your part, ${pct(v.part)}`}>{usd(v.founderPart)}</Ln>
         {v.grantBack > 0 && <Ln label="Restart grant goes back" tone="bad">{usd(-v.grantBack)}</Ln>}
-        <Ln label={`Given up for a bonus, ${give}%`} tone={v.given ? 'bad' : ''}>{usd(-v.given)}</Ln><Ln label={`Exit tax, ${pct(v.taxRate)}`} tone={v.tax ? 'bad' : ''}>{usd(-v.tax)}</Ln>
+        <Ln label={`Given up for a bonus, ${give}%`} tone={v.given ? 'bad' : ''}>{usd(-v.given)}</Ln>
+        <Ln label="Exit tax" tone={v.tax ? 'bad' : ''}>{usd(-v.tax)}</Ln><Ln kind="s" label="on the cash you would hold, your own included">{usd(v.taxed)}</Ln>
+        <Ln kind="s" label={v.taxedBefore > v.allowance ? 'free, as it was taxed at an earlier exit, up to' : 'free of tax, up to'}>{usd(v.taxFree)}</Ln>
         <Ln kind="b" label="You take home" tone={v.payout < 0 ? 'bad' : 'good'}>{usd(v.payout)}</Ln>
         <div className="grp">Kept and new start</div>
         <Ln label="You keep">skills, experience, courses</Ln><Ln kind="s" label="and your investments">{usd(v.investments)}</Ln>
         <Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln kind="s" label="Your own cash after that">{usd(v.ownCashAfter)}</Ln>
-        <p className="bad" style={{ margin: '8px 0', fontSize: 12.5 }}>This cannot be undone. Every building, contract and share of {name} is gone{v.weeksAtCap > 0 ? `, and the ${many(v.weeksAtCap, 'week')} start again from 0` : ''}.</p>
+        <p className="bad" style={{ margin: '8px 0', fontSize: 12.5 }}>This cannot be undone. Every building, contract and share of {name} is gone{gated && v.weeksAtCap > 0 ? `, and the ${many(v.weeksAtCap, 'week')} start again from 0` : ''}.</p>
       </Window>}
     </>
   );

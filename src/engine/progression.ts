@@ -135,7 +135,7 @@ export interface ResetPreview {
   bonds: number; bondsPaid: number;
   /** capital-markets: the proceeds split between outside shareholders and the founder, and the part of a restart grant that goes back. */
   outside: number; founderPart: number; grantBack: number;
-  /** capital-markets: income realised on the founder's own securities in this run, which the exit tax counts. */
+  /** capital-markets: income realised on the founder's own securities in this run. The exit tax reads it as part of their own cash, not apart. */
   securities: number;
   /** The cash the exit tax is read on: what the founder would hold after the reset, their own cash included. */
   taxed: number;
@@ -163,14 +163,13 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   // what they already hold, dividends and realised securities income included. Money given up is not taxed.
   const holds = Math.max(0, s.personal.cash) + mine - given;
   const tax = exitTax(holds, restartAllowance(fo.skills), fo.taxedCash ?? 0);
-  const taxed = holds; // what the exit tax is read on
   const growth = baseCap(fo.skills) / baseCap(fo.run.startSkills) - 1;
   const eligible = fo.run.weeksAtCap >= K.resetGateWeeks;
   const taper = 1 / (1 + K.resetTaper * fo.resets.length);
   const points = eligible && !forced ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, taxed };
+  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, taxed: holds };
 }
 
 /**

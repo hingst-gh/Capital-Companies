@@ -241,6 +241,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] A reset rests a span only as far as it has grown since it last rested (`restAt`, K.resetRestHalf 0.08), so resetting often clears little of the slowdown
 - [x] Exit tax on the cash a founder would hold after the reset, their own included (`exitTax`, `exitKeep`): free up to $700k x (cap growth)^0.9 (`restartAllowance`), then $180k x (excess / $1M)^0.4; $2M keeps $0.9M, $5M $1.0M, $20M $1.3M
 - [x] Cash that passed an exit is not taxed again (`founder.taxedCash`); a failure and a takeover are exits too
+- [x] ME > RESET, SKILLS and the closing window follow these rules: no weeks-held figures while K.resetGateWeeks is 0, the tax on all the cash held with the part kept free, and how much slowdown a reset clears per span (`resetView.rest`)
 - [x] Measured over six months: a new founder resetting every week ends at 112% of a new founder's skills, every month 124%, after a week held at the cap 148%; a founder with $50M who buys to the cap gained 251% by resetting weekly before, and is now taxed to about $1.3M at the first exit
 - [ ] Not closed: cash parked in other companies' shares and bonds is outside the tax; options are with Drenin
 - [ ] The manager bot fails with a veteran's cap and cash, so veteran climb times are not measured

@@ -24,7 +24,7 @@ import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent 
 import { dateOf, equity } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { averageReserve } from './physical.ts';
-import { resetPreview, strainAt } from './progression.ts';
+import { fatigueAt, resetPreview, restAt, restartAllowance, strainAt } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, listingOf } from './shares.ts';
@@ -344,7 +344,9 @@ export function bondOrderPreview(s: GameState, id: number, face: number, side: '
 }
 
 // --- ME, skills --------------------------------------------------------------------------------------------
-export interface SpanRow { id: Span; name: string; level: number; /** Levels gained in this run. */ growth: number; /** Learning speed, 1 = normal. */ speed: number; load: number; loadShare: number }
+/** A span learns slower the more it has grown since it last rested. `cleared` is the part of that growth a reset today would stop counting; the paces are parts of the pace of a rested span, now and after that reset. */
+export interface SpanRest { cleared: number; paceNow: number; paceAfter: number }
+export interface SpanRow { id: Span; name: string; level: number; /** Levels gained in this run. */ growth: number; /** Learning speed, 1 = normal. */ speed: number; load: number; loadShare: number; rest: SpanRest }
 export interface StudyView { domain: IndustryDomain; industry: string; level: number; name: string; weeks: number; weeksDone: number; weeksLeft: number; levels: number }
 export interface IndustryRow {
   domain: IndustryDomain; name: string; level: number;
@@ -358,8 +360,10 @@ export interface SkillsView {
   load: number; cap: number; ratio: number;
   /** Part of the full learning rate earned at this load, and the load from which it is full. */
   learning: number; fullAt: number;
-  /** Weeks this run at `heldAt` of the cap or more, and the weeks a reset bonus needs. */
+  /** Weeks this run at `heldAt` of the cap or more, and the weeks a reset bonus needs: 0 when it needs none. */
   weeksHeld: number; weeksNeeded: number; heldAt: number;
+  /** Learning speed a reset would add today, spread evenly and with no cash given up. */
+  bonusNow: number;
   startLevel: number; spans: SpanRow[];
   study: StudyView | null;
   /** All seven industries, best known first. */
@@ -380,6 +384,10 @@ function coursesHeld(fo: Founder, domain: IndustryDomain): { courses: string[]; 
   if (licence) courses.push(K.securitiesCourse.name);
   return { courses, held };
 }
+function restOf(fo: Founder, id: Span): SpanRest {
+  const now = fo.skills[id], was = (fo.run.restSkills ?? fo.run.startSkills)[id], cleared = restAt(now / was - 1);
+  return { cleared, paceNow: fatigueAt(now / was - 1), paceAfter: fatigueAt(now / (was + (now - was) * cleared) - 1) };
+}
 /** What the founder can run, how fast they learn and what they know. */
 export function skillsView(s: GameState): SkillsView {
   const fo = founderIn(s), c = complexity(s), relief = industryRelief(s), study = studyOf(fo);
@@ -391,8 +399,8 @@ export function skillsView(s: GameState): SkillsView {
   }).sort((a, b) => b.level - a.level); // equal levels keep the fixed order
   return {
     load: c.total, cap: c.cap, ratio: c.ratio, learning: c.total > 0 ? strainAt(c.ratio) : 0, fullAt: K.strainFullAt,
-    weeksHeld: fo.run.weeksAtCap, weeksNeeded: K.resetGateWeeks, heldAt: K.resetGateRatio, startLevel: K.skillStart,
-    spans: SPANS.map((id) => ({ id, name: SPAN_NAMES[id], level: fo.skills[id], growth: fo.skills[id] - fo.run.startSkills[id], speed: fo.speed[id], load: c.parts[id], loadShare: ratio(c.parts[id], c.total) })),
+    weeksHeld: fo.run.weeksAtCap, weeksNeeded: K.resetGateWeeks, heldAt: K.resetGateRatio, bonusNow: resetPreview(withFounder(s)).points, startLevel: K.skillStart,
+    spans: SPANS.map((id) => ({ id, name: SPAN_NAMES[id], level: fo.skills[id], growth: fo.skills[id] - fo.run.startSkills[id], speed: fo.speed[id], load: c.parts[id], loadShare: ratio(c.parts[id], c.total), rest: restOf(fo, id) })),
     study, industries,
   };
 }
@@ -448,10 +456,13 @@ export interface ResetView extends ResetPreview {
   owed: { creditLine: number; takeoverLoan: number; bonds: number; bondCount: number; taxesAndInterest: number };
   /** Part of cost that buildings and stock fetch, and the founder's part of the company. */
   buildingsAt: number; stockAt: number; part: number;
-  /** Exit tax against what the run earned. */
-  taxRate: number;
+  /** The exit tax falls on `taxed`, the cash the founder would hold. Up to `taxFree` of it is free: the allowance for their skills, or the cash that already passed an exit when that is more. */
+  allowance: number; taxedBefore: number; taxFree: number;
+  /** What closing today clears of each span's slowdown. */
+  rest: Record<Span, SpanRest>;
+  /** Weeks near the cap a bonus needs, and how many are missing: both 0 while `K.resetGateWeeks` is off. */
   weeksNeeded: number; weeksShort: number;
-  /** The bonus once the cap has been held long enough, at today's growth, and how much larger the cash given up makes it (0.05 = 5% larger). */
+  /** The bonus at today's growth once any weeks needed are held, and how much larger the cash given up makes it (0.05 = 5% larger). */
   pointsWhenReady: number; gainedWhenReady: Spans; giveLift: number;
   /** Founder cash the next company starts with, and what stays with the founder. */
   nextInjection: number; ownCashAfter: number;
@@ -461,10 +472,12 @@ export interface ResetView extends ResetPreview {
 export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetView {
   const g = withFounder(s), fo = g.founder!, p = resetPreview(g, give, weights), l = s.ledger;
   const ready: GameState = { ...g, founder: { ...fo, run: { ...fo.run, weeksAtCap: Math.max(fo.run.weeksAtCap, K.resetGateWeeks) } } }, then = resetPreview(ready, give, weights), plain = resetPreview(ready, 0, weights);
+  const allowance = restartAllowance(fo.skills), taxedBefore = fo.taxedCash ?? 0;
   const cash = s.personal.cash + p.payout, nextInjection = Math.max(0, Math.min(K.startingInjection, cash));
   return {
     ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: -(l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
-    buildingsAt: K.resetAssetFloor, stockAt: K.resetInventoryFloor, part: ownStake(s).part, taxRate: ratio(p.tax, p.taxed), weeksNeeded: K.resetGateWeeks, weeksShort: Math.max(0, K.resetGateWeeks - p.weeksAtCap),
+    buildingsAt: K.resetAssetFloor, stockAt: K.resetInventoryFloor, part: ownStake(s).part, allowance, taxedBefore, taxFree: Math.max(allowance, taxedBefore), weeksNeeded: K.resetGateWeeks, weeksShort: Math.max(0, K.resetGateWeeks - p.weeksAtCap),
+    rest: { workforce: restOf(fo, 'workforce'), footprint: restOf(fo, 'footprint'), vertical: restOf(fo, 'vertical') },
     pointsWhenReady: then.points, gainedWhenReady: then.gained, giveLift: plain.points > 0 ? then.points / plain.points - 1 : 0, nextInjection, ownCashAfter: cash - nextInjection, investments: portfolioView(s).worth,
   };
 }

@@ -288,6 +288,8 @@ describe('skills and courses', () => {
     expect(add(v.spans, (r) => r.load)).toBeCloseTo(v.load, 10);
     expect(add(v.spans, (r) => r.loadShare)).toBeCloseTo(1, 10);
     for (const r of v.spans) expect(r.level - r.growth).toBeCloseTo(s.founder!.run.startSkills[r.id], 10);
+    expect(v.bonusNow).toBe(E.resetPreview(s).points);
+    expect(v.bonusNow).toBeGreaterThan(0);
     expect(new Set(v.industries.map((r) => r.domain)).size).toBe(7);
     expect(v.industries.map((r) => r.level)).toEqual(v.industries.map((r) => r.level).sort((a, b) => b - a));
     const of = (d: IndustryDomain) => v.industries.find((r) => r.domain === d)!;
@@ -296,7 +298,7 @@ describe('skills and courses', () => {
     expect(of('FOOD_BEV_HOSPITALITY')).toMatchObject({ status: 'Certificate', held: 1 });
     expect(of('FINANCIAL_SERVICES')).toMatchObject({ status: 'Securities course done', held: 1 });
     expect(of('TECH_SOFTWARE')).toMatchObject({ status: 'no course yet', held: 0, level: 0, relief: 0, skill: K.skillNovice });
-    expect(E.skillsView(E.newGame(4))).toMatchObject({ load: 0, learning: 0, study: null });
+    expect(E.skillsView(E.newGame(4))).toMatchObject({ load: 0, learning: 0, bonusNow: 0, study: null });
   }, 120_000);
 
   it('says of every course what enrolling would, and what the next one brings', () => {
@@ -335,7 +337,7 @@ describe('skills and courses', () => {
 });
 
 describe('reset', () => {
-  it('settles as shown, and shows the bonus still to be earned', () => {
+  it('settles as shown, pays its bonus at any time and rests each span as shown', () => {
     const { listed: s } = games(), v = E.resetView(s, 0.2, { workforce: 2, footprint: 1, vertical: 1 });
     expect(add([v.owed.creditLine, v.owed.takeoverLoan, v.owed.bonds, v.owed.taxesAndInterest], (x) => x)).toBe(v.debts);
     expect(v.assets + v.stock + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
@@ -343,12 +345,46 @@ describe('reset', () => {
     const r = on(s, (c) => E.resetCompany(c, { give: 0.2, weights: { workforce: 2, footprint: 1, vertical: 1 } }));
     expect(r.said).toBeNull();
     expect([r.c.personal.cash, r.c.ledger.cash]).toEqual([v.ownCashAfter, v.nextInjection]);
-    expect(v.weeksShort).toBe(K.resetGateWeeks - s.founder!.run.weeksAtCap);
-    expect(v.points).toBe(0);
-    s.founder!.run.weeksAtCap = K.resetGateWeeks;
-    expect(E.resetView(s, 0.2, { workforce: 2, footprint: 1, vertical: 1 })).toMatchObject({ points: v.pointsWhenReady, gained: v.gainedWhenReady, weeksShort: 0 });
-    expect(v.pointsWhenReady).toBeGreaterThan(0);
+    expect(v).toMatchObject({ weeksNeeded: 0, weeksShort: 0, pointsWhenReady: v.points, gainedWhenReady: v.gained });
+    expect(v.points).toBeGreaterThan(0);
+    const before = s.founder!, after = r.c.founder!;
+    for (const k of E.SPANS) {
+      expect(after.speed[k] - before.speed[k]).toBeCloseTo(v.gained[k], 12);
+      const was = before.run.restSkills![k], now = before.skills[k], rested = after.run.restSkills![k];
+      expect(v.rest[k].cleared * (now - was)).toBeCloseTo(rested - was, 12);
+      expect(v.rest[k].paceNow).toBeCloseTo(E.fatigueAt(now / was - 1), 12);
+      expect(v.rest[k].paceAfter).toBeCloseTo(E.fatigueAt(now / rested - 1), 12);
+      if (now > was) expect(v.rest[k].paceAfter).toBeGreaterThan(v.rest[k].paceNow);
+      else expect(v.rest[k]).toEqual({ cleared: 0, paceNow: 1, paceAfter: 1 });
+    }
+    expect(Math.max(...E.SPANS.map((k) => v.rest[k].cleared))).toBeGreaterThan(0);
+    expect(E.skillsView(s).spans.map((x) => x.rest)).toEqual(E.SPANS.map((k) => v.rest[k]));
     expect(v.giveLift).toBeCloseTo(K.resetCashTopUp * 0.2 ** K.resetCashPower, 10);
+  }, 120_000);
+
+  it('reads the exit tax on all the cash the founder would hold, and says how much of it is free', () => {
+    const { listed: s } = games(), v = E.resetView(s, 0.2);
+    expect(v.taxed).toBe(s.personal.cash + v.founderPart - v.grantBack - v.given);
+    expect(v).toMatchObject({ allowance: E.restartAllowance(s.founder!.skills), taxedBefore: 0, taxFree: v.allowance });
+    expect(v.tax).toBe(E.exitTax(v.taxed, v.allowance));
+    expect(v.tax).toBeGreaterThan(0);
+    // Cash that passed an exit is free the next time, and only what came on top is taxed.
+    const passed = v.taxed - 1_000_000_00;
+    s.founder!.taxedCash = passed;
+    expect(E.resetView(s, 0.2)).toMatchObject({ taxedBefore: passed, taxFree: passed, tax: 1_000_000_00 });
+    s.founder!.taxedCash = v.taxed;
+    expect(E.resetView(s, 0.2).tax).toBe(0);
+  }, 120_000);
+
+  it('still shows the weeks to hold when that setting is on', () => {
+    const { listed: s } = games(), tune = K as { resetGateWeeks: number }, open = E.resetView(s, 0.2), held = s.founder!.run.weeksAtCap;
+    tune.resetGateWeeks = held + 5;
+    try {
+      expect(E.resetView(s, 0.2)).toMatchObject({ points: 0, weeksNeeded: held + 5, weeksShort: 5, pointsWhenReady: open.points, gainedWhenReady: open.gained });
+      expect(E.skillsView(s)).toMatchObject({ bonusNow: 0, weeksHeld: held, weeksNeeded: held + 5 });
+      s.founder!.run.weeksAtCap = held + 5;
+      expect(E.resetView(s, 0.2)).toMatchObject({ points: open.points, weeksShort: 0 });
+    } finally { tune.resetGateWeeks = 0; }
   }, 120_000);
 });
 

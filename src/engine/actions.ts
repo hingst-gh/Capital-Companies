@@ -8,6 +8,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
+import { badCents, badChoice, badCity, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
 import { disposeMachines } from './tick.ts';
@@ -20,6 +21,7 @@ import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // 
 import { countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
+const badStance = badChoice(Object.keys(K.stanceSkill));
 /** capital-markets: buildings that came with a takeover are run as one block. */
 const BLOCK = 'These buildings came with a takeover and are run as one. They can be sold, all or some, but not changed one by one';
 
@@ -34,6 +36,8 @@ export function nextBuildCost(s: GameState, recipe: ProductId, city = bestCityFo
 
 /** Puts up a building. With a `plotId` it goes on that plot: what the plot lacks is bought or rented, what is left over goes back to the city. */
 export function build(s: GameState, recipe: ProductId, city?: number, opts: Site & { plotId?: number } = {}): Result {
+  const wrong = badProduct(recipe) ?? (city === undefined ? null : badCity(s, city)) ?? badFields(opts, {});
+  if (wrong) return wrong;
   const def = RECIPES[recipe];
   const plot = opts.plotId === undefined ? undefined : s.plots?.find((p) => p.id === opts.plotId);
   if (opts.plotId !== undefined && !plot) return 'No such plot';
@@ -94,17 +98,18 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (countOf(f) > 1) return BLOCK; // capital-markets:
-  if (!FEATURES[feature]) return 'No such upgrade';
+  if (!Object.hasOwn(FEATURES, feature)) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
-  f.features ??= [];
-  if (f.features.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
-  const out = replace ? f.features.find((x) => x.id === replace && !x.leaving) : undefined;
+  const has = f.features ?? [];
+  if (has.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
+  const out = replace ? has.find((x) => x.id === replace && !x.leaving) : undefined;
   if (replace && !out) return 'Nothing to replace';
-  if (!out && f.features.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
+  if (!out && has.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
   const cost = featureCost(s, f, feature);
   if (!pay(s, cost)) return shortOf(cost);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   f.book += cost;
+  f.features ??= [];
   if (out) dropFeature(s, f, out);
   f.features.push({ id: feature, ticksLeft: FEATURE_RULES.buildTicks, v: cost });
   return null;
@@ -155,6 +160,8 @@ export function automate(s: GameState, id: number): Result {
  * limits, so a new building makes nothing until this is set. Internal setting: applies from the upcoming tick.
  */
 export function setMachineWant(s: GameState, id: number, want: number): Result {
+  const bad = badNumber(want);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!usesMachines(f.recipe)) return 'A farm runs on its land and has no machines';
@@ -166,6 +173,8 @@ export function setMachineWant(s: GameState, id: number, want: number): Result {
 }
 /** A building's own limits for the machines and parts it buys. Null clears a limit. Internal setting: applies from the next purchase. */
 export function setMachineLimits(s: GameState, id: number, patch: { minQ?: number | null; maxPrice?: number | null }): Result {
+  const bad = badFields(patch, { minQ: orNull(badNumber), maxPrice: orNull(badCents) });
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (patch.minQ !== undefined) { if (patch.minQ === null || patch.minQ <= 0) delete f.machineMinQ; else f.machineMinQ = Math.min(100, patch.minQ); }
@@ -174,6 +183,8 @@ export function setMachineLimits(s: GameState, id: number, patch: { minQ?: numbe
 }
 /** The quality under which a building trades its machines in for new ones by itself. 0 = never; null = back to the default. Internal setting. */
 export function setReplaceBelow(s: GameState, id: number, q: number | null): Result {
+  const bad = orNull(badNumber)(q);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!f.machines) return 'This building came with its machines';
@@ -185,6 +196,8 @@ export function setReplaceBelow(s: GameState, id: number, q: number | null): Res
  * when a better one was bought within the building's limits, and the dealer's price for the old one comes off the cost.
  */
 export function replaceMachines(s: GameState, id: number, count: number): Result {
+  const bad = badNumber(count);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!f.machines || machineCount(f) < 0.01) return 'No machine to replace';
@@ -232,6 +245,8 @@ export function divest(s: GameState, id: number, /** capital-markets: how many o
  * and whether the fields rest in winter. Internal settings: they apply from the upcoming tick.
  */
 export function setSoilCare(s: GameState, id: number, set: { floor?: number; cap?: number | null; winterFallow?: boolean }): Result {
+  const bad = badFields(set, { floor: badNumber, cap: orNull(badCents), winterFallow: badSwitch });
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!isCrop(f.recipe)) return 'Only farms have soil to care for';
@@ -251,7 +266,7 @@ export function prospect(s: GameState, id: number, auto?: boolean): Result {
   if (!f) return 'No such facility';
   if (!isExtraction(f.recipe)) return 'This building has no deposit';
   if (isRenewable(f.recipe)) return 'This stock grows back by itself: take less and it recovers';
-  if (auto !== undefined) { f.autoProspect = auto; return null; }
+  if (auto !== undefined) { const bad = badSwitch(auto); if (bad) return bad; f.autoProspect = auto; return null; }
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (f.prospect) return 'A search is already under way';
   const cost = prospectCost(f);
@@ -265,6 +280,8 @@ export function prospect(s: GameState, id: number, auto?: boolean): Result {
  * or above `minPrice` (cents per MWh). Internal setting: applies from the upcoming tick.
  */
 export function setPeaker(s: GameState, id: number, on: boolean, minPrice?: number): Result {
+  const bad = badSwitch(on) ?? (minPrice === undefined ? null : badUnitPrice(minPrice));
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.recipe !== POWER) return 'Only power plants have a peaker reserve';
@@ -273,6 +290,8 @@ export function setPeaker(s: GameState, id: number, on: boolean, minPrice?: numb
 }
 
 export function configure(s: GameState, id: number, patch: Partial<Pick<Facility, 'staffPct' | 'stance' | 'paused' | 'maintFloor' | 'useOptional'>>): Result {
+  const bad = badFields(patch, { staffPct: badNumber, stance: badStance, paused: badSwitch, maintFloor: badNumber, useOptional: badSwitch });
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (patch.staffPct !== undefined) f.staffPct = Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct)));
@@ -311,6 +330,8 @@ export function sellMachine(s: GameState, id: number): Result {
  * computers carry. Seats are bought each week only for crew hours the computers cannot carry. Internal setting: upcoming tick.
  */
 export function setSaas(s: GameState, id: number, pct: number): Result {
+  const bad = badNumber(pct);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!usesComputers(f.recipe)) return 'Only buildings that run on computers can rent SaaS seats';
@@ -323,6 +344,8 @@ export function setSaas(s: GameState, id: number, pct: number): Result {
  * Public quote: takes effect after the next tick's activation step. Products have one price across the realm.
  */
 export function setCityAskOffset(s: GameState, product: ProductId, city: number, offset: number | null): Result {
+  const bad = badProduct(product) ?? badCity(s, city) ?? orNull(badNumber)(offset);
+  if (bad) return bad;
   if (RECIPES[product].storable) return 'Products have one price across the realm';
   (policyOf(s, product).pendingCityOffset ??= {})[city] = offset === null ? null : Math.min(1, Math.max(-0.5, offset));
   return null;
@@ -333,22 +356,30 @@ export function setCityAskOffset(s: GameState, product: ProductId, city: number,
  * Public quote: takes effect after the next tick's activation step.
  */
 export function setAskPrice(s: GameState, product: ProductId, price: number | null): Result {
+  const bad = badProduct(product) ?? orNull(badUnitPrice)(price);
+  if (bad) return bad;
   policyOf(s, product).pendingAskPrice = price === null ? null : Math.max(1, Math.round(price));
   return null;
 }
 
 /** Public quote: takes effect after the next tick's activation step. */
 export function setAskOffset(s: GameState, product: ProductId, offset: number): Result {
+  const bad = badProduct(product) ?? badNumber(offset);
+  if (bad) return bad;
   policyOf(s, product).pendingAskOffset = Math.min(1, Math.max(-0.5, offset));
   return null;
 }
 /** Internal: weeks of inputs a building type keeps on hand. Takes effect next tick. */
 export function setParWeeks(s: GameState, recipe: ProductId, weeks: number): Result {
+  const bad = badProduct(recipe) ?? badNumber(weeks);
+  if (bad) return bad;
   (s.parByType ??= {})[recipe] = Math.min(K.maxParWeeks, Math.max(1, Math.round(weeks)));
   return null;
 }
 /** Internal: the most a building type pays for an input, and the lowest quality it accepts. `null` clears a limit. Takes effect next tick. */
 export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, lim: { maxPrice?: number | null; minQ?: number | null }): Result {
+  const bad = badProduct(recipe) ?? badProduct(input) ?? badFields(lim, { maxPrice: orNull(badUnitPrice), minQ: orNull(badNumber) });
+  if (bad) return bad;
   const all = (s.buyLimits ??= {}), key = `${recipe}:${input}`;
   const cur = { ...all[key] };
   if (lim.maxPrice !== undefined) { if (lim.maxPrice === null) delete cur.maxPrice; else cur.maxPrice = Math.max(1, Math.round(lim.maxPrice)); }
@@ -358,6 +389,8 @@ export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, l
 }
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */
 export function setStockWeeks(s: GameState, product: ProductId, weeks: number): Result {
+  const bad = badProduct(product) ?? badNumber(weeks);
+  if (bad) return bad;
   policyOf(s, product).stockWeeks = Math.min(K.maxStockWeeks, Math.max(0, Math.round(weeks)));
   return null;
 }
@@ -366,6 +399,8 @@ export function setStockWeeks(s: GameState, product: ProductId, weeks: number): 
  * wins while set; pass null to clear either). With neither set the store follows the going price. Published for the next cycle, like every public price.
  */
 export function setShelf(s: GameState, good: ProductId, set: { markup?: number | null; price?: number | null }): Result {
+  const bad = badProduct(good) ?? badFields(set, { markup: orNull(badNumber), price: orNull(badUnitPrice) });
+  if (bad) return bad;
   if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Stores only sell household goods';
   const p = policyOf(s, good);
   const next = { ...(p.pendingRetail ?? {}) };
@@ -376,12 +411,16 @@ export function setShelf(s: GameState, good: ProductId, set: { markup?: number |
 }
 /** Internal: money to spend on ad campaigns for a household good each week, in cents. Staged for the upcoming tick. */
 export function setMarketing(s: GameState, good: ProductId, weeklyCents: number): Result {
+  const bad = badProduct(good) ?? badCents(weeklyCents);
+  if (bad) return bad;
   if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Marketing works on household goods';
   policyOf(s, good).adBudget = Math.max(0, Math.round(weeklyCents));
   return null;
 }
 /** Chooses whether a good we make is also sold straight to households, and at what markup on our wholesale price. */
 export function setDirect(s: GameState, good: ProductId, set: { on?: boolean; markup?: number }): Result {
+  const bad = badProduct(good) ?? badFields(set, { on: badSwitch, markup: badNumber });
+  if (bad) return bad;
   if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Only household goods can be sold direct';
   const p = policyOf(s, good);
   const next = { ...(p.pendingRetail ?? {}) };
@@ -391,15 +430,21 @@ export function setDirect(s: GameState, good: ProductId, set: { on?: boolean; ma
   return null;
 }
 export function setSell(s: GameState, product: ProductId, sell: boolean): Result {
+  const bad = badProduct(product) ?? badSwitch(sell);
+  if (bad) return bad;
   policyOf(s, product).sell = sell;
   return null;
 }
 export function setAllowImport(s: GameState, product: ProductId, allow: boolean): Result {
+  const bad = badProduct(product) ?? badSwitch(allow);
+  if (bad) return bad;
   policyOf(s, product).allowImport = allow;
   return null;
 }
 
 export function borrow(s: GameState, amount: number): Result {
+  const bad = badNumber(amount);
+  if (bad) return bad;
   amount = Math.round(amount);
   if (amount <= 0) return 'Enter an amount';
   if (amount > creditAvailable(s)) return 'Over the borrowing base';
@@ -407,6 +452,8 @@ export function borrow(s: GameState, amount: number): Result {
   return null;
 }
 export function repay(s: GameState, amount: number): Result {
+  const bad = badNumber(amount);
+  if (bad) return bad;
   amount = Math.min(Math.round(amount), -s.ledger.revolver, Math.max(0, s.ledger.cash));
   if (amount <= 0) return 'Nothing to repay';
   post(s.ledger, { revolver: amount, cash: -amount }, s.cf, 'financing');
@@ -421,6 +468,8 @@ export function payTaxes(s: GameState): Result {
   return null;
 }
 export function inject(s: GameState, amount: number): Result {
+  const bad = badNumber(amount);
+  if (bad) return bad;
   amount = Math.round(amount);
   if (amount <= 0 || amount > s.personal.cash) return 'Not enough personal cash';
   if (isPublic(s)) { // capital-markets: for new shares at fair value, after the entry tax
@@ -436,6 +485,8 @@ export function inject(s: GameState, amount: number): Result {
   return null;
 }
 export function payDividend(s: GameState, amount: number): Result {
+  const bad = badNumber(amount);
+  if (bad) return bad;
   amount = Math.round(amount);
   if (amount <= 0 || amount > s.ledger.cash) return 'Not enough corporate cash';
   const refused = dividendRefusal(s, amount); // capital-markets: promises to bondholders and the government
@@ -448,6 +499,7 @@ export function payDividend(s: GameState, amount: number): Result {
 }
 /** Gives the company another name. It is only a label: no book or market goes by it. */
 export function renameCompany(s: GameState, name: string): Result {
+  if (typeof name !== 'string') return 'Enter a name';
   const next = name.normalize('NFC').trim(), refused = companyNameRefusal(next);
   if (refused) return refused;
   s.companyName = next;

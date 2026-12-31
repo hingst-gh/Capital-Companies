@@ -9,6 +9,9 @@ import { F } from '../data/finance.ts'; // capital-markets:
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import type { Facility, GameState, Stance } from './state.ts';
+import { badChoice } from './validate.ts';
+
+const badIndustry = badChoice(Object.values(RECIPES).map((r) => r.domain));
 
 export const SPANS = ['workforce', 'footprint', 'vertical'] as const;
 export type Span = (typeof SPANS)[number];
@@ -161,6 +164,7 @@ export function coursesOpen(s: GameState, domain: IndustryDomain): Course[] {
 /** Starts a course in an industry. Tuition leaves the founder's own cash at once; the company is not involved. */
 export function enroll(s: GameState, domain: IndustryDomain, level = 1): string | null {
   if (s.ai) return 'Computer-run companies do not study';
+  if (badIndustry(domain)) return 'No such industry';
   const fo = founderOf(s);
   if (fo.study) return 'Already taking a course';
   const c = coursesOpen(s, domain).find((x) => x.level === level);

@@ -1,0 +1,54 @@
+/**
+ * Checks on what a player sends. An order comes over the network, so an argument can be anything JSON can hold, whatever the
+ * types say. Every action checks its arguments with these before it reads or changes the state: each check gives a sentence on
+ * what is wrong, or null. An id that is looked up in a list of the state (a building, a plot, a bond) needs no check here:
+ * nothing matches a bad one.
+ */
+import { RECIPES } from '../data/recipes.ts';
+import type { GameState } from './state.ts';
+
+type Check = (x: unknown) => string | null;
+
+/** The highest price, budget or land bill an order may name, in cents. Far past any real one, and far enough under the largest safe integer for a week's sums. */
+export const MAX_ORDER_CENTS = 1e13;
+/** The same for the price of a single unit, which the tick multiplies by quantities. */
+export const MAX_UNIT_CENTS = 1e11;
+
+export const badNumber: Check = (x) => (typeof x === 'number' && Number.isFinite(x) ? null : 'Enter a number');
+const upTo = (max: number): Check => (x) => badNumber(x) ?? (Math.abs(x as number) <= max ? null : 'That number is too large');
+/** An amount of money, in cents. A part of a cent is rounded by the action. */
+export const badCents = upTo(MAX_ORDER_CENTS);
+export const badUnitPrice = upTo(MAX_UNIT_CENTS);
+export const badSwitch: Check = (x) => (typeof x === 'boolean' ? null : 'Choose on or off');
+export const badChoice = (among: readonly unknown[]): Check => (x) => (among.includes(x) ? null : 'No such choice');
+/** Null clears the setting. */
+export const orNull = (check: Check): Check => (x) => (x === null ? null : check(x));
+export const badProduct: Check = (x) => (typeof x === 'string' && Object.hasOwn(RECIPES, x) ? null : 'No such product');
+export const badCity = (s: GameState, x: unknown): string | null => (Number.isInteger(x) && s.cities?.[x as number] ? null : 'No such city');
+
+/** Checks the fields of a settings object. A field that is left out passes, and so does one the action does not know: it is never read. */
+export function badFields(x: unknown, checks: Record<string, Check>): string | null {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return 'These settings cannot be read';
+  for (const [key, check] of Object.entries(checks)) {
+    const v = (x as Record<string, unknown>)[key], bad = v === undefined ? null : check(v);
+    if (bad) return bad;
+  }
+  return null;
+}
+
+// --- the state itself ------------------------------------------------------------------------------
+/** Objects whose every number is whole cents, and fields that are whole cents wherever they stand but in the household economy, which is worked out in fractions. */
+const CENTS_IN = new Set(['ledger', 'cf', 'personal']);
+const CENTS = new Set(['cash', 'cost', 'book', 'accumDep', 'rent', 'd', 'poolCost', 'face', 'accrued', 'overdue', 'ytdPretax', 'ytdAccrued', 'adBudget', 'chemCap', 'machineMaxPrice', 'depositCost']);
+/** Every number in a state that would break its books: NaN, an infinity, or money that is not whole cents. Each is given as its path and value. */
+export function findBadNumbers(state: unknown): string[] {
+  const out: string[] = [], seen = new Set<object>();
+  const walk = (x: unknown, path: string, key: string, cents: boolean, loose: boolean): void => {
+    if (typeof x === 'number') { if (!Number.isFinite(x) || ((cents || (!loose && CENTS.has(key))) && !Number.isSafeInteger(x))) out.push(`${path} is ${x}`); return; }
+    if (typeof x !== 'object' || x === null || seen.has(x)) return;
+    seen.add(x); // companies share the realm's cities, prices and books
+    for (const [k, v] of Object.entries(x)) walk(v, path ? `${path}.${k}` : k, k, CENTS_IN.has(key), loose || key === 'econ');
+  };
+  walk(state, '', '', false, false);
+  return out;
+}

@@ -164,6 +164,34 @@ describe('wealth', () => {
     }
   }, 120_000);
 
+  it('counts the entry tax over the life of the company, and shows what may still go in without it', () => {
+    const s = E.newGame(3, { rivals: false }), free = E.entryFree(s), v = E.wealthView(s);
+    expect(v.entry).toEqual({ putIn: s.personal.invested, paid: 0, free, left: free - s.personal.invested });
+    expect(v.dividendsHere).toBe(0);
+    s.personal.cash += 5_000_000_00;
+    const all = E.wealthView(s).moves.find((m) => m.id === 'inject')!, q = E.injectPreview(s, all.most);
+    expect(all.tax).toBe(E.entryTax(s, all.most));
+    expect(all.tax).toBeGreaterThan(0);
+    expect(all.companyCash).toBe(q.reaches);
+    // The tax-free room goes in whole, and the next dollar is taxed.
+    expect(E.injectPreview(s, v.entry.left).tax).toBe(0);
+    expect(E.inject(s, v.entry.left)).toBeNull();
+    expect(E.entryTaxView(s)).toMatchObject({ paid: 0, left: 0, putIn: free });
+    const next = E.injectPreview(s, 1_000_000_00);
+    expect(next).toMatchObject({ freeLeft: 0, putIn: free, taxPaid: 0 });
+    expect(next.tax).toBeGreaterThan(0);
+    expect(E.inject(s, 1_000_000_00)).toBeNull();
+    expect(E.resetView(s).entry).toEqual({ putIn: free + 1_000_000_00, paid: next.tax, free, left: 0 });
+    expect(E.injectPreview(s, 1).taxPaid).toBe(next.tax);
+    // The next company starts its own count.
+    expect(E.payDividend(s, 10_000_00)).toBeNull();
+    expect(E.wealthView(s).dividendsHere).toBe(10_000_00);
+    expect(E.resetCompany(s)).toBeNull();
+    expect(E.wealthView(s)).toMatchObject({ dividendsHere: 0, entry: { putIn: s.founder!.run.putIn, paid: 0 } });
+    delete s.founder;
+    expect(E.entryTaxView(s)).toMatchObject({ putIn: 0, paid: 0, left: E.restartAllowance(E.newFounder().skills) });
+  });
+
   it('previews dividends, new money, new shares and tender offers as they then happen', () => {
     const { listed: s, owner } = games();
     for (const g of [s, owner]) for (const n of [0, -5, 1, 77_777_77, 1e14]) {
@@ -174,6 +202,7 @@ describe('wealth', () => {
       const q = E.injectPreview(g, n), i = on(g, (c) => E.inject(c, n));
       expect(q.refusal).toBe(i.said);
       expect([q.companyCashAfter, q.ownCashAfter, q.partAfter]).toEqual([i.c.ledger.cash, i.c.personal.cash, E.ownStake(i.c).part]);
+      if (!i.said) expect(i.c.ledger.cash - g.ledger.cash).toBe(q.reaches);
     }
     for (const n of [0, 5_000 * SHARE, 1e9 * SHARE]) {
       const p = E.newSharesPreview(s, n), r = on(s, (c) => E.followOn(c, n));
@@ -227,11 +256,12 @@ describe('investing', () => {
       const { most } = E.shareOrderPreview(s, mine.key, 1, side), p = E.shareOrderPreview(s, mine.key, most, side), mid = E.shareView(s, mine.key)!.mid;
       expect(most).toBeGreaterThan(0);
       expect(p.refusal).toBeNull();
+      expect(p.mostCash).toBe(p.cash);
       expect(E.shareOrderPreview(s, mine.key, most + 1, side).refusal).not.toBeNull();
       expect(p.tradingCost).toBe(Math.abs(p.cash - Math.round((most / SHARE) * mid)));
       expect(Math.sign(p.priceMove)).toBe(side === 'buy' ? 1 : -1);
     }
-    expect(E.shareOrderPreview(s, 'Nobody', 1, 'buy')).toMatchObject({ most: 0, tradingCost: 0, priceMove: 0 });
+    expect(E.shareOrderPreview(s, 'Nobody', 1, 'buy')).toMatchObject({ most: 0, mostCash: 0, tradingCost: 0, priceMove: 0 });
   }, 120_000);
 
   it('previews a bond order as it then trades, and refuses it in the same words', () => {
@@ -565,6 +595,11 @@ describe('land', () => {
         if (r.said) continue;
         expect(p.lost).toBe(r.c.ledger.sga - g.ledger.sga);
         expect(p.kept).toBe(r.c.ledger.surveys);
+        // The land taken is taxed as shown, and holds the fee as shown.
+        const now = E.landView(r.c, 0).holdings.filter((x) => x.use.kind === 'empty' && !v.holdings.some((y) => y.use.kind === 'empty' && y.use.id === x.use.id));
+        expect(add(now, (x) => x.tax)).toBe(p.tax);
+        expect(add(now, (x) => x.fee)).toBe(p.kept);
+        if (takes.length === 1 && takes[0].tenure === 'buy') expect(p.tax).toBe(a.idleTax);
         expect(E.landView(r.c, 0).listed.length).toBe(v.listed.length + p.passed);
       }
       // Once the round is closed the next can be ordered, at the price shown for its size.
@@ -597,9 +632,18 @@ describe('land', () => {
     expect(o).toMatchObject({ ask: 60_000_00, units: mine.owned, grade: null, weeksLeft: LAND.idleWeeks - (s.tick - mine.since) });
     expect(E.offerRefusal(s, o.seller, o.id)).toBeNull();
     expect(E.offerRefusal(s, 0, o.id)).toMatch(/No longer/);
-    const cash = s.ledger.cash;
+    const cash = s.ledger.cash, had = s.plots!.length;
     expect(E.buyOffer(s, o.seller, o.id)).toBeNull();
     expect(cash - s.ledger.cash).toBe(60_000_00);
+    const got = s.plots!.at(-1)!, row = () => E.landView(s, 0).holdings.find((r) => r.use.kind === 'empty' && r.use.id === got.id);
+    expect(s.plots!.length).toBe(had + 1);
+    expect(row()!.tax).toBe(o.idleTax);
+    // What the city pays once the year is over is what was shown the week before.
+    s.plots = [got]; got.since = s.tick - LAND.idleWeeks;
+    const shown = row()!.refund, had2 = s.ledger.cash;
+    E.idleLandStep(s);
+    expect(s.ledger.cash - had2).toBe(shown);
+    expect(shown).toBeGreaterThan(0);
     expect(E.landView(s, 0).offers).toEqual([]);
     checkBooks(s);
   }, 120_000);

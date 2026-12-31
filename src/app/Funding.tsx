@@ -4,7 +4,7 @@ import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
-import { Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, Setting, ShareStepper, Stepper, Strip, Table, To, Window, count, gradeTone, many, manyShares, money, monthYear, niceStep, one, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
+import { Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, Setting, ShareStepper, Stepper, Strip, Table, To, Window, count, fewShares, gradeTone, many, manyShares, money, monthYear, niceStep, one, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
 import type { Act, KitPrefs } from './kit.tsx';
 
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
@@ -22,7 +22,7 @@ export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; a
   const value = (d: E.RatingDriver): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value)}x` : d.value > 96 ? 'over 2 yr' : `${one(d.value)} wk`;
   const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
   const weakest = [...v.drivers].sort((a, b) => a.points - b.points)[0], pool = E.poolView(s);
-  const read = `${v.debt > 0 ? `The company owes ${money(v.debt)}, ${pct(v.debt / Math.max(1, v.debtCap), 0)} of the most a ${v.gradeName} rating allows.` : 'The company owes nothing.'} ${v.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `What holds the rating back most: ${weakest.name.toLowerCase()}.${v.down ? ` It falls to ${v.down.gradeName} under ${v.down.score} points.` : ''} The best a company this size can have is ${v.sizeCap}.`} You can draw up to half of what the buildings, machines and land would fetch plus 40% of the stock.${pool ? ` The savings fund has ${money(pool.weekLeft)} left for new bonds and shares this week.` : ''}`;
+  const read = `${v.debt > 0 ? `The company owes ${money(v.debt)}, ${pct(v.debt / Math.max(1, v.debtCap), 0)} of the most a ${v.gradeName} rating allows.` : 'The company owes nothing.'} ${v.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `What holds the rating back most: ${weakest.name.toLowerCase()}.${v.down ? ` It falls to ${v.down.gradeName} under ${v.down.score} points.` : ''} The best a company this size can have is ${v.sizeCap}.`} You can draw up to half of what the buildings, machines and land would fetch plus 40% of the stock.${pool ? ` Household savings have ${money(pool.weekLeft)} left for new bonds and shares this week.` : ''}`;
   return (
     <>
       <Screen chosen={sel} strip={<Strip cells={[
@@ -51,22 +51,22 @@ export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; a
             cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
         </Table>
         {offers.length > 0 && <>
-          <Sec title="Bonds on offer" right="sold when a week starts" />
-          <Table cols={[['Offer', 32], ['Unsold', 24], ['Rate', 18], ['Next week', 26]]}>
-            {offers.map((o) => <Row key={o.id} sel={sel === 'offer' + o.id} tap={() => pick('offer' + o.id)} head={{ text: `Bond, ${o.termTicks / K.ticksPerYear} years`, sub: o.posted === s.tick ? 'made this week' : 'tried again weekly' }} cells={[money(o.face), rate(o.couponBp / 10_000), o.likely > 0 ? { text: `sells ${short(o.likely)}`, tone: 'good' } : { text: 'no buyer yet', tone: 'amber' }]} />)}
+          <Sec title="Your bonds on offer" right="sold when a week starts" />
+          <Table cols={[['Offer', 31], ['Unsold', 23], ['Rate', 14], ['Next week', 32]]}>
+            {offers.map((o) => <Row key={o.id} sel={sel === 'offer' + o.id} tap={() => pick('offer' + o.id)} head={{ text: `Bond, ${o.termTicks / K.ticksPerYear} years`, sub: o.posted === s.tick ? 'made this week' : 'tried again weekly' }} cells={[money(o.face), pct(o.couponBp / 10_000), o.likely > 0 ? { text: `sells ${short(o.likely)}`, tone: 'good' } : { text: 'no buyer yet', tone: 'amber' }]} />)}
           </Table>
         </>}
         {s.capital && <>
           <Sec title="Bonds held" right={held.length ? money(s.ledger.bondsHeld) : 'lent to others'} />
           <Table cols={[['Borrower', 39], ['Lent', 21], ['Rate', 18], ['Left', 22]]}>
-            {held.map((h) => <Row key={h.id} sel={sel === 'held' + h.id} tap={() => pick('held' + h.id)} head={{ text: h.issuer, sub: `rated ${h.gradeName}` }} cells={[money(h.face), rate(h.couponBp / 10_000), timeLeft(h.weeksLeft)]} />)}
-            <Row tap={() => { close(); setWin('standing'); }} head={{ text: 'Automatic buying', sub: order ? `${rate(order.minCouponBp / 10_000)} or more, ${GRADE_NAMES[order.worstGrade]} or better` : 'new bonds of others' }} cells={[order ? { text: money(order.spent), sub: `of ${short(order.limit)}` } : '–', '', order ? { text: 'ON', tone: 'good' } : 'OFF']} />
+            {held.map((h) => <Row key={h.id} sel={sel === 'held' + h.id} tap={() => pick('held' + h.id)} head={{ text: h.issuer, sub: `rated ${h.gradeName}` }} cells={[money(h.face), pct(h.couponBp / 10_000), timeLeft(h.weeksLeft)]} />)}
+            <Row tap={() => { close(); setWin('standing'); }} head={{ text: 'Automatic buying', sub: order ? `from ${pct(order.minCouponBp / 10_000)}, ${GRADE_NAMES[order.worstGrade]} or better` : 'new bonds of others' }} cells={[order ? { text: money(order.spent), sub: `of ${short(order.limit)}` } : '–', '', !order ? 'OFF' : order.limit - order.spent < F.bondLot ? { text: 'USED UP', tone: 'amber' } : { text: 'ON', tone: 'good' }]} />
           </Table>
         </>}
         {v.shares.listed ? <>
           <Sec title={`Shares, ${price(v.shares.price ?? 0)} each`} right={v.shares.change === null ? undefined : `${pct(v.shares.change, 1, true)} ${v.shares.sinceListing ? 'since listing' : `in ${timeLeft(v.shares.changeWeeks)}`}`} />
           <Table cols={[['Holder', 27], ['Shares', 20], ['Part', 14], ['Worth', 21], ['Paid / yr', 18]]}>
-            {v.shares.holders.map((h) => <Row key={h.id} sel={sel === h.id} tap={() => pick(h.id)} head={h.id === 'founder' ? { text: 'You', sub: 'the founder' } : { text: 'Outside', sub: 'investors' }} cells={[shares(h.shares), pct(h.part), money(h.worth), money(h.paidYear)]} />)}
+            {v.shares.holders.map((h) => <Row key={h.id} sel={sel === h.id} tap={() => pick(h.id)} head={h.id === 'founder' ? { text: 'You', sub: 'the founder' } : { text: 'Outside', sub: 'investors' }} cells={[fewShares(h.shares), pct(h.part), money(h.worth), money(h.paidYear)]} />)}
           </Table>
         </> : <>
           <Sec title="Shares, not on the market" right={`${v.shares.gates.length - v.shares.unmet.length} of ${v.shares.gates.length} met`} />
@@ -143,7 +143,7 @@ function OfferPanel({ s, act, offer: o, onClose }: { s: GameState; act: Act; off
       <Ln label="Still for sale">{usd(o.face)}</Ln>{o.face < o.size && <Ln label="Sold so far">{usd(o.size - o.face)} of {usd(o.size)}</Ln>}
       <Ln label="Would sell next week, as things stand" tone={o.likely > 0 ? 'good' : 'amber'}>{usd(o.likely)}</Ln>
       {o.mode === 'all' && <Ln label="Sold only as a whole">yes</Ln>}
-      <p className="sub" style={{ margin: '8px 0 0' }}>Investors go first, then companies of other players that buy automatically. What nobody takes stays on offer until you withdraw it.</p>
+      <p className="sub" style={{ margin: '8px 0 0' }}>Household savings buy first, then other players' companies that buy automatically. What nobody takes stays on offer until you withdraw it.</p>
     </Panel>
   );
 }
@@ -151,8 +151,8 @@ function HeldBondPanel({ s, act, h, onClose }: { s: GameState; act: Act; h: E.He
   const [n, setN] = useState(h.face / 100), lot = F.bondLot / 100, q = E.heldBondQuote(s, h.id, n * 100);
   return (
     <Panel title={`Bond of ${h.issuer}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose} foot={<button className="btn go" disabled={!!q.error} onClick={() => doing(act, onClose)(E.sellHeldBond(s, h.id, n * 100))}>SELL {usd(n * 100)} TO INVESTORS</button>}>
-      <Ln label="Interest, every 12 weeks">{usd(h.quarterly)}</Ln><Ln label="Paid back in full in">{timeLeft(h.weeksLeft)}</Ln>
-      <Ln label="Paid · all of it would sell for">{usd(h.cost)} · {usd(h.worth)}</Ln>
+      <Ln label="Yearly interest">{rate(h.couponBp / 10_000)}</Ln><Ln label={`It pays, every ${K.ticksPerQuarter} weeks`}>{usd(h.quarterly)}</Ln><Ln label="Paid back in full in">{timeLeft(h.weeksLeft)}</Ln>
+      <Ln label="Paid · worth at today's price">{usd(h.cost)} · {usd(h.worth)}</Ln>
       <Stepper label="Amount to sell" note={`steps of ${dollars(lot)}`} value={n} set={setN} step={lot} max={h.face / 100} most={h.face / 100} show={dollars} />
       <Ln kind="b" label="The company gets">{usd(q.cash)}</Ln>
       {q.error && <p className="amber" style={{ margin: '8px 0 0' }}>{q.error}.</p>}
@@ -175,10 +175,10 @@ function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: 
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={F.bondTerms.map((t) => [t / K.ticksPerYear, `${t / K.ticksPerYear} YEARS`])} /></Setting>
       <Stepper label="Coupon" note={p.leastCoupon === null ? 'no bonds at this rating' : `${p.grade} pays ${rate(floor)} or more`} value={extra} set={setExtra} step={25} max={p.mostCoupon === null ? 0 : Math.round((p.mostCoupon - floor) * 10_000)} typed={false} width={90} show={(x) => (p.leastCoupon === null ? 'n/a' : rate(floor + x / 10_000))} />
       <Setting label="If it does not all sell"><Choice label="If it does not all sell" value={mode} set={setMode} options={[['partial', 'SELL PART'], ['all', 'SELL NONE']]} /></Setting>
-      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>You make the offer now and it is sold when the next week starts. The figures below count the savings fund alone.</p>
-      <Ln label="Savings fund can take, at most">{usd(p.canTake)}</Ln>
-      <Ln kind="b" label="Savings fund buys" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>
-      {!p.soldInFull && p.why && <p className="sub" style={{ margin: '4px 0', fontSize: 12.5 }}>{p.why} Other companies may buy the rest. What nobody takes stays on offer until you withdraw it.</p>}
+      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone.</p>
+      <Ln label="Household savings can take, at most">{usd(p.canTake)}</Ln>
+      <Ln kind="b" label="Household savings buy" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>
+      {!p.soldInFull && p.why && <p className="sub" style={{ margin: '4px 0', fontSize: 12.5 }}>{p.why} Other players may buy the rest. What nobody takes stays on offer until you withdraw it.</p>}
       <Ln label={`Selling fee, ${pct(F.bondFee)}`}>{usd(-p.fee)}</Ln><Ln kind="b" label="Cash the company gets, next week">{usd(p.cash)}</Ln>
       <Ln label={`Interest, every ${p.paymentWeeks} weeks`}>{usd(p.perPayment)}</Ln><Ln label="Paid back in full">{usd(p.sells)} in {monthYear(p.repaidOn)}</Ln>
       <Ln label="Debt afterwards" tone={p.debtAfter > p.debtCapAfter ? 'bad' : ''}>{usd(p.debtAfter)} of {usd(p.debtCapAfter)} allowed</Ln>
@@ -196,8 +196,10 @@ function StandingWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: 
   const order = { minCouponBp, worstGrade: worst as E.BondStandingOrder['worstGrade'], minFace: least * 100, maxFace: largest * 100, maxTerm, limit: limit * 100, perIssuer: each * 100 }, done = doing(act, onClose);
   const stepOf = (n: number): number => Math.max(lot, niceStep(n));
   return (
-    <Window title="Automatic buying" cue={w ? `spent ${money(w.spent)} of ${short(w.limit)}` : 'off'} onClose={onClose} confirm={{ label: w ? 'SAVE CHANGES' : 'START BUYING', refusal: E.bondOrderRefusal(s, order), run: () => done(E.setBondOrder(s, order)) }}>
-      <p className="sub" style={{ margin: '8px 0' }}>Your company buys new bonds by itself when they meet everything you set here. Investors go first, and your company can take what they leave. It pays from its cash only, and never buys bonds of a company that has lent to yours.</p>
+    <Window title="Automatic buying" cue={w ? 'on' : 'off'} onClose={onClose} strip={<Strip cells={[
+      ['Spent', money(w?.spent ?? 0), w ? `of ${short(w.limit)}` : 'not started'], ['Left', w ? money(w.limit - w.spent) : '–', 'to spend', '', w && w.limit - w.spent < F.bondLot ? 'amber' : ''], ['Bonds held', money(s.ledger.bondsHeld), 'at cost'], ['Cash', money(s.ledger.cash), 'the company'],
+    ]} />} confirm={{ label: w ? 'SAVE CHANGES' : 'START BUYING', refusal: E.bondOrderRefusal(s, order), run: () => done(E.setBondOrder(s, order)) }}>
+      <p className="sub" style={{ margin: '8px 0' }}>When a week starts, your company buys new bonds that meet all of this and that household savings leave over. It pays from its cash only, and never lends to a company that has lent to yours.</p>
       <Stepper label="Least yearly interest" note="more is always accepted" value={minCouponBp} set={setRate} step={25} max={10_000} typed={false} show={(x) => rate(x / 10_000)} />
       <Stepper label="Lowest rating" note="better ones are always accepted" value={D - 1 - worst} set={(x) => setWorst(D - 1 - x)} step={1} max={D - 1} typed={false} show={(x) => GRADE_NAMES[D - 1 - x]} />
       <Setting label="Longest term"><Choice label="Longest term" value={maxTerm} set={setTerm} options={F.bondTerms.map((t) => [t, `${t / K.ticksPerYear} YEARS`])} /></Setting>

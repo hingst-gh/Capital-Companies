@@ -15,6 +15,7 @@ import { equity, netIncome, post } from './ledger.ts';
 import { hasClearance } from './skills.ts';
 import type { GameState, Snapshot } from './state.ts';
 import { statementsBetween, trailing } from './statements.ts';
+import { badFields, badNumber } from './validate.ts';
 
 const QUARTER = K.ticksPerMonth * 3;
 const LONG_AGO = -100_000;
@@ -219,6 +220,8 @@ export function ipoPreview(s: GameState, plan: IpoPlan): IpoPreview {
 }
 /** Lists the player's company: new shares raise money for the company, the founder's own shares for the founder. */
 export function goPublic(s: GameState, plan: IpoPlan): string | null {
+  const bad = badFields(plan, { newShares: badNumber, founderShares: badNumber });
+  if (bad) return bad;
   const q = ipoPreview(s, plan);
   if (q.error) return q.error;
   const book = s.capital!, x = listingOf(s)!, { newShares, founderShares } = plan;
@@ -354,6 +357,8 @@ export function buybackQuote(c: GameState, n: number, premium = 0): TenderQuote 
  * player, who may be a shareholder of the computer-run company `c`; no computer-run company makes such offers by itself yet.
  */
 export function buyback(c: GameState, n: number, premium = 0, owner: GameState = c): string | null {
+  const bad = badNumber(premium);
+  if (bad) return bad;
   const q = buybackQuote(c, n, premium);
   if (q.error) return q.error;
   const { pool } = c.capital!, x = listingOf(c)!, cost = costPart(x.poolCost, q.fromPool, x.held.pool), toPool = q.cash - q.holderCash;

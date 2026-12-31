@@ -17,8 +17,10 @@ import {
 } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import type { GameState, Tenure } from './state.ts';
+import { badChoice, badCity, badFields } from './validate.ts';
 
 type Result = string | null;
+const badKind = badChoice(Object.keys(TRANSPORT.terminals));
 export const TERMINAL_NAME: Record<TerminalKind, string> = { port: 'Port', airport: 'Airfield' };
 
 /**
@@ -121,6 +123,8 @@ const wholeLevels = (n: number): boolean => Number.isSafeInteger(n) && n >= 1;
  * we hold there: what the plot lacks is bought or rented, what is left over goes back to the city.
  */
 export function openTerminal(s: GameState, kind: TerminalKind, city: number, opts: { levels?: number; tenure?: Tenure; plotId?: number } = {}): Result {
+  const bad = badKind(kind) ?? badCity(s, city) ?? badFields(opts, {});
+  if (bad) return bad;
   if (!s.haul) return 'Freight starts next week';
   const levels = opts.levels ?? 1, tenure = opts.tenure ?? defaultTenure();
   if (!wholeLevels(levels)) return 'Enter a whole number of levels';

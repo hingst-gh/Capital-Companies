@@ -129,6 +129,8 @@ export interface GameState {
   nextFacilityId: number;
   /** Total sites ever built, used for the k-th site capex step. */
   inv: Partial<Record<ProductId, Holding>>;
+  /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
+  invAt?: Partial<Record<ProductId, number[]>>;
   policy: Partial<Record<ProductId, ProductPolicy>>;
   market: {
     pressure: Partial<Record<ProductId, number>>;

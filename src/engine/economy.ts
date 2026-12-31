@@ -316,9 +316,16 @@ export function freightPerUnit(s: GameState, id: ProductId, from: number, to: nu
  * (water, ore, grain) move in bulk, so their freight is held to a share of their value per 100 km.
  */
 export function freightForKm(id: ProductId, km: number): number {
-  const bySize = unitVolumeM3(id) * km * K.freightFeePerM3KmCents;
-  const bulk = RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km * (km / 100);
-  return Math.round(Math.min(bySize, bulk));
+  return Math.round(freightRatePerKm(id) * km);
+}
+/**
+ * A product's own freight cost in cents per unit per km. It comes from the product's freight factor (its space and weight in one
+ * number), and bulky low-value goods ride at a bulk rate so that they can still travel.
+ */
+export function freightRatePerKm(id: ProductId): number {
+  const bySize = unitVolumeM3(id) * K.freightFeePerM3KmCents;
+  const bulk = (RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km) / 100;
+  return Math.min(bySize, bulk);
 }
 /** The cities the player ships a product from: where it is made, or else where the company started. */
 export function originsOf(s: GameState, id: ProductId): number[] {

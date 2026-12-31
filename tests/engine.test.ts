@@ -26,6 +26,8 @@ function checkInvariants(s: GameState): void {
     expect(Number.isFinite(h.quality)).toBe(true);
     invCost += h.cost;
   }
+  // Every unit of stock is in exactly one city.
+  for (const [id, at] of Object.entries(s.invAt ?? {})) { for (const n of at!) expect(n).toBeGreaterThanOrEqual(0); expect(at!.reduce((x, y) => x + y, 0)).toBe(s.inv[id as ProductId]?.qty ?? 0); }
   for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
   expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0));
@@ -969,3 +971,32 @@ describe('freight on purchases', () => {
     expect(priceIn(s, 'F15', 1)).toBe(priceOf(s, 'F15'));
   }, 120_000);
 });
+
+describe('stock has a place', () => {
+  it('keeps stock in the city that made or ordered it and charges freight to use it elsewhere', () => {
+    const s = newGame(1);
+    for (const c of [s, ...(s.rivals ?? [])]) checkInvariants(c);
+    advance(s, 30);
+    let placed = 0;
+    for (const c of [s, ...(s.rivals ?? [])]) {
+      checkInvariants(c);
+      for (const [id, at] of Object.entries(c.invAt ?? {})) {
+        const made = new Set(c.facilities.filter((f) => f.recipe === id).map((f) => f.city ?? 0));
+        // What a company makes and does not use itself sits only where it makes it.
+        const uses = c.facilities.some((f) => RECIPES[f.recipe].inputs.some((i) => i.productId === id)) || isStoreGood(c, id as ProductId);
+        if (made.size && !uses) at!.forEach((n, city) => { if (n > 0) { expect(made.has(city)).toBe(true); placed++; } });
+      }
+    }
+    expect(placed).toBeGreaterThan(0);
+    // A rival's offer is split by the city its stock is in, and the nearer pile costs less to bring in.
+    const id = ALL_PRODUCT_IDS.find((x) => new Set(inputOffers(s, x, 0).filter((o) => o.kind === 'company').map((o) => o.city)).size > 1);
+    if (id) {
+      const offers = inputOffers(s, id, 0).filter((o) => o.kind === 'company');
+      expect(offers.find((o) => o.city === 0)?.freight ?? 0).toBe(0);
+      expect(offers.some((o) => o.city !== 0 && o.freight > 0)).toBe(true);
+    }
+  }, 120_000);
+});
+function isStoreGood(c: GameState, id: ProductId): boolean {
+  return c.facilities.some((f) => merchOf(f.recipe).includes(id));
+}

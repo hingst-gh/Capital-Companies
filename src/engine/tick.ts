@@ -12,7 +12,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
 import { priceIn, priceOf, qualityMult, refreshPrices } from './market.ts';
-import { unitVolumeM3, freightForKm, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
+import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
@@ -52,7 +52,7 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
   return s.buyLimits?.[`${recipe}:${input}`] ?? {};
 }
 /** One source a company can buy an input from this week. */
-export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
+export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
 interface Seller { c: GameState; par: Map<ProductId, number> }
 function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number): InputOffer[] {
   const out: InputOffer[] = [];
@@ -66,8 +66,14 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number):
     const left = h.qty - (run.par.get(id) ?? 0) - directReserve(c, id);
     if (left <= 0) continue;
     const unit = sellUnitPrice(c, id, h.quality);
-    const freight = to === undefined ? 0 : cheapestFreight(c, id, originsOf(c, id), to);
-    out.push({ from: c.ai?.name ?? 'Another company', kind: 'company', left, unit, freight, quality: h.quality, score: value(unit + freight, h.quality), run: 'pool' in run ? run as Run : undefined });
+    // One offer for each city the seller holds stock in: the buyer pays to carry it from there.
+    const at = placeOf(c, id);
+    at.forEach((n, city) => {
+      const part = Math.floor((left * Math.min(n, h.qty)) / h.qty);
+      if (part <= 0) return;
+      const freight = to === undefined ? 0 : freightPerUnit(c, id, city, to);
+      out.push({ from: c.ai?.name ?? 'Another company', kind: 'company', city, left: part, unit, freight, quality: h.quality, score: value(unit + freight, h.quality), run: 'pool' in run ? run as Run : undefined });
+    });
   }
   // Where companies in the realm make and trade a stored good, there is no anonymous seller either: only them, then imports.
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
@@ -120,7 +126,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     const carried = valueOf(q, o.freight);
     if (o.run) {
       const c = o.run.c;
-      const slice = takeFrom(c.inv[id]!, q);
+      const slice = takeStock(c, id, q, o.city ?? to).lot;
       post(c.ledger, { cash: cost, revenue: -cost }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       const sf = flowOf(c, id);
@@ -156,6 +162,49 @@ function addTo(h: Holding, add: Holding): void {
   h.quality = (h.quality * h.qty + add.quality * add.qty) / (h.qty + add.qty);
   h.qty += add.qty;
   h.cost += add.cost;
+}
+/** Where a company's stock of a product sits, in milli-units per city. Stock with no record sits where the product is made. */
+export function placeOf(c: GameState, id: ProductId): number[] {
+  const all = (c.invAt ??= {});
+  let a = all[id];
+  if (!a) {
+    a = all[id] = new Array(Math.max(1, c.cities?.length ?? 1)).fill(0);
+    const h = c.inv[id];
+    if (h && h.qty > 0) a[originsOf(c, id)[0] ?? 0] = h.qty;
+  }
+  return a;
+}
+/** Adds a lot to a company's stock in one city. */
+function putStock(c: GameState, id: ProductId, lot: Holding, city: number): void {
+  if (lot.qty <= 0) return;
+  const a = placeOf(c, id);
+  addTo(holdingOf(c, id), lot);
+  a[city] = (a[city] ?? 0) + lot.qty;
+}
+/**
+ * Takes stock for use or delivery in a city: from that city first, then from the nearest city that holds some. Returns the slice
+ * at average cost and the freight owed for carrying what had to come from elsewhere. With no city, the largest pile goes first.
+ */
+function takeStock(c: GameState, id: ProductId, qty: number, city?: number): { lot: Holding; freight: number } {
+  const a = placeOf(c, id);
+  const lot = takeFrom(holdingOf(c, id), qty);
+  const far = (i: number): number => (city === undefined ? -a[i] : freightPerUnit(c, id, i, city));
+  let left = lot.qty, freight = 0;
+  for (const i of a.map((_, k) => k).filter((k) => a[k] > 0).sort((x, y) => far(x) - far(y) || x - y)) {
+    if (left <= 0) break;
+    const q = Math.min(left, a[i]);
+    a[i] -= q; left -= q;
+    if (city !== undefined) freight += valueOf(q, freightPerUnit(c, id, i, city));
+  }
+  return { lot, freight };
+}
+/** Takes from a holding; when it is the company's stock of a stored product, its location record moves with it. */
+function takeHeld(c: GameState, id: ProductId, h: Holding, qty: number, city?: number): Holding {
+  return h === c.inv[id] ? takeStock(c, id, qty, city).lot : takeFrom(h, qty);
+}
+/** Pays carriers a sum for moving our own stock between cities. */
+function payHaul(c: GameState, cents: number): void {
+  if (cents > 0) post(c.ledger, { freight: cents, cash: -cents }, c.cf, 'operating');
 }
 /** Removes `qty` from a holding at average cost and returns the removed slice. */
 function takeFrom(h: Holding, qty: number): Holding {
@@ -303,7 +352,7 @@ function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: numbe
   if (city !== undefined) { const c = economyOf(s)[city]; c.sold[id] = (c.sold[id] ?? 0) + q; }
   const unit = sellUnitPrice(s, id, h.quality);
   const revenue = valueOf(q, unit);
-  const slice = takeFrom(h, q);
+  const slice = takeHeld(s, id, h, q);
   post(s.ledger, { cash: revenue, revenue: -revenue }, s.cf, 'operating');
   if (slice.cost) post(s.ledger, { cogs: slice.cost, inventory: -slice.cost });
   const fl = flowOf(s, id);
@@ -457,7 +506,10 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     const need = Math.max(1, Math.round(fresh * i.qty));
     let used: Holding;
     if (RECIPES[i.productId].storable) {
-      used = takeFrom(holdingOf(s, i.productId), need);
+      const t = takeStock(s, i.productId, need, f.city ?? 0);
+      used = t.lot;
+      // Stock held in another of our cities has to be carried here.
+      if (t.freight > 0) { payHaul(s, t.freight); site.materials += t.freight; }
     } else {
       const p = pool.get(i.productId);
       // The share left to better-value makers is bought first; the rest comes from our own output.
@@ -471,12 +523,6 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     }
     out.cost += used.cost;
     site.materials += valueOf(used.qty, priceOf(s, i.productId));
-    // An input we make ourselves in another city has to be moved here.
-    if (RECIPES[i.productId].storable && s.facilities.some((x) => x.recipe === i.productId && x.buildTicksLeft === 0)) {
-      const perUnit = cheapestFreight(s, i.productId, originsOf(s, i.productId), f.city ?? 0);
-      const moved = valueOf(used.qty, perUnit);
-      if (moved > 0) { payFreight(s, used.qty, perUnit); site.materials += moved; }
-    }
     if (RECIPES[i.productId].qualityModel !== 'QUALITYLESS_CAPACITY') {
       const weight = valueOf(used.qty, RECIPES[i.productId].referenceUnitPriceCents);
       qCost += weight;
@@ -489,7 +535,9 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     for (const i of t.inputs) {
       if (!i.optional) continue;
       const need = Math.max(1, Math.round(runs * i.qty));
-      const used = takeFrom(holdingOf(s, i.productId), need);
+      const t = takeStock(s, i.productId, need, f.city ?? 0);
+      const used = t.lot;
+      if (t.freight > 0) { payHaul(s, t.freight); site.materials += t.freight; }
       out.cost += used.cost;
       site.materials += valueOf(used.qty, priceOf(s, i.productId));
       chem = Math.max(chem, (used.qty / need) * (0.5 + used.quality / 200));
@@ -513,7 +561,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     const key = `${f.city ?? 0}:${f.recipe}`;
     local.set(key, (local.get(key) ?? 0) + runs - own);
   }
-  if (def.storable) addTo(holdingOf(s, f.recipe), out);
+  if (def.storable) putStock(s, f.recipe, out, f.city ?? 0);
   else {
     const p = pool.get(f.recipe) ?? { qty: 0, cost: 0, quality: out.quality };
     addTo(p, out);
@@ -651,7 +699,7 @@ function produce(run: Run, tick: number): void {
         const w = k === by.length - 1 ? left : Math.floor((want * share) / Math.max(1, total));
         left -= w;
         const g = buy(s, id, w, buyLimitOf(s, recipe, id), stat, mainCity(s, recipe));
-        addTo(h, g);
+        putStock(s, id, g, mainCity(s, recipe));
         got += g.qty;
       });
       if (got < want && h.qty < need)
@@ -755,7 +803,7 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
       const q = Math.min(want, o.left, o.h.qty, afford);
       if (q <= 0) return;
       const revenue = valueOf(q, o.unit);
-      const slice = takeFrom(o.h, q);
+      const slice = takeHeld(c, id, o.h, q, city);
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       payFreight(c, q, freight);
@@ -851,7 +899,10 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       if (o.cap && o.store) q = Math.min(q, Math.floor((o.cap.left * storeThroughput(o.store)) / ref));
       if (q <= 0) return 0;
       const revenue = valueOf(q, o.unit);
-      const slice = takeFrom(h, q);
+      // A store sells from its own city; a direct sale ships from the nearest stock to the customer.
+      const taken = takeStock(c, id, q, o.store ? o.home : city);
+      const slice = taken.lot;
+      payHaul(c, taken.freight);
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       const fl = flowOf(c, id);
@@ -874,7 +925,6 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, valueOf(q, o.basis), slice.quality);
         run.revenue += revenue;
         run.soldLocal[`d:${id}`] = (run.soldLocal[`d:${id}`] ?? 0) + q;
-        payFreight(c, q, cheapestFreight(c, id, originsOf(c, id), city));
         shipToHome(c, id, q, o.home);
         const handling = Math.round(revenue * K.directHandlingShare);
         if (handling > 0) post(c.ledger, { sga: handling, cash: -handling }, c.cf, 'operating');
@@ -927,7 +977,9 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
     if (used > 0) for (const i of t.inputs) {
       if (i.optional) continue;
       const need = Math.max(1, Math.round(used * i.qty));
-      const got = RECIPES[i.productId].storable ? takeFrom(holdingOf(c, i.productId), need) : buy(c, i.productId, need, buyLimitOf(c, store, i.productId));
+      const held = RECIPES[i.productId].storable ? takeStock(c, i.productId, need, Number(city)) : undefined;
+      if (held) payHaul(c, held.freight);
+      const got = held ? held.lot : buy(c, i.productId, need, buyLimitOf(c, store, i.productId));
       cost += got.cost;
       value += valueOf(got.qty, priceOf(c, i.productId));
       if (RECIPES[i.productId].qualityModel !== 'QUALITYLESS_CAPACITY') { const w = valueOf(got.qty, RECIPES[i.productId].referenceUnitPriceCents); qCost += w; qSum += w * got.quality; }
@@ -988,7 +1040,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
       const q = Math.min(want, o.left, o.h.qty);
       if (q <= 0) return 0;
       const revenue = valueOf(q, o.unit);
-      const slice = takeFrom(o.h, q);
+      const slice = takeHeld(c, id, o.h, q);
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       const fl = flowOf(c, id);
@@ -1076,7 +1128,7 @@ function stockShelves(runs: Run[], tick: number): void {
     const lim = w.run.c.ai ? { maxValue: priceOf(w.run.c, w.id) * K.aiStoreBuyOver } : buyLimitOf(w.run.c, w.store, w.id);
     const share = pass === 0 ? Math.min(1, spare[w.id]! / Math.max(1, wanted[w.id]!)) : 1;
     const got = buy(w.run.c, w.id, Math.ceil(w.left * share), lim, undefined, mainCity(w.run.c, w.store));
-    addTo(holdingOf(w.run.c, w.id), got);
+    putStock(w.run.c, w.id, got, mainCity(w.run.c, w.store));
     w.left -= got.qty;
   }
   // Tell a company whose shelves stay thin for lack of money, not for lack of goods.
@@ -1161,7 +1213,7 @@ function close(run: Run, tick: number): void {
     if (w.cost > 0) post(l, { cogs: w.cost, inventory: -w.cost });
     delete s.wip![id];
   }
-  for (const id of Object.keys(s.inv) as ProductId[]) if (s.inv[id]!.qty <= 0 && s.inv[id]!.cost === 0) delete s.inv[id];
+  for (const id of Object.keys(s.inv) as ProductId[]) if (s.inv[id]!.qty <= 0 && s.inv[id]!.cost === 0) { delete s.inv[id]; if (s.invAt) delete s.invAt[id]; }
 
   // 6. Weekly accruals.
   let wages = 0;

@@ -166,6 +166,12 @@ export const K = {
   priceFloor: 0.4,
   priceCeil: 2.5,
   importMarkup: 1.3,
+  /**
+   * A business good that can be shipped and that no computer-run company in the realm makes is otherwise brought in from
+   * outside, so whoever makes it here sells against the import and gets this much over the going price. Buyers do not pay it.
+   * A player's own sales used to be read as a shortage and pushed the price up by about this much within weeks.
+   */
+  importParityPremium: 0.2,
   defaultBidPremium: 0.05,
   parTicks: 2,
   maxParWeeks: 8,

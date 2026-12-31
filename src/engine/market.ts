@@ -25,6 +25,17 @@ export function fundamental(id: ProductId, tick: number): number {
   return RECIPES[id].referenceUnitPriceCents * (1 + K.macroAmplitude * t.cyclicality * macroWave(tick));
 }
 
+/** True for a business good that can be shipped in and that no computer-run company in a realm that has them makes. A service cannot be imported. */
+export function soldAgainstImports(s: GameState, id: ProductId): boolean {
+  return !!s.rivals?.length && !s.realmMakers?.[id] && !isConsumerProduct(id) && RECIPES[id].storable;
+}
+/**
+ * What a maker's ask is multiplied by: a good sold against imports fetches the import-parity premium over the going price.
+ * Buyers of the good are not charged it, so nobody's costs move when a maker appears.
+ */
+export function makerPremium(s: GameState, id: ProductId): number {
+  return soldAgainstImports(s, id) ? 1 + K.importParityPremium : 1;
+}
 export function computePrice(s: GameState, id: ProductId, tick: number): number {
   const f = fundamental(id, tick);
   const pr = s.market.pressure[id] ?? 0;
@@ -93,7 +104,8 @@ export function refreshPrices(s: GameState): void {
         pr = -Math.log(Math.min(K.priceCeil, Math.max(K.priceFloor, next / f))) / K.pressureEta;
       }
     } else
-    if (joint && (isConsumerProduct(id) || ((s.wanted?.[id] ?? 0) > 0 && s.offered![id] !== undefined))) {
+    // A good only the outside book buys has no realm custom to run short of: what a maker sells there is all that is wanted.
+    if (joint && !soldAgainstImports(s, id) && (isConsumerProduct(id) || ((s.wanted?.[id] ?? 0) > 0 && s.offered![id] !== undefined))) {
       // With other companies in the realm, a price follows what makers offered against what was wanted.
       const want = Math.max(1, s.wanted?.[id] ?? householdDemand(s, id));
       const ratio = Math.min(3, (s.offered![id] ?? 0) / want);

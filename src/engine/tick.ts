@@ -16,7 +16,7 @@ import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
-import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices } from './market.ts';
+import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
@@ -274,7 +274,7 @@ function stdMult(id: ProductId, quality: number): number {
 function askOffsetOf(s: GameState, id: ProductId): number {
   const p = policyOf(s, id);
   if (p.askPrice === undefined) return p.askOffset;
-  return p.askPrice / Math.max(1, priceOf(s, id) * stdMult(id, s.inv[id]?.quality ?? K.aiQualityCap)) - 1;
+  return p.askPrice / Math.max(1, priceOf(s, id) * makerPremium(s, id) * stdMult(id, s.inv[id]?.quality ?? K.aiQualityCap)) - 1;
 }
 /** Books a sale's revenue restated at standard quality, which is what the market price is averaged from. */
 function noteSale(fl: Flow, id: ProductId, revenue: number, quality: number): void {
@@ -291,6 +291,10 @@ export function outsideBuys(s: GameState, id: ProductId): boolean {
 /** Milli-units the exchange will still take from the player this tick at the posted ask. */
 function reach(s: GameState, id: ProductId, depth: number): number {
   const o = askOffsetOf(s, id);
+  // The outside book can bring the same good in itself, so it pays nobody more than the import would cost it. Without this
+  // a small maker could ask half as much again and still sell everything it made.
+  // Computer-run companies ask what their costs come to and never test this, so it binds players alone.
+  if (!s.ai && o > K.importMarkup / (soldAgainstImports(s, id) ? 1 + K.importParityPremium : 1) - 1) return 0;
   const want = depth * K.baseSellShare * Math.pow(Math.max(0.05, 1 + o), -K.askElasticity);
   return Math.floor(Math.min(want, depth * K.maxTradeShare));
 }
@@ -336,7 +340,7 @@ export function sellUnitPriceIn(s: GameState, id: ProductId, quality: number, ci
 /** The unit price an ask setting gives for a quality at today's market price. */
 export function askPriceAt(s: GameState, id: ProductId, quality: number, offset: number): number {
   const qm = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality);
-  return Math.max(1, Math.round(priceOf(s, id) * qm * (offset <= 0 ? 1 + offset / 2 : 1 + offset)));
+  return Math.max(1, Math.round(priceOf(s, id) * makerPremium(s, id) * qm * (offset <= 0 ? 1 + offset / 2 : 1 + offset)));
 }
 
 /** What our stores charge households for a good: a fixed shelf price, or a markup on what it cost us. */

@@ -8,7 +8,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { buildBrief, populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
+import { buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { holdingsOf, qualityMult } from '../src/engine/index.ts';
@@ -212,6 +212,27 @@ describe('long-run simulation', () => {
 });
 
 describe('balance', () => {
+  it('gives a good nobody else in the realm makes a steady price, and the outside book pays no more than the import costs', () => {
+    const capex = RECIPES.M25.baseFacilityCapexCents, opts = { personalCash: capex * 3, injection: capex * 2, spans: 1000 };
+    const base = strategies.standalone('M25');
+    const ratios: number[] = [];
+    let before = 0;
+    const calm = runBot('calm', (s) => {
+      if (s.tick === 0) before = estimateOf(s, 'M25', 1, 100, true, 0, 0).weeklyRevenue;
+      base(s);
+      if (s.tick >= 6) ratios.push(priceOf(s, 'M25') / fundamental('M25', s.tick + 1));
+    }, 30, opts).state;
+    // Its own sales are not read as a shortage: the going price stays at the catalog price, where it used to climb a fifth.
+    for (const r of ratios) { expect(r).toBeGreaterThan(0.95); expect(r).toBeLessThan(1.02); }
+    expect(calm.facilities[0].lastUtil).toBeGreaterThan(0.95);
+    // And the preview before building already counts what a maker gets over that price.
+    const made = (tunedRecipes().M25.capacityMilli / 1000) * priceOf(calm, 'M25');
+    expect(before / made).toBeGreaterThan(1.15);
+    // Asking half as much again used to sell everything; now it sells nothing.
+    let sold = 0;
+    runBot('greedy', (s) => { base(s); if (s.tick === 10) setAskOffset(s, 'M25', 0.5); if (s.tick >= 14) sold += s.flows.M25?.sold ?? 0; }, 24, opts);
+    expect(sold).toBe(0);
+  });
   it('every recipe earns a positive, bounded return when run alone for five years', () => {
     const all: number[] = [];
     // Every third recipe: a full realm of rivals makes each five-year run slow.

@@ -61,7 +61,9 @@ const settleTaxes: Strategy = (s) => {
 function unsoldWeeks(s: GameState, id: ProductId): number {
   const h = s.inv[id];
   const fl = s.flows[id];
-  if (!h || !fl || fl.produced <= 0) return 0;
+  if (!h || h.qty <= 0) return 0;
+  // A building stopped by unsold stock makes nothing, so there is no week's output to count the stock in: it has piled up.
+  if (!fl || fl.produced <= 0) return s.facilities.some((f) => f.recipe === id && f.lastNote.startsWith('Limited by unsold')) ? 99 : 0;
   return h.qty / fl.produced;
 }
 /** Simple price follower: cut the ask when stock piles up, raise it back when it clears. */

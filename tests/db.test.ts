@@ -111,6 +111,27 @@ describe('a world as rows', () => {
     expect(packed(back) === packed(s)).toBe(true);
   });
 
+  it('keeps what was sourced and made between two weeks with the company, and the first days and the record of wipes with the founder', () => {
+    const s = E.newGame(1);
+    E.advance(s, 3);
+    expect(E.build(s, 'M4', 0)).toBeNull();
+    expect(E.finishNow(s, { kind: 'building', id: s.facilities[0].id })).toBeNull();
+    expect(E.setMachineWant(s, s.facilities[0].id, 3)).toBeNull();
+    expect(E.sourceNow(s)).toBeNull();
+    s.account = { wipes: 1, lastWipeTick: 2 };
+    expect(s.early).toBeDefined();
+    expect(s.ahead!.length).toBeGreaterThan(0);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['early', 'ahead']) { expect(mine[k]).toBeDefined(); expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    expect(person.account).toEqual({ wipes: 1, lastWipeTick: 2 });
+    expect((person.founder as { welcomeUntil: number }).welcomeUntil).toBe(s.founder!.welcomeUntil);
+    expect(mine).not.toHaveProperty('account');
+    E.advance(s, 3); E.advance(back, 3);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
   it('keeps shares in thousandths, bond offers, standing orders, bonds companies hold and past takeovers', () => {
     // A saved game with a takeover and a founder who holds shares and a bond, in which another player's company now sells the player's a bond.
     const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);

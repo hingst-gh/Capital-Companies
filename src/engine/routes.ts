@@ -97,6 +97,8 @@ export interface HaulBook {
   linkWant: Record<string, number>;
   /** Land-rate value of what moved between each pair of cities this week (all goods, and goods charged by size), by `a:b`. */
   pair: Record<string, [number, number]>;
+  /** The same tallies for goods bought between two ticks. The coming week starts from them, so their freight is paid out with it. */
+  early?: Pick<HaulBook, 'paid' | 'linkCents' | 'linkWant' | 'pair'>;
   lastPair?: Record<string, [number, number]>;
   lastWant?: Record<string, number>;
   /** Last week at each terminal, by `terminalKey`: handling fees at the base rate with room for all, and cents really paid. */

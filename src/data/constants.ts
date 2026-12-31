@@ -26,6 +26,20 @@ export const K = {
   startingPersonalCash: 700_000_00,
   startingInjection: 640_000_00,
 
+  // --- a new founder's first days ------------------------------------------------
+  /** Ticks after joining (or after a complete wipe) in which building can be finished at once and Source Now is free and without limit. Three real days. */
+  welcomeTicks: 12,
+  /** What Source Now costs on top of the price of a unit once those days are over. */
+  sourceNowPremium: 0.05,
+  /** Source Now leaves a product alone, but for imports, while companies hold less to spare of it than the realm uses in this many weeks. */
+  sourceNowScarceWeeks: 1,
+  /** The most of a product's spare stock one company may take with Source Now between two ticks. */
+  sourceNowShare: 0.1,
+  /** Ticks from one use of Source Now to the next after the first days: one real day. */
+  sourceNowEveryTicks: 4,
+  /** Ticks from one complete wipe of an account to the next. Each hands out fresh starting money. Thirty real days. */
+  wipeEveryTicks: 120,
+
   // --- tax -----------------------------------------------------------------
   corpTaxRate: 0.25,
   propertyTaxRate: 0.012,

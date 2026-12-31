@@ -21,7 +21,7 @@ describe('the order registry', () => {
   it('has every order the engine takes from players, and nothing else', () => {
     expect(Object.keys(ORDER_TYPES).sort()).toEqual(Object.keys(ORDERS).sort());
     for (const name of NOT_ORDERS) expect(ORDER_TYPES).not.toHaveProperty(name);
-    expect(Object.keys(ORDER_TYPES).filter((n) => ORDER_TYPES[n].when === 'immediate').sort()).toEqual(['buyBond', 'buyShares', 'sellBond', 'sellShares']);
+    expect(Object.keys(ORDER_TYPES).filter((n) => ORDER_TYPES[n].when === 'immediate').sort()).toEqual(['buyBond', 'buyShares', 'finishNow', 'sellBond', 'sellShares', 'sourceNow']);
   });
 
   it.each(Object.keys(ORDERS))('%s: puts the arguments where the engine wants them', (name) => {

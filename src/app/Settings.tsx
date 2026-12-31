@@ -15,8 +15,12 @@ export function GearIcon() {
 export function Settings({ s, ui, setUi, act, load, newGame, onClose }: { s: GameState; ui: KitPrefs; setUi: SetUi; act: Act; load: (s: GameState) => void; newGame: () => void; onClose: () => void }) {
   const name = E.companyNameOf(s), [draft, setDraft] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [asking, setAsking] = useState(false);
   const [read, setRead] = useState<GameState | string | null>(null), file = useRef<HTMLInputElement>(null);
+  const [paste, setPaste] = useState<string | null>(null);
   const save = () => {
-    const url = URL.createObjectURL(new Blob([E.exportSave(s)], { type: 'application/json' })), a = document.createElement('a'), d = E.dateOf(s.tick + 1);
+    const text = E.exportSave(s);
+    // Some hosts block downloads, so the copy also goes to the clipboard where that is allowed.
+    try { void navigator.clipboard?.writeText(text).catch(() => {}); } catch { /* clipboard unavailable */ }
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = document.createElement('a'), d = E.dateOf(s.tick + 1);
     a.href = url; a.download = `${briefName(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'company'}-y${d.year}-m${d.month}-w${d.week}.json`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     setUi({ copySaved: dateText(s) });
@@ -35,6 +39,8 @@ export function Settings({ s, ui, setUi, act, load, newGame, onClose }: { s: Gam
         : <form onSubmit={(e) => { e.preventDefault(); rename(); }}><div className="set"><input className="inp" style={{ flex: 1, width: 0, fontFamily: 'var(--sans)' }} aria-label="Company name" autoFocus maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} /><button className="btn" type="button" onClick={() => { setDraft(null); setSaid(null); }}>CANCEL</button><button className="btn go" type="submit">SAVE</button></div>{said && <Refused text={said} />}</form>}
       <Setting label="Your game" note={ui.copySaved ? `last copy saved ${ui.copySaved}` : 'no copy saved yet'}><button className="btn" onClick={save}>SAVE COPY</button><button className="btn" onClick={() => file.current?.click()}>LOAD COPY</button></Setting>
       <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Copy of a game" onChange={(e) => void open(e.target.files?.[0])} />
+      {paste === null ? <button className="lnk" style={{ minHeight: 44 }} onClick={() => setPaste('')}>Saving also puts the copy on your clipboard. Paste one here to load it.</button>
+        : <form onSubmit={(e) => { e.preventDefault(); setRead(E.importSave(paste)); setPaste(null); }}><div className="set"><textarea className="inp" style={{ flex: 1, width: 0, height: 66, padding: 8 }} aria-label="Pasted copy of a game" autoFocus value={paste} onChange={(e) => setPaste(e.target.value)} /><button className="btn" type="button" onClick={() => setPaste(null)}>CANCEL</button><button className="btn go" type="submit">READ</button></div></form>}
       {typeof read === 'string' && <Refused text={read} />}
       {read !== null && typeof read !== 'string' && <Setting label={`Load ${E.companyNameOf(read)}?`} note={`${dateText(read)}. It replaces the game you are playing.`}><button className="btn" onClick={() => setRead(null)}>CANCEL</button><button className="btn go" onClick={() => load(read)}>LOAD IT</button></Setting>}
       {asking ? <Setting label="End this game for good?" note="save a copy first to keep it"><button className="btn" onClick={() => setAsking(false)}>CANCEL</button><button className="btn stop" onClick={newGame}>START NEW</button></Setting>

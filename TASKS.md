@@ -282,7 +282,7 @@ Stage A: credit rating and rating-driven borrowing
 - [x] New companies hold a provisional BBB for two years; scoring them on their opening losses starved sound start-ups of working credit
 - [x] Computer-run companies pay their yearly tax before it costs them a grade
 - [x] `creditView` and `ratingOf` for a later screen; the player's CFO reports each rating change with its main cause; 141 tests
-- [ ] Rating on the Finance screen; the App's three credit line rate labels still show the BBB rate
+- [x] Rating on the Finance screen (test panel), and the App's three credit line rate labels show the rated rate
 
 Stage B: bonds and the investor pool
 - [x] Investor pool: opens with six weeks of household saving, takes in 10% of saving each week, returns what is over twelve weeks' worth each quarter (`src/engine/capital.ts`)
@@ -294,10 +294,10 @@ Stage B: bonds and the investor pool
 - [x] Computer-run companies sell bonds for growth their cash cannot pay
 - [x] A reset pays bondholders after secured debt and tax; holders lose what is missing
 - [x] Every week checks that bonds, pool, portfolio and ledgers agree to the cent (`assertCapitalConserved`)
-- [ ] Bond and pool screens; the balance sheet in the App shows bonds only inside total liabilities
+- [x] Bond and pool test panels; bonds have their own balance sheet row
 
 Stage C: shares, IPO, dividends, brokerage, reset settlement
-- [x] Every company has a listing and a live fair value: half operating assets, half earnings at the return its rating asks, plus net cash (`src/engine/shares.ts`)
+- [x] Every company has a listing and a live fair value: half what its operating assets ordinarily earn, half its own earnings, both at the return its rating asks, plus net cash (`src/engine/shares.ts`)
 - [x] Founders buy and sell shares of computer-run companies from personal cash, up to 20% of each; every round trip and pump attempt loses
 - [x] Computer-run companies pay down their credit line and pay dividends quarterly; owner refinancing is a rights issue and is refused a third time in two years
 - [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares; the founder always keeps more than half
@@ -305,4 +305,7 @@ Stage C: shares, IPO, dividends, brokerage, reset settlement
 - [x] A government grant tops a broke founder's restart up to $320,000; it cannot be paid out and goes back at the next exit (our proposal, to confirm)
 - [x] Reset pays lenders, tax, bondholders, then every shareholder; income realised on own securities joins the exit tax; the player's freight lanes are sold too (they were left behind before)
 - [x] Computer-run companies are rated on their figures from the start, which closes the free gain on their early bonds
-- [ ] Share, portfolio, listing and reset-settlement screens (the read functions exist)
+- [x] Share prices retuned: a typical rival share held 5 to 10 years returns about 10% a year with dividends, above bonds, and no calendar strategy beats holding (tests C17, C18)
+- [x] Plain test panel `src/app/Capital.tsx`: rating, bonds, listing and share actions under FIN, CREDIT; course, portfolio, market and investor fund under ME
+- [ ] Retail and some tech rivals earn too little for any share price to give a fair return
+- [ ] Final design of the share, portfolio, listing and reset-settlement screens

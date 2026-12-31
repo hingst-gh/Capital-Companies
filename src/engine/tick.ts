@@ -1601,7 +1601,7 @@ function close(run: Run, tick: number): void {
     log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold, cost: fl.produced > 0 ? Math.round(((weekCost.get(id) ?? 0) * 1000) / fl.produced) : 0 });
     if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
   }
-  if (!s.ai) { learningStep(s, tick); studyStep(s, tick); }
+  if (!s.ai) { learningStep(s, tick); studyStep(s); }
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);

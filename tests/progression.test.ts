@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import {
   ACCOUNTS, advance, assertBalanced, baseCap, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
-  educationRelief, enroll, nextCourse, payDividend, priceRelief, resetCompany, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
+  CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -117,78 +117,104 @@ describe('what each kind of growth weighs', () => {
   }, 60_000);
 });
 
-describe('education', () => {
+describe('experience and study', () => {
+  const FOOD = 'FOOD_BEV_HOSPITALITY', TECH = 'TECH_SOFTWARE', MAKE = 'MANUFACTURING_LOGISTICS';
+  const [cert, bach, adv] = K.courses;
   it('is paid from the founder\'s own cash, one course at a time, and leaves a new founder able to build', () => {
     const g = newGame(1);
-    // What a new founder keeps back after funding the company covers four certificates or a bachelor's, taken directly.
+    // What a new founder keeps back after funding the company covers four certificates or a bachelor's.
     expect(g.personal.cash).toBe(60_000_00);
-    expect(g.personal.cash).toBeGreaterThanOrEqual(4 * K.courses[0].tuition);
-    const direct = newGame(2);
-    expect(enroll(direct, 'TECH_SOFTWARE', 2)).toBeNull();
-    expect(direct.personal.cash).toBe(0);
-    advance(direct, K.courses[1].ticks);
-    expect(founderOf(direct).education!.TECH_SOFTWARE!.level).toBe(2);
-    expect(educationRelief(direct).TECH_SOFTWARE).toBeCloseTo(K.courses[1].relief, 9);
-    expect(enroll(direct, 'TECH_SOFTWARE', 1)).toBe('That course is already held');
-    // Several industries can be studied, one after another.
-    direct.personal.cash = K.courses[0].tuition;
-    expect(enroll(direct, 'FOOD_BEV_HOSPITALITY')).toBeNull();
-    advance(direct, K.courses[0].ticks);
-    expect(educationRelief(direct).FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[0].relief * K.educationFocus, 9);
+    expect(g.personal.cash).toBeGreaterThanOrEqual(4 * cert.tuition);
+    expect(g.personal.cash).toBeGreaterThanOrEqual(bach.tuition);
     const cash = g.personal.cash, company = g.ledger.cash;
-    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBeNull();
-    expect(g.personal.cash).toBe(cash - K.courses[0].tuition);
+    expect(enroll(g, FOOD)).toBeNull();
+    expect(g.personal.cash).toBe(cash - cert.tuition);
     expect(g.ledger.cash).toBe(company);
-    expect(enroll(g, 'TECH_SOFTWARE')).toBe('Already taking a course');
-    expect(educationRelief(g).FOOD_BEV_HOSPITALITY).toBeUndefined();
-    advance(g, K.courses[0].ticks);
+    expect(enroll(g, TECH)).toBe('Already taking a course');
+    expect(industryRelief(g)[FOOD]).toBeUndefined();
+    advance(g, cert.ticks);
     expect(founderOf(g).study).toBeUndefined();
-    expect(founderOf(g).education!.FOOD_BEV_HOSPITALITY!.level).toBe(1);
-    expect(educationRelief(g).FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[0].relief, 9);
-    expect(founderOf(g).expertise.FOOD_BEV_HOSPITALITY).toBeGreaterThanOrEqual(K.courses[0].expertise);
-    expect(nextCourse(g, 'FOOD_BEV_HOSPITALITY')!.level).toBe(2);
-    g.personal.cash = 0;
-    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBe('Not enough personal cash');
+    expect(founderOf(g).education![FOOD]!.held).toEqual([1]);
+    expect(founderOf(g).expertise[FOOD]).toBeCloseTo(cert.xp, 9);
+    expect(industryRelief(g)[FOOD]).toBeCloseTo(reliefAt(cert.xp), 9);
+    expect(enroll(g, FOOD)).toBe('That course is already held');
+    expect(enroll(g, FOOD, 3)).toMatch(/^Needs the bachelor/);
+    expect(enroll(g, FOOD, CONTINUING)).toMatch(/^Needs the advanced/);
+    // A bachelor's needs no certificate first.
+    g.personal.cash = bach.tuition;
+    expect(enroll(g, TECH, 2)).toBeNull();
+    expect(g.personal.cash).toBe(0);
+    advance(g, bach.ticks);
+    expect(founderOf(g).expertise[TECH]).toBeCloseTo(bach.xp, 9);
+    expect(enroll(g, FOOD, 2)).toBe('Not enough personal cash');
     assertBalanced(g.ledger);
   });
-  it('lowers load only in its industry, counts each further field for less, and never lowers expertise', () => {
+  it('takes more load off the more experience an industry has, toward a maximum, whether earned or studied', () => {
+    expect(reliefAt(0)).toBe(0);
+    expect(reliefAt(K.expertiseReliefHalf)).toBeCloseTo(K.expertiseReliefMax / 2, 9);
+    expect(reliefAt(10) - reliefAt(0)).toBeGreaterThan(reliefAt(60) - reliefAt(50));
+    expect(reliefAt(1e6)).toBeLessThan(K.expertiseReliefMax);
     const g = newGame(1, rich);
     for (let i = 0; i < 3; i++) build(g, 'F18');
     build(g, 'M18');
     const before = complexity(g).parts;
     const fo = founderOf(g);
-    fo.expertise.FOOD_BEV_HOSPITALITY = 30;
-    fo.education = { FOOD_BEV_HOSPITALITY: { level: 3, at: 1 } };
+    fo.expertise = { [FOOD]: 30 };
     const food = complexity(g).parts;
     // Three cafes weigh 3 + 1.5 + 1.5 and the garment factory 3, across two industries.
     const sector = 1 + K.cuSectorPenalty;
     expect(before.footprint).toBeCloseTo(sector * 3 * K.cuPerSite, 9);
-    expect(food.footprint).toBeCloseTo(sector * K.cuPerSite * (2 * (1 - K.courses[2].relief) + 1), 9);
+    expect(food.footprint).toBeCloseTo(sector * K.cuPerSite * (2 * (1 - reliefAt(30)) + 1), 9);
     expect(food.vertical).toBeCloseTo(before.vertical, 9);
-    // A second field, held at the same level but finished later, counts for less; a veteran with every field gains little from the last.
-    fo.education.MANUFACTURING_LOGISTICS = { level: 3, at: 2 };
-    const r = educationRelief(g);
-    expect(r.FOOD_BEV_HOSPITALITY).toBeCloseTo(K.courses[2].relief, 9);
-    expect(r.MANUFACTURING_LOGISTICS).toBeCloseTo(K.courses[2].relief * K.educationFocus, 9);
-    for (const d of ['TECH_SOFTWARE', 'ENERGY_UTILITIES', 'REAL_ESTATE_CONSTRUCTION', 'MEDIA_CREATIVE_RETAIL', 'FINANCIAL_SERVICES'] as const) fo.education[d] = { level: 3, at: 3 };
-    expect(Math.min(...Object.values(educationRelief(g)) as number[])).toBeLessThan(0.02);
-    // Finishing a course below what experience already taught changes nothing.
-    fo.education = {};
-    expect(enroll(g, 'FOOD_BEV_HOSPITALITY')).toBeNull();
-    advance(g, K.courses[0].ticks);
-    expect(fo.expertise.FOOD_BEV_HOSPITALITY).toBeGreaterThanOrEqual(30);
+    // The industry known best counts in full, the next for less; whoever is ahead is the stronger field.
+    fo.expertise[MAKE] = 29;
+    let r = industryRelief(g);
+    expect(r[FOOD]).toBeCloseTo(reliefAt(30), 9);
+    expect(r[MAKE]).toBeCloseTo(reliefAt(29) * K.educationFocus, 9);
+    fo.expertise[MAKE] = 31;
+    r = industryRelief(g);
+    expect(r[MAKE]).toBeCloseTo(reliefAt(31), 9);
+    expect(r[FOOD]).toBeCloseTo(reliefAt(30) * K.educationFocus, 9);
+    // Study adds its set amount on top of experience already earned.
+    expect(enroll(g, FOOD)).toBeNull();
+    advance(g, cert.ticks);
+    expect(fo.expertise[FOOD]).toBeGreaterThanOrEqual(30 + cert.xp);
+  });
+  it('opens continuing education after the advanced degree, repeatable, dearer each time in any industry', () => {
+    const g = newGame(1, rich);
+    const fo = founderOf(g);
+    fo.education = { [FOOD]: { held: [1, 2, 3], continuing: 0 }, [TECH]: { held: [2, 3], continuing: 0 } };
+    const c = K.continuing;
+    const price = (d: typeof FOOD | typeof TECH) => coursesOpen(g, d).find((x) => x.level === CONTINUING)!.tuition;
+    expect(price(FOOD)).toBe(c.tuition);
+    expect(coursesOpen(g, MAKE).some((x) => x.level === CONTINUING)).toBe(false);
+    const cash = g.personal.cash;
+    expect(enroll(g, FOOD, CONTINUING)).toBeNull();
+    expect(g.personal.cash).toBe(cash - c.tuition);
+    advance(g, c.ticks);
+    expect(fo.expertise[FOOD]).toBeCloseTo(c.xp, 9);
+    // The next one costs more, in the other industry too.
+    expect(price(TECH)).toBe(Math.round(c.tuition * c.growth));
+    expect(enroll(g, TECH, CONTINUING)).toBeNull();
+    advance(g, c.ticks);
+    expect(price(FOOD)).toBe(Math.round(c.tuition * c.growth * c.growth));
+    expect(enroll(g, FOOD, CONTINUING)).toBeNull();
+    advance(g, c.ticks);
+    expect(fo.expertise[FOOD]).toBeCloseTo(2 * c.xp, 9);
+    expect(fo.education![FOOD]!.continuing).toBe(2);
   });
   it('survives a reset, with a course under way carrying on', () => {
     const g = newGame(1, rich);
     build(g, 'F18');
-    founderOf(g).education = { FOOD_BEV_HOSPITALITY: { level: 2, at: 1 } };
-    expect(enroll(g, 'TECH_SOFTWARE')).toBeNull();
+    founderOf(g).education = { [FOOD]: { held: [2], continuing: 0 } };
+    expect(enroll(g, TECH)).toBeNull();
     advance(g, 4);
     expect(resetCompany(g)).toBeNull();
-    expect(founderOf(g).education!.FOOD_BEV_HOSPITALITY!.level).toBe(2);
-    expect(founderOf(g).study!.ticksLeft).toBe(K.courses[0].ticks - 4);
-    advance(g, K.courses[0].ticks - 4);
-    expect(founderOf(g).education!.TECH_SOFTWARE!.level).toBe(1);
+    expect(founderOf(g).education![FOOD]!.held).toEqual([2]);
+    expect(founderOf(g).study!.ticksLeft).toBe(cert.ticks - 4);
+    advance(g, cert.ticks - 4);
+    expect(founderOf(g).education![TECH]!.held).toEqual([1]);
+    expect(founderOf(g).expertise[TECH]).toBeGreaterThanOrEqual(cert.xp);
   });
 });
 

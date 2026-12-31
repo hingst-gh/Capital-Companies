@@ -13,7 +13,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
-import { setMachineLimits, machineQuote, machineContribution, machineHoursCap, workingMachines, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { setMachineLimits, machineQuote, machineContribution, machineHoursCap, workingMachines, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -464,6 +464,43 @@ describe('machines', () => {
     // A max price under every offer does the same as an impossible quality.
     setMachineLimits(s, f.id, { maxPrice: 1 });
     expect(machineQuote(s, f)).toBeNull();
+    checkInvariants(s);
+  });
+  it('lets an office rent SaaS seats to stretch its computers, as a top-up and never in their place', () => {
+    const s = newGame(4, { personalCash: 5_000_000_00, injection: 3_000_000_00 });
+    build(s, 'T13');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    machinesAt(f, 1);
+    const normal = capacityOf(f, s.tick);
+    // More crew than the computers carry makes nothing more, until seats are rented for the extra hours.
+    configure(s, f.id, { staffPct: 130 });
+    expect(capacityOf(f, s.tick)).toBe(normal);
+    expect(setSaas(s, f.id, 80)).toBeNull();
+    expect(f.saasPct).toBe(K.saasMaxTopUp * 100);
+    const upkeep = s.ledger.maintenance;
+    advance(s, 1);
+    machinesAt(f, 1);
+    expect(f.saasLive).toBeGreaterThan(0);
+    expect(s.ledger.maintenance).toBeGreaterThan(upkeep);
+    expect(capacityOf(f, s.tick)).toBeGreaterThan(normal);
+    // Seats come in tenths, so the hours carried land just at or above the crew's.
+    const base = normalCrew('T13', 1) * K.hoursPerEmployeeWeek;
+    expect(machineHoursCap(f)).toBeGreaterThan(base * 1.29);
+    expect(machineHoursCap(f)).toBeLessThan(base * 1.36);
+    // A normal crew fits the computers, so no seats are rented.
+    configure(s, f.id, { staffPct: 100 });
+    advance(s, 1);
+    expect(f.saasLive).toBe(0);
+    // With no computers the seats carry nobody.
+    configure(s, f.id, { staffPct: 130 });
+    f.machines = []; f.machineWant = 0; poolMachines(f);
+    advance(s, 1);
+    expect(f.saasLive).toBe(0);
+    expect(capacityOf(f, s.tick)).toBe(0);
+    // A factory has no use for it.
+    build(s, 'F18');
+    expect(setSaas(s, s.facilities[1].id, 30)).not.toBeNull();
     checkInvariants(s);
   });
   it('gives every building at least one machine with a positive life in hours', () => {

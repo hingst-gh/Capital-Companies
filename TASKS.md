@@ -159,3 +159,4 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Exception and in-place control when a building holds fewer machines than a normal crew needs
 - [ ] An empty building still pays its crew
 - [ ] No way to scrap or sell a machine; rivals still come with pooled machines and pay upkeep in cash
+- [x] Enterprise SaaS as a top-up for buildings that run on computers (T9/T10): `setSaas` percent, at most K.saasMaxTopUp 50% more hours than the working computers carry; seats (T13) rented weekly only for hours the computers cannot carry, expensed as upkeep

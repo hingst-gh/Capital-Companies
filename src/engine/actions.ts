@@ -6,7 +6,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, creditAvailable, normalMachines, shellCost, upgradeCost } from './company.ts';
+import { bestCityFor, automationCost, automationOf, creditAvailable, normalMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
 
 type Result = string | null;
 
@@ -113,6 +113,18 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   if (patch.paused !== undefined) f.paused = patch.paused;
   if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));
   if (patch.useOptional !== undefined) f.useOptional = patch.useOptional;
+  return null;
+}
+
+/**
+ * Rents Enterprise SaaS seats for a building that runs on computers: up to `pct` percent more hours than its working
+ * computers carry. Seats are bought each week only for crew hours the computers cannot carry. Internal setting: upcoming tick.
+ */
+export function setSaas(s: GameState, id: number, pct: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!usesComputers(f.recipe)) return 'Only buildings that run on computers can rent SaaS seats';
+  f.saasPct = Math.min(K.saasMaxTopUp * 100, Math.max(0, Math.round(pct)));
   return null;
 }
 

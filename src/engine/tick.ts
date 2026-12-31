@@ -18,7 +18,7 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { machineContribution, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { machineContribution, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -631,6 +631,23 @@ function equip(s: GameState, f: Facility): void {
   f.machines.push({ n: got.qty / unit, q: got.quality, c: 1 });
   poolMachines(f);
 }
+/** Rents this week's SaaS seats: only for crew hours the working computers cannot carry, and no more than the building's setting. */
+function subscribe(s: GameState, f: Facility): void {
+  if (s.ai) return;
+  f.saasLive = 0;
+  const pct = f.saasPct ?? 0;
+  if (pct <= 0 || f.buildTicksLeft > 0 || f.paused || !usesComputers(f.recipe)) return;
+  const comp = computerCrew(f);
+  const crew = (normalCrew(f.recipe, f.level) * staffPctOf(f) * (f.laborFill ?? 1)) / 100;
+  const seats = Math.min(crew - comp, (comp * pct) / 100);
+  if (seats <= 0.001) return;
+  // The product's unit is 100 seats.
+  const got = buy(s, 'T13', Math.max(1, Math.round(seats * 10)), buyLimitOf(s, f.recipe, 'T13'), undefined, f.city ?? 0);
+  if (got.qty <= 0) return;
+  post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
+  sitePnlOf(f).maintenance += got.cost;
+  f.saasLive = got.qty / 10;
+}
 function maintain(s: GameState, f: Facility): void {
   if (f.buildTicksLeft > 0) return;
   if (f.machines) {
@@ -829,6 +846,7 @@ function produce(run: Run, tick: number): void {
   const order = [...s.facilities].sort((a, b) => TIER_ORDER[T[a.recipe].tier] - TIER_ORDER[T[b.recipe].tier] || a.id - b.id);
   for (const f of order) {
     equip(s, f);
+    subscribe(s, f);
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     maintain(s, f);
     if (f.machines && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {

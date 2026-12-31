@@ -37,11 +37,26 @@ export function workingMachines(f: Facility): number {
 }
 /** Worker hours a week the working machines can carry. A normal set in good repair carries the normal crew. */
 export function machineHoursCap(f: Facility): number {
-  return (workingMachines(f) / normalMachines(f.recipe, f.level)) * normalCrew(f.recipe, f.level) * K.hoursPerEmployeeWeek;
+  return (workingMachines(f) / normalMachines(f.recipe, f.level)) * normalCrew(f.recipe, f.level) * K.hoursPerEmployeeWeek * saasBoost(f);
+}
+/** True for a building whose equipment is computers: workstations or servers. Only these can rent SaaS seats. */
+export function usesComputers(recipe: ProductId): boolean {
+  const oem = RECIPES[recipe].maintenanceOemId;
+  return oem === 'T9' || oem === 'T10';
+}
+/** Employees the working computers carry. */
+export function computerCrew(f: Facility): number {
+  return (workingMachines(f) / normalMachines(f.recipe, f.level)) * normalCrew(f.recipe, f.level);
+}
+/** How much further the rented seats stretch the computers' hours: 1 with none. Seats count only up to the building's setting. */
+export function saasBoost(f: Facility): number {
+  const comp = computerCrew(f);
+  if (!f.saasLive || comp <= 0) return 1;
+  return 1 + Math.min(f.saasLive, (comp * Math.min(f.saasPct ?? 0, K.saasMaxTopUp * 100)) / 100) / comp;
 }
 /** Staffing, in percent of normal, that actually has a machine to work at. */
 export function staffedPct(f: Facility): number {
-  const cap = (100 * workingMachines(f)) / (normalMachines(f.recipe, f.level) * countOf(f));
+  const cap = ((100 * workingMachines(f)) / (normalMachines(f.recipe, f.level) * countOf(f))) * saasBoost(f);
   return Math.min(staffPctOf(f) * (f.laborFill ?? 1), cap);
 }
 /** Units of the equipment product in one machine of a building. */

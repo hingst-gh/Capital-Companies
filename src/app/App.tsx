@@ -984,6 +984,11 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             </>
           );
         })()}
+        {E.usesComputers(f.recipe) && (
+          <div className="ctl"><span><span className="t1">Enterprise SaaS seats</span><span className="t2">a top-up, not a stand-in: lets the crew work up to {f.saasPct ?? 0}% more hours than our working computers carry · rented each week only for hours the computers cannot carry · {f.saasLive ? `${f.saasLive.toFixed(1)} seats live` : 'none live'}</span><span className="cost">a seat costs about ${k(Math.round(E.buyUnitPrice(s, 'T13') / 100))} a week</span></span>
+            <button className="step" aria-label="Less SaaS" disabled={(f.saasPct ?? 0) <= 0} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) - 10))}>−</button><span className="v">{f.saasPct ?? 0}%</span>
+            <button className="step" aria-label="More SaaS" disabled={(f.saasPct ?? 0) >= K.saasMaxTopUp * 100} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) + 10))}>+</button></div>
+        )}
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>

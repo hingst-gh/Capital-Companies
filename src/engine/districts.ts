@@ -11,6 +11,7 @@ import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, roundUnits, useFa
 import { TRANSPORT } from '../data/transport.ts';
 import type { TerminalKind } from '../data/transport.ts';
 import { isCoastal, terminalLevels, terminalUnits, terminalsOf } from './routes.ts';
+import { computersOf, worldOf } from './realm.ts';
 import type { Facility, GameState, LandHolding, Tenure } from './state.ts';
 
 /** A fixed number from 0 to 1 for a city and a purpose. It comes from the city itself, so new realms and old saves agree. */
@@ -91,7 +92,7 @@ export function districtOf(s: GameState, city: number, id: DistrictId): District
 export function effectiveArea(s: GameState, city: number, id: DistrictId): number {
   const d = districtOf(s, city, id), now = s.cities?.[city]?.people;
   if (!d || !now) return LAND.minArea;
-  const then = s.popBase?.[city], before = then ? sum(then) : 0;
+  const then = worldOf(s).popBase?.[city], before = then ? sum(then) : 0;
   return Math.max(1, d.area * (before > 0 ? sum(now) / before : 1));
 }
 /** The price a district is heading for with this many units held by companies, in cents. */
@@ -182,7 +183,7 @@ export function recountLand(s: GameState): void {
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = 0;
   const add = (city: number, id: DistrictId, units: number): void => { const d = cities[city]?.districts?.[id]; if (d) d.used += units; };
   for (const h of holdingsOf(s)) add(h.city, h.land.district, h.land.owned + h.land.rented);
-  for (const r of s.rivals ?? []) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
+  for (const r of computersOf(s)) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
   for (const t of s.haul?.terminals ?? []) if (!t.land) add(t.city, TRANSPORT.terminals[t.kind].district, terminalUnits(t.kind, terminalLevels(t)));
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = roundUnits(d.used);
 }

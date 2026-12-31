@@ -13,7 +13,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
-import { setMachineLimits, machineQuote, machineHoursFactor, machineHours, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { setMachineLimits, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -611,6 +611,26 @@ describe('machines', () => {
     expect(sellMachine(s, f.id)).toBeNull();
     expect(s.ledger.disposal).toBeLessThan(dis);
     checkInvariants(s);
+  });
+  it('sells and lends on what a building would fetch today, never more than was paid', () => {
+    const s = newGame(4);
+    build(s, 'F18');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    const paid = f.book;
+    const mv = marketValue(s, f);
+    expect(mv.total).toBeLessThan(paid);
+    expect(mv.machines).toBeLessThanOrEqual(Math.round(f.machines!.reduce((x, m) => x + m.v! * m.n, 0) * K.machineResale));
+    expect(creditLimit(s)).toBe(Math.round(K.ltvPpe * mv.total + K.ltvInventory * s.ledger.inventory));
+    // A plant written down on the books but kept in good repair still has value: the shell's residual and its machines.
+    f.accumDep = f.book; for (const m of f.machines!) m.d = Math.round(m.v! * m.n);
+    const old = marketValue(s, f);
+    expect(f.book - f.accumDep).toBe(0);
+    expect(old.shell).toBeGreaterThan(0);
+    expect(old.machines).toBe(mv.machines);
+    // A wreck is worth less than a kept plant, whatever the books say.
+    machinesAt(f, 0.1); for (const m of f.machines!) { m.v = 15_000_00; m.d = 0; }
+    expect(marketValue(s, f).machines).toBeLessThan(mv.machines);
   });
   it('gives every building at least one machine with a positive life in hours', () => {
     for (const id of ALL_PRODUCT_IDS) {

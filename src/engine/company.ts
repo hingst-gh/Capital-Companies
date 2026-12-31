@@ -285,11 +285,30 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   return { total, cap: K.cuCap, ratio, adminRate: adminRateAt(ratio) };
 }
 
+/**
+ * What a building would fetch today, apart from its books: the shell at its cost less age, never under the residual share,
+ * and each machine at the resale share of its cost times its condition. Neither can exceed what was paid, so building or
+ * buying to resell never pays, and values cannot feed more borrowing than was spent.
+ */
+export function marketValue(s: GameState, f: Facility): { shell: number; machines: number; total: number } {
+  if (!f.machines) { const net = f.book - f.accumDep; return { shell: net, machines: 0, total: net }; }
+  let cost = 0, charged = 0, machines = 0;
+  for (const m of f.machines) {
+    const v = m.v ?? machineUnitCost(s, f);
+    cost += Math.round(v * m.n); charged += m.d ?? 0;
+    machines += K.machineResale * v * m.n * m.c;
+  }
+  const shellCost = Math.max(0, f.book - cost), shellDep = Math.max(0, f.accumDep - charged);
+  const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)));
+  return { shell, machines: Math.round(machines), total: shell + Math.round(machines) };
+}
 export function netPpe(s: GameState): number {
   return s.ledger.ppe + s.ledger.accumDep;
 }
 export function creditLimit(s: GameState): number {
-  return Math.max(0, Math.round(K.ltvPpe * netPpe(s) + K.ltvInventory * s.ledger.inventory));
+  // A lender looks at what the buildings and machines would fetch today, not at what the books still carry.
+  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0);
+  return Math.max(0, Math.round(K.ltvPpe * sites + K.ltvInventory * s.ledger.inventory));
 }
 export function creditAvailable(s: GameState): number {
   return Math.max(0, creditLimit(s) + s.ledger.revolver);

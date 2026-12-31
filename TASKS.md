@@ -161,3 +161,11 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] `sellMachine`: most worn first, for K.machineResale 50% of cost times condition; the shortfall is a loss on disposal
 - [ ] Rivals still come with pooled machines and pay upkeep in cash
 - [x] Enterprise SaaS as a top-up for buildings that run on computers (T9/T10): `setSaas` percent, at most K.saasMaxTopUp 50% more hours than the working computers carry; seats (T13) rented weekly only for hours the computers cannot carry, expensed as upkeep
+
+## Machines, third pass (Drenin 2026-12-31)
+- [x] Life unchanged (K.wearPerShiftTick, 250 weeks neglected); wear speeds up as a machine runs down (`wearRateAt`, K.wearAccel 2); at nothing it expires, leaves the building and its remaining cost is written off; warning below K.machineExpiryWarn
+- [x] A machine's quality sets the hours it carries (`machineHours`: grade x condition / K.machineRatedCondition) and is no part of product quality (the recipes' machinery share counts as fixed K.machineQualityFixed; spreading it over inputs collapsed quality down the chain)
+- [x] The exchange's machines gain K.machineProgressPerYear 2% quality a year
+- [x] Own five-year write-down per machine group (K.machineDepreciationTicks), shell stays on twenty years
+- [x] Building sales and the borrowing limit use `marketValue` (shell at cost less age, floor K.shellResidual; machines at resale value)
+- [ ] Rivals keep pooled machines on the twenty-year clock; no hard end of life for a well-kept machine

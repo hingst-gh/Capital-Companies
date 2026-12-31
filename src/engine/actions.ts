@@ -6,7 +6,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, creditAvailable, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
+import { bestCityFor, automationCost, automationOf, creditAvailable, marketValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
 
 type Result = string | null;
 
@@ -99,7 +99,9 @@ export function divest(s: GameState, id: number): Result {
   if (i < 0) return 'No such facility';
   const f = s.facilities[i];
   const net = f.book - f.accumDep;
-  const proceeds = Math.round(net * K.divestRecovery);
+  // The buyer pays for what is there today: the shell at a discount to its market value, the machines at their resale value.
+  const mv = marketValue(s, f);
+  const proceeds = Math.round(mv.shell * K.divestRecovery) + mv.machines;
   post(s.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: net - proceeds, ppe: -f.book }, s.cf, 'investing');
   s.facilities.splice(i, 1);
   return null;

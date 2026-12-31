@@ -49,6 +49,8 @@ export const K = {
   buildTicks: 4,
   upgradeTicks: 2,
   depreciationTicks: 960,
+  /** A standing shell never sells for less than this share of what it cost, however old: the market prices the building, not its books. */
+  shellResidual: 0.3,
   /** A machine is written down on its own clock: to nothing over five years, whatever state it is kept in. */
   machineDepreciationTicks: 240,
   divestRecovery: 0.7,

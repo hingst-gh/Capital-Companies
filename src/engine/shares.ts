@@ -12,6 +12,7 @@ import type { CapitalBook, Listing } from './capital.ts';
 import { blockCost, countOf, siteWorth } from './company.ts';
 import { keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
 import { equity, netIncome, post } from './ledger.ts';
+import { callOwners } from './owners.ts';
 import { hasClearance } from './skills.ts';
 import type { GameState, Snapshot } from './state.ts';
 import { statementsBetween, trailing } from './statements.ts';
@@ -412,13 +413,14 @@ export function ownersWillFund(c: GameState): boolean {
   if (!x) return true;
   return c.credit?.grade !== D && x.rights.filter((t) => t > tick - F.rescueWindow).length < F.rescueMax;
 }
-/** Books an owner refinancing that has just been posted as a rights issue: the pool pays by capital call and gets new shares at the value before it. */
+/** Books an owner refinancing that has just been posted as a rights issue: the pool pays by capital call, which the company owners of its cities cover as far as they can, and gets new shares at the value before it. */
 export function bookRights(c: GameState, amount: number): void {
   const book = c.capital, x = listingOf(c);
   if (!book || !x) return;
   const n = sharesFor(x, Math.max(0, equityValue(c) - amount), amount);
   x.held.pool += n; x.shares += n; x.poolCost += amount;
   book.pool.contributed += amount;
+  callOwners(c, amount);
   x.rights = [...x.rights.filter((t) => t > c.tick + 1 - F.rescueWindow), c.tick + 1];
   reprice(c, x);
 }

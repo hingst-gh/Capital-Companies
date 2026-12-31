@@ -7,7 +7,7 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
-const copy = (s: GameState): GameState => { const c = JSON.parse(packed(s)) as GameState; E.linkRealm(c); return c; };
+const copy = (s: GameState): GameState => { const c = JSON.parse(packed(s)) as GameState; E.linkRealm(c); E.linkWorld(c); return c; };
 const add = <T>(rows: readonly T[], of: (r: T) => number): number => rows.reduce((a, r) => a + of(r), 0);
 const checkBooks = (s: GameState): void => { for (const c of E.companiesOf(s)) E.assertBalanced(c.ledger); E.assertCapitalConserved(s); };
 /** Runs an action on a copy and hands back its answer with the copy. */

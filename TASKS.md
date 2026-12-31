@@ -385,9 +385,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Real second players for the list: several founders in one realm, a sale of land saved for both at once, offers gathered over a week with the highest winning
 - [x] Store chains no longer run out of cash: seeds 4, 5 and 6 stay solvent for 40 years (`scripts/store-chains.ts`)
 - [x] Mine and well prices recalibrated with `npm run gen:returns` after minerals stopped running out
-- [x] Saves numbered 2 become 3: an old survey, paid for or returned, is one round that waits for its review, with no claim date (`upgradeFinds`)
-- [ ] Test C17 still fails: all rival shares together return 11.2% a year on seed 2 (limit 11%) with F.assetReturn at 0.083
-- [ ] `priceFromCost` in `src/engine/rivals.ts` divides freight on imports and purchases by purchases alone: a rival that imports nearly all of an input can ask thousands of times too much (seed 10, week 344, on the main line's prices)
+- [x] Saves numbered 3 become 4: an old survey, paid for or returned, is one round that waits for its review, with no claim date (`upgradeFinds`)
+- [ ] Test C17: `F.assetReturn` is now 0.095; confirm it passes with household classes and government buying in
+- [x] `priceFromCost` in `src/engine/rivals.ts` spreads freight over imports as well as purchases
 ### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
 - [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
 - [x] They count toward Complexity, expertise, the credit limit and a reset, and their crews are hired in the city
@@ -428,6 +428,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 7. Server with scheduled tick and announced order cutoff
 - [ ] 8. Cloud setup
 
+
+## Households in classes and government buying (`docs/plans/households-government.md`)
+- [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
+- [x] Company owners: a class paid from what the investors give back each quarter, through one purse per city; its number moves slowly with that income, and the purses pay first when a computer-run company asks its owners for money
+- [x] Government buying: a twentieth of the household saving that leaves the game buys fuel, steel, motors, trucks, servers and building goods from whoever makes them, never above what an import costs, and moves no market price (`src/data/government.ts`)
+- [ ] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
 
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise

@@ -307,7 +307,7 @@ describe('the public list', () => {
     const a = E.newGame(3, { cities: 6, personalCash: 90_000_000_00, injection: 80_000_000_00 });
     const [b, c, d] = a.rivals!.slice().sort((x, y) => y.ledger.cash - x.ledger.cash), P = 100_000_00;
     expect(new Set(E.companiesOf(a).map(E.keyOf)).size).toBe(E.companiesOf(a).length); // the names tell companies apart
-    const saved = (): GameState => { const g = JSON.parse(JSON.stringify(E.packState(a))) as GameState; E.linkRealm(g); return g; };
+    const saved = (): GameState => { const g = JSON.parse(JSON.stringify(E.packState(a))) as GameState; E.linkRealm(g); E.linkWorld(g); return g; };
     const twin = (g: GameState, r: GameState): GameState => g.rivals!.find((x) => E.keyOf(x) === E.keyOf(r))!;
     const sell = (from: GameState, to: GameState, price: number): string | null => { const id = from.plots!.at(-1)!.id; E.askForPlot(from, id, price); return E.buyFromCompany(to, from, id); };
     E.buyPlot(a, 0, 'outskirts', 50);
@@ -318,6 +318,10 @@ describe('the public list', () => {
     expect(books()).toBe(before);
     // The screen says the same from a save, and a third company may buy at that price.
     const g = saved(), [o] = E.landView(g, 0).offers;
+    // A trial copy of a computer-run company still knows its world.
+    const h = saved(), run = twin(h, c);
+    run.surveys = [{ id: 1, city: 0, recipe: 'M1', ticksLeft: 0, fee: 0, grade: 0.8, reserve: 1_000_000 }];
+    expect(E.reviewPreview(run, [{ id: 1, tenure: 'buy' }]).refusal).toBeNull();
     expect(E.offerRefusal(g, o.seller, o.id)).toMatch(/cannot buy it back for less/);
     expect(E.buyFromCompany(twin(g, d), twin(g, b), o.id)).toBeNull();
     // At the price it was sold for, or more, it can go back.
@@ -481,7 +485,7 @@ describe('the realm with changing finds and moving people', () => {
     old.ledger.sga += held; old.ledger.surveys = 0;
     for (const c of [old, ...old.rivals!]) { delete (c.ledger as Partial<typeof c.ledger>).surveys; for (const h of c.history) delete (h.ledger as Partial<typeof h.ledger>).surveys; }
     old.surveys = [{ id: 1, city: 0, recipe: 'F1', ticksLeft: 0, expires: 40, grade: 0.6 }, { id: 2, city: 1, recipe: 'M1', ticksLeft: 2, grade: 0.8, reserve: 1_000_000 }] as unknown as GameState['surveys'];
-    old.schema = 2;
+    old.schema = 3;
     E.upgradeSave(old);
     for (const c of old.cities!) expect('ore' in c).toBe(false);
     for (const id of E.ORES) expect(E.averageFind(old, id)).toBe(1);

@@ -324,6 +324,22 @@ export const K = {
   importFreightKm: 120,
   /** Bulk rate: freight never costs more than this share of a product's reference price per 100 km. */
   bulkFreightSharePer100Km: 0.08,
+  // --- company owners (docs/plans/households-government.md) ---
+  /** Weeks over which a city's purse of owner income is paid out: each week this fraction of what is in it. Payments into it come once a quarter. */
+  ownerPayoutWeeks: 48,
+  /** Income over the cost of survival at which the number of owner households holds steady. Degreed workers are at 9 to 12. */
+  ownerTargetWealth: 18,
+  /** Owners are paid out at most this much, on the same scale. The rest waits in the purse until there are more of them. */
+  ownerMaxWealth: 36,
+  /** The number of owner households moves by at most this share of itself a week, or by this share of the city's people where that is more. */
+  ownerMaxWeeklyChange: 0.01,
+  ownerMinStepShare: 0.0003,
+  // --- government buying (same plan; the basket is in government.ts) ---
+  /** Share of the household saving that leaves the game which the government spends on goods, city by city. What it does not spend lapses. */
+  govBuyShare: 0.05,
+  /** The most it pays, against the going price and against the catalog price, both for the quality. The price of an import is a limit too. */
+  govCeilingOverGoing: 1.1,
+  govCeilingOverRef: 1.5,
   /** Share of every city's people who work for the government. */
   governmentShare: 0.15,
   /**

@@ -8,6 +8,7 @@ import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
 import { assertBalanced, post } from './ledger.ts';
 import { isCrop } from './physical.ts';
+import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureGround } from './survey.ts';
@@ -34,6 +35,7 @@ function upgradeUnnumbered(s: GameState): void {
   // Saves from before the city map: redraw the cities.
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
   economyOf(s);
+  ensureHouseholds(s);
   const landless = !!s.cities?.some((c) => !c.districts);
   ensureDistricts(s);
   // Farms already standing keep their full harvests, whatever the climate turns out to be.
@@ -69,8 +71,13 @@ function upgradeEntryTax(s: GameState): void {
   run.freeIn ??= run.putIn;
 }
 
+/** Shape 2 to 3: a purse for each city's company owners, and the government's purchase counts. */
+function upgradeHouseholds(s: GameState): void {
+  ensureHouseholds(s);
+}
+
 /**
- * Shape 2 to 3: minerals follow what the whole realm digs and searches for instead of a stock in each city, and surveys come in
+ * Shape 3 to 4: minerals follow what the whole realm digs and searches for instead of a stock in each city, and surveys come in
  * rounds that wait for a review. Everything an old save had found or ordered becomes one round: finds no longer lapse, and as
  * their fees were expenses when they were paid, nothing is held for them. What else came with this (the public list, prices
  * asked for land, a founder's own survey limit) starts out missing.
@@ -84,7 +91,7 @@ function upgradeFinds(s: GameState): void {
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeFinds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

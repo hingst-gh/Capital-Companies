@@ -38,6 +38,7 @@ import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyF
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
+import { linkCompany, worldOf } from './realm.ts';
 import { companiesOf } from './tick.ts';
 
 /** The seven industries in the order a screen lists them. */
@@ -59,11 +60,14 @@ const founderIn = (s: GameState): Founder => s.founder ?? newFounder();
 const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder() });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it: only actions that leave those alone may run on it. */
 function trial(s: GameState): GameState {
-  return {
+  const t: GameState = {
     ...s, ledger: { ...s.ledger }, cf: { ...s.cf }, tax: { ...s.tax }, taxLoan: { ...s.taxLoan }, gov: s.gov && { ...s.gov },
     personal: structuredClone(s.personal), credit: structuredClone(s.credit), capital: structuredClone(s.capital), founder: structuredClone(founderIn(s)),
     history: [...s.history], exceptions: [...s.exceptions],
   };
+  // A spread loses the way to the world, which only the player's own state can do without.
+  if (worldOf(s) !== s) linkCompany(t, worldOf(s));
+  return t;
 }
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */
 function largest(most: number, passes: (n: number) => boolean): number {
@@ -713,7 +717,7 @@ export function landView(s: GameState, city: number): LandView {
 }
 /** A trial copy on which land can be searched, taken, listed and sold as well. */
 function landTrial(s: GameState): GameState {
-  return { ...trial(s), cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), listed: structuredClone(s.listed), ground: structuredClone(s.ground) };
+  return Object.assign(trial(s), { cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), listed: structuredClone(s.listed), ground: structuredClone(s.ground) });
 }
 /** What a round of surveys would cost and could find, and what the company has left after paying for it. */
 export function surveyPreview(s: GameState, city: number, product: ProductId, plots = 1): SurveyQuote & { refusal: string | null; companyCashAfter: number } {

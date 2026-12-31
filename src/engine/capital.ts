@@ -13,6 +13,7 @@ import { portfolioWorth } from './brokerage.ts';
 import { creditAssets, creditAvailable, setPortfolioWorth } from './company.ts';
 import { keyOf, newCreditFile, rerate } from './credit.ts';
 import { ACCOUNTS, assertBalanced } from './ledger.ts';
+import { ownersOff, payOwners } from './owners.ts';
 import { windUpRival } from './insolvency.ts';
 import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
 import type { GameState } from './state.ts';
@@ -156,7 +157,7 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
       rivalIssues(s, tick);
       rivalPayouts(s, tick);
       const spare = book.pool.cash - Math.floor(F.poolTargetWeeks * saving);
-      if (spare > 0) { book.pool.cash -= spare; book.pool.distributed += spare; }
+      if (spare > 0) { book.pool.cash -= spare; book.pool.distributed += spare; payOwners(s, Math.floor(F.poolToOwners * spare)); }
     }
     repriceAll(s, tick);
     book.pool.weekLeft = Math.floor(F.poolWeeklyShare * book.pool.cash);
@@ -173,6 +174,7 @@ export function assertCapitalConserved(s: GameState): void {
   const whole = (n: number) => Number.isSafeInteger(n) && n >= 0;
   const companies = [s, ...(s.rivals ?? [])], book = s.capital;
   for (const c of companies) assertBalanced(c.ledger);
+  if (ownersOff(s)) fail(`the purse of company owners in city ${ownersOff(s)} does not add up`);
   if (!book) return;
   const face = new Map<string, number>(), accrued = new Map<string, number>();
   let costs = 0;

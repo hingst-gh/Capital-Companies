@@ -258,7 +258,7 @@ describe('the realm with ore and moving people', () => {
     expect(JSON.stringify(E.packState(a))).toBe(JSON.stringify(E.packState(run())));
     const old = JSON.parse(JSON.stringify(E.packState(a))) as GameState;
     for (const c of old.cities!) { delete c.ore; delete c.moved; }
-    delete old.surveys; delete old.nextSurveyId;
+    delete old.schema; delete old.surveys; delete old.nextSurveyId;
     E.upgradeSave(old);
     for (const c of old.cities!) for (const id of E.ORES) expect(c.ore![id]!.left).toBe(c.ore![id]!.size);
     const again = JSON.stringify(old);

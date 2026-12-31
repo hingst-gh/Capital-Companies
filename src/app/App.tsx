@@ -14,6 +14,7 @@ import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
 import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
+import { SAVE_KEY } from './device.ts';
 import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
@@ -24,7 +25,6 @@ import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlo
 import type { SitePick } from './Land.tsx';
 import { homeDistrict } from '../data/land.ts';
 
-const SAVE_KEY = 'capital-companies-sandbox-v1';
 const UI_KEY = 'capital-companies-ui-v1';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const DOMAINS: [string, string][] = [
@@ -57,17 +57,13 @@ function loadJson<T>(key: string): T | null {
 function saveJson(key: string, v: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage may be unavailable */ }
 }
-/** Brings a save made before cities up to date: it gets cities, and its buildings stand in the first one. */
-function migrate(s: GameState): GameState {
-  return E.upgradeSave(s);
-}
 function cityName(s: GameState, id: number | undefined): string {
   return s.cities?.[id ?? 0]?.name ?? '';
 }
 function fresh(): GameState {
   const s = E.newGame(Math.floor(Math.random() * 1e9) + 1);
   E.refreshPrices(s);
-  return s;
+  return E.upgradeSave(s);
 }
 
 // --- periods ----------------------------------------------------------------------------
@@ -114,15 +110,16 @@ function roic(s: GameState): number {
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
 type Act = (r: string | null) => void;
 
-export function App({ restored }: { restored: GameState | null }) {
+/** `opened` is the player's game, already up to date, or null to start a new one. `notice` is shown once. */
+export function App({ opened, notice }: { opened: GameState | null; notice?: string }) {
   const game = useRef<GameState>(null as unknown as GameState);
-  if (!game.current) game.current = migrate(restored ?? loadJson<GameState>(SAVE_KEY) ?? fresh());
+  if (!game.current) game.current = opened ?? fresh();
   const s = game.current;
   const [, setV] = useState(0);
   const [ui, setUiState] = useState<UiPrefs>(() => ({ ...DEFAULT_UI, ...(loadJson<UiPrefs>(UI_KEY) ?? {}) }));
   const [tab, setTab] = useState<Tab>('brief');
   const [site, setSite] = useState<number | null>(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(notice ?? '');
   const [auto, setAuto] = useState(0);
   const [tuning, setTuning] = useState(false);
   const [settings, setSettings] = useState(false);

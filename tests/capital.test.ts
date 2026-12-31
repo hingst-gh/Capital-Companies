@@ -23,7 +23,7 @@ function checkBooks(s: GameState): void {
 /** All cash in the capital markets: no capital action may change it. Savings paid into the pool come from outside. */
 function money(s: GameState): number {
   const pool = s.capital!.pool;
-  return companiesOf(s).reduce((a, c) => a + c.ledger.cash, 0) + s.personal.cash + pool.cash + pool.distributed - pool.contributed - (s.gov?.grantsPaid ?? 0);
+  return companiesOf(s).reduce((a, c) => a + c.ledger.cash, 0) + s.personal.cash + pool.cash + pool.distributed - pool.contributed - (s.gov?.grantsPaid ?? 0) + (s.founder?.run.entryTaxPaid ?? 0);
 }
 const alone = (o: Parameters<typeof newGame>[1] = {}) => newGame(1, { rivals: false, ...o });
 const idx = (name: (typeof GRADE_NAMES)[number]) => GRADE_NAMES.indexOf(name) as Grade;
@@ -1214,6 +1214,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       advance(r, 30);
       expect(r.founder!.resets).toEqual([]);
       expect(r.credit!.grade).toBe(D);
+      r.founder!.run.freeIn = Number.MAX_SAFE_INTEGER; // the entry tax has its own tests
       expect(inject(r, 9_000_000_00)).toBeNull();
       advance(r, 6);
       expect(r.credit!.grade).toBeLessThan(D);

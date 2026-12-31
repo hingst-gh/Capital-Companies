@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import './app.css';
 import { App } from './App.tsx';
+import { openGame } from './device.ts';
 import type { GameState } from '../engine/index.ts';
 
 declare global {
@@ -8,7 +9,10 @@ declare global {
 }
 const start = (data: unknown) => {
   const saved = (data as { game?: GameState } | null)?.game ?? null;
-  createRoot(document.getElementById('root')!).render(<App restored={saved} />);
+  const { game, refused, notice } = openGame(saved);
+  createRoot(document.getElementById('root')!).render(refused
+    ? <div className="app"><p className="amber" role="alert" style={{ padding: 16 }}>{refused}. It is still on this device, unchanged.</p></div>
+    : <App opened={game} notice={notice} />);
 };
 const hot = window.claude?.hot;
 if (hot?.ready) hot.ready(start);

@@ -101,6 +101,7 @@ function InjectPanel({ s, act, onClose }: { s: GameState; act: Act; onClose: () 
   return (
     <Panel title="Put cash in" cue={`own cash ${usd(s.personal.cash)}`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E.inject(s, n * 100))}>PUT IN {usd(n * 100)}</button>}>
       <Stepper label="Amount" note={p.newShares > 0 ? `for ${count(p.newShares)} new shares` : 'yours to the company'} value={n} set={setN} step={niceStep(most)} max={most} most={most} show={(x) => '$' + count(x)} />
+      <Ln label={<>Tax on money put in <span className="muted">· the next {usd(p.freeLeft)} is free, counted over this company's life</span></>} tone={p.tax > 0 ? 'amber' : undefined}>{usd(p.tax)}</Ln>
       <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln><Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
       <Ln label="Your part of the company"><To from={pct(p.partBefore)} to={pct(p.partAfter)} tone="good" /></Ln>
       {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}

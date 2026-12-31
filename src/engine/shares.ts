@@ -384,12 +384,13 @@ export function sharesFor(x: Listing, fair: number, amount: number): number {
   return Math.max(0, fair > 0 ? Math.min(most, Math.floor(amount / (fair / x.shares))) : most);
 }
 /** The founder puts money into their public company and gets new shares for it. */
-export function injectForShares(s: GameState, amount: number): string | null {
-  const x = listingOf(s)!, n = sharesFor(x, fairValue(s), amount);
+export function injectForShares(s: GameState, amount: number, /** What reaches the company after the entry tax; the caller counts and pays the tax. */ net = amount): string | null {
+  // New shares are issued for what reaches the company.
+  const x = listingOf(s)!, n = sharesFor(x, fairValue(s), net);
   if (n < 1) return 'That is less than the price of one share';
   s.personal.cash -= amount;
-  s.personal.invested += amount;
-  payIn(s, amount);
+  s.personal.invested += net;
+  payIn(s, net);
   x.held.founder += n; x.shares += n;
   reprice(s, x);
   return null;

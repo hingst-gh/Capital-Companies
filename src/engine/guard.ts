@@ -1,8 +1,9 @@
 /** The tick as a server runs it: either the whole week happens, or none of it does. */
 import { assertCapitalConserved } from './capital.ts';
 import { assertBalanced } from './ledger.ts';
+import { cloneWorld, companiesOf } from './realm.ts';
 import type { GameState } from './state.ts';
-import { advanceTick, companiesOf } from './tick.ts';
+import { advanceTick } from './tick.ts';
 import { findBadNumbers } from './validate.ts';
 
 export type TickResult = { ok: true; state: GameState } | { ok: false; error: string };
@@ -16,7 +17,7 @@ export type TickResult = { ok: true; state: GameState } | { ok: false; error: st
  */
 export function tryAdvanceTick(s: GameState): TickResult {
   try {
-    const state = structuredClone(s);
+    const state = cloneWorld(s);
     advanceTick(state);
     const bad = findBadNumbers(state);
     if (bad.length) return { ok: false, error: `Week ${state.tick}: ${bad.slice(0, 5).join('; ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}` };

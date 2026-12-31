@@ -16,6 +16,7 @@ import { companyNameRefusal, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
+import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
 import { countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
@@ -471,10 +472,16 @@ export function inject(s: GameState, amount: number): Result {
   if (bad) return bad;
   amount = Math.round(amount);
   if (amount <= 0 || amount > s.personal.cash) return 'Not enough personal cash';
-  if (isPublic(s)) return injectForShares(s, amount); // capital-markets: for new shares at fair value
+  if (isPublic(s)) { // capital-markets: for new shares at fair value, after the entry tax
+    const refused = injectForShares(s, amount, amount - entryTax(s, amount));
+    if (!refused) takeEntryTax(s, amount);
+    return refused;
+  }
+  // What goes in above the restart allowance over the company's life pays the entry tax on its way.
+  const net = takeEntryTax(s, amount);
   s.personal.cash -= amount;
-  s.personal.invested += amount;
-  post(s.ledger, { cash: amount, paidIn: -amount }, s.cf, 'financing');
+  s.personal.invested += net;
+  if (net) post(s.ledger, { cash: net, paidIn: -net }, s.cf, 'financing');
   return null;
 }
 export function payDividend(s: GameState, amount: number): Result {

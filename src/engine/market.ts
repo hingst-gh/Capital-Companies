@@ -10,6 +10,7 @@ import { tunedRecipes } from '../data/balance.ts';
 import type { GameState } from './state.ts';
 import { buyDepth, householdDemand, sellDepth } from './economy.ts';
 import { isConsumerProduct } from '../data/households.ts';
+import { companiesOf, hasComputers, worldOf } from './realm.ts';
 
 export function macroWave(tick: number): number {
   return Math.sin((2 * Math.PI * tick) / K.macroPeriodTicks);
@@ -27,7 +28,8 @@ export function fundamental(id: ProductId, tick: number): number {
 
 /** True for a business good that can be shipped in and that no computer-run company in a realm that has them makes. A service cannot be imported. */
 export function soldAgainstImports(s: GameState, id: ProductId): boolean {
-  return !!s.rivals?.length && !s.realmMakers?.[id] && !isConsumerProduct(id) && RECIPES[id].storable;
+  // Computer-run companies do not ask the premium themselves.
+  return !s.ai && hasComputers(worldOf(s)) && !s.realmMakers?.[id] && !isConsumerProduct(id) && RECIPES[id].storable;
 }
 /**
  * What a maker's ask is multiplied by: a good sold against imports fetches the import-parity premium over the going price.
@@ -65,13 +67,13 @@ export function qualityMult(id: ProductId, quality: number): number {
 
 /** Decays pressure, folds in this tick's flows from every company and publishes next tick's prices. */
 export function refreshPrices(s: GameState): void {
-  const companies = [s, ...(s.rivals ?? [])];
+  const companies = companiesOf(s);
   for (const id of ALL_PRODUCT_IDS) {
     let sold = 0, bought = 0;
     // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
     for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
-    const joint = !!s.rivals?.length && !!s.offered;
+    const joint = companies.length > 1 && !!s.offered;
     if (joint && s.realmMakers?.[id]) {
       // Someone in the realm makes this: the price is what it really sold for, restated at standard quality.
       let qty = 0, norm = 0;

@@ -232,7 +232,7 @@ export function rivalStep(c: GameState): void {
         }
       } else if (idle && n === 1 && util < K.aiCloseBelow && c.facilities.some((x) => x !== f && x.recipe === f.recipe)) {
         // A lone building with next to no custom is sold; the company's other sites carry the product.
-        const proceeds = Math.round((f.book - f.accumDep) * K.divestRecovery);
+        const proceeds = Math.round((f.book - f.accumDep) * K.aiShrinkRecovery);
         post(l, { cash: proceeds, accumDep: f.accumDep, disposal: f.book - f.accumDep - proceeds, ppe: -f.book }, c.cf, 'investing');
         dropCrop(c, f);
         closed.push(f);
@@ -241,7 +241,7 @@ export function rivalStep(c: GameState): void {
         const cut = Math.min(n - 1, Math.max(1, Math.round(n * Math.min(K.aiShrinkMax, 1 - util / K.aiPlanUtil))));
         const share = cut / n;
         const book = Math.round(f.book * share), dep = Math.round(f.accumDep * share);
-        const proceeds = Math.round((book - dep) * K.divestRecovery);
+        const proceeds = Math.round((book - dep) * K.aiShrinkRecovery);
         post(l, { cash: proceeds, accumDep: dep, disposal: book - dep - proceeds, ppe: -book }, c.cf, 'investing');
         f.book -= book; f.accumDep -= dep; f.count = n - cut;
       }

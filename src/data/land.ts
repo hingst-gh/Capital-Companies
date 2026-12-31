@@ -57,7 +57,7 @@ export const LAND = {
   groupOverride: { C7: 'depot', M28: 'depot', T12: 'office', M29: 'yard', R10: 'yard' } as Partial<Record<ProductId, LandGroup>>,
 
   districts: {
-    downtown: { ref: 20_000_00, flat: 0, perPerson: 0.035, kinds: { service: 1.2, industrial: 0.8, farm: 0.6 }, traffic: 1.08, siteFit: 0.65 },
+    downtown: { ref: 20_000_00, flat: 0, perPerson: 0.035, kinds: { service: 0.75, industrial: 0.9, farm: 1.7 }, traffic: 1.08, siteFit: 0.65 },
     commercial: { ref: 8_000_00, flat: 0, perPerson: 0.13, kinds: { service: 1, industrial: 1, farm: 1 }, traffic: 1, siteFit: 0.65 },
     industrial: { ref: 2_500_00, flat: 0, perPerson: 3.6, kinds: { service: 0.8, industrial: 1.4, farm: 1.2 }, traffic: 0.88, siteFit: 0.65 },
     outskirts: { ref: 500_00, flat: 0, perPerson: 12, kinds: { service: 0.5, industrial: 1, farm: 4 }, traffic: 0.8, siteFit: 0.5 },

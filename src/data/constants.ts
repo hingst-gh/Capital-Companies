@@ -339,6 +339,11 @@ export const K = {
   aiShrinkBelow: 0.9,
   /** The most of a block they close in one month. */
   aiShrinkMax: 0.1,
+  /**
+   * Share of book value a computer-run company gets for buildings it closes. They sell idle sites to their peers near book.
+   * At the player's 0.7 the yearly closing and reopening of sites cost them 3.6% to 5.1% of their assets, half of what they earned.
+   */
+  aiShrinkRecovery: 0.92,
   /** A lone building running below this is sold if the company makes the product elsewhere. */
   aiCloseBelow: 0.3,
   /** They price at full cost plus this after-tax return on what the building cost. */

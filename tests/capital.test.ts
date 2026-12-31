@@ -1269,8 +1269,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       for (const { rivals } of all) for (const r of rivals) for (let from = 0; from + weeks <= WEEKS; from += 48) xs.push(yearly(r.slice(from, from + weeks).reduce((a, g) => a * g, 1) * (1 - ROUND_TRIP), weeks));
       return xs.sort((a, b) => a - b)[xs.length >> 1];
     };
-    // Before rivals paid rent for their land these floors were 8%. Their assets now earn about 5% a year, not 7%.
-    for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.06); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
+    for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.08); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
     // The same for all rivals together, each at its size.
     for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.04); expect(y).toBeLessThan(0.11); }
     F.grades.slice(0, 6).forEach((g, i) => { for (const term of F.bondTerms) expect(requiredBp(i as Grade, term)).toBeLessThan(g.returnBp); });

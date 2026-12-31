@@ -10,11 +10,11 @@ npm install
 npm run dev        # sandbox UI with the playtest clock bar
 npm test           # invariant, determinism and balance tests
 npm run typecheck
-npm run playtest   # headless balance report: 91 recipes alone, then growth strategies
+npm run playtest   # headless balance report: 96 recipes alone, then growth strategies
 npm run build      # one self-contained dist/index.html
 ```
 
-- `src/data/recipes.ts` is the designer's 91-item catalog, unmodified.
+- `src/data/recipes.ts` is the designer's 91-item catalog, unmodified, plus five products made for the government (M30 to M32, T15, T16).
 - `src/data/constants.ts` holds every tuning value. `src/data/balance.ts` derives the recipes the
   engine runs (scaled input quantities, capacity, crew size, market depth) from the two.
 - `src/engine` is pure TypeScript with no DOM imports. Money is integer cents; the ledger is

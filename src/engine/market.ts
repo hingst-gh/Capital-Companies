@@ -9,6 +9,7 @@ import { K, machineWorkLeft } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import type { GameState } from './state.ts';
 import { buyDepth, householdDemand, sellDepth } from './economy.ts';
+import { GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { companiesOf, hasComputers, worldOf } from './realm.ts';
 
@@ -77,10 +78,13 @@ export function refreshPrices(s: GameState): void {
     if (joint && s.realmMakers?.[id]) {
       // Someone in the realm makes this: the price is what it really sold for, restated at standard quality.
       let qty = 0, norm = 0;
-      for (const c of companies) { const fl = c.flows[id]; if (fl) { qty += fl.sold - (fl.gov ?? 0); norm += fl.norm ?? 0; } }
+      // A good made for the government has no other customer in the realm, so a player's sales abroad would be the whole of its
+      // price, and asking a little over it every week would walk it up without end. It follows the computer-run makers alone.
+      const makers = GOVERNMENT_SUPPLIED.has(id) ? companies.filter((c) => c.ai) : companies;
+      for (const c of makers) { const fl = c.flows[id]; if (fl) { qty += fl.sold - (fl.gov ?? 0); norm += fl.norm ?? 0; } }
       // What a maker used itself changed hands too, inside the company, at the price it asks. Without it a good that is mostly
       // used by its own makers would be priced by a handful of outside sales alone.
-      for (const c of companies) {
+      for (const c of makers) {
         const a = c.policy[id]?.askPrice, fl = c.flows[id];
         const m = a !== undefined && fl ? c.facilities.find((x) => x.recipe === id) : undefined;
         if (a === undefined || !fl || !m) continue;
@@ -96,7 +100,7 @@ export function refreshPrices(s: GameState): void {
       } else {
         // Nothing changed hands (makers used it all themselves), so the price follows what makers ask for it.
         let asks = 0, n = 0;
-        for (const c of companies) {
+        for (const c of makers) {
           const a = c.policy[id]?.askPrice;
           const m = a !== undefined ? c.facilities.find((x) => x.recipe === id) : undefined;
           // Restated at standard quality, like a sale would be.

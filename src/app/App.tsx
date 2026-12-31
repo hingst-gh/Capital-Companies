@@ -145,7 +145,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
     if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
     else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'FUNDING' }); setTab('fin'); }
     // Surveys, offers and empty land are looked after on the land screen.
-    else { setSite(null); setUi({ ops: /^(Survey found|The offer on|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
+    else { setSite(null); setUi({ ops: /^(Survey (found|of|finds)|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
   };
   const nav: [Tab, string, number][] = [['brief', 'BRIEF', s.exceptions.length], ['ops', 'OPS', opsCount], ['mkts', 'MKTS', 0], ['fin', 'FIN', finCount], ['me', 'ME', 0]];
   return (
@@ -226,13 +226,14 @@ const IS_LINES: Line[] = [
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
   { label: 'Interest', get: (x) => -x.income.interest, costUp: true },
+  { label: 'Income from bonds held', get: (x) => x.income.bondIncome, hideZero: true }, // capital-markets:
   { label: 'Loss on disposals', get: (x) => -x.income.disposal, costUp: true, hideZero: true },
   { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
   { label: 'Net income', get: (x) => x.income.netIncome, bold: true },
 ];
 const BS_LINES: Line[] = [
   { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
-  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
   { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true }, // capital-markets:
@@ -438,12 +439,15 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
     const best = where ?? b.cities.reduce((a, c) => (c.roic > a.roic + 1e-12 ? c : a), b.cities[0]).city;
     return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best), room: b.local ? b.roomByCity[best] : b.room };
   }).sort((a, b) => (where === null ? a.e.capex - b.e.capex : b.e.roic - a.e.roic)), [s, s.tick, s.facilities.length, where]);
-  const city = cityPick ?? where ?? (sel ? E.bestCityFor(s, sel) : 0);
+  // Land surveyed for this product decides the city, unless the player picked one.
+  const city = cityPick ?? where ?? (sel ? s.plots?.find((p) => p.find?.recipe === sel)?.city ?? E.bestCityFor(s, sel) : 0);
   const brief = sel ? E.buildBrief(s, sel) : null;
   const roomText = (r: number) => (r > 0.005 ? `${pct(r)} short` : r < -0.005 ? `${pct(-r)} over` : 'in balance');
   // The district and lease chosen carry over from city to city, unless the city has no such district. A plot stands in one city.
-  const plot = site?.plot && s.plots?.includes(site.plot) && site.plot.city === city ? site.plot : undefined;
-  const spot: SitePick = plot ? { ...site!, plot } : { district: sel ? (site && !site.plot && E.districtOf(s, city, site.district) ? site.district : homeDistrict(sel)) : 'industrial', tenure: site?.tenure ?? E.defaultTenure() };
+  const here = (s.plots ?? []).filter((p) => p.city === city), plot = site?.plot && here.find((p) => p.id === site.plot!.id);
+  // Until the player picks land, a plot we hold here comes first, so it is not left idle for the city to take back.
+  const held = !site && sel ? here.find((p) => p.find?.recipe === sel) ?? here.find((p) => !p.find && p.district === homeDistrict(sel)) : undefined;
+  const spot: SitePick = plot ? { ...site!, plot } : held ? { district: held.district, tenure: held.owned > 0 ? 'buy' : 'rent', plot: held } : { district: sel ? (site && !site.plot && E.districtOf(s, city, site.district) ? site.district : homeDistrict(sel)) : 'industrial', tenure: site?.tenure ?? E.defaultTenure() };
   const roiIn = (c: number) => (sel ? E.estimate(s, sel, 1, 100, true, 0, c, undefined, { district: E.districtOf(s, c, spot.district) ? spot.district : homeDistrict(sel), tenure: spot.tenure }).roic : NaN);
   const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city, undefined, spot) : null;
   const now = sel ? payNow(s, sel, city, spot) : 0;

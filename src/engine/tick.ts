@@ -20,15 +20,15 @@ import type { BuyLimit, Facility, Flow, GameState, Holding, Trade } from './stat
 import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
-import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
+import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput, governmentBudget } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
-import { GOVERNMENT_BASKET } from '../data/government.ts';
+import { GOVERNMENT_BASKET, GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
-import { drawDown, surveyStep } from './survey.ts';
+import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
@@ -399,6 +399,8 @@ function reach(s: GameState, id: ProductId, depth: number): number {
   // a small maker could ask half as much again and still sell everything it made.
   // Computer-run companies ask what their costs come to and never test this, so it binds players alone.
   if (!s.ai && o > K.importMarkup / (soldAgainstImports(s, id) ? 1 + K.importParityPremium : 1) - 1) return 0;
+  // A good that computer-run companies already make for the government has a going price: the outside book pays a player that and no more.
+  if (!s.ai && o > K.priceTieBand && GOVERNMENT_SUPPLIED.has(id) && s.realmMakers?.[id]) return 0;
   const want = depth * K.baseSellShare * Math.pow(Math.max(0.05, 1 + o), -K.askElasticity);
   return Math.floor(Math.min(want, depth * K.maxTradeShare));
 }
@@ -712,7 +714,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
   const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
   const made = done === out ? fresh : done?.qty ?? 0;
-  drawDown(s, f.recipe, f.city ?? 0, deplete(f, runs));
+  countDug(s, f.recipe, deplete(f, runs));
   if (done) {
     site.output += valueOf(made, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, done.quality)));
     flowOf(s, f.recipe).produced += made;
@@ -1031,12 +1033,12 @@ export function linkRealm(s: GameState): void {
   ensureCapital(s); // capital-markets:
   ensureHouseholds(s);
   for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; r.ground = s.ground; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player, and the week's trades stay behind. */
 export function packState(s: GameState): GameState {
-  return { ...s, trades: undefined, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, trades: undefined, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, ground: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 /** A company's empty week, or what it has traded since the last tick. */
@@ -1608,10 +1610,6 @@ export function governmentCeiling(s: GameState, id: ProductId, quality: number):
   const going = priceOf(s, id), ref = RECIPES[id].referenceUnitPriceCents;
   return Math.floor(Math.min(K.govCeilingOverGoing * going * makerPremium(s, id), K.govCeilingOverRef * ref, K.importMarkup * going, K.importMarkup * ref) * stdMult(id, quality));
 }
-/** What the government can spend on goods in a city this week: part of the household saving that is not paid into the investor pool. */
-export function governmentBudget(e: CityEconomy): number {
-  return Math.floor(K.govBuyShare * e.spending.saved * (F.poolFromSavings ? 1 - F.poolSavingsShare : 1));
-}
 /**
  * The government buys for each city from what companies have left once companies, stores and households have bought: best price
  * for the quality first, freight counted, and nothing over its ceiling. The money is household saving that would otherwise leave
@@ -1750,6 +1748,8 @@ function clearExchange(s: GameState, runs: Run[]): void {
     if (!consumer && outsideBuys(s, id)) {
       for (const o of offers) {
         const c = runs[o.r].c;
+        // Computer-run makers of government goods stay the size of the government's orders: the outside book would take twenty times as much.
+        if (c.ai && GOVERNMENT_SUPPLIED.has(id)) continue;
         const keep = hold.set(o, held(o)).get(o)!;
         sellTo(o, Math.max(0, Math.min(reach(c, id, T[id].depthMilli), o.left - keep)), true);
       }
@@ -2036,6 +2036,7 @@ export function advanceTick(s: GameState): void {
     stockShelves(runs, tick);
     runCampaigns(s, runs, tick);
   } finally { activeRuns = null; offerIndex = null; tradeLog = []; serviceYield = null; }
+  groundStep(s);
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
   governmentBuys(s, runs, tick);

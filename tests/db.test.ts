@@ -37,7 +37,7 @@ describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);
 
   it('run once, and a second run does nothing', async () => {
-    expect(await tables()).toEqual(['companies', 'founders', 'snapshots', 'ticks', 'worlds']);
+    expect(await tables()).toEqual(['companies', 'founders', 'orders', 'snapshots', 'ticks', 'worlds']);
     await createWorld(db, 1, E.newGame(1));
     expect(await migrate(db)).toEqual([]);
     expect((await loadWorld(db, 1)).state.tick).toBe(0);
@@ -80,6 +80,90 @@ describe('a world as rows', () => {
       expect(toRows(back)).toEqual(rows);
       for (const c of E.companiesOf(back)) { expect(E.worldOf(c)).toBe(back); expect(c.market).toBe(back.market); expect(c.capital).toBe(back.capital); }
     }
+  });
+
+  it('keeps land searches, the public list and land for sale, each in the row of whom it belongs to', () => {
+    const s = E.newGame(1, { personalCash: 90_000_000_00, injection: 80_000_000_00 }), other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
+    s.surveyLimit = 5;
+    expect(E.surveyLand(s, 0, 'M1', 4)).toBeNull();
+    E.advance(s, 20);
+    const [a, b] = E.surveyFinds(s);
+    expect(E.reviewSurvey(s, [{ id: a.id, tenure: 'buy' }, { id: b.id, tenure: 'buy' }])).toBeNull(); // the other two go on the public list
+    expect(E.askForPlot(s, s.plots![0].id, 50_000_00)).toBeNull();
+    expect(E.buyFromCompany(other, s, s.plots![0].id)).toBeNull();
+    expect(E.askForPlot(s, s.plots![0].id, 60_000_00)).toBeNull();
+    expect(E.surveyLand(s, 0, 'E1', 3)).toBeNull();
+    expect(s.listed).toHaveLength(2);
+    expect(s.surveys!.some((x) => x.fee! > 0)).toBe(true);
+    expect(s.ledger.surveys).not.toBe(0);
+    expect(s.plots![0]).toMatchObject({ ask: 60_000_00, find: { recipe: 'M1' } });
+    expect(other.plots!.at(-1)).toMatchObject({ from: E.keyOf(s), paid: 50_000_00, find: { recipe: 'M1' } });
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['ground', 'listed', 'nextListedId', 'usualIdle', 'owners']) { expect(shared[k]).toBeDefined(); expect(mine).not.toHaveProperty(k); }
+    for (const k of ['surveys', 'plots']) expect(mine[k]).toBeDefined();
+    expect(person.surveyLimit).toBe(5);
+    expect(mine).not.toHaveProperty('surveyLimit');
+    E.advance(s, 10); E.advance(back, 10);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
+  it('keeps what was sourced and made between two weeks with the company, and the first days and the record of wipes with the founder', () => {
+    const s = E.newGame(1);
+    E.advance(s, 3);
+    expect(E.build(s, 'M4', 0)).toBeNull();
+    expect(E.finishNow(s, { kind: 'building', id: s.facilities[0].id })).toBeNull();
+    expect(E.setMachineWant(s, s.facilities[0].id, 3)).toBeNull();
+    expect(E.sourceNow(s)).toBeNull();
+    s.account = { wipes: 1, lastWipeTick: 2 };
+    expect(s.early).toBeDefined();
+    expect(s.ahead!.length).toBeGreaterThan(0);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['early', 'ahead']) { expect(mine[k]).toBeDefined(); expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    expect(person.account).toEqual({ wipes: 1, lastWipeTick: 2 });
+    expect((person.founder as { welcomeUntil: number }).welcomeUntil).toBe(s.founder!.welcomeUntil);
+    expect(mine).not.toHaveProperty('account');
+    E.advance(s, 3); E.advance(back, 3);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
+  it('keeps shares in thousandths, bond offers, standing orders, bonds companies hold and past takeovers', () => {
+    // A saved game with a takeover and a founder who holds shares and a bond, in which another player's company now sells the player's a bond.
+    const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);
+    E.post(s.ledger, { cash: 90_000_000_00, revenue: -90_000_000_00 }, s.cf, 'operating');
+    for (const c of [s, other]) { c.credit = E.newCreditFile(s.tick); c.credit.grade = 3; }
+    other.ai!.player = true;
+    const order = { minCouponBp: 100, worstGrade: 5 as const, minFace: 0, maxFace: 10_000_000_00, maxTerm: 240, limit: 300_000_00, perIssuer: 300_000_00 };
+    expect(E.setBondOrder(s, order)).toBeNull();
+    expect(E.issueBond(other, { face: 1_000_000_00, termTicks: 240, couponBp: 700, mode: 'partial' })).toBeNull();
+    book.pool.weekLeft = 0; // the investors have nothing left for it this week
+    E.settleOffers(s, s.tick);
+    const listing = book.listings.find((x) => x.key !== 'you' && x.key !== key)!;
+    listing.issued = { tick: s.tick, n: 1234 };
+    E.assertCapitalConserved(s);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    expect(rows.world.schema).toBe(E.SAVE_SCHEMA);
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    // The book is everybody's, the order and the bonds are the company's, and the founder's own securities are the founder's.
+    expect(shared.capital).toEqual(JSON.parse(JSON.stringify(book)));
+    expect(back.capital!.offers).toMatchObject([{ issuer: key, size: 1_000_000_00, face: 700_000_00 }]);
+    expect(back.capital!.bonds.at(-1)!.held.companies).toEqual({ you: 300_000_00 });
+    expect(back.capital!.takeovers).toHaveLength(1);
+    expect(back.capital!.listings.find((x) => x.key === listing.key)!.issued).toEqual({ tick: s.tick, n: 1234 });
+    expect(mine.bondOrder).toEqual({ ...order, spent: 300_000_00 });
+    expect(Object.values(mine.bondsOwned as object)).toEqual([{ face: 300_000_00, cost: 300_000_00 }]);
+    expect((mine.ledger as Record<string, number>).bondsHeld).toBe(300_000_00);
+    expect(person.personal).toEqual(JSON.parse(JSON.stringify(s.personal)));
+    expect(Object.keys(s.personal.portfolio!.shares).length).toBeGreaterThan(0);
+    for (const k of ['bondOrder', 'bondsOwned']) expect(shared).not.toHaveProperty(k);
+    // Loading a world stored in today's shape converts nothing again, and it plays on the same.
+    E.advance(s, 13); E.advance(back, 13);
+    expect(packed(back) === packed(s)).toBe(true);
+    E.assertCapitalConserved(back);
   });
 
   it('has one row for the world, one for each company and one for each founder', () => {
@@ -235,10 +319,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
 });
 
 describe('the browser game', () => {
-  it('never reaches the database code', () => {
+  it('never reaches the database or server code', () => {
     const src = new URL('../src/', import.meta.url).pathname;
-    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('db/'));
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    expect(files.filter((f) => /from '(pg|@electric-sql\/[^']*|[^']*\/db\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    expect(files.filter((f) => /from '(pg|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
   });
 });

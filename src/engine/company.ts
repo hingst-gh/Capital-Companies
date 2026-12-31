@@ -23,7 +23,7 @@ import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit, shelfStockCost } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
-import { outlook } from './survey.ts';
+import { averageFind } from './survey.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -337,15 +337,20 @@ export function capacityOf(f: Facility, tick: number): number {
   return Math.min(f.reserve ?? Infinity, Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick) * physicalFactor(f)));
 }
 
+/** Share of its crew a building keeps on: a skeleton while it is paused or its fields rest, nobody once its deposit is dug out. */
+export function crewKept(f: Facility): number {
+  if (f.reserve === 0 && (f.reserve0 ?? 0) > 0) return 0;
+  return f.paused || f.resting ? 0.3 : 1;
+}
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
   const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.stance];
-  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1));
+  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * crewKept(f));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * crewKept(f);
 }
 
 /** Admin overhead as a share of payroll and base overhead, by load against the Complexity cap. */
@@ -462,20 +467,40 @@ export function clearance(s: GameState, failed = false): { land: number; total: 
   for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
   return { land, total: Math.max(0, Math.round(factor * K.resetAssetFloor * built) + Math.round(factor * (laneWorth?.(s) ?? 0))) + land };
 }
+/** capital-markets: what the bonds a company holds are worth: at this week's prices, or at the part lenders count of them. */
+export function heldBondsWorth(s: GameState, how: 'price' | 'lenders'): number {
+  let sum = 0;
+  for (const [id, h] of Object.entries(s.bondsOwned ?? {})) {
+    const b = s.capital?.bonds.find((x) => x.id === Number(id));
+    if (b) sum += Math.floor(h.face * (how === 'price' ? b.mark ?? 1 : F.heldBondShare[b.grade ?? b.gradeAtIssue]));
+  }
+  return sum;
+}
+/**
+ * capital-markets: the bonds held that a company paid for itself: what lenders count of them, less everything it owes that carries
+ * interest. Lenders ignore the rest, so borrowing to lend lifts neither a rating nor a limit. Negative when debt is larger.
+ */
+function ownHeldBonds(s: GameState): number {
+  const l = s.ledger;
+  return s.bondsOwned ? heldBondsWorth(s, 'lenders') + l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan : 0;
+}
 /** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
 export function borrowingBase(s: GameState): number {
-  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory;
+  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory + F.heldBondLtv * Math.max(0, ownHeldBonds(s)); // capital-markets: the last one
 }
 export function creditLimit(s: GameState): number {
   return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
 }
 export function creditAvailable(s: GameState): number {
-  const line = creditLimit(s) + s.ledger.revolver;
+  let line = creditLimit(s) + s.ledger.revolver;
+  // capital-markets: drawing the line uses up what the bonds held add to it, so less is left than the limit shows.
+  const held = ownHeldBonds(s), part = ltvMult(s.credit?.grade) * F.heldBondLtv;
+  if (held > 0 && line > 0) line = Math.floor(line / (1 + part) <= held ? line / (1 + part) : line - part * held);
   return Math.max(0, s.ledger.bonds + s.ledger.acquisitionLoan < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds and a takeover loan use up part of the debt cap
 }
 /** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
 export function creditAssets(s: GameState): number {
-  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
+  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash) + Math.max(0, ownHeldBonds(s));
 }
 /** capital-markets: how far the credit line, bonds and takeover loan together are below the most the rating allows. Negative when over it. */
 export function debtRoom(s: GameState): number {
@@ -485,9 +510,9 @@ export function debtRoom(s: GameState): number {
 let portfolioWorth: ((s: GameState) => number) | null = null;
 export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
-  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
+  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land + s.ledger.surveys
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
-    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan; // capital-markets:
+    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan + s.ledger.bondsHeld; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
   const own = s.capital?.listings.find((x) => x.key === 'you');
   return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);
@@ -583,7 +608,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
+  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, averageFind(s, recipe));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;

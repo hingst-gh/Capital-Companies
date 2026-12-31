@@ -42,7 +42,7 @@ for (const { id, roic, r } of rows) {
   );
 }
 const sorted = [...rows].sort((a, b) => a.roic - b.roic);
-console.log(`\nROIC min ${pct(sorted[0].roic)} (${sorted[0].id}), median ${pct(sorted[45].roic)}, max ${pct(sorted[90].roic)} (${sorted[90].id}); negative: ${rows.filter((r) => r.roic < 0).map((r) => r.id).join(' ') || 'none'}`);
+console.log(`\nROIC min ${pct(sorted[0].roic)} (${sorted[0].id}), median ${pct(sorted[sorted.length >> 1].roic)}, max ${pct(sorted.at(-1)!.roic)} (${sorted.at(-1)!.id}); negative: ${rows.filter((r) => r.roic < 0).map((r) => r.id).join(' ') || 'none'}`);
 for (const tier of ['A', 'B', 'C', 'D', 'E']) {
   const rs = rows.filter((r) => T[r.id].tier === tier).map((r) => r.roic).sort((a, b) => a - b);
   console.log(`  tier ${tier}: n=${rs.length} min ${pct(rs[0])} median ${pct(rs[Math.floor(rs.length / 2)])} max ${pct(rs[rs.length - 1])}`);

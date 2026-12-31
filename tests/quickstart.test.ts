@@ -5,6 +5,7 @@ import type { ProductId } from '../src/data/recipes.ts';
 import { F } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState, SourcePreview } from '../src/engine/index.ts';
+import { fresh as played } from './orderCases.ts';
 
 const copy = (s: GameState): GameState => E.cloneWorld(s);
 const saved = (s: GameState): unknown => JSON.parse(JSON.stringify(E.packState(s)));
@@ -563,6 +564,27 @@ describe('production after source now', () => {
   });
 });
 
+describe('a takeover between two ticks', () => {
+  it('takes over what the bought company sold early, and the buyer\'s own goods made ahead stay whole', () => {
+    const s = plenty();
+    expect(E.sourceNow(s)).toBeNull();
+    const target = s.rivals!.find((c) => c.early)!, x = E.listingOf(s, E.keyOf(target))!, sold = target.early!, mine = { ...s.early! }, others = x.held.pool;
+    expect(sold.revenue).toBeGreaterThan(0);
+    expect(s.ahead!.length).toBeGreaterThan(0);
+    // It stands for another player's company, all of it held by investors, so it is paid for in new shares alone.
+    target.ai!.player = true;
+    expect(E.takeoverRefusal(s, s, target)).toBeNull();
+    const deal = E.takeOver(s, s, target);
+    expect(deal).toMatchObject({ toFounder: 0, listed: true });
+    expect(deal.newShares.pool).toBeGreaterThan(0);
+    expect(others).toBe(x.shares);
+    expect([s.early!.revenue, s.early!.pretax]).toEqual([mine.revenue + sold.revenue, mine.pretax + sold.pretax]);
+    sound(s);
+    E.advance(s, 4);
+    sound(s);
+  });
+});
+
 describe('a complete wipe', () => {
   /** A founder with a company, land, a loan, shares and bonds of others, a course and some skill. */
   function settled(): GameState {
@@ -575,6 +597,7 @@ describe('a complete wipe', () => {
     const c = s.rivals!.find((r) => E.shareTradeQuote(s, E.keyOf(r), 100, 'buy').error === null)!;
     expect(E.buyShares(s, E.keyOf(c), 100)).toBeNull();
     const issuer = s.rivals!.find((r) => { r.credit = { ...r.credit!, grade: 3, provisional: false }; const o = { face: 200_000_00, termTicks: F.bondTerms[0], couponBp: 0, mode: 'partial' as const }; return E.issueBond(r, { ...o, couponBp: E.bondQuote(r, o).floorBp + 25 }) === null; })!;
+    E.advance(s, 1); // an offer sells in the week after
     const b = s.capital!.bonds.find((x) => x.issuer === E.keyOf(issuer))!;
     expect(E.buyBond(s, b.id, 10_000_00)).toBeNull();
     expect(E.enroll(s, 'MANUFACTURING_LOGISTICS', 1)).toBeNull();
@@ -621,6 +644,56 @@ describe('a complete wipe', () => {
     s.capital!.pool.contributed -= s.capital!.pool.cash; s.capital!.pool.cash = 0; s.capital!.pool.weekLeft = 0;
     expect(E.wipeAccount(s, { confirmName: 'Old Works' })).toBeNull();
     expect(s.capital!.listings.every((x) => x.held.personal === 0)).toBe(true);
+    sound(s);
+  });
+  it('leaves nothing behind of a public company with bonds, holdings, orders, searches and other shareholders', () => {
+    const s = played({ args: () => [], listed: true }), book = s.capital!, x = E.listingOf(s)!, quiet = s.rivals![0];
+    // What the new markets add: thousandths of shares, bonds the company holds, a standing order, an open offer, shareholders of other realms.
+    expect(E.buyShares(s, 'Quiet Co', 1_234)).toBeNull();
+    const terms = { face: 200_000_00, termTicks: F.bondTerms[0], couponBp: 0, mode: 'partial' as const };
+    expect(E.issueBond(s, { ...terms, couponBp: E.bondQuote(s, terms).floorBp })).toBeNull();
+    expect(E.setBondOrder(s, { minCouponBp: 100, worstGrade: 5, minFace: 0, maxFace: 1_000_000_00, maxTerm: F.bondTerms[1], limit: 500_000_00, perIssuer: 200_000_00 })).toBeNull();
+    x.held.pool -= 500; x.held.others = 500;
+    s.surveyLimit = 5;
+    sound(s);
+    expect([Object.keys(s.bondsOwned!).length, book.offers!.length, s.surveys!.length]).toEqual([1, 1, 1]);
+    expect(book.bonds.some((b) => b.issuer === 'you')).toBe(true);
+    expect(s.ledger.surveys).toBeGreaterThan(0);
+    const p = E.wipePreview(s), before = copy(s);
+    expect(p.windUp.heldBonds).toBeGreaterThan(0);
+    expect(p.windUp.outside).toBeGreaterThan(0);
+    expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull();
+    sound(s);
+    expect(s.gov!.wipedOut).toBe(p.discarded);
+    expect(book.others).toBeGreaterThan(before.capital!.others ?? 0);
+    expect(E.listingOf(s)).toMatchObject({ public: false, held: { pool: 0, personal: 0 }, poolCost: 0 });
+    expect(E.listingOf(s)!.held.others).toBeUndefined();
+    expect(book.listings.every((y) => y.held.personal === 0)).toBe(true);
+    expect(book.bonds.map((b) => [b.issuer, b.held.personal, b.held.companies])).toEqual([['Quiet Co', 0, undefined]]);
+    expect(book.offers).toEqual([]);
+    expect([s.bondsOwned, s.bondOrder, s.surveyLimit, s.credit!.missed, s.takeoverLoan, s.early, s.ahead]).toEqual(Array(7).fill(undefined));
+    expect(s.surveys).toEqual([]);
+    expect(s.ledger).toEqual(E.newGame(1, { rivals: false }).ledger);
+    expect(s.founder!.run).toMatchObject({ putIn: K.startingInjection });
+    expect([s.founder!.run.grant, s.founder!.run.freeIn, s.founder!.run.entryTaxPaid, s.founder!.taxedCash]).toEqual(Array(4).fill(undefined));
+    expect(quiet.ledger).toEqual(before.rivals![0].ledger);
+    E.advance(s, 14);
+    sound(s);
+  });
+  it('pays another player\'s company its part of the bonds it holds', () => {
+    const s = played({ args: () => [] }), quiet = s.rivals![0], b = s.capital!.bonds.find((x) => x.issuer === 'you')!, part = 50_000_00;
+    E.clearHeldBonds(s);
+    quiet.ai!.player = true;
+    E.post(quiet.ledger, { bondsHeld: part, cash: -part }, quiet.cf, 'investing');
+    b.held.pool -= part; b.poolCost -= part; b.held.companies = { 'Quiet Co': part }; s.capital!.pool.cash += part;
+    quiet.bondsOwned = { [b.id]: { face: part, cost: part } };
+    sound(s);
+    const cash = quiet.ledger.cash;
+    expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull();
+    sound(s);
+    expect(quiet.ledger.cash).toBeGreaterThan(cash);
+    expect(quiet.bondsOwned).toBeUndefined();
+    E.advance(s, 4);
     sound(s);
   });
   it('brings the first days back, which a reset does not', () => {

@@ -22,7 +22,7 @@ import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
 import { fitOf } from './districts.ts';
-import { gradeOutlook, outlook } from './survey.ts';
+import { averageFind, countSearch, findGrade, findSize } from './survey.ts';
 
 export { isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek };
 
@@ -184,19 +184,18 @@ export function averageReserve(id: ProductId, level: number): number {
   const years = isRenewable(id) ? K.renewableYears : K.reserveYears;
   return Math.round(tunedRecipes()[id].capacityMilli * Math.pow(level, K.capacityGamma) * K.ticksPerYear * years);
 }
-/** The prospecting roll for a deposit's size: between the two spread factors times the average, less as the city's ore runs out. */
-export function rollReserve(c: GameState, id: ProductId, level: number, sites: number, city: number): number {
-  const [lo, hi] = K.reserveSizeSpread;
-  // Computer-run blocks stand for many deposits, so theirs are average.
-  const size = c.ai ? 1 : lo + (hi - lo) * nextRandom(c);
-  return Math.round(averageReserve(id, level) * sites * size * outlook(c, id, city));
+/** The prospecting roll for a deposit's size (see `findSize`). A living stock keeps its plain spread. */
+export function rollReserve(c: GameState, id: ProductId, level: number, sites: number): number {
+  // Computer-run blocks stand for many deposits, so theirs are what the average find is today.
+  return Math.round(averageReserve(id, level) * sites * (c.ai ? averageFind(c, id) : findSize(c, id, nextRandom(c))));
 }
-/** The roll for the grade of a piece of land: 0.3 to 1, and less where the city's best ground is already dug. */
-export function rollGrade(c: GameState, id: ProductId, city: number): number { return (0.3 + 0.7 * nextRandom(c)) * gradeOutlook(c, id, city); }
+/** The roll for the grade of a piece of land (see `findGrade`). */
+export function rollGrade(c: GameState, id: ProductId): number { return findGrade(c, id, nextRandom(c)); }
 /** Opens the deposit under a new building: the one a survey found there, or a roll. */
 export function openDeposit(c: GameState, f: Facility, found?: number): void {
   if (!isExtraction(f.recipe)) return;
-  f.reserve0 = found ?? rollReserve(c, f.recipe, f.level, sitesOf(f), f.city ?? 0);
+  f.reserve0 = found ?? rollReserve(c, f.recipe, f.level, sitesOf(f));
+  if (found === undefined) countSearch(c, f.recipe, sitesOf(f));
   f.reserve = f.reserve0;
   f.reserveSites = sitesOf(f);
   // Part of what the building cost was finding this deposit.
@@ -252,8 +251,9 @@ export function startProspect(c: GameState, f: Facility): boolean {
   post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
   f.book += cost;
   // Computer-run blocks keep an average grade; a player's find is a fresh roll.
-  const site = c.ai ? f.site : rollGrade(c, f.recipe, f.city ?? 0);
-  f.prospect = { ticksLeft: K.prospectTicks, site, reserve: rollReserve(c, f.recipe, f.level, sitesOf(f), f.city ?? 0), cost };
+  const site = c.ai ? f.site : rollGrade(c, f.recipe);
+  f.prospect = { ticksLeft: K.prospectTicks, site, reserve: rollReserve(c, f.recipe, f.level, sitesOf(f)), cost };
+  countSearch(c, f.recipe, sitesOf(f));
   return true;
 }
 
@@ -286,9 +286,9 @@ export function siteGrade(f: Facility): number {
   if (isExtraction(f.recipe)) return depositGrade(f);
   return f.site;
 }
-/** What the physical rules cost a building in a normal week, for estimates: soil upkeep on revenue, the next deposit on build cost. Where finds are smaller (`outlook` under 1) they come round sooner. */
-export function physicalUpkeep(id: ProductId, weeklyRevenue: number, buildCost: number, outlook = 1): number {
-  return weeklyRevenue * soilUpkeepShare(id) + (buildCost * depletionCapexShare(id)) / K.ticksPerYear / outlook;
+/** What the physical rules cost a building in a normal week, for estimates: soil upkeep on revenue, the next deposit on build cost. Where the average find is smaller (`size` under 1) the next search comes round sooner. */
+export function physicalUpkeep(id: ProductId, weeklyRevenue: number, buildCost: number, size = 1): number {
+  return weeklyRevenue * soilUpkeepShare(id) + (buildCost * depletionCapexShare(id)) / K.ticksPerYear / size;
 }
 /** What a block that starts in another city must not take along: it opens new ground there. Nothing changes before deposits are first counted. */
 export function newGround(f: Facility): Partial<Facility> {
@@ -322,7 +322,7 @@ export function beginPhysical(c: GameState): void {
       // The block grew or shrank: sites added come with the deposits still to be found there, sites closed take their share with them.
       const was = f.reserveSites ?? n;
       if (n < was || was <= 0) { const share = was > 0 ? n / was : 0; f.reserve = Math.round(f.reserve * share); f.reserve0 = Math.round(f.reserve0 * share); }
-      const each = averageReserve(f.recipe, f.level) * outlook(c, f.recipe, f.city ?? 0);
+      const each = averageReserve(f.recipe, f.level) * averageFind(c, f.recipe);
       if (was <= 0) { f.reserve0 = Math.round(each * n); f.reserve = f.reserve0; }
       else if (n > was) { const add = Math.round(each * (n - was)); f.reserve += add; f.reserve0 += add; }
       f.reserveSites = n;
@@ -338,9 +338,9 @@ export function beginPhysical(c: GameState): void {
     }
     if (isRenewable(f.recipe) || f.buildTicksLeft > 0) continue;
     const left = reserveLeft(f);
-    if (!f.prospect && left <= K.autoProspectAt && (c.ai || f.autoProspect) && (c.ai || prospectCost(f) <= c.ledger.cash)) startProspect(c, f);
+    if (!f.prospect && left <= K.autoProspectAt && (c.ai || f.autoProspect) && prospectCost(f) <= c.ledger.cash) startProspect(c, f);
     if (c.ai || f.prospect) continue;
-    if (left <= 0) c.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit is exhausted`, note: 'Nothing is left to dig. Prospect a new deposit or sell the building.', amount: prospectCost(f) });
+    if (left <= 0) c.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit is exhausted`, note: 'Nothing is left to dig and the crew has been let go. Prospect a new deposit or sell the building.', amount: prospectCost(f) });
     else if (left <= K.autoProspectAt) c.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit ${Math.round(left * 100)}% left`,
       note: `Output falls once less than ${Math.round(K.reserveTailShare * 100)}% is left. A search for a new deposit takes ${K.prospectTicks} weeks.`, amount: prospectCost(f) });
   }

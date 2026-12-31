@@ -34,8 +34,6 @@ export interface City {
   districts?: Partial<Record<DistrictId, District>>;
   /** What grows here at full yield (see `climateYield`). */
   climate?: Climate;
-  /** Each mineral the city was given and what has not been dug yet, in milli-units (see survey.ts). */
-  ore?: Partial<Record<ProductId, { size: number; left: number }>>;
   /** Net people who moved here from other cities, counted in the opening population's terms (see migration.ts). */
   moved?: number;
 }

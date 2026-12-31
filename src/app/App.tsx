@@ -338,7 +338,7 @@ function siteTag(s: GameState, f: Facility): { text: string; tone: string } | nu
   if (f.paused) return { text: 'paused', tone: 'muted' };
   if (f.lastNote.startsWith('Short')) return { text: 'input short', tone: 'bad' };
   if (f.lastNote.startsWith('Limited')) return { text: 'weak demand', tone: 'amber' };
-  if (E.usesMachines(f.recipe) && f.condition < f.maintFloor - 0.02) return { text: 'cond < floor', tone: 'bad' };
+  if (f.machines?.some((m) => m.n > 0 && m.q < K.machineWarnQ)) return { text: 'machine failing', tone: 'bad' };
   const p = sitePeriod(s, 4);
   if (E.siteResult(s, f, p.from, p.to).contribution < 0) return { text: 'losing money', tone: 'bad' };
   return null;
@@ -371,7 +371,7 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
                   <tr key={f.id} className="tap" onClick={() => openSite(f.id)}>
                     <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}</span><br /><span className="tag muted">{RECIPES[f.recipe].name} · {cityName(s, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
                     <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil) : '—'}</td>
-                    <td className={E.usesMachines(f.recipe) && f.condition < f.maintFloor - 0.02 ? 'bad' : ''}>{E.usesMachines(f.recipe) ? pct(f.condition) : `soil ${pct(E.soilOf(f))}`}</td>
+                    <td className={(f.machineQ ?? K.marketQuality) < K.machineWarnQ ? 'bad' : ''}>{E.usesMachines(f.recipe) ? (E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none') : `soil ${pct(E.soilOf(f))}`}</td>
                     <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? k(r.contribution) : '—'}</td>
                     <td className="muted"><Chev /></td>
                   </tr>
@@ -415,7 +415,7 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
     ['Return on book', (r) => pct(r.returnOnBook, 1), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
     ['Employees', (_r, f) => E.headcount(f).toFixed(1)], ['Hours a week', (_r, f) => E.weeklyHours(f).toFixed(0)],
     ['Machines', (_r, f) => (E.usesMachines(f.recipe) ? String(E.machineCount(f)) : 'none')],
-    ['Utilisation', (_r, f) => pct(f.lastUtil)], ['Condition', (_r, f) => (E.usesMachines(f.recipe) ? pct(f.condition) : `soil ${pct(E.soilOf(f))}`)],
+    ['Utilisation', (_r, f) => pct(f.lastUtil)], ['Machines Q', (_r, f) => (E.usesMachines(f.recipe) ? (E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none') : `soil ${pct(E.soilOf(f))}`)],
   ];
   return (
     <>
@@ -941,7 +941,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       )}
       <div className="kpis">
         <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
-        {E.usesMachines(f.recipe) ? <Kpi label="Cond" value={pct(f.condition)} sub={`floor ${pct(f.maintFloor)}`} /> : <Kpi label="Soil" value={pct(E.soilOf(f))} sub={`found at ${pct(f.site)}`} />}
+        {E.usesMachines(f.recipe) ? <Kpi label="Machines" value={E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none'} sub={`upkeep ${pct(f.maintFloor)}`} /> : <Kpi label="Soil" value={pct(E.soilOf(f))} sub={`found at ${pct(f.site)}`} />}
         <Kpi label="Q out" value={f.lastQuality ? f.lastQuality.toFixed(0) : '—'} sub={`${E.isCrop(f.recipe) ? 'soil' : E.isExtraction(f.recipe) ? 'grade' : 'site'} ${pct(E.siteGrade(f))}`} />
         <Kpi label="Employees" value={E.headcount(f).toFixed(1)} sub={`${E.weeklyHours(f).toFixed(0)} h/wk`} />
       </div>
@@ -966,6 +966,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
           const norm = E.normalMachines(f.recipe, f.level), want = f.machineWant ?? Math.round(all), groups = f.machines ?? [];
           const fmtN = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
+          const below = E.replaceBelowOf(f), weakest = groups.filter((m) => m.n > 0).sort((a, b) => a.q - b.q)[0];
           const mq = f.machineQ ?? K.marketQuality, pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * 0.02));
           const offers = E.inputOffers(s, oem, f.city ?? 0), ok = offers.filter((o) => E.offerPasses(oem, o, E.machineLimits(f)));
           const cheapest = offers.length ? Math.min(...offers.map((o) => o.unit + o.freight)) : RECIPES[oem].referenceUnitPriceCents;
@@ -975,10 +976,23 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= Math.ceil(all - 0.01)} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
                 <button className="step" aria-label="Hold more machines" disabled={want >= norm * K.machineMaxMultiple} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
-              {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>cond. {pct(f.condition)} · Q{mq.toFixed(0)} · carry {pct(E.machineHoursFactor(f))} of rated hours</span></div>}
-              {groups.length > 1 && groups.map((m, gi) => <div className="kv pad muted" key={gi} style={{ fontSize: 11 }}><span>{fmtN(m.n)} at {pct(m.c)}{` · ${pct(E.machineHours(m.q, m.c))} of rated hours`}</span><span>Q{m.q.toFixed(0)} · {Math.round((1 - m.c) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used</span></div>)}
-              {all >= 0.01 && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.sellMachine(s, f.id))}>sell the most worn machine for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
-              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{pct(E.weeklyWear(f, 1), 2)} a week each</span></div>}
+              {(() => {
+                // Basic or worn machines carry fewer hours each, so a full crew can need more of them than the normal count.
+                const each = all >= 0.01 ? working / all : quote ? E.machineHours(quote.quality) : 1;
+                const full = Math.min(norm * K.machineMaxMultiple, Math.ceil((norm * Math.max(1, staff / 100)) / Math.max(0.2, each) - 0.01));
+                return want >= norm && full > want ? <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, full))}>hold {full} so the whole crew has a machine</button></div> : null;
+              })()}
+              {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>Q{mq.toFixed(0)} on average · carry {pct(E.machineHoursFactor(f))} of rated hours</span></div>}
+              {groups.length > 1 && groups.map((m, gi) => <div className="kv pad muted" key={gi} style={{ fontSize: 11 }}><span>{fmtN(m.n)} at Q{m.q.toFixed(0)}{m.q < below ? <span className="amber"> · due for replacement</span> : ''}</span><span>{pct(E.machineHours(m.q))} of rated hours · trade-in ${k(E.tradeInValue(s, f, m.q))} each</span></div>)}
+              {all >= 0.01 && weakest && <div className="pad" style={{ paddingTop: 0 }}>
+                {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} at the week's close · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
+                  : quote && quote.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{quote.quality.toFixed(0)} for about ${k(quote.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
+                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the limits below</span>}
+                {' · '}<button className="lnk" onClick={() => act(E.sellMachine(s, f.id))}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
+              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades a machine in for a new one once it falls under this quality, if a better one is on offer within the limits · a machine breaks for good at nothing</span></span>
+                <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
+                <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
+              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
               <div className="ctl"><span><span className="t1">Machine target Q</span><span className="t2">lowest quality of machine or part this building buys · {ok.length} of {offers.length} offers in reach · installed Q{mq.toFixed(0)}, standard is Q{K.marketQuality}</span></span>
                 <button className="step" aria-label="Lower machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) - 5 }))}>−</button><span className="v">{f.machineMinQ ? `Q${f.machineMinQ}` : 'any'}</span>
                 <button className="step" aria-label="Raise machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) + 5 }))}>+</button></div>
@@ -998,9 +1012,9 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
         {E.usesMachines(f.recipe) && <>
-        <div className="ctl"><span><span className="t1">Condition floor</span><span className="t2">overhaul machines below this</span></span>
-          <button className="step" aria-label="Lower floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
-          <button className="step" aria-label="Raise floor" onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
+        <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
+          <button className="step" aria-label="Lower upkeep" disabled={f.maintFloor <= 0} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
+          <button className="step" aria-label="Raise upkeep" disabled={f.maintFloor >= 1} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
         </>}
         {def.qualityWeights.agChem !== undefined && (
           <div className="ctl"><span><span className="t1">Farm chemicals</span><span className="t2">optional input, lifts crop quality</span></span><span /><span className="v">{f.useOptional ? 'on' : 'off'}</span>

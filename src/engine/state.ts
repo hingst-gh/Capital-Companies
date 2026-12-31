@@ -37,7 +37,7 @@ export interface Facility {
    * The machines installed, each group wearing on its own: how many, their quality, their condition 0 to 1.
    * Present on a player's building, which is built empty. `condition` and `machineQ` are then the pooled averages.
    */
-  machines?: { n: number; q: number; c: number; /** What one of them cost, in cents. */ v?: number; /** Depreciation charged on the group so far, in cents. */ d?: number }[];
+  machines?: { n: number; /** Its quality now: the one number that sets its hours, wear and worth. */ q: number; /** Old saves only: condition, folded into q on load. */ c?: number; /** Quality points worn this week, before upkeep. */ w?: number; /** What one of them cost, in cents. */ v?: number; /** Depreciation charged on the group so far, in cents. */ d?: number }[];
   /**
    * Enterprise SaaS for a building that runs on computers: percent more hours than its working computers carry that it may
    * cover with rented seats, and the Employees' worth of seats live this week. A top-up, never a stand-in for computers.
@@ -46,6 +46,12 @@ export interface Facility {
   saasLive?: number;
   /** Machines this building should hold. It buys up to this many at the week's close, within its own limits. */
   machineWant?: number;
+  /** Replace machines that fall under this quality, trading them in. Undefined = the default, 0 = never. */
+  replaceBelowQ?: number;
+  /** Machines to trade in for new ones at the coming week's close, weakest first. */
+  replaceNow?: number;
+  /** Machines traded in for new ones at the last close. */
+  traded?: number;
   /** Average quality of the machines installed. */
   machineQ?: number;
   /** This building's own limits when it buys machines or parts: lowest quality to accept, highest price per unit in cents. */

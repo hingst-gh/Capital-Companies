@@ -15,7 +15,7 @@
  */
 import { RECIPES, ALL_PRODUCT_IDS } from './recipes.ts';
 import type { ProductId, RecipeDefinition } from './recipes.ts';
-import { K, tuningVersion, wearRateAt } from './constants.ts';
+import { K, tuningVersion, machineCostRate } from './constants.ts';
 import type { TierKey } from './constants.ts';
 import { LABOR } from './labor.ts';
 
@@ -143,7 +143,7 @@ function economics(id: ProductId) {
   const complexityT = Math.min(1, Math.max(0, (def.baseStudyTicks - 4) / 44));
   const targetRoic = ov.targetRoic ?? K.roicAtSimplest + (K.roicAtHardest - K.roicAtSimplest) * complexityT;
   // Yearly costs that scale with capex rather than revenue.
-  const capexCosts = (usesMachines(id) ? wearRateAt(K.defaultMaintFloor) * K.ticksPerYear * K.restoreCostShareOfCapex : 0)
+  const capexCosts = (usesMachines(id) ? machineCostRate() * K.ticksPerYear * K.restoreCostShareOfCapex : 0)
     + K.ticksPerYear / K.depreciationTicks + K.propertyTaxRate;
   const spread = 1 + K.defaultBidPremium / 2;
   return { def, tier, t, ov, revenue, catalogCost, material, share, qm, targetRoic, capexCosts: capexCosts + depletionCapexShare(id), spread, soilShare: soilUpkeepShare(id) + cropCarryShare(id, targetRoic) };

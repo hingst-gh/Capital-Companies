@@ -5,7 +5,7 @@
  */
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { K } from '../data/constants.ts';
+import { K, machineWorkLeft } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import type { GameState } from './state.ts';
 import { buyDepth, householdDemand, sellDepth } from './economy.ts';
@@ -42,7 +42,12 @@ export function priceIn(s: GameState, id: ProductId, city: number): number {
   return s.market.cityPrice?.[id]?.[city] ?? priceOf(s, id);
 }
 
+/** Products that are some building's machines. */
+const EQUIPMENT = new Set<string>(ALL_PRODUCT_IDS.map((id) => RECIPES[id].maintenanceOemId));
+export function isEquipment(id: ProductId): boolean { return EQUIPMENT.has(id); }
 export function qualityMult(id: ProductId, quality: number): number {
+  // Below standard a machine is worth the work left in it, which falls far faster than an ordinary good's price.
+  if (quality < K.marketQuality && EQUIPMENT.has(id)) return Math.max(0.01, machineWorkLeft(quality));
   const ps = RECIPES[id].prestigeSensitivity;
   return 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * ps);
 }

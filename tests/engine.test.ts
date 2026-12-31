@@ -14,7 +14,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
-import { setMachineLimits, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { setMachineLimits, setReplaceBelow, replaceMachines, tradeInValue, importUnitPrice, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -54,11 +54,11 @@ function build(s: GameState, recipe: Parameters<typeof buildEmpty>[1], city?: nu
   if (r === null) { const f = s.facilities[s.facilities.length - 1]; setMachineWant(s, f.id, normalMachines(f.recipe, f.level)); }
   return r;
 }
-/** The condition at which a standard machine carries exactly its rated hours. */
-const R = K.machineRatedCondition;
-/** Puts a building's machines in one known state. */
-function machinesAt(f: GameState['facilities'][number], c: number, q = K.marketQuality, n = normalMachines(f.recipe, f.level)): void {
-  f.machines = [{ n, q, c }];
+/** The quality at which a machine carries exactly its rated hours. */
+const RQ = K.machineRatedQ;
+/** Puts a building's machines at one quality. */
+function machinesAt(f: GameState['facilities'][number], q: number, n = normalMachines(f.recipe, f.level)): void {
+  f.machines = [{ n, q }];
   poolMachines(f);
 }
 import { wearSoil, qualityWeightsOf, buildCostCents, usesMachines, soilYield, peakerUnits, setSoilCare, prospect, setPeaker, growthTicks, soilOf, cropInGround, reserveLeft, depositGrade, reserveFactor, prospectCost, seasonalDemand, soilUpkeepShare, depletionCapexShare, averageReserve, capacityOf as capacityNow, weeklyWages as wagesNow } from '../src/engine/index.ts';
@@ -345,15 +345,15 @@ describe('machines', () => {
     const f = s.facilities[0];
     const n = normalMachines('F18', 1);
     expect(machineCount(f)).toBeCloseTo(n, 6);
-    machinesAt(f, R);
+    machinesAt(f, RQ);
     const before = weeklyWear(f, 1);
-    expect(before).toBeCloseTo(wearRateAt(R), 9);
+    expect(before).toBeCloseTo(wearRateAt(RQ / K.marketQuality), 9);
     const book = f.book;
     expect(setMachineWant(s, f.id, n + 1)).toBeNull();
     advance(s, 1);
     expect(machineCount(f)).toBeCloseTo(n + 1, 6);
     expect(f.book).toBeGreaterThan(book);
-    machinesAt(f, R, K.marketQuality, n + 1);
+    machinesAt(f, RQ, n + 1);
     expect(weeklyWear(f, 1)).toBeCloseTo((before * n) / (n + 1), 9);
     expect(weeklyWear(f, 0.5)).toBeCloseTo(weeklyWear(f, 1) / 2, 9);
     expect(setMachineWant(s, f.id, n * K.machineMaxMultiple + 1)).not.toBeNull();
@@ -365,25 +365,26 @@ describe('machines', () => {
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
     const n = normalMachines('F18', 1);
-    machinesAt(f, R);
+    machinesAt(f, RQ);
     const normal = capacityOf(f, s.tick);
     // More crew than machines makes nothing more.
     configure(s, f.id, { staffPct: 130 });
     expect(capacityOf(f, s.tick)).toBe(normal);
     // Another machine lets more of the crew work.
     const hours = machineHoursCap(f);
-    machinesAt(f, R, K.marketQuality, n + 1);
+    machinesAt(f, RQ, n + 1);
     expect(machineHoursCap(f)).toBeGreaterThan(hours);
     expect(capacityOf(f, s.tick)).toBeGreaterThan(normal);
-    // Wear lowers the hours a machine carries, and quality raises them: a worn set carries less, a better or newer one more.
+    // One number, its quality, sets the hours a machine carries: a worn or basic one less, a better or newer one more.
     configure(s, f.id, { staffPct: 100 });
-    machinesAt(f, R / 2);
-    expect(workingMachines(f)).toBeCloseTo(machineCount(f) / 2, 6);
+    machinesAt(f, RQ / 2);
+    expect(workingMachines(f)).toBeCloseTo(machineCount(f) * Math.pow(0.5, K.machineHoursExp), 6);
     expect(capacityOf(f, s.tick)).toBeLessThan(normal);
-    machinesAt(f, R, 80);
-    expect(workingMachines(f)).toBeCloseTo(machineCount(f) * (1 + 30 * K.machineGradePerPoint), 6);
-    machinesAt(f, 1);
-    expect(workingMachines(f)).toBeCloseTo(machineCount(f) / R, 6);
+    machinesAt(f, 80);
+    expect(workingMachines(f)).toBeCloseTo(machineCount(f) * machineHours(80), 6);
+    expect(machineHours(80)).toBeGreaterThan(machineHours(K.marketQuality));
+    machinesAt(f, K.marketQuality);
+    expect(workingMachines(f)).toBeGreaterThan(machineCount(f));
     expect(capacityOf(f, s.tick)).toBe(normal);
     machinesAt(f, 0);
     expect(workingMachines(f)).toBe(0);
@@ -396,24 +397,23 @@ describe('machines', () => {
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
     const n = normalMachines('F18', 1);
-    // One worn machine group beside a new one of better quality.
-    f.machines = [{ n, q: 40, c: 0.5 }, { n, q: 80, c: 1 }];
+    // A worn or basic machine group beside a better one. A save from when a machine had a grade and a condition folds into the one number.
+    f.machines = [{ n, q: 40, c: 0.5 }, { n, q: 80 }];
     poolMachines(f);
-    expect(f.condition).toBeCloseTo(0.75, 9);
-    expect(f.machineQ).toBeCloseTo(60, 9);
-    expect(workingMachines(f)).toBeCloseTo(n * machineHours(40, 0.5) + n * machineHours(80, 1), 9);
+    expect(f.machines.map((m) => m.q)).toEqual([20, 80]);
+    expect(f.machineQ).toBeCloseTo(50, 9);
     // Each machine counts for itself in the hours carried.
-    expect(machineHours(40, 0.5)).toBeCloseTo(((1 - 10 * K.machineGradePerPoint) * 0.5) / R, 9);
-    expect(machineHoursFactor(f)).toBeCloseTo((machineHours(40, 0.5) + machineHours(80, 1)) / 2, 9);
-    // Repairs go to the worn ones only: they come up to the upkeep level, the new ones just wear a little.
+    expect(workingMachines(f)).toBeCloseTo(n * machineHours(20) + n * machineHours(80), 9);
+    expect(machineHoursFactor(f)).toBeCloseTo((machineHours(20) + machineHours(80)) / 2, 9);
+    // Each wears from where it stands, the lower one faster, and upkeep only slows both.
     setMachineWant(s, f.id, 2 * n);
+    setReplaceBelow(s, f.id, 0);
     advance(s, 1);
-    const cs = f.machines!.map((m) => m.c).sort((a, b) => a - b);
-    expect(cs.length).toBe(2);
-    expect(cs[0]).toBeGreaterThan(f.maintFloor - 0.02);
-    expect(cs[0]).toBeLessThanOrEqual(f.maintFloor + 0.001);
-    expect(cs[1]).toBeGreaterThan(0.97);
-    expect(cs[1]).toBeLessThan(1);
+    const qs = f.machines!.map((m) => m.q).sort((a, b) => a - b);
+    expect(qs.length).toBe(2);
+    expect(qs[0]).toBeLessThan(20);
+    expect(qs[1]).toBeLessThan(80);
+    expect(20 - qs[0]).toBeGreaterThan(80 - qs[1]);
     expect(machineCount(f)).toBeCloseTo(2 * n, 6);
     checkInvariants(s);
   });
@@ -450,38 +450,37 @@ describe('machines', () => {
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
     const n = normalMachines('F18', 1);
-    // A standard machine at its rated condition carries its rated hours; a better one more, a worn one less.
-    machinesAt(f, R);
+    // A machine at the rated quality carries its rated hours; a better one more, a worn one less.
+    setReplaceBelow(s, f.id, 0);
+    machinesAt(f, RQ);
     expect(machineHoursFactor(f)).toBeCloseTo(1, 9);
-    machinesAt(f, R, 80);
-    expect(machineHoursFactor(f)).toBeCloseTo(1 + 30 * K.machineGradePerPoint, 9);
-    machinesAt(f, R / 2, 80);
-    expect(machineHoursFactor(f)).toBeCloseTo((1 + 30 * K.machineGradePerPoint) / 2, 9);
+    machinesAt(f, 80);
+    expect(machineHoursFactor(f)).toBeCloseTo(Math.pow(80 / RQ, K.machineHoursExp), 9);
     // Machines are no part of product quality any more: worn or fine, the building makes the same quality.
-    machinesAt(f, R, 50); advance(s, 1); const q1 = f.lastQuality;
-    machinesAt(f, R / 2, 90); f.maintFloor = 0; advance(s, 1);
+    machinesAt(f, 50); advance(s, 1); const q1 = f.lastQuality;
+    machinesAt(f, 20); f.maintFloor = 0; advance(s, 1);
     expect(f.lastQuality).toBeCloseTo(q1, 0);
-    f.maintFloor = K.defaultMaintFloor;
+    f.maintFloor = K.defaultUpkeep;
     expect(naturalQuality('F18')).toBeGreaterThan(0);
-    // A target quality nobody offers: no machine, no parts, and the machines wear below the upkeep level.
-    machinesAt(f, 0.8);
+    // A target quality nobody offers: no machine and no parts, so the machines wear as if neglected.
+    machinesAt(f, 40);
     expect(setMachineLimits(s, f.id, { minQ: 95 })).toBeNull();
     expect(machineQuote(s, f)).toBeNull();
     setMachineWant(s, f.id, n + 1);
+    const parts = s.ledger.maintenance;
     advance(s, 14);
     expect(machineCount(f)).toBeCloseTo(n, 6);
-    expect(f.condition).toBeLessThan(f.maintFloor);
-    expect(s.exceptions.some((e) => e.facilityId === f.id && /cond\./.test(e.text))).toBe(true);
-    // With the limit cleared, parts are bought again and the installed quality moves toward what was bought.
+    expect(s.ledger.maintenance).toBe(parts);
+    expect(f.machineQ).toBeLessThan(40);
+    // With the limit cleared, parts are bought again. They slow the wear; they do not undo it.
     setMachineLimits(s, f.id, { minQ: null });
     setMachineWant(s, f.id, n);
-    machinesAt(f, f.condition, 90);
+    machinesAt(f, 30);
     const quote = machineQuote(s, f)!;
     expect(quote.cost).toBeGreaterThan(0);
     advance(s, 2);
-    expect(f.condition).toBeGreaterThan(f.maintFloor - 0.01);
-    expect(f.machineQ).toBeLessThan(90);
-    expect(f.machineQ).toBeGreaterThan(quote.quality);
+    expect(s.ledger.maintenance).toBeGreaterThan(parts);
+    expect(f.machineQ).toBeLessThan(30);
     // A max price under every offer does the same as an impossible quality.
     setMachineLimits(s, f.id, { maxPrice: 1 });
     expect(machineQuote(s, f)).toBeNull();
@@ -492,7 +491,7 @@ describe('machines', () => {
     build(s, 'T13');
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
-    machinesAt(f, R);
+    machinesAt(f, RQ);
     const normal = capacityOf(f, s.tick);
     // More crew than the computers carry makes nothing more, until seats are rented for the extra hours.
     configure(s, f.id, { staffPct: 130 });
@@ -501,7 +500,7 @@ describe('machines', () => {
     expect(f.saasPct).toBe(K.saasMaxTopUp * 100);
     const upkeep = s.ledger.maintenance;
     advance(s, 1);
-    machinesAt(f, R);
+    machinesAt(f, RQ);
     expect(f.saasLive).toBeGreaterThan(0);
     expect(s.ledger.maintenance).toBeGreaterThan(upkeep);
     expect(capacityOf(f, s.tick)).toBeGreaterThan(normal);
@@ -540,7 +539,7 @@ describe('machines', () => {
     const cost = f.machines![0].v!;
     const cash = s.ledger.cash, book = f.book, loss = s.ledger.disposal;
     const quote = machineResaleValue(s, f)!;
-    expect(quote).toBeLessThanOrEqual(Math.round(cost * K.machineResale));
+    expect(quote).toBeLessThan(cost);
     expect(sellMachine(s, f.id)).toBeNull();
     expect(s.ledger.cash - cash).toBe(quote);
     expect(f.book).toBeLessThan(book);
@@ -559,28 +558,32 @@ describe('machines', () => {
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
     const n = normalMachines('F18', 1);
-    machinesAt(f, R);
-    // Twice as fast at the end as when new, and the life from new to nothing is unchanged.
+    machinesAt(f, RQ);
+    // Faster at the end than when new, and a neglected standard machine's life from new to nothing is unchanged.
     expect(weeklyWear(f, 1, 0)).toBeCloseTo(weeklyWear(f, 1, 1) * (1 + K.wearAccel), 12);
     expect(weeklyWear(f, 1, 0.5)).toBeGreaterThan(weeklyWear(f, 1, 1));
+    // A better machine wears slower, so it lasts longer.
+    expect(wearRateAt(1.6)).toBeLessThan(wearRateAt(1));
     let c = 1, weeks = 0;
     while (c > 0 && weeks < 2000) { c -= wearRateAt(c); weeks++; }
     expect(Math.abs(weeks - 1 / K.wearPerShiftTick)).toBeLessThan(3);
     // The hours it carries fall with it.
-    machinesAt(f, 0.3);
-    expect(workingMachines(f)).toBeCloseTo((n * 0.3) / R, 9);
+    machinesAt(f, 15);
+    expect(workingMachines(f)).toBeCloseTo(n * machineHours(15), 9);
+    expect(machineHours(15)).toBeLessThan(1);
     // What the exchange sells gets better every year, so a kept machine is outclassed.
     const q0 = exchangeQuality(s, RECIPES.F18.maintenanceOemId);
     const later = { ...s, tick: s.tick + 10 * K.ticksPerYear } as GameState;
     expect(exchangeQuality(later, RECIPES.F18.maintenanceOemId)).toBeCloseTo(q0 * Math.pow(1 + K.machineProgressPerYear, 10), 6);
     expect(exchangeQuality(later, 'F18')).toBe(K.marketQuality);
-    // Left without upkeep and nearly gone: a warning first, then the machines leave and their cost is written off.
+    // Left without upkeep or replacement and nearly gone: a warning first, then the machines leave and their cost is written off.
     configure(s, f.id, { maintFloor: 0 });
-    f.machines = [{ n, q: 50, c: 0.05, v: 15_000_00 }]; poolMachines(f);
+    setReplaceBelow(s, f.id, 0);
+    f.machines = [{ n, q: 5, v: 15_000_00 }]; poolMachines(f);
     setMachineWant(s, f.id, 0);
     advance(s, 1);
     expect(s.exceptions.some((e) => e.facilityId === f.id && /near the end/.test(e.text))).toBe(true);
-    f.machines = [{ n, q: 50, c: 0.0005, v: 15_000_00 }]; poolMachines(f);
+    f.machines = [{ n, q: 0.2, v: 15_000_00 }]; poolMachines(f);
     const loss = s.ledger.disposal, book = f.book;
     advance(s, 1);
     expect(machineCount(f)).toBe(0);
@@ -591,7 +594,7 @@ describe('machines', () => {
     setMachineWant(s, f.id, n);
     advance(s, 1);
     expect(machineCount(f)).toBeCloseTo(n, 6);
-    expect(f.condition).toBeGreaterThan(0.99);
+    expect(f.machineQ).toBeGreaterThan(45);
     checkInvariants(s);
   });
   it('writes each machine down to nothing over five years on its own clock, and the shell over twenty', () => {
@@ -619,6 +622,64 @@ describe('machines', () => {
     expect(s.ledger.disposal).toBeLessThan(dis);
     checkInvariants(s);
   });
+  it('slows wear with upkeep but never stops it, and trades a worn machine in for a better one at the market price for its quality less a fee', () => {
+    const s = newGame(4);
+    build(s, 'F18');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    const n = normalMachines('F18', 1);
+    const oem = RECIPES.F18.maintenanceOemId;
+    setReplaceBelow(s, f.id, 0);
+    // Full upkeep undoes a set share of the week's wear, never all of it. Two identical companies, one kept and one not.
+    const wearOver = (upkeep: number): number => {
+      const t = newGame(4);
+      build(t, 'F18');
+      advance(t, K.buildTicks + 1);
+      const g = t.facilities[0];
+      setReplaceBelow(t, g.id, 0);
+      configure(t, g.id, { maintFloor: upkeep });
+      machinesAt(g, 40); advance(t, 1);
+      return 40 - g.machineQ!;
+    };
+    const kept = wearOver(1), neglected = wearOver(0);
+    expect(kept).toBeGreaterThan(0);
+    expect(kept / neglected).toBeGreaterThan(1 - K.machineUpkeepMaxUndo - 0.03);
+    expect(kept / neglected).toBeLessThan(1 - K.machineUpkeepMaxUndo + 0.03);
+    configure(s, f.id, { maintFloor: 1 });
+    // A machine is worth the market's price for its quality, less the dealer's fee: nothing at nothing, never what a new one costs.
+    expect(tradeInValue(s, f, 0)).toBe(0);
+    expect(tradeInValue(s, f, 10)).toBeLessThan(tradeInValue(s, f, 30));
+    expect(tradeInValue(s, f, 30)).toBeLessThan(tradeInValue(s, f, 50));
+    expect(tradeInValue(s, f, 50)).toBeLessThanOrEqual(Math.round(machineQuote(s, f)!.cost * (1 - K.machineTradeInFee)) + 1);
+    // An imported machine is a basic one priced for the work left in it; other imports keep the flat markup.
+    expect(importUnitPrice(oem)).toBeLessThan(RECIPES[oem].referenceUnitPriceCents * 0.6);
+    expect(importUnitPrice('F1')).toBe(Math.round(RECIPES.F1.referenceUnitPriceCents * K.importMarkup));
+    // Replace on the player's word: the weakest goes, a new one comes, and the trade-in comes off the price.
+    machinesAt(f, 20);
+    const worth = tradeInValue(s, f, 20), price = machineQuote(s, f)!.cost;
+    expect(worth).toBeLessThan(price);
+    expect(replaceMachines(s, f.id, 1)).toBeNull();
+    f.traded = 0;
+    advance(s, 1);
+    expect(f.traded).toBeCloseTo(1, 6);
+    expect(machineCount(f)).toBeCloseTo(n, 6);
+    expect(f.machines!.filter((m) => m.q > 45).reduce((a, m) => a + m.n, 0)).toBeCloseTo(1, 6);
+    expect(f.replaceNow).toBeUndefined();
+    // Replace by itself once a machine falls under the building's set quality.
+    machinesAt(f, 20);
+    setReplaceBelow(s, f.id, 25);
+    advance(s, 1);
+    expect(machineCount(f)).toBeCloseTo(n, 6);
+    expect(f.machines!.every((m) => m.q > 45)).toBe(true);
+    // With nothing better on offer within the limits, the old machines stay and keep working.
+    machinesAt(f, 20);
+    setMachineLimits(s, f.id, { minQ: 95 });
+    advance(s, 1);
+    expect(machineCount(f)).toBeCloseTo(n, 6);
+    expect(f.machineQ).toBeLessThan(20);
+    expect(f.lastUtil).toBeGreaterThan(0);
+    checkInvariants(s);
+  });
   it('sells and lends on what a building would fetch today, never more than was paid', () => {
     const s = newGame(4);
     build(s, 'F18');
@@ -627,7 +688,7 @@ describe('machines', () => {
     const paid = f.book;
     const mv = marketValue(s, f);
     expect(mv.total).toBeLessThan(paid);
-    expect(mv.machines).toBeLessThanOrEqual(Math.round(f.machines!.reduce((x, m) => x + m.v! * m.n, 0) * K.machineResale));
+    expect(mv.machines).toBeLessThan(Math.round(f.machines!.reduce((x, m) => x + m.v! * m.n, 0)));
     expect(creditLimit(s)).toBe(Math.round(K.ltvPpe * mv.total + K.ltvInventory * s.ledger.inventory));
     // A plant written down on the books but kept in good repair still has value: the shell's residual and its machines.
     f.accumDep = f.book; for (const m of f.machines!) m.d = Math.round(m.v! * m.n);
@@ -636,7 +697,7 @@ describe('machines', () => {
     expect(old.shell).toBeGreaterThan(0);
     expect(old.machines).toBe(mv.machines);
     // A wreck is worth less than a kept plant, whatever the books say.
-    machinesAt(f, 0.1); for (const m of f.machines!) { m.v = 15_000_00; m.d = 0; }
+    machinesAt(f, 5); for (const m of f.machines!) { m.v = 15_000_00; m.d = 0; }
     expect(marketValue(s, f).machines).toBeLessThan(mv.machines);
   });
   it('gives every building at least one machine with a positive life in hours', () => {

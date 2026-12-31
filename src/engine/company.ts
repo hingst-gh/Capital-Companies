@@ -1,6 +1,6 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { K, wearRateAt } from '../data/constants.ts';
+import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
@@ -35,18 +35,15 @@ export function levelScale(level: number): number {
 export function conditionFactor(condition: number): number {
   return condition > 0.001 ? 1 : 0;
 }
-/**
- * Hours a machine carries, as a multiple of a rated machine's: its quality grade, lowered by wear. A standard machine at
- * the rated condition carries 1; a new or better one more; at nothing it has broken and carries none.
- */
-export function machineHours(q: number, c: number): number {
-  return c > 0.001 ? (gradeOf(q) * c) / K.machineRatedCondition : 0;
+/** Hours a machine carries, as a multiple of a rated machine's: set by its quality alone. At nothing it has broken. */
+export function machineHours(q: number): number {
+  return machineHoursAt(q);
 }
 /** Rated machines' worth of hours the installed machines carry. Computer-run blocks keep a plain count. */
 export function workingMachines(f: Facility): number {
   // A farm has no machines to break: the building carries its normal crew.
   if (!usesMachines(f.recipe)) return normalMachines(f.recipe, f.level) * countOf(f);
-  if (f.machines) return f.machines.reduce((a, m) => a + m.n * machineHours(m.q, m.c), 0);
+  if (f.machines) return f.machines.reduce((a, m) => a + m.n * machineHours(m.q), 0);
   return machineCount(f) * conditionFactor(f.condition);
 }
 /** Worker hours a week the working machines can carry. A normal set in good repair carries the normal crew. */
@@ -78,45 +75,59 @@ export function unitsPerMachine(recipe: ProductId, level: number): number {
   const oem = RECIPES[RECIPES[recipe].maintenanceOemId];
   return machineSetValue(recipe, level) / normalMachines(recipe, level) / oem.referenceUnitPriceCents;
 }
-/** How much better or worse than standard the installed machines are: 1 at standard quality. */
-export function gradeOf(q: number): number {
-  return Math.max(0.3, 1 + (q - K.marketQuality) * K.machineGradePerPoint);
-}
-export function machineGrade(f: Facility): number {
-  return gradeOf(f.machineQ ?? K.marketQuality);
-}
 /** Hours the average installed machine carries against a rated one. */
 export function machineHoursFactor(f: Facility): number {
   const n = machineCount(f);
   return n > 0 ? workingMachines(f) / n : 0;
 }
-/** Brings the pooled view in line with the machines: average condition and quality. Groups in the same condition merge. */
+/** Brings the pooled view in line with the machines: average quality. Groups at the same quality merge. */
 export function poolMachines(f: Facility): void {
   if (!f.machines) return;
   const out: NonNullable<Facility['machines']> = [];
-  for (const m of [...f.machines].sort((a, b) => a.c - b.c)) {
+  // A save from when a machine had a grade and a condition: the two fold into the one quality.
+  for (const m of f.machines) if (m.c !== undefined) { m.q *= m.c; delete m.c; }
+  for (const m of [...f.machines].sort((a, b) => a.q - b.q)) {
     if (m.n <= 1e-9) continue;
     const last = out[out.length - 1];
-    if (last && Math.abs(last.c - m.c) < 0.002) {
+    if (last && Math.abs(last.q - m.q) < 0.1) {
       const n = last.n + m.n;
       if (last.d !== undefined || m.d !== undefined) last.d = (last.d ?? 0) + (m.d ?? 0);
       if (last.v !== undefined || m.v !== undefined) last.v = ((last.v ?? m.v ?? 0) * last.n + (m.v ?? last.v ?? 0) * m.n) / n;
-      last.q = (last.q * last.n + m.q * m.n) / n; last.c = (last.c * last.n + m.c * m.n) / n; last.n = n;
+      last.w = ((last.w ?? 0) * last.n + (m.w ?? 0) * m.n) / n;
+      last.q = (last.q * last.n + m.q * m.n) / n; last.n = n;
     } else out.push({ ...m });
   }
   f.machines = out;
   const n = out.reduce((a, m) => a + m.n, 0);
-  f.condition = n > 0 ? out.reduce((a, m) => a + m.n * m.c, 0) / n : 1;
   if (n > 0) f.machineQ = out.reduce((a, m) => a + m.n * m.q, 0) / n; else delete f.machineQ;
+  // The old pooled condition, kept for screens that still read it: quality against a new standard machine.
+  f.condition = n > 0 ? Math.min(1, (f.machineQ ?? 0) / K.marketQuality) : 1;
 }
 /** A week of use. The hours are shared by the machines that work, so each wears from where it stands. */
 export function wearMachines(f: Facility, util: number): void {
   if (!usesMachines(f.recipe)) return;
   if (!f.machines) { f.condition = Math.max(0, f.condition - weeklyWear(f, util)); return; }
   // The lower a machine has run, the faster it goes.
-  for (const m of f.machines) m.c = Math.max(0, m.c - weeklyWear(f, util, m.c));
+  for (const m of f.machines) {
+    const before = m.q;
+    m.q = Math.max(0, m.q - K.marketQuality * weeklyWear(f, util, m.q / K.marketQuality));
+    m.w = before - m.q;
+  }
   poolMachines(f);
 }
+/**
+ * What a machine of this quality fetches from a dealer today: the market's price for that quality, by the rule the
+ * exchange and the import desk price machines with, less the dealer's fee. It never depends on a player's own listing.
+ */
+export function tradeInValue(s: GameState, f: Facility, q: number): number {
+  if (q <= K.machineBrokenQ) return 0;
+  const oem = RECIPES[f.recipe].maintenanceOemId;
+  const ref = RECIPES[oem].referenceUnitPriceCents;
+  const unit = Math.min(priceOf(s, oem), ref * K.importMarkup) * qualityMult(oem, q);
+  return Math.round(unitsPerMachine(f.recipe, f.level) * unit * (1 - K.machineTradeInFee));
+}
+/** The quality under which this building trades its machines in. */
+export function replaceBelowOf(f: Facility): number { return f.replaceBelowQ ?? K.machineReplaceBelow; }
 /** What the building costs to put up without its machines. */
 export function shellCost(recipe: ProductId, level: number, k: number): number {
   if (!usesMachines(recipe)) return capexFor(recipe, level, k);
@@ -307,7 +318,7 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
 
 /**
  * What a building would fetch today, apart from its books: the shell at its cost less age, never under the residual share,
- * and each machine at the resale share of its cost times its condition. Neither can exceed what was paid, so building or
+ * and each machine at what a dealer pays for its quality today. Neither can exceed what was paid, so building or
  * buying to resell never pays, and values cannot feed more borrowing than was spent.
  */
 export function marketValue(s: GameState, f: Facility): { shell: number; machines: number; total: number } {
@@ -316,7 +327,8 @@ export function marketValue(s: GameState, f: Facility): { shell: number; machine
   for (const m of f.machines) {
     const v = m.v ?? machineUnitCost(s, f);
     cost += Math.round(v * m.n); charged += m.d ?? 0;
-    machines += K.machineResale * v * m.n * m.c;
+    // Never more than was paid, so that buying to resell or to borrow against cannot pay.
+    machines += m.n * Math.min(v, tradeInValue(s, f, m.q));
   }
   const shellCost = Math.max(0, f.book - cost), shellDep = Math.max(0, f.accumDep - charged);
   const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)));
@@ -402,7 +414,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = (usesMachines(recipe) ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue, base);
+  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue, base);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;

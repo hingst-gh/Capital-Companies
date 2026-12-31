@@ -214,3 +214,11 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Degrees, process study, salaried executives and Specialist careers
 - [ ] Learning that cuts hours per unit (parked on the idea board)
 - [ ] Rebalance the three kinds of load: buildings are about 88% of a typical company's load, Employees about 3%
+
+## Machines on one number (Drenin 2026-12-31)
+- [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it
+- [x] Upkeep (the building's `maintFloor`, now effort 0 to 1) undoes at most K.machineUpkeepMaxUndo of a week's wear; parts cost K.machineRepairCostShare of the wear undone
+- [x] Replace: `replaceMachines` (weakest first, at the close) and `setReplaceBelow` (automatic, default K.machineReplaceBelow); the old machine goes only when a better one was bought within the building's limits
+- [x] Worth: `tradeInValue` = the market's price at that quality (lower of the going price and the import rule) less K.machineTradeInFee; used for trade-in, sale, building sale and lending
+- [x] Machines below standard are priced for the work left in them (`machineWorkLeft` in `qualityMult`); the import desk's basic machine too
+- [ ] Machines above standard keep the ordinary quality premium, which is cheap for the hours and life they add; rivals keep pooled machines

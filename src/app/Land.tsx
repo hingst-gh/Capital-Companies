@@ -88,8 +88,8 @@ export function LandBlock({ s, id, city, pick, set }: { s: GameState; id: Produc
       {plots.length > 0 && <>
         <div className="lbl" style={{ margin: '8px 0 4px' }}>Or build on land we hold here</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{plots.map((p) => (
-          <button key={p.id} className={'btn sm' + (plot === p ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot === p}
-            onClick={() => set(plot === p ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
+          <button key={p.id} className={'btn sm' + (plot?.id === p.id ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot?.id === p.id}
+            onClick={() => set(plot?.id === p.id ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
             {DISTRICT_NAME[p.district]} · {units(p.owned + p.rented)} units {p.owned > 0 ? 'bought' : 'rented'}{p.find ? ` · ${findText(p.find)}` : ''}
           </button>
         ))}</div>

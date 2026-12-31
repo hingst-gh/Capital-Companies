@@ -50,3 +50,11 @@ export function pgliteDb(lite: PGlite): Db {
   });
   return { ...on(lite), tx: (work) => lite.transaction((t) => work(on(t))) };
 }
+
+/** Opens the database a DATABASE_URL names: a Postgres, or for playing on one's own machine `pglite:<folder>`, which needs no server. */
+export async function openDb(url: string, opts?: { max?: number }): Promise<Db & { close(): Promise<void> }> {
+  if (!url.startsWith('pglite:')) return openPg(url, opts);
+  const { PGlite } = await import('@electric-sql/pglite'); // a development package: the server runs without it
+  const lite = await PGlite.create(url.slice('pglite:'.length));
+  return { ...pgliteDb(lite), close: () => lite.close() };
+}

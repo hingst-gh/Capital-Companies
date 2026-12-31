@@ -13,6 +13,8 @@ import type { Db, Queryable } from './client.ts';
 
 /** A company's row id. Today's keys ('you', or the name of a computer-run company); stable ids will change this one line. */
 export const rowIdOf = (c: GameState): string => keyOf(c);
+/** The company with this row id, or undefined. */
+export const companyById = (w: World, id: string): GameState | undefined => companiesOf(w).find((c) => rowIdOf(c) === id);
 /** A founder's row id. Until founders have ids of their own it is the company's. */
 const founderIdOf = (c: GameState): string => rowIdOf(c);
 
@@ -41,6 +43,7 @@ const SHARED: Record<keyof World, true> = {
   schema: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
   wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
   basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true,
+  trades: true, // for the compiler: `packState` leaves the week's trades out
 };
 const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);
 /** What belongs to the person and not to the company. Computer-run companies have a `personal` too, but nobody behind it, so it stays with them. */

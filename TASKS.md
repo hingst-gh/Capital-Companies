@@ -430,6 +430,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
+- [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
@@ -457,6 +458,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
 - [x] Company owners: a class paid from what the investors give back each quarter, through one purse per city; its number moves slowly with that income, and the purses pay first when a computer-run company asks its owners for money
 - [x] Government buying: a twentieth of the household saving that leaves the game buys fuel, steel, motors, trucks, servers and building goods from whoever makes them, never above what an import costs, and moves no market price (`src/data/government.ts`)
+- [x] Five products made for the government: City Buses (M30), Aircraft (M31), Rail Cars & Locomotives (M32), Satellites (T15) and Medical Equipment (T16). Computer-run companies make the buses from the start; the rest is open to a player (`tests/government-products.test.ts`)
+- [ ] Other buyers for them: transit, airlines and air carriers, rail carriers, telecom and cloud, clinics
 - [ ] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
 
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)

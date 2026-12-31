@@ -15,6 +15,8 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
+/** The same with every object's fields in name order, for worlds that hold equal values but gained their fields in a different order. */
+const canonical = (s: GameState): string => JSON.stringify(E.packState(s), (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 const saved = (file: string): GameState => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/saves/${file}`, import.meta.url))).toString()) as GameState;
 /** One week as a bot manager plays it. */
 function playWeek(s: GameState, manage: (s: GameState) => void): void {
@@ -187,7 +189,8 @@ describe('saving and loading', () => {
     expect(end.state.tick).toBe(weeks);
     expect(end.state.facilities.length).toBeGreaterThan(1);
     expect(end.saved.version).toBe(weeks + 1);
-    expect(packed(end.state) === packed(inMemory)).toBe(true); // a plain comparison: a diff of two megabytes helps nobody
+    // Field order is left out: a company wound up on the way leaves some objects with the same values listed in another order.
+    expect(canonical(end.state) === canonical(inMemory)).toBe(true); // a plain comparison: a diff of two megabytes helps nobody
   }, 180_000);
 
   it('writes only the rows that changed and counts the versions up', async () => {

@@ -108,19 +108,25 @@ export function educationRelief(s: GameState): Partial<Record<IndustryDomain, nu
   held.forEach(([d, e], rank) => { out[d] = K.courses[e.level - 1].relief * Math.pow(K.educationFocus, rank); });
   return out;
 }
-/** The next course a founder can take in an industry, or null once the highest is held. */
-export function nextCourse(s: GameState, domain: IndustryDomain): { level: number; name: string; tuition: number; ticks: number; relief: number; expertise: number } | null {
-  const level = (founderOf(s).education?.[domain]?.level ?? 0) + 1;
-  const c = K.courses[level - 1];
-  return c ? { level, ...c } : null;
+type Course = { level: number; name: string; tuition: number; ticks: number; relief: number; expertise: number };
+/** The courses a founder can still take in an industry: every level above the one held. A higher one needs no lower one first. */
+export function coursesOpen(s: GameState, domain: IndustryDomain): Course[] {
+  const held = founderOf(s).education?.[domain]?.level ?? 0;
+  return K.courses.map((c, i) => ({ level: i + 1, ...c })).filter((c) => c.level > held);
 }
-/** Starts the next course in an industry. Tuition leaves the founder's own cash at once; the company is not involved. */
-export function enroll(s: GameState, domain: IndustryDomain): string | null {
+/** The lowest course a founder can still take in an industry, or null once the highest is held. */
+export function nextCourse(s: GameState, domain: IndustryDomain): Course | null {
+  return coursesOpen(s, domain)[0] ?? null;
+}
+/** Starts a course in an industry, the lowest one open unless a level is named. Tuition leaves the founder's own cash at once; the company is not involved. */
+export function enroll(s: GameState, domain: IndustryDomain, level?: number): string | null {
   if (s.ai) return 'Computer-run companies do not study';
   const fo = founderOf(s);
   if (fo.study) return 'Already taking a course';
-  const c = nextCourse(s, domain);
-  if (!c) return 'Highest course already finished';
+  const open = coursesOpen(s, domain);
+  if (!open.length) return 'Highest course already finished';
+  const c = level === undefined ? open[0] : open.find((x) => x.level === level);
+  if (!c) return 'That course is already held';
   if (c.tuition > s.personal.cash) return 'Not enough personal cash';
   s.personal.cash -= c.tuition;
   // Tuition goes to the public school system, so the money is accounted for.

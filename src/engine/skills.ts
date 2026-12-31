@@ -34,6 +34,10 @@ export interface Founder {
   /** Industry expertise levels by industry. */
   expertise: Partial<Record<IndustryDomain, number>>;
   resets: ResetRecord[];
+  /** Courses finished, by industry: the highest level held and the week it was finished. Kept across companies. */
+  education?: Partial<Record<IndustryDomain, { level: number; at: number }>>;
+  /** The course being taken now, if any. One at a time. */
+  study?: { domain: IndustryDomain; level: number; ticksLeft: number };
   /** The company being run now. */
   run: {
     startTick: number;
@@ -91,4 +95,47 @@ export function laborSkill(s: GameState, recipe: ProductId, stance: Stance = 'st
 export function priceRelief(s: GameState, f: Facility | undefined): number {
   const skill = f ? laborSkill(s, f.recipe, f.stance) : K.stanceSkill.standard;
   return Math.min(K.reliefMax, Math.max(0, K.reliefPerSkill * (skill - K.reliefSkillZero)));
+}
+
+/**
+ * Education: how much of each industry's Employee and building load a founder's courses take off. The strongest
+ * field counts in full and each further field less, so no founder is schooled for everything at once.
+ */
+export function educationRelief(s: GameState): Partial<Record<IndustryDomain, number>> {
+  const out: Partial<Record<IndustryDomain, number>> = {};
+  const held = Object.entries(s.ai ? {} : s.founder?.education ?? {}) as [IndustryDomain, { level: number; at: number }][];
+  held.sort((a, b) => b[1].level - a[1].level || a[1].at - b[1].at || a[0].localeCompare(b[0]));
+  held.forEach(([d, e], rank) => { out[d] = K.courses[e.level - 1].relief * Math.pow(K.educationFocus, rank); });
+  return out;
+}
+/** The next course a founder can take in an industry, or null once the highest is held. */
+export function nextCourse(s: GameState, domain: IndustryDomain): { level: number; name: string; tuition: number; ticks: number; relief: number; expertise: number } | null {
+  const level = (founderOf(s).education?.[domain]?.level ?? 0) + 1;
+  const c = K.courses[level - 1];
+  return c ? { level, ...c } : null;
+}
+/** Starts the next course in an industry. Tuition leaves the founder's own cash at once; the company is not involved. */
+export function enroll(s: GameState, domain: IndustryDomain): string | null {
+  if (s.ai) return 'Computer-run companies do not study';
+  const fo = founderOf(s);
+  if (fo.study) return 'Already taking a course';
+  const c = nextCourse(s, domain);
+  if (!c) return 'Highest course already finished';
+  if (c.tuition > s.personal.cash) return 'Not enough personal cash';
+  s.personal.cash -= c.tuition;
+  // Tuition goes to the public school system, so the money is accounted for.
+  if (s.gov) s.gov.taxesReceived += c.tuition;
+  fo.study = { domain, level: c.level, ticksLeft: c.ticks };
+  return null;
+}
+/** One week of study. Runs on the founder's own clock, whatever happens to the company. */
+export function studyStep(s: GameState, tick: number): void {
+  const fo = s.founder;
+  if (!fo?.study) return;
+  if (--fo.study.ticksLeft > 0) return;
+  const { domain, level } = fo.study;
+  (fo.education ??= {})[domain] = { level, at: tick };
+  // A head start, never a ceiling: experience already past this level is kept.
+  fo.expertise[domain] = Math.max(fo.expertise[domain] ?? 0, K.courses[level - 1].expertise);
+  fo.study = undefined;
 }

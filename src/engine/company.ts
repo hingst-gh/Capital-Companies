@@ -12,7 +12,7 @@ import type { Facility, GameState } from './state.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
-import { laborSkill, spanFactors } from './skills.ts';
+import { educationRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
@@ -347,6 +347,7 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   }));
   // What the load would be with one more building.
   if (extra) built.push(extra);
+  const schooled = educationRelief(s);
   const count = new Map<ProductId, number>();
   const tiers = new Set<string>();
   const domains = new Set<string>();
@@ -358,8 +359,10 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
     count.set(b.recipe, nth + 1);
     tiers.add(RECIPES[b.recipe].tier);
     domains.add(RECIPES[b.recipe].domain);
-    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * (nth ? K.cuSiteRepeat : 1) + FEATURE_RULES.cuEach * (b.features ?? 0);
-    labor += K.cuPerFte * b.crew;
+    // A founder schooled in the industry runs its people and buildings with less effort.
+    const ease = 1 - (schooled[RECIPES[b.recipe].domain] ?? 0);
+    sites += ease * (K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * (nth ? K.cuSiteRepeat : 1) + FEATURE_RULES.cuEach * (b.features ?? 0));
+    labor += ease * K.cuPerFte * b.crew;
   }
   // Running tall: each further kind of facility (farm or mine, utility, materials plant, goods plant, store or
   // office) weighs heavily, each further product inside a kind lightly. This is what makes self-supply a choice.

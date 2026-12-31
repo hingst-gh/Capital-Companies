@@ -218,6 +218,17 @@ export const K = {
   expertiseEase: 10,
   /** A trade is learned by doing it: expertise earns at least this share of its full rate however lightly the company runs. */
   expertiseStrainFloor: 0.5,
+  /**
+   * Courses by industry, taken in order and one at a time, paid from the founder's own cash and kept across companies.
+   * Each takes `relief` off the Employee and building load of that industry and starts the graduate at `expertise` or better.
+   */
+  courses: [
+    { name: 'Certificate', tuition: 15_000_00, ticks: 12, relief: 0.1, expertise: 5 },
+    { name: "Bachelor's degree", tuition: 60_000_00, ticks: 48, relief: 0.2, expertise: 10 },
+    { name: 'Advanced degree', tuition: 150_000_00, ticks: 96, relief: 0.3, expertise: 16 },
+  ],
+  /** A founder's strongest field counts in full; each further field counts this share of the one before it. */
+  educationFocus: 0.6,
   /** Workforce skill (the labor part of quality) runs from skillNovice toward skillMaster; halfway at expertiseHalf levels. */
   skillNovice: 0.45,
   skillMaster: 0.75,

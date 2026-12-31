@@ -57,7 +57,7 @@ table { border-collapse: separate; border-spacing: 0; width: 100%; }
 .nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .nav button, .subnav button { height: 48px; border: 0; border-top: 2px solid transparent; margin-top: -1px; background: transparent; font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); }
 .subnav { display: flex; background: var(--bg); padding: 0 4px; }
-.subnav button { height: 44px; padding: 0 10px; }
+.subnav button { height: 44px; padding: 0 8px; }
 .nav button.on, .subnav button.on { color: var(--text); border-top-color: var(--amber); }
 .btn { min-height: 44px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
 .btn.pri { border-color: var(--amber); color: var(--amber); }

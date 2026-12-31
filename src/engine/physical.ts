@@ -21,6 +21,8 @@ import { dateOf, post } from './ledger.ts';
 import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
+import { fitOf } from './districts.ts';
+import { gradeOutlook, outlook } from './survey.ts';
 
 export { isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek };
 
@@ -117,7 +119,7 @@ export function sowGoingConcern(c: GameState, f: Facility, quality: number, from
   let total = 0;
   for (let k = ag.growthCycleTicks - 1; k >= 1; k--) {
     const season = dateOf((((c.tick - k) % K.ticksPerYear) + K.ticksPerYear) % K.ticksPerYear).season;
-    const qty = Math.floor(normalOutput(f) * ag.seasonalYieldMultiplier[season]);
+    const qty = Math.floor(normalOutput(f) * ag.seasonalYieldMultiplier[season] * fitOf(c, f));
     const cost = Math.round((qty * unitCost) / 1000);
     f.crop.push({ qty, cost, quality });
     total += cost;
@@ -182,17 +184,19 @@ export function averageReserve(id: ProductId, level: number): number {
   const years = isRenewable(id) ? K.renewableYears : K.reserveYears;
   return Math.round(tunedRecipes()[id].capacityMilli * Math.pow(level, K.capacityGamma) * K.ticksPerYear * years);
 }
-/** The prospecting roll for a deposit's size: between the two spread factors times the average. */
-function rollReserve(c: GameState, f: Facility): number {
+/** The prospecting roll for a deposit's size: between the two spread factors times the average, less as the city's ore runs out. */
+export function rollReserve(c: GameState, id: ProductId, level: number, sites: number, city: number): number {
   const [lo, hi] = K.reserveSizeSpread;
   // Computer-run blocks stand for many deposits, so theirs are average.
   const size = c.ai ? 1 : lo + (hi - lo) * nextRandom(c);
-  return Math.round(averageReserve(f.recipe, f.level) * sitesOf(f) * size);
+  return Math.round(averageReserve(id, level) * sites * size * outlook(c, id, city));
 }
-/** Opens the deposit under a new building. */
-export function openDeposit(c: GameState, f: Facility): void {
+/** The roll for the grade of a piece of land: 0.3 to 1, and less where the city's best ground is already dug. */
+export function rollGrade(c: GameState, id: ProductId, city: number): number { return (0.3 + 0.7 * nextRandom(c)) * gradeOutlook(c, id, city); }
+/** Opens the deposit under a new building: the one a survey found there, or a roll. */
+export function openDeposit(c: GameState, f: Facility, found?: number): void {
   if (!isExtraction(f.recipe)) return;
-  f.reserve0 = rollReserve(c, f);
+  f.reserve0 = found ?? rollReserve(c, f.recipe, f.level, sitesOf(f), f.city ?? 0);
   f.reserve = f.reserve0;
   f.reserveSites = sitesOf(f);
   // Part of what the building cost was finding this deposit.
@@ -219,13 +223,14 @@ export function reserveWeeks(f: Facility): number {
   const net = normalOutput(f) * (1 - (K.regrowthShare[f.recipe] ?? 0));
   return net > 0 ? f.reserve / net : Infinity;
 }
-/** Takes what was dug out of the deposit. */
-export function deplete(f: Facility, qty: number): void {
-  if (f.reserve === undefined) return;
+/** Takes what was dug out of the deposit. Returns how much there was to take. */
+export function deplete(f: Facility, qty: number): number {
+  if (f.reserve === undefined) return 0;
   const dug = Math.min(qty, f.reserve);
   f.reserve -= dug;
   // The deposit is an asset that is used up as it is dug: its cost is written down unit by unit.
   if (f.reserve0 && !isRenewable(f.recipe)) f.depletionDue = (f.depletionDue ?? 0) + ((f.depositCost ?? 0) * dug) / f.reserve0;
+  return dug;
 }
 /** Takes the week's write-down of the deposit, in whole cents, leaving any fraction for next week. */
 export function takeDepletion(f: Facility): number {
@@ -247,8 +252,8 @@ export function startProspect(c: GameState, f: Facility): boolean {
   post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
   f.book += cost;
   // Computer-run blocks keep an average grade; a player's find is a fresh roll.
-  const site = c.ai ? f.site : 0.3 + 0.7 * nextRandom(c);
-  f.prospect = { ticksLeft: K.prospectTicks, site, reserve: rollReserve(c, f), cost };
+  const site = c.ai ? f.site : rollGrade(c, f.recipe, f.city ?? 0);
+  f.prospect = { ticksLeft: K.prospectTicks, site, reserve: rollReserve(c, f.recipe, f.level, sitesOf(f), f.city ?? 0), cost };
   return true;
 }
 
@@ -270,10 +275,10 @@ export function peakerUnits(f: Facility, made: number, capacity: number): number
 
 // --- The week -------------------------------------------------------------------------------
 
-/** Output this week as a share of what the building would otherwise make: resting fields, worn soil, a thinning deposit, a peaker switched in. */
+/** Output this week as a share of what the building would otherwise make: resting fields, worn soil, a thinning deposit, a peaker switched in, a climate that does not suit the crop. */
 export function physicalFactor(f: Facility): number {
   if (f.resting) return 0;
-  return reserveFactor(f) * peakerFactor(f) * soilYield(f);
+  return reserveFactor(f) * peakerFactor(f) * soilYield(f) * (f.climateFit ?? 1);
 }
 /** The site's part of product quality: live soil for a farm, the fading grade for a mine, the prospected grade otherwise. */
 export function siteGrade(f: Facility): number {
@@ -281,9 +286,13 @@ export function siteGrade(f: Facility): number {
   if (isExtraction(f.recipe)) return depositGrade(f);
   return f.site;
 }
-/** What the physical rules cost a building in a normal week, for estimates: soil upkeep on revenue, the next deposit on build cost. */
-export function physicalUpkeep(id: ProductId, weeklyRevenue: number, buildCost: number): number {
-  return weeklyRevenue * soilUpkeepShare(id) + (buildCost * depletionCapexShare(id)) / K.ticksPerYear;
+/** What the physical rules cost a building in a normal week, for estimates: soil upkeep on revenue, the next deposit on build cost. Where finds are smaller (`outlook` under 1) they come round sooner. */
+export function physicalUpkeep(id: ProductId, weeklyRevenue: number, buildCost: number, outlook = 1): number {
+  return weeklyRevenue * soilUpkeepShare(id) + (buildCost * depletionCapexShare(id)) / K.ticksPerYear / outlook;
+}
+/** What a block that starts in another city must not take along: it opens new ground there. Nothing changes before deposits are first counted. */
+export function newGround(f: Facility): Partial<Facility> {
+  return f.reserve === undefined ? {} : { reserve: 0, reserve0: 0, reserveSites: 0, depletionDue: undefined, prospect: undefined };
 }
 
 /** Start of the week for one company: deposits found, grown back or re-sized, fields rested, reserves switched. */
@@ -291,6 +300,7 @@ export function beginPhysical(c: GameState): void {
   const tick = c.tick + 1;
   const season = dateOf(tick).season;
   for (const f of c.facilities) {
+    if (isCrop(f.recipe)) f.climateFit = fitOf(c, f);
     f.resting = isCrop(f.recipe) && !!f.winterFallow && season === WINTER;
     // A farm from before farms ran without machines: the machines go, and what was paid for them stays in the building's book value.
     if (!usesMachines(f.recipe) && (f.machines || f.condition !== 1)) { f.machines = undefined; f.condition = 1; }
@@ -309,11 +319,12 @@ export function beginPhysical(c: GameState): void {
       f.reserveSites = n;
       f.depositCost = prospectCost(f);
     } else if ((f.reserveSites ?? n) !== n) {
-      // The block grew or shrank: sites added come with average deposits, sites closed take their share with them.
+      // The block grew or shrank: sites added come with the deposits still to be found there, sites closed take their share with them.
       const was = f.reserveSites ?? n;
       if (n < was || was <= 0) { const share = was > 0 ? n / was : 0; f.reserve = Math.round(f.reserve * share); f.reserve0 = Math.round(f.reserve0 * share); }
-      if (was <= 0) { f.reserve0 = Math.round(averageReserve(f.recipe, f.level) * n); f.reserve = f.reserve0; }
-      else if (n > was) { const add = Math.round(averageReserve(f.recipe, f.level) * (n - was)); f.reserve += add; f.reserve0 += add; }
+      const each = averageReserve(f.recipe, f.level) * outlook(c, f.recipe, f.city ?? 0);
+      if (was <= 0) { f.reserve0 = Math.round(each * n); f.reserve = f.reserve0; }
+      else if (n > was) { const add = Math.round(each * (n - was)); f.reserve += add; f.reserve0 += add; }
       f.reserveSites = n;
       f.depositCost = prospectCost(f);
     }

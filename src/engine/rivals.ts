@@ -13,14 +13,16 @@ import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
+import { blockRent, climateSuits, climateYield, fitOf, publishLand, recountLand } from './districts.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { rivalQualityGap, baseCapex, capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
+import { rivalQualityGap, baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
-import { CHEMICALS, dropCrop, physicalUpkeep, sowGoingConcern, soilUpkeepShare } from './physical.ts';
+import { outlook } from './survey.ts';
+import { CHEMICALS, dropCrop, newGround, physicalUpkeep, sowGoingConcern, soilUpkeepShare } from './physical.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
   ENERGY_UTILITIES: 'Energy', FOOD_BEV_HOSPITALITY: 'Foods', MANUFACTURING_LOGISTICS: 'Industries', TECH_SOFTWARE: 'Tech',
@@ -29,7 +31,7 @@ const DOMAIN_NAME: Record<string, string> = {
 const HOUSES = ['Northgate', 'Meridian', 'Halcyon', 'Ironvale', 'Crestline', 'Bluewater', 'Summit', 'Arden', 'Kestrel', 'Lumen', 'Vantage', 'Pinecrest', 'Orchard', 'Redfern'];
 
 export function addBlock(c: GameState, recipe: ProductId, city: number, count: number, fromCash = false): void {
-  const cost = capexFor(recipe, 1, 1) * count;
+  const cost = blockCost(recipe, 1, 1) * count;
   const f: Facility = {
     id: c.nextFacilityId++, recipe, city, count, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false,
     condition: 0.9, site: 0.65, buildTicksLeft: 0, book: cost, accumDep: 0, maintFloor: K.defaultMaintFloor, useOptional: false,
@@ -41,14 +43,13 @@ export function addBlock(c: GameState, recipe: ProductId, city: number, count: n
   policyOf(c, recipe).sell = true;
 }
 
-/** Creates the realm's computer-run companies, sized to cover most of what households want to buy. */
-export function seedRivals(s: GameState): void {
+function householdsWant(s: GameState, id: ProductId): number { return isConsumerProduct(id) || isStore(id) ? economyOf(s).reduce((a, e) => a + (e.demand[id] ?? 0), 0) : 0; }
+/**
+ * How many sites the realm needs of everything: what households buy, plus what those makers use, plus what their suppliers
+ * use, and so on down the chain.
+ */
+export function realmSiteNeeds(s: GameState): Partial<Record<ProductId, number>> {
   const T = tunedRecipes();
-  const econ = economyOf(s);
-  const blocks: { id: ProductId; city: number; count: number }[] = [];
-  const households = (id: ProductId) => (isConsumerProduct(id) || isStore(id) ? econ.reduce((a, e) => a + (e.demand[id] ?? 0), 0) : 0);
-  // How many sites the realm needs of everything: what households buy, plus what those makers use,
-  // plus what their suppliers use, and so on down the chain.
   const sites: Partial<Record<ProductId, number>> = {};
   const use: Partial<Record<ProductId, number>> = {};
   for (let pass = 0; pass < 12; pass++) {
@@ -56,19 +57,31 @@ export function seedRivals(s: GameState): void {
     for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) if (!i.optional) use[i.productId] = (use[i.productId] ?? 0) + (sites[id] ?? 0) * T[id].capacityMilli * i.qty;
     // Farms also buy chemicals to hold their soil.
     for (const id of ALL_PRODUCT_IDS) { const soil = soilUpkeepShare(id) / (1 + K.soilRestoreLaborShare); if (soil > 0) use[CHEMICALS] = (use[CHEMICALS] ?? 0) + ((sites[id] ?? 0) * T[id].capacityMilli * soil * RECIPES[id].referenceUnitPriceCents) / RECIPES[CHEMICALS].referenceUnitPriceCents; }
-    for (const id of ALL_PRODUCT_IDS) sites[id] = (K.aiCoverage * (households(id) + (use[id] ?? 0))) / T[id].capacityMilli;
+    for (const id of ALL_PRODUCT_IDS) sites[id] = (K.aiCoverage * (householdsWant(s, id) + (use[id] ?? 0))) / T[id].capacityMilli;
   }
+  return sites;
+}
+
+/** Creates the realm's computer-run companies, sized to cover most of what households want to buy. */
+export function seedRivals(s: GameState): void {
+  const T = tunedRecipes();
+  const econ = economyOf(s);
+  const blocks: { id: ProductId; city: number; count: number }[] = [];
+  const sites = realmSiteNeeds(s);
   for (const id of ALL_PRODUCT_IDS) {
     const n = sites[id] ?? 0;
     if (n <= 0) continue;
     if (sellsLocally(id)) {
-      const total = households(id);
+      const total = householdsWant(s, id);
       econ.forEach((e, city) => blocks.push({ id, city, count: total > 0 ? (n * (e.demand[id] ?? 0)) / total : n / econ.length }));
     } else {
-      // Spread over the cities by population, so no one town is asked for more Employees than it has.
-      const people = (s.cities ?? []).map((c) => c.people[0] + c.people[1] + c.people[2]);
+      // Spread over the cities by population, so no one town is asked for more Employees than it has. Crops go only where they grow;
+      // a realm with no such place needs more farms for the same harvest.
+      const grown = (s.cities ?? []).some((_, city) => climateSuits(s, id, city));
+      const people = (s.cities ?? []).map((c, city) => (grown && !climateSuits(s, id, city) ? 0 : c.people[0] + c.people[1] + c.people[2]));
+      const need = grown ? n : n / climateYield(s, id, 0);
       const all = people.reduce((x, y) => x + y, 0);
-      people.forEach((p, city) => blocks.push({ id, city, count: all > 0 ? (n * p) / all : n }));
+      people.forEach((p, city) => blocks.push({ id, city, count: all > 0 ? (need * p) / all : need }));
     }
   }
   const domains = [...new Set(blocks.map((b) => RECIPES[b.id].domain))];
@@ -122,6 +135,9 @@ export function seedRivals(s: GameState): void {
   // newcomer's first estimate of a city is not undone by a wave of moves in the first year.
   for (let round = 0; round < 200; round++) {
     let any = false;
+    // Land prices settle with the buildings, so a crowded district is already dear when the realm opens.
+    recountLand(s);
+    publishLand(s, { settle: true });
     s.realmSites = realmSitesOf(rivals, s.cities?.length ?? 1);
     for (const c of rivals) c.realmSites = s.realmSites;
     for (const c of rivals) any = moveToCheaperLabor(c, true) || any;
@@ -129,6 +145,8 @@ export function seedRivals(s: GameState): void {
     refreshEconomy(s, false);
     for (const c of rivals) c.econ = s.econ;
   }
+  recountLand(s);
+  publishLand(s, { settle: true });
   // Their fields are already sown: the harvests of the coming weeks are in the ground.
   for (const c of rivals) {
     for (const f of c.facilities) sowGoingConcern(c, f, Math.max(0, naturalQuality(f.recipe) - rivalQualityGap(f.recipe)));
@@ -154,11 +172,14 @@ export function entryStep(s: GameState): void {
     let cap = 0;
     for (const f of mine) cap += capacityOf(f, s.tick + 1);
     const count = Math.max(1, Math.round((cap * K.aiEntryShare) / T[id].capacityMilli));
-    const cost = capexFor(id, 1, 1) * count;
+    const cost = blockCost(id, 1, 1) * count;
     const trade = s.rivals.filter((r) => r.ai!.domain === RECIPES[id].domain);
     const pick = (trade.length ? trade : s.rivals).filter((r) => r.ledger.cash * 0.5 > cost).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
     if (!pick) continue;
-    addBlock(pick, id, mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0, count, true);
+    let where = mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0;
+    // Beside the player, unless the crop does not grow there.
+    if (!climateSuits(s, id, where)) { const to = cheapestCity(pick, id, count); if (to >= 0) where = to; }
+    addBlock(pick, id, where, count, true);
   }
 }
 
@@ -194,7 +215,7 @@ export function rivalStep(c: GameState): void {
       const busy = util > 0.97;
       const idle = util < K.aiShrinkBelow;
       if (busy) {
-        const cost = capexFor(f.recipe, 1, 1) * step;
+        const cost = blockCost(f.recipe, 1, 1) * step;
         if (cost < l.cash * 0.5) {
           post(l, { ppe: cost, cash: -cost }, c.cf, 'investing');
           // Shippable goods can be made anywhere, so new capacity goes where its labor is cheapest; the rest grows where its customers are.
@@ -202,7 +223,7 @@ export function rivalStep(c: GameState): void {
           let g = f;
           if (to >= 0 && to !== (f.city ?? 0) && unitSiteCost(c, f.recipe, to) < unitSiteCost(c, f.recipe, f.city ?? 0)) {
             g = c.facilities.find((x) => x.recipe === f.recipe && (x.city ?? 0) === to) ?? f;
-            if (g === f) { g = { ...f, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined }; added.push(g); }
+            if (g === f) { g = { ...f, ...newGround(f), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined }; added.push(g); }
           }
           g.book += cost; g.count = countOf(g) + step;
         }
@@ -239,15 +260,18 @@ export function realmSitesOf(companies: GameState[], cities: number): Partial<Re
   return out;
 }
 /**
- * What it costs per unit to make a shippable product in a city, counting only what differs by city: labor,
- * bringing the inputs in from where they are made, and carrying the product to where it is used or bought.
+ * What it costs per unit to make a shippable product in a city, counting only what differs by city: labor, rent,
+ * the next deposit where the ground is nearly dug out, bringing the inputs in from where they are made, and carrying the product to where it is used or bought.
  */
 export function unitSiteCost(c: GameState, id: ProductId, city: number): number {
   const t = tunedRecipes()[id];
   const labor = ((c.econ?.[city]?.wage[t.wageTier - 1] ?? 0) * (t.fteTenths / 10)) / (t.capacityMilli / 1000);
-  return labor + inboundFreight(c, id, city) + outboundFreight(c, id, city);
+  const rent = blockRent(c, id, 1, city) / (t.capacityMilli / 1000);
+  const deposit = physicalUpkeep(id, 0, baseCapex(id, 1), outlook(c, id, city)) / (t.capacityMilli / 1000);
+  // A poor harvest spreads the same crew and land over fewer units.
+  return (labor + rent) / climateYield(c, id, city) + deposit + inboundFreight(c, id, city) + outboundFreight(c, id, city);
 }
-/** The city where a shippable product is cheapest to make, among those with people to hire, or -1. */
+/** The city where a shippable product is cheapest to make, among those with people to hire and, for a crop, a climate that suits it, or -1. */
 function cheapestCity(c: GameState, id: ProductId, step: number, not = -1): number {
   const T = tunedRecipes();
   const econ = c.econ ?? [];
@@ -257,7 +281,7 @@ function cheapestCity(c: GameState, id: ProductId, step: number, not = -1): numb
   econ.forEach((e, city) => {
     // People free to hire for this work: its own tier and the tiers above it.
     const room = e.unemployed.slice(k).reduce((a, b) => a + b, 0);
-    if (city === not || room < crew * 2) return;
+    if (city === not || room < crew * 2 || !climateSuits(c, id, city)) return;
     const cost = unitSiteCost(c, id, city);
     if (cost < best) { best = cost; to = city; }
   });
@@ -290,7 +314,7 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
     const book = Math.round(from.book * share), dep = Math.round(from.accumDep * share);
     const proceeds = Math.round((book - dep) * K.divestRecovery);
     // When the realm is first laid out the buildings simply start in the cheaper city; later a move means selling and rebuilding.
-    const cost = atSeed ? book : capexFor(id, 1, 1) * step;
+    const cost = atSeed ? book : blockCost(id, 1, 1) * step;
     if (!atSeed && cost - proceeds > c.ledger.cash * 0.5) continue;
     if (!atSeed) post(c.ledger, { cash: proceeds, accumDep: dep, disposal: book - dep - proceeds, ppe: -book }, c.cf, 'investing');
     // A block that leaves for good takes no crop with it.
@@ -299,7 +323,7 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
     else { from.book -= book; from.accumDep -= atSeed ? 0 : dep; from.count = n - step; }
     let there = c.facilities.find((f) => f.recipe === id && (f.city ?? 0) === to);
     if (!there) {
-      there = { ...from, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined };
+      there = { ...from, ...newGround(from), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined };
       c.facilities.push(there);
     }
 
@@ -317,7 +341,9 @@ export function priceFromCost(c: GameState): void {
   // What it makes itself costs it its own asking price, so a chain is priced stage by stage; a few passes settle the order.
   const costPrice = (id: ProductId, city: number): number => {
     const e = estimate(c, id, 1, 100, false, 0, city, 1);
-    const units = T[id].capacityMilli / 1000;
+    // Farms from before climates counted still bring in full harvests.
+    const farm = c.facilities.find((x) => x.recipe === id && (x.city ?? 0) === city);
+    const units = (T[id].capacityMilli / 1000) * (farm ? fitOf(c, farm) : 1), lost = climateYield(c, id, city);
     const mult = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, e.quality);
     const assumed = e.weeklyRevenue / Math.max(1, priceIn(c, id, city) * mult);
     const scale = assumed > 0 ? units / assumed : 1;
@@ -344,12 +370,12 @@ export function priceFromCost(c: GameState): void {
     }
     // What the land takes follows output too: soil wears with each harvest and a deposit is used up as it is dug.
     const base = baseCapex(id, 1);
-    const variable = materials + e.freight * scale + physicalUpkeep(id, e.weeklyRevenue * scale, base);
+    const variable = materials + e.freight * scale + physicalUpkeep(id, (e.weeklyRevenue * scale) / (farm ? fitOf(c, farm) : 1), base, outlook(c, id, city));
     // Stores never run quite as full as a factory: shelf space only counts when it sells.
     // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
     // full its buildings really run, so that the price pays for the idle weeks too.
     const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
-    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue, base) + e.depreciation + e.propertyTax) / plan;
+    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue / lost, base, outlook(c, id, city)) + e.depreciation + e.propertyTax + e.rent) / plan;
     const want = Math.min(K.aiTargetReturnRange[1], Math.max(K.aiTargetReturnRange[0], K.aiTargetReturn + (RIVAL_RETURN_ADJ[id] ?? 0)));
     const ret = ((want / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);

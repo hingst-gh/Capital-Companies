@@ -273,3 +273,42 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Computer-run companies pay nothing for upgrades
 - [x] Control station, computerization, AI integration, special menu (measured with and without; none is always right); 122 tests
 - [ ] More upgrades: private label, cold storage, loading dock, signage for local services
+
+## Land and districts (docs/land-districts-plan.md)
+### Stage A: land, districts, climate
+- [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date
+- [x] Six districts per city (`src/data/land.ts`, `src/engine/districts.ts`): area and base price from the city itself, one weekly price per land unit that rises with use
+- [x] The land part of a building's price is a fixed amount per level taken out of its shell, so at the usual land price it costs what it did
+- [x] Buy or rent, on by default; expansion takes one more footprint the same way; rent rises at most 0.5% a week
+- [x] Empty plots (`buyPlot`, `sellPlot`, `build` with a `plotId`); own-holdings surcharge and use-it rule, each with a switch
+- [x] Location quality is set by the district, not rolled; shops see more or fewer shoppers by district
+- [x] Computer-run companies rent the land under their blocks and price it in
+- [x] Climate per city, every crop suitable somewhere in realms of three cities or more; half the harvest elsewhere; rivals farm only where the crop grows; farms in old saves keep full harvests
+- [x] A company reset sells the land and closes the player's freight lanes
+- [x] `tests/land.test.ts`; 147 tests
+### Stage B: surveys, ore, migration
+- [x] Land surveys (`src/engine/survey.ts`): pay and wait 4 weeks, see the grade and deposit, then claim the land (buy or rent) within 12 weeks or drop it; the building takes the find with no new dice; a claim left empty falls under the use-it rule
+- [x] Every city has its own stock of each mineral, drawn down by every mine; finds get smaller (to 35%) and poorer (to 70%) as it empties, the survey quote shows it, and mining there costs more
+- [x] People move from cities far more jobless than the realm to those with fewer (`src/engine/migration.ts`), at most 0.1% a week out and 0.2% in, never under 60% of opening size
+- [x] `tests/survey.test.ts`; 15 tests
+### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
+- [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
+- [x] They count toward Complexity, expertise, the credit limit and a reset, and their crews are hired in the city
+- [x] Company terminals work first, the city's own takes the rest; computer-run carriers build toward 85% of the work and ahead of their lanes
+- [x] A lane level costs $185k (was $225k) and a terminal level $210k plus about $15k of land: about 10% a year after tax each at 90% use and the usual freight price
+- [x] The cities' own room doubled ($0.60 and $0.30 a week per person); over ten years on eight realms freight costs 4% less to 1% more than before terminals had limits (C1 alone: 2% to 17% more)
+- [ ] Computer-run carriers never close a lane or terminal that has lost its traffic
+### Later stages
+- [x] C1: port and airport handling split and public terminals
+### Stage D: screens and balance
+- [x] Build sheet: Land block with every district of the city (price, land or rent, shoppers, return), buy or rent, climate note, building on land we hold; the button shows what is paid now (`src/app/Land.tsx`)
+- [x] OPS > LAND: order a survey, surveys under way, finds (buy, rent or drop), empty land with its weekly tax and the weeks until it returns to the city
+- [x] Building page shows its land; expanding and divesting include it
+- [x] MKTS > CITIES: climate, districts, minerals, port and airfield. MKTS > FREIGHT: our ports and airfields, every city's room, quote, build, expand and close; city handling fees shown apart from the public carrier
+- [x] Finance: land on the balance sheet, rent on the income statement, empty land under the balance sheet
+- [x] Returns recalibrated in two passes, measured on what a building really costs in its city: median 12.8% before, 10.1% after; 19, then 74 of 89 products within 2 points of 10%
+- [x] The attentive bot weighs districts and renting, and no longer cuts a store's crew when shelves are partly idle (its trade follows its open shelf space); that habit was why it fell behind the copy-paste bot
+- [ ] C2, C6, K2 to K5, M29, T12 and T14 still return 14% to 26%: their adjustment is at the end of its range, so the range or their recipes need a look
+- [ ] The online store (C7) loses money run alone, as it did before land
+- [ ] No screen to take empty land without a survey (`buyPlot`), or to build a port on a plot
+- [ ] In a realm's first weeks the estimate has no store sales to go by, so it shows a store in a poor district earning as much as on a commercial street

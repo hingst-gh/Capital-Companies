@@ -21,7 +21,13 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
+import { chargeLand, idleLandStep } from './land.ts';
+import { drawDown, surveyStep } from './survey.ts';
+import { migrationStep } from './migration.ts';
+import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
+import { chargeTerminals, terminalTimers } from './terminals.ts';
+import { terminalWages, terminalsOf } from './routes.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
@@ -594,7 +600,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
   const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
   const made = done === out ? fresh : done?.qty ?? 0;
-  deplete(f, runs);
+  drawDown(s, f.recipe, f.city ?? 0, deplete(f, runs));
   if (done) {
     site.output += valueOf(made, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, done.quality)));
     flowOf(s, f.recipe).produced += made;
@@ -911,11 +917,14 @@ function begin(c: GameState): Run {
     // Upgrades going in get nearer to working; ones coming out free their slot when the work ends.
     if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
   }
+  terminalTimers(c);
   beginPhysical(c);
+  if (!c.ai) surveyStep(c);
   // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
   const cu = complexity(c);
   const value = c.ai ? 1 : laborValueAt(cu.ratio);
   for (const f of c.facilities) f.laborValue = value;
+  for (const t of terminalsOf(c)) t.laborValue = value;
   if (value < 0.995)
     c.exceptions.push({ level: 'warn', role: 'COO', text: `Over the Complexity cap · labor counts for ${Math.round(value * 100)}%`,
       note: `The company runs at ${Math.round(cu.ratio * 100)}% of what its managers can handle. Every building makes less, and admin overhead is up.` });
@@ -1114,7 +1123,8 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
       for (const city of cities) {
         const able = group.filter((oi) => offers[oi].left > 0 && reaches(oi, city));
         if (!able.length || budget[city] <= 0) continue;
-        const weight = able.map((oi) => offers[oi].left / (1 + (20 * freight(oi, city)) / offers[oi].unit));
+        // More shoppers pass a shop in a busier district.
+        const weight = able.map((oi) => (offers[oi].left * trafficOf(runs[offers[oi].r].c, id, city)) / (1 + (20 * freight(oi, city)) / offers[oi].unit));
         const total = weight.reduce((x, y) => x + y, 0);
         const pot = budget[city];
         able.forEach((oi, i) => sellTo(oi, city, Math.floor(((pot * weight[i]) / total) * 1000 / offers[oi].unit), freight(oi, city)));
@@ -1168,7 +1178,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         const f = c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === Number(city) && x.buildTicksLeft === 0);
         const sq = f?.lastQuality || K.marketQuality;
         offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: priceRelief(c, f), reach: 1,
-          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1), cap, basis: wholesale });
+          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1) * trafficOf(c, store, Number(city)), cap, basis: wholesale });
       }
       if (maker && policyOf(c, id).sell && directOn(c, id))
         offers.push({ r, home: originsOf(c, id)[0] ?? 0, everywhere: true, unit: directUnitPrice(c, id, h.quality, originsOf(c, id)[0] ?? 0), quality: h.quality, relief: 0, reach: K.directReach, weight: 0, basis: wholesale });
@@ -1506,10 +1516,12 @@ function close(run: Run, tick: number): void {
   // Computerized buildings carry less admin: part of their payroll is left out of what overhead is charged on.
   let adminRelief = 0;
   for (const f of s.facilities) { const w = weeklyWages(f); wages += w; sitePnlOf(f).wages += w; adminRelief += w * (f.compLive ?? 0) * FEATURE_RULES.computerAdminCut; }
+  const docks = terminalsOf(s);
+  for (const t of docks) { const w = terminalWages(t); wages += w; if (t.last) t.last.wages = w; }
   if (wages) post(l, { wages, cash: -wages }, s.cf, 'operating');
   const cu = complexity(s);
   s.lastAdminRate = cu.adminRate;
-  const baseSga = s.facilities.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;
+  const baseSga = s.facilities.length + docks.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;
   const sga = baseSga + Math.round((wages - adminRelief + baseSga) * cu.adminRate);
   if (sga) post(l, { sga, cash: -sga }, s.cf, 'operating');
 
@@ -1537,13 +1549,15 @@ function close(run: Run, tick: number): void {
     d = Math.min(f.book - f.accumDep, d + takeDepletion(f));
     f.accumDep += d;
     dep += d;
-    const pt = Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);
+    const pt = Math.round(((f.book + (f.land?.cost ?? 0)) * K.propertyTaxRate) / K.ticksPerYear);
     propertyTax += pt;
     sitePnlOf(f).depreciation += d;
     sitePnlOf(f).propertyTax += pt;
   }
   if (dep) post(l, { depreciation: dep, accumDep: -dep });
   if (propertyTax) post(l, { propertyTax, taxesPayable: -propertyTax });
+  chargeTerminals(s);
+  chargeLand(s);
 
   const interest = Math.round((-l.revolver * (K.baseRate + K.revolverSpread)) / K.ticksPerYear)
     + Math.round((-l.overdraft * (K.baseRate + K.overdraftSpread)) / K.ticksPerYear);
@@ -1594,7 +1608,7 @@ function close(run: Run, tick: number): void {
   const weekCost = new Map<ProductId, number>();
   if (!s.ai) for (const f of s.facilities) {
     const now = sitePnlOf(f), was = f.pnlPrev ?? zeroSitePnl();
-    weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax));
+    weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax) + ((now.rent ?? 0) - (was.rent ?? 0)));
     f.pnlPrev = { ...now };
   }
   if (!s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
@@ -1622,6 +1636,7 @@ export function advanceTick(s: GameState): void {
   for (const r of s.rivals ?? []) rivalStep(r);
   const runs = companiesOf(s).map(begin);
   populationStep(s);
+  migrationStep(s);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};
@@ -1648,7 +1663,7 @@ export function advanceTick(s: GameState): void {
     const T = tunedRecipes(), full: Partial<Record<ProductId, number>> = {}, made: Partial<Record<ProductId, number>> = {};
     for (const c of s.rivals ?? []) {
       const seen = new Set<ProductId>();
-      for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level); seen.add(f.recipe); }
+      for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level) * (f.climateFit ?? 1); seen.add(f.recipe); }
       for (const id of seen) made[id] = (made[id] ?? 0) + (c.flows[id]?.produced ?? 0);
     }
     const rate = (s.market.runRate ??= {});
@@ -1658,6 +1673,10 @@ export function advanceTick(s: GameState): void {
     }
   }
   for (const run of runs) close(run, tick);
+  // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
+  idleLandStep(s);
+  recountLand(s);
+  publishLand(s);
   refreshPrices(s);
 }
 

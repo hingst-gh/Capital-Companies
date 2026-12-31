@@ -11,7 +11,8 @@ import type { GameState } from '../src/engine/index.ts';
 import { buildBrief, populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
-import { qualityMult } from '../src/engine/index.ts';
+import { holdingsOf, qualityMult } from '../src/engine/index.ts';
+import { LAND, landRef } from '../src/data/land.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { setMachineLimits, setReplaceBelow, replaceMachines, tradeInValue, importUnitPrice, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
@@ -34,10 +35,14 @@ function checkInvariants(s: GameState): void {
   for (const f of s.facilities) { if (f.reserve !== undefined) expect(f.reserve).toBeGreaterThanOrEqual(0); if (f.soil !== undefined) { expect(f.soil).toBeGreaterThanOrEqual(K.soilMin - 1e-9); expect(f.soil).toBeLessThanOrEqual(1); } }
   for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
-  // Buildings and the sea and air lanes the company runs make up its fixed assets.
-  const lanes = (s.haul?.lanes ?? []).filter((l) => l.owner === (s.ai?.name ?? 'you'));
+  // Buildings, the sea and air lanes and the ports and airfields the company runs make up its fixed assets.
+  const lanes = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((l) => l.owner === (s.ai?.name ?? 'you'));
   expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0) + lanes.reduce((x, l) => x + l.book, 0));
   expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0) + lanes.reduce((x, l) => x + l.accumDep, 0)).toBe(0);
+  // Land is carried at what was paid for it, and no holding is ever negative.
+  const lots = holdingsOf(s);
+  expect(s.ledger.land).toBe(lots.reduce((x, h) => x + h.land.cost, 0));
+  for (const { land } of lots) for (const n of [land.owned, land.rented, land.cost, land.rent]) expect(n).toBeGreaterThanOrEqual(0);
   expect(s.ledger.cash).toBe(s.cf.operating + s.cf.investing + s.cf.financing);
   expect(s.ledger.cash).toBeGreaterThanOrEqual(0);
   for (const f of s.facilities) {
@@ -236,6 +241,13 @@ describe('balance', () => {
     // A neglected machine keeps its hours but not its quality, and is bought again at full price when it breaks.
     expect(neglect.netWorth[10]).toBeLessThan(spam.netWorth[10]);
   });
+  it('has the attentive player keep a store staffed: its trade follows its open shelf space', () => {
+    // Cutting the crew because shelves are partly idle only makes the store sell less, and it is as idle as before.
+    const r = runBot('store', strategies.manager(false, (id) => id === 'C3'), 96, { personalCash: 700_000_00, injection: 650_000_00 });
+    const stores = r.state.facilities.filter((f) => f.buildTicksLeft === 0 && f.lastUtil > 0);
+    expect(stores.length).toBeGreaterThan(0);
+    for (const f of stores) expect(f.staffPct).toBeGreaterThanOrEqual(100);
+  }, 60_000);
 });
 
 describe('per-building results', () => {
@@ -427,7 +439,7 @@ describe('machines', () => {
     expect(e.machineQ).toBe(quote.quality);
     const per = quote.cost / normalMachines('F18', 1);
     expect(inputOffers(s, RECIPES.F18.maintenanceOemId, 0).every((o) => valueOf(Math.round(unitsPerMachine('F18', 1) * 1000), o.unit + o.freight) >= per - 1)).toBe(true);
-    expect(e.capex).toBe(shellPrice(s, 'F18') + quote.cost);
+    expect(e.capex).toBe(shellPrice(s, 'F18', 0) + quote.cost);
     const cash = s.ledger.cash;
     expect(buildEmpty(s, 'F18', 0)).toBeNull();
     expect(cash - s.ledger.cash).toBe(e.capex - e.machines);
@@ -610,9 +622,9 @@ describe('machines', () => {
     const g = f.machines!.reduce((x, y) => x + (y.d ?? 0), 0);
     expect(g - d0).toBe(10 * Math.ceil(cost / K.machineDepreciationTicks));
     expect(f.accumDep - a0 - (g - d0)).toBe(10 * Math.ceil(shell / K.depreciationTicks));
-    // The estimate uses both rates.
+    // The estimate uses both rates, and writes nothing off the land.
     const e = estimateOf(s, 'F18', 1, 100, true, 0, 0);
-    expect(e.depreciation).toBeCloseTo((e.capex - e.machines) / K.depreciationTicks + e.machines / K.machineDepreciationTicks, 6);
+    expect(e.depreciation).toBeCloseTo((e.capex - e.machines - e.land) / K.depreciationTicks + e.machines / K.machineDepreciationTicks, 6);
     // Fully written down, a kept machine still works; selling it then books a gain, not a loss.
     advance(s, K.machineDepreciationTicks);
     const full = f.machines!.reduce((x, y) => x + (y.d ?? 0), 0), all = f.machines!.reduce((x, y) => x + Math.round(y.v! * y.n), 0);
@@ -686,7 +698,7 @@ describe('machines', () => {
     build(s, 'F18');
     advance(s, K.buildTicks + 1);
     const f = s.facilities[0];
-    const paid = f.book;
+    const paid = f.book + f.land!.cost;
     const mv = marketValue(s, f);
     expect(mv.total).toBeLessThan(paid);
     expect(mv.machines).toBeLessThan(Math.round(f.machines!.reduce((x, m) => x + m.v! * m.n, 0)));
@@ -1234,16 +1246,17 @@ describe('services with spare capacity', () => {
 describe('city labor', () => {
   it('levels wages across cities when freight is free, and lets freight hold a wage gap open when it is not', () => {
     const spread = (s: GameState) => [0, 1, 2].map((k) => { const w = s.econ!.map((e) => e.wage[k]); return Math.max(...w) / Math.min(...w); });
-    const fee = K.freightFeePerM3KmCents;
+    const fee = K.freightFeePerM3KmCents, rent = LAND.rentYield;
     try {
-      // With nothing to pay for distance, makers of shippable goods follow cheap labor until wages meet.
+      // With nothing to pay for distance or for land, makers of shippable goods follow cheap labor until wages meet.
       (K as { freightFeePerM3KmCents: number }).freightFeePerM3KmCents = 0;
+      LAND.rentYield = 0;
       const s = newGame(1);
       for (const x of spread(s)) expect(x).toBeLessThan(1.1);
       advance(s, 96);
       for (const x of spread(s)) expect(x).toBeLessThan(1.15);
       for (const c of s.rivals ?? []) expect(c.ledger.overdraft).toBe(0);
-    } finally { (K as { freightFeePerM3KmCents: number }).freightFeePerM3KmCents = fee; }
+    } finally { (K as { freightFeePerM3KmCents: number }).freightFeePerM3KmCents = fee; LAND.rentYield = rent; }
     // With freight, sitting near customers and suppliers is worth more than cheap labor for bulky goods, so a gap stays.
     const s = newGame(1);
     advance(s, 48);
@@ -1588,7 +1601,9 @@ describe('physical rules: soil', () => {
       build(t, 'F1');
       const g = t.facilities[0];
       expect(buildCostCents('F1')).toBe(Math.round(RECIPES.F1.baseFacilityCapexCents * (1 - K.restoreCostShareOfCapex)));
-      expect(before - t.ledger.cash).toBe(buildCostCents('F1'));
+      // The land part of the price moves with the city's land; the building's own part is fixed.
+      expect(before - t.ledger.cash).toBe(g.book + g.land!.cost);
+      expect(g.book).toBe(buildCostCents('F1') - landRef('F1'));
       expect(usesMachines('F1')).toBe(false);
       expect(usesMachines('M4')).toBe(true);
       expect(g.machines).toBeUndefined();
@@ -1785,12 +1800,16 @@ describe('physical rules: returns', () => {
   it('keeps a lone farm, a lone mine and a lone power plant near the target return', () => {
     for (const id of ['F1', 'M1', 'E3'] as ProductId[]) {
       const capex = buildCostCents(id);
-      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
-      const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
+      // Averaged over three realms: a farm's return swings by several points from one realm to the next.
+      let avg = 0;
+      for (const seed of [1, 2, 3]) {
+        const r = runBot(id, strategies.standalone(id), 240, { seed, personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+        avg += r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex / 3;
+        expect(r.maxOverdraft, id).toBe(0);
+        checkInvariants(r.state);
+      }
       expect(avg, id).toBeGreaterThan(0.06);
       expect(avg, id).toBeLessThan(0.14);
-      expect(r.maxOverdraft, id).toBe(0);
-      checkInvariants(r.state);
     }
   }, 120_000);
 });

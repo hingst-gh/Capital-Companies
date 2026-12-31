@@ -9,7 +9,7 @@
  */
 import { POWER, seasonalDemand } from './physical.ts';
 import { RECIPES } from '../data/recipes.ts';
-import { freightIndex, routeCents } from './routes.ts';
+import { freightIndex, routeCents, terminalCrew } from './routes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
@@ -69,7 +69,7 @@ export function shelfRef(good: ProductId): number {
   return RECIPES[good].referenceUnitPriceCents * (1 + K.retailMarkupRef);
 }
 
-export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number }
+export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number }
 
 export function newCities(seed: number, count = K.startingCities): City[] {
   return generateCities(seed, count, K.cities);
@@ -190,6 +190,9 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const playerWant: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
     for (const f of s.facilities) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
+    // Ports and airfields that companies run hire general labor.
+    const docks = (s.haul?.terminals ?? []).filter((t) => t.city === city.id);
+    for (const t of docks) { want[0] += terminalCrew(t); if (t.owner === 'you') playerWant[0] += terminalCrew(t); }
     const gov = city.people.map((p) => Math.floor(p * K.governmentShare)) as Tier3;
     const other = (s.otherJobs?.[city.id] ?? city.people.map((p) => Math.floor(p * K.otherEmployersShare))) as Tier3;
     const spare = city.people.map((p, k) => p - gov[k] - other[k]) as Tier3;
@@ -235,6 +238,12 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       const hired = got[k][0] + got[k][1] + got[k][2];
       f.laborFill = want[k] > 0 ? Math.min(1, hired / want[k]) : 1;
       f.wageRate = hired > 0 ? Math.round((got[k][0] * wage[0] + got[k][1] * wage[1] + got[k][2] * wage[2]) / hired) : wage[k];
+    }
+    if (docks.length) {
+      const hired = got[0][0] + got[0][1] + got[0][2];
+      const fill = want[0] > 0 ? Math.min(1, hired / want[0]) : 1;
+      const rate = hired > 0 ? Math.round((got[0][0] * wage[0] + got[0][1] * wage[1] + got[0][2] * wage[2]) / hired) : wage[0];
+      for (const t of docks) { t.laborFill = fill; t.wageRate = rate; }
     }
     const unemployed = spare.map((x, k) => Math.max(0, x - taken[k])) as Tier3;
     const benefit = Math.round(K.benefitShareOfWage * K.weeklyWage[1] * city.wageIndex);

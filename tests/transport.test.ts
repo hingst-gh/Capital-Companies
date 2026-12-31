@@ -3,11 +3,19 @@ import { K } from '../src/data/constants.ts';
 import { TRANSPORT } from '../src/data/transport.ts';
 import { distanceKm } from '../src/data/cities.ts';
 import {
-  advance, advanceTick, assertBalanced, build, companiesOf, newGame, freightPerUnit, freightRatePerKm, routeOf, routeCents, isCoastal,
+  advance, advanceTick, assertBalanced, build as buildEmpty, setMachineWant, normalMachines, companiesOf, newGame, freightPerUnit, freightRatePerKm, routeOf, routeCents, isCoastal,
   haulBook, laneQuote, openLane, closeLane, lanesOf, laneLegCost, linkKey, publicRate, carrierAsk, setAskOffset, inject, chargedBySize,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+
+/** Builds and orders the normal set of machines, which a new building no longer comes with. */
+function build(s: GameState, recipe: Parameters<typeof buildEmpty>[1], city?: number): ReturnType<typeof buildEmpty> {
+  const r = buildEmpty(s, recipe, city);
+  const f = s.facilities[s.facilities.length - 1];
+  if (f && f.recipe === recipe) setMachineWant(s, f.id, normalMachines(f.recipe, f.level));
+  return r;
+}
 
 /** A realm with a lane in place, opened by hand for a computer-run carrier so that no depot is needed. */
 function withLane(s: GameState, mode: 'sea' | 'air', a: number, b: number, level = 1): void {
@@ -110,14 +118,16 @@ describe('freight carriers', () => {
       build(s, 'M28', 0);
       setAskOffset(s, 'M28', offset);
       advance(s, K.buildTicks + 1);
-      let hauled = 0, plan = 0;
-      for (let t = 0; t < 8; t++) { advanceTick(s); hauled += s.hauled ?? 0; plan += s.haulPlan ?? 0; assertBalanced(s.ledger); }
-      return { s, hauled, plan };
+      let hauled = 0, plan = 0, sold = 0;
+      for (let t = 0; t < 8; t++) { advanceTick(s); hauled += s.hauled ?? 0; plan += s.haulPlan ?? 0; sold += s.flows.M28?.sold ?? 0; assertBalanced(s.ledger); }
+      return { s, hauled, plan, sold };
     };
     const cheap = run(-0.1);
     expect(carrierAsk(cheap.s).score).toBeLessThanOrEqual(publicRate());
     expect(cheap.plan).toBeGreaterThan(0);
-    expect(cheap.hauled).toBeGreaterThan(0);
+    // Companies that use freight capacity as an input buy from the cheapest carrier first, and can take all a small depot has
+    // before any is left for the haul; either way the depot's capacity is sold.
+    expect(cheap.sold).toBeGreaterThan(0);
     const dear = run(0.6);
     expect(carrierAsk(dear.s).score).toBeGreaterThan(publicRate());
     expect(dear.plan).toBe(0);

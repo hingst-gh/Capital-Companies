@@ -226,8 +226,7 @@ describe('balance', () => {
     expect(all[all.length >> 1]).toBeLessThan(0.2);
   }, 400_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
-    // Stores are left out: the build estimate still judges a store by wages, not by the shoppers in reach, and the bot trusts it.
-    const manager = runBot('m', strategies.manager(true, (id) => !isStore(id)), 480);
+    const manager = runBot('m', strategies.manager(true), 480);
     const spam = runBot('s', strategies.horizontal('F18'), 480);
     const neglect = runBot('n', strategies.neglect('F18'), 480);
     // Rivals now price from cost at a fixed return, so margins are thinner and the manager's lead is smaller than it was.

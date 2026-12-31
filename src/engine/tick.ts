@@ -18,7 +18,7 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { machineContribution, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { machineContribution, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -570,7 +570,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     addTo(p, out);
     pool.set(f.recipe, p);
   }
-  f.condition = Math.max(0, f.condition - weeklyWear(f, f.lastUtil));
+  wearMachines(f, f.lastUtil);
   void T;
 }
 
@@ -595,8 +595,62 @@ export function machineQuote(s: GameState, f: Facility): { cost: number; quality
   }
   return left > 0 ? null : { cost, quality: q / want };
 }
+const quoteMemo = new WeakMap<GameState, { tick: number; low: Map<string, InputOffer | null> }>();
+/** The cheapest delivered offer for a building's equipment in a city: what a new, empty building is expected to pay for a normal set. */
+export function equipmentQuote(s: GameState, recipe: ProductId, level: number, city: number): { cost: number; quality: number } | null {
+  const oem = RECIPES[recipe].maintenanceOemId;
+  // Offers only change at a week's close, so the cheapest one is looked up once a week per product and city.
+  let memo = quoteMemo.get(s);
+  if (!memo || memo.tick !== s.tick) quoteMemo.set(s, memo = { tick: s.tick, low: new Map() });
+  const key = `${oem}:${city}`;
+  let low = memo.low.get(key);
+  if (low === undefined) {
+    low = null;
+    for (const o of inputOffers(s, oem, city)) if (o.left > 0 && (!low || o.unit + o.freight < low.unit + low.freight)) low = o;
+    memo.low.set(key, low);
+  }
+  if (!low) return null;
+  return { cost: valueOf(Math.round(normalMachines(recipe, level) * unitsPerMachine(recipe, level) * 1000), low.unit + low.freight), quality: low.quality };
+}
+setEquipQuote(equipmentQuote);
+/** Buys the machines a building is set to hold and does not have yet. They join as new machines beside the worn ones. */
+function equip(s: GameState, f: Facility): void {
+  if (s.ai) return;
+  // A building from before machines were tracked one by one: its set becomes one group in the state it was in.
+  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition }]; f.machineWant = n; }
+  if (f.buildTicksLeft > 0) return;
+  const short = Math.min(f.machineWant ?? 0, normalMachines(f.recipe, f.level) * K.machineMaxMultiple) - machineCount(f);
+  if (short < 0.01) return;
+  const unit = Math.max(1, Math.round(unitsPerMachine(f.recipe, f.level) * 1000));
+  const got = buyEquipment(s, f, Math.round(short * unit));
+  if (got.qty <= 0) return;
+  post(s.ledger, { ppe: got.cost, inventory: -got.cost });
+  // The cash left as a purchase of goods; it is really money invested in the building.
+  s.cf.operating += got.cost; s.cf.investing -= got.cost;
+  f.book += got.cost;
+  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1 });
+  poolMachines(f);
+}
 function maintain(s: GameState, f: Facility): void {
-  if (f.buildTicksLeft > 0 || f.condition >= f.maintFloor) return;
+  if (f.buildTicksLeft > 0) return;
+  if (f.machines) {
+    // Each machine is repaired from where it stands, the most worn first, with parts bought under this building's own limits.
+    const unit = unitsPerMachine(f.recipe, f.level) * 1000;
+    for (const m of [...f.machines].sort((a, b) => a.c - b.c)) {
+      if (m.c >= f.maintFloor) break;
+      const set = m.n * unit;
+      const got = buyEquipment(s, f, Math.max(1, Math.round((f.maintFloor - m.c) * set)));
+      if (got.qty <= 0) break;
+      post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
+      sitePnlOf(f).maintenance += got.cost;
+      const renewed = Math.min(1 - m.c, got.qty / set);
+      m.q = m.q * (1 - renewed) + got.quality * renewed;
+      m.c += renewed;
+    }
+    poolMachines(f);
+    return;
+  }
+  if (f.condition >= f.maintFloor) return;
   const oem = RECIPES[f.recipe].maintenanceOemId;
   const delta = f.maintFloor - f.condition;
   if (!s.ai && RECIPES[oem].storable) {
@@ -774,8 +828,17 @@ function produce(run: Run, tick: number): void {
   }
   const order = [...s.facilities].sort((a, b) => TIER_ORDER[T[a.recipe].tier] - TIER_ORDER[T[b.recipe].tier] || a.id - b.id);
   for (const f of order) {
+    equip(s, f);
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
     maintain(s, f);
+    if (f.machines && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {
+      const have = machineCount(f), norm = normalMachines(f.recipe, f.level), want = f.machineWant ?? 0;
+      s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
+        text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${have.toFixed(have % 1 ? 1 : 0)} of ${norm} machines`}`,
+        note: want <= have + 0.01
+          ? `A building goes up empty and makes nothing without machines. Set how many it should hold: ${norm} carry a normal crew.`
+          : 'It could not buy the machines it is set to hold: cash ran short, or no offer met its machine quality and max price.' });
+    }
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
       const demand = f.lastNote.startsWith('Limited');
       const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
@@ -1038,7 +1101,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);
       site.output += valueOf(Math.round(used * part), Math.round(priceOf(c, store) * qualityMult(store, f.lastQuality)));
-      f.condition = Math.max(0, f.condition - weeklyWear(f, f.lastUtil));
+      wearMachines(f, f.lastUtil);
     }
   }
 }

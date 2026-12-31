@@ -11,7 +11,7 @@ import type { GameState } from './state.ts';
 import { automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
 import { isStore } from '../data/retail.ts';
 import { shelfStockCost } from './economy.ts';
-import { bestCityFor, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 
 export type Strategy = (s: GameState) => void;
@@ -34,7 +34,7 @@ export interface BotResult {
 /** Cash the bot treats as untouchable: taxes owed plus a month of running costs. */
 /** Money a bot wants on hand before building: the building, plus stock for the shelves if it is a store. */
 function buildNeed(s: GameState, recipe: ProductId): number {
-  return nextBuildCost(s, recipe) + (isStore(recipe) ? Math.round(shelfStockCost(recipe) * 1.5) : 0);
+  return Math.round(nextBuildCost(s, recipe) / (1 - K.restoreCostShareOfCapex)) + (isStore(recipe) ? Math.round(shelfStockCost(recipe) * 1.5) : 0);
 }
 function freeCash(s: GameState, useCredit: boolean): number {
   const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
@@ -194,6 +194,8 @@ export function runBot(name: string, strategy: Strategy, ticks: number, opts: { 
   let maxOverdraft = 0;
   for (let t = 0; t < ticks; t++) {
     strategy(s);
+    // A bot keeps every building at its normal machine set, bought within whatever is on offer.
+    for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
     advanceTick(s);
     maxOverdraft = Math.max(maxOverdraft, -s.ledger.overdraft);
     if (s.tick % K.ticksPerYear === 0) {

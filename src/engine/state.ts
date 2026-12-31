@@ -29,7 +29,14 @@ export interface Facility {
   automation: number;
   /** Machines bought beyond the building's normal set. They spread the same hours over more machines. */
   extraMachines: number;
-  /** Average quality of the machines installed. A new building comes with standard ones. */
+  /**
+   * The machines installed, each group wearing on its own: how many, their quality, their condition 0 to 1.
+   * Present on a player's building, which is built empty. `condition` and `machineQ` are then the pooled averages.
+   */
+  machines?: { n: number; q: number; c: number }[];
+  /** Machines this building should hold. It buys up to this many at the week's close, within its own limits. */
+  machineWant?: number;
+  /** Average quality of the machines installed. */
   machineQ?: number;
   /** This building's own limits when it buys machines or parts: lowest quality to accept, highest price per unit in cents. */
   machineMinQ?: number;

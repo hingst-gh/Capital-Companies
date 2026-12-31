@@ -19,7 +19,9 @@ export function capexFor(recipe: ProductId, level: number, k: number): number {
 }
 export function upgradeCost(s: GameState, f: Facility): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
-  return capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k);
+  // A building that buys its own machines pays for the shell only; the bigger shell then has room for more machines.
+  const share = f.machines ? 1 - K.restoreCostShareOfCapex : 1;
+  return Math.round((capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share);
 }
 
 export function levelScale(level: number): number {
@@ -30,6 +32,7 @@ export function conditionFactor(condition: number): number {
 }
 /** Machines still working. Worn machines break: all run down to 80% condition, then a growing share stops. */
 export function workingMachines(f: Facility): number {
+  if (f.machines) return f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c), 0);
   return machineCount(f) * conditionFactor(f.condition);
 }
 /** Worker hours a week the working machines can carry. A normal set in good repair carries the normal crew. */
@@ -47,13 +50,51 @@ export function unitsPerMachine(recipe: ProductId, level: number): number {
   return machineSetValue(recipe, level) / normalMachines(recipe, level) / oem.referenceUnitPriceCents;
 }
 /** How much better or worse than standard the installed machines are: 1 at standard quality. */
-export function machineGrade(f: Facility): number {
-  return Math.max(0.3, 1 + ((f.machineQ ?? K.marketQuality) - K.marketQuality) * K.machineGradePerPoint);
+export function gradeOf(q: number): number {
+  return Math.max(0.3, 1 + (q - K.marketQuality) * K.machineGradePerPoint);
 }
-/** The machines' share of product quality: their grade, cut by wear. */
+export function machineGrade(f: Facility): number {
+  return gradeOf(f.machineQ ?? K.marketQuality);
+}
+/** The machines' share of product quality: their grade, cut by wear. Each machine counts for itself, weighted by how much of it still works. */
 export function machineContribution(f: Facility): number {
+  if (f.machines) {
+    const w = workingMachines(f);
+    return w > 0 ? f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c) * machineQuality(m.c) * gradeOf(m.q), 0) / w : 0;
+  }
   return machineQuality(f.condition) * machineGrade(f);
 }
+/** Brings the pooled view in line with the machines: average condition and quality. Groups in the same condition merge. */
+export function poolMachines(f: Facility): void {
+  if (!f.machines) return;
+  const out: { n: number; q: number; c: number }[] = [];
+  for (const m of [...f.machines].sort((a, b) => a.c - b.c)) {
+    if (m.n <= 1e-9) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.c - m.c) < 0.002) {
+      const n = last.n + m.n;
+      last.q = (last.q * last.n + m.q * m.n) / n; last.c = (last.c * last.n + m.c * m.n) / n; last.n = n;
+    } else out.push({ ...m });
+  }
+  f.machines = out;
+  const n = out.reduce((a, m) => a + m.n, 0);
+  f.condition = n > 0 ? out.reduce((a, m) => a + m.n * m.c, 0) / n : 1;
+  if (n > 0) f.machineQ = out.reduce((a, m) => a + m.n * m.q, 0) / n; else delete f.machineQ;
+}
+/** A week of use. The hours are shared by the machines that work, so each wears from where it stands. */
+export function wearMachines(f: Facility, util: number): void {
+  const w = weeklyWear(f, util);
+  if (!f.machines) { f.condition = Math.max(0, f.condition - w); return; }
+  for (const m of f.machines) m.c = Math.max(0, m.c - w * conditionFactor(m.c));
+  poolMachines(f);
+}
+/** What the building costs to put up without its machines. */
+export function shellCost(recipe: ProductId, level: number, k: number): number {
+  return Math.round(capexFor(recipe, level, k) * (1 - K.restoreCostShareOfCapex));
+}
+/** Set by the tick module: what a normal machine set costs a new building in a city from the cheapest offer, or null with none on offer. */
+let equipQuote: ((s: GameState, recipe: ProductId, level: number, city: number) => { cost: number; quality: number } | null) | null = null;
+export function setEquipQuote(fn: typeof equipQuote): void { equipQuote = fn; }
 export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
@@ -71,6 +112,7 @@ export function normalMachines(recipe: ProductId, level: number): number {
 /** Identical buildings in the block (1 for a player's building). */
 export function countOf(f: Facility): number { return f.count ?? 1; }
 export function machineCount(f: Facility): number {
+  if (f.machines) return f.machines.reduce((a, m) => a + m.n, 0);
   return (normalMachines(f.recipe, f.level) + (f.extraMachines ?? 0)) * countOf(f);
 }
 /** Price of one machine today: its share of the set's value, moved by the OEM product's market price. */
@@ -89,7 +131,8 @@ export function machineLifeHours(recipe: ProductId, level: number): number {
 }
 /** Share of machine life used in a week: hours of operation / number of machines / life hours. */
 export function weeklyWear(f: Facility, util: number): number {
-  return (machineHoursPerWeek(f) * util) / machineCount(f) / machineLifeHours(f.recipe, f.level);
+  const n = f.machines ? workingMachines(f) : machineCount(f);
+  return n > 0 ? (machineHoursPerWeek(f) * util) / n / machineLifeHours(f.recipe, f.level) : 0;
 }
 /** Quality contribution of the machines, 0 to 1, falling on a curve as life is used up. */
 export function machineQuality(condition: number): number {
@@ -231,7 +274,10 @@ export function founderNetWorth(s: GameState): number {
 }
 
 export interface Estimate {
-  capex: number; weeklyRevenue: number; materials: number; wages: number; maintenance: number;
+  capex: number;
+  /** For a player's new building: the part of `capex` that is machines, bought after it is built, and the quality that price buys. */
+  machines: number; machineQ: number;
+  weeklyRevenue: number; materials: number; wages: number; maintenance: number;
   depreciation: number; overhead: number; propertyTax: number; pretax: number; afterTax: number;
   /** Expected weekly freight to reach households in other cities. */
   freight: number;
@@ -282,7 +328,11 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
-  const capex = capexFor(recipe, level, siteIndex ?? s.facilities.length + (extraSite ? 1 : 0)) + automation * automationCost(recipe, level);
+  const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
+  // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
+  const mq = s.ai ? null : equipQuote?.(s, recipe, level, city) ?? null;
+  const machines = s.ai ? 0 : mq ? mq.cost : capexFor(recipe, level, kth) - shellCost(recipe, level, kth);
+  const capex = (s.ai ? capexFor(recipe, level, kth) : shellCost(recipe, level, kth) + machines) + automation * automationCost(recipe, level);
   const depreciation = capex / K.depreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const now = complexity(s).adminRate;
@@ -314,7 +364,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   }
   const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
-  return { capex, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
+  return { capex, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
     roic: (afterTax * K.ticksPerYear) / capex, quality, demandLimited };
 }
 

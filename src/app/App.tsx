@@ -509,9 +509,13 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           {e.freight > 0 && <div className="kv"><span>Freight to other cities</span><span>{k(-e.freight)}</span></div>}
           <div className="kv"><span>Upkeep, depreciation, overhead, property tax</span><span>{k(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))}</span></div>
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
-          <div className="kv"><span>Return on build cost, a year</span><span>{pct(e.roic, 1)}</span></div>
+          <div className="kv"><span>Return on building and machines, a year</span><span>{pct(e.roic, 1)}</span></div>
+          <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
+          <div className="kv"><span>Building, paid now</span><span>{k(e.capex - e.machines)}</span></div>
+          <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the cheapest on offer</span><span>{k(e.machines)}</span></div>
+          <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
           <div className="acts" style={{ padding: '12px 0 0' }}>
-            <button className="btn pri" disabled={e.capex > funds} onClick={() => { const r = E.build(s, sel, city); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(e.capex)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={e.capex - e.machines > funds} onClick={() => { const r = E.build(s, sel, city); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(e.capex - e.machines)} · {K.buildTicks} WK</button>
           </div>
         </Sheet>
       )}
@@ -906,6 +910,20 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}</span></span>
       </div>
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
+      {ex && /machines$/.test(ex.text) && f.machines && (() => {
+        const norm = E.normalMachines(f.recipe, f.level), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
+        return (
+          <>
+            <Sec title="Fix it here" right="buys at the week's close" />
+            <div className="rows">
+              <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">holds {Math.round(E.machineCount(f) * 10) / 10} · {norm} carry a normal crew</span>{quote ? <span className="cost">each costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within this building's target quality and max price, set below</span>}</span>
+                <button className="step" aria-label="Hold fewer machines" disabled={want <= 0} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
+                <button className="step" aria-label="Hold more machines" disabled={want >= norm * K.machineMaxMultiple} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
+              {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
+            </div>
+          </>
+        );
+      })()}
       {ex && ex.role === 'CMO' && ex.text.includes('weak demand') && (
         <>
           <Sec title="Fix it here" right="applies next cycle" />
@@ -942,14 +960,20 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         {(() => {
           const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(s, f);
           const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
+          const norm = E.normalMachines(f.recipe, f.level), want = f.machineWant ?? Math.round(all), groups = f.machines ?? [];
+          const fmtN = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
           const mq = f.machineQ ?? K.marketQuality, pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * 0.02));
           const offers = E.inputOffers(s, oem, f.city ?? 0), ok = offers.filter((o) => E.offerPasses(oem, o, E.machineLimits(f)));
           const cheapest = offers.length ? Math.min(...offers.map((o) => o.unit + o.freight)) : RECIPES[oem].referenceUnitPriceCents;
           return (
             <>
-              <div className="ctl"><span><span className="t1">Machines · {RECIPES[oem].name}</span><span className="t2">{working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''} · {Math.round((1 - f.condition) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used each · wears {pct(E.weeklyWear(f, 1), 2)} a week at full use</span>{quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>}</span>
-                <span /><span className="v" style={{ lineHeight: 1.25 }}>{all}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>Q{mq.toFixed(0)} · gives {pct(E.machineContribution(f))}</span></span>
-                <button className="step" aria-label="Buy a machine" disabled={!quote || f.buildTicksLeft > 0 || all >= E.normalMachines(f.recipe, f.level) * K.machineMaxMultiple} onClick={() => act(E.buyMachine(s, f.id))}>+</button></div>
+              <div className="ctl"><span><span className="t1">Machines · {RECIPES[oem].name}</span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)}, set to hold {want} · {norm} carry a normal crew · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
+                <button className="step" aria-label="Hold fewer machines" disabled={want <= Math.ceil(all - 0.01)} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
+                <button className="step" aria-label="Hold more machines" disabled={want >= norm * K.machineMaxMultiple} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
+              {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
+              {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>cond. {pct(f.condition)} · Q{mq.toFixed(0)} · gives {pct(E.machineContribution(f))}</span></div>}
+              {groups.length > 1 && groups.map((m, gi) => <div className="kv pad muted" key={gi} style={{ fontSize: 11 }}><span>{fmtN(m.n)} at {pct(m.c)}{m.c < 0.8 ? ` · ${fmtN(m.n * (1 - E.conditionFactor(m.c)))} broken` : ''}</span><span>Q{m.q.toFixed(0)} · {Math.round((1 - m.c) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used</span></div>)}
+              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{pct(E.weeklyWear(f, 1), 2)} a week each</span></div>}
               <div className="ctl"><span><span className="t1">Machine target Q</span><span className="t2">lowest quality of machine or part this building buys · {ok.length} of {offers.length} offers in reach · installed Q{mq.toFixed(0)}, standard is Q{K.marketQuality}</span></span>
                 <button className="step" aria-label="Lower machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) - 5 }))}>−</button><span className="v">{f.machineMinQ ? `Q${f.machineMinQ}` : 'any'}</span>
                 <button className="step" aria-label="Raise machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) + 5 }))}>+</button></div>

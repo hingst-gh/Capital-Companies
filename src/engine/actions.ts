@@ -4,10 +4,9 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
-import { buyEquipment, machineQuote } from './tick.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, capexFor, creditAvailable, machineCount, normalMachines, unitsPerMachine, upgradeCost } from './company.ts';
+import { bestCityFor, automationCost, automationOf, creditAvailable, normalMachines, shellCost, upgradeCost } from './company.ts';
 
 type Result = string | null;
 
@@ -20,8 +19,9 @@ function pay(s: GameState, amount: number): boolean {
   return true;
 }
 
+/** What the building itself costs. It goes up without machines: those are bought once it stands. */
 export function nextBuildCost(s: GameState, recipe: ProductId): number {
-  return capexFor(recipe, 1, s.facilities.length + 1);
+  return shellCost(recipe, 1, s.facilities.length + 1);
 }
 
 export function build(s: GameState, recipe: ProductId, city?: number): Result {
@@ -34,7 +34,7 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
   const w = def.qualityWeights;
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
-    id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false, condition: 1,
+    id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: [], machineWant: 0, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
@@ -71,31 +71,19 @@ export function automate(s: GameState, id: number): Result {
   return null;
 }
 
-/** Buys one more machine. The building's hours are then shared by more machines, so each wears slower. */
-export function buyMachine(s: GameState, id: number): Result {
+/**
+ * How many machines the building should hold. It buys up to that many at the week's close from the offers within its own
+ * limits, so a new building makes nothing until this is set. Internal setting: applies from the upcoming tick.
+ */
+export function setMachineWant(s: GameState, id: number, want: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
-  if (f.buildTicksLeft > 0) return 'Still under construction';
-  if (machineCount(f) >= normalMachines(f.recipe, f.level) * K.machineMaxMultiple) return 'No room for more machines';
-  // A machine is units of the building's equipment product, bought from real offers under this building's own limits.
-  const quote = machineQuote(s, f);
-  if (!quote) return 'No machine on offer meets this building\'s target quality and max price';
-  if (!pay(s, quote.cost)) return 'Not enough cash or credit: needs $' + Math.round(quote.cost / 100).toLocaleString();
-  const got = buyEquipment(s, f, Math.max(1, Math.round(unitsPerMachine(f.recipe, f.level) * 1000)));
-  const cost = got.cost;
-  if (cost <= 0) return 'No machine could be bought';
-  post(s.ledger, { ppe: cost, inventory: -cost });
-  // The cash left as a purchase of goods; it is really money invested in the building.
-  s.cf.operating += cost; s.cf.investing -= cost;
-  f.book += cost;
-  // A new machine joins a worn set: the set's average condition and quality move toward it.
-  const n = machineCount(f);
-  f.condition = (f.condition * n + 1) / (n + 1);
-  f.machineQ = ((f.machineQ ?? K.marketQuality) * n + got.quality) / (n + 1);
-  f.extraMachines = (f.extraMachines ?? 0) + 1;
+  if (!f.machines) return 'This building came with its machines';
+  const room = normalMachines(f.recipe, f.level) * K.machineMaxMultiple;
+  if (want > room) return 'No room for more machines';
+  f.machineWant = Math.max(0, Math.round(want));
   return null;
 }
-
 /** A building's own limits for the machines and parts it buys. Null clears a limit. Internal setting: applies from the next purchase. */
 export function setMachineLimits(s: GameState, id: number, patch: { minQ?: number | null; maxPrice?: number | null }): Result {
   const f = s.facilities.find((x) => x.id === id);

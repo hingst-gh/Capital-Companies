@@ -151,3 +151,11 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Build sheet compares the cities in one table; build list ranks every product for one picked city and shows a supply column
 - [ ] Business use is known realm-wide only, so a city's share of it is spread by household demand
 - [ ] Stores show no demand or supply figure (their demand is the goods they carry)
+
+## Machines, second pass (Drenin 2026-12-30)
+- [x] Each machine wears and is repaired on its own (`Facility.machines`: groups of count, quality, condition); the building shows the pooled average (`poolMachines`)
+- [x] Player buildings go up without machines: the build price is the shell (`shellCost`), and `Facility.machineWant` says how many to hold (`setMachineWant`); bought at the week's close within the building's target quality and max price
+- [x] Build estimate shows machines as an expected cost at the cheapest machine on offer (`equipmentQuote`)
+- [x] Exception and in-place control when a building holds fewer machines than a normal crew needs
+- [ ] An empty building still pays its crew
+- [ ] No way to scrap or sell a machine; rivals still come with pooled machines and pay upkeep in cash

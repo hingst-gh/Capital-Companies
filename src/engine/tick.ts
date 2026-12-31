@@ -638,7 +638,7 @@ setEquipQuote(equipmentQuote);
 function equip(s: GameState, f: Facility): void {
   if (s.ai || !usesMachines(f.recipe)) return;
   // A building from before machines were tracked one by one: its set becomes one group in the state it was in.
-  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition, v: machineUnitCost(s, f) }]; f.machineWant = n; }
+  if (!f.machines) { const n = machineCount(f); const v = machineUnitCost(s, f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition, v, d: f.book > 0 ? Math.round((f.accumDep * Math.min(f.book, v * n)) / f.book) : 0 }]; f.machineWant = n; }
   if (f.buildTicksLeft > 0) return;
   const short = Math.min(f.machineWant ?? 0, normalMachines(f.recipe, f.level) * K.machineMaxMultiple) - machineCount(f);
   if (short < 0.01) return;
@@ -649,7 +649,7 @@ function equip(s: GameState, f: Facility): void {
   // The cash left as a purchase of goods; it is really money invested in the building.
   s.cf.operating += got.cost; s.cf.investing -= got.cost;
   f.book += got.cost;
-  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1, v: (got.cost * unit) / got.qty });
+  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1, v: (got.cost * unit) / got.qty, d: 0 });
   poolMachines(f);
 }
 /**
@@ -681,6 +681,28 @@ function tendSoil(s: GameState, f: Facility): void {
   site.materials += got.cost + held.freight;
   site.wages += labor;
   f.soil = Math.min(1, soilOf(f) + got.qty / perPoint);
+}
+/** A machine worn to nothing expires: it leaves the building, and what is left of its cost is written off. Only a new one brings its hours back. */
+function expireMachines(s: GameState, f: Facility): void {
+  if (s.ai || !f.machines) return;
+  let gone = 0;
+  for (const m of f.machines) {
+    if (m.n <= 0 || m.c > 0.001) continue;
+    const gross = Math.min(f.book, Math.round((m.v ?? machineUnitCost(s, f)) * m.n));
+    // The machine's own write-down leaves with it.
+    const dep = Math.min(gross, f.accumDep, m.d ?? 0);
+    if (gross > 0) post(s.ledger, { accumDep: dep, disposal: gross - dep, ppe: -gross });
+    f.book -= gross; f.accumDep -= dep; m.d = 0;
+    gone += m.n; m.n = 0;
+  }
+  if (gone > 0) {
+    poolMachines(f);
+    s.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id,
+      text: `${RECIPES[f.recipe].facilityName} lost ${gone.toFixed(gone % 1 ? 1 : 0)} machine${gone > 1 ? 's' : ''} to wear`,
+      note: (f.machineWant ?? 0) > machineCount(f) + 0.01
+        ? 'They were worn to nothing and expired. The building is set to hold more than it has, so it buys new ones at the week\'s close.'
+        : 'They were worn to nothing and expired. Set the building to hold more machines to get their hours back.' });
+  }
 }
 /** Rents this week's SaaS seats: only for crew hours the working computers cannot carry, and no more than the building's setting. */
 function subscribe(s: GameState, f: Facility): void {
@@ -900,9 +922,16 @@ function produce(run: Run, tick: number): void {
     equip(s, f);
     subscribe(s, f);
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par);
+    expireMachines(s, f);
     maintain(s, f);
     wearSoil(f, f.lastUtil, tick);
     tendSoil(s, f);
+    if (!s.ai && f.machines) {
+      const near = f.machines.filter((m) => m.n > 0 && m.c < K.machineExpiryWarn).reduce((a, m) => a + m.n, 0);
+      if (near > 0) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
+        text: `${RECIPES[f.recipe].facilityName} has ${near.toFixed(near % 1 ? 1 : 0)} machine${near > 1 ? 's' : ''} near the end of ${near > 1 ? 'their' : 'its'} life`,
+        note: 'It still carries its full hours, but quality is falling and it wears faster the lower it gets. At nothing it breaks for good and has to be replaced. Raise the condition floor so parts are bought, or plan for the replacement.' });
+    }
     if (f.machines && usesMachines(f.recipe) && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) - 0.01) {
       const have = machineCount(f), norm = normalMachines(f.recipe, f.level), want = f.machineWant ?? 0;
       s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
@@ -925,7 +954,7 @@ function produce(run: Run, tick: number): void {
     if (f.buildTicksLeft === 0 && usesMachines(f.recipe) && f.condition < f.maintFloor - 0.02)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,
-        note: 'Repairs could not reach the upkeep level: cash ran short, or no parts on offer met this building\'s machine quality and max price. Worn machines break, so fewer hours get worked and quality falls.' });
+        note: 'Repairs could not reach the upkeep level: cash ran short, or no parts on offer met this building\'s machine quality and max price. Worn machines lower quality and wear faster the lower they get; at nothing they break for good.' });
   }
 }
 
@@ -1405,8 +1434,24 @@ function close(run: Run, tick: number): void {
   let propertyTax = 0;
   for (const f of s.facilities) {
     if (f.buildTicksLeft > 0) continue;
+    let d: number;
+    if (f.machines) {
+      // Each machine group runs its own five-year clock; what is left of the book is the shell, on twenty years.
+      let cost = 0, charged = 0;
+      d = 0;
+      for (const m of f.machines) {
+        const c = Math.round((m.v ?? 0) * m.n);
+        const md = Math.max(0, Math.min(c - (m.d ?? 0), Math.ceil(c / K.machineDepreciationTicks)));
+        cost += c; charged += m.d ?? 0;
+        m.d = (m.d ?? 0) + md;
+        d += md;
+      }
+      const shell = Math.max(0, f.book - cost), shellDep = Math.max(0, f.accumDep - charged);
+      d += Math.max(0, Math.min(shell - shellDep, Math.ceil(shell / K.depreciationTicks)));
+      d = Math.min(d, f.book - f.accumDep);
+    } else d = Math.min(f.book - f.accumDep, Math.ceil(f.book / K.depreciationTicks));
     // A mine's deposit is also written down as it is dug.
-    const d = Math.min(f.book - f.accumDep, Math.ceil(f.book / K.depreciationTicks) + takeDepletion(f));
+    d = Math.min(f.book - f.accumDep, d + takeDepletion(f));
     f.accumDep += d;
     dep += d;
     const pt = Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);

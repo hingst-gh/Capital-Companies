@@ -161,3 +161,21 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] `sellMachine`: most worn first, for K.machineResale 50% of cost times condition; the shortfall is a loss on disposal
 - [ ] Rivals still come with pooled machines and pay upkeep in cash
 - [x] Enterprise SaaS as a top-up for buildings that run on computers (T9/T10): `setSaas` percent, at most K.saasMaxTopUp 50% more hours than the working computers carry; seats (T13) rented weekly only for hours the computers cannot carry, expensed as upkeep
+
+## Slice 3: progression (skills, learning, the growing cap, reset)
+
+Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the project chat on 2026-12-29 and 2026-12-30. Every number is a stand-in in `src/data/constants.ts`.
+
+- [x] Founder with three management spans (workforce, footprint, vertical), kept across companies (`src/engine/skills.ts`)
+- [x] Monthly learning by load against the cap: a trickle when coasting, full from 95%, slower at higher levels; each span grows with the load the company actually carries (`src/engine/progression.ts`)
+- [x] The Complexity cap grows with the founder: each span carries its own kind of load
+- [x] Industry expertise sets workforce skill, which feeds product quality, the build estimate and how far store staff soften a high price
+- [x] A financial company's capital fit is fixed instead of rolled like land
+- [x] Reset at any time: wind-up at floor values, debts paid in order, exit tax on what the run earned, new company in the same realm
+- [x] Bonus only if the company reached its cap; sized by skill growth relative to the start of the run; cash given up lifts it by up to 20%; spread over the spans with diminishing returns; taper kept as a setting, off
+- [x] `npm run playtest:reset`: founders over decades with and without resets
+- [x] Plain test panel under ME (the real skills and reset screens are not designed)
+- [ ] Wind-up over four weeks with other companies bidding (needs other players or bidding rivals)
+- [ ] Degrees, process study, salaried executives and Specialist careers
+- [ ] Learning that cuts hours per unit (parked on the idea board)
+- [ ] Rebalance the three kinds of load: buildings are about 88% of a typical company's load, Employees about 3%

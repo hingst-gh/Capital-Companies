@@ -5,7 +5,7 @@ stay under their own licenses. Ship this file with every copy of the game, becau
 `dist/index.html` does not carry all of these notices on its own.
 
 Regenerate the dependency list before each release: `npx license-checker --summary`. As of
-2026-12-30 every dependency is under a permissive license (MIT, Apache-2.0, ISC, BSD-3-Clause,
+2026-12-31 every dependency is under a permissive license (MIT, Apache-2.0, ISC, BSD-3-Clause,
 0BSD, BlueOak-1.0.0), except lightningcss (MPL-2.0), which is a build tool that is not modified
 and not shipped in the game. None of them require the game's own source to be published.
 
@@ -67,10 +67,20 @@ Copyright (c) IBM Corp. Licensed under the SIL Open Font License, Version 1.1
 (https://openfontlicense.org). Loaded from Google Fonts. If the fonts are ever bundled with the
 game, include the full OFL text and IBM's copyright notice with them.
 
+## Used by the server, not part of the browser game
+
+### node-postgres: pg 8.23.1 (MIT)
+
+Copyright (c) 2010 - 2021 Brian Carlson. The database client in `src/db`, with the packages it brings along: pg-cloudflare,
+pg-connection-string, pg-pool, pg-protocol, pg-types, pgpass, postgres-array, postgres-bytea, postgres-date, postgres-interval and
+xtend (MIT), pg-int8 and split2 (ISC). Their license texts are in `node_modules/` after `npm install`, except that pg-types and pgpass
+name MIT in their `package.json` without a separate text; a copy of the server given to anyone must keep these notices.
+
 ## Build and test tools, not shipped
 
-Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0) and their
-dependencies are used only to build and test. Their license texts are in `node_modules/` after
+Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0),
+@electric-sql/pglite 0.6.4 (Apache-2.0, with PostgreSQL inside under the PostgreSQL License), @types/pg
+8.23.1 (MIT) and their dependencies are used only to build and test. Their license texts are in `node_modules/` after
 `npm install`.
 
 ## Data sources

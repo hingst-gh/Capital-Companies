@@ -696,6 +696,11 @@ describe('machines', () => {
     expect(f.book - f.accumDep).toBe(0);
     expect(old.shell).toBeGreaterThan(0);
     expect(old.machines).toBe(mv.machines);
+    // The land counts too: a mine with its deposit half dug, or a farm on worn soil, fetches less.
+    const whole = marketValue(s, f).shell;
+    f.reserve0 = 1000; f.reserve = 500;
+    expect(marketValue(s, f).shell).toBeCloseTo(whole * (1 - K.depositShareOfValue / 2), -1);
+    delete f.reserve; delete f.reserve0;
     // A wreck is worth less than a kept plant, whatever the books say.
     machinesAt(f, 5); for (const m of f.machines!) { m.v = 15_000_00; m.d = 0; }
     expect(marketValue(s, f).machines).toBeLessThan(mv.machines);

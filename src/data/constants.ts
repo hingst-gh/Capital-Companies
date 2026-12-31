@@ -51,6 +51,9 @@ export const K = {
   depreciationTicks: 960,
   /** A standing shell never sells for less than this share of what it cost, however old: the market prices the building, not its books. */
   shellResidual: 0.3,
+  /** How much of a mine's or well's shell value is the deposit under it, and of a farm's the soil: that part follows what is left. */
+  depositShareOfValue: 0.5,
+  soilShareOfValue: 0.3,
   /** A machine is written down on its own clock: to nothing over five years, whatever state it is kept in. */
   machineDepreciationTicks: 240,
   divestRecovery: 0.7,

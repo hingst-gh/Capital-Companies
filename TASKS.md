@@ -222,3 +222,11 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Worth: `tradeInValue` = the market's price at that quality (lower of the going price and the import rule) less K.machineTradeInFee; used for trade-in, sale, building sale and lending
 - [x] Machines below standard are priced for the work left in them (`machineWorkLeft` in `qualityMult`); the import desk's basic machine too
 - [ ] Machines above standard keep the ordinary quality premium, which is cheap for the hours and life they add; rivals keep pooled machines
+
+## Combined game and balance (2026-12-31)
+- [x] Transport, progression and physical rules merged with the machine rules; 115 tests
+- [x] Rival quality gap sized per product (`rivalQualityGap`, K.aiQualityEdge)
+- [x] Per-product rival pricing calibrated to K.playerTargetReturn (`npm run gen:returns`, src/data/rivalReturns.ts): 88 products, median 9.9%, 76 within 2 points
+- [x] Market value counts a mine's remaining deposit, a farm's soil (`landFactor`) and freight lanes (`laneWorth`)
+- [ ] A new realm opens at reference prices and climbs to the settled level over about eight weeks; seed it settled
+- [ ] Car dealerships and two tech services still earn well over target; two store formats lose money for the standalone bot

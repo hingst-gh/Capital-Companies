@@ -15,6 +15,7 @@ import { keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './cred
 import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
 import type { GameState } from './state.ts';
+import { badChoice, badFields } from './validate.ts';
 
 const QUARTER = K.ticksPerMonth * 3;
 const usd = (cents: number) => `$${Math.floor(cents / 100).toLocaleString('en-US')}`;
@@ -192,6 +193,8 @@ function placeIssue(book: CapitalBook, b: Bond, fee: number, ofWeek: boolean): v
 }
 /** Sells a new issue to investors at par. `budget` is for computer-run issuers (see `bondQuote`). */
 export function issueBond(s: GameState, o: BondOrder, budget?: number): string | null {
+  const bad = badFields(o, { mode: badChoice(['all', 'partial']) }); // the quote checks the numbers
+  if (bad) return bad;
   const q = bondQuote(s, o, budget);
   if (q.error) return q.error;
   const book = s.capital!;

@@ -73,6 +73,8 @@ export interface ProductPolicy {
   allowImport: boolean;
   /** A fixed asking price per unit in cents, whatever the market does. Computer-run companies price from cost this way. */
   askPrice?: number;
+  /** The same, by city, for what sells only where it is made. */
+  cityAsk?: Record<number, number>;
   /** Weeks of unsold output to hold before the buildings stop making it. Unset means the default. */
   stockWeeks?: number;
   /** In our stores: markup on what the good cost us (0.33 = a third on top). Unset means the going price for the quality. */
@@ -91,7 +93,7 @@ export interface ProductPolicy {
   pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
@@ -132,6 +134,8 @@ export interface GameState {
     pressure: Partial<Record<ProductId, number>>;
     price: Partial<Record<ProductId, number>>;
     history: Partial<Record<ProductId, number[]>>;
+    /** Going price by city (standard quality) for what sells only where it is made. Unset cities use the realm price. */
+    cityPrice?: Partial<Record<ProductId, number[]>>;
   };
   flows: Partial<Record<ProductId, Flow>>;
   tax: { ytdPretax: number; ytdAccrued: number; graceTicksLeft: number };
@@ -179,6 +183,8 @@ export interface GameState {
   realmNeeds?: Partial<Record<ProductId, number>>;
   /** Products some computer-run company makes. For these there is no outside buyer and the price comes from real sales. */
   realmMakers?: Partial<Record<ProductId, true>>;
+  /** Realm-wide: weekly capacity of each product by city, over every company. Tells a maker how far its inputs and customers are. */
+  realmSites?: Partial<Record<ProductId, number[]>>;
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;

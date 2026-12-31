@@ -11,14 +11,14 @@ import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
-import { priceOf, qualityMult, refreshPrices } from './market.ts';
-import { unitVolumeM3, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
+import { priceIn, priceOf, qualityMult, refreshPrices } from './market.ts';
+import { unitVolumeM3, freightForKm, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
-import { entryStep, rivalStep } from './rivals.ts';
+import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { laborValueAt, capacityOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
+import { laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -52,10 +52,12 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
   return s.buyLimits?.[`${recipe}:${input}`] ?? {};
 }
 /** One source a company can buy an input from this week. */
-export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; left: number; unit: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
+export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
 interface Seller { c: GameState; par: Map<ProductId, number> }
-function offersFor(s: GameState, id: ProductId, sellers: Seller[]): InputOffer[] {
+function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number): InputOffer[] {
   const out: InputOffer[] = [];
+  // Goods are carried from where the seller makes them to the buyer's city. Sellers outside the realm are a set distance away.
+  const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km));
   const value = (unit: number, quality: number): number => unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality));
   if (RECIPES[id].storable) for (const run of sellers) {
     const c = run.c, h = c.inv[id];
@@ -64,26 +66,35 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[]): InputOffer[]
     const left = h.qty - (run.par.get(id) ?? 0) - directReserve(c, id);
     if (left <= 0) continue;
     const unit = sellUnitPrice(c, id, h.quality);
-    out.push({ from: c.ai?.name ?? 'Another company', kind: 'company', left, unit, quality: h.quality, score: value(unit, h.quality), run: 'pool' in run ? run as Run : undefined });
+    const freight = to === undefined ? 0 : cheapestFreight(c, id, originsOf(c, id), to);
+    out.push({ from: c.ai?.name ?? 'Another company', kind: 'company', left, unit, freight, quality: h.quality, score: value(unit + freight, h.quality), run: 'pool' in run ? run as Run : undefined });
   }
   // Where companies in the realm make and trade a stored good, there is no anonymous seller either: only them, then imports.
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
   const m = realOnly ? 0 : marketAvailable(s, id);
-  if (m > 0) out.push({ from: 'Exchange', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), quality: K.marketQuality, score: value(buyUnitPrice(s, id), K.marketQuality) });
-  if (policyOf(s, id).allowImport) out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), quality: K.importQuality, score: value(importUnitPrice(id), K.importQuality) });
+  if (m > 0) { const freight = away(K.exchangeFreightKm); out.push({ from: 'Exchange', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: K.marketQuality, score: value(buyUnitPrice(s, id) + freight, K.marketQuality) }); }
+  if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: value(importUnitPrice(id) + freight, K.importQuality) }); }
   const rank = { company: 0, exchange: 1, import: 2 };
   return out.sort((a, b) => a.score - b.score || rank[a.kind] - rank[b.kind]);
 }
+/** The city where a company runs most of a building type: where goods bought for it are delivered. */
+export function mainCity(s: GameState, recipe: ProductId): number {
+  let best: Facility | undefined;
+  for (const f of s.facilities) if (f.recipe === recipe && (!best || countOf(f) * f.level > countOf(best) * best.level)) best = f;
+  return best?.city ?? s.facilities[0]?.city ?? 0;
+}
 /** True when an offer passes a building type's limits. Quality is ignored for products that have none. */
-export function offerPasses(id: ProductId, o: { unit: number; quality: number }, lim: BuyLimit): boolean {
+export function offerPasses(id: ProductId, offer: { unit: number; quality: number; freight?: number }, lim: BuyLimit): boolean {
+  // Limits are on the delivered price: what a unit costs once it is in our city.
+  const o = { unit: offer.unit + (offer.freight ?? 0), quality: offer.quality };
   if (lim.maxPrice !== undefined && o.unit > lim.maxPrice) return false;
   if (lim.maxValue !== undefined && o.unit / stdMult(id, o.quality) > lim.maxValue) return false;
   return lim.minQ === undefined || RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' || o.quality >= lim.minQ;
 }
 /** What is on offer for an input right now, best value first: other companies' spare stock, the exchange, the import desk. */
-export function inputOffers(s: GameState, id: ProductId): InputOffer[] {
+export function inputOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const tick = s.tick + 1;
-  return offersFor(s, id, (s.rivals ?? []).map((c) => ({ c, par: parTargets(c, tick) })));
+  return offersFor(s, id, (s.rivals ?? []).map((c) => ({ c, par: parTargets(c, tick) })), to);
 }
 
 /**
@@ -91,20 +102,22 @@ export function inputOffers(s: GameState, id: ProductId): InputOffer[] {
  * company moves cash to that company; the exchange and the import desk are outside the realm.
  * Returns what was acquired. Cash leaves as an inventory purchase.
  */
-function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat?: { skipped: number }): Holding {
+function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat?: { skipped: number; freight?: number }, to?: number): Holding {
   const got: Holding = { qty: 0, cost: 0, quality: K.marketQuality };
   if (want <= 0) return got;
   const fl = flowOf(s, id);
-  const all = offersFor(s, id, activeRuns ?? []);
+  const all = offersFor(s, id, activeRuns ?? [], to);
   const offers = all.filter((o) => offerPasses(id, o, lim));
   if (stat) stat.skipped += all.length - offers.length;
   let budget = spendable(s);
   let rest = want;
   const take = (o: InputOffer, ask: number): void => {
     let q = Math.min(ask, o.left, rest);
-    if (valueOf(q, o.unit) > budget) q = Math.max(0, Math.floor((budget * 1000) / o.unit));
+    if (valueOf(q, o.unit + o.freight) > budget) q = Math.max(0, Math.floor((budget * 1000) / (o.unit + o.freight)));
     if (q <= 0) return;
     const cost = valueOf(q, o.unit);
+    // Freight in is part of what the goods cost us; it is paid to carriers outside the realm.
+    const carried = valueOf(q, o.freight);
     if (o.run) {
       const c = o.run.c;
       const slice = takeFrom(c.inv[id]!, q);
@@ -117,8 +130,9 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
       fl.direct = (fl.direct ?? 0) + q;
     }
     got.quality = (got.quality * got.qty + o.quality * q) / (got.qty + q);
-    got.qty += q; got.cost += cost;
-    budget -= cost; rest -= q; o.left -= q;
+    got.qty += q; got.cost += cost + carried;
+    budget -= cost + carried; rest -= q; o.left -= q;
+    if (carried > 0) { fl.freightIn = (fl.freightIn ?? 0) + carried; if (stat) stat.freight = (stat.freight ?? 0) + carried; }
     if (o.kind === 'import') fl.imported += q; else fl.bought += q;
   };
   for (let a = 0; a < offers.length && rest > 0;) {
@@ -225,6 +239,15 @@ export function sellUnitPrice(s: GameState, id: ProductId, quality: number): num
   const fixed = policyOf(s, id).askPrice;
   if (fixed !== undefined) return Math.max(1, Math.round(fixed));
   return askPriceAt(s, id, quality, askOffsetOf(s, id));
+}
+/** What a company charges in one city for something sold only where it is made: its ask setting on that city's going price. */
+export function sellUnitPriceIn(s: GameState, id: ProductId, quality: number, city: number): number {
+  const p = policyOf(s, id);
+  const fixed = p.cityAsk?.[city] ?? p.askPrice;
+  if (fixed !== undefined) return Math.max(1, Math.round(fixed));
+  const qm = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality);
+  const offset = askOffsetOf(s, id);
+  return Math.max(1, Math.round(priceIn(s, id, city) * qm * (offset <= 0 ? 1 + offset / 2 : 1 + offset)));
 }
 /** The unit price an ask setting gives for a quality at today's market price. */
 export function askPriceAt(s: GameState, id: ProductId, quality: number, offset: number): number {
@@ -440,9 +463,11 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       // The share left to better-value makers is bought first; the rest comes from our own output.
       const y = serviceYield?.get(i.productId) ?? 0;
       const pre = y > 0 ? Math.floor(need * Math.min(1, y / Math.max(1, needs.get(i.productId) ?? need))) : 0;
-      used = pre > 0 ? buy(s, i.productId, pre, buyLimitOf(s, f.recipe, i.productId)) : { qty: 0, cost: 0, quality: K.marketQuality };
+      const carry = { skipped: 0, freight: 0 };
+      used = pre > 0 ? buy(s, i.productId, pre, buyLimitOf(s, f.recipe, i.productId), carry, f.city ?? 0) : { qty: 0, cost: 0, quality: K.marketQuality };
       if (p && used.qty < need) addTo(used, takeFrom(p, need - used.qty));
-      if (used.qty < need) addTo(used, buy(s, i.productId, need - used.qty, buyLimitOf(s, f.recipe, i.productId)));
+      if (used.qty < need) addTo(used, buy(s, i.productId, need - used.qty, buyLimitOf(s, f.recipe, i.productId), carry, f.city ?? 0));
+      site.materials += carry.freight;
     }
     out.cost += used.cost;
     site.materials += valueOf(used.qty, priceOf(s, i.productId));
@@ -549,12 +574,12 @@ export function companiesOf(s: GameState): GameState[] {
 }
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.shelf = s.shelf; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, shelf: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -625,7 +650,7 @@ function produce(run: Run, tick: number): void {
       by.forEach(([recipe, share], k) => {
         const w = k === by.length - 1 ? left : Math.floor((want * share) / Math.max(1, total));
         left -= w;
-        const g = buy(s, id, w, buyLimitOf(s, recipe, id), stat);
+        const g = buy(s, id, w, buyLimitOf(s, recipe, id), stat, mainCity(s, recipe));
         addTo(h, g);
         got += g.qty;
       });
@@ -708,13 +733,19 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
         if (!p || p.qty <= 0) return;
         for (const [key, made] of run.local) {
           const [city, pid] = key.split(':');
-          if (pid === id && made > 0) offers.push({ r, h: p, left: Math.min(made, p.qty), ...price(p), city: Number(city), origins: [Number(city)] });
+          if (pid !== id || made <= 0) continue;
+          const unit = sellUnitPriceIn(c, id, p.quality, Number(city));
+          offers.push({ r, h: p, left: Math.min(made, p.qty), unit, score: unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, p.quality)), city: Number(city), origins: [Number(city)] });
         }
       }
     });
     if (!offers.length) continue;
     const offeredAll = offers.reduce((a, o) => a + o.left, 0);
     offers.sort((a, b) => a.score - b.score || a.r - b.r);
+    // Each city's going price follows what was really paid there, or what was asked if nothing sold.
+    const paid = econ.map(() => ({ qty: 0, norm: 0 }));
+    const asked = econ.map(() => ({ n: 0, sum: 0 }));
+    for (const o of offers) if (o.city !== null) { asked[o.city].n += o.left; asked[o.city].sum += o.left * o.score; }
     const budget = econ.map((e) => e.budget[id] ?? 0);
     const cap = budget.map((b) => Math.floor(b * K.maxHouseholdShare));
     const took = offers.map(() => econ.map(() => 0));
@@ -735,6 +766,7 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
       runs[o.r].revenue += revenue;
       econ[city].sold[id] = (econ[city].sold[id] ?? 0) + q;
       econ[city].spent[id] = (econ[city].spent[id] ?? 0) + revenue;
+      paid[city].qty += q; paid[city].norm += revenue / stdMult(id, slice.quality);
       if (o.city !== null) { const sl = runs[o.r].soldLocal; sl[`${city}:${id}`] = (sl[`${city}:${id}`] ?? 0) + q; }
     };
     for (let a = 0; a < offers.length;) {
@@ -763,6 +795,13 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
     }
     // Storable goods: what matters to the price is the stock left over. Services: what was served.
     s.offered[id] = storable ? offers.reduce((a, o) => a + o.left, 0) : offeredAll;
+    if (runs.length > 1) {
+      const row = ((s.market.cityPrice ??= {})[id] ??= econ.map(() => priceOf(s, id)));
+      econ.forEach((_, city) => {
+        const seen = paid[city].qty > 0 ? (paid[city].norm * 1000) / paid[city].qty : asked[city].n > 0 ? asked[city].sum / asked[city].n : undefined;
+        if (seen !== undefined) row[city] = Math.max(1, Math.round((row[city] ?? priceOf(s, id)) + K.realPriceBlend * (seen - (row[city] ?? priceOf(s, id)))));
+      });
+    }
   }
 }
 
@@ -1036,7 +1075,7 @@ function stockShelves(runs: Run[], tick: number): void {
     // A computer-run store will not stock what it could only sell far above the going price.
     const lim = w.run.c.ai ? { maxValue: priceOf(w.run.c, w.id) * K.aiStoreBuyOver } : buyLimitOf(w.run.c, w.store, w.id);
     const share = pass === 0 ? Math.min(1, spare[w.id]! / Math.max(1, wanted[w.id]!)) : 1;
-    const got = buy(w.run.c, w.id, Math.ceil(w.left * share), lim);
+    const got = buy(w.run.c, w.id, Math.ceil(w.left * share), lim, undefined, mainCity(w.run.c, w.store));
     addTo(holdingOf(w.run.c, w.id), got);
     w.left -= got.qty;
   }
@@ -1231,6 +1270,7 @@ export function advanceTick(s: GameState): void {
   const makers: Partial<Record<ProductId, true>> = {};
   for (const r of s.rivals ?? []) for (const f of r.facilities) makers[f.recipe] = true;
   s.realmMakers = makers;
+  s.realmSites = realmSitesOf(companiesOf(s), s.cities?.length ?? 1);
   linkRealm(s);
   for (const run of runs) run.par = parTargets(run.c, tick);
   activeRuns = runs;

@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { populationTarget, priceOf } from '../src/engine/index.ts';
+import { populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
 import { setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { qualityMult } from '../src/engine/index.ts';
@@ -847,14 +847,25 @@ describe('services with spare capacity', () => {
 });
 
 describe('city labor', () => {
-  it('opens with wages level across cities and keeps them level as rival makers follow cheap labor', () => {
+  it('levels wages across cities when freight is free, and lets freight hold a wage gap open when it is not', () => {
+    const spread = (s: GameState) => [0, 1, 2].map((k) => { const w = s.econ!.map((e) => e.wage[k]); return Math.max(...w) / Math.min(...w); });
+    const fee = K.freightFeePerM3KmCents;
+    try {
+      // With nothing to pay for distance, makers of shippable goods follow cheap labor until wages meet.
+      (K as { freightFeePerM3KmCents: number }).freightFeePerM3KmCents = 0;
+      const s = newGame(1);
+      for (const x of spread(s)) expect(x).toBeLessThan(1.1);
+      advance(s, 96);
+      for (const x of spread(s)) expect(x).toBeLessThan(1.15);
+      for (const c of s.rivals ?? []) expect(c.ledger.overdraft).toBe(0);
+    } finally { (K as { freightFeePerM3KmCents: number }).freightFeePerM3KmCents = fee; }
+    // With freight, sitting near customers and suppliers is worth more than cheap labor for bulky goods, so a gap stays.
     const s = newGame(1);
-    const spread = () => [0, 1, 2].map((k) => { const w = s.econ!.map((e) => e.wage[k]); return Math.max(...w) / Math.min(...w); });
-    for (const x of spread()) expect(x).toBeLessThan(1.1);
-    advance(s, 96);
-    for (const x of spread()) expect(x).toBeLessThan(1.15);
+    advance(s, 48);
+    expect(spread(s)[0]).toBeGreaterThan(1.1);
+    expect(spread(s)[0]).toBeLessThan(1.6);
     for (const c of s.rivals ?? []) expect(c.ledger.overdraft).toBe(0);
-  }, 120_000);
+  }, 180_000);
   it('pays more as a labor tier runs out, steeply near the end', () => {
     const s = newGame(1);
     const city = s.cities![2];
@@ -919,5 +930,42 @@ describe('what workers can buy', () => {
       set([0.25, 0.5, 0.8]);
       expect(s.econ![2].wage[2]).toBeGreaterThan(before * 1.2);
     } finally { set(keep); }
+  }, 120_000);
+});
+
+describe('freight on purchases', () => {
+  it('charges the buyer by distance, caps bulky goods at the bulk rate, and ranks offers by delivered cost', () => {
+    const s = newGame(1);
+    advance(s, 60);
+    // Bulk rate: never more than the set share of value per 100 km.
+    for (const id of ALL_PRODUCT_IDS) if (RECIPES[id].storable) {
+      expect(freightPerUnit(s, id, 0, 0)).toBe(0);
+      const km = Math.hypot(s.cities![0].x - s.cities![1].x, s.cities![0].y - s.cities![1].y);
+      expect(freightPerUnit(s, id, 0, 1)).toBeLessThanOrEqual(Math.round(RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km * km / 100));
+    }
+    const id = ALL_PRODUCT_IDS.find((x) => RECIPES[x].storable && inputOffers(s, x, 0).filter((o) => o.kind === 'company').length > 0 && freightPerUnit(s, x, 0, 2) > 0)!;
+    expect(id).toBeDefined();
+    for (const city of [0, 1, 2]) {
+      const offers = inputOffers(s, id, city);
+      const value = (o: { unit: number; freight: number; quality: number }) => (o.unit + o.freight) / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, o.quality));
+      for (let i = 1; i < offers.length; i++) expect(value(offers[i])).toBeGreaterThanOrEqual(value(offers[i - 1]) - 1e-6);
+      // A limit is on the delivered price.
+      const o = offers[0];
+      expect(offerPasses(id, o, { maxPrice: o.unit + o.freight })).toBe(true);
+      if (o.freight > 0) expect(offerPasses(id, o, { maxPrice: o.unit + o.freight - 1 })).toBe(false);
+    }
+    // The same seller costs more to buy from in a city it does not make the good in.
+    const far = [0, 1, 2].map((city) => inputOffers(s, id, city).find((o) => o.kind === 'company')!.freight);
+    expect(Math.max(...far)).toBeGreaterThan(Math.min(...far));
+    for (const c of companiesOf(s)) assertBalanced(c.ledger);
+  }, 120_000);
+  it('prices what sells only where it is made city by city', () => {
+    const s = newGame(1);
+    advance(s, 48);
+    const row = s.market.cityPrice?.F18;
+    expect(row?.length).toBe(s.cities!.length);
+    for (const p of row!) expect(p / priceOf(s, 'F18')).toBeGreaterThan(0.7);
+    expect(priceIn(s, 'F18', 1)).toBe(row![1]);
+    expect(priceIn(s, 'F15', 1)).toBe(priceOf(s, 'F15'));
   }, 120_000);
 });

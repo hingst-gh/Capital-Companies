@@ -309,7 +309,16 @@ export function unitVolumeM3(id: ProductId): number {
 export function freightPerUnit(s: GameState, id: ProductId, from: number, to: number): number {
   const a = s.cities?.[from], b = s.cities?.[to];
   if (!a || !b || from === to) return 0;
-  return Math.round(unitVolumeM3(id) * distanceKm(a, b) * K.freightFeePerM3KmCents);
+  return freightForKm(id, distanceKm(a, b));
+}
+/**
+ * Freight for one unit over a distance: the flat fee by size, but never more than the bulk rate. Cheap bulky goods
+ * (water, ore, grain) move in bulk, so their freight is held to a share of their value per 100 km.
+ */
+export function freightForKm(id: ProductId, km: number): number {
+  const bySize = unitVolumeM3(id) * km * K.freightFeePerM3KmCents;
+  const bulk = RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km * (km / 100);
+  return Math.round(Math.min(bySize, bulk));
 }
 /** The cities the player ships a product from: where it is made, or else where the company started. */
 export function originsOf(s: GameState, id: ProductId): number[] {

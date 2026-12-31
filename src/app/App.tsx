@@ -473,7 +473,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0 6px' }}>
             {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
           </div>
-          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is a flat $${px(K.freightFeePerM3KmCents)} per m³ per km for now.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{(() => { const kk = T[sel].wageTier - 1, oe = s.econ?.[city], oc = cities.find((c) => c.id === city); if (!oe || !oc) return ''; const free = Math.round(oe.unemployed[kk]); return ` ${free.toLocaleString()} of its ${oc.people[kk].toLocaleString()} ${TIER_NAMES[kk].toLowerCase()} people are free to hire (${pct(free / Math.max(1, oc.people[kk]))}). Pay climbs as a city fills, steeply near the end, and a full city cannot staff new buildings.`; })()}{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
+          <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is $${px(K.freightFeePerM3KmCents)} per m³ per km, capped at ${pct(K.bulkFreightSharePer100Km)} of value per 100 km for bulky goods. Here that is about ${px(E.inboundFreight(s, sel, city))} a unit to bring inputs in${E.distanceDiscount(s, sel, city) > 0 ? ` and ${px(E.distanceDiscount(s, sel, city))} a unit we must take off the price to match makers nearer the buyers` : ''}.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{(() => { const kk = T[sel].wageTier - 1, oe = s.econ?.[city], oc = cities.find((c) => c.id === city); if (!oe || !oc) return ''; const free = Math.round(oe.unemployed[kk]); return ` ${free.toLocaleString()} of its ${oc.people[kk].toLocaleString()} ${TIER_NAMES[kk].toLowerCase()} people are free to hire (${pct(free / Math.max(1, oc.people[kk]))}). Pay climbs as a city fills, steeply near the end, and a full city cannot staff new buildings.`; })()}{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           {isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>A store sells no product of its own. It resells {merchOf(sel).map((g) => RECIPES[g].name).join(', ')}, bought from any maker. The revenue below is the margin it keeps on about {k(Math.round((T[sel].capacityMilli / 1000) * E.storeThroughput(sel)))} of goods a week. Allow about {k(E.shelfStockCost(sel))} more to fill the shelves.</p>}
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
@@ -682,7 +682,7 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
       </div>
       {inputs.map((x) => {
         const inp = x.productId, lim = E.buyLimitOf(s, id, inp);
-        const offers = E.inputOffers(s, inp), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
+        const offers = E.inputOffers(s, inp, E.mainCity(s, id)), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
         return (
           <button key={inp} className="xrow" onClick={() => setOpen(inp)} aria-label={`Price and quality limits for ${RECIPES[inp].name}`}>
             <Badge role="CPO" />
@@ -699,7 +699,10 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
 /** The buying card for one input of one building type: the CPO's read, the offers, and the limits set against them. */
 function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; inp: ProductId; act: Act; onClose: () => void }) {
   const lim = E.buyLimitOf(s, id, inp);
-  const offers = E.inputOffers(s, inp);
+  // Goods are delivered to the city where we run most of this building type; the buyer pays the freight.
+  const dest = E.mainCity(s, id);
+  const offers = E.inputOffers(s, inp, dest);
+  const landed = (o: E.InputOffer) => o.unit + o.freight;
   const pass = (o: E.InputOffer) => E.offerPasses(inp, o, lim);
   const ok = offers.filter(pass);
   const graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
@@ -708,10 +711,10 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
   const need = Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
   const open = (o: E.InputOffer) => o.kind === 'import';
   // What the order would take, best value first, and the dearest price among those offers.
-  const fill = (list: E.InputOffer[]) => { let left = need, top = 0, cost = 0, n = 0; for (const o of list) { if (left <= 0) break; const q = Math.min(left, o.left); left -= q; cost += (q / 1000) * o.unit; top = Math.max(top, o.unit); n++; } return { short: left, top, cost, n }; };
+  const fill = (list: E.InputOffer[]) => { let left = need, top = 0, cost = 0, n = 0; for (const o of list) { if (left <= 0) break; const q = Math.min(left, o.left); left -= q; cost += (q / 1000) * landed(o); top = Math.max(top, landed(o)); n++; } return { short: left, top, cost, n }; };
   const now = fill(ok), all = fill(offers);
   const vol = ok.filter((o) => !open(o)).reduce((a, o) => a + o.left, 0);
-  const avg = vol > 0 ? ok.filter((o) => !open(o)).reduce((a, o) => a + o.left * o.unit, 0) / vol : ok[0]?.unit ?? 0;
+  const avg = vol > 0 ? ok.filter((o) => !open(o)).reduce((a, o) => a + o.left * landed(o), 0) / vol : ok[0] ? landed(ok[0]) : 0;
   const minQ = ok.length ? Math.min(...ok.map((o) => o.quality)) : 0;
   const suggested = Math.ceil((all.top * 1.02) / step) * step;
   const read = need === 0 ? 'This building is not running yet, so nothing is being bought.'
@@ -727,12 +730,13 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
       <div className="sub" style={{ fontSize: 12, marginBottom: 8 }}>for {RECIPES[id].name} · need {qty(need)} a week</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6 }}><Badge role="CPO" /><span style={{ fontSize: 13, fontWeight: 600 }} className={now.short > 0 && need > 0 ? 'amber' : ''}>{read}</span></div>
       <p className="sub" style={{ fontSize: 12.5, margin: '0 0 10px' }}>{why}</p>
+      <p className="sub" style={{ fontSize: 12, margin: '0 0 6px' }}>Delivered to {cityName(s, dest)}. We pay the freight from where each seller makes it, so a nearer seller can beat a cheaper one. Limits apply to the delivered price.</p>
       <div className="tw"><table className="t">
-        <thead><tr><th scope="col">Offer</th><th scope="col">Qty</th>{graded && <th scope="col">Q</th>}<th scope="col">Price</th></tr></thead>
+        <thead><tr><th scope="col">Offer</th><th scope="col">Qty</th>{graded && <th scope="col">Q</th>}<th scope="col">Delivered</th></tr></thead>
         <tbody>
           {offers.map((o, n) => {
-            const out = lim.maxPrice !== undefined && o.unit > lim.maxPrice ? 'over max' : !pass(o) ? 'under min Q' : '';
-            return <tr key={n} className={out ? '' : 'sel'} style={out ? { opacity: 0.5 } : undefined}><th scope="row">{o.from}{out && <span className="bad" style={{ fontWeight: 400 }}> · {out}</span>}</th><td>{open(o) ? 'open' : qty(o.left)}</td>{graded && <td>{o.quality.toFixed(0)}</td>}<td>{price2(o.unit)}</td></tr>;
+            const out = lim.maxPrice !== undefined && landed(o) > lim.maxPrice ? 'over max' : !pass(o) ? 'under min Q' : '';
+            return <tr key={n} className={out ? '' : 'sel'} style={out ? { opacity: 0.5 } : undefined}><th scope="row">{o.from}{out && <span className="bad" style={{ fontWeight: 400 }}> · {out}</span>}</th><td>{open(o) ? 'open' : qty(o.left)}</td>{graded && <td>{o.quality.toFixed(0)}</td>}<td>{price2(landed(o))}{o.freight > 0 && <span className="muted" style={{ display: 'block', fontSize: 10 }}>{price2(o.unit)} + {price2(o.freight)} frt</span>}</td></tr>;
           })}
           <tr><th scope="row" style={{ fontWeight: 600 }}>Offers avl at {lim.maxPrice === undefined ? 'any price' : price2(lim.maxPrice)}</th><td style={{ fontWeight: 600 }}>{ok.some(open) ? 'open' : qty(vol)}</td>{graded && <td style={{ fontWeight: 600 }}>{ok.length ? `≥${minQ.toFixed(0)}` : '–'}</td>}<td style={{ fontWeight: 600 }}>{ok.length ? price2(avg) : '–'}</td></tr>
         </tbody>

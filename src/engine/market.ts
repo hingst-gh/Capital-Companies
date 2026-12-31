@@ -37,6 +37,11 @@ export function priceOf(s: GameState, id: ProductId): number {
   return s.market.price[id] ?? computePrice(s, id, s.tick + 1);
 }
 
+/** Going price in one city: its own for what sells only where it is made, the realm's for everything else. */
+export function priceIn(s: GameState, id: ProductId, city: number): number {
+  return s.market.cityPrice?.[id]?.[city] ?? priceOf(s, id);
+}
+
 export function qualityMult(id: ProductId, quality: number): number {
   const ps = RECIPES[id].prestigeSensitivity;
   return 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * ps);

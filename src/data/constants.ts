@@ -159,7 +159,12 @@ export const K = {
    * Test freight (Drenin): a flat fee per cubic metre per km between cities, until freight carriers
    * exist. A product's size is the catalog's freight weight, read as m3 per 100 units.
    */
-  freightFeePerM3KmCents: 3_00,
+  freightFeePerM3KmCents: 1_00,
+  /** Sellers on the anonymous exchange and the import desk are outside the realm: goods from them travel this far. */
+  exchangeFreightKm: 60,
+  importFreightKm: 120,
+  /** Bulk rate: freight never costs more than this share of a product's reference price per 100 km. */
+  bulkFreightSharePer100Km: 0.08,
   /** Share of every city's people who work for the government. */
   governmentShare: 0.15,
   /**

@@ -15,8 +15,9 @@ import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
-import { priceOf, qualityMult } from './market.ts';
+import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
+import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
@@ -117,6 +118,8 @@ export function seedRivals(s: GameState): void {
   // newcomer's first estimate of a city is not undone by a wave of moves in the first year.
   for (let round = 0; round < 200; round++) {
     let any = false;
+    s.realmSites = realmSitesOf(rivals, s.cities?.length ?? 1);
+    for (const c of rivals) c.realmSites = s.realmSites;
     for (const c of rivals) any = moveToCheaperLabor(c, true) || any;
     if (!any) break;
     refreshEconomy(s, false);
@@ -188,7 +191,7 @@ export function rivalStep(c: GameState): void {
           // Shippable goods can be made anywhere, so new capacity goes where its labor is cheapest; the rest grows where its customers are.
           const to = sellsLocally(f.recipe) ? -1 : cheapestCity(c, f.recipe, step);
           let g = f;
-          if (to >= 0 && to !== (f.city ?? 0) && (c.econ![to].wage[tunedRecipes()[f.recipe].wageTier - 1] < (f.wageRate ?? Infinity))) {
+          if (to >= 0 && to !== (f.city ?? 0) && unitSiteCost(c, f.recipe, to) < unitSiteCost(c, f.recipe, f.city ?? 0)) {
             g = c.facilities.find((x) => x.recipe === f.recipe && (x.city ?? 0) === to) ?? f;
             if (g === f) { g = { ...f, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined }; added.push(g); }
           }
@@ -215,17 +218,38 @@ export function rivalStep(c: GameState): void {
   }
 }
 
-/** The city where this work's labor is cheapest and there are still people to hire, or -1. */
+/** Weekly capacity of every product by city, over the given companies. */
+export function realmSitesOf(companies: GameState[], cities: number): Partial<Record<ProductId, number[]>> {
+  const T = tunedRecipes();
+  const out: Partial<Record<ProductId, number[]>> = {};
+  for (const c of companies) for (const f of c.facilities) {
+    const row = (out[f.recipe] ??= new Array(cities).fill(0));
+    row[f.city ?? 0] += countOf(f) * T[f.recipe].capacityMilli * f.level;
+  }
+  return out;
+}
+/**
+ * What it costs per unit to make a shippable product in a city, counting only what differs by city: labor,
+ * bringing the inputs in from where they are made, and carrying the product to where it is used or bought.
+ */
+export function unitSiteCost(c: GameState, id: ProductId, city: number): number {
+  const t = tunedRecipes()[id];
+  const labor = ((c.econ?.[city]?.wage[t.wageTier - 1] ?? 0) * (t.fteTenths / 10)) / (t.capacityMilli / 1000);
+  return labor + inboundFreight(c, id, city) + outboundFreight(c, id, city);
+}
+/** The city where a shippable product is cheapest to make, among those with people to hire, or -1. */
 function cheapestCity(c: GameState, id: ProductId, step: number, not = -1): number {
   const T = tunedRecipes();
   const econ = c.econ ?? [];
   const k = T[id].wageTier - 1;
   const crew = (T[id].fteTenths / 10) * step;
-  let to = -1;
+  let to = -1, best = Infinity;
   econ.forEach((e, city) => {
     // People free to hire for this work: its own tier and the tiers above it.
     const room = e.unemployed.slice(k).reduce((a, b) => a + b, 0);
-    if (city !== not && room >= crew * 2 && (to < 0 || e.wage[k] < econ[to].wage[k])) to = city;
+    if (city === not || room < crew * 2) return;
+    const cost = unitSiteCost(c, id, city);
+    if (cost < best) { best = cost; to = city; }
   });
   return to;
 }
@@ -242,12 +266,16 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
   for (const id of [...new Set(c.facilities.map((f) => f.recipe))]) {
     if (sellsLocally(id)) continue;
     const k = T[id].wageTier - 1;
-    const from = c.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0).reduce<Facility | undefined>((a, f) => (!a || (f.wageRate ?? 0) > (a.wageRate ?? 0) ? f : a), undefined);
-    if (!from?.wageRate) continue;
+    const blocks = c.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0);
+    if (!blocks.length) continue;
+    const from = blocks.reduce((a, f) => (unitSiteCost(c, id, f.city ?? 0) > unitSiteCost(c, id, a.city ?? 0) ? f : a));
     const n = countOf(from);
     const step = Math.max(1, Math.round(n * K.aiMoveStep));
     const to = cheapestCity(c, id, step, from.city ?? 0);
-    if (to < 0 || econ[to].wage[k] > from.wageRate * (1 - K.aiMoveGap)) continue;
+    // Worth a move once the saving is a few percent of what the labor costs here.
+    const here = unitSiteCost(c, id, from.city ?? 0);
+    const laborHere = (econ[from.city ?? 0].wage[k] * (T[id].fteTenths / 10)) / (T[id].capacityMilli / 1000);
+    if (to < 0 || unitSiteCost(c, id, to) > here - K.aiMoveGap * laborHere) continue;
     const share = Math.min(1, step / n);
     const book = Math.round(from.book * share), dep = Math.round(from.accumDep * share);
     const proceeds = Math.round((book - dep) * K.divestRecovery);
@@ -274,13 +302,11 @@ export function priceFromCost(c: GameState): void {
   const T = tunedRecipes();
   const made = [...new Set(c.facilities.map((f) => f.recipe))];
   // What it makes itself costs it its own asking price, so a chain is priced stage by stage; a few passes settle the order.
-  for (let pass = 0; pass < 3; pass++) for (const id of made) {
-    // The largest block's city stands for the company's cost of making it.
-    const f = c.facilities.filter((x) => x.recipe === id).reduce((a, b) => (countOf(b) > countOf(a) ? b : a));
-    const e = estimate(c, id, 1, 100, false, 0, f.city ?? 0, 1);
+  const costPrice = (id: ProductId, city: number): number => {
+    const e = estimate(c, id, 1, 100, false, 0, city, 1);
     const units = T[id].capacityMilli / 1000;
     const mult = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, e.quality);
-    const assumed = e.weeklyRevenue / Math.max(1, priceOf(c, id) * mult);
+    const assumed = e.weeklyRevenue / Math.max(1, priceIn(c, id, city) * mult);
     const scale = assumed > 0 ? units / assumed : 1;
     const admin = K.aiAdminRate;
     // Materials and freight follow output; the rest is paid whether or not the building is full.
@@ -290,13 +316,16 @@ export function priceFromCost(c: GameState): void {
       // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
       const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - K.aiQualityGap)));
       const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
-      let unit = bought;
+      // What it actually paid to have bought-in units carried here last week.
+      const carried = c.flows[i.productId];
+      let unit = bought + (carried?.freightIn && carried.bought > 0 ? (carried.freightIn * 1000) / carried.bought : 0);
+      const boughtIn = unit;
       if (own !== undefined) {
         // Part made in-house at its own price, part bought in: the cost is the mix it actually used last week.
         const fl = c.flows[i.productId];
         const inHouse = Math.max(0, (fl?.produced ?? 0) - (fl?.sold ?? 0));
         const share = fl && fl.bought + inHouse > 0 ? fl.bought / (fl.bought + inHouse) : 0;
-        unit = own * (1 - share) + bought * share;
+        unit = own * (1 - share) + boughtIn * share;
       }
       materials += units * i.qty * unit;
     }
@@ -306,7 +335,19 @@ export function priceFromCost(c: GameState): void {
     const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / plan;
     const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);
-    policyOf(c, id).askPrice = Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
+    return Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
+  };
+  for (let pass = 0; pass < 3; pass++) for (const id of made) {
+    const blocks = c.facilities.filter((x) => x.recipe === id);
+    // The largest block's city stands for the company's cost of making it.
+    const f = blocks.reduce((a, b) => (countOf(b) > countOf(a) ? b : a));
+    const p = policyOf(c, id);
+    p.askPrice = costPrice(id, f.city ?? 0);
+    // What is sold only where it is made is priced city by city, from what it costs to run there.
+    if (pass === 2 && sellsLocally(id) && !isStore(id)) {
+      p.cityAsk = {};
+      for (const b of blocks) p.cityAsk[b.city ?? 0] ??= costPrice(id, b.city ?? 0);
+    }
   }
   // A store's price is the margin it needs on a batch of shelf space; that sets its markup on every good it carries.
   for (const id of made) {

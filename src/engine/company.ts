@@ -4,8 +4,10 @@ import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { dateOf } from './ledger.ts';
 import type { Facility, GameState } from './state.ts';
-import { priceOf, qualityMult } from './market.ts';
+import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
+import { distanceDiscount, inboundFreight } from './freight.ts';
+import { freightForKm } from './economy.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -248,7 +250,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     for (const f of s.facilities) if (f.recipe === recipe && f.buildTicksLeft === 0 && !f.paused && f.lastNote.startsWith('Limited')) spare += capacityOf(f, s.tick + 1) * (1 - f.lastUtil);
     if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
   }
-  const weeklyRevenue = units * priceOf(s, recipe) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
+  const weeklyRevenue = units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
@@ -267,15 +269,17 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const last = trailingRevenue(s);
     overhead += (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
+  // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
+  materials += units * inboundFreight(s, recipe, city);
   // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
-  let freight = 0;
+  let freight = s.ai ? 0 : units * distanceDiscount(s, recipe, city);
   if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {
     let total = 0, weighted = 0;
     s.cities.forEach((c, i) => {
       const d = s.econ![i].demand[recipe] ?? 0;
       const from = s.cities![city];
       const km = from ? Math.hypot(c.x - from.x, c.y - from.y) : 0;
-      total += d; weighted += d * (t.def.freightWeightPer100 / 100) * km * K.freightFeePerM3KmCents;
+      total += d; weighted += d * freightForKm(recipe, km);
     });
     if (total > 0) freight = units * (weighted / total);
     // Sold straight to homes: parcel handling and pick-and-pack hours.

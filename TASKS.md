@@ -90,7 +90,7 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Every product a rival makes is priced from real sales; products nobody in the realm uses still sell to the outside book
 - [ ] Asset-light services give a large return on a quality edge once a rival sets the price (K2 34%); revisit with the progression slice
 - [x] Household goods used as inputs are bought from their makers' real offers
-- [ ] Company-to-company trade has no locations or freight yet; the exchange and import desk are not limited by real supply
+- [ ] The exchange and import desk are not limited by real supply
 - [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
 - [ ] Rivals pay dividends or reinvest (they hoard cash today)
 ### Piece 3: retail merchandise, foot traffic and brand
@@ -114,10 +114,18 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A weak demand exception shows the price and Employees controls directly under it
 - [x] Services pay for inputs only on work that sells (Drenin's decision): the inputs of unsold work carry over to next week (`GameState.wip`), wages and upkeep are paid in full
 - [ ] Retail companies still run about 1% under break-even: their marketing and salon arms waste unsold capacity (older issue, not the stores)
-- [ ] Stores pay no freight to bring goods in, and a company's stock has no location (Piece 4)
+- [ ] A company's stock has no location: freight is charged at purchase to the city that uses it (Piece 4)
 - [ ] Marketing covers stored household goods only; services and computer-run companies do not advertise yet
 - [ ] Skilled labor softening a high price uses the store's staffing stance as a stand-in until progression
 - [ ] The standalone bot picks a store's city by wages, not by local demand; small towns leave specialist stores half empty
 ### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)
+- [x] Buyer pays freight by distance on every purchase (makers, stores), capitalized into stock cost; offers ranked and limited on delivered price (`src/engine/freight.ts`, `inputOffers(s, id, city)`)
+- [x] Freight fee $1 per m3 per km, capped at 8% of value per 100 km for bulky goods; exchange 60 km and import desk 120 km away
+- [x] Rivals site and price with freight (`unitSiteCost` = labor + inbound + outbound freight); realm seeded settled
+- [x] Local services priced city by city (`market.cityPrice`, `policy.cityAsk`, `priceIn`)
+- [x] Build estimate counts inbound freight and the discount needed to match nearer makers; buying card shows delivered price and freight
+- [ ] General-labor wages differ by city again (about 1.4x) because bulky goods stay near customers; skilled and degreed converge
+- [ ] Player cannot set a price per city for local services; stored goods still have one realm price
+- [ ] Freight carriers as companies, land/air/sea legs, land and nodes
 ### Piece 5: physical rules
 

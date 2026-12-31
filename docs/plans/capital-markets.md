@@ -258,6 +258,8 @@ Primary buying goes through one function, `placeIssue(book, quote)`, that walks 
 
 ### 5.1 Fair value
 
+The formula below is the first version. Deviation 10 (section 13) replaces its asset part and the profit it uses for computer-run companies.
+
 One rule for every company, computed live (never cached across an action):
 
 ```
@@ -431,7 +433,7 @@ For a private company with no bonds and no lanes every number and posting is the
 
 `ratingOf(s, key)`, `creditView(s)` (grade, parts, notches with reasons, tax owed in three parts, limit, debt cap, room), `bondQuote(s, order)`, `bondsOf(s, key)` (with price, yield, weeks left), `bondBoard(s)`, `shareQuote(s, key, n)` (mid, bid, ask, average for `n`, effect on price, stake after), `shareBoard(s)`, `ipoPreview(s, plan)`, `buybackQuote(s, n)`, `holdersOf(s, key)`, `portfolioView(s)` (positions at cost and bid, income to date), `poolView(s)`.
 
-Existing App spots that will be wrong until the UI slice: rate labels built from `K.baseRate + K.revolverSpread` (three), the "50% sites" label, `investedCapital`, the debt KPI, and the balance-sheet list, whose total will include bonds without showing a bonds row.
+Existing App spots that will be wrong until the UI slice: rate labels built from `K.baseRate + K.revolverSpread` (three), the "50% sites" label, `investedCapital`, the debt KPI, and the balance-sheet list, whose total will include bonds without showing a bonds row. The rate labels and the bonds row are done; `src/app/Capital.tsx` is a plain test panel for the rest.
 
 ## 11. Tests (`tests/capital.test.ts`)
 
@@ -504,7 +506,29 @@ Each stage ends with `npm test`, `npm run typecheck`, `npm run playtest` before 
    - `poolAssets`, which caps a single bond issue, still counts cash and bonds only. With $10B of rival shares in it the cap would never bind.
    - A reset removes the player's lanes itself instead of calling `closeLane`; the proceeds are the same and `progression.ts` needs no import from `carriers.ts`.
 
-Measured after stage C (seeds 1 to 3): rival cash at year 10 $2.5B to $3.0B, against $7.1B to $8.1B without dividends; rival fixed assets within 2% (seed 1). No rival refinanced or failed. Rival shares return 5.5% to 5.8% a year with dividends, weighted by size, against the 10% they are priced for: rivals earn less on their assets than their prices aim at, sell plant at a loss when they move or shrink, and hold cash. Energy and property return 7% to 8%, retail about 0%. Returns swing from about -10% to +30% a year with the macro cycle, so a patient founder can time them.
+Measured after stage C (seeds 1 to 3): rival cash at year 10 $2.5B to $3.0B, against $7.1B to $8.1B without dividends; rival fixed assets within 2% (seed 1). No rival refinanced or failed. Rival shares return 5.5% to 5.8% a year with dividends, weighted by size, against the 10% they are priced for: rivals earn less on their assets than their prices aim at, sell plant at a loss when they move or shrink, and hold cash. Energy and property return 7% to 8%, retail about 0%. Returns swing from about -10% to +30% a year with the macro cycle, so a patient founder can time them. Deviation 10 changes these returns.
+
+10. **Share prices retuned so that holders earn about the 10% the owner asked for.** Rivals earn about 6% on their assets, so shares now trade below asset value.
+   - Operating assets count at `F.assetReturn` (6%) over the return the rating asks, not at cost: 60 cents on the dollar at BBB. This holds for every company, the player's too. The weight of earnings stays at one half.
+   - A computer-run company's earnings are its return on assets averaged over one business cycle (`F.valueMonths`, 36 months), read at month closes only, after the losses on plant it sells. The monthly results sit in `Listing.results`. Before, one year of profit was used, without those losses (about 4% of assets a year), and the price followed each good and bad year.
+   - Months before a rival's books began count at `F.openingPlanShare` (0.7) of plan. At full plan every price fell in year 2.
+   - `ShareView.dividendYield` was added for the screen.
+
+Measured over 16 years, seeds 1 to 8 unless stated:
+
+| | Before | After |
+|---|---|---|
+| Median rival, 5-year hold | 7.2% (seeds 1 to 4) | 10.2% |
+| Median rival, 10-year hold | 7.6% (seeds 1 to 4) | 10.4% |
+| All rivals by size | 6.0% to 6.9% (seeds 1 to 4) | 8.5% to 9.6% |
+| Single company, single year, 10th to 90th percentile, retail left out, seeds 1 to 4 | -8% to +20% | -2% to +17% |
+| Best calendar window in hindsight against holding, after trading costs: year / business cycle | +1.0 / +0.7 points | -1.5 / -0.5 points |
+
+Rival bonds rated AAA and AA, bought at issue, yield 4.9% to 5.1% after trading costs. New issues ask 5.0% (AAA) to 7.75% (BB) for five years. Tests C17 and C18 hold the band and the calendar strategies.
+
+Not solved by pricing: retail companies earn almost nothing on their assets and return about 0% a year, although rated A or BBB; a few tech companies lose money too. A weaker rating makes a share cheaper for the same profit, but the A-rated group did not in fact return more. In a new realm prices are flat on average in year 1 and rise 11% to 14% in years 2 and 3, because rivals spend heavily on growth at the start; some sectors fall about 15% in the first quarter.
+
+What a listing raises, selling a third of the company (seed 1): single-building companies that list on the same day as before raise 6% to 11% less (T10 $634k against $692k, R3 $385k against $410k). Those near the $800,000 gate raise about as much but reach it later: E3 in week 126 against 96, M1 235 against 179. The `manager` bot, which grows on credit, lists in week 281 against 120, worth 0.66 of its book equity against 0.98.
 
 ## 14. Structural choices for the owner
 

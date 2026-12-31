@@ -40,6 +40,8 @@ export interface Listing {
   /** Weeks its owners refinanced it. */
   rights: number[];
   history: { tick: number; mid: number; fair: number }[];
+  /** Computer-run companies: each month's operating result after tax, and the operating assets behind it, over one business cycle. */
+  results?: { earned: number; assets: number }[];
 }
 export interface CapitalBook {
   pool: { cash: number; contributed: number; distributed: number; income: number; fees: number; weekLeft: number };

@@ -657,6 +657,27 @@ function withShares(): { s: GameState; c: GameState; key: string } {
   return { s, c, key: 'Quiet Co' };
 }
 
+const WEEKS = 576, ROUND_TRIP = 2 * F.shareHalfSpread;
+const yearly = (growth: number, weeks: number): number => growth ** (48 / weeks) - 1;
+let runs: { rivals: number[][]; market: number[] }[] | null = null;
+/** Twelve years of weekly returns, dividends included, of every computer-run company and of all of them together, for three realms nobody trades in. */
+function histories(): { rivals: number[][]; market: number[] }[] {
+  return (runs ??= [1, 2, 3].map((seed) => {
+    const s = newGame(seed), rs = s.rivals!, rivals: number[][] = rs.map(() => []), market: number[] = [];
+    const now = () => rs.map((r) => ({ worth: fairValue(r) / listingOf(s, keyOf(r))!.shares, paid: r.ledger.dividends, shares: listingOf(s, keyOf(r))!.shares }));
+    let was = now();
+    for (let t = 1; t <= WEEKS; t++) {
+      advanceTick(s);
+      const is = now();
+      const ends = is.map((x, i) => x.worth + (x.paid - was[i].paid) / was[i].shares);
+      ends.forEach((x, i) => rivals[i].push(x / was[i].worth));
+      market.push(ends.reduce((a, x, i) => a + x * was[i].shares, 0) / was.reduce((a, x) => a + x.worth * x.shares, 0));
+      was = is;
+    }
+    return { rivals, market };
+  }));
+}
+
 describe('stage C: shares, brokerage, failure and reset', () => {
   it('C1 keeps every cent through ten years of a listed player with bonds and a portfolio, trading every month', () => {
     const run = (weeks: number, reload = -1) => {
@@ -1213,4 +1234,45 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(equity(s.rivals![0].ledger)).toBeGreaterThan(0);
     expect(equityValue(s.rivals![0])).toBe(listingOf(s, key)!.fair);
   });
+
+  it('C17 returns 8% to 11% a year on a typical rival share held for five or ten years, above every bond, and asks more of weak companies', () => {
+    const all = histories(), hold = (weeks: number) => {
+      const xs: number[] = [];
+      for (const { rivals } of all) for (const r of rivals) for (let from = 0; from + weeks <= WEEKS; from += 48) xs.push(yearly(r.slice(from, from + weeks).reduce((a, g) => a * g, 1) * (1 - ROUND_TRIP), weeks));
+      return xs.sort((a, b) => a - b)[xs.length >> 1];
+    };
+    for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.08); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
+    // The same for all rivals together, each at its size.
+    for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.08); expect(y).toBeLessThan(0.11); }
+    F.grades.slice(0, 6).forEach((g, i) => { for (const term of F.bondTerms) expect(requiredBp(i as Grade, term)).toBeLessThan(g.returnBp); });
+    for (const term of F.bondTerms) { expect(requiredBp(0, term)).toBeGreaterThanOrEqual(500); expect(requiredBp(idx('BB'), term)).toBeLessThanOrEqual(850); }
+    // The same company costs less with a weaker rating, so what it earns is a higher return.
+    const r = copy(newGame(1)).rivals![0], price = (grade: Grade) => { r.credit!.grade = grade; delete r.credit!.target; return fairValue(r); };
+    for (let g = 1; g <= 6; g++) expect(price(g as Grade)).toBeLessThan(price((g - 1) as Grade));
+  }, 120_000);
+
+  it('C18 gives no calendar strategy an edge over holding: not dividends, tax season, the year or the business cycle', () => {
+    const all = histories(), TOLERANCE = 0.005;
+    // The average log return of the whole market in each week; week w runs from close w to close w + 1.
+    const market = Array.from({ length: WEEKS }, (_, w) => all.reduce((a, h) => a + Math.log(h.market[w]), 0) / all.length);
+    /** Yearly gain over holding from owning shares only in some weeks of a cycle, paying the spread each time; the money waits idle or in the safest bond. */
+    const edge = (cycle: number, from: number, weeks: number, park: number) => {
+      const used = Math.floor(WEEKS / cycle) * cycle;
+      let own = 0, hold = 0;
+      for (let w = 0; w < used; w++) { const inside = (w - from + cycle) % cycle < weeks; hold += market[w]; own += inside ? market[w] : Math.log(1 + park) / 48; }
+      own += (used / cycle) * Math.log(1 - ROUND_TRIP - (park ? 2 * F.bondHalfSpread : 0));
+      return Math.exp((own * 48) / used) - Math.exp((hold * 48) / used);
+    };
+    for (const park of [0, requiredBp(0, 240) / 10000]) {
+      // Buy the week before the quarterly dividends and sell the week after them.
+      expect(edge(12, 10, 2, park), 'dividends').toBeLessThan(TOLERANCE);
+      // Sell before the year's tax bill locks and buy back once it is paid.
+      expect(edge(48, 4, 42, park), 'tax season').toBeLessThan(TOLERANCE);
+      // Own shares only while the economy is rising.
+      expect(edge(K.macroPeriodTicks, 108, 72, park), 'business cycle').toBeLessThan(TOLERANCE);
+      // Even the best window anyone could pick with hindsight.
+      for (const cycle of [12, 48, K.macroPeriodTicks]) for (let from = 0; from < cycle; from += 2) for (let weeks = 1; weeks < cycle; weeks += 2)
+        expect(edge(cycle, from, weeks, park), `buy in week ${from} of ${cycle}, hold ${weeks}`).toBeLessThan(TOLERANCE);
+    }
+  }, 120_000);
 });

@@ -10,11 +10,11 @@ import { D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import { bondsIssuedBy, dividendRefusal, quarterCoupon, shareOf } from './bonds.ts';
 import type { CapitalBook, Listing } from './capital.ts';
 import { capexFor, countOf, siteWorth } from './company.ts';
-import { keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
+import { keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
 import { equity, netIncome, post } from './ledger.ts';
 import { hasClearance } from './skills.ts';
-import type { GameState } from './state.ts';
-import { trailing } from './statements.ts';
+import type { GameState, Snapshot } from './state.ts';
+import { statementsBetween, trailing } from './statements.ts';
 
 const QUARTER = K.ticksPerMonth * 3;
 const LONG_AGO = -100_000;
@@ -25,18 +25,31 @@ export const costPart = (cost: number, n: number, held: number): number => (n ==
 
 // --- value ----------------------------------------------------------------------------------
 /**
- * What the company is worth to its owners before the floor of zero: half its operating assets and half what its profit is
- * worth at the return investors ask, plus cash, less everything owed. A dividend lowers it by exactly what it pays.
+ * Yearly return a computer-run company makes on its operating assets, after tax and after what it loses on buildings it
+ * sells: the average of a whole business cycle, so that neither a good year nor the calendar moves the price. Months
+ * from before its books began count at part of what its prices are planned to earn.
  */
-export function equityValue(c: GameState): number {
-  const l = c.ledger, op = siteWorth(c) + l.inventory, t = trailing(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
-  const profit = yearEbit(c, t, true) * (1 - K.corpTaxRate);
-  const earnings = Math.min(F.capMultipleMax * op, Math.max(0, profit / (termsOf(marketGrade(c)).returnBp / 10000)));
-  // A computer-run company counts at plan until it has a year of books, so its price has nothing to grow into.
-  const w = c.ai ? F.earningsWeight : weeks < F.earningsFromWeeks ? 0 : F.earningsWeight * Math.min(1, weeks / F.scoreWeeks);
-  return Math.round((1 - w) * op + w * earnings) + l.cash + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear + l.bonds + l.bondInterest;
+function cycleReturn(c: GameState, op: number, x: Listing | undefined): number {
+  const months = (x?.results ?? []).slice(-F.valueMonths), assets = months.reduce((a, m) => a + m.assets, 0);
+  const known = months.length / F.valueMonths, made = months.reduce((a, m) => a + m.earned, 0);
+  const plan = (F.openingPlanShare * plannedEbit(c) * (1 - K.corpTaxRate)) / op;
+  return (assets > 0 ? known * ((made * K.ticksPerYear) / K.ticksPerMonth / assets) : 0) + (1 - known) * plan;
 }
-export const fairValue = (c: GameState): number => Math.max(0, equityValue(c));
+/**
+ * What the company is worth to its owners before the floor of zero: its operating assets at what they earn against the
+ * return investors ask, plus cash, less everything owed. Half of what they earn is taken from the books and half is what
+ * such assets ordinarily earn. Assets that earn less than investors ask are worth less than they cost. A dividend lowers
+ * the value by exactly what it pays.
+ */
+export function equityValue(c: GameState, x = listingOf(c)): number {
+  const l = c.ledger, op = siteWorth(c) + l.inventory, asked = termsOf(marketGrade(c)).returnBp / 10000;
+  const t = trailing(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
+  const profit = op <= 0 ? 0 : c.ai ? cycleReturn(c, op, x) * op : yearEbit(c, t, true) * (1 - K.corpTaxRate);
+  const earnings = Math.min(F.capMultipleMax * op, Math.max(0, profit / asked));
+  const w = c.ai ? F.earningsWeight : weeks < F.earningsFromWeeks ? 0 : F.earningsWeight * Math.min(1, weeks / F.scoreWeeks);
+  return Math.round((1 - w) * op * (F.assetReturn / asked) + w * earnings) + l.cash + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear + l.bonds + l.bondInterest;
+}
+export const fairValue = (c: GameState, x = listingOf(c)): number => Math.max(0, equityValue(c, x));
 
 // --- listings ---------------------------------------------------------------------------------
 export function listingOf(s: GameState, key = keyOf(s)): Listing | undefined {
@@ -45,7 +58,7 @@ export function listingOf(s: GameState, key = keyOf(s)): Listing | undefined {
 export const isPublic = (s: GameState): boolean => listingOf(s)?.public ?? false;
 /** Publishes a listing's value and price. */
 export function reprice(c: GameState, x: Listing): void {
-  x.fair = fairValue(c);
+  x.fair = fairValue(c, x);
   x.mid = (x.fair / x.shares) * (1 + x.pressure);
 }
 const blankListing = (key: string, shares: number, byPool: boolean, poolCost = 0): Listing => ({
@@ -55,8 +68,18 @@ const blankListing = (key: string, shares: number, byPool: boolean, poolCost = 0
 /** A new company's listing: the founder's own private company, or a computer-run one that the pool holds in full at `cost`. */
 export function newListing(c: GameState, cost = 0): Listing {
   const x = blankListing(keyOf(c), c.ai ? Math.max(1, Math.round(equity(c.ledger) / F.rivalSharePrice)) : F.privateShares, !!c.ai, cost);
+  if (c.ai) x.results = monthResults(c.history);
   reprice(c, x);
   return x;
+}
+/** What a month's operations earned after tax and losses on buildings sold, and the operating assets at its close. */
+function monthResult(from: Snapshot, to: Snapshot): NonNullable<Listing['results']>[number] {
+  const { income } = statementsBetween(from, to), l = to.ledger;
+  return { earned: Math.round((income.ebit - income.disposal) * (1 - K.corpTaxRate)), assets: l.ppe + l.accumDep + l.inventory };
+}
+/** The same for every whole month in a run of closes. Computer-run companies keep their first close and only the latest ones after it. */
+function monthResults(closes: Snapshot[]): NonNullable<Listing['results']> {
+  return closes.slice(1).flatMap((h, i) => (h.tick - closes[i].tick === K.ticksPerMonth ? [monthResult(closes[i], h)] : []));
 }
 /** Gives every company without a listing one. The pool's stake in a computer-run company stands at what its owners paid in. */
 export function ensureListings(s: GameState): void {
@@ -89,6 +112,10 @@ export function repriceAll(s: GameState, tick: number): void {
   for (const c of [s, ...(s.rivals ?? [])]) {
     const x = listingOf(s, keyOf(c));
     if (!x) continue;
+    if (c.ai && tick % K.ticksPerMonth === 0) {
+      x.results = x.results ? [...x.results, ...monthResults(c.history.slice(-2))] : monthResults(c.history); // a save from before results were kept has none
+      if (x.results.length > F.valueMonths) x.results.splice(0, x.results.length - F.valueMonths);
+    }
     reprice(c, x);
     x.history.push({ tick, mid: x.mid, fair: x.fair });
     if (x.history.length > F.priceHistory) x.history.splice(0, x.history.length - F.priceHistory);

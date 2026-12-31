@@ -2,6 +2,7 @@
  * The founder's own investing (docs/plans/capital-markets.md, sections 4.4 and 6). Orders trade at once
  * against the investor pool and touch only personal cash, the portfolio and the pool, never a company ledger.
  */
+import { K } from '../data/constants.ts';
 import { F } from '../data/finance.ts';
 import { bondBoard, companyOf, fairPrice, portfolioOf } from './bonds.ts';
 import type { BondView } from './bonds.ts';
@@ -122,6 +123,8 @@ export interface ShareView {
   mine: number; pool: number; roomToBuy: number;
   /** Change of the middle price over a year, or since the oldest price kept; null without one. */
   yearChange: number | null;
+  /** Dividends of the last year, or since its books began, against its value today; null when it has no price. */
+  dividendYield: number | null;
   /** It owes more than it is worth, so it has no price. */
   worthless: boolean;
 }
@@ -130,11 +133,11 @@ export function shareView(s: GameState, key: string): ShareView | null {
   const x = listingOf(s, key), c = companyOf(s, key);
   if (!x || !c) return null;
   const fair = fairValue(c), mid = (fair / x.shares) * (1 + x.pressure), was = x.history.find((h) => h.tick >= s.tick - 48 && h.tick < s.tick)?.mid;
-  const mine = c === s ? x.held.founder : x.held.personal;
+  const mine = c === s ? x.held.founder : x.held.personal, yearAgo = c.history.filter((h) => h.tick <= s.tick - K.ticksPerYear).at(-1) ?? c.history[0];
   return {
     key, name: key === 'you' ? 'Your company' : key, public: x.public, gradeName: ratingOf(s, key)!.name, shares: x.shares, fair, mid,
     bid: mid * (1 - F.shareHalfSpread), ask: mid * (1 + F.shareHalfSpread), mine, pool: x.held.pool,
-    roomToBuy: c === s ? 0 : Math.max(0, Math.min(x.held.pool, Math.floor(F.passiveCap * x.shares) - mine)), yearChange: was ? mid / was - 1 : null, worthless: equityValue(c) <= 0,
+    roomToBuy: c === s ? 0 : Math.max(0, Math.min(x.held.pool, Math.floor(F.passiveCap * x.shares) - mine)), yearChange: was ? mid / was - 1 : null, dividendYield: fair > 0 ? (c.ledger.dividends - (yearAgo?.ledger.dividends ?? 0)) / fair : null, worthless: equityValue(c) <= 0,
   };
 }
 /** Every public company, in realm order. */

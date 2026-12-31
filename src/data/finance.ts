@@ -158,8 +158,17 @@ export const F = {
   // --- shares ----------------------------------------------------------------------------
   /** Earnings are worth at most this many times the operating assets that make them. */
   capMultipleMax: 2.5,
-  /** Weight of earnings in a company's value once it has a year of them; the rest is its operating assets. */
+  /** Weight of its own earnings in a company's value once it has a year of them; the rest is what its operating assets ordinarily earn. */
   earningsWeight: 0.5,
+  /**
+   * What operating assets ordinarily earn in a year after tax: about what computer-run companies make. Against the 10%
+   * investors ask of a BBB company, an asset with no record of its own is worth 60 cents on the dollar.
+   */
+  assetReturn: 0.06,
+  /** Months of results a computer-run company is priced on: one business cycle. */
+  valueMonths: K.macroPeriodTicks / K.ticksPerMonth,
+  /** Before it has those, the missing months count at this share of what its prices are planned to earn. Measured: they reach about 0.7. */
+  openingPlanShare: 0.7,
   /** Weeks of books before earnings count at all, for a company that started from nothing. */
   earningsFromWeeks: 12,
   /** Shares of a private company, all the founder's, and the opening book value per share of a computer-run one. */

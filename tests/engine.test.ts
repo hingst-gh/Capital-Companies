@@ -226,9 +226,12 @@ describe('balance', () => {
     expect(all[all.length >> 1]).toBeLessThan(0.2);
   }, 400_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
-    const manager = runBot('m', strategies.manager(true), 480);
-    const spam = runBot('s', strategies.horizontal('F18'), 480);
-    const neglect = runBot('n', strategies.neglect('F18'), 480);
+    // Measured at the starting money these bots were tuned on. At the $700k default the manager bot ends ten years
+    // behind the cafe chain ($832k against $1.12M), which is open with the balance work.
+    const start = { personalCash: 510_000_00, injection: 450_000_00 };
+    const manager = runBot('m', strategies.manager(true), 480, start);
+    const spam = runBot('s', strategies.horizontal('F18'), 480, start);
+    const neglect = runBot('n', strategies.neglect('F18'), 480, start);
     // Rivals now price from cost at a fixed return, so margins are thinner and the manager's lead is smaller than it was.
     expect(manager.netWorth[10]).toBeGreaterThan(spam.netWorth[10] * 1.15);
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);

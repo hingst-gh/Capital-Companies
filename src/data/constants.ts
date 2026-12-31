@@ -23,8 +23,8 @@ export const K = {
   ticksPerQuarter: 12,
   ticksPerYear: 48,
 
-  startingPersonalCash: 510_000_00,
-  startingInjection: 450_000_00,
+  startingPersonalCash: 700_000_00,
+  startingInjection: 640_000_00,
 
   // --- tax -----------------------------------------------------------------
   corpTaxRate: 0.25,

@@ -370,7 +370,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Panels for offers, automatic buying, bonds held and the new takeover preview
 - [x] The founder of a bought company is paid 15% over the takeover price for their own shares (`F.controlPremium`), on its own line in the preview
 - [x] Study of whether takeovers pay (`scripts/takeover-study.ts`, plan 17.8): yes with room under the Complexity cap, no for a buyer already at it
-- [ ] Before real players can buy each other: the merge drops land the bought company owns and counts its machines' wear twice (stand-ins rent, so today nothing is affected)
+- [x] The merge carries over everything a company built by a player holds, once: land, machines with their wear and write-off, surveys, settings, freight, debts (plan 17.9; tests P1 to P6)
+- [ ] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
 - [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
 
 ## Land and districts (docs/land-districts-plan.md)

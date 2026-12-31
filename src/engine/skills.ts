@@ -59,6 +59,10 @@ export interface Founder {
     startInvested: number; startDividends: number;
     /** capital-markets: income realised on own securities when the run began, and the government restart grant in this company. */
     startSecurities?: number; grant?: number;
+    /** Personal money put into this company so far, by any route, and the amount that may go in untaxed when that is more than the restart allowance (cash that already passed an exit tax). */
+    putIn?: number; freeIn?: number;
+    /** Entry tax paid on those deposits. */
+    entryTaxPaid?: number;
     /** Weeks spent at or above the cap. */
     weeksAtCap: number;
     /** This month so far: weeks counted, load summed, and strain earned by span and by industry. */

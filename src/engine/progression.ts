@@ -101,6 +101,31 @@ export function exitKeep(cash: number, free: number = K.startingPersonalCash): n
 export function exitTax(cash: number, free: number = K.startingPersonalCash, taxed = 0): number {
   return Math.max(0, Math.round(cash - Math.max(Math.min(taxed, cash), exitKeep(cash, free))));
 }
+/** Personal money that may go into the company untaxed over its life: the restart allowance, or the cash that already passed an exit tax if that is more. */
+export function entryFree(s: GameState): number {
+  const fo = founderOf(s);
+  return Math.max(restartAllowance(fo.skills), fo.run.freeIn ?? 0);
+}
+/**
+ * The tax on putting `amount` of personal money into the company now. Everything put in over the company's life is
+ * counted together, so many small deposits pay what one large one would, and the part above the free amount is taxed
+ * on the exit tax curve wherever the money came from. Money taken out and put back counts again.
+ */
+export function entryTax(s: GameState, amount: number): number {
+  if (!s.founder || amount <= 0) return 0;
+  const free = entryFree(s), was = s.founder.run.putIn ?? 0;
+  const due = (x: number) => x - exitKeep(x, free);
+  return Math.max(0, Math.min(amount, Math.round(due(was + amount) - due(was))));
+}
+/** Counts a deposit of personal money, sends its entry tax to the government and returns what reaches the company. */
+export function takeEntryTax(s: GameState, amount: number): number {
+  if (!s.founder || amount <= 0) return Math.max(0, amount);
+  const tax = entryTax(s, amount);
+  s.founder.run.putIn = (s.founder.run.putIn ?? 0) + amount;
+  if (tax) s.founder.run.entryTaxPaid = (s.founder.run.entryTaxPaid ?? 0) + tax;
+  if (tax && s.gov) s.gov.taxesReceived += tax;
+  return amount - tax;
+}
 /** How much of a span's slowdown a reset clears, for its growth since it last rested. */
 export function restAt(growth: number): number {
   const g = Math.max(0, growth);
@@ -240,10 +265,14 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   // After any reset, chosen or forced, the government tops the founder up to the money everyone starts with. Money given
   // up for a larger bonus counts as money they still have, so the grant never pays for the bonus.
   const grant = Math.max(0, restartGrant(s) - p.given);
+  // Cash that has just passed the exit tax goes into the new company free; more than that, sold out of investments
+  // later or kept back from an earlier life, pays the entry tax like any other deposit.
+  fo.run.freeIn = fo.taxedCash;
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
+  const reaches = takeEntryTax(s, inj);
   s.personal.cash -= inj;
-  s.personal.invested += inj;
-  if (inj) post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  s.personal.invested += reaches;
+  if (reaches) post(s.ledger, { cash: reaches, paidIn: -reaches }, s.cf, 'financing');
   if (grant) { // capital-markets:
     post(s.ledger, { cash: grant, paidIn: -grant }, s.cf, 'financing');
     fo.run.grant = grant;

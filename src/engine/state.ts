@@ -386,6 +386,9 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   s.personal.cash -= inj;
   s.personal.invested += inj;
   post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  // The founding deposit counts toward what may go in untaxed; a realm set up with more than that starts with it cleared.
+  s.founder.run.putIn = inj;
+  if (opts.injection !== undefined) s.founder.run.freeIn = inj;
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
   ensureOre(s);

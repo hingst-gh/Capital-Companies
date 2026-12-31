@@ -35,7 +35,7 @@ export function TenureToggle({ value, set }: { value: Tenure; set: (t: Tenure) =
   if (!LAND.allowBuy || !LAND.allowRent) return null;
   return <div className="seg" style={{ minWidth: 140 }}>{(['buy', 'rent'] as const).map((t) => <button key={t} className={value === t ? 'on' : ''} style={{ height: 32 }} aria-pressed={value === t} onClick={() => set(t)}>{t.toUpperCase()}</button>)}</div>;
 }
-const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value (or of the price paid to another company) a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
+const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value (or of the price paid to another company, if higher) a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
 
 /** Whether a crop likes the city's climate, and what it costs when it does not. Nothing for other buildings. */
 export function ClimateNote({ s, id, city, f }: { s: GameState; id: ProductId; city: number; f?: Facility }) {

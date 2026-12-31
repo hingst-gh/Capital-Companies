@@ -197,8 +197,8 @@ export function settlePlot(s: GameState, p: Plot, need: number, tenure: Tenure):
   return { district: p.district, owned: p.owned, cost: p.cost, rented: p.rented, rent: p.rent };
 }
 
-/** The week's tax on leaving a plot idle: on what it is worth, or on the price paid for it when it was bought from another company. */
-export function idleTax(s: GameState, p: Plot): number { return LAND.useIt ? Math.round((p.paid ?? landValue(s, p.city, p)) * LAND.holdingTax) : 0; }
+/** The week's tax on leaving a plot idle: on what it is worth, or on the price paid to another company for it when that is higher. */
+export function idleTax(s: GameState, p: Plot): number { return LAND.useIt ? Math.round(Math.max(p.paid ?? 0, landValue(s, p.city, p)) * LAND.holdingTax) : 0; }
 /** The week's cost of holding land: rent, property tax on empty land, and the tax on leaving it idle. Taxes accrue and take no cash. */
 export function chargeLand(s: GameState): void {
   let rent = 0, tax = 0;

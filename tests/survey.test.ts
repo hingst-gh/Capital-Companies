@@ -333,7 +333,7 @@ describe('the public list', () => {
     expect(a.plots!.at(-1)).toMatchObject({ from: E.keyOf(c), paid: 50_000_00 });
     for (const x of [a, b, c]) E.assertBalanced(x.ledger);
   });
-  it('is booked and taxed at the price paid, while loans and market value go by the district', () => {
+  it('is booked at the price paid and taxed on that or its value, whichever is higher, while loans and market value go by the district', () => {
     const seller = rich(3), buyer = rich(3);
     E.buyPlot(seller, 0, 'outskirts', 100);
     const cost = seller.plots![0].cost, price = cost * 5;
@@ -350,6 +350,19 @@ describe('the public list', () => {
     E.advance(buyer, 1);
     expect(buyer.ledger.propertyTax).toBe(tax);
     sound(buyer);
+    // Sold for a dollar, land is taxed for standing idle as if the city had sold it.
+    const cheap = rich(3), from = rich(3);
+    E.buyPlot(from, 0, 'outskirts', 100);
+    E.askForPlot(from, 1, 1_00);
+    expect(E.buyFromCompany(cheap, from, 1)).toBeNull();
+    const q = cheap.plots![0], market = Math.round(E.landValue(cheap, 0, q) * LAND.holdingTax);
+    expect(q.paid).toBe(1_00);
+    expect(market).toBeGreaterThan(0);
+    expect(E.idleTax(cheap, q)).toBe(market);
+    expect(E.idleTax(cheap, { ...q, paid: undefined })).toBe(market);
+    E.advance(cheap, 1);
+    expect(cheap.ledger.propertyTax).toBe(market);
+    sound(cheap);
   });
   it('takes no rented land and no buyer without the money', () => {
     const s = rich(3), poor = E.newGame(3, { personalCash: 100, injection: 100, rivals: false });

@@ -35,7 +35,7 @@ export function TenureToggle({ value, set }: { value: Tenure; set: (t: Tenure) =
   if (!LAND.allowBuy || !LAND.allowRent) return null;
   return <div className="seg" style={{ minWidth: 140 }}>{(['buy', 'rent'] as const).map((t) => <button key={t} className={value === t ? 'on' : ''} style={{ height: 32 }} aria-pressed={value === t} onClick={() => set(t)}>{t.toUpperCase()}</button>)}</div>;
 }
-const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
+const emptyRule = () => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax, 1)} of its value (or of the price paid to another company, if higher) a week and returns to the city after ${LAND.idleWeeks} weeks.` : '');
 
 /** Whether a crop likes the city's climate, and what it costs when it does not. Nothing for other buildings. */
 export function ClimateNote({ s, id, city, f }: { s: GameState; id: ProductId; city: number; f?: Facility }) {
@@ -88,8 +88,8 @@ export function LandBlock({ s, id, city, pick, set }: { s: GameState; id: Produc
       {plots.length > 0 && <>
         <div className="lbl" style={{ margin: '8px 0 4px' }}>Or build on land we hold here</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{plots.map((p) => (
-          <button key={p.id} className={'btn sm' + (plot === p ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot === p}
-            onClick={() => set(plot === p ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
+          <button key={p.id} className={'btn sm' + (plot?.id === p.id ? ' on' : '')} style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 8px' }} aria-pressed={plot?.id === p.id}
+            onClick={() => set(plot?.id === p.id ? { district: homeDistrict(id), tenure: pick.tenure } : { district: p.district, tenure: p.owned > 0 ? 'buy' : 'rent', plot: p })}>
             {DISTRICT_NAME[p.district]} · {units(p.owned + p.rented)} units {p.owned > 0 ? 'bought' : 'rented'}{p.find ? ` · ${findText(p.find)}` : ''}
           </button>
         ))}</div>
@@ -127,7 +127,7 @@ export function FacilityLand({ s, f }: { s: GameState; f: Facility }) {
 /** What selling a building pays: the shell at a discount, its machines, and the land it owns after the cost of selling it. */
 export function salePrice(s: GameState, f: Facility): number {
   const v = E.marketValue(s, f);
-  return Math.round(v.shell * K.divestRecovery) + v.machines + E.saleProceeds(v.land);
+  return Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(s, f)) + E.saleProceeds(v.land);
 }
 
 /** Weeks until empty land goes back to the city, or null when that rule is off. */
@@ -141,7 +141,7 @@ export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (
       <div className="sec"><h2>Empty land</h2><span>{plots.length} plot{plots.length > 1 ? 's' : ''}</span></div>
       {plots.map((p) => {
         const value = E.landValue(s, p.city, p), left = weeksLeft(s, p);
-        const tax = Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear) + (LAND.useIt ? Math.round(value * LAND.holdingTax) : 0);
+        const tax = Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear) + E.idleTax(s, p);
         return (
           <div className="pad" key={p.id} style={{ borderBottom: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{DISTRICT_NAME[p.district]}, {cityOf(s, p.city)}</b><span className="mono" style={{ fontSize: 12 }}>{units(p.owned + p.rented)} units {p.owned > 0 ? 'bought' : 'rented'}</span></div>
@@ -162,6 +162,8 @@ export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (
   );
 }
 
+/** How finds of a mineral stand against normal, in plain words. */
+const findWord = (size: number): string => (size > 0.985 ? 'normal' : size > 0.9 ? 'a little poorer' : size > 0.75 ? 'poorer' : 'much poorer');
 const plain = (n: number) => (n > 0 ? units(n) : '–');
 const Bar = ({ x }: { x: number }): ReactNode => <span className={x > 1 ? 'bad' : x > 0.8 ? 'amber' : ''}>{pct(x)}</span>;
 /** What a port or airfield handled last week against its room, companies' own first and the city's after them. */
@@ -190,11 +192,12 @@ export function CityLand({ s, city }: { s: GameState; city: number }) {
         </table></div>
         <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>In use counts homes and city services as {pct(LAND.cityUse)}. Prices climb as a district fills, and it can go past 100%: building there is never refused, only dearer.</p>
       </section>
-      <div className="lbl" style={{ marginTop: 10 }}>Minerals</div>
+      <div className="lbl" style={{ marginTop: 10 }}>Minerals · whole realm</div>
       <div className="tw" style={{ padding: 0 }}><table className="t">
-        <thead><tr><th scope="col">Mineral</th><th scope="col">Not dug yet</th><th scope="col">Size of finds</th></tr></thead>
-        <tbody>{E.ORES.map((id) => { const left = E.oreLeft(s, id, city); return <tr key={id}><th scope="row">{RECIPES[id].name}</th><td className={left < 0.25 ? 'bad' : left < 0.5 ? 'amber' : ''}>{pct(left)}</td><td>{pct(E.outlook(s, id, city))}</td></tr>; })}</tbody>
+        <thead><tr><th scope="col">Mineral</th><th scope="col">Finds are</th><th scope="col">Average find</th><th scope="col">Average grade</th></tr></thead>
+        <tbody>{E.ORES.map((id) => { const size = E.averageFind(s, id); return <tr key={id}><th scope="row">{RECIPES[id].name}</th><td className={size < 0.75 ? 'bad' : size < 0.9 ? 'amber' : ''}>{findWord(size)}</td><td>{pct(size)}</td><td>{pct(E.averageGrade(s, id))}</td></tr>; })}</tbody>
       </table></div>
+      <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>Average find: its size against a usual deposit. The more the realm has dug and searched for a mineral over the last year and a half, the poorer the finds, in every city alike.</p>
       <div className="lbl" style={{ marginTop: 10 }}>Port and airfield · last week</div>
       {(['port', 'airport'] as const).map((kind) => {
         const u = terminalUse(s, kind, city);

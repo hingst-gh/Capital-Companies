@@ -42,6 +42,8 @@ export interface CreditFile {
 
 /** A company's name in the capital books: 'you' for the player. The same value the freight lanes use. */
 export const keyOf = (c: GameState): string => c.ai?.name ?? 'you';
+/** Whether the computer owns and runs this company, not a player. */
+export const computerRun = (c: GameState): boolean => !!c.ai && !c.ai.player;
 
 export function newCreditFile(tick: number): CreditFile {
   return {

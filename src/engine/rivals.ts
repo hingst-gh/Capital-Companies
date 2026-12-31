@@ -24,8 +24,8 @@ import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
-import { outlook } from './survey.ts';
-import { CHEMICALS, dropCrop, newGround, physicalUpkeep, sowGoingConcern, soilUpkeepShare } from './physical.ts';
+import { averageFind } from './survey.ts';
+import { CHEMICALS, dropCrop, newGround, physicalUpkeep, reserveFactor, sowGoingConcern, soilUpkeepShare } from './physical.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
   ENERGY_UTILITIES: 'Energy', FOOD_BEV_HOSPITALITY: 'Foods', MANUFACTURING_LOGISTICS: 'Industries', TECH_SOFTWARE: 'Tech',
@@ -232,7 +232,8 @@ export function rivalStep(c: GameState): void {
     for (const f of c.facilities) {
       const n = countOf(f);
       const step = Math.max(1, Math.round(n * K.aiGrowStep));
-      const util = f.lastUtil;
+      // Mines whose deposit is giving out with no new one found close as they go, and their crews with them.
+      const util = f.lastUtil * reserveFactor(f);
       const busy = util > 0.97 && ordersFor(c, f.recipe, step);
       const idle = util < K.aiShrinkBelow;
       if (busy) {
@@ -284,15 +285,14 @@ export function realmSitesOf(companies: GameState[], cities: number): Partial<Re
 }
 /**
  * What it costs per unit to make a shippable product in a city, counting only what differs by city: labor, rent,
- * the next deposit where the ground is nearly dug out, bringing the inputs in from where they are made, and carrying the product to where it is used or bought.
+ * bringing the inputs in from where they are made, and carrying the product to where it is used or bought.
  */
 export function unitSiteCost(c: GameState, id: ProductId, city: number): number {
   const t = tunedRecipes()[id];
   const labor = ((c.econ?.[city]?.wage[t.wageTier - 1] ?? 0) * (t.fteTenths / 10)) / (t.capacityMilli / 1000);
   const rent = blockRent(c, id, 1, city) / (t.capacityMilli / 1000);
-  const deposit = physicalUpkeep(id, 0, baseCapex(id, 1), outlook(c, id, city)) / (t.capacityMilli / 1000);
   // A poor harvest spreads the same crew and land over fewer units.
-  return (labor + rent) / climateYield(c, id, city) + deposit + inboundFreight(c, id, city) + outboundFreight(c, id, city);
+  return (labor + rent) / climateYield(c, id, city) + inboundFreight(c, id, city) + outboundFreight(c, id, city);
 }
 /** The city where a shippable product is cheapest to make, among those with people to hire and, for a crop, a climate that suits it, or -1. */
 function cheapestCity(c: GameState, id: ProductId, step: number, not = -1): number {
@@ -394,12 +394,12 @@ export function priceFromCost(c: GameState): void {
     }
     // What the land takes follows output too: soil wears with each harvest and a deposit is used up as it is dug.
     const base = baseCapex(id, 1);
-    const variable = materials + e.freight * scale + physicalUpkeep(id, (e.weeklyRevenue * scale) / (farm ? fitOf(c, farm) : 1), base, outlook(c, id, city));
+    const variable = materials + e.freight * scale + physicalUpkeep(id, (e.weeklyRevenue * scale) / (farm ? fitOf(c, farm) : 1), base, averageFind(c, id));
     // Stores never run quite as full as a factory: shelf space only counts when it sells.
     // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
     // full its buildings really run, so that the price pays for the idle weeks too.
     const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
-    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue / lost, base, outlook(c, id, city)) + e.depreciation + e.propertyTax + e.rent) / plan;
+    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue / lost, base, averageFind(c, id)) + e.depreciation + e.propertyTax + e.rent) / plan;
     const want = Math.min(K.aiTargetReturnRange[1], Math.max(K.aiTargetReturnRange[0], K.aiTargetReturn + (RIVAL_RETURN_ADJ[id] ?? 0)));
     const ret = ((want / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);

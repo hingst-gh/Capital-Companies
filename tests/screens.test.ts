@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { D, F, GRADE_NAMES, gradeFrom, onCurve } from '../src/data/finance.ts';
+import { D, F, GRADE_NAMES, SHARE, gradeFrom, onCurve } from '../src/data/finance.ts';
 import { LAND } from '../src/data/land.ts';
 import type { IndustryDomain } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
-const copy = (s: GameState): GameState => { const c = JSON.parse(packed(s)) as GameState; E.linkRealm(c); return c; };
+const copy = (s: GameState): GameState => { const c = JSON.parse(packed(s)) as GameState; E.linkRealm(c); E.linkWorld(c); return c; };
 const add = <T>(rows: readonly T[], of: (r: T) => number): number => rows.reduce((a, r) => a + of(r), 0);
 const checkBooks = (s: GameState): void => { for (const c of E.companiesOf(s)) E.assertBalanced(c.ledger); E.assertCapitalConserved(s); };
 /** Runs an action on a copy and hands back its answer with the copy. */
@@ -42,17 +42,17 @@ function games(): { listed: GameState; owner: GameState } {
     did(E.issueBond(s, { face: 300_000_00, termTicks: 240, couponBp: E.floorBpOf(s, 240) + 25, mode: 'partial' }));
     did(E.borrow(s, Math.floor(E.creditAvailable(s) / 2)));
     did(E.surveyLand(s, 0, 'F1'));
-    did(E.surveyLand(s, 1, 'E1'));
     weeks(s, 4);
-    did(E.surveyLand(s, 1, 'F1'));
+    did(E.reviewSurvey(s));
+    did(E.surveyLand(s, 1, 'E1', 2));
     did(E.buyPlot(s, 0, 'outskirts', 40));
     weeks(s, 2);
     did(E.buyPlot(s, 1, 'industrial', 5, 'rent'));
     const owner = copy(s);
     s.founder!.clearances = ['ipo'];
-    did(E.goPublic(s, { newShares: 200_000, founderShares: 50_000 }));
+    did(E.goPublic(s, { newShares: 200_000 * SHARE, founderShares: 50_000 * SHARE }));
     const others = E.shareBoard(s).filter((v) => v.key !== 'you');
-    for (const v of others.slice(0, 3)) did(E.buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor(200_000_00 / v.ask))));
+    for (const v of others.slice(0, 3)) did(E.buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor((200_000_00 / v.ask) * SHARE))));
     const bond = E.bondBoard(s).find((b) => b.issuer !== 'you' && b.pool >= 50_000_00);
     expect(bond).toBeDefined();
     did(E.buyBond(s, bond!.id, 50_000_00));
@@ -64,14 +64,16 @@ function games(): { listed: GameState; owner: GameState } {
   }
   return { listed: copy(made.listed), owner: copy(made.owner) };
 }
-/** A realm of one steady company, of which the founder holds exactly half. */
+/** A realm of one steady company of another player, who holds 30% of it. The founder holds exactly half. */
 function atHalf(spans?: number): { s: GameState; key: string } {
   const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 5_000_000_00, spans }), key = 'Quiet Co', c = E.blankCompany(s, key, 'MANUFACTURING_LOGISTICS');
   E.post(c.ledger, { cash: 20_000_000_00, paidIn: -20_000_000_00 }, c.cf, 'financing');
   c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+  c.ai!.player = true; // only a player's company can be taken over
   s.rivals = [c];
   E.ensureCapital(s);
   const x = E.listingOf(s, key)!;
+  x.held.founder = Math.floor(0.3 * x.shares); x.held.pool -= x.held.founder;
   for (;;) {
     const n = Math.min(E.roomThisWeek(s, x), Math.floor(x.shares / 2) - x.held.personal);
     if (n <= 0) break;
@@ -99,7 +101,10 @@ describe('screens change nothing', () => {
       E.bondIssuePreview(s, 100_000_00, 5, 0.07, 'all');
       for (const n of [0, 1000_00, 1e13, NaN]) for (const kind of ['borrow', 'repay', 'repayTakeoverLoan'] as const) E.debtMovePreview(s, kind, n);
       for (const b of E.bondsOf(s)) E.bondCallPreview(s, b.id);
-      E.surveyPreview(s, 0, 'F1'); E.surveyPreview(s, 99, 'F1'); E.claimRefusal(s, { claimCost: 1000_00 });
+      E.surveyPreview(s, 0, 'F1'); E.surveyPreview(s, 99, 'F1'); E.surveyPreview(s, 0, 'M1', 3);
+      E.reviewPreview(s, []); E.reviewPreview(s, E.surveyFinds(s).map((x) => ({ id: x.id, tenure: 'buy' as const })));
+      for (const x of [...(s.listed ?? []), { id: 99 }]) { E.listedRefusal(s, x.id, 'buy'); E.listedRefusal(s, x.id, 'rent'); }
+      for (const x of [...(s.plots ?? []), { id: 99 }]) { E.askPreview(s, x.id, 1000_00); E.offerRefusal(s, 0, x.id); E.offerRefusal(s, 1, x.id); }
       E.exportSave(s);
       expect(packed(s)).toBe(before);
     }
@@ -122,7 +127,7 @@ describe('wealth', () => {
     }
     const a = E.wealthView(listed), h = E.holdersOf(listed)!, stake = E.ownStake(listed);
     expect(a.ownStakeAt).toBe('market');
-    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor(E.shareView(listed, 'you')!.mid * h.founder), book: stake.book });
+    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor((E.shareView(listed, 'you')!.mid * h.founder) / SHARE), book: stake.book });
     expect(a.rows.map((r) => r.kind)).toEqual(['cash', 'own', 'share', 'share', 'share', 'bond']);
     expect(a.total - a.rows[1].worth + stake.book).toBe(E.founderNetWorth(listed));
     // The founder's part of the dividend, and only that.
@@ -170,7 +175,7 @@ describe('wealth', () => {
       expect(q.refusal).toBe(i.said);
       expect([q.companyCashAfter, q.ownCashAfter, q.partAfter]).toEqual([i.c.ledger.cash, i.c.personal.cash, E.ownStake(i.c).part]);
     }
-    for (const n of [0, 5_000, 1e9]) {
+    for (const n of [0, 5_000 * SHARE, 1e9 * SHARE]) {
       const p = E.newSharesPreview(s, n), r = on(s, (c) => E.followOn(c, n));
       expect(p.refusal).toBe(r.said);
       if (!r.said) { expect(r.c.ledger.cash).toBe(p.companyCashAfter); expect(E.ownStake(r.c).part).toBe(p.founderAfter); }
@@ -178,9 +183,9 @@ describe('wealth', () => {
       expect(q.refusal).toBe(b.said);
       if (!b.said) { expect(b.c.ledger.cash).toBe(q.companyCashAfter); expect(E.ownStake(b.c).part).toBe(q.founderAfter); }
     }
-    expect(E.newSharesPreview(s, 5_000).refusal).toBeNull();
-    expect(E.tenderPreview(s, 5_000, 0.2).refusal).toBeNull();
-    expect(E.newSharesPreview(owner, 5_000).refusal).toMatch(/not public/);
+    expect(E.newSharesPreview(s, 5_000 * SHARE).refusal).toBeNull();
+    expect(E.tenderPreview(s, 5_000 * SHARE, 0.2).refusal).toBeNull();
+    expect(E.newSharesPreview(owner, 5_000 * SHARE).refusal).toMatch(/not public/);
   }, 120_000);
 });
 
@@ -223,7 +228,7 @@ describe('investing', () => {
       expect(most).toBeGreaterThan(0);
       expect(p.refusal).toBeNull();
       expect(E.shareOrderPreview(s, mine.key, most + 1, side).refusal).not.toBeNull();
-      expect(p.tradingCost).toBe(Math.abs(p.cash - Math.round(most * mid)));
+      expect(p.tradingCost).toBe(Math.abs(p.cash - Math.round((most / SHARE) * mid)));
       expect(Math.sign(p.priceMove)).toBe(side === 'buy' ? 1 : -1);
     }
     expect(E.shareOrderPreview(s, 'Nobody', 1, 'buy')).toMatchObject({ most: 0, tradingCost: 0, priceMove: 0 });
@@ -256,8 +261,10 @@ describe('investing', () => {
     expect(t.fromCash + t.fromCredit + t.loan).toBe(t.bill);
     const r = on(s, (c) => E.buyShares(c, key, need, { confirmTakeover: true })), deal = r.c.capital!.takeovers!.at(-1)!;
     expect(r.said).toBeNull();
-    expect(t).toMatchObject({ bill: deal.toPool, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
-    expect(t.shares).toBe(E.listingOf(s, key)!.held.pool - need);
+    expect(t).toMatchObject({ bill: deal.toFounder, premium: deal.premium, newForYou: deal.newShares.founder, newForOthers: deal.newShares.pool, lists: true, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
+    expect(t.bill).toBeGreaterThan(0);
+    expect(t.premium / (t.bill - t.premium)).toBeCloseTo(F.controlPremium, 6);
+    expect(Math.min(t.newForYou, t.newForOthers)).toBeGreaterThan(0);
     expect(r.c.personal.cash).toBe(p.ownCashAfter);
     expect(r.c.ledger.cash).toBe(s.ledger.cash - t.fromCash + t.cashGained);
     expect(E.debtOf(r.c)).toBe(t.debtAfter);
@@ -271,7 +278,7 @@ describe('investing', () => {
   it('gives a listed founder new shares of their own company in a takeover', () => {
     const { s, key } = atHalf(), x = E.listingOf(s, 'you')!;
     // The own company is made public by hand: this realm has no record to list on.
-    Object.assign(x, { public: true, held: { founder: 600_000, pool: 400_000, personal: 0 }, poolCost: 0 });
+    Object.assign(x, { public: true, held: { founder: 600_000 * SHARE, pool: 400_000 * SHARE, personal: 0 }, poolCost: 0 });
     E.reprice(s, x);
     const t = E.shareOrderPreview(s, key, 1, 'buy').takeover!;
     expect(t.ownPartBefore).toBe(0.6);
@@ -340,7 +347,7 @@ describe('reset', () => {
   it('settles as shown, pays its bonus at any time and rests each span as shown', () => {
     const { listed: s } = games(), v = E.resetView(s, 0.2, { workforce: 2, footprint: 1, vertical: 1 });
     expect(add([v.owed.creditLine, v.owed.takeoverLoan, v.owed.bonds, v.owed.taxesAndInterest], (x) => x)).toBe(v.debts);
-    expect(v.assets + v.stock + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
+    expect(v.assets + v.stock + v.heldBonds + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
     expect(v.founderPart - v.grantBack - v.given - v.tax).toBe(v.payout);
     const r = on(s, (c) => E.resetCompany(c, { give: 0.2, weights: { workforce: 2, footprint: 1, vertical: 1 } }));
     expect(r.said).toBeNull();
@@ -467,7 +474,7 @@ describe('funding', () => {
     expect(E.bondCallPreview(owner, -1)).toBeNull();
   }, 120_000);
 
-  it('previews a bond as it is then sold, and refuses it in the same words', () => {
+  it('previews a bond as it is then sold to investors in the next week, and refuses it in the same words', () => {
     const { listed, owner } = games(), broke = copy(owner);
     broke.credit!.grade = D;
     for (const s of [listed, owner, broke]) {
@@ -475,15 +482,22 @@ describe('funding', () => {
       for (const [amount, years, coupon, mode] of [[100_000_00, 5, floor, 'partial'], [100_000_00, 10, floor + 0.01, 'all'], [100_000_00, 5, floor - 0.001, 'all'], [100_000_00, 5, 0.5, 'all'], [50_00, 5, floor, 'all'], [60_000_50, 5, floor, 'all'], [100_000_00, 7, floor, 'all'], [1e13, 5, floor, 'all'], [1e13, 5, floor, 'partial']] as const) {
         const p = E.bondIssuePreview(s, amount, years, coupon, mode), r = on(s, (c) => E.issueBond(c, p.order));
         expect(p.refusal, `${amount} ${years} ${coupon} ${mode}`).toBe(r.said);
-        expect(p.buys - p.fee).toBe(p.cash);
-        expect([r.c.ledger.cash - s.ledger.cash, -(r.c.ledger.bonds - s.ledger.bonds) || 0]).toEqual(r.said ? [0, 0] : [p.cash, p.buys]);
+        expect(p.sells - p.fee).toBe(p.cash);
+        if (!r.said) {
+          // The offer waits for the next week. Then the fund buys what was shown, when no other company has an offer out.
+          expect([r.c.ledger.cash, r.c.ledger.bonds]).toEqual([s.ledger.cash, s.ledger.bonds]);
+          r.c.capital!.offers = r.c.capital!.offers!.filter((o) => o.issuer === 'you');
+          E.settleOffers(r.c, r.c.tick + 1);
+          checkBooks(r.c);
+        }
+        expect([r.c.ledger.cash - s.ledger.cash, -(r.c.ledger.bonds - s.ledger.bonds) || 0]).toEqual(r.said ? [0, 0] : [p.cash, p.sells]);
         const f = E.fundingView(r.c);
         expect([p.debtAfter, p.debtCapAfter, p.creditAfter]).toEqual([f.debt, f.debtCap, f.unused]);
         expect(p.scoreAfter).toBeCloseTo(f.score, 10);
         expect(p.creditBefore).toBe(E.creditAvailable(s));
         E.rerate(r.c, r.c.tick);
         expect(p.nextWith).toBe(GRADE_NAMES[r.c.credit!.grade]);
-        if (r.said) continue;
+        if (r.said || !p.sells) continue;
         const b = r.c.capital!.bonds.at(-1)!;
         expect([p.repaidTick, p.perPayment]).toEqual([b.matures, E.quarterCoupon(b)]);
       }
@@ -509,36 +523,85 @@ describe('land', () => {
     E.advance(c, 1);
     expect(c.ledger.rent - s.ledger.rent).toBe(add(v.holdings, (r) => r.rent));
     expect(c.ledger.propertyTax - s.ledger.propertyTax).toBe(add(v.holdings, (r) => r.tax) + tax);
-    // Finds can be claimed for what was shown; what a search will find is not told.
-    expect(v.found.length).toBe(2);
-    expect(v.searching).toEqual([{ id: 3, product: 'F1', name: expect.any(String), city: 1, cityName: s.cities![1].name, weeksLeft: 2, paid: E.surveyCost('F1') }]);
-    for (const f of v.found) {
-      const r = on(s, (g) => E.claimSurvey(g, f.id, 'buy'));
-      expect(r.said).toBeNull();
-      expect(r.c.ledger.land - s.ledger.land).toBe(f.claimCost);
-      expect(E.landView(r.c, 1).units).toBeCloseTo(v.units + f.units, 6);
-      expect(f.weeksLeft).toBe(LAND.offerWeeks - 2);
-    }
-    expect(v.found.find((f) => f.product === 'F1')!.deposit).toBeNull();
-    expect(v.found.find((f) => f.product === 'E1')!.deposit).toBeGreaterThan(0);
-    const cheap = v.survey.options.find((o) => o.cost === v.survey.from)!, r = on(s, (g) => E.surveyLand(g, 0, cheap.product));
-    expect(r.c.ledger.sga - s.ledger.sga).toBe(v.survey.from);
-    expect(r.c.surveys!.at(-1)!.ticksLeft).toBe(v.survey.weeks);
+    // What a search will find is not told, and no other can be ordered meanwhile.
+    expect(v.found).toEqual([]);
+    expect(v.searching.map((x) => ({ ...x, id: 0 }))).toEqual([0, 1].map(() => ({ id: 0, product: 'E1', name: expect.any(String), city: 1, cityName: s.cities![1].name, weeksLeft: 2, paid: expect.any(Number) })));
+    expect(add(v.searching, (x) => x.paid)).toBe(E.surveyCost('E1', 2));
+    expect(v.survey).toMatchObject({ weeks: LAND.surveyWeeks, limit: LAND.surveyPlots, blocked: on(s, (g) => E.surveyLand(g, 0, 'F1')).said });
+    // The find passed on is on the public list and can be bought for what is shown.
+    expect(v.listed).toMatchObject([{ product: 'F1', city: 0, deposit: null, weeksLeft: LAND.listWeeks - 2 }]);
+    const r = on(s, (g) => E.takeListed(g, v.listed[0].id, 'buy'));
+    expect(r.said).toBeNull();
+    expect(r.c.ledger.land - s.ledger.land).toBe(v.listed[0].claimCost);
+    expect(E.landView(r.c, 1).units).toBeCloseTo(v.units + v.listed[0].units, 6);
+    expect(E.landView(r.c, 1).listed).toEqual([]);
+    const free = E.newGame(4), w = E.landView(free, 0), cheap = w.survey.options.find((o) => o.cost === w.survey.from)!;
+    expect(w.survey.blocked).toBeNull();
+    expect(on(free, (g) => E.surveyLand(g, 0, cheap.product)).c.ledger.surveys).toBe(w.survey.from);
   }, 120_000);
 
-  it('previews a survey and a claim as they then happen', () => {
-    const { owner: s } = games(), poor = copy(s);
-    E.post(poor.ledger, { cash: -poor.ledger.cash, sga: poor.ledger.cash }, poor.cf, 'operating');
-    while (E.creditAvailable(poor) > 0) { E.borrow(poor, E.creditAvailable(poor)); E.post(poor.ledger, { cash: -poor.ledger.cash, sga: poor.ledger.cash }, poor.cf, 'operating'); }
+  /** The owner's game with the round back, and the same with no money left to spend. */
+  const returned = (): { s: GameState; poor: GameState } => {
+    const s = copy(games().owner);
+    E.advance(s, 2);
+    const poor = copy(s), spend = (): void => E.post(poor.ledger, { cash: -poor.ledger.cash, sga: poor.ledger.cash }, poor.cf, 'operating');
+    spend();
+    while (E.creditAvailable(poor) > 0) { E.borrow(poor, E.creditAvailable(poor)); spend(); }
+    return { s, poor };
+  };
+  it('previews a round of surveys and its review as they then happen', () => {
+    const { s, poor } = returned();
     for (const g of [s, poor]) {
-      for (const [city, id] of [[0, 'F1'], [1, 'E1']] as const) {
-        const p = E.surveyPreview(g, city, id), r = on(g, (c) => E.surveyLand(c, city, id));
+      const v = E.landView(g, 0), [a, b] = v.found;
+      expect(v.searching).toEqual([]);
+      expect(v.found.length).toBe(2);
+      for (const f of v.found) { expect(f.deposit).toBeGreaterThan(0); expect(f.weeksLeft).toBeNull(); }
+      expect(v.survey.blocked).toMatch(/Review/);
+      for (const takes of [[], [{ id: a.id, tenure: 'buy' }], [{ id: a.id, tenure: 'rent' }, { id: b.id, tenure: 'buy' }], [{ id: a.id, tenure: 'buy' }, { id: b.id, tenure: 'buy' }], [{ id: 99, tenure: 'buy' }]] as { id: number; tenure: 'buy' | 'rent' }[][]) {
+        const p = E.reviewPreview(g, takes), r = on(g, (c) => E.reviewSurvey(c, takes));
         expect(p.refusal).toBe(r.said);
         expect(p.companyCashAfter).toBe(r.c.ledger.cash);
+        expect(p.cost).toBe(r.c.ledger.land - g.ledger.land);
+        if (r.said) continue;
+        expect(p.lost).toBe(r.c.ledger.sga - g.ledger.sga);
+        expect(p.kept).toBe(r.c.ledger.surveys);
+        expect(E.landView(r.c, 0).listed.length).toBe(v.listed.length + p.passed);
       }
-      for (const f of E.landView(g, 0).found) expect(E.claimRefusal(g, f)).toBe(on(g, (c) => E.claimSurvey(c, f.id, 'buy')).said);
+      // Once the round is closed the next can be ordered, at the price shown for its size.
+      const next = copy(g);
+      expect(E.reviewSurvey(next)).toBeNull();
+      for (const x of [g, next]) for (const [city, id, plots] of [[0, 'F1', 1], [1, 'E1', 3], [1, 'E1', 4], [99, 'F1', 1]] as const) {
+        const p = E.surveyPreview(x, city, id, plots), r = on(x, (c) => E.surveyLand(c, city, id, plots));
+        expect(p.refusal).toBe(r.said);
+        expect(p.companyCashAfter).toBe(r.c.ledger.cash);
+        if (!r.said) expect(x.ledger.cash + (x.ledger.revolver - r.c.ledger.revolver) - r.c.ledger.cash).toBe(p.cost);
+      }
     }
-    expect(E.surveyPreview(poor, 0, 'F1').refusal).toMatch(/Not enough/);
+    expect(E.reviewPreview(poor, [{ id: E.landView(poor, 0).found[0].id, tenure: 'buy' }]).refusal).toMatch(/Not enough/);
+  }, 120_000);
+  it('previews the public list, and land put up for sale and bought by another company', () => {
+    const { s, poor } = returned();
+    for (const g of [s, poor]) for (const f of E.landView(g, 0).listed) for (const tenure of ['buy', 'rent'] as const) expect(E.listedRefusal(g, f.id, tenure)).toBe(on(g, (c) => E.takeListed(c, f.id, tenure)).said);
+    expect(E.listedRefusal(poor, E.landView(poor, 0).listed[0].id, 'buy')).toMatch(/Not enough/);
+    for (const p of s.plots!) for (const price of [0, 50_000_00, NaN]) expect(E.askPreview(s, p.id, price).refusal).toBe(on(s, (c) => E.askForPlot(c, p.id, price)).said);
+    const mine = s.plots!.find((p) => p.owned > 0)!, q = E.askPreview(s, mine.id, 50_000_00), before = s.ledger.disposal;
+    expect(E.askForPlot(s, mine.id, 50_000_00)).toBeNull();
+    expect(E.landView(s, 0).holdings.find((r) => r.use.kind === 'empty' && r.use.id === mine.id)!.ask).toBe(50_000_00);
+    expect(E.landView(s, 0).offers).toEqual([]); // our own land is no offer to us
+    // A computer-run company stands in for the buyer, then for a seller.
+    const other = s.rivals!.find((c) => c.ledger.cash > 1_000_000_00)!;
+    expect(E.buyFromCompany(other, s, mine.id)).toBeNull();
+    expect(before - s.ledger.disposal).toBe(q.gain);
+    expect(E.askForPlot(other, other.plots!.at(-1)!.id, 60_000_00)).toBeNull();
+    const [o] = E.landView(s, 0).offers;
+    expect(o).toMatchObject({ ask: 60_000_00, units: mine.owned, grade: null, weeksLeft: LAND.idleWeeks - (s.tick - mine.since) });
+    expect(E.offerRefusal(s, o.seller, o.id)).toBeNull();
+    expect(E.offerRefusal(s, 0, o.id)).toMatch(/No longer/);
+    const cash = s.ledger.cash;
+    expect(E.buyOffer(s, o.seller, o.id)).toBeNull();
+    expect(cash - s.ledger.cash).toBe(60_000_00);
+    expect(E.landView(s, 0).offers).toEqual([]);
+    checkBooks(s);
   }, 120_000);
 
   it('prices the districts a city has', () => {

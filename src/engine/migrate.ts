@@ -3,6 +3,7 @@ import { DEFAULT_COMPANY_NAME, SAVE_SCHEMA, companyNameRefusal } from './state.t
 import type { GameState } from './state.ts';
 import type { Ledger } from './ledger.ts';
 import { K } from '../data/constants.ts';
+import { MAX_SHARES, SHARE } from '../data/finance.ts';
 import { homeDistrict, landRef, landUnits } from '../data/land.ts';
 import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
@@ -11,7 +12,7 @@ import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
-import { ensureOre } from './survey.ts';
+import { ensureGround } from './survey.ts';
 import { linkWorld } from './realm.ts';
 import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
@@ -42,8 +43,6 @@ function upgradeUnnumbered(s: GameState): void {
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
-  // Minerals start whole, however long the realm has been dug.
-  ensureOre(s);
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;
@@ -73,12 +72,63 @@ function upgradeEntryTax(s: GameState): void {
   run.freeIn ??= run.putIn;
 }
 
-/** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
 /** Shape 2 to 3: a purse for each city's company owners, and the government's purchase counts. */
 function upgradeHouseholds(s: GameState): void {
   ensureHouseholds(s);
 }
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+
+/**
+ * Shape 3 to 4: minerals follow what the whole realm digs and searches for instead of a stock in each city, and surveys come in
+ * rounds that wait for a review. Everything an old save had found or ordered becomes one round: finds no longer lapse, and as
+ * their fees were expenses when they were paid, nothing is held for them. What else came with this (the public list, prices
+ * asked for land, a founder's own survey limit) starts out missing.
+ */
+function upgradeFinds(s: GameState): void {
+  for (const c of [s, ...(s.rivals ?? [])]) { c.ledger.surveys ??= 0; for (const h of c.history) h.ledger.surveys ??= 0; }
+  linkRealm(s); // computer-run mines need their cities to be counted
+  for (const c of s.cities ?? []) delete (c as { ore?: unknown }).ore;
+  ensureGround(s);
+  for (const x of s.surveys ?? []) { delete (x as { expires?: number }).expires; x.fee ??= 0; }
+}
+
+/** What a takeover left on record up to shape 4: everyone was paid cash, and only the buyer's own shares were exchanged. */
+interface CashTakeover { toPool: number; toFounder: number; toOther: number; contributed: number; newShares: number }
+/**
+ * Shape 4 to 5: shares are counted in thousandths, companies can hold bonds of others, and new bonds are offered for sale before they are
+ * sold. Every share count is multiplied by `SHARE`. Prices are per whole share, so no price, value or part of a company changes.
+ */
+function upgradeCapital(s: GameState): void {
+  for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) { l.bondsHeld ??= 0; l.bondIncome ??= 0; }
+  const book = s.capital as (NonNullable<GameState['capital']> & { unit?: number }) | undefined;
+  if (!book) return; // it gets one after the last upgrade
+  book.offers ??= []; book.nextOfferId ??= 1;
+  // Test versions of this change wrote saves without a number, already in thousandths, and said so here.
+  const done = book.unit === SHARE;
+  delete book.unit;
+  if (done) return;
+  const byKey = new Map<string, number>();
+  for (const x of book.listings) {
+    // A company diluted beyond what thousandths can count exactly gets fewer, dearer shares instead.
+    const by = Math.min(SHARE, Math.floor(MAX_SHARES / x.shares)), dearer = SHARE / by;
+    byKey.set(x.key, by);
+    x.shares *= by;
+    x.held.founder *= by; x.held.pool *= by; x.held.personal *= by;
+    for (const k of Object.keys(x.bought?.by ?? {})) x.bought!.by[k] *= by;
+    if (dearer > 1) { x.mid *= dearer; for (const h of x.history) h.mid *= dearer; }
+  }
+  for (const [key, h] of Object.entries(s.personal.portfolio?.shares ?? {})) h.n *= byKey.get(key) ?? SHARE;
+  book.takeovers = book.takeovers?.map((now) => {
+    const { toPool, toOther, contributed, newShares, ...t } = now as unknown as Omit<typeof now, keyof CashTakeover> & CashTakeover;
+    return {
+      ...t, premium: 0, toOthers: toPool + toOther, exchanged: contributed, listed: false,
+      buyerPrice: newShares > 0 ? contributed / newShares : 0, newShares: { founder: newShares * SHARE, pool: 0, personal: 0, others: 0 },
+    };
+  });
+  if (!book.takeovers) delete book.takeovers;
+}
+
+/** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -5,6 +5,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import { SHARE } from '../data/finance.ts';
+import { sharesText } from '../engine/index.ts';
 import type { ExecRole } from '../engine/index.ts';
 
 export type Act = (r: string | null) => void;
@@ -42,6 +44,9 @@ export const rate = (x: number): string => (Math.round(x * 1e4) % 10 === 0 ? pct
 export const count = (n: number): string => Math.round(n).toLocaleString('en-US');
 export const one = (n: number): string => fixed(n, 1);
 export const many = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+/** Share counts come from the engine in thousandths: whole shares, with up to three decimals. */
+export const shares = sharesText;
+export const manyShares = (n: number): string => `${shares(n)} share${n === SHARE ? '' : 's'}`;
 export const timeLeft = (weeks: number): string => (weeks >= 48 ? `${one(weeks / 48)} yr` : `${weeks} wk`);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthYear = (d: { month: number; year: number }): string => `${MONTHS[d.month - 1]} Y${d.year}`;
@@ -143,22 +148,25 @@ export function Ln({ label, kind, tone, children }: { label: ReactNode; /** `b` 
 export function To({ from, to, tone }: { from: string; to: string; tone?: string }) { return from === to ? <>{to}</> : <>{from} → <span className={tone}>{to}</span></>; }
 export function Note({ bad, head, children }: { bad?: boolean; head: string; children: ReactNode }) { return <div role="alert" className={'note' + (bad ? ' bad' : '')}><b>{head}</b> {children}</div>; }
 export function Setting({ label, note, children }: { label: ReactNode; note?: ReactNode; children: ReactNode }) { return <div className="set"><span><b>{label}</b>{note !== undefined && <small>{note}</small>}</span>{children}</div>; }
-interface StepperProps { label: string; note?: ReactNode; value: number; set: (n: number) => void; step: number; min?: number; max?: number; /** How the value reads. */ show?: (n: number) => string; /** Off for values that only move in steps. */ typed?: boolean; width?: number; /** Adds a button that jumps to the largest value. */ most?: number }
+interface StepperProps { label: string; note?: ReactNode; value: number; set: (n: number) => void; step: number; min?: number; max?: number; /** How the value reads. */ show?: (n: number) => string; /** Off for values that only move in steps. */ typed?: boolean; width?: number; /** Adds a button that jumps to the largest value. */ most?: number; /** What one of the typed number is in `value`: `SHARE` for shares, which may then be typed with three decimals. */ unit?: number }
 /** A number with a button on either side. The number itself can be typed over. */
-export function Stepper({ label, note, value, set, step, min = 0, max = Number.MAX_SAFE_INTEGER, show = count, typed = true, width = 84, most }: StepperProps) {
+export function Stepper({ label, note, value, set, step, min = 0, max = Number.MAX_SAFE_INTEGER, show = count, typed = true, width = 84, most, unit = 1 }: StepperProps) {
   const [draft, setDraft] = useState<string | null>(null), clamp = (n: number) => Math.max(min, Math.min(Math.max(min, max), n));
   const size: CSSProperties = { width }, text = show(value);
   return (
     <Setting label={label} note={note}>
       {most !== undefined && <button className="btn most" disabled={most <= 0 || value === most} aria-label={`${label}: the most possible`} onClick={() => set(most)}>MOST</button>}
       <button className="step" aria-label={`Lower: ${label}`} disabled={value <= min} onClick={() => set(clamp((Math.ceil(value / step) - 1) * step))}>−</button>
-      {typed ? <input className="val" style={{ ...size, fontSize: text.length > 9 ? 12 : undefined }} inputMode="numeric" aria-label={label} value={draft ?? text} onFocus={(e) => e.target.select()} onBlur={() => setDraft(null)}
-        onChange={(e) => { const raw = e.target.value.replace(/[^0-9]/g, '').slice(0, 13); setDraft(raw); set(Number(raw)); }} />
+      {typed ? <input className="val" style={{ ...size, fontSize: text.length > 9 ? 12 : undefined }} inputMode={unit > 1 ? 'decimal' : 'numeric'} aria-label={label} value={draft ?? text} onFocus={(e) => e.target.select()} onBlur={() => setDraft(null)}
+        onChange={(e) => { const raw = unit > 1 ? /^\d{0,12}(\.\d{0,3})?/.exec(e.target.value.replace(/[^0-9.]/g, ''))![0] : e.target.value.replace(/[^0-9]/g, '').slice(0, 13); setDraft(raw); set(Math.round((Number(raw) || 0) * unit)); }} />
         : <span className="val" style={{ ...size, lineHeight: '44px' }}>{text}</span>}
       <button className="step" aria-label={`Raise: ${label}`} disabled={value >= max} onClick={() => set(clamp((Math.floor(value / step + 1e-9) + 1) * step))}>+</button>
     </Setting>
   );
 }
+
+/** A stepper for a number of shares, counted in thousandths. */
+export const ShareStepper = (p: Omit<StepperProps, 'unit' | 'show' | 'typed'>) => <Stepper {...p} unit={SHARE} show={shares} />;
 
 /** The bottom window over the dimmed screen: every consequence of an order, with its two buttons always in reach. */
 export function Window({ title, cue, strip, onClose, confirm, children }: {

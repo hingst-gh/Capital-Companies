@@ -360,3 +360,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] The online store (C7) loses money run alone, as it did before land
 - [ ] No screen to take empty land without a survey (`buyPlot`), or to build a port on a plot
 - [ ] In a realm's first weeks the estimate has no store sales to go by, so it shows a store in a poor district earning as much as on a commercial street
+
+## Missing screens (wealth, investing, skills, reset, funding, land, settings)
+- [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
+- [ ] UI: build the eleven designed screens on them and retire the plain test panels

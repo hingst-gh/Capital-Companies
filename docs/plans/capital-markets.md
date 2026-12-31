@@ -1,0 +1,562 @@
+# Capital markets core: implementation plan
+
+Scope: credit rating and rating-driven borrowing (stage A), bonds and the investor pool (stage B), shares, IPO, dividends, brokerage and reset settlement (stage C). Engine only.
+Out of scope: Sovereign Conduit, ABS/CLO, antitrust, playable banks/REITs/ETF sponsor, bilateral loan cards, M&A, voting and dual-class shares.
+Owner decisions of 2026-12-31 are worked in: a failed player company is reset without a bonus, going public needs a paid course, and household savings fund the pool. Points marked **our proposal** are not yet confirmed by the owner.
+All money is integer cents. Rates are integer basis points (bp). All tuning lives in `src/data/finance.ts`; every number below is a starting value for playtests.
+
+## 0. Facts the numbers rest on
+
+Measured headless on this branch (seed 1, three cities, no player activity unless stated).
+
+| Fact | Value |
+|---|---|
+| Household saving (`econ[].spending.saved`, all cities) | $33.2M a week, today goes nowhere |
+| 12 rivals, total assets at start | about $10B, the smallest (Vantage Property) $65M |
+| Rival cash, total | $1.1B at week 4, $7.2B at week 480 (Meridian Energy alone $2.7B, 178 weeks of its costs) |
+| Rival debt | almost none; no owner refinance fired in 480 weeks |
+| Cash-starved but growing rivals in year 1 | Bluewater, Summit, Crestline (under 2 weeks of costs in cash) |
+| Best bot (`manager(true)`) founder net worth | $0.51M at start, $1.50M at year 10, company assets about $2.2M |
+| Tick cost | about 23 ms |
+
+Consequences: the player is about 1/10,000 the size of the rivals, so size limits on player issues bind through the issuer's own assets, not through pool cash. The hoard comes mostly from depreciation that is not reinvested, so a dividend capped at a share of net income would not stop it (see Deviations 2).
+
+## 1. Files and hooks
+
+New: `src/data/finance.ts` (tuning `F`, rating tables, pure lookups), `src/engine/capital.ts` (book, pool, weekly step, invariant), `credit.ts`, `bonds.ts`, `shares.ts`, `brokerage.ts` (all in `src/engine`), `tests/capital.test.ts`. Export the engine files from `src/engine/index.ts`.
+
+Import rule: `company.ts` may import only `src/data/finance.ts`, never the new engine files. `carriers.ts` runs `setLaneWorth(...)` at import time, so a cycle that reaches it through `company.ts` would break on load. New modules must have no top-level side effects. `state.ts` loads `capital.ts`, so the new modules must not import `tick.ts` or `carriers.ts` either (go through `s.rivals`, not `companiesOf`). Company key: `keyOf(c) = c.ai?.name ?? 'you'` in `credit.ts` (same value as `ownerKey` in `carriers.ts`).
+
+Mark every hook with a `capital-markets:` comment. The complete list:
+
+| # | Stage | File, place | Change |
+|---|---|---|---|
+| 1 | A | `state.ts` `GameState` | `credit?: CreditFile; capital?: CapitalBook;` and `personal.portfolio?: Portfolio` |
+| 2 | A | `company.ts` `creditLimit` | extract the `sites` expression into `siteWorth(s)` and the unrated limit into `borrowingBase(s)`; result becomes `Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))` |
+| 3 | A | `tick.ts` `close`, interest line | `K.revolverSpread` becomes `revolverSpread(s.credit?.grade)` |
+| 4 | A | `tick.ts` `advanceTick`, after `for (const run of runs) close(run, tick)`, before `refreshPrices` | `capitalStep(s, tick)` |
+| 5 | A | `rivals.ts` `rivalStep`, tax line | `graceTicksLeft <= 2` becomes `<= F.rivalTaxPayWeeks` (9), see 3.3 |
+| 6 | A | `tick.ts` `linkRealm` / `packState` | `ensureCapital(s)` first, then `r.capital = s.capital` per rival / `capital: undefined` per rival |
+| 7 | A | `state.ts` `newGame`, last line | `ensureCapital(s)` |
+| 7b | A | `progression.ts` `resetCompany`, after the tax loan is cleared | `s.credit = undefined`: BBB terms at once, and a fresh file at the next tick |
+| 8 | B | `ledger.ts` | accounts `bonds`, `bondInterest` added to `ACCOUNTS` and `LIABILITY_ACCOUNTS` |
+| 9 | B | `company.ts` `creditAvailable` | if `l.bonds < 0`, also cap by `debtRoom(s)` (4.2); otherwise unchanged |
+| 10 | B | `tick.ts` `close`, after the tax-loan block, before "Income tax accrues" | `bondWeek(s, tick)` |
+| 11 | B | `statements.ts` `Statements.balance` | add `bonds`, `bondInterest` |
+| 12 | C | `actions.ts` `payDividend`, `inject` | first line: if `isPublic(s)` return `payDividendProRata` / `injectForShares` |
+| 13 | C | `rivals.ts` `rivalStep`, refinance block | wrap with `if (l.overdraft < 0 && ownersWillFund(c))`, and after the cash posting call `bookRights(c, amount)` |
+| 14 | C | `company.ts` `founderNetWorth` | founder's share of company equity plus `portfolioWorth` (injected with a setter, like `setLaneWorth`); subtract the two bond accounts |
+| 15 | C | `progression.ts` `resetPreview`, `resetCompany`; `skills.ts` `newRun` | section 9 |
+
+`ensureCapital(s)` creates whatever is missing and is idempotent. It also sets new ledger accounts to 0 on every company's `ledger` and `history[].ledger`, so old saves heal through `linkRealm` (called by `migrate` in `App.tsx`) without an App edit. `s.capital` is saved once, on the player's state, because `packState` strips it from rivals. Stage A leaves `s.capital` unset (only its type exists), so that stage B can create the book, endowment included, wherever it is missing, saves from stage A among them.
+
+## 2. Data shapes
+
+```ts
+export type Grade = 0|1|2|3|4|5|6|7;            // AAA AA A BBB BB B CCC D
+export interface CreditFile {
+  grade: Grade; provisional: boolean; since: number;      // tick of last change
+  score: number;                                          // 0..100 before notches
+  parts: { leverage: number; coverage: number; liquidity: number; profit: number };
+  notches: { overdraft: number; taxDue: number; taxLoan: number };
+  overdraftWeeks: number;                                 // consecutive weeks over the default line
+  missed?: { bond: number; tick: number };                // unpaid bond money
+  cureWeeks: number;
+  history: { tick: number; grade: Grade; taxOwed: number }[];   // monthly, last 60
+}
+export interface Bond {
+  id: number; issuer: string; face: number;               // outstanding face, cents
+  couponBp: number; issued: number; matures: number; gradeAtIssue: Grade;
+  accrued: number;                                        // unpaid interest, cents
+  held: { pool: number; personal: number };               // face by holder, sums to face
+  poolCost: number; pressure: number;
+}
+export interface Listing {
+  key: string; public: boolean; shares: number;
+  held: { founder: number; pool: number; personal: number }; // sums to shares
+  poolCost: number; pressure: number;
+  fair: number; mid: number;                              // published equity value / price per share in cents (float)
+  lastIssue: number; lastBuyback: number; lastFounderSale: number;
+  quarter: { start: number; buyback: number; founderSold: number };
+  rights: number[];                                       // ticks of owner refinancings
+  history: { tick: number; mid: number; fair: number }[]; // weekly, last 96
+}
+export interface CapitalBook {
+  pool: { cash: number; contributed: number; distributed: number; income: number; fees: number; weekLeft: number };
+  bonds: Bond[]; nextBondId: number;
+  closed: { id: number; issuer: string; how: 'repaid'|'called'|'defaulted'; tick: number; lossFace: number }[]; // last 100
+  listings: Listing[];                                    // order of companiesOf(s)
+  personalDue: number;                                    // cash owed to the founder inside a tick, 0 outside it
+}
+export interface Portfolio {
+  shares: Record<string, { n: number; cost: number }>;
+  bonds: Record<number, { face: number; cost: number }>;
+  bought: number; sold: number;                           // cumulative cash
+  coupons: number; dividends: number; gains: number;      // cumulative; gains may be negative
+  ownSales: number;                                       // cash from selling founder shares
+}
+```
+
+Personal counts are held both in `Portfolio` and in `held.personal`; the invariant checks they agree. `Portfolio.realized = coupons + dividends + gains + ownSales` is a helper, not stored.
+
+### 2.1 The investor pool
+
+A computer-run fund: buyer of every primary issue and market maker for every secondary trade. It is also, in concept, the lender behind the revolver, but the revolver is not re-plumbed.
+
+- Seed: `ensureCapital` gives it (from stage C, when listings exist) every rival share at cost = the rival's `-ledger.paidIn` (`contributed` rises by the same), plus cash = `F.poolEndowmentWeeks` (6) x this week's household saving, about $200M.
+- Weekly funding (`F.poolFromSavings`, default true): `floor(F.poolSavingsShare x sum(s.econ[i].spending.saved))`, share 0.10, about $3.3M a week. It is read in `capitalStep`, after `refreshEconomy` has set this week's `econ`, so `economy.ts` needs no edit. The saved money already leaves household spending today, so demand does not move. With the flag off the pool lives on its endowment and income.
+- Free cash above `F.poolTargetWeeks` (12) weeks of saving, about $400M, is paid back to savers each quarter: `cash -= x; distributed += x`. It does not enter household demand in this slice. Without this, rival dividends would make the pool unlimited.
+- Primary buying limit: `weekLeft`, reset at the end of each `capitalStep` to `F.poolWeeklyShare` (0.10) x cash. Player issues draw on it. Rivals together may use at most `F.poolRivalShare` (0.5) of cash in a quarter, and their issues happen before the reset, so they cannot use up the player's week. Buying back from the player in the secondary market is limited only by pool cash.
+- Capital calls: owner refinancing and successor companies (section 8) are funded by `contributed += x`, not by free cash. A rival's trouble cannot drain the player's market.
+- Fees: every fee goes to the pool (`cash`, `income`, `fees`). None goes to the government.
+
+Pool identity: `cash + sum(poolCost) === contributed - distributed + income`. Selling a holding: `costOut = n === held ? cost : round(cost * n / held)`, `income += proceeds - costOut`.
+
+### 2.2 `assertCapitalConserved(s)`
+
+Called at the end of `capitalStep` when `F.checks` is on (default true), and in tests after each action. Throws unless:
+1. For every listing, all counts are non-negative integers and `founder + pool + personal === shares`; there is one listing per company.
+2. For every bond, `pool + personal === face`. For every company, the sum of its bond faces `=== -ledger.bonds` and the sum of `accrued === -ledger.bondInterest`.
+3. The pool identity holds and `pool.cash >= 0`.
+4. Portfolio counts match `held.personal`, and `sum(cost) === bought - sold + gains` over all positions. (Maturities, calls and wind-up receipts count as `sold`; coupons and dividends do not.)
+5. `personalDue === 0`, and every ledger passes `assertBalanced`.
+
+Conservation of cash per trade is tested from outside (section 11) with `money(s) = sum of company cash + personal.cash + pool.cash + pool.distributed - pool.contributed`, which must not change through any capital action.
+
+## 3. Stage A: credit rating
+
+### 3.1 Table (`F.grades`)
+
+| Grade | Score from | Revolver spread bp | `ltvMult` | Total debt cap | Bond spread bp | Return investors require bp | Pool appetite |
+|---|---|---|---|---|---|---|---|
+| AAA | 90 | 150 | 1.20 | 0.75 | 50 | 925 | 0.40 |
+| AA | 80 | 190 | 1.12 | 0.70 | 75 | 950 | 0.36 |
+| A | 68 | 240 | 1.06 | 0.65 | 115 | 975 | 0.32 |
+| **BBB** | 50 | **300** | **1.00** | 0.60 | 175 | **1000** | 0.26 |
+| BB | 38 | 425 | 0.85 | 0.50 | 325 | 1150 | 0.16 |
+| B | 22 | 650 | 0.65 | 0.35 | 525 | 1400 | 0.08 |
+| CCC | 0 | 1000 | 0.40 | 0.20 | 900 | 1800 | 0.02 |
+| D | set by default only | 1400 | 0 | 0 | not issued | 2500 | 0 |
+
+`revolverSpread(g) = K.revolverSpread + (table[g] - table[BBB]) / 10000`, so tuning `K.revolverSpread` still works. For BBB return `K.revolverSpread` itself and multiply the limit by exactly 1, so BBB results are bit-identical to today. `undefined` grade means BBB.
+
+Required return at BBB is the 10% anchor; an average share is priced for about 10% and every bond grade down to B yields less than that company's shares.
+
+### 3.2 Score
+
+`creditAssets(s) = siteWorth(s) + ledger.inventory + max(0, cash)`. `siteWorth` is `marketValue` plus lanes for the player and net book for rivals, as `creditLimit` does today.
+`debt = revolver + overdraft + taxLoan + bonds + bondInterest` (positive amounts).
+Income figures come from `trailing(s, 48)` scaled by `48 / weeks`. Rivals keep 14 snapshots, which is just enough for this window; do not shorten it.
+
+| Part | Weight | Input | Piecewise-linear points |
+|---|---|---|---|
+| leverage | 0.35 | `debt / creditAssets` | 0:100, .20:85, .35:65, .50:45, .65:25, .80:0 |
+| coverage | 0.25 | `ebit / interest`; no interest: 100 if `ebit > 0`, else 40 | 0:0, 1:25, 2:50, 4:75, 8:100 |
+| liquidity | 0.15 | `(cash + baseLimit - revolver - taxes owed) / weekly cost`, `baseLimit` at BBB terms | 0:0, 4:40, 12:80, 26:100 |
+| profit | 0.25 | `ebit / creditAssets` | -.05:0, 0:25, .05:50, .10:75, .15:100 |
+
+`weekly cost = max(1, (cogs + wages + maintenance + sga + freight + interest) / weeks)`. Using BBB terms for `baseLimit` stops a rating cut from causing the next one.
+
+Size ceiling: `creditAssets` under $1M rates at most BBB, under $3M at most A, under $10M at most AA (`F.sizeCaps`).
+
+New company: BBB, `provisional: true`, until it has 96 weeks of history (`F.provisionalWeeks`). While provisional the score is not used, but the notches in 3.3 are. History is counted from `s.history[0].tick`, so a reset starts a new provisional period. The first draft had 24 weeks. Measured with the attentive bot, that scored a sound company on its start-up losses, cut its credit line below what it had drawn and left it no money for stock: net worth -$2.0M at year 10 against $1.5M. After 96 weeks the opening year has left the scored window, and the bot ends within 3% of the figure without ratings (seed 1).
+
+Monthly (`tick % 4 === 0`), in `companiesOf(s)` order: `grade = min(CCC, max(ceiling, gradeFrom(score)) + notches)` on the numeric scale. A grade may improve by one step per month and may fall any distance. A change on the player's company pushes an exception (role CFO, `bad` for a fall, `info` for a rise) naming the largest cause; then re-sort `s.exceptions` as `close` does.
+
+### 3.3 Notches
+
+| Condition at the re-rate | Notches |
+|---|---|
+| Overdraft in use / over 5% of `creditAssets` | 1 / 2 |
+| `taxesDuePriorYear` unpaid and over 2% of `creditAssets` (`taxDueFromShare`), at most 8 grace weeks left | 1 |
+| same, at most 4 grace weeks left | 2 |
+| Bill larger than cash plus undrawn credit (at BBB terms, as `baseLimit`), any grace week | at least 1 |
+| Government Tax Loan live | 2, and never better than BB |
+| Tax loan over 5% / over 15% of `creditAssets` | 3 / 4 |
+
+The 2% floor was added in stage A: without it a $5,000 bill cost a start-up two grades and its working credit. A smaller bill still shows in tax owed, and becomes a two-notch tax loan if it is never paid.
+
+The bill locks at week 48 for everyone, so the first re-rate after that is free if the bill is covered. Rivals pay today with 2 grace weeks left, so every rival would lose two notches once a year on a fixed date, and a player could buy their bonds in week 56 and sell in week 60. Hook 5 moves their payment to 9 weeks left, before the week-52 re-rate. Their cash falls up to seven weeks earlier; nothing else changes.
+
+"Shows as a growing liability": `creditView(s)` returns `taxOwed = taxesPayable + taxesDuePriorYear + taxLoan` split in three, and `history[].taxOwed` gives the monthly line.
+
+### 3.4 Stage A deliverable
+
+`finance.ts`, `credit.ts` (`rerate`, `scoreOf`, `creditView`, `ratingOf`), `capital.ts` with `ensureCapital` (credit files only) and `capitalStep` calling `rerate`. Hooks 1 to 7b. Hook 6 links the book, which stays unset until stage B. Tests A1 to A6. `CreditFile.overdraftWeeks`, `cureWeeks` and `missed` exist but are not counted yet; stage B's default check does that. Mergeable alone.
+
+## 4. Stage B: bonds
+
+### 4.1 Rates and price
+
+`requiredBp(grade, weeksLeft) = 10000 * K.baseRate + bondSpread[grade] + F.termBpPerYear (10) * weeksLeft / 48`.
+Coupon floor = `ceil(requiredBp(grade, term))`. BBB: 6.25% for five years, 6.75% for ten.
+Quarterly coupon in cents `C = round(face * couponBp / 40000)`.
+Mid price per cent of face, with `y = requiredBp / 10000` and `w` = weeks to each payment on the 12-week grid:
+
+`mid = [ sum(couponBp / 40000 * (1 + y/4)^(-w/12)) + (1 + y/4)^(-weeksLeft/12) ] * (1 + pressure)`
+
+Coupon equal to the floor prices at par on issue. The price is "dirty": it includes interest already earned, so buying just before a coupon gains nothing. For an issuer rated D, `mid = recoveryShare(issuer)`: the bond line of the waterfall in section 8 run as a preview, divided by claims, at most 1.
+
+### 4.2 Issue
+
+`issueBond(s, { face, termTicks: 240 | 480, couponBp, mode: 'all' | 'partial' }): Result`, and `bondQuote(s, same)` returning `{ floorBp, sold, limit reasons, fee, netCash, error }` without side effects.
+
+Refuse if: grade is CCC or D; face is under $50,000 or not a multiple of $1,000; coupon is below the floor or above floor + 1000 bp; 10-year term with under 48 weeks of history; missed bond money outstanding.
+
+```
+A        = creditAssets(s)
+prem     = (couponBp - floorBp) / 100                       // percentage points
+appetite = table.appetite * min(2, 1 + 0.5 * prem)          // share of A the pool will hold of this issuer
+if taxLoan live or prior-year tax unpaid: appetite *= 0.5   // F.taxAppetite
+demand   = floor(appetite * A) - bonds already outstanding
+debtRoom = floor(table.debtCap * A) - revolver - bonds      // also used by hook 9
+sold     = min(face, demand, debtRoom, pool.weekLeft / (1 - fee), 10% of pool assets) rounded down to $1,000, never below 0
+```
+Demand therefore rises with the coupon, falls with rating and with size against assets, and halves when tax goes unpaid. `'all'` returns an error stating what would sell; `'partial'` issues `sold` if at least $50,000.
+
+Issue fee `F.bondFee` 1.5% of the amount sold. The pool pays par, the issuer pays the fee back, so the pool's net outlay is `sold - fee`; `poolCost = sold`, `income += fee`.
+
+`creditAvailable` becomes `max(0, min(creditLimit + revolver, debtRoom))` when bonds are outstanding. The debt caps sit at or above every grade's revolver limit, so a company without bonds never meets them.
+
+### 4.3 Entries
+
+| Event | Entry on the issuer | Cash flow |
+|---|---|---|
+| Issue | Dr cash `sold - fee`, Dr interest `fee`, Cr bonds `sold` | financing |
+| Weekly accrual | Dr interest `a`, Cr bondInterest `a`, `a = floor(C*k/12) - floor(C*(k-1)/12)`, `k` = week of the quarter 1..12 | none |
+| Coupon | Dr bondInterest, Cr cash | operating |
+| Maturity | Dr bonds, Cr cash | financing |
+| Early call | Dr bonds, Dr bondInterest, Dr interest `premium`, Cr cash | financing |
+
+`post` sends one cash amount to one category: split coupon and principal into two postings. Fees and premiums posted between ticks fall outside `pretaxBefore`, so also do `s.tax.ytdPretax -= amount`, as the tax-loan fee does.
+
+`bondWeek(c, tick)` (hook 10), for this issuer's bonds in id order: accrue; if `(tick - issued) % 12 === 0` the coupon is due; if `tick === matures` the principal is due too. Payment test: `due <= cash + creditAvailable(c)`; draw the revolver for exactly the shortfall (Dr cash, Cr revolver), then pay. Bond money never comes from the overdraft. If the test fails, pay nothing on that bond, set `credit.missed`, and retry each week. The hook sits before income tax so the accrual is deductible in the same week.
+Holders: personal share = `floor(amount * personalFace / face)`, the rest to the pool. The founder's cash is on the player's state, which `close` of a rival cannot see, so it goes into `capital.personalDue` with the matching `portfolio` split recorded in a small list, and `capitalStep` pays it out first thing in the same tick. The player gets a CFO exception 12 weeks before a maturity that cash plus credit would not cover.
+
+`callBond(s, id)`: whole issue only, at par + accrued + premium: 3% in the first third of the term, 2% in the second, 1% in the last, 0 in the final 12 weeks. Companies have no other way to retire their bonds, so nobody can depress their own rating and buy their debt back cheaply.
+
+Covenant, for any company with bonds: `payDividend` and buybacks are refused if afterwards `(revolver + bonds) > debtCap * creditAssets`, or grade is below BB, or bond money is missed. Put the check in hook 12's function even for private companies; without bonds it never runs.
+
+### 4.4 Secondary market
+
+`buyBond(s, id, face)` / `sellBond(s, id, face)` in `brokerage.ts`: personal ledger only, immediate, at any time, multiples of $1,000. Half-spread `F.bondHalfSpread` 0.5%; impact as in 6.1 with `F.bondImpact` 0.10 and float = the issue's face. Purchases are limited to what the pool holds, sales to pool cash.
+Own-company bonds are refused (`F.ownBonds = false`). A founder could otherwise lower the rating, buy the debt at a discount, then restore it, or draw tax-free coupons from the company and rank ahead of outside holders in a failure.
+
+### 4.5 Rival issuers
+
+Quarterly, in rival order, if `F.rivalBonds` (default true): `blocked = sum of growth-step cost over blocks with lastUtil > 0.97` where the step cost (the formula in `rivalStep`) is at least half of cash. If `blocked > 0`, grade is BBB or better and bonds are under `F.rivalBondCap` (0.10) of `creditAssets`: issue five-year paper at floor + 25 bp, `mode: 'partial'`, face = `min(2 * blocked, cap - bonds)`. Rivals below $50,000 of room skip.
+Refinance: 12 weeks before a maturity, if cash is under principal + 4 weeks of costs and grade is BB or better, issue the same amount again.
+The first rival bonds appear within year 1 from the cash-starved growers.
+
+Built in stage B with `F.rivalBonds` as `'grow' | 'refinanceOnly' | 'off'`, so that risk 3's fallback is one setting. Measured with `'grow'`: the median five-year return of the 31 recipes in the balance test is 8.4% against 8.3% without rival bonds, so growth borrowing stays on.
+
+### 4.6 A later playable bank
+
+Primary buying goes through one function, `placeIssue(book, quote)`, that walks an ordered list of lenders; today the list is `[pool]`. A playable bank (K3) or credit fund (K2) later joins the list with its own rate, appetite and ledger, takes issues first, and the pool becomes the last lender. The revolver can move to the same list then. K1 to K5 recipes stay untouched; pool fees are not recorded as sales of those products. When the bank arrives, its fee income and the K3 service revenue must be reconciled so that one loan is not paid for twice. `K.financeCapitalFit` in `constants.ts` is marked as waiting for a real solvency figure; leave it, the rating can feed it later.
+
+## 5. Stage C: shares
+
+### 5.1 Fair value
+
+The formula below is the first version. Deviation 10 (section 13) replaces its asset part and the profit it uses for computer-run companies.
+
+One rule for every company, computed live (never cached across an action):
+
+```
+op       = siteWorth(s) + inventory
+E        = (ebit - disposal over trailing 48 weeks, annualised) * (1 - K.corpTaxRate)
+r        = required return of the grade
+earnEV   = clamp(E / r, 0, 2.5 * op)                 // F.capMultipleMax
+w        = 1 with under 12 weeks of history, else 1 - 0.5 * min(1, weeks / 48)
+opEV     = w * op + (1 - w) * earnEV
+equityEV = opEV + cash - revolver - overdraft - taxLoan - taxesPayable - taxesDuePriorYear - bonds - bondInterest
+fair     = max(0, equityEV)
+```
+Cash and debt count one for one. A dividend therefore lowers the value by exactly what it pays, so dividends are not counted twice and buying just before one gains nothing; issuing a bond or paying down debt is neutral. The earnings leg uses profit before interest, because debt is deducted separately. The `op` leg limits how far a founder can move their own price by starving or flattering one year's earnings.
+
+### 5.2 Listings
+
+Player: 1,000,000 shares, all founder, `public: false`. Private companies follow today's code paths exactly.
+Rivals: `shares = round(book equity / $25)`, `public: true`, all held by the pool.
+
+### 5.3 IPO, follow-on, founder sale, buyback
+
+`goPublic(s, { newShares, founderShares }): Result`, `ipoPreview(s, ...)` returns the numbers and every unmet gate.
+
+Gate: grade BBB or better and not provisional; `fair` at least $1M; positive net income in each of the last 4 closed quarters; no missed bond money and no tax loan; and the securities course held (`F.ipoNeedsCourse`, default true: the owner wants the track record plus a paid course). The $1M figure fits the measured pace: the best bot reaches it in year 8.
+
+Securities course: `hasClearance(s, 'ipo')` returns true when the flag is off, else whether the founder holds the course. The course does not exist yet; **stage C must add it to the study list**, or nobody can go public:
+- Tuning in `constants.ts` beside `K.courses`, as its own entry `K.securitiesCourse = { name: 'Securities course', tuition: 25_000_00, ticks: 12, xp: 0, clears: 'ipo' }`. Price and length are **our proposal**. Do not append it to `K.courses`: `CONTINUING` is `K.courses.length + 1`, courses are saved by position, and continuing education opens on holding the last entry, so appending would change all three.
+- `skills.ts`: `coursesOpen` offers it under `FINANCIAL_SERVICES`, with no degree needed first; `enroll` charges the founder's own cash as for any course; `studyStep` records it as `founder.clearances = ['ipo']`. One course at a time, as today. It belongs to the founder and is kept through a reset.
+- `ipoPreview` names the course as an unmet gate, with its price.
+
+At listing, restate the founder's holding so that the pre-money price is $10: `shares = max(1000, round(fair / 1000))`. `newShares` and `founderShares` refer to the restated count.
+Price: `p = fair / shares * (1 - disc)`, `disc = 0.05 + 0.20 * float`, `float = sold / (shares + newShares)`. Float must be at least 10%. Gross must fit `pool.weekLeft`. Fee 4% of gross (`F.ipoFee`): the company pays it on new shares, the founder on their own.
+
+Hard limit, checked by one helper on every path: refuse unless `founder * 2 > shares` afterwards.
+
+| Action | Company entry | Notes |
+|---|---|---|
+| New shares sold | Dr cash `gross - fee`, Cr paidIn `gross - fee` (financing) | fee is a cost of raising equity, not an expense |
+| Founder shares sold | none | `personal.cash += gross - fee`, `portfolio.ownSales +=` the same |
+| `followOn` | as new shares | grade BB or better, 12 weeks since the last issue, `disc` halved, fee 3% |
+| `sellFounderShares` | none | at the bid with impact, up to 5% of shares a quarter, not within 12 weeks of a buyback |
+| `buyback(s, n)` | Dr paidIn `cost`, Cr cash `cost` (financing) | shares cancelled; pool sells at `max(ask with impact, 12-week average mid)`; up to 5% of shares a quarter; not within 12 weeks of an issue or founder sale; covenant applies; cost from cash only |
+| `injectForShares` | Dr cash, Cr paidIn | founder gets `floor(amount / (fair / shares))` new shares at fair value; `personal.invested += amount` |
+| `payDividendProRata` | Dr dividends, Cr cash | outside holders get `floor(amount * n / shares)` each, the founder the rest; `personal.dividends` rises by the founder's part only |
+
+When the last outside share is bought back, `public` returns to false. If `fair` is 0 there is no quote and all share actions are refused.
+
+### 5.4 Owner refinance as a rights issue
+
+`ownersWillFund(c)`: true unless the company is rated D, or has had `F.rescueMax` (2) refinancings in the last `F.rescueWindow` (96) weeks. The posting stays as it is, so the rival's cash is identical to today. `bookRights(c, amount)` computes fair value before the cash came in; new shares = `min(9 * shares, amount / price)`, or `9 * shares` when fair is 0. The pool takes them: `contributed += amount`, `poolCost += amount`. Other holders are diluted at fair value. Refusing the third call is what allows a rival to fail at all.
+
+### 5.5 Rival dividends
+
+Quarterly, in rival order, after 4.5, if `F.rivalDividends` (default true):
+
+```
+weekly  = weekly cost as in 3.2
+reserve = F.rivalReserveWeeks (8) * weekly
+        + taxesPayable + taxesDuePriorYear + taxLoan
+        + 2 * sum(step cost of every block with lastUtil > 0.97)      // growth needs cash >= 2x the step
+        + bond principal due within 48 weeks + the next 2 coupons
+excess  = cash - reserve
+first   : repay the revolver from excess (some rivals carry $30M drawn beside $400M of cash)
+payout  = min(excess, F.payoutShare (0.90) * max(0, netIncome + depreciation + disposal over 48 weeks) / 4)
+```
+No payout with an overdraft, below BB, with missed bond money, after issuing bonds this quarter, or if the covenant fails. Entry: Dr dividends, Cr cash (financing); personal holders get the floor of their share, the pool the rest as `income`.
+
+Growth is protected because `rivalStep`, `moveToCheaperLabor`, `entryStep` and `carrierStep` all test a cost against half of cash. The reserve covers twice the pending steps; `F.rivalReserveMin` = 2 x the dearest single step keeps the option to enter a new product. Only the richest rivals enter products and open lanes, and those hold months of costs after the reserve.
+
+## 6. Personal brokerage
+
+### 6.1 Quotes and impact
+
+`mid = fair / shares * (1 + pressure)`. An order of `n` shares is a fraction `q = n / shares`. Price moves along a line, so the average over the order is used:
+
+- buy: `cash = ceil(n * fair/shares * (1 + pressure + k*q/2) * (1 + h))`, then `pressure += k*q`
+- sell: `cash = floor(n * fair/shares * (1 + pressure - k*q/2) * (1 - h))`, then `pressure -= k*q`
+
+Shares: `h = 1%`, `k = 0.5`. Buying 20% of a company moves its price 10%. `pressure` decays by 10% a week. Refuse any order that would take `pressure` outside +/-0.30.
+
+Why a round trip always loses: the path is the same line in both directions, so splitting an order changes nothing and an immediate sale returns the purchase less two half-spreads. After decay the sale starts lower. Pressure never feeds back into `fair`, the rating, issue prices or anyone's credit. Rounding is always against the trader.
+
+### 6.2 Rules
+
+`buyShares(s, key, n)`, `sellShares`, `buyBond`, `sellBond`: refuse if `s.ai`, if the target is the player's own company, if personal cash is short, if the pool lacks the stock or the cash, or if the stake would exceed `F.passiveCap` = 20% of shares. A stake pushed over the cap by a cancellation of shares is not force-sold; it just cannot grow. No short selling and no margin.
+
+Trades touch `personal.cash`, `portfolio`, `pool` and `held` only, never a company ledger and never Complexity. Coupons and dividends reach `personal.cash` in the tick. `personal.dividends` and `personal.invested` keep their present meaning (money to and from the player's own company).
+
+`founderNetWorth = personal.cash + founderShare * company equity + portfolio at bid`. `founderShare` is exactly 1 for a private company, and the multiplication is skipped then.
+
+## 7. Tick order and determinism
+
+`close(run, tick)` for each company, player first, then rivals in array order: sales, wages, overhead, depreciation, property tax, revolver and overdraft interest (hook 3), tax loan, **bond accrual, coupon, maturity (hook 10)**, income tax accrual, `sweepCash`, tax conversion and year-end lock, monthly snapshot.
+
+`capitalStep(s, tick)` after all closes:
+1. Pay out `personalDue`.
+2. Pool funding from this week's saving.
+3. Decay of `pressure` on listings and bonds.
+4. If `tick % 4 === 0`: re-rate every company.
+5. Default check for every company (section 8). It is weekly, so it does not wait for a re-rate.
+6. If `tick % 12 === 0`: rival bond issues and refinancing, then rival revolver repayment and dividends, then the pool's payout to savers.
+7. Reprice listings (`fair`, `mid`) and append price history.
+8. Reset `pool.weekLeft`; sort the player's exceptions; `assertCapitalConserved`.
+
+Month-end snapshots are taken in `close`, so a quarter-end dividend appears in the next month's statements. Ledger and `cf` are captured together, so they agree.
+Before the closes, `rivalStep` runs refinancing (5.4) at the start of the tick, as today.
+
+Determinism: no call to `nextRandom`, no dates, no `Object.keys` order for payments. Companies go in `companiesOf` order, bonds by id. `Math.pow` appears only in prices, as elsewhere in the engine.
+
+## 8. Failure
+
+Default test, weekly: (a) `credit.missed` is set, or (b) the overdraft has been above `F.defaultOverdraftShare` (5%) of `creditAssets` for `F.defaultWeeks` (8) weeks in a row. The company is rated D at once.
+
+`F.insolvency = { rivals: 'windUp', player: 'windUp' }`; each may be `'windUp' | 'rateOnly'`. Until stage C builds the wind-up, both behave as `rateOnly`.
+
+**`rateOnly` (built, off).** Grade D: no undrawn credit, no bonds, no dividends or buybacks. Missed money stays on the books, accrues 200 bp more and is retried weekly. Cure: everything missed paid and the overdraft under the line for 4 weeks; then CCC, rising a grade a month.
+
+**`windUp` for the player (built, on: the owner chose a forced reset without a bonus).** Calls `resetCompany(s, { forced: true, give: 0 })`: no bonus points, buildings and lanes at `F.distressFactor` (0.75) of the voluntary value, same waterfall. The run's skills are kept. The player gets a CFO exception each week the default test is counting (missed money, or an overdraft over the line) with the weeks left, so the reset never comes unannounced.
+
+**Restart grant (our proposal, a stand-in for the owner to confirm).** A founder with no personal cash could not start again after a forced reset. The government then pays a new-business grant that tops the restart injection up to `F.restartFloor`, half of `K.startingInjection` ($320,000 today, which covers the building cost of 44 of the 91 recipes).
+- `own = min(K.startingInjection, personal.cash)`; `grant = max(0, F.restartFloor - own - max(0, personal.cash - own) - portfolio at bid)`. A founder who still has money or securities uses those first. Forced resets only.
+- Entry on the new ledger: Dr cash `grant`, Cr paidIn `grant` (financing). It is recorded as government spending in a new `gov.grantsPaid`, and `money(s)` in the tests allows for it.
+- It does not count in `personal.invested`: the founder did not put it in, so it is taxed as a gain when it comes out at the next exit.
+- It cannot be drawn out: `payDividend` is refused if it would leave book equity below `founder.run.grant`. Otherwise a founder could pay it to themselves, spend it on courses, fail and be paid again.
+
+**`windUp` for a rival (built, on).** Its assets pass to a successor in the same slot of `s.rivals`, so the realm keeps the capacity.
+
+Waterfall, in order; each class is paid in full before the next, and within a class pro rata:
+1. revolver, then overdraft
+2. tax loan, prior-year tax, tax payable (paid amounts added to `gov.taxesReceived`)
+3. bonds: face plus accrued interest, pro rata over all issues by claim
+4. shareholders, pro rata by shares
+
+Entries on the old ledger (`P` = round(0.75 x `K.resetAssetFloor` x site worth), `I` = inventory at cost):
+
+| Step | Entry |
+|---|---|
+| Buildings and lanes sold | Dr cash P, Dr accumDep, Dr disposal `net - P`, Cr ppe |
+| Stock sold | Dr cash I, Cr inventory I |
+| Class 1 to 3 paid | Dr the liability, Cr cash |
+| Unpaid part | Dr the liability, Cr disposal |
+| Shareholders | Dr dividends, Cr cash |
+
+After each line the ledger sums to zero. At the end every asset and liability account is 0; assert it before dropping the ledger. Pro-rata rounding: floor per bond, leftover cents to the lowest id.
+
+Holders: the pool records `income += received - poolCost`. The founder's portfolio records `gains += received - cost` (principal and shares; the interest part goes to `coupons`), and the position is deleted, so the loss shows as a realised loss. The bond moves to `closed`, the listing is replaced.
+
+Successor: same `GameState` object, so facilities, flows and prices continue.
+- New ledger, zero `cf`, `history = [now]`, `tax`, `taxLoan` and `credit` fresh, `ai.rescues = 0`.
+- The pool contributes `P + I + 8 weeks of costs` by capital call: Dr cash, Cr paidIn. It buys the assets: Dr ppe P, Cr cash; Dr inventory I, Cr cash.
+- Each facility and lane gets `book = floor(P * its worth / total)`, remainder to the first, `accumDep = 0`. `depositCost` and `depletionDue` scale with the book. The checks in `tests/engine.test.ts` (`ppe` equals the sum of books, `inventory` equals the sum of stock costs) then hold.
+- Name: append or increment a numeral ("Arden Tech II"). Update `lanes[].owner` for its lanes, because lanes are keyed by name.
+- New listing, all pool. Push an `info` exception to the player.
+
+## 9. Reset settlement
+
+`resetPreview` gains `bonds`, `bondsPaid`, `outside`, `founderPart`, `securities`. Changes:
+
+- `assets` includes the player's lanes (see Risks 6). `debts` includes `bonds + bondInterest`.
+- `proceeds` keeps its meaning: what is left after all debts. `outside` = sum of `floor(proceeds * held / shares)` over outside holders. `founderPart = proceeds - outside`.
+- `given`, `tax` and `payout` are computed on `founderPart` in place of `proceeds`.
+- Exit tax base: `founderPart - given + (dividends - startDividends) + (realized - startSecurities) - (invested - startInvested)`. `startSecurities` is added to `Founder.run` (missing = 0) and `newRun`. Unrealised gains are not taxed; they are taxed in the run in which they are sold.
+- Tax cap: `founderPart - given + min(personal.cash, max(0, securities this run))`, so tax on trading gains cannot be avoided by resetting an empty company. With no portfolio this equals today's cap.
+
+`resetCompany`: close lanes through `closeLane`; keep the two asset postings; add the bond class after the existing loop over `revolver … taxesPayable`, with write-offs booked to `disposal` and to holders as in section 8; then Dr dividends `left`, Cr cash, split between founder, pool and any personal holder. Then new ledger as today, a fresh private listing and a fresh provisional rating. The portfolio is untouched.
+Bonds are repaid at par with accrued interest and no call premium. A voluntary reset with a bond shortfall is allowed; holders take the loss, as lenders do today.
+
+For a private company with no bonds and no lanes every number and posting is the same as now.
+
+## 10. Read-model functions for a later screen
+
+`ratingOf(s, key)`, `creditView(s)` (grade, parts, notches with reasons, tax owed in three parts, limit, debt cap, room), `bondQuote(s, order)`, `bondsOf(s, key)` (with price, yield, weeks left), `bondBoard(s)`, `shareQuote(s, key, n)` (mid, bid, ask, average for `n`, effect on price, stake after), `shareBoard(s)`, `ipoPreview(s, plan)`, `buybackQuote(s, n)`, `holdersOf(s, key)`, `portfolioView(s)` (positions at cost and bid, income to date), `poolView(s)`.
+
+Existing App spots that will be wrong until the UI slice: rate labels built from `K.baseRate + K.revolverSpread` (three), the "50% sites" label, `investedCapital`, the debt KPI, and the balance-sheet list, whose total will include bonds without showing a bonds row. The rate labels and the bonds row are done; `src/app/Capital.tsx` is a plain test panel for the rest.
+
+## 11. Tests (`tests/capital.test.ts`)
+
+Helpers: `checkBooks(s)` = `assertBalanced` for every company, `cash === sum(cf)`, `assertCapitalConserved`. `money(s)` from 2.2. Rich founders use `newGame(seed, { personalCash, injection })`.
+
+Stage A
+- A1 No credit file, or BBB: `creditLimit` and weekly interest equal the old formulas to the cent.
+- A2 Table order: from AAA to D, spreads and required returns rise; `ltvMult`, debt cap and appetite fall; each debt cap is at least `ltvMult * K.ltvPpe`.
+- A3 New company is provisional BBB and stays so for 96 weeks if clean; a $900,000 debt-free company never exceeds BBB.
+- A4 Tax: unpaid bill gives 1 notch at 8 grace weeks, 2 at 4, then BB or worse once it is a tax loan; paying restores one grade a month. `taxOwed` in the history rises month by month.
+- A5 More debt, less EBIT, less cash each never raise the score. Overdraft lowers the grade.
+- A6 No rival changes grade between weeks 52 and 60 because of its tax bill.
+
+Stage B
+- B1 A bond at the floor coupon prices at par on issue for each grade and both terms (1 bp tolerance).
+- B2 Demand rises with coupon, falls with grade and size; with tax unpaid the floor is higher and `sold` lower for the same order; `'all'` refuses and changes nothing; `'partial'` sells `sold`.
+- B3 `checkBooks` and constant `money(s)` through issue, 12 accruals, coupon, call and maturity. Twelve accruals equal one coupon exactly.
+- B4 Holding from the week before a coupon to the week after earns no more than one week's yield less the spread.
+- B5 A round trip in a bond loses money for sizes from $1,000 to the whole issue, at once and after 1, 4 and 12 weeks at unchanged rating (gain net of coupon income below the yield for the weeks held). Own bonds are refused.
+- B6 A company with no bonds has the same `creditAvailable` as in stage A.
+- B7 The covenant refuses a dividend that would leave debt above the cap, and a coupon that cash plus credit cannot cover sets `missed`, rates D and never touches the overdraft.
+- B8 Within 96 weeks some rival has bonds outstanding, and the player can buy one.
+
+Stage C
+- C1 480 weeks: a player with bonds and public shares plus a portfolio trading every month; `checkBooks` after every action and tick, for all companies.
+- C2 `money(s)` unchanged by each of: IPO, follow-on, founder sale, buyback, injection, dividend, share and bond trades.
+- C3 Round trips in shares lose money at 1 share, 1%, 10% and 20%, whole or split into 10 parts. Pump: buy to the cap, wait 0, 1, 4 or 12 weeks at frozen fundamentals, sell: loss each time.
+- C4 The 20% cap holds, including through many small orders.
+- C5 Every path that would leave the founder at 50% or less is refused and changes nothing; 50% plus one share is allowed.
+- C6 Dividend: price falls by exactly the dividend per share (rounding only); founder receives only their part.
+- C7 IPO gates each refuse in turn, the missing securities course among them; the course can be found, paid for and finished, and survives a reset; with the flag off it is not asked for. `fair` after an IPO equals pre-money plus net cash raised.
+- C8 Refinance: rival cash after `rivalStep` is the same as without the listing; other holders diluted; a third refinance within 96 weeks is refused.
+- C9 Rival wind-up from a forced missed payment: waterfall order, all old accounts zero, holders' losses equal unpaid claims, successor passes the ledger and stock checks, realm capacity by product unchanged.
+- C10 Reset with bonds and outsiders: order of payment, bonds at par, split by shares, founder-only tax, portfolio kept, ledgers balanced. One case with a bond shortfall, one with lanes.
+- C11 Private company: `resetPreview`, `payDividend`, `inject` and `founderNetWorth` equal reference copies of today's formulas, through a 96-week bot run.
+- C12 Player failure: by default a forced reset with zero points; a broke founder restarts with exactly `F.restartFloor`, recorded in `gov.grantsPaid`, a founder with money gets no grant, and the grant cannot be paid out as a dividend. With `rateOnly` the company keeps running and can cure.
+- C13 Determinism: same seed and actions twice give equal `JSON.stringify`; saving with `packState`, reloading and `linkRealm` halfway gives the same end state.
+- C14 480 weeks without a player: no rival wound up, none refinanced more than twice, overdrafts 0 at year ends, total rival cash under half of the $7.2B it reaches today, total rival `ppe` within 10% of a run with dividends and bonds off.
+
+Existing suites must pass with no edits.
+
+## 12. Build order
+
+Each stage ends with `npm test`, `npm run typecheck`, `npm run playtest` before and after, and a line in `TASKS.md`.
+
+- **A (hooks 1 to 7b).** `finance.ts` table, `credit.ts`, `capital.ts` skeleton, tests A. No new ledger accounts.
+- **B (hooks 8 to 11).** Pool, the default check, the waterfall as a pure function (section 8; D-rated bond prices need it), `assertCapitalConserved` points 2, 3 and 5, `bonds.ts`, bond half of `brokerage.ts` and of `Portfolio`. A company that misses a payment, the player's or a rival's, is only rated D in this stage. Bonds are settled in `resetCompany` already here (class 3, holders' losses), or a reset would leave orphan bonds.
+- **C (hooks 12 to 15).** `shares.ts`, share half of `brokerage.ts`, rival dividends, rights issue, wind-up and successor, forced player reset with the restart grant, the securities course, reset split, exit tax. Order inside the stage: listings and fair value; brokerage; rival dividends and refinancing, then C14 alone; IPO and founder actions; wind-up; reset.
+
+## 13. Deviations from the brief
+
+1. **`src/engine/capital.ts` added.** The pool, weekly step and invariant serve all four modules, and one home keeps `tick.ts` at a single call.
+2. **Rival dividend cap is 90% of net income plus depreciation and disposal losses**, not a share of earnings. Meridian adds about $420M of cash a year on about $300M of profit or less, so an earnings cap would leave the hoard growing.
+3. **Fair value blends operating assets with capitalised operating profit and then adds net cash**, rather than blending whole equity with earnings. In the whole-equity blend a dividend lowers the price by half of what it pays, which is a free profit for anyone buying before it.
+4. **Covered tax bills are not marked down in the first month**, and rivals pay earlier (3.3). Every company has a bill in week 48, so an immediate notch would hit all of them on a known date.
+5. **Owners may refuse a third refinance in 96 weeks.** With today's unlimited refinance a rival cannot meet the failure rule.
+6. **A failed rival's plants go to a successor at 75% of value.** Removing them would take up to 60% of a domain's supply out of the realm, and `K.resetAssetFloor` is 1, at which creditors would rarely lose anything.
+7. **Weekly accrual of bond interest** needs a second account, `bondInterest`. Without it profit and price would jump every quarter.
+
+8. **Built in stage B, differing in detail from sections 1, 2 and 4.** `Bond.overdue` (the part of `accrued` that was due and not paid) and `CapitalBook.dues` (the list behind `personalDue`) were added. Principal repaid from the credit line frees its own room under the debt cap, so swapping a bond for the credit line is possible where total debt does not rise. `creditAssets` moved to `company.ts` beside `debtRoom`, because `creditAvailable` needs both. The bond half of hooks 12 and 14 (`dividendRefusal` in `payDividend`, bonds and the founder's portfolio in `founderNetWorth`) is already in. `ensureCapital` sets the portfolio value function, so no new module acts on import.
+
+9. **Built in stage C, differing in detail from the sections above.**
+   - **Four weeks' notice before a wind-up** (`F.windUpWeeks`). A default (missed bond money, or eight weeks of large overdraft) rates the company D as before; if it is not put right in four more weeks it is wound up. The CFO counts the weeks down. The same holds for rivals.
+   - **`src/engine/insolvency.ts` added** for the rival wind-up and successor. The player's forced reset is `windUpPlayer` in `progression.ts`; `advanceTick` hands it to `capitalStep`, because `capital.ts` is loaded by `state.ts` and must stay clear of the tick and its helpers.
+   - **Seeded rivals are rated from the start.** They open as going concerns, so their first year counts at the profit their prices aim at (`plannedEbit`) and fades to their own books over the second year (`yearEbit`). Their first rating goes straight to its grade. Bond prices and required returns use the grade the figures already earn (`marketGrade`), not the published one on its way up a step a month. Before this, a bond bought in the first weeks gained up to 5% on a known date (test C15).
+   - **The company value for the listing gate is 1.25 times `K.startingInjection`** (`F.ipoMinValue`, $800,000 today), not $1M, so that it moves with the starting money.
+   - **An injection or owner refinancing into a public company worth nothing** gives at most nine new shares for each old one, in place of being refused: otherwise a founder could not save the company.
+   - **The restart grant goes back to the government at the next exit**, out of the founder's part and untaxed. As a taxed gain, a founder could have reset at once, kept 85% of it, spent it on courses and failed again.
+   - **The securities course has its own number**, `SECURITIES = 100`, in saves and in `enroll`.
+   - `poolAssets`, which caps a single bond issue, still counts cash and bonds only. With $10B of rival shares in it the cap would never bind.
+   - A reset removes the player's lanes itself instead of calling `closeLane`; the proceeds are the same and `progression.ts` needs no import from `carriers.ts`.
+
+Measured after stage C (seeds 1 to 3): rival cash at year 10 $2.5B to $3.0B, against $7.1B to $8.1B without dividends; rival fixed assets within 2% (seed 1). No rival refinanced or failed. Rival shares return 5.5% to 5.8% a year with dividends, weighted by size, against the 10% they are priced for: rivals earn less on their assets than their prices aim at, sell plant at a loss when they move or shrink, and hold cash. Energy and property return 7% to 8%, retail about 0%. Returns swing from about -10% to +30% a year with the macro cycle, so a patient founder can time them. Deviation 10 changes these returns.
+
+10. **Share prices retuned so that holders earn about the 10% the owner asked for.** Rivals earn about 6% on their assets, so shares now trade below asset value.
+   - Operating assets count at `F.assetReturn` (6%) over the return the rating asks, not at cost: 60 cents on the dollar at BBB. This holds for every company, the player's too. The weight of earnings stays at one half.
+   - A computer-run company's earnings are its return on assets averaged over one business cycle (`F.valueMonths`, 36 months), read at month closes only, after the losses on plant it sells. The monthly results sit in `Listing.results`. Before, one year of profit was used, without those losses (about 4% of assets a year), and the price followed each good and bad year.
+   - Months before a rival's books began count at `F.openingPlanShare` (0.7) of plan. At full plan every price fell in year 2.
+   - `ShareView.dividendYield` was added for the screen.
+
+Measured over 16 years, seeds 1 to 8 unless stated:
+
+| | Before | After |
+|---|---|---|
+| Median rival, 5-year hold | 7.2% (seeds 1 to 4) | 10.2% |
+| Median rival, 10-year hold | 7.6% (seeds 1 to 4) | 10.4% |
+| All rivals by size | 6.0% to 6.9% (seeds 1 to 4) | 8.5% to 9.6% |
+| Single company, single year, 10th to 90th percentile, retail left out, seeds 1 to 4 | -8% to +20% | -2% to +17% |
+| Best calendar window in hindsight against holding, after trading costs: year / business cycle | +1.0 / +0.7 points | -1.5 / -0.5 points |
+
+Rival bonds rated AAA and AA, bought at issue, yield 4.9% to 5.1% after trading costs. New issues ask 5.0% (AAA) to 7.75% (BB) for five years. Tests C17 and C18 hold the band and the calendar strategies.
+
+Not solved by pricing: retail companies earn almost nothing on their assets and return about 0% a year, although rated A or BBB; a few tech companies lose money too. A weaker rating makes a share cheaper for the same profit, but the A-rated group did not in fact return more. In a new realm prices are flat on average in year 1 and rise 11% to 14% in years 2 and 3, because rivals spend heavily on growth at the start; some sectors fall about 15% in the first quarter.
+
+**After the merge with land and districts.** Rivals now pay rent (1.5% to 2.5% of their assets a year) and earn 4.6% to 5.6% on their assets after tax, against 7.0% to 7.5% on the same measure before. `F.assetReturn` went from 6% to 5% and `F.openingPlanShare` from 0.7 to 0.6 to follow that. Over 12 years, seeds 1 to 3, a median rival share returns 7.1% (5 years) and 6.6% (10 years), and all rivals by size 7.6%, 6.5% and 4.4%: under the 10% the owner asked for. Pricing alone reaches 8% only for the median, with `earningsWeight` 0.7 and `openingPlanShare` 0.45, and then every new realm hands holders about 17% and 23% in years 2 and 3. The floors in test C17 were lowered to 6% and 4% until rival earnings are looked at again.
+
+`F.rivalBondCap` went from 10% to 3%. At 10% the first quarter's bonds set off enough rival building that the attentive bot chose marketing agencies (C1) over better sites and fell behind the copy-paste bot on seed 1 (0.83 of it; 1.45 on the main line, 1.28 at 3%).
+
+What a listing raises, selling a third of the company (seed 1): single-building companies that list on the same day as before raise 6% to 11% less (T10 $634k against $692k, R3 $385k against $410k). Those near the $800,000 gate raise about as much but reach it later: E3 in week 126 against 96, M1 235 against 179. The `manager` bot, which grows on credit, lists in week 281 against 120, worth 0.66 of its book equity against 0.98.
+
+## 14. Structural choices for the owner
+
+| Choice | Recommended | Built, and flag |
+|---|---|---|
+| Who funds the pool | 10% of household saving plus a six-week endowment. **Confirmed by the owner** | on: `F.poolFromSavings` |
+| Where the pool's surplus goes | back to savers, outside household spending | on: `F.poolTargetWeeks` |
+| IPO gate | **Owner's decision:** the track record (BBB, $1M value, four profitable quarters, no tax loan) plus a paid securities course | both on: `F.ipoNeedsCourse = true`. Course price ($25,000) and length (12 weeks) are our proposal; the value gate is $800,000 |
+| What happens when the player's company fails | **Owner's decision:** forced reset, no bonus | on: `F.insolvency.player = 'windUp'`, after four weeks' notice |
+| How a founder with no personal cash starts again | **Our proposal, to confirm:** a government new-business grant tops the restart injection up to half the normal one | on: `F.restartFloor`, now $320,000 (44 of 91 recipes can be built with it); it goes back at the next exit |
+| What happens when a rival fails | wound up, successor takes the plants | on: `F.insolvency.rivals = 'windUp'` |
+| Largest passive stake | 20% | on: `F.passiveCap` |
+| Player holding their own company's bonds | no | off: `F.ownBonds` |
+| Tax on personal securities income | realised income joins the exit tax at reset, nothing during play | on: `F.taxSecurities` |
+| Bond priority at reset | after secured credit and tax (your decision; the reset file ranks bonds level with the tax loan) | order in one constant: `F.waterfall` |
+| Rivals borrow to grow | yes, up to 3% of assets (10% before land) | on: `F.rivalBonds` |
+
+## 15. Risks to existing balance
+
+1. **Return medians** (`tests/engine.test.ts`: median five-year stand-alone return between 5% and 20%, each recipe between -12% and 60%). These bots hold no debt or little, and their companies mostly rate BBB by age or size, so interest and limits match today. Larger single plants (over $1M) can reach A or AA after 96 weeks and pay up to 1.1 points less on drawn credit; weak ones can fall to BB and pay 1.25 points more. Expect moves of a few tenths of a point.
+2. **Manager against copy-paste** (at least 1.15x at year 10; measured 1.50 against 0.71). The manager borrows and should pass $1M of assets around year 6 (estimated from its net worth), so it gains slightly. Margin is wide.
+3. **Rival growth.** Bonds let cash-starved rivals add capacity in year 1; dividends remove cash. Prices come from cost, not cash, so they should hold, but the timing of capacity can shift and `rivalReturns.ts` was calibrated without either. Run the playtest with `F.rivalBonds` and `F.rivalDividends` off and on. If the median moves more than one point, first turn `F.rivalBonds` to refinancing only; do not regenerate the calibration in this slice.
+4. **Rival tests** that require zero overdraft and at most two refinancings over five years. The 8-week reserve guards them. If one fails, raise `F.rivalReserveWeeks` before anything else.
+5. **Earlier tax payment by rivals** (hook 5) can delay a growth step by up to seven weeks once a year.
+6. **Existing bug found while planning:** `resetCompany` ignores the player's freight lanes. The new company keeps the old lane and books its depreciation against zero fixed assets (reproduced: `ppe` 0, `accumDep` -$20,833 after one week). Section 9 fixes it, which raises reset proceeds for a player with lanes.
+   Fixed in stage C (test C10c).
+7. **Merge conflicts:** `creditLimit`, the interest line and `advanceTick` are one-line edits; take them last and rebase on the store-balance and land work. If land gets its own value, add it inside `siteWorth` and both rating and limits follow.

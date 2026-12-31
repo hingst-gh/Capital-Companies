@@ -6,6 +6,7 @@
 export const ACCOUNTS = [
   'cash', 'inventory', 'ppe', 'accumDep', 'land',
   'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear',
+  'bonds', 'bondInterest', // capital-markets:
   'paidIn', 'dividends',
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest',
   'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
@@ -14,7 +15,7 @@ export type Account = (typeof ACCOUNTS)[number];
 export type Ledger = Record<Account, number>;
 
 export const ASSET_ACCOUNTS: Account[] = ['cash', 'inventory', 'ppe', 'accumDep', 'land'];
-export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear'];
+export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest']; // capital-markets: the last two
 export const PNL_ACCOUNTS: Account[] = [
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest', 'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
 ];

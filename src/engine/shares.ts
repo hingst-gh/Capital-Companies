@@ -1,0 +1,422 @@
+/**
+ * Shares (docs/plans/capital-markets.md, section 5): what a company is worth, going public, later issues, buybacks,
+ * dividends to every holder, and how the owners of computer-run companies are paid and called on.
+ * Every company has one listing. A private player company is all the founder's; computer-run ones start with the pool.
+ *
+ * This module must not import `tick.ts` or `carriers.ts`: `state.ts` loads it through `capital.ts`.
+ */
+import { K } from '../data/constants.ts';
+import { D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
+import { bondsIssuedBy, dividendRefusal, quarterCoupon, shareOf } from './bonds.ts';
+import type { CapitalBook, Listing } from './capital.ts';
+import { blockCost, countOf, siteWorth } from './company.ts';
+import { keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
+import { equity, netIncome, post } from './ledger.ts';
+import { hasClearance } from './skills.ts';
+import type { GameState, Snapshot } from './state.ts';
+import { statementsBetween, trailing } from './statements.ts';
+
+const QUARTER = K.ticksPerMonth * 3;
+const LONG_AGO = -100_000;
+const usd = (cents: number) => `$${Math.floor(cents / 100).toLocaleString('en-US')}`;
+const whole = (n: number) => Number.isSafeInteger(n) && n >= 0;
+/** Cost of a part of a position: all of it for the last piece, so nothing is left over. */
+export const costPart = (cost: number, n: number, held: number): number => (n === held ? cost : Math.round(cost * (n / held)));
+
+// --- value ----------------------------------------------------------------------------------
+/**
+ * Yearly return a computer-run company makes on its operating assets, after tax and after what it loses on buildings it
+ * sells: the average of a whole business cycle, so that neither a good year nor the calendar moves the price. Months
+ * from before its books began count at part of what its prices are planned to earn.
+ */
+function cycleReturn(c: GameState, op: number, x: Listing | undefined): number {
+  const months = (x?.results ?? []).slice(-F.valueMonths), assets = months.reduce((a, m) => a + m.assets, 0);
+  const known = months.length / F.valueMonths, made = months.reduce((a, m) => a + m.earned, 0);
+  const plan = (F.openingPlanShare * plannedEbit(c) * (1 - K.corpTaxRate)) / op;
+  return (assets > 0 ? known * ((made * K.ticksPerYear) / K.ticksPerMonth / assets) : 0) + (1 - known) * plan;
+}
+/**
+ * What the company is worth to its owners before the floor of zero: its operating assets at what they earn against the
+ * return investors ask, plus cash, less everything owed. Half of what they earn is taken from the books and half is what
+ * such assets ordinarily earn. Assets that earn less than investors ask are worth less than they cost. A dividend lowers
+ * the value by exactly what it pays.
+ */
+export function equityValue(c: GameState, x = listingOf(c)): number {
+  const l = c.ledger, op = siteWorth(c) + l.inventory, asked = termsOf(marketGrade(c)).returnBp / 10000;
+  const t = trailing(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
+  const profit = op <= 0 ? 0 : c.ai ? cycleReturn(c, op, x) * op : yearEbit(c, t, true) * (1 - K.corpTaxRate);
+  const earnings = Math.min(F.capMultipleMax * op, Math.max(0, profit / asked));
+  const w = c.ai ? F.earningsWeight : weeks < F.earningsFromWeeks ? 0 : F.earningsWeight * Math.min(1, weeks / F.scoreWeeks);
+  return Math.round((1 - w) * op * (F.assetReturn / asked) + w * earnings) + l.cash + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear + l.bonds + l.bondInterest;
+}
+export const fairValue = (c: GameState, x = listingOf(c)): number => Math.max(0, equityValue(c, x));
+
+// --- listings ---------------------------------------------------------------------------------
+export function listingOf(s: GameState, key = keyOf(s)): Listing | undefined {
+  return s.capital?.listings.find((x) => x.key === key);
+}
+export const isPublic = (s: GameState): boolean => listingOf(s)?.public ?? false;
+/** Publishes a listing's value and price. */
+export function reprice(c: GameState, x: Listing): void {
+  x.fair = fairValue(c, x);
+  x.mid = (x.fair / x.shares) * (1 + x.pressure);
+}
+const blankListing = (key: string, shares: number, byPool: boolean, poolCost = 0): Listing => ({
+  key, public: byPool, shares, held: { founder: byPool ? 0 : shares, pool: byPool ? shares : 0, personal: 0 }, poolCost, pressure: 0, fair: 0, mid: 0,
+  lastIssue: LONG_AGO, lastBuyback: LONG_AGO, lastFounderSale: LONG_AGO, quarter: { start: 0, buyback: 0, founderSold: 0 }, rights: [], history: [],
+});
+/** A new company's listing: the founder's own private company, or a computer-run one that the pool holds in full at `cost`. */
+export function newListing(c: GameState, cost = 0): Listing {
+  const x = blankListing(keyOf(c), c.ai ? Math.max(1, Math.round(equity(c.ledger) / F.rivalSharePrice)) : F.privateShares, !!c.ai, cost);
+  if (c.ai) x.results = monthResults(c.history);
+  reprice(c, x);
+  return x;
+}
+/** What a month's operations earned after tax and losses on buildings sold, and the operating assets at its close. */
+function monthResult(from: Snapshot, to: Snapshot): NonNullable<Listing['results']>[number] {
+  const { income } = statementsBetween(from, to), l = to.ledger;
+  return { earned: Math.round((income.ebit - income.disposal) * (1 - K.corpTaxRate)), assets: l.ppe + l.accumDep + l.inventory };
+}
+/** The same for every whole month in a run of closes. Computer-run companies keep their first close and only the latest ones after it. */
+function monthResults(closes: Snapshot[]): NonNullable<Listing['results']> {
+  return closes.slice(1).flatMap((h, i) => (h.tick - closes[i].tick === K.ticksPerMonth ? [monthResult(closes[i], h)] : []));
+}
+/** Gives every company without a listing one. The pool's stake in a computer-run company stands at what its owners paid in. */
+export function ensureListings(s: GameState): void {
+  const book = s.capital;
+  if (!book) return;
+  for (const c of [s, ...(s.rivals ?? [])]) {
+    if (book.listings.some((x) => x.key === keyOf(c))) continue;
+    const cost = c.ai ? Math.max(0, -c.ledger.paidIn) : 0;
+    book.pool.contributed += cost;
+    book.listings.push(newListing(c, cost));
+  }
+}
+/** The player's company ends: outside shareholders get `outside`, and the next company starts private. The cash is taken by the caller. */
+export function closeListing(s: GameState, outside: number): void {
+  const book = s.capital, i = book?.listings.findIndex((x) => x.key === keyOf(s)) ?? -1;
+  if (!book || i < 0) return;
+  book.pool.cash += outside;
+  book.pool.income += outside - book.listings[i].poolCost;
+  book.listings[i] = blankListing(keyOf(s), F.privateShares, false);
+}
+/** Weekly: fades what trading did to a price, before anything else happens. */
+export function fadePressure(x: { pressure: number }): void {
+  x.pressure *= 1 - F.pressureDecay;
+  if (Math.abs(x.pressure) < 1e-9) x.pressure = 0;
+}
+/** Weekly: publishes every value and price and keeps the history. */
+export function repriceAll(s: GameState, tick: number): void {
+  const book = s.capital;
+  if (!book) return;
+  for (const c of [s, ...(s.rivals ?? [])]) {
+    const x = listingOf(s, keyOf(c));
+    if (!x) continue;
+    if (c.ai && tick % K.ticksPerMonth === 0) {
+      x.results = x.results ? [...x.results, ...monthResults(c.history.slice(-2))] : monthResults(c.history); // a save from before results were kept has none
+      if (x.results.length > F.valueMonths) x.results.splice(0, x.results.length - F.valueMonths);
+    }
+    reprice(c, x);
+    x.history.push({ tick, mid: x.mid, fair: x.fair });
+    if (x.history.length > F.priceHistory) x.history.splice(0, x.history.length - F.priceHistory);
+  }
+}
+/**
+ * Cash for an order of `n` shares that moves the price along a line as it fills, so splitting it changes nothing.
+ * Rounded against whoever places it. `after` is the pressure it leaves.
+ */
+export function fillOrder(x: Listing, fair: number, n: number, side: 'buy' | 'sell'): { cash: number; after: number } {
+  const sign = side === 'buy' ? 1 : -1, move = F.shareImpact * (n / x.shares);
+  const raw = n * (fair / x.shares) * (1 + x.pressure + (sign * move) / 2) * (1 + sign * F.shareHalfSpread);
+  return { cash: Math.max(0, side === 'buy' ? Math.ceil(raw) : Math.floor(raw)), after: x.pressure + sign * move };
+}
+
+// --- control and quarter limits -------------------------------------------------------------------
+/** The one rule every sale and issue passes: the founder keeps more than half. */
+export const keepsControl = (founder: number, shares: number): boolean => founder * 2 > shares;
+const NO_CONTROL = 'The founder has to keep more than half of the company';
+function quarterOf(x: Listing, tick: number): Listing['quarter'] {
+  const start = Math.floor(tick / QUARTER) * QUARTER;
+  return x.quarter.start === start ? x.quarter : { start, buyback: 0, founderSold: 0 };
+}
+/** Raises money from the pool: it pays `gross` and gets the fee back. */
+function poolBuys(book: CapitalBook, x: Listing, n: number, gross: number, fee: number, ofWeek: boolean): void {
+  const { pool } = book;
+  pool.cash -= gross - fee; pool.income += fee; pool.fees += fee;
+  if (ofWeek) pool.weekLeft = Math.max(0, pool.weekLeft - (gross - fee));
+  x.held.pool += n; x.poolCost += gross;
+}
+
+// --- going public ------------------------------------------------------------------------------------
+export interface IpoPlan { newShares: number; founderShares: number }
+export type IpoGateId = 'course' | 'record' | 'grade' | 'value' | 'profit' | 'standing';
+export interface IpoGate { id: IpoGateId; ok: boolean; text: string }
+export interface IpoPreview {
+  /** Everything a company needs before it can list, met or not. */
+  gates: IpoGate[];
+  /** Company value, and the founder's shares once restated to about $10 each. */
+  fair: number; shares: number;
+  /** What investors pay per share, how far under fair value that is, and the part of the company sold (all fractions of 1). */
+  price: number; discount: number; float: number;
+  /** Cash for new shares (the company's) and for the founder's own, before and after fees. */
+  companyGross: number; founderGross: number; fee: number; companyNet: number; founderNet: number;
+  /** The founder's part afterwards, the least and most new shares that go with the founder's own, and what investors can still pay this week. */
+  founderAfter: number; leastNew: number; mostNew: number; poolLeft: number;
+  /** Net profit of the last closed quarters, oldest first. */
+  quarters: number[];
+  error: string | null;
+}
+/** Net profit of the last `n` closed quarters, or fewer if the books do not go back that far. */
+export function quarterProfits(s: GameState, n = F.ipoQuarters): number[] {
+  const ends = s.history.filter((h) => h.tick % QUARTER === 0).slice(-(n + 1));
+  return ends.slice(1).map((h, i) => netIncome(h.ledger) - netIncome(ends[i].ledger));
+}
+export function ipoGates(s: GameState): IpoGate[] {
+  const grade = s.credit?.grade ?? F.ipoGrade, quarters = quarterProfits(s), left = F.provisionalWeeks - weeksOnBooks(s), c = K.securitiesCourse;
+  return [
+    { id: 'course', ok: hasClearance(s, c.clears), text: `The founder holds the ${c.name.toLowerCase()} (${usd(c.tuition)}, ${c.ticks} weeks, in financial services)` },
+    { id: 'record', ok: left <= 0 && s.credit?.provisional === false, text: `Two years of books${left > 0 ? `: ${left} weeks to go` : ''}` },
+    { id: 'grade', ok: grade <= F.ipoGrade, text: `Rated ${GRADE_NAMES[F.ipoGrade]} or better: now ${GRADE_NAMES[grade]}` },
+    { id: 'value', ok: fairValue(s) >= F.ipoMinValue, text: `Worth at least ${usd(F.ipoMinValue)}: now ${usd(fairValue(s))}` },
+    { id: 'profit', ok: quarters.length >= F.ipoQuarters && quarters.every((q) => q > 0), text: `A net profit in each of the last ${F.ipoQuarters} quarters` },
+    { id: 'standing', ok: !s.credit?.missed && s.ledger.taxLoan === 0, text: 'No overdue bond money and no government tax loan' },
+  ];
+}
+/** What a listing would raise today, with every condition that is not met. Changes nothing. */
+export function ipoPreview(s: GameState, plan: IpoPlan): IpoPreview {
+  const book = s.capital, gates = ipoGates(s), fair = fairValue(s), shares = Math.max(F.ipoMinShares, Math.round(fair / F.ipoPrice));
+  const valid = whole(plan.newShares) && whole(plan.founderShares);
+  const fresh = valid ? plan.newShares : 0, own = valid ? plan.founderShares : 0, sold = fresh + own, total = shares + fresh;
+  const float = sold / total, discount = F.issueDiscount + F.issueDiscountFloat * float, price = (fair / shares) * (1 - discount);
+  const companyGross = Math.floor(price * fresh), founderGross = Math.floor(price * own);
+  const companyFee = Math.ceil(companyGross * F.ipoFee), founderFee = Math.ceil(founderGross * F.ipoFee), fee = companyFee + founderFee;
+  const poolLeft = book ? Math.min(book.pool.weekLeft, book.pool.cash) : 0;
+  const missing = gates.find((g) => !g.ok);
+  const error = !book || s.ai ? 'There is no share market for this company'
+    : isPublic(s) ? 'The company is already public'
+    : missing ? `Not ready to go public. ${missing.text}`
+    : !valid || sold <= 0 ? 'Enter whole numbers of shares to sell'
+    : own > shares || !keepsControl(shares - own, total) ? NO_CONTROL
+    : float < F.ipoMinFloat ? `At least ${Math.round(F.ipoMinFloat * 100)}% of the company has to be sold`
+    : companyGross + founderGross - fee > poolLeft ? `Investors have ${usd(poolLeft)} left for new issues this week`
+    : null;
+  return {
+    gates, fair, shares, price, discount, float, companyGross, founderGross, fee, companyNet: companyGross - companyFee, founderNet: founderGross - founderFee,
+    founderAfter: (shares - own) / total, leastNew: Math.max(0, Math.ceil((F.ipoMinFloat * shares - own) / (1 - F.ipoMinFloat))), mostNew: Math.max(0, shares - 2 * own - 1), poolLeft, quarters: quarterProfits(s), error,
+  };
+}
+/** Lists the player's company: new shares raise money for the company, the founder's own shares for the founder. */
+export function goPublic(s: GameState, plan: IpoPlan): string | null {
+  const q = ipoPreview(s, plan);
+  if (q.error) return q.error;
+  const book = s.capital!, x = listingOf(s)!, { newShares, founderShares } = plan;
+  x.shares = q.shares + newShares;
+  x.held = { founder: q.shares - founderShares, pool: 0, personal: 0 };
+  x.public = true; x.pressure = 0; x.history = [];
+  x.lastIssue = s.tick;
+  if (founderShares) x.lastFounderSale = s.tick;
+  payIn(s, q.companyNet);
+  sellerGets(s, q.founderNet);
+  poolBuys(book, x, newShares + founderShares, q.companyGross + q.founderGross, q.fee, true);
+  reprice(s, x);
+  return null;
+}
+function payIn(s: GameState, net: number): void {
+  if (net) post(s.ledger, { cash: net, paidIn: -net }, s.cf, 'financing');
+}
+function sellerGets(s: GameState, net: number): void {
+  if (!net) return;
+  s.personal.cash += net;
+  s.personal.portfolio!.ownSales += net;
+}
+
+// --- after listing --------------------------------------------------------------------------------------
+export interface ShareDeal {
+  /** Average price per share, cash for or from the seller after any fee, and the fee. */
+  price: number; cash: number; fee: number;
+  /** The founder's part afterwards. */
+  founderAfter: number;
+  /** Shares that may still be traded this way now. */
+  most: number;
+  error: string | null;
+}
+const waiting = (s: GameState, since: number): number => Math.max(0, F.shareGapWeeks - (s.tick - since));
+const NO_QUOTE = 'The company is worth less than it owes, so its shares have no price';
+
+/** What selling more new shares would raise. Changes nothing. */
+export function followOnQuote(s: GameState, n: number): ShareDeal {
+  const book = s.capital, x = listingOf(s), fair = fairValue(s), ok = whole(n) && n > 0;
+  if (!book || !x?.public || s.ai) return { price: 0, cash: 0, fee: 0, founderAfter: 1, most: 0, error: 'The company is not public' };
+  const total = x.shares + (ok ? n : 0), discount = F.followOnDiscount * (F.issueDiscount + F.issueDiscountFloat * ((ok ? n : 0) / total));
+  const price = (fair / x.shares) * (1 - discount), gross = ok ? Math.floor(price * n) : 0, fee = Math.ceil(gross * F.followOnFee);
+  const grade = s.credit?.grade ?? D, left = Math.min(book.pool.weekLeft, book.pool.cash), most = Math.max(0, 2 * x.held.founder - x.shares - 1);
+  const error = !ok ? 'Enter a whole number of shares'
+    : fair <= 0 ? NO_QUOTE
+    : grade > F.followOnGrade ? `Investors want a ${GRADE_NAMES[F.followOnGrade]} rating or better`
+    : s.credit?.missed ? 'Bond money that is overdue has to be paid first'
+    : waiting(s, x.lastIssue) ? `The next issue has to wait ${waiting(s, x.lastIssue)} weeks`
+    : waiting(s, x.lastBuyback) ? `After a buyback, new shares have to wait ${waiting(s, x.lastBuyback)} weeks`
+    : !keepsControl(x.held.founder, total) ? NO_CONTROL
+    : gross - fee > left ? `Investors have ${usd(left)} left for new issues this week` : null;
+  return { price, cash: gross - fee, fee, founderAfter: x.held.founder / total, most, error };
+}
+export function followOn(s: GameState, n: number): string | null {
+  const q = followOnQuote(s, n);
+  if (q.error) return q.error;
+  const x = listingOf(s)!;
+  payIn(s, q.cash);
+  poolBuys(s.capital!, x, n, q.cash + q.fee, q.fee, true);
+  x.shares += n; x.lastIssue = s.tick;
+  reprice(s, x);
+  return null;
+}
+
+/** What the founder would get for some of their own shares. Changes nothing. */
+export function founderSaleQuote(s: GameState, n: number): ShareDeal {
+  const book = s.capital, x = listingOf(s), fair = fairValue(s), ok = whole(n) && n > 0;
+  if (!book || !x?.public || s.ai) return { price: 0, cash: 0, fee: 0, founderAfter: 1, most: 0, error: 'The company is not public' };
+  const { cash, after } = ok ? fillOrder(x, fair, n, 'sell') : { cash: 0, after: x.pressure };
+  const room = Math.floor(F.quarterShare * x.shares) - quarterOf(x, s.tick).founderSold;
+  const most = Math.max(0, Math.min(room, x.held.founder - Math.floor(x.shares / 2) - 1));
+  const error = !ok ? 'Enter a whole number of shares'
+    : fair <= 0 ? NO_QUOTE
+    : waiting(s, x.lastBuyback) ? `After a buyback, the founder's shares have to wait ${waiting(s, x.lastBuyback)} weeks`
+    : !keepsControl(x.held.founder - n, x.shares) ? NO_CONTROL
+    : n > room ? `A founder may sell ${Math.round(F.quarterShare * 100)}% of the company a quarter: ${Math.max(0, room)} shares are left`
+    : Math.abs(after) > F.pressureMax ? 'The order would move the price too far'
+    : cash > book.pool.cash ? 'Investors do not have the cash to buy them' : null;
+  return { price: ok ? cash / n : 0, cash, fee: 0, founderAfter: (x.held.founder - (ok ? n : 0)) / x.shares, most, error };
+}
+export function sellFounderShares(s: GameState, n: number): string | null {
+  const q = founderSaleQuote(s, n);
+  if (q.error) return q.error;
+  const book = s.capital!, x = listingOf(s)!;
+  x.pressure = fillOrder(x, fairValue(s), n, 'sell').after;
+  x.quarter = quarterOf(x, s.tick);
+  x.quarter.founderSold += n; x.lastFounderSale = s.tick;
+  x.held.founder -= n;
+  sellerGets(s, q.cash);
+  poolBuys(book, x, n, q.cash, 0, false);
+  reprice(s, x);
+  return null;
+}
+
+/** What buying back some outside shares would cost the company. Changes nothing. */
+export function buybackQuote(s: GameState, n: number): ShareDeal {
+  const book = s.capital, x = listingOf(s), fair = fairValue(s), ok = whole(n) && n > 0;
+  if (!book || !x?.public || s.ai) return { price: 0, cash: 0, fee: 0, founderAfter: 1, most: 0, error: 'The company is not public' };
+  const past = x.history.slice(-F.buybackAverageWeeks), average = past.length ? past.reduce((a, h) => a + h.mid, 0) / past.length : 0;
+  const order = ok ? fillOrder(x, fair, n, 'buy') : { cash: 0, after: x.pressure };
+  const cash = Math.max(order.cash, Math.ceil(average * (ok ? n : 0)));
+  const room = Math.floor(F.quarterShare * x.shares) - quarterOf(x, s.tick).buyback, most = Math.max(0, Math.min(room, x.held.pool));
+  const since = Math.max(x.lastIssue, x.lastFounderSale);
+  const error = !ok ? 'Enter a whole number of shares'
+    : fair <= 0 ? NO_QUOTE
+    : n > x.held.pool ? 'There are not that many outside shares'
+    : waiting(s, since) ? `After selling shares, a buyback has to wait ${waiting(s, since)} weeks`
+    : n > room ? `The company may buy back ${Math.round(F.quarterShare * 100)}% of its shares a quarter: ${Math.max(0, room)} are left`
+    : Math.abs(order.after) > F.pressureMax ? 'The order would move the price too far'
+    : cash > s.ledger.cash ? 'Not enough corporate cash' : dividendRefusal(s, cash);
+  return { price: ok ? cash / n : 0, cash, fee: 0, founderAfter: x.held.founder / (x.shares - (ok && n < x.shares ? n : 0)), most, error };
+}
+/** Buys back outside shares and cancels them. With the last one the company is private again. */
+export function buyback(s: GameState, n: number): string | null {
+  const q = buybackQuote(s, n);
+  if (q.error) return q.error;
+  const { pool } = s.capital!, x = listingOf(s)!, cost = costPart(x.poolCost, n, x.held.pool);
+  x.pressure = fillOrder(x, fairValue(s), n, 'buy').after;
+  post(s.ledger, { paidIn: q.cash, cash: -q.cash }, s.cf, 'financing');
+  pool.cash += q.cash; pool.income += q.cash - cost;
+  x.poolCost -= cost; x.held.pool -= n; x.shares -= n;
+  x.quarter = quarterOf(x, s.tick);
+  x.quarter.buyback += n; x.lastBuyback = s.tick;
+  if (x.held.pool === 0) { x.public = false; x.pressure = 0; }
+  reprice(s, x);
+  return null;
+}
+
+/** New shares for money put in at fair value. A company worth nothing gives the most there can be. */
+function sharesFor(x: Listing, fair: number, amount: number): number {
+  const most = Math.min(F.rescueDilution * x.shares, 1e13 - x.shares);
+  return Math.max(0, fair > 0 ? Math.min(most, Math.floor(amount / (fair / x.shares))) : most);
+}
+/** The founder puts money into their public company and gets new shares for it. */
+export function injectForShares(s: GameState, amount: number): string | null {
+  const x = listingOf(s)!, n = sharesFor(x, fairValue(s), amount);
+  if (n < 1) return 'That is less than the price of one share';
+  s.personal.cash -= amount;
+  s.personal.invested += amount;
+  payIn(s, amount);
+  x.held.founder += n; x.shares += n;
+  reprice(s, x);
+  return null;
+}
+/** Pays every shareholder the same per share. The caller has checked the cash and the promises to lenders. */
+export function payDividendProRata(s: GameState, amount: number): string | null {
+  const { pool } = s.capital!, x = listingOf(s)!, outside = shareOf(amount, x.held.pool, x.shares);
+  post(s.ledger, { dividends: amount, cash: -amount }, s.cf, 'financing');
+  pool.cash += outside; pool.income += outside;
+  s.personal.cash += amount - outside;
+  s.personal.dividends += amount - outside;
+  reprice(s, x);
+  return null;
+}
+
+// --- computer-run companies --------------------------------------------------------------------------------
+/** Whether the owners put in more money: not into a company in default, and not a third time within two years. */
+export function ownersWillFund(c: GameState): boolean {
+  const x = listingOf(c), tick = c.tick + 1;
+  if (!x) return true;
+  return c.credit?.grade !== D && x.rights.filter((t) => t > tick - F.rescueWindow).length < F.rescueMax;
+}
+/** Books an owner refinancing that has just been posted as a rights issue: the pool pays by capital call and gets new shares at the value before it. */
+export function bookRights(c: GameState, amount: number): void {
+  const book = c.capital, x = listingOf(c);
+  if (!book || !x) return;
+  const n = sharesFor(x, Math.max(0, equityValue(c) - amount), amount);
+  x.held.pool += n; x.shares += n; x.poolCost += amount;
+  book.pool.contributed += amount;
+  x.rights = [...x.rights.filter((t) => t > c.tick + 1 - F.rescueWindow), c.tick + 1];
+  reprice(c, x);
+}
+/** Cash a computer-run company keeps before it pays its owners. */
+export function reserveOf(c: GameState): number {
+  const taxes = taxOwedOf(c);
+  let busy = 0, dearest = 0;
+  for (const f of c.facilities) {
+    const step = blockCost(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep)); // the step `rivalStep` takes
+    if (f.lastUtil > 0.97) busy += step;
+    dearest = Math.max(dearest, step);
+  }
+  let bonds = 0;
+  for (const b of c.capital ? bondsIssuedBy(c.capital, keyOf(c)) : []) bonds += 2 * quarterCoupon(b) + (b.matures - c.tick <= K.ticksPerYear ? b.face : 0);
+  return Math.ceil(F.rivalReserveWeeks * weeklyCosts(c) + taxes.total + F.rivalReserveSteps * Math.max(busy, dearest) + bonds);
+}
+/** Quarterly: computer-run companies pay down their credit line, then pay their owners from cash they have no use for. */
+export function rivalPayouts(s: GameState, tick: number): void {
+  const book = s.capital;
+  if (!book || !F.rivalDividends) return;
+  for (const c of s.rivals ?? []) {
+    const l = c.ledger, x = listingOf(s, keyOf(c)), grade = c.credit?.grade ?? D;
+    if (!x || l.overdraft < 0 || c.credit?.missed || grade > 4 || bondsIssuedBy(book, x.key).some((b) => b.issued === tick)) continue;
+    let excess = l.cash - reserveOf(c);
+    const repay = Math.min(excess, -l.revolver);
+    if (repay > 0) { post(l, { revolver: repay, cash: -repay }, c.cf, 'financing'); excess -= repay; }
+    const t = trailing(c, F.scoreWeeks), weeks = Math.max(1, t.toTick - t.fromTick);
+    const made = Math.max(0, ((t.income.netIncome + t.income.depreciation + t.income.disposal) * QUARTER) / weeks);
+    const amount = Math.floor(Math.min(excess, F.payoutShare * made));
+    if (amount <= 0 || dividendRefusal(c, amount)) continue;
+    post(l, { dividends: amount, cash: -amount }, c.cf, 'financing');
+    const mine = shareOf(amount, x.held.personal, x.shares);
+    book.pool.cash += amount - mine; book.pool.income += amount - mine;
+    if (mine) { s.personal.cash += mine; s.personal.portfolio!.dividends += mine; }
+  }
+}
+
+// --- views ---------------------------------------------------------------------------------------------------
+export interface Holders { shares: number; founder: number; pool: number; personal: number; public: boolean }
+/** Who holds a company. */
+export function holdersOf(s: GameState, key = keyOf(s)): Holders | null {
+  const x = listingOf(s, key);
+  return x ? { shares: x.shares, ...x.held, public: x.public } : null;
+}

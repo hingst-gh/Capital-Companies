@@ -274,6 +274,44 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Control station, computerization, AI integration, special menu (measured with and without; none is always right); 122 tests
 - [ ] More upgrades: private label, cold storage, loading dock, signage for local services
 
+## Slice: capital markets core (docs/plans/capital-markets.md)
+Stage A: credit rating and rating-driven borrowing
+- [x] Every company, player and computer-run, is rated AAA to CCC each month on debt, interest cover, cash and profit (`src/engine/credit.ts`, tuning in `src/data/finance.ts`)
+- [x] The rating sets the credit line's rate and size; BBB equals the terms from before ratings, to the cent
+- [x] An overdraft, an unpaid prior-year tax bill over 2% of assets and a Government Tax Loan each cost grades; tax owed is kept as a monthly line
+- [x] New companies hold a provisional BBB for two years; scoring them on their opening losses starved sound start-ups of working credit
+- [x] Computer-run companies pay their yearly tax before it costs them a grade
+- [x] `creditView` and `ratingOf` for a later screen; the player's CFO reports each rating change with its main cause; 141 tests
+- [x] Rating on the Finance screen (test panel), and the App's three credit line rate labels show the rated rate
+
+Stage B: bonds and the investor pool
+- [x] Investor pool: opens with six weeks of household saving, takes in 10% of saving each week, returns what is over twelve weeks' worth each quarter (`src/engine/capital.ts`)
+- [x] Five and ten year bonds (`src/engine/bonds.ts`): the coupon floor comes from the rating, demand from rating, coupon and company size; issue, weekly interest, quarterly coupon, early repayment, maturity
+- [x] Unpaid prior-year tax or a tax loan halves what investors buy at once, and the coupon floor rises as the rating falls
+- [x] Bonds and the credit line share one debt cap; owners are not paid when that would break it, at B or below, or with bond money overdue
+- [x] A missed bond payment, or an overdraft over 5% of assets for eight weeks, is a default: rated D, no new credit, back to CCC after four clean weeks. The CFO warns ahead of an overdraft default and an uncovered maturity
+- [x] Founders buy and sell other companies' bonds from personal cash at a spread that makes every quick round trip lose (`src/engine/brokerage.ts`)
+- [x] Computer-run companies sell bonds for growth their cash cannot pay
+- [x] A reset pays bondholders after secured debt and tax; holders lose what is missing
+- [x] Every week checks that bonds, pool, portfolio and ledgers agree to the cent (`assertCapitalConserved`)
+- [x] Bond and pool test panels; bonds have their own balance sheet row
+
+Stage C: shares, IPO, dividends, brokerage, reset settlement
+- [x] Every company has a listing and a live fair value: half what its operating assets ordinarily earn, half its own earnings, both at the return its rating asks, plus net cash (`src/engine/shares.ts`)
+- [x] Founders buy and sell shares of computer-run companies from personal cash, up to 20% of each; every round trip and pump attempt loses
+- [x] Computer-run companies pay down their credit line and pay dividends quarterly; owner refinancing is a rights issue and is refused a third time in two years
+- [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares; the founder always keeps more than half
+- [x] A company in default has four weeks to recover, then is wound up: rivals pass to a successor (`src/engine/insolvency.ts`), the player is reset without a bonus
+- [x] A government grant tops a broke founder's restart up to $320,000; it cannot be paid out and goes back at the next exit (our proposal, to confirm)
+- [x] Reset pays lenders, tax, bondholders, then every shareholder; income realised on own securities joins the exit tax; the player's freight lanes are sold too (they were left behind before)
+- [x] Computer-run companies are rated on their figures from the start, which closes the free gain on their early bonds
+- [x] Share prices retuned: a typical rival share held 5 to 10 years returns about 10% a year with dividends, above bonds, and no calendar strategy beats holding (tests C17, C18)
+- [x] Plain test panel `src/app/Capital.tsx`: rating, bonds, listing and share actions under FIN, CREDIT; course, portfolio, market and investor fund under ME
+- [ ] Retail and some tech rivals earn too little for any share price to give a fair return
+- [ ] Final design of the share, portfolio, listing and reset-settlement screens
+- [x] Joined with land and districts: land, plots and terminals count for credit, share value and wind-ups; a failed carrier's terminals go to its successor
+- [ ] Rivals earn about 5% on their assets now that they pay rent, so their shares return 6% to 7% a year, not the 10% asked for
+
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
 - [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date

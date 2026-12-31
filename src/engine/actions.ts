@@ -14,6 +14,8 @@ import { disposeMachines } from './tick.ts';
 import { policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
+import { dividendRefusal } from './bonds.ts'; // capital-markets:
+import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
 import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
@@ -396,6 +398,7 @@ export function payTaxes(s: GameState): Result {
 export function inject(s: GameState, amount: number): Result {
   amount = Math.round(amount);
   if (amount <= 0 || amount > s.personal.cash) return 'Not enough personal cash';
+  if (isPublic(s)) return injectForShares(s, amount); // capital-markets: for new shares at fair value
   s.personal.cash -= amount;
   s.personal.invested += amount;
   post(s.ledger, { cash: amount, paidIn: -amount }, s.cf, 'financing');
@@ -404,6 +407,9 @@ export function inject(s: GameState, amount: number): Result {
 export function payDividend(s: GameState, amount: number): Result {
   amount = Math.round(amount);
   if (amount <= 0 || amount > s.ledger.cash) return 'Not enough corporate cash';
+  const refused = dividendRefusal(s, amount); // capital-markets: promises to bondholders and the government
+  if (refused) return refused;
+  if (isPublic(s)) return payDividendProRata(s, amount); // capital-markets: every shareholder gets a part
   post(s.ledger, { dividends: amount, cash: -amount }, s.cf, 'financing');
   s.personal.cash += amount;
   s.personal.dividends += amount;

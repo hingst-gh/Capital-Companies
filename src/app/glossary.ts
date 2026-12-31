@@ -23,6 +23,7 @@ export const GLOSSARY: Record<string, string> = {
   'Credit line': 'Revolving bank debt. You can borrow up to a share of your facilities and inventory, and repay at any time.',
   Overdraft: 'Emergency borrowing at a penalty rate when cash and the credit line both run out.',
   'Government tax loan': 'Last year\'s tax bill that was not paid in the first quarter, turned into a one-year loan with a fee.',
+  'Bonds and interest owed': 'Money borrowed from investors by selling bonds, plus interest that has built up and not been paid yet.',
   'Taxes payable': 'Tax accrued so far this year. No cash has left yet, so part of your cash balance is really the government\'s.',
   'Taxes due (prior year)': 'Last year\'s locked tax bill. Pay it by hand within 12 weeks or it becomes a loan.',
   'Total liabilities': 'Everything the company owes.',

@@ -10,15 +10,21 @@
  * to the founder after the exit tax. Skills and expertise are kept. A bonus to learning speed is paid only if the
  * company reached its cap during the run; it is sized by the run's skill growth relative to where the run started,
  * lifted a little by cash given up, and spread over the spans with diminishing returns.
+ * capital-markets: bondholders are paid after other lenders and tax, then outside shareholders take their part. A company
+ * that fails is reset by force: buildings at a distressed price, no bonus, and a grant if the founder is left with too little.
  */
+import { settleBonds, shareOf } from './bonds.ts'; // capital-markets:
+import { portfolioWorth, realizedOf } from './brokerage.ts'; // capital-markets:
+import { closeListing, listingOf } from './shares.ts'; // capital-markets:
+import { F } from '../data/finance.ts'; // capital-markets:
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { newLedger, post } from './ledger.ts';
 import type { GameState } from './state.ts';
-import { lanesOf, laneWorth } from './carriers.ts';
-import { landValue, recountLand, saleProceeds } from './districts.ts';
-import { complexity, headcount, marketValue, terminalValue } from './company.ts';
+import { lanesOf } from './carriers.ts';
+import { recountLand } from './districts.ts';
+import { clearance, complexity, headcount } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
 import type { Spans } from './skills.ts';
@@ -115,51 +121,60 @@ export interface ResetPreview {
   growth: number; eligible: boolean; weeksAtCap: number;
   /** Learning speed earned: the base bonus for an even spread, and what each span would gain with these weights. */
   points: number; gained: Spans;
+  /** capital-markets: owed to bondholders, and what they would get. */
+  bonds: number; bondsPaid: number;
+  /** capital-markets: the proceeds split between outside shareholders and the founder, and the part of a restart grant that goes back. */
+  outside: number; founderPart: number; grantBack: number;
+  /** capital-markets: income realised on the founder's own securities in this run, which the exit tax counts. */
+  securities: number;
 }
 
 /** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
-export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetPreview {
+export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}, forced = false): ResetPreview {
   const fo = founderOf(s);
   const l = s.ledger;
-  let land = (s.plots ?? []).reduce((a, p) => a + saleProceeds(landValue(s, p.city, p)), 0), built = 0;
-  for (const f of s.facilities) { const v = marketValue(s, f); built += v.shell + v.machines; land += saleProceeds(v.land); }
-  for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
-  const assets = Math.round(built * K.resetAssetFloor) + land + laneWorth(s);
+  const { total: assets, land } = clearance(s, forced);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
-  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable);
+  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest); // capital-markets: bonds rank last
+  const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const gross = assets + stock + cash;
   const proceeds = Math.max(0, gross - debts);
   const shortfall = Math.max(0, debts - gross);
   give = Math.min(1, Math.max(0, give));
-  const given = Math.round(proceeds * give);
+  // capital-markets: outside shareholders take their part, and a restart grant goes back, before anything is the founder's.
+  const own = listingOf(s), outside = own?.public ? shareOf(proceeds, own.held.pool, own.shares) : 0;
+  const founderPart = proceeds - outside, grantBack = Math.min(founderPart, fo.run.grant ?? 0), mine = founderPart - grantBack;
+  const securities = F.taxSecurities ? realizedOf(s) - (fo.run.startSecurities ?? 0) : 0;
+  const given = Math.round(mine * give);
   // The exit tax falls on what the run earned: everything taken out, less everything put in. Money given up is not taxed.
-  const out = proceeds - given + (s.personal.dividends - fo.run.startDividends);
-  const tax = Math.min(proceeds - given, exitTax(Math.max(0, out - (s.personal.invested - fo.run.startInvested))));
+  const out = mine - given + (s.personal.dividends - fo.run.startDividends) + securities;
+  // Tax on securities can take personal cash too, so that resetting an empty company does not escape it.
+  const tax = Math.min(mine - given + Math.min(Math.max(0, s.personal.cash), Math.max(0, securities)), exitTax(Math.max(0, out - (s.personal.invested - fo.run.startInvested))));
   const growth = baseCap(fo.skills) / baseCap(fo.run.startSkills) - 1;
   const eligible = fo.run.weeksAtCap >= K.resetGateWeeks;
   const taper = 1 / (1 + K.resetTaper * fo.resets.length);
-  const points = eligible ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
+  const points = eligible && !forced ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained };
+  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities };
 }
 
 /**
  * Winds the company up and starts a new one. `give` is the share of the proceeds given up for a larger bonus,
  * `weights` spreads the bonus over the spans, and `injection` is the founder cash put into the new company.
  */
-export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number } = {}): string | null {
+export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number; /** capital-markets: the company failed. */ forced?: boolean } = {}): string | null {
   if (s.ai) return 'Only a player can reset';
   const fo = founderOf(s);
-  const p = resetPreview(s, opts.give ?? 0, opts.weights ?? {});
+  const p = resetPreview(s, opts.forced ? 0 : opts.give ?? 0, opts.weights ?? {}, opts.forced);
   const l = s.ledger;
   // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
   const net = l.ppe + l.accumDep + l.land;
   if (l.ppe || l.land) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land }, s.cf, 'investing');
   if (s.gov) s.gov.landBuybacks = (s.gov.landBuybacks ?? 0) + p.land;
-  const mine = lanesOf(s);
-  if (s.haul && mine.length) { s.haul.lanes = s.haul.lanes.filter((x) => !mine.includes(x)); s.haul.net++; }
+  const lanes = lanesOf(s);
+  if (s.haul && lanes.length) { s.haul.lanes = s.haul.lanes.filter((x) => !lanes.includes(x)); s.haul.net++; }
   if (s.haul?.terminals) { const gone = terminalsOf(s); s.haul.terminals = s.haul.terminals.filter((x) => !gone.includes(x)); }
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
   // 2. Debts in order: the credit line and overdraft, the tax loan, then taxes. What cannot be paid is written off.
@@ -171,15 +186,19 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
     if (owed > paid) post(l, { [a]: owed - paid, disposal: -(owed - paid) });
     if (s.gov && a !== 'revolver' && a !== 'overdraft') s.gov.taxesReceived += paid;
   }
+  settleBonds(s); // capital-markets: then bondholders, who lose what is missing
   // 3. What is left goes to the founder; the part given up and the exit tax leave the founder's pocket.
   const left = l.cash;
   if (left) post(l, { dividends: left, cash: -left }, s.cf, 'financing');
-  s.personal.cash += left - p.given - p.tax;
-  s.personal.dividends += left;
+  closeListing(s, p.outside); // capital-markets: outside shareholders are paid and the new company starts private
+  const mine = left - p.outside - p.grantBack; // capital-markets:
+  if (p.grantBack && s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - p.grantBack; // capital-markets:
+  s.personal.cash += mine - p.given - p.tax;
+  s.personal.dividends += mine;
   if (s.gov) s.gov.taxesReceived += p.tax;
   // 4. The bonus.
   for (const k of SPANS) fo.speed[k] += p.gained[k];
-  fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax });
+  fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax, ...(opts.forced ? { forced: true } : {}) });
   // 5. A new company in the same realm. Skills, expertise and personal money carry over; nothing of the old company does.
   s.ledger = newLedger();
   s.cf = { operating: 0, investing: 0, financing: 0 };
@@ -192,17 +211,36 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.policy = {}; s.flows = {};
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   s.taxLoan = { ticksLeft: 0, rate: 0 };
+  s.credit = undefined; // capital-markets: a new company starts unrated (BBB terms)
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
   s.parTicks = K.parTicks;
   s.exceptions = [];
   s.lastAdminRate = 0;
   s.frozen = false;
-  fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends });
+  fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s) });
+  // capital-markets: after a failure the government tops the founder up to the least it takes to start again.
+  const grant = opts.forced ? Math.max(0, F.restartFloor - s.personal.cash - portfolioWorth(s)) : 0;
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;
   if (inj) post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
+  if (grant) { // capital-markets:
+    post(s.ledger, { cash: grant, paidIn: -grant }, s.cf, 'financing');
+    fo.run.grant = grant;
+    if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) + grant;
+  }
   s.history = [{ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } }];
   return null;
+}
+
+/** capital-markets: ends a company that failed. Lenders are paid first, the founder keeps the rest and starts again without a bonus. */
+export function windUpPlayer(s: GameState): void {
+  const p = resetPreview(s, 0, {}, true);
+  resetCompany(s, { forced: true });
+  const grant = founderOf(s).run.grant ?? 0;
+  s.exceptions.push({
+    level: 'bad', role: 'CFO', amount: p.shortfall || undefined, text: 'The company failed and was wound up',
+    note: `${p.shortfall ? 'What it owned did not cover its debts.' : 'Its debts were paid in full.'} A new company is ready, started with ${grant ? 'your own cash and a government grant that has to stay in it' : 'your own cash'}. You keep your skills.`,
+  });
 }

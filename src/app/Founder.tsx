@@ -43,13 +43,13 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
       <div className="sec"><h2>Education</h2><span>test panel · paid from your own cash · kept across companies</span></div>
       <div className="pad">
         <div className="kv"><span>Your own cash</span><span>{usd(s.personal.cash)}</span></div>
-        <div className="kv"><span>Studying now</span><span>{fo.study ? `${fo.study.level === E.CONTINUING ? K.continuing.name : K.courses[fo.study.level - 1].name} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
+        <div className="kv"><span>Studying now</span><span>{fo.study ? `${E.courseName(fo.study.level)} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
         {(Object.keys(DOMAIN_NAMES) as IndustryDomain[]).map((d) => {
           const e = fo.education?.[d];
-          const open = E.coursesOpen(s, d);
+          const open = E.coursesOpen(s, d).filter((c) => c.level !== E.SECURITIES); // capital-markets: that one is in its own panel
           const have = [...(e?.held ?? []).map((l) => K.courses[l - 1].name), ...(e?.continuing ? [`continuing education x${e.continuing}`] : [])];
           return (
-            <div className="ctl" style={{ padding: '4px 0' }} key={d}>
+            <div className="ctl" style={{ padding: '4px 0', gridTemplateColumns: `minmax(0, 1fr)${' auto'.repeat(open.length)}` }} key={d}>
               <span><span className="t1">{DOMAIN_NAMES[d]} <span className="muted">· level {(fo.expertise[d] ?? 0).toFixed(1)} · {pct(relief[d] ?? 0, 1)} less load</span></span>
                 <span className="t2">{have.length ? have.join(', ') : 'no course yet'} · open: {open.map((c) => `${c.name} ${usd(c.tuition)}, ${c.ticks} weeks, +${c.xp} levels`).join(' · ')}</span></span>
               {open.map((c) => (

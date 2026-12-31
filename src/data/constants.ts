@@ -241,6 +241,8 @@ export const K = {
    * `xp` levels; the price rises by `growth` with every one taken, in any industry, so going wide and going deep draw
    * on the same purse.
    */
+  /** capital-markets: clears a founder to take a company public. Not in `courses`, whose order and length saves and continuing education rely on. */
+  securitiesCourse: { name: 'Securities course', tuition: 25_000_00, ticks: 12, xp: 0, clears: 'ipo' },
   continuing: { name: 'Continuing education', tuition: 100_000_00, growth: 1.25, ticks: 12, xp: 4 },
   /** Workforce skill (the labor part of quality) runs from skillNovice toward skillMaster; halfway at expertiseHalf levels. */
   skillNovice: 0.45,

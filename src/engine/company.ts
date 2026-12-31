@@ -5,13 +5,14 @@ import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
+import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
-import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
+import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
 import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
@@ -437,18 +438,55 @@ export function setLaneWorth(fn: typeof laneWorth): void { laneWorth = fn; }
 export function netPpe(s: GameState): number {
   return s.ledger.ppe + s.ledger.accumDep;
 }
-export function creditLimit(s: GameState): number {
-  // A lender looks at what the buildings and machines would fetch today, not at what the books still carry.
-  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (s.plots ?? []).reduce((a, p) => a + landValue(s, p.city, p), 0)
+/**
+ * capital-markets: what a lender counts for the buildings, machines, land, terminals and lanes: what they would fetch today,
+ * not what the books still carry. Computer-run companies rent their land, and their terminals are in their books.
+ */
+export function siteWorth(s: GameState): number {
+  return s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (s.plots ?? []).reduce((a, p) => a + landValue(s, p.city, p), 0)
     + terminalsOf(s).reduce((a, t) => a + terminalValue(s, t).total, 0) + (laneWorth?.(s) ?? 0);
-  return Math.max(0, Math.round(K.ltvPpe * sites + K.ltvInventory * s.ledger.inventory));
+}
+/**
+ * capital-markets: what winding the company up brings in for all of that. The cities buy land back at its worth less the selling
+ * fee, whatever the reason. Buildings, terminal works and lanes go at the audited floor, and for less after a failure.
+ */
+export function clearance(s: GameState, failed = false): { land: number; total: number } {
+  const factor = failed ? F.distressFactor : 1;
+  if (s.ai) return { land: 0, total: Math.max(0, Math.round(factor * K.resetAssetFloor * netPpe(s))) };
+  let land = (s.plots ?? []).reduce((a, p) => a + saleProceeds(landValue(s, p.city, p)), 0), built = 0;
+  for (const f of s.facilities) { const v = marketValue(s, f); built += v.shell + v.machines; land += saleProceeds(v.land); }
+  for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
+  return { land, total: Math.max(0, Math.round(factor * K.resetAssetFloor * built) + Math.round(factor * (laneWorth?.(s) ?? 0))) + land };
+}
+/** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
+export function borrowingBase(s: GameState): number {
+  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory;
+}
+export function creditLimit(s: GameState): number {
+  return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
 }
 export function creditAvailable(s: GameState): number {
-  return Math.max(0, creditLimit(s) + s.ledger.revolver);
+  const line = creditLimit(s) + s.ledger.revolver;
+  return Math.max(0, s.ledger.bonds < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds use up part of the debt cap
 }
+/** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
+export function creditAssets(s: GameState): number {
+  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash);
+}
+/** capital-markets: how far the credit line and bonds together are below the most the rating allows. Negative when over it. */
+export function debtRoom(s: GameState): number {
+  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds;
+}
+/** capital-markets: set by `ensureCapital`: what the founder's own securities would sell for. */
+let portfolioWorth: ((s: GameState) => number) | null = null;
+export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
-  return s.personal.cash + s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
-    + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear;
+  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
+    + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
+    + s.ledger.bonds + s.ledger.bondInterest; // capital-markets:
+  // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
+  const own = s.capital?.listings.find((x) => x.key === 'you');
+  return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);
 }
 
 export interface Estimate {

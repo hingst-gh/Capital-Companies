@@ -16,6 +16,7 @@ import * as E from '../engine/index.ts';
 import type { ExecRole, Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 import { FounderPanel } from './Founder.tsx';
+import { CompanyCapital, PersonalCapital } from './Capital.tsx'; // capital-markets:
 import { Freight } from './Freight.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, LandScreen, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
@@ -254,6 +255,7 @@ const BS_LINES: Line[] = [
   { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
+  { label: 'Bonds and interest owed', get: (x) => x.balance.bonds + x.balance.bondInterest, costUp: true, hideZero: true }, // capital-markets:
   { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
   { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
   { label: 'Paid-in capital', get: (x) => x.balance.paidIn }, { label: 'Retained earnings', get: (x) => x.balance.retained },
@@ -305,7 +307,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
         <Kpi label={c.closed ? `Rev ${c.curLabel.slice(0, 3)}` : 'Rev'} value={k(i.revenue)} sub={p ? dpct(delta(i.revenue, p.revenue)) : undefined} tone={p && i.revenue < p.revenue ? 'bad' : 'good'} />
         <Kpi label="Net inc" value={k(i.netIncome)} sub={i.revenue ? `${pct(i.netIncome / i.revenue, 1)} margin` : undefined} />
         <Kpi label="Gross mgn" value={pct(gm, 1)} sub={Number.isFinite(pgm) && Number.isFinite(gm) ? `${((gm - pgm) * 100).toFixed(1).replace('-', '−')} pt` : undefined} tone={gm < pgm ? 'bad' : ''} />
-        <Kpi label="ROIC" value={pct(r, 1)} sub={`debt ${pct(K.baseRate + K.revolverSpread, 1)}`} />
+        <Kpi label="ROIC" value={pct(r, 1)} sub={`debt ${pct(E.creditView(s).rate, 1)}`} /* capital-markets: */ />
         <Kpi label="Tax owed" value={k(owed)} sub={due > 0 ? `${k(due)} in ${s.tax.graceTicksLeft}w` : 'accruing'} tone={due > 0 ? 'bad' : ''} />
         <Kpi label="Debt" value={k(debt)} sub={`of ${k(E.creditLimit(s))} base`} />
         <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap.toFixed(1)}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
@@ -1370,7 +1372,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
               <div><div className="lbl" style={{ marginBottom: 4 }}>Versus</div><div className="seg">{([['prior', 'PRIOR'], ['t12m', 'T12M'], ['yoy', 'YR / YR']] as [UiPrefs['versus'], string][]).map(([v, l]) => <button key={v} className={ui.versus === v ? 'on' : ''} onClick={() => setUi({ versus: v })}>{l}</button>)}</div></div>
             </div>
             <div className="kpis">
-              <Kpi label="ROIC" value={pct(roic(s), 1)} sub={`debt ${pct(K.baseRate + K.revolverSpread, 1)}`} tone="good" />
+              <Kpi label="ROIC" value={pct(roic(s), 1)} sub={`debt ${pct(E.creditView(s).rate, 1)}`} /* capital-markets: */ tone="good" />
               <Kpi label="Op mgn" value={pct(om, 1)} sub={Number.isFinite(pom) && Number.isFinite(om) ? `${((om - pom) * 100).toFixed(1).replace('-', '−')} pt` : undefined} tone={om < pom ? 'bad' : ''} />
               <Kpi label="Int cover" value={i.interest > 0 ? (i.ebit / i.interest).toFixed(1) + 'x' : 'n/a'} sub={i.interest > 0 ? undefined : 'no interest'} />
               <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax, 1) : 'n/a'} sub="accrued" />
@@ -1384,7 +1386,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
         )}
         {cur === 'CREDIT' && (
           <>
-            <Sec title="Credit line" right={`rate ${pct(K.baseRate + K.revolverSpread, 1)}`} />
+            <Sec title="Credit line" right={`rate ${pct(E.creditView(s).rate, 1)} · rated ${E.creditView(s).name}`} /* capital-markets: */ />
             <div className="kpis">
               <Kpi label="Base" value={k(E.creditLimit(s))} sub="50% sites" /><Kpi label="Drawn" value={k(-s.ledger.revolver)} />
               <Kpi label="Unused" value={k(E.creditAvailable(s))} /><Kpi label="Overdraft" value={k(-s.ledger.overdraft)} tone={s.ledger.overdraft < 0 ? 'bad' : ''} sub={pct(K.baseRate + K.overdraftSpread, 1)} />
@@ -1394,6 +1396,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
             {ui.notes && <div className="pad sub">You can borrow up to half of what your buildings, machines and land would fetch today plus 40% of inventory, and repay at any time.</div>}
           </>
         )}
+        {cur === 'CREDIT' && <CompanyCapital s={s} act={act} /> /* capital-markets: */}
         {cur === 'TAX' && (
           <>
             <Sec title="Tax float" right={due > 0 ? `${s.tax.graceTicksLeft} wk to pay` : 'accruing'} />
@@ -1446,7 +1449,8 @@ function Me({ s, act, reset }: { s: GameState; act: Act; reset: () => void }) {
       <Sec title="Across the corporate veil" right="injection or dividend only" />
       <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="veil-amount" value={amount} set={setAmount} />
         <button className="btn pri" onClick={() => act(E.inject(s, cents))}>INJECT</button><button className="btn" onClick={() => act(E.payDividend(s, cents))}>DIVIDEND</button></div>
-      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Brokerage, jobs and education arrive in later slices.</div>
+      <div className="pad sub">Company book equity is {usd(E.equity(s.ledger))}. Jobs arrive in a later slice.</div>
+      <PersonalCapital s={s} act={act} /> {/* capital-markets: */}
       <FounderPanel s={s} onReset={act} />
       <Sec title="Sandbox" />
       <div className="acts">{confirm

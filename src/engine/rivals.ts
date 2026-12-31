@@ -10,9 +10,11 @@ import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { K } from '../data/constants.ts';
+import { F } from '../data/finance.ts'; // capital-markets:
 import { tunedRecipes } from '../data/balance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
+import { bookRights, ownersWillFund } from './shares.ts'; // capital-markets:
 import { blockRent, climateSuits, climateYield, fitOf, publishLand, recountLand } from './districts.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
@@ -187,18 +189,19 @@ export function entryStep(s: GameState): void {
 export function rivalStep(c: GameState): void {
   const tick = c.tick + 1;
   const l = c.ledger;
-  if (l.taxesDuePriorYear < 0 && c.tax.graceTicksLeft <= 2) {
+  if (l.taxesDuePriorYear < 0 && c.tax.graceTicksLeft <= F.rivalTaxPayWeeks) { // capital-markets: before an unpaid bill costs a notch
     const due = -l.taxesDuePriorYear;
     if (due <= l.cash + creditAvailable(c)) { post(l, { taxesDuePriorYear: due, cash: -due }, c.cf, 'operating'); if (c.gov) c.gov.taxesReceived += due; }
   }
   // Owners refinance a company that has run dry, so a bad stretch does not end its supply for good.
-  if (l.overdraft < 0) {
+  if (l.overdraft < 0 && ownersWillFund(c)) { // capital-markets: not for ever
     let weekly = 0;
     for (const f of c.facilities) weekly += (countOf(f) * tunedRecipes()[f.recipe].capacityMilli * RECIPES[f.recipe].referenceUnitPriceCents) / 1000;
     const amount = -l.overdraft + Math.round(weekly * K.aiRescueWeeks);
     post(l, { cash: amount, paidIn: -amount }, c.cf, 'financing');
     post(l, { overdraft: -l.overdraft, cash: l.overdraft }, c.cf, 'financing');
     c.ai!.rescues = (c.ai!.rescues ?? 0) + 1;
+    bookRights(c, amount); // capital-markets: the owners get new shares for it
   }
   // They price from cost: what a unit costs to make and sell today, plus a fixed return on the building.
   if (tick % K.ticksPerMonth === 0 || c.facilities.some((f) => policyOf(c, f.recipe).askPrice === undefined)) {

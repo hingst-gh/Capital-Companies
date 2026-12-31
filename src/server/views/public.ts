@@ -3,17 +3,18 @@ import { K } from '../../data/constants.ts';
 import { BBB, GRADE_NAMES } from '../../data/finance.ts';
 import { HOUSEHOLD_CLASSES, isConsumerProduct } from '../../data/households.ts';
 import { DISTRICT_IDS, LAND } from '../../data/land.ts';
-import { ALL_PRODUCT_IDS } from '../../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import { TRANSPORT } from '../../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../../data/transport.ts';
-import { rowIdOf } from '../../db/worldRows.ts';
+import { companyById, rowIdOf } from '../../db/worldRows.ts';
 import * as E from '../../engine/index.ts';
 import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick } from './plain.ts';
-import { allowed, STATEMENT_QUARTERS } from './rules.ts';
-import { closedQuarters, fullStatement, statementWithoutCash } from './statements.ts';
+import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
+import type { Period } from './rules.ts';
+import { closedMonths, closedStatements, lastMonthEnd, TICKS, trailingYear } from './statements.ts';
 
 /** The engine's reading functions take a company; for what all share it does not matter which. The world is read through its first. */
 const host = (w: World): GameState => E.companiesOf(w)[0];
@@ -29,6 +30,29 @@ function productsOf(c: GameState): ProductId[] {
   for (const f of c.facilities) if (f.buildTicksLeft === 0) { if (isStore(f.recipe)) for (const id of merchOf(f.recipe)) sold.add(id); else if (c.policy[f.recipe]?.sell) sold.add(f.recipe); }
   return ALL_PRODUCT_IDS.filter((id) => sold.has(id));
 }
+/** What most of its finished buildings have in common; the lowest wins a tie. Null before the first is finished. */
+function mostOf<T extends string | number>(c: GameState, of: (f: GameState['facilities'][number]) => T): T | null {
+  const size = new Map<T, number>();
+  for (const f of c.facilities) if (f.buildTicksLeft === 0) size.set(of(f), (size.get(of(f)) ?? 0) + E.countOf(f) * f.level);
+  return [...size].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
+}
+/**
+ * Its part of what all companies sold of each product in the last closed month. Always null for now, meaning not known: the engine keeps
+ * what a computer-run company sold for the running week only (`flows`), which others may not see, and its month-end closes have no sales by
+ * product. Once they do, work it out from them here.
+ */
+const marketShareOf = (_c: GameState): Partial<Record<ProductId, number>> | null => null;
+/** The last month end others may see the books of. */
+const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
+/** A company's main figures. Its shares and their price are today's, as on the board; all else is as of a closed month. */
+function summaryOf(c: GameState) {
+  const end = booksEnd(c), key = E.keyOf(c), v = E.isPublic(c) ? E.shareView(c, key) : null, x = E.listingOf(c);
+  const year = (to: number) => {
+    const f = trailingYear(c, to), grade = c.credit?.history.find((h) => h.tick === to)?.grade;
+    return f && { ...f, rating: grade === undefined ? null : GRADE_NAMES[grade], price: num(x?.history.find((h) => h.tick === to)?.mid) };
+  };
+  return { sharesNow: num(v?.shares), priceNow: v ? num(Math.round(v.mid)) : null, worthless: v?.worthless ?? null, current: year(end), prior: year(end - TICKS.month), months: closedMonths(c, end, OTHER_BOOKS.summaryMonths) };
+}
 /** A company as everybody sees it. `rules.ts` says which parts are given. */
 export function companyView(c: GameState) {
   const listed = E.isPublic(c), show = <T>(rule: Parameters<typeof allowed>[0], get: () => T): T | null => (allowed(rule, listed) ? get() : null);
@@ -39,8 +63,25 @@ export function companyView(c: GameState) {
     products: show('products', () => productsOf(c)),
     cities: show('cities', () => [...new Set(c.facilities.filter((f) => f.buildTicksLeft === 0).map((f) => f.city ?? 0))].sort((a, b) => a - b)),
     rating: show('rating', () => ratingOf(c)),
-    statements: show('statements', () => closedQuarters(c, STATEMENT_QUARTERS).map((st) => (allowed('statementCash', listed) ? fullStatement(st) : statementWithoutCash(st)))),
+    industry: show('industry', () => mostOf(c, (f) => RECIPES[f.recipe].domain)),
+    mainCity: show('mainCity', () => mostOf(c, (f) => f.city ?? 0)),
+    ageWeeks: show('age', () => num(E.weeksOnBooks(c))),
+    marketShare: show('marketShare', () => marketShareOf(c)),
+    summary: summaryShown(listed) ? summaryOf(c) : null,
   };
+}
+/**
+ * The closed statements of one company, for when a player opens them: they are not part of `playerView`. `asker` is the player's own
+ * company. Gives a reason instead for a private company, the asker's own among them: a player's own statements are in their own part.
+ */
+export function companyStatements(w: World, asker: GameState, companyId: string) {
+  if (asker.ai || !E.companiesOf(w).includes(asker)) throw new Error('Only a person in this world can ask for statements');
+  const c = companyById(w, companyId);
+  if (!c) return { refusal: 'There is no such company' };
+  if (!statementsShown(E.isPublic(c))) return { refusal: 'A private company does not publish its statements' };
+  const end = booksEnd(c), statements: Partial<Record<Period, ReturnType<typeof closedStatements>>> = {};
+  for (const period of OTHER_BOOKS.periods) statements[period] = closedStatements(c, period, end);
+  return { company: refTo(c), toTick: end, statements };
 }
 
 // --- markets --------------------------------------------------------------------------------

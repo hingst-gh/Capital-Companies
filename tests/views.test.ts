@@ -3,9 +3,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder } from '../src/server/orders/registry.ts';
-import { companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
+import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
+import { rowIdOf } from '../src/db/worldRows.ts';
 import { byProduct, pick } from '../src/server/views/plain.ts';
-import { OTHER_COMPANY } from '../src/server/views/rules.ts';
+import { OTHER_BOOKS } from '../src/server/views/rules.ts';
 import { at, fresh } from './orderCases.ts';
 
 const text = (v: unknown): string => JSON.stringify(v);
@@ -15,6 +16,11 @@ const bag = (v: unknown): Bag => v as Bag;
 let played: GameState;
 beforeAll(() => { played = E.runBot('Manager', E.strategies.manager(true), 104, { seed: 1 }).state; }, 120_000);
 const world = (): GameState => E.cloneWorld(played);
+/** Two weeks into a month. */
+const midMonth = (): GameState => { const s = world(); E.advanceTick(s); E.advanceTick(s); return s; };
+/** What a player gets on opening a company's statements. */
+const opened = (s: GameState, c: GameState) => companyStatements(E.worldOf(s), s, rowIdOf(c));
+const statementsOf = (s: GameState, c: GameState) => { const r = opened(s, c); if (!r.statements) throw new Error(r.refusal); return r.statements; };
 const listing = (c: GameState) => E.listingOf(c)!;
 
 // --- planting ---------------------------------------------------------------------------------
@@ -46,12 +52,14 @@ const PUBLIC = [
   /^companyName$/, /^ai\.name$/, // its name
   /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // products and cities, once a building is finished
   /^credit\.grade$/, // an index, shown as the rating
+  /^history\.0\.tick$/, // when its books began: its age
   /^policy\.\w+\.(askPrice|askOffset|cityAsk\.\d+|cityOffset\.\d+)$/, /^inv\.\w+\.quality$/, // the offers it makes this week
   /^flows\.\w+\.avgPrice$/, // what its goods went for last week
   /^plots\.0\.(city|district|owned|since|ask|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
 ];
 const isShared = (path: string): boolean => Object.hasOwn(SHARED, path.split('.')[0]) || path === 'rivals';
-const STATEMENTS = /^history\.\d+\.(tick|ledger|cf)/;
+/** The month-end closes of a listed company. Its running books (`ledger`, `cf`) are not among them, nor what its closes say of each building. */
+const CLOSES = /^(history\.\d+\.(tick|ledger|cf)|credit\.history\.\d+\.(tick|grade))/;
 
 /** Gives a company what most have none of: bonds of others and on offer, a standing order, a survey, empty land. The first plot is for sale, the second is not. */
 function privateDealings(c: GameState): void {
@@ -69,9 +77,9 @@ function privateDealings(c: GameState): void {
 function plantAll(c: GameState): Planted {
   privateDealings(c);
   const done = { count: 0 }, listed = E.isPublic(c), key = E.keyOf(c), w = E.worldOf(c);
-  plant(c, (p) => isShared(p) || PUBLIC.some((r) => r.test(p)) || (listed && STATEMENTS.test(p)), done);
+  plant(c, (p) => isShared(p) || PUBLIC.some((r) => r.test(p)) || (listed && CLOSES.test(p)), done);
   const x = listing(c);
-  plant(x, (p) => ['key', 'shares', 'held.pool', 'held.personal', 'pressure', 'fair'].includes(p) || /^history\./.test(p), done);
+  plant(x, (p) => ['key', 'shares', 'held.pool', 'held.personal', 'pressure', 'fair'].includes(p) || (listed && /^history\./.test(p)), done);
   for (const b of w.capital!.bonds) if (b.issuer === key) plant(b, (p) => !['gradeAtIssue', 'accrued', 'overdue', 'poolCost', 'held.personal', 'held.companies.somebody'].includes(p), done);
   for (const o of w.capital!.offers!) if (o.issuer === key) plant(o, (p) => p === 'issuer', done);
   for (const l of w.haul!.lanes) if (l.owner === key) plant(l, (p) => !['book', 'accumDep', 'opened'].includes(p), done);
@@ -91,14 +99,16 @@ describe('what is private about another company', () => {
   });
 
   it.each(['listed', 'private'] as const)('is nowhere in the view of any player, when the company is %s', (how) => {
+    const later = midMonth();
     // Today one person plays in a world. Once there can be more, each looks and each is looked at.
     for (let a = 0; a < E.humansOf(played).length; a++) for (let i = 0; i < E.companiesOf(played).length; i++) {
       if (E.companiesOf(played)[i] === E.humansOf(played)[a]) continue;
-      const s = world(), asker = E.humansOf(s)[a], other = E.companiesOf(s)[i];
+      const s = E.cloneWorld(later), asker = E.humansOf(s)[a], other = E.companiesOf(s)[i];
       listing(other).public = how === 'listed';
       expect(plantAll(other).count).toBeGreaterThan(500);
       const view = playerView(asker);
       expectClean(view);
+      expectClean(opened(asker, other));
       expect(view.companies.find((c) => c.name === E.nameOf(other))!.listed).toBe(how === 'listed');
       expect(view.land.offers).toEqual([expect.objectContaining({ ask: 1000_00, units: 5, product: 'M1', grade: 0.5 })]);
     }
@@ -142,30 +152,109 @@ describe('what is private about another company', () => {
     expect(companyView(food).products).not.toContain('M1');
   });
 
-  it('its statements are for all once it is listed, without its cash', () => {
-    const s = world(), c = s.rivals![0], x = listing(c);
-    expect(x.public).toBe(true);
-    const shown = companyView(c).statements!;
-    expect(shown.length).toBeGreaterThanOrEqual(3);
-    expect(shown[0].income.revenue).toBeGreaterThan(0);
-    expect(shown.every((q) => q.toTick - q.fromTick === 12 && q.toTick % 12 === 0)).toBe(true);
-    expect(Object.keys(shown[0])).toEqual(['fromTick', 'toTick', 'income', 'balance']);
-    expect(shown[0].balance).not.toHaveProperty('cash');
-    x.public = false;
-    expect(companyView(c)).toMatchObject({ listed: false, statements: null, name: c.ai!.name, kind: 'computer', rating: { grade: expect.any(String) } });
-    expect(companyView(s)).toMatchObject({ kind: 'human', statements: null });
-    const rules = OTHER_COMPANY as Record<string, string>;
-    try { rules.statementCash = 'listed'; x.public = true; expect(companyView(c).statements![0].balance).toHaveProperty('cash'); } finally { rules.statementCash = 'never'; }
+  it('once it is listed, its statements to the last closed month open for all, line for line as its owner has them', () => {
+    const s = midMonth(), c = s.rivals![0], end = c.history.at(-1)!, start = c.history.at(-2)!;
+    expect([s.tick, end.tick, start.tick]).toEqual([106, 104, 100]);
+    expect(E.isPublic(c)).toBe(true);
+    expect(c.ledger.cash).not.toBe(end.ledger.cash);
+    const { month, quarter, year } = statementsOf(s, c), now = month!.current!;
+    expect(now).toMatchObject({ fromTick: 100, toTick: 104 });
+    expect(now.balance).toMatchObject({ cash: end.ledger.cash, inventory: end.ledger.inventory, revolver: 0 - end.ledger.revolver, bonds: 0 - end.ledger.bonds, surveys: end.ledger.surveys, bondsHeld: end.ledger.bondsHeld });
+    expect(now.income).toMatchObject({ revenue: start.ledger.revenue - end.ledger.revenue, wages: end.ledger.wages - start.ledger.wages, disposal: end.ledger.disposal - start.ledger.disposal });
+    expect(now.cashFlow.net).toBe(end.ledger.cash - start.ledger.cash);
+    expect(now.balance.totalAssets).toBe(now.balance.totalLiabilities + now.balance.equity);
+    // A computer-run company keeps 13 month ends: a whole year, but no month of the year before.
+    expect([quarter!.current!.fromTick, year!.current!.fromTick, month!.yearAgo, year!.prior]).toEqual([92, 56, null, null]);
+    listing(s).public = true;
+    const { toDate, ...own } = playerView(s).me.money.statements;
+    expect(toDate.toTick).toBe(106);
+    expect(statementsOf(s, s)).toEqual(own);
+    expect(text(playerView(s).companies)).not.toContain('"cashFlow"');
   });
 
-  it('what a listed company has in surveys, in bonds and from them does not show in its statements', () => {
-    const s = world(), c = s.rivals![0], base = text(companyView(c));
-    for (const h of c.history) { h.ledger.cash -= 700; h.ledger.surveys += 300; h.ledger.bondsHeld += 400; }
-    const last = c.history.at(-1)!.ledger;
-    expect(last.bondsHeld).toBeGreaterThanOrEqual(400);
-    expect(text(companyView(c)) === base).toBe(true);
-    c.history.forEach((h, i) => { h.ledger.bondIncome -= i * 50; h.ledger.disposal += i * 50; });
-    expect(text(companyView(c)) === base).toBe(true);
+  it('its summary adds up to its closed statements, and only its shares and their price are today\'s', () => {
+    const s = midMonth(), c = s.rivals![0], x = listing(c), end = c.history.at(-1)!, sum = companyView(c).summary!;
+    const { month, year } = statementsOf(s, c), m = month!.current!, y = year!.current!, last = sum.months.at(-1)!;
+    expect(sum.current).toMatchObject({
+      toTick: 104, monthsCovered: 12, revenue: y.income.revenue, ebitda: y.income.ebit + y.income.depreciation, netIncome: y.income.netIncome,
+      dividends: end.ledger.dividends - c.history.find((h) => h.tick === 56)!.ledger.dividends,
+      cash: end.ledger.cash, totalAssets: y.balance.totalAssets, equity: y.balance.equity, price: x.history.find((h) => h.tick === 104)!.mid,
+    });
+    // The close a year before the month before last is gone, so that year is a month short.
+    expect(sum.prior).toMatchObject({ toTick: 100, monthsCovered: 11, cash: month!.prior!.balance.cash });
+    expect(sum.months.map((r) => r.toTick)).toEqual(Array.from({ length: 12 }, (_, i) => 60 + i * 4));
+    expect(last).toMatchObject({ revenue: m.income.revenue, ebitda: m.income.ebit + m.income.depreciation, netIncome: m.income.netIncome, cash: end.ledger.cash });
+    for (const k of ['revenue', 'ebitda', 'netIncome', 'dividends'] as const) expect(sum.months.reduce((a, r) => a + r[k]!, 0)).toBe(sum.current![k]);
+    const at104 = world();
+    expect(sum.current!.debt).toBe(E.debtOf(at104.rivals![0]));
+    const board = playerView(s).securities.shares.find((r) => r.company!.id === rowIdOf(c))!;
+    expect([sum.sharesNow, sum.priceNow, sum.worthless]).toEqual([board.shares, board.price, board.worthless]);
+  });
+
+  it('nothing of the running month is in them, and nothing of a private company\'s books is', () => {
+    const s = midMonth();
+    for (const c of s.rivals!) for (const listed of [true, false]) {
+      const w = E.cloneWorld(s), x = E.companyByKey(E.worldOf(w), E.keyOf(c))!, done = { count: 0 };
+      listing(x).public = listed;
+      // Today's price of its shares does follow its running books. It is public.
+      const seen = () => { const { summary, ...rest } = companyView(x); return text([rest, summary && { ...summary, priceNow: 0, worthless: false }, opened(w, x)]); };
+      const base = seen();
+      if (!listed) {
+        expect(companyView(x).summary).toBeNull();
+        expect(opened(w, x)).toEqual({ refusal: expect.stringMatching(/private/) });
+        plant(x.history, (p) => /^0\.tick$/.test(p), done); // its age
+        plant(x.credit!.history, () => false, done); plant(listing(x).history, () => false, done);
+      }
+      // The books and sales of the running week, and a close in the middle of a month, should the engine ever keep one.
+      plant(x.ledger, () => false, done); plant(x.cf, () => false, done); plant(x.flows, () => false, done);
+      if (listed) x.history.push({ tick: 106, ledger: x.ledger, cf: x.cf });
+      expect(done.count).toBeGreaterThan(30);
+      expect(seen()).not.toContain(MARK);
+      expect(seen() === base).toBe(true);
+    }
+  });
+
+  it('a company that has not closed a month has no figures yet, rather than its running books', () => {
+    const s = E.newGame(3), c = s.rivals![0];
+    E.advanceTick(s);
+    expect(E.isPublic(c)).toBe(true);
+    const none = { current: null, prior: null, yearAgo: null };
+    expect(statementsOf(s, c)).toEqual({ month: none, quarter: none, year: none });
+    expect(companyView(c)).toMatchObject({ ageWeeks: 1, summary: { current: null, prior: null, months: [] } });
+  });
+
+  it('a private company shows who it is and no figures', () => {
+    const s = midMonth(), c = s.rivals![0], domain = c.ai!.domain;
+    listing(c).public = false;
+    expect(companyView(c)).toMatchObject({ listed: false, name: c.ai!.name, kind: 'computer', rating: { grade: expect.any(String) }, industry: domain, mainCity: expect.any(Number), ageWeeks: 106, summary: null });
+    expect(companyView(s)).toMatchObject({ kind: 'human', summary: null });
+    expect(opened(s, s)).toHaveProperty('refusal');
+    expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company' });
+    expect(() => companyStatements(E.worldOf(s), c, rowIdOf(s))).toThrow(/Only a person/);
+  });
+
+  it('its market share is in the view, listed or not, but not known: the engine keeps no sales by product of a closed month', () => {
+    const s = midMonth(), c = s.rivals![0];
+    for (const listed of [true, false]) { listing(c).public = listed; expect(companyView(c)).toHaveProperty('marketShare', null); }
+    // When this fails, the closes have a new field. If it is sales by product, `marketShareOf` can be worked out.
+    expect(Object.keys(c.history.at(-1)!).sort()).toEqual(['books', 'cf', 'ledger', 'sites', 'tick']);
+    expect(c.salesLog).toBeUndefined();
+  });
+
+  it('each ruling on its books is one switch', () => {
+    const s = midMonth(), c = s.rivals![0], was = { ...OTHER_BOOKS };
+    try {
+      Object.assign(OTHER_BOOKS, { monthsLate: 1, periods: ['month'], summaryMonths: 3 });
+      expect(statementsOf(s, c)).toEqual({ month: expect.objectContaining({ current: expect.objectContaining({ toTick: 100 }) }) });
+      expect(companyView(c).summary!.months.map((m) => m.toTick)).toEqual([92, 96, 100]);
+      Object.assign(OTHER_BOOKS, { listedStatements: false, listedSummary: false });
+      expect(opened(s, c)).toHaveProperty('refusal');
+      expect(companyView(c).summary).toBeNull();
+      listing(c).public = false;
+      Object.assign(OTHER_BOOKS, { privateStatements: true, privateSummary: true });
+      expect(opened(s, c)).toHaveProperty('statements');
+      expect(companyView(c).summary).toMatchObject({ sharesNow: null, priceNow: null, current: { toTick: 100 } });
+    } finally { Object.assign(OTHER_BOOKS, was); }
   });
 
   it('a standing order for bonds does not show, not even in what a bond on offer is likely to sell', () => {
@@ -256,6 +345,7 @@ const list = (s: string): string[] => s.split(' ').sort();
 describe('the shape of a view', () => {
   it('has the keys written down here and no others: add one only after deciding who may see it', () => {
     const v = playerView(fresh({ args: () => [], listed: true })), big = playerView(world()), them = big.companies[1], f = v.me.facilities[0];
+    const s = world(), books = opened(s, s.rivals![0]), month = books.statements!.month!.current!;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
       [v.me, 'company notices money facilities products buying land freight funding founder'],
@@ -276,8 +366,17 @@ describe('the shape of a view', () => {
       [Object.values(big.market.products)[0], 'price history cityPrices volume businessNeed shelfPrice adLift computerMakers sellers'],
       [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],
       [big.cities[0].economy, 'wage unemployed companyJobs otherJobs governmentJobs basketGap benefit income ownerIncome owners spending demand governmentBought'],
-      [them, 'id listed name kind products cities rating statements'],
-      [them.statements![0], 'fromTick toTick income balance'],
+      [them, 'id listed name kind products cities rating industry mainCity ageWeeks marketShare summary'],
+      [them.summary!, 'sharesNow priceNow worthless current prior months'],
+      [them.summary!.current!, 'toTick monthsCovered revenue ebitda netIncome dividends debt cash totalAssets equity rating price'],
+      [them.summary!.months[0], 'toTick revenue ebitda netIncome dividends debt cash totalAssets equity'],
+      [books, 'company toTick statements'],
+      [books.statements!, 'month quarter year'],
+      [books.statements!.month!, 'current prior yearAgo'],
+      [month, 'fromTick toTick income balance cashFlow'],
+      [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
+      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan totalLiabilities paidIn retained equity'],
+      [month.cashFlow, 'operating investing financing net'],
       [big.freight, 'index publicPrice lastWeek routes lanes'],
       [big.freight.lanes[0], 'id mode a b level owner room'],
       [big.securities, 'shares bonds'],

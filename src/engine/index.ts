@@ -20,3 +20,5 @@ export * from './physical.ts';
 export * from './migrate.ts';
 export * from './districts.ts';
 export * from './land.ts';
+export * from './survey.ts';
+export * from './migration.ts';

@@ -19,6 +19,7 @@ import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
+import { outlook } from './survey.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -523,7 +524,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base);
+  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;

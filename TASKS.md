@@ -284,8 +284,12 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Climate per city, every crop suitable somewhere in realms of three cities or more; half the harvest elsewhere; rivals farm only where the crop grows; farms in old saves keep full harvests
 - [x] A company reset sells the land and closes the player's freight lanes
 - [x] `tests/land.test.ts`; 147 tests
+### Stage B: surveys, ore, migration
+- [x] Land surveys (`src/engine/survey.ts`): pay and wait 4 weeks, see the grade and deposit, then claim the land (buy or rent) within 12 weeks or drop it; the building takes the find with no new dice; a claim left empty falls under the use-it rule
+- [x] Every city has its own stock of each mineral, drawn down by every mine; finds get smaller (to 35%) and poorer (to 70%) as it empties, the survey quote shows it, and mining there costs more
+- [x] People move from cities far more jobless than the realm to those with fewer (`src/engine/migration.ts`), at most 0.1% a week out and 0.2% in, never under 60% of opening size
+- [x] `tests/survey.test.ts`; 15 tests
 ### Later stages
-- [ ] B: surveys, ore endowment, migration
 - [ ] C1: port and airport handling split and public terminals
 - [ ] C2: company terminals
 - [ ] D: district picker, land on the building and finance pages, then recalibrate returns (`npm run gen:returns`)

@@ -91,6 +91,27 @@ export const LAND = {
   idleRefund: 0.7,
   /** Harvest of a crop in a climate that does not suit it, for the same cost. */
   climatePenalty: 0.5,
+
+  /** A search for land costs this share of the building's catalog price and takes these weeks; a find can be claimed for so many weeks after. */
+  surveyCostShare: 0.1,
+  surveyWeeks: 4,
+  offerWeeks: 12,
+  /** Each mineral in the ground when the realm opens, in years of what the realm then needs, over all cities. */
+  oreYears: 30,
+  /** How unevenly the cities share it: from the first to the second times an even part, and more or less by kind of city. */
+  oreSpread: [0.2, 1.8] as [number, number],
+  oreKind: { service: 0.7, industrial: 1, farm: 1.3 } as Record<CityKind, number>,
+  /** Size of the finds in a city with nothing left, against its opening ones, and the same for their grade. */
+  oreFloor: 0.35,
+  gradeFloor: 0.7,
+
+  /** People leave a city whose jobless share is this far above the realm's. */
+  moveGap: 0.08,
+  /** The most that leave a city in a week and that a city takes in, as shares of its people. */
+  moveRate: 0.001,
+  moveInCap: 0.002,
+  /** Moving away never takes a city under this share of its opening size. */
+  moveFloor: 0.6,
   /** The smallest piece of land, in units. */
   minUnits: 0.1,
 };

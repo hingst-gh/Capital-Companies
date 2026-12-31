@@ -11,9 +11,9 @@ import { post } from './ledger.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
 import { disposeMachines } from './tick.ts';
-import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
+import { policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
-import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, startProspect, POWER } from './physical.ts';
+import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
@@ -37,6 +37,8 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   const district = plot?.district ?? opts.district ?? homeDistrict(recipe), tenure = opts.tenure ?? defaultTenure();
   const bad = landError(s, where, district, tenure);
   if (bad) return bad;
+  // Land surveyed for this kind of building comes with what was found on it.
+  const find = plot?.find?.recipe === recipe ? plot.find : undefined;
   const need = landUnits(recipe, 1);
   const cost = shellCost(recipe, 1, s.facilities.length + 1, district);
   const total = cost + (plot ? plotShortfall(s, plot, need, tenure) : tenure === 'buy' ? quoteLand(s, where, district, need).cost : 0);
@@ -48,11 +50,11 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   const f: Facility = {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
     // Only land is prospected. A lender's capital fit is not a roll of the dice, and a location is chosen: its district sets how good it is.
-    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? 0.3 + 0.7 * nextRandom(s) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
+    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe, where) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
     features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
-  // The prospecting roll also sets how much the deposit holds.
-  openDeposit(s, f);
+  // A survey has already found this deposit; otherwise the prospecting roll also sets how much the deposit holds.
+  openDeposit(s, f, find?.reserve);
   s.facilities.push(f);
   policyOf(s, recipe).sell = true;
   return null;

@@ -46,7 +46,7 @@ describe('districts', () => {
       const a = rich(seed), b = rich(seed);
       expect(a.cities).toEqual(b.cities);
       const plain = E.newCities(seed);
-      plain.forEach((c, i) => { const { districts, climate, ...rest } = a.cities![i]; expect(climate).toBeDefined(); expect(rest).toEqual(c); expect(Object.keys(districts!).length).toBe(E.isCoastal(c) ? 6 : 5); });
+      plain.forEach((c, i) => { const { districts, climate, ore, ...rest } = a.cities![i]; expect(climate).toBeDefined(); expect(rest).toEqual(c); expect(Object.keys(districts!).length).toBe(E.isCoastal(c) ? 6 : 5); });
     }
   });
   it('charge about the published price for a first small plot, and more as the district fills, without ever refusing', () => {

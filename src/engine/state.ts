@@ -9,6 +9,7 @@ import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
+import { ensureOre } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -32,6 +33,19 @@ export interface Plot extends LandHolding {
   city: number;
   /** The week it became idle. */
   since: number;
+  /** What a survey found here. A building of this kind takes the grade and the deposit as they are, with no dice. */
+  find?: { recipe: ProductId; grade: number; reserve?: number };
+}
+/** A search for land. Its result is fixed when it is ordered and is shown once no weeks are left; the offer then stands until `expires`. */
+export interface Survey {
+  id: number;
+  city: number;
+  recipe: ProductId;
+  ticksLeft: number;
+  expires?: number;
+  grade: number;
+  /** What the deposit holds, in milli-units. */
+  reserve?: number;
 }
 
 export interface Facility {
@@ -232,6 +246,9 @@ export interface GameState {
   /** Land held with no building on it. */
   plots?: Plot[];
   nextPlotId?: number;
+  /** Searches for land under way, and finds not claimed yet. */
+  surveys?: Survey[];
+  nextSurveyId?: number;
   /** Total sites ever built, used for the k-th site capex step. */
   inv: Partial<Record<ProductId, Holding>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
@@ -343,6 +360,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   post(s.ledger, { cash: inj, paidIn: -inj }, s.cf, 'financing');
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
+  ensureOre(s);
   if (opts.rivals !== false) seedRivals(s);
   recountLand(s);
   publishLand(s, { settle: true });

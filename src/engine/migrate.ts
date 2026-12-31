@@ -12,6 +12,7 @@ import { post } from './ledger.ts';
 import { isCrop } from './physical.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
+import { ensureOre } from './survey.ts';
 import { linkRealm } from './tick.ts';
 
 export function upgradeSave(s: GameState): GameState {
@@ -28,6 +29,8 @@ export function upgradeSave(s: GameState): GameState {
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
+  // Minerals start whole, however long the realm has been dug.
+  ensureOre(s);
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;

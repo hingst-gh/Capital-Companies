@@ -1789,12 +1789,16 @@ describe('physical rules: returns', () => {
   it('keeps a lone farm, a lone mine and a lone power plant near the target return', () => {
     for (const id of ['F1', 'M1', 'E3'] as ProductId[]) {
       const capex = buildCostCents(id);
-      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
-      const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
+      // Averaged over three realms: a farm's return swings by several points from one realm to the next.
+      let avg = 0;
+      for (const seed of [1, 2, 3]) {
+        const r = runBot(id, strategies.standalone(id), 240, { seed, personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+        avg += r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex / 3;
+        expect(r.maxOverdraft, id).toBe(0);
+        checkInvariants(r.state);
+      }
       expect(avg, id).toBeGreaterThan(0.06);
       expect(avg, id).toBeLessThan(0.14);
-      expect(r.maxOverdraft, id).toBe(0);
-      checkInvariants(r.state);
     }
   }, 120_000);
 });

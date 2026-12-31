@@ -177,6 +177,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.cf = { operating: 0, investing: 0, financing: 0 };
   s.facilities = [];
   s.plots = [];
+  s.surveys = [];
   delete s.laneFees; delete s.hauled; delete s.haulPlan;
   recountLand(s);
   s.inv = {}; s.invAt = {}; s.wip = {};

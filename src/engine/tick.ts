@@ -22,6 +22,8 @@ import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
+import { drawDown, surveyStep } from './survey.ts';
+import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
@@ -596,7 +598,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
   const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
   const made = done === out ? fresh : done?.qty ?? 0;
-  deplete(f, runs);
+  drawDown(s, f.recipe, f.city ?? 0, deplete(f, runs));
   if (done) {
     site.output += valueOf(made, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, done.quality)));
     flowOf(s, f.recipe).produced += made;
@@ -914,6 +916,7 @@ function begin(c: GameState): Run {
     if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
   }
   beginPhysical(c);
+  if (!c.ai) surveyStep(c);
   // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
   const cu = complexity(c);
   const value = c.ai ? 1 : laborValueAt(cu.ratio);
@@ -1622,6 +1625,7 @@ export function advanceTick(s: GameState): void {
   for (const r of s.rivals ?? []) rivalStep(r);
   const runs = companiesOf(s).map(begin);
   populationStep(s);
+  migrationStep(s);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};

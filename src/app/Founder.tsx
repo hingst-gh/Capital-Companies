@@ -79,7 +79,7 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
             <button className="step" aria-label={`More bonus to ${E.SPAN_NAMES[k]}`} onClick={() => setW({ ...w, [k]: w[k] + 1 })}>+</button>
           </div>
         ))}
-        <div className="kv"><span>Exit tax</span><span>{usd(p.tax)}</span></div>
+        <div className="kv"><span>Exit tax <span className="muted">· on cash above {usd(E.restartAllowance(fo.skills))}, your own included</span></span><span>{usd(p.tax)}</span></div>
         <div className="kv"><span>You take home</span><span>{usd(p.payout)}</span></div>
         <div className="sub" style={{ paddingTop: 6 }}>Resetting sells every building at {pct(K.resetAssetFloor)} of book value, pays the debts and closes the company. Skills, expertise and your own money stay. The new company starts with {usd(startCash)} from your cash.</div>
       </div>

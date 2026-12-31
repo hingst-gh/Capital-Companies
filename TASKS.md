@@ -129,7 +129,8 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Services can be priced per city by the player (`setCityAskOffset`); products have one price across the realm (Drenin's rule)
 - [x] A selling price can be a fixed dollar amount (`setAskPrice`)
 - [x] Going price counts what makers used themselves at their ask; rivals price on the realm's real run rate per good (`market.runRate`, floor 60%); a player within 1% of a rival's own value counts as equal (`playerTieEdge`)
-- [ ] Goods sold to other businesses still earn a lone player 0 to 7% (target 10%): fixed company overhead of $100 a week weighs on cheap buildings, and integrated rivals buy little from outside at the going rate
+- [x] A computer-run buyer fills a player's offer first among offers within the tie band, instead of sharing the order by stock size (a one-building player got about 3%). Goods sold to businesses now earn a lone player 7 to 13%
+- [ ] Half-catalog median is 13.3%, above the 10% target: household goods 14 to 19%, stores and services 15 to 28%; K1 1.4%, F11 5.3%
 - [ ] Purchases for a building type land in its main city only; stores in other cities pay freight to bring stock over
 - [ ] Freight carriers as companies, land/air/sea legs, land and nodes
 ### Piece 5: physical rules

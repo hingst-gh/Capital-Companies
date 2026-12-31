@@ -146,9 +146,11 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     // Companies asking within the tie band share the order by what they have.
     while (offers[a].kind === 'company' && b < offers.length && offers[b].kind === 'company' && offers[b].score - offers[a].score <= K.priceTieBand * offers[a].score) b++;
     const group = offers.slice(a, b);
+    // A computer-run buyer gives a player's offer the sale at equal value, before it shares the rest among its own kind.
+    if (s.ai && group.length > 1) for (const o of group) if (o.run && !o.run.c.ai) take(o, rest);
     if (group.length > 1) {
       const total = group.reduce((x, o) => x + o.left, 0), pot = rest;
-      for (const o of group) take(o, Math.floor((pot * o.left) / total));
+      if (total > 0) for (const o of group) take(o, Math.floor((pot * o.left) / total));
     }
     for (const o of group) take(o, rest);
     a = b;

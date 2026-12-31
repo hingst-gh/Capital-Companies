@@ -1028,3 +1028,17 @@ describe('stock has a place', () => {
 function isStoreGood(c: GameState, id: ProductId): boolean {
   return c.facilities.some((f) => merchOf(f.recipe).includes(id));
 }
+
+describe('selling to businesses', () => {
+  it('lets a lone player sell a full building of an industrial good at the going price', () => {
+    const capex = RECIPES.M4.baseFacilityCapexCents;
+    const r = runBot('M4', strategies.standalone('M4'), 96, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+    const s = r.state;
+    // The follower bot only cuts price when stock piles up, so it never had to.
+    expect(s.policy.M4!.askOffset).toBeGreaterThanOrEqual(-0.02);
+    let made = 0, sold = 0;
+    for (let i = 0; i < 12; i++) { advance(s, 1); made += s.flows.M4?.produced ?? 0; sold += s.flows.M4?.sold ?? 0; }
+    expect(sold).toBeGreaterThan(made * 0.9);
+    for (const c of companiesOf(s)) assertBalanced(c.ledger);
+  }, 180_000);
+});

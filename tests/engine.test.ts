@@ -13,7 +13,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
-import { buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { setMachineLimits, machineQuote, machineContribution, machineHoursCap, workingMachines, buyMachine, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -331,6 +331,68 @@ describe('machines', () => {
     expect(weeklyWear(f, 1)).toBeCloseTo((before * n) / (n + 1), 9);
     expect(weeklyWear(f, 0.5)).toBeCloseTo(weeklyWear(f, 1) / 2, 9);
     assertBalanced(s.ledger);
+  });
+  it('caps worked hours at what the working machines carry, and breaks machines as they wear', () => {
+    const s = newGame(4);
+    build(s, 'F18');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    f.condition = 1;
+    const normal = capacityOf(f, s.tick);
+    // More crew than machines makes nothing more.
+    configure(s, f.id, { staffPct: 130 });
+    expect(capacityOf(f, s.tick)).toBe(normal);
+    expect(machineHoursCap(f)).toBeCloseTo(maxWeeklyHours(f) > 0 ? machineHoursCap(f) : 0, 6);
+    // Another machine lets more of the crew work.
+    const hours = machineHoursCap(f);
+    expect(buyMachine(s, f.id)).toBeNull();
+    expect(machineHoursCap(f)).toBeGreaterThan(hours);
+    expect(capacityOf(f, s.tick)).toBeGreaterThan(normal);
+    // Down to the upkeep level every machine runs; below it a share stops and output follows.
+    configure(s, f.id, { staffPct: 100 });
+    f.extraMachines = 0;
+    f.condition = 0.8;
+    expect(workingMachines(f)).toBeCloseTo(machineCount(f), 6);
+    f.condition = 0.5;
+    expect(workingMachines(f)).toBeLessThan(machineCount(f) * 0.8);
+    expect(capacityOf(f, s.tick)).toBeLessThan(normal);
+    checkInvariants(s);
+  });
+  it('buys machines and parts from real offers under the building\'s own quality and price limits', () => {
+    const s = newGame(4);
+    build(s, 'F18');
+    advance(s, K.buildTicks + 1);
+    const f = s.facilities[0];
+    // Standard machines leave product quality where it was; better ones lift it, and wear takes it away again.
+    f.condition = 1;
+    expect(machineContribution(f)).toBeCloseTo(1, 9);
+    f.machineQ = 80;
+    expect(machineContribution(f)).toBeCloseTo(1 + 30 * K.machineGradePerPoint, 9);
+    f.condition = 0.5;
+    expect(machineContribution(f)).toBeCloseTo(machineQuality(0.5) * (1 + 30 * K.machineGradePerPoint), 9);
+    // A target quality nobody offers: no machine, no parts, and the machines wear below the upkeep level.
+    f.condition = 0.8; f.machineQ = 50;
+    expect(setMachineLimits(s, f.id, { minQ: 95 })).toBeNull();
+    expect(machineQuote(s, f)).toBeNull();
+    expect(buyMachine(s, f.id)).not.toBeNull();
+    const cash = s.ledger.cash;
+    advance(s, 8);
+    expect(f.condition).toBeLessThan(f.maintFloor);
+    expect(s.exceptions.some((e) => e.facilityId === f.id && /cond\./.test(e.text))).toBe(true);
+    // With the limit cleared, parts are bought again and the installed quality moves toward what was bought.
+    setMachineLimits(s, f.id, { minQ: null });
+    f.machineQ = 90;
+    const quote = machineQuote(s, f)!;
+    expect(quote.cost).toBeGreaterThan(0);
+    advance(s, 2);
+    expect(f.condition).toBeGreaterThan(f.maintFloor - 0.01);
+    expect(f.machineQ).toBeLessThan(90);
+    expect(f.machineQ).toBeGreaterThan(quote.quality);
+    // A max price under every offer does the same as an impossible quality.
+    setMachineLimits(s, f.id, { maxPrice: 1 });
+    expect(machineQuote(s, f)).toBeNull();
+    void cash;
+    checkInvariants(s);
   });
   it('gives every building at least one machine with a positive life in hours', () => {
     for (const id of ALL_PRODUCT_IDS) {

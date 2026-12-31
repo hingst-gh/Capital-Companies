@@ -93,6 +93,8 @@ export const K = {
    * 1 - (share of life used) ^ exponent. 1 is linear; 2 holds quality early and drops it late.
    */
   machineQualityExponent: 2,
+  /** Each point of machine quality above or below standard moves the machines' share of product quality by this much. */
+  machineGradePerPoint: 0.01,
   /** Most extra machines a building has room for, as a multiple of its normal set. */
   machineMaxMultiple: 3,
   defaultMaintFloor: 0.8,

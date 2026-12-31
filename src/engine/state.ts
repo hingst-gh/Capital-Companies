@@ -29,6 +29,11 @@ export interface Facility {
   automation: number;
   /** Machines bought beyond the building's normal set. They spread the same hours over more machines. */
   extraMachines: number;
+  /** Average quality of the machines installed. A new building comes with standard ones. */
+  machineQ?: number;
+  /** This building's own limits when it buys machines or parts: lowest quality to accept, highest price per unit in cents. */
+  machineMinQ?: number;
+  machineMaxPrice?: number;
   stance: Stance;
   paused: boolean;
   /** Machinery condition, 0 to 1. */

@@ -4,9 +4,10 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
+import { buyEquipment, machineQuote } from './tick.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, capexFor, creditAvailable, machineCount, machineUnitCost, normalMachines, upgradeCost } from './company.ts';
+import { bestCityFor, automationCost, automationOf, capexFor, creditAvailable, machineCount, normalMachines, unitsPerMachine, upgradeCost } from './company.ts';
 
 type Result = string | null;
 
@@ -76,14 +77,31 @@ export function buyMachine(s: GameState, id: number): Result {
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (machineCount(f) >= normalMachines(f.recipe, f.level) * K.machineMaxMultiple) return 'No room for more machines';
-  const cost = machineUnitCost(s, f);
-  if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
-  post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  // A machine is units of the building's equipment product, bought from real offers under this building's own limits.
+  const quote = machineQuote(s, f);
+  if (!quote) return 'No machine on offer meets this building\'s target quality and max price';
+  if (!pay(s, quote.cost)) return 'Not enough cash or credit: needs $' + Math.round(quote.cost / 100).toLocaleString();
+  const got = buyEquipment(s, f, Math.max(1, Math.round(unitsPerMachine(f.recipe, f.level) * 1000)));
+  const cost = got.cost;
+  if (cost <= 0) return 'No machine could be bought';
+  post(s.ledger, { ppe: cost, inventory: -cost });
+  // The cash left as a purchase of goods; it is really money invested in the building.
+  s.cf.operating += cost; s.cf.investing -= cost;
   f.book += cost;
-  // A new machine joins a worn set: the set's average condition rises.
+  // A new machine joins a worn set: the set's average condition and quality move toward it.
   const n = machineCount(f);
   f.condition = (f.condition * n + 1) / (n + 1);
+  f.machineQ = ((f.machineQ ?? K.marketQuality) * n + got.quality) / (n + 1);
   f.extraMachines = (f.extraMachines ?? 0) + 1;
+  return null;
+}
+
+/** A building's own limits for the machines and parts it buys. Null clears a limit. Internal setting: applies from the next purchase. */
+export function setMachineLimits(s: GameState, id: number, patch: { minQ?: number | null; maxPrice?: number | null }): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (patch.minQ !== undefined) { if (patch.minQ === null || patch.minQ <= 0) delete f.machineMinQ; else f.machineMinQ = Math.min(100, patch.minQ); }
+  if (patch.maxPrice !== undefined) { if (patch.maxPrice === null || patch.maxPrice <= 0) delete f.machineMaxPrice; else f.machineMaxPrice = Math.round(patch.maxPrice); }
   return null;
 }
 

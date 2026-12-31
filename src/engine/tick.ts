@@ -18,7 +18,7 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { machineContribution, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -548,7 +548,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
-  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * machineQuality(f.condition)
+  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * machineContribution(f)
     + (w.labor ?? 0) * K.stanceSkill[f.stance] + siteW * f.site + (w.agChem ?? 0) * chem);
   if (carried) {
     out.cost += carried.cost;
@@ -574,10 +574,43 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   void T;
 }
 
+/** A building's own limits for machines and parts. */
+export function machineLimits(f: Facility): BuyLimit {
+  return { maxPrice: f.machineMaxPrice, minQ: f.machineMinQ };
+}
+/** Buys machines or parts for a building from real offers, delivered to its city. Cash leaves; the caller books what they become. */
+export function buyEquipment(s: GameState, f: Facility, milli: number): Holding {
+  return buy(s, RECIPES[f.recipe].maintenanceOemId, milli, machineLimits(f), undefined, f.city ?? 0);
+}
+/** What one more machine would cost this building today from the offers within its limits, or null when none can supply it. */
+export function machineQuote(s: GameState, f: Facility): { cost: number; quality: number } | null {
+  const oem = RECIPES[f.recipe].maintenanceOemId;
+  let left = Math.max(1, Math.round(unitsPerMachine(f.recipe, f.level) * 1000)), cost = 0, q = 0;
+  const want = left;
+  for (const o of inputOffers(s, oem, f.city ?? 0)) {
+    if (left <= 0) break;
+    if (!offerPasses(oem, o, machineLimits(f))) continue;
+    const n = Math.min(left, o.left);
+    cost += valueOf(n, o.unit + o.freight); q += n * o.quality; left -= n;
+  }
+  return left > 0 ? null : { cost, quality: q / want };
+}
 function maintain(s: GameState, f: Facility): void {
   if (f.buildTicksLeft > 0 || f.condition >= f.maintFloor) return;
   const oem = RECIPES[f.recipe].maintenanceOemId;
   const delta = f.maintFloor - f.condition;
+  if (!s.ai && RECIPES[oem].storable) {
+    // Repairs are parts of the building's equipment product, bought from real offers under this building's own limits.
+    const set = machineCount(f) * unitsPerMachine(f.recipe, f.level) * 1000;
+    const got = buyEquipment(s, f, Math.max(1, Math.round(delta * set)));
+    if (got.qty <= 0) return;
+    post(s.ledger, { maintenance: got.cost, inventory: -got.cost });
+    sitePnlOf(f).maintenance += got.cost;
+    const renewed = Math.min(1 - f.condition, got.qty / set);
+    f.machineQ = (f.machineQ ?? K.marketQuality) * (1 - renewed) + got.quality * renewed;
+    f.condition += renewed;
+    return;
+  }
   let cost = Math.round(delta * machineCount(f) * machineUnitCost(s, f));
   let done = delta;
   const budget = spendable(s);
@@ -757,7 +790,7 @@ function produce(run: Run, tick: number): void {
     if (f.buildTicksLeft === 0 && f.condition < f.maintFloor - 0.02)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,
-        note: 'Repairs could not reach the floor because cash ran short. Quality and output fall.' });
+        note: 'Repairs could not reach the upkeep level: cash ran short, or no parts on offer met this building\'s machine quality and max price. Worn machines break, so fewer hours get worked and quality falls.' });
   }
 }
 
@@ -999,7 +1032,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const part = total > 0 ? capacityOf(f, tick) / total : 0;
       f.lastUtil = total > 0 ? used / total : 0;
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
-      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * machineQuality(f.condition) + (w.labor ?? 0) * K.stanceSkill[f.stance]
+      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * machineContribution(f) + (w.labor ?? 0) * K.stanceSkill[f.stance]
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
       f.lastQuality = c.ai ? Math.max(0, q - K.aiQualityGap) : q;
       const site = sitePnlOf(f);

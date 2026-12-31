@@ -915,9 +915,27 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <div className="ctl"><span><span className="t1">Automation</span><span className="t2">each level cuts hours per unit {pct(K.automationHoursCut)}{auto >= K.automationMaxLevel && ' · maxed'}</span>{auto < K.automationMaxLevel && <span className="cost">+ costs ${k(E.automationCost(f.recipe, f.level))}</span>}</span>
           <span /><span className="v">{auto} of {K.automationMaxLevel}</span>
           <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0} onClick={() => act(E.automate(s, f.id))}>+</button></div>
-        <div className="ctl"><span><span className="t1">Machines</span><span className="t2">{Math.round((1 - f.condition) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used each · wears {pct(E.weeklyWear(f, 1), 2)} a week at full use</span><span className="cost">+ costs ${k(E.machineUnitCost(s, f))}</span></span>
-          <span /><span className="v" style={{ lineHeight: 1.25 }}>{E.machineCount(f)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>quality {pct(E.machineQuality(f.condition))}</span></span>
-          <button className="step" aria-label="Buy a machine" disabled={f.buildTicksLeft > 0 || E.machineCount(f) >= E.normalMachines(f.recipe, f.level) * K.machineMaxMultiple} onClick={() => act(E.buyMachine(s, f.id))}>+</button></div>
+        {(() => {
+          const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(s, f);
+          const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
+          const mq = f.machineQ ?? K.marketQuality, pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * 0.02));
+          const offers = E.inputOffers(s, oem, f.city ?? 0), ok = offers.filter((o) => E.offerPasses(oem, o, E.machineLimits(f)));
+          const cheapest = offers.length ? Math.min(...offers.map((o) => o.unit + o.freight)) : RECIPES[oem].referenceUnitPriceCents;
+          return (
+            <>
+              <div className="ctl"><span><span className="t1">Machines · {RECIPES[oem].name}</span><span className="t2">{working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''} · {Math.round((1 - f.condition) * life).toLocaleString()} of {Math.round(life).toLocaleString()} h used each · wears {pct(E.weeklyWear(f, 1), 2)} a week at full use</span>{quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>}</span>
+                <span /><span className="v" style={{ lineHeight: 1.25 }}>{all}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>Q{mq.toFixed(0)} · gives {pct(E.machineContribution(f))}</span></span>
+                <button className="step" aria-label="Buy a machine" disabled={!quote || f.buildTicksLeft > 0 || all >= E.normalMachines(f.recipe, f.level) * K.machineMaxMultiple} onClick={() => act(E.buyMachine(s, f.id))}>+</button></div>
+              <div className="ctl"><span><span className="t1">Machine target Q</span><span className="t2">lowest quality of machine or part this building buys · {ok.length} of {offers.length} offers in reach · installed Q{mq.toFixed(0)}, standard is Q{K.marketQuality}</span></span>
+                <button className="step" aria-label="Lower machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) - 5 }))}>−</button><span className="v">{f.machineMinQ ? `Q${f.machineMinQ}` : 'any'}</span>
+                <button className="step" aria-label="Raise machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) + 5 }))}>+</button></div>
+              <div className="ctl"><span><span className="t1">Machine max price</span><span className="t2">most this building pays per unit of {RECIPES[oem].name}, delivered · cheapest offer now {price2(cheapest)}</span></span>
+                <button className="step" aria-label="Lower machine max price" onClick={() => act(E.setMachineLimits(s, f.id, { maxPrice: f.machineMaxPrice === undefined ? Math.ceil((cheapest * 1.02) / pstep) * pstep : f.machineMaxPrice - pstep }))}>−</button><span className="v">{f.machineMaxPrice === undefined ? 'any' : price2(f.machineMaxPrice)}</span>
+                <button className="step" aria-label="Raise machine max price" onClick={() => act(f.machineMaxPrice === undefined ? null : E.setMachineLimits(s, f.id, { maxPrice: f.machineMaxPrice + pstep }))}>+</button></div>
+              {f.machineMaxPrice !== undefined && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineLimits(s, f.id, { maxPrice: null }))}>clear the max price</button></div>}
+            </>
+          );
+        })()}
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
           <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>

@@ -135,3 +135,13 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [ ] Freight carriers as companies, land/air/sea legs, land and nodes
 ### Piece 5: physical rules
 
+### Machines as products (Drenin, 2026-12-30)
+- [x] Machines and repair parts are units of the recipe's equipment product, bought from real offers with freight (`buyEquipment`, `machineQuote`); extra machines are capitalized, parts are expensed
+- [x] Each building keeps its installed machine quality (`machineQ`, standard Q50); machines' share of product quality = grade x wear curve (`machineContribution`, K.machineGradePerPoint 0.01)
+- [x] Worn machines break below the upkeep level and working machines cap worked hours; a normal set carries the normal crew (`workingMachines`, `machineHoursCap`, `staffedPct`)
+- [x] Per-building machine target quality and max price (`setMachineLimits`), shown with broken machines and hours carried on the building screen
+- [ ] A new building still comes with standard Q50 machines inside the build price; they are not bought from offers
+- [ ] Computer-run companies still pay upkeep as cash and do not buy real machines, so a player who makes machinery has no rival customers yet
+- [ ] Enterprise SaaS as a weekly top-up to an office's computers (Drenin: a top-up, not a replacement)
+- [ ] "Where to build" view: demand, supply, gap, price, wage, free labor and return by city and by product
+

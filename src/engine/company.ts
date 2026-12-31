@@ -28,6 +28,32 @@ export function levelScale(level: number): number {
 export function conditionFactor(condition: number): number {
   return Math.min(1, 0.4 + 0.75 * condition);
 }
+/** Machines still working. Worn machines break: all run down to 80% condition, then a growing share stops. */
+export function workingMachines(f: Facility): number {
+  return machineCount(f) * conditionFactor(f.condition);
+}
+/** Worker hours a week the working machines can carry. A normal set in good repair carries the normal crew. */
+export function machineHoursCap(f: Facility): number {
+  return (workingMachines(f) / normalMachines(f.recipe, f.level)) * normalCrew(f.recipe, f.level) * K.hoursPerEmployeeWeek;
+}
+/** Staffing, in percent of normal, that actually has a machine to work at. */
+export function staffedPct(f: Facility): number {
+  const cap = (100 * workingMachines(f)) / (normalMachines(f.recipe, f.level) * countOf(f));
+  return Math.min(staffPctOf(f) * (f.laborFill ?? 1), cap);
+}
+/** Units of the equipment product in one machine of a building. */
+export function unitsPerMachine(recipe: ProductId, level: number): number {
+  const oem = RECIPES[RECIPES[recipe].maintenanceOemId];
+  return machineSetValue(recipe, level) / normalMachines(recipe, level) / oem.referenceUnitPriceCents;
+}
+/** How much better or worse than standard the installed machines are: 1 at standard quality. */
+export function machineGrade(f: Facility): number {
+  return Math.max(0.3, 1 + ((f.machineQ ?? K.marketQuality) - K.marketQuality) * K.machineGradePerPoint);
+}
+/** The machines' share of product quality: their grade, cut by wear. */
+export function machineContribution(f: Facility): number {
+  return machineQuality(f.condition) * machineGrade(f);
+}
 export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
@@ -139,7 +165,7 @@ export function normalCrew(recipe: ProductId, level: number): number {
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffPctOf(f) * (f.laborFill ?? 1)) * (f.laborValue ?? 1) * conditionFactor(f.condition) * seasonFactor(f.recipe, tick));
+  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick));
 }
 
 export function weeklyWages(f: Facility): number {

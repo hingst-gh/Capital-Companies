@@ -109,6 +109,42 @@ describe('a world as rows', () => {
     expect(packed(back) === packed(s)).toBe(true);
   });
 
+  it('keeps shares in thousandths, bond offers, standing orders, bonds companies hold and past takeovers', () => {
+    // A saved game with a takeover and a founder who holds shares and a bond, in which another player's company now sells the player's a bond.
+    const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);
+    E.post(s.ledger, { cash: 90_000_000_00, revenue: -90_000_000_00 }, s.cf, 'operating');
+    for (const c of [s, other]) { c.credit = E.newCreditFile(s.tick); c.credit.grade = 3; }
+    other.ai!.player = true;
+    const order = { minCouponBp: 100, worstGrade: 5 as const, minFace: 0, maxFace: 10_000_000_00, maxTerm: 240, limit: 300_000_00, perIssuer: 300_000_00 };
+    expect(E.setBondOrder(s, order)).toBeNull();
+    expect(E.issueBond(other, { face: 1_000_000_00, termTicks: 240, couponBp: 700, mode: 'partial' })).toBeNull();
+    book.pool.weekLeft = 0; // the investors have nothing left for it this week
+    E.settleOffers(s, s.tick);
+    const listing = book.listings.find((x) => x.key !== 'you' && x.key !== key)!;
+    listing.issued = { tick: s.tick, n: 1234 };
+    E.assertCapitalConserved(s);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    expect(rows.world.schema).toBe(E.SAVE_SCHEMA);
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    // The book is everybody's, the order and the bonds are the company's, and the founder's own securities are the founder's.
+    expect(shared.capital).toEqual(JSON.parse(JSON.stringify(book)));
+    expect(back.capital!.offers).toMatchObject([{ issuer: key, size: 1_000_000_00, face: 700_000_00 }]);
+    expect(back.capital!.bonds.at(-1)!.held.companies).toEqual({ you: 300_000_00 });
+    expect(back.capital!.takeovers).toHaveLength(1);
+    expect(back.capital!.listings.find((x) => x.key === listing.key)!.issued).toEqual({ tick: s.tick, n: 1234 });
+    expect(mine.bondOrder).toEqual({ ...order, spent: 300_000_00 });
+    expect(Object.values(mine.bondsOwned as object)).toEqual([{ face: 300_000_00, cost: 300_000_00 }]);
+    expect((mine.ledger as Record<string, number>).bondsHeld).toBe(300_000_00);
+    expect(person.personal).toEqual(JSON.parse(JSON.stringify(s.personal)));
+    expect(Object.keys(s.personal.portfolio!.shares).length).toBeGreaterThan(0);
+    for (const k of ['bondOrder', 'bondsOwned']) expect(shared).not.toHaveProperty(k);
+    // Loading a world stored in today's shape converts nothing again, and it plays on the same.
+    E.advance(s, 13); E.advance(back, 13);
+    expect(packed(back) === packed(s)).toBe(true);
+    E.assertCapitalConserved(back);
+  });
+
   it('has one row for the world, one for each company and one for each founder', () => {
     const s = played(1, 5), rows = toRows(s);
     expect(rows.companies.map((c) => c.id)).toEqual(E.companiesOf(s).map(rowIdOf));

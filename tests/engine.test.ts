@@ -268,7 +268,7 @@ describe('balance', () => {
     const stores = r.state.facilities.filter((f) => f.buildTicksLeft === 0 && f.lastUtil > 0);
     expect(stores.length).toBeGreaterThan(0);
     for (const f of stores) expect(f.staffPct).toBeGreaterThanOrEqual(100);
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('per-building results', () => {

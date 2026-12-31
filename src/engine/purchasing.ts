@@ -1,6 +1,6 @@
 /**
  * What the purchasing phase of a tick shares between all buyers: one ranked list of every company's stock for each product and
- * city of delivery, and the order in which the companies get to buy from it.
+ * city of delivery, and the week's draw that puts people's companies in line.
  */
 import type { ProductId } from '../data/recipes.ts';
 
@@ -79,17 +79,17 @@ function hash(text: string): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 /**
- * The order in which companies buy in a week: lower `groupOf` first, and within a group a shuffle that changes every week, so
- * nobody is always first in line for the cheap stock. It is worked out from the week, the `phase` (so that luck in one phase
- * does not carry over to the next) and each company's key, never from chance, and where a company stands in the list does not
- * matter. Companies that share a key are told apart by which of them comes first in the list.
+ * Puts companies in an order that changes every week. It is worked out from the week, the `phase` (so that luck in one phase does
+ * not carry over to the next) and each company's key, never from chance, and where a company stands in the list does not matter.
+ * Companies that share a key are told apart by which of them comes first in the list.
  */
-export function buyingOrder<T>(companies: readonly T[], tick: number, phase: string, keyOf: (x: T) => string, groupOf: (x: T) => number = () => 0): T[] {
+export function weeklyDraw<T>(companies: readonly T[], tick: number, phase: string, keyOf: (x: T) => string): T[] {
+  if (companies.length < 2) return [...companies];
   const seen = new Map<string, number>();
   return companies.map((x) => {
     const name = keyOf(x), nth = seen.get(name) ?? 0;
     seen.set(name, nth + 1);
     const key = `${name}#${nth}`;
-    return { x, key, group: groupOf(x), draw: hash(`${tick}:${phase}:${key}`) };
-  }).sort((a, b) => a.group - b.group || a.draw - b.draw || (a.key < b.key ? -1 : 1)).map((e) => e.x);
+    return { x, key, draw: hash(`${tick}:${phase}:${key}`) };
+  }).sort((a, b) => a.draw - b.draw || (a.key < b.key ? -1 : 1)).map((e) => e.x);
 }

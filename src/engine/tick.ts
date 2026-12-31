@@ -16,7 +16,7 @@ import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, zeroSitePnl } from './state.ts';
 import type { CityEconomy, Government } from './economy.ts';
-import type { BuyLimit, Facility, Flow, GameState, Holding } from './state.ts';
+import type { BuyLimit, Facility, Flow, GameState, Holding, Trade } from './state.ts';
 import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
@@ -35,7 +35,8 @@ import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
-import { OfferIndex } from './purchasing.ts';
+import { OfferIndex, weeklyDraw } from './purchasing.ts';
+import { keyOf } from './credit.ts';
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -69,6 +70,8 @@ export function importUnitPrice(id: ProductId): number {
 let activeRuns: Run[] | null = null;
 /** Their offers, ranked once and shared by every buyer. Set with `activeRuns`. */
 let offerIndex: OfferIndex | null = null;
+/** Where this week's trades between companies are written down. Set with `activeRuns`. */
+let tradeLog: Trade[] = [];
 /** For the computer-run company now producing: how much of each service it uses it leaves to better-value makers. */
 let serviceYield: Map<ProductId, number> | null = null;
 
@@ -191,7 +194,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   if (want <= 0) return got;
   const fl = flowOf(s, id);
   if (stat) stat.skipped += countRuledOut(s, id, lim, to);
-  const offers = walkOffers(s, id, lim, to), sold = new Set<Run>();
+  const offers = walkOffers(s, id, lim, to), sold = new Map<InputOffer, number>();
   let budget = spendable(s);
   let rest = want;
   const take = (o: InputOffer, ask: number): void => {
@@ -204,7 +207,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     noteHaul(s, carried, id, o.kind === 'company' ? o.city : undefined, to);
     if (o.run) {
       noteSale(sellStock(o.run, id, q, o.unit, o.city ?? to), id, cost, o.quality);
-      sold.add(o.run);
+      sold.set(o, (sold.get(o) ?? 0) + q);
       o.run.soldLocal[`x:${id}`] = (o.run.soldLocal[`x:${id}`] ?? 0) + q;
       fl.direct = (fl.direct ?? 0) + q;
     }
@@ -216,18 +219,27 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   };
   for (let first = offers.peek(); first && rest > 0; first = offers.peek()) {
     offers.next();
-    const group = [first];
+    let group = [first];
     // Companies asking within the tie band share the order by what they have.
     if (first.kind === 'company') for (let o = offers.peek(); o?.kind === 'company' && o.score - first.score <= K.priceTieBand * first.score; o = offers.peek()) { group.push(o); offers.next(); }
-    // A computer-run buyer gives a player's offer the sale at equal value, before it shares the rest among its own kind.
-    if (s.ai && group.length > 1) for (const o of group) if (o.run && !o.run.c.ai) take(o, rest);
-    if (group.length > 1) {
-      const total = group.reduce((x, o) => x + o.left, 0), pot = rest;
-      if (total > 0) for (const o of group) take(o, Math.floor((pot * o.left) / total));
+    if (group.length > 1) group = drawPeople(group, (o) => o.run);
+    const share = (among: InputOffer[]): void => {
+      const total = among.reduce((x, o) => x + o.left, 0), pot = rest;
+      if (total > 0) for (const o of among) take(o, Math.floor((pot * o.left) / total));
+    };
+    // A computer-run buyer gives players' offers the sale at equal value, before it shares the rest among its own kind.
+    if (s.ai && group.length > 1) {
+      const people = group.filter((o) => o.run && !o.run.c.ai);
+      if (new Set(people.map((o) => o.run)).size > 1) share(people);
+      for (const o of people) take(o, rest);
     }
+    if (group.length > 1) share(group);
     for (const o of group) take(o, rest);
   }
-  for (const run of sold) offerIndex?.refresh(id, run.at);
+  for (const [o, units] of sold) {
+    offerIndex?.refresh(id, o.run!.at);
+    tradeLog.push({ tick: s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, quality: o.quality, market: priceOf(s, id) });
+  }
   if (got.cost > 0) post(s.ledger, { inventory: got.cost, cash: -got.cost }, s.cf, 'operating');
   return got;
 }
@@ -963,8 +975,8 @@ function exchangeAllowance(s: GameState, id: ProductId, tick: number): number {
   return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * (s.ai ? K.aiCustomGrowth : K.customGrowth) + cap * (s.ai ? K.aiCustomStart : K.customStart));
 }
 interface Run {
-  /** Its place in the week's list of companies. */
-  at: number;
+  /** Its place in the week's list of companies, and in this week's draw between tied sellers. */
+  at: number; draw: number;
   c: GameState; pretaxBefore: number; needs: Map<ProductId, number>; par: Map<ProductId, number>; own: Map<ProductId, number>;
   pool: Pool; local: LocalMade; revenue: number;
   /** Sales this week by `city:product`, or `x:product` for sales to other companies. */
@@ -985,14 +997,14 @@ export function linkRealm(s: GameState): void {
   for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
 }
 
-/** A copy for saving: computer-run companies drop the realm data they share with the player. */
+/** A copy for saving: computer-run companies drop the realm data they share with the player, and the week's trades stay behind. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, trades: undefined, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 // 1. Quote activation and timers.
 function begin(c: GameState, at: number): Run {
-  const run: Run = { at, c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0, soldLocal: {}, joint: false };
+  const run: Run = { at, draw: 0, c, pretaxBefore: pretaxIncome(c.ledger), needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: 0, soldLocal: {}, joint: false };
   c.flows = {};
   c.exceptions = [];
   for (const id of Object.keys(c.policy) as ProductId[]) {
@@ -1031,6 +1043,22 @@ function begin(c: GameState, at: number): Run {
     c.exceptions.push({ level: 'warn', role: 'COO', text: `Over the Complexity cap · labor counts for ${Math.round(value * 100)}%`,
       note: `The company runs at ${Math.round(cu.ratio * 100)}% of what its managers can handle. Every building makes less, and admin overhead is up.` });
   return run;
+}
+
+/**
+ * The companies in the order they buy in: those people run, by the week's draw, so that nobody is always first at the cheap
+ * stock; then the computer-run ones as they are listed. A company buys its inputs and produces in one go, so what it makes is on
+ * offer that same week only to those after it.
+ */
+function buyersInLine(runs: Run[], tick: number, phase: string): Run[] {
+  return [...weeklyDraw(runs.filter((r) => !r.c.ai), tick, phase, (r) => keyOf(r.c)), ...runs.filter((r) => r.c.ai)];
+}
+/** Offers of equal value, with those of the companies people run put in the week's draw order among themselves. The rest keep their places. */
+function drawPeople<T>(offers: T[], runOf: (o: T) => Run | undefined): T[] {
+  const byPerson = (o: T): boolean => { const r = runOf(o); return !!r && !r.c.ai; };
+  const people = offers.filter(byPerson).sort((a, b) => runOf(a)!.draw - runOf(b)!.draw);
+  let k = 0;
+  return offers.map((o) => (byPerson(o) ? people[k++] : o));
 }
 
 // 2-4. Sourcing, production and maintenance.
@@ -1466,11 +1494,15 @@ function governmentBuys(s: GameState, runs: Run[], tick: number): void {
       for (let a = 0; a < ranked.length && money > 0;) {
         let b = a + 1;
         while (b < ranked.length && ranked[b].score - ranked[a].score <= K.priceTieBand * ranked[a].score) b++;
-        // At equal value a player is served first; the others share by what they have.
-        const group = ranked.slice(a, b);
-        for (const x of group) if (!x.o.run.c.ai) take(x, money);
-        const total = group.reduce((n, x) => n + x.o.left, 0), pot = money;
-        if (total > 0) for (const x of group) take(x, (pot * x.o.left) / total);
+        // At equal value players are served first, sharing by what they have; then the others do the same.
+        const group = drawPeople(ranked.slice(a, b), (x) => x.o.run), people = group.filter((x) => !x.o.run.c.ai);
+        const share = (among: typeof group): void => {
+          const total = among.reduce((n, x) => n + x.o.left, 0), pot = money;
+          if (total > 0) for (const x of among) take(x, (pot * x.o.left) / total);
+        };
+        if (new Set(people.map((x) => x.o.run)).size > 1) share(people);
+        for (const x of people) take(x, money);
+        share(group);
         for (const x of group) take(x, money);
         a = b;
       }
@@ -1539,7 +1571,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
     for (let a = 0; a < offers.length && remaining > 0;) {
       let b = a + 1;
       while (b < offers.length && offers[b].score - offers[a].score <= K.priceTieBand * offers[a].score) b++;
-      const group = offers.slice(a, b);
+      const group = drawPeople(offers.slice(a, b), (o) => runs[o.r]);
       const total = group.reduce((x, o) => x + o.left, 0);
       const pot = remaining;
       for (const o of group) remaining -= sellTo(o, Math.floor((pot * o.left) / total), false);
@@ -1575,7 +1607,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
  */
 function stockShelves(runs: Run[], tick: number): void {
   const wants: { run: Run; id: ProductId; store: ProductId; left: number }[] = [];
-  for (const run of runs) for (const [id, by] of merchTargets(run.c, tick)) {
+  for (const run of buyersInLine(runs, tick, 'shelves')) for (const [id, by] of merchTargets(run.c, tick)) {
     let have = (run.c.inv[id]?.qty ?? 0) - (run.par.get(id) ?? 0);
     for (const [store, target] of by) {
       const want = target - Math.max(0, have);
@@ -1635,9 +1667,9 @@ export function brandLiftOf(c: GameState, id: ProductId): number {
  * they pull shoppers to that seller for the good, and all sellers' campaigns together raise how much of
  * the household need the good fills.
  */
-function runCampaigns(s: GameState, runs: Run[]): void {
+function runCampaigns(s: GameState, runs: Run[], tick: number): void {
   const total: Partial<Record<ProductId, number>> = {};
-  for (const run of runs) {
+  for (const run of buyersInLine(runs, tick, 'campaigns')) {
     const c = run.c;
     for (const id of Object.keys(c.policy) as ProductId[]) {
       const budget = c.policy[id]!.adBudget ?? 0;
@@ -1809,6 +1841,7 @@ function close(run: Run, tick: number): void {
 
 export function advanceTick(s: GameState): void {
   const tick = s.tick + 1;
+  s.trades = [];
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
   haulBook(s);
   linkRealm(s);
@@ -1831,12 +1864,13 @@ export function advanceTick(s: GameState): void {
   linkRealm(s);
   for (const run of runs) run.par = parTargets(run.c, tick);
   planHaul(s, runs.map((r) => r.c), tick);
-  activeRuns = runs; offerIndex = indexOffers(runs);
+  weeklyDraw(runs, tick, 'sales', (r) => keyOf(r.c)).forEach((r, i) => { r.draw = i; });
+  activeRuns = runs; offerIndex = indexOffers(runs); tradeLog = s.trades;
   try {
-    for (const run of runs) { produce(run, tick); offerIndex.refreshAll(run.at); }
+    for (const run of buyersInLine(runs, tick, 'inputs')) { produce(run, tick); offerIndex.refreshAll(run.at); }
     stockShelves(runs, tick);
-    runCampaigns(s, runs);
-  } finally { activeRuns = null; offerIndex = null; serviceYield = null; }
+    runCampaigns(s, runs, tick);
+  } finally { activeRuns = null; offerIndex = null; tradeLog = []; serviceYield = null; }
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
   governmentBuys(s, runs, tick);

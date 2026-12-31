@@ -1,7 +1,7 @@
-/** The purchasing phase of a tick: the offers all buyers share, who gets to buy first, and the record of the week's trades. */
+/** The purchasing phase of a tick: the offers all buyers share, the week's draw, and the record of the week's trades. */
 import { describe, expect, it } from 'vitest';
-import type { Lot } from '../src/engine/index.ts';
-import { OfferIndex, buyingOrder } from '../src/engine/index.ts';
+import { OfferIndex, advance, advanceTick, companiesOf, exportSave, importSave, keyOf, newGame, packState, weeklyDraw } from '../src/engine/index.ts';
+import type { GameState, Lot } from '../src/engine/index.ts';
 
 describe('shared offers', () => {
   it('stay ranked as a fresh sort of every seller would rank them, whatever sells, arrives or changes price', () => {
@@ -23,28 +23,59 @@ describe('shared offers', () => {
   });
 });
 
-describe('the order companies buy in', () => {
+describe('the week\'s draw', () => {
   const names = ['Ash', 'Birch', 'Cedar', 'Elm', 'Fir'];
   it('gives everyone each place in line about equally often', () => {
     const weeks = 2000, seats = names.map(() => names.map(() => 0));
-    for (let t = 1; t <= weeks; t++) buyingOrder(names, t, 'inputs', (x) => x).forEach((x, i) => seats[names.indexOf(x)][i]++);
+    for (let t = 1; t <= weeks; t++) weeklyDraw(names, t, 'inputs', (x) => x).forEach((x, i) => seats[names.indexOf(x)][i]++);
     // 400 expected in each cell, with a spread of about 18.
     for (const n of seats.flat()) expect(Math.abs(n - weeks / names.length)).toBeLessThan(80);
   });
   it('comes from the week, the phase and the keys, not from the list', () => {
-    const at = (t: number, list = names, phase = 'inputs') => buyingOrder(list, t, phase, (x) => x);
+    const at = (t: number, list = names, phase = 'inputs') => weeklyDraw(list, t, phase, (x) => x);
     for (let t = 1; t <= 50; t++) expect(at(t, [...names].reverse())).toEqual(at(t));
     expect(new Set(Array.from({ length: 50 }, (_, t) => at(t).join())).size).toBeGreaterThan(30);
     expect(Array.from({ length: 50 }, (_, t) => at(t).join())).not.toEqual(Array.from({ length: 50 }, (_, t) => at(t, names, 'shelves').join()));
   });
-  it('shuffles inside a group only, and is fair to companies that share a key', () => {
-    const list = [{ k: 'you', g: 0, n: 0 }, { k: 'you', g: 0, n: 1 }, { k: 'Ash', g: 2, n: 2 }, { k: 'Elm', g: 1, n: 3 }];
+  it('is fair to companies that share a key', () => {
     let first = 0;
-    for (let t = 1; t <= 1000; t++) {
-      const o = buyingOrder(list, t, 'inputs', (x) => x.k, (x) => x.g);
-      expect(o.map((x) => x.g)).toEqual([0, 0, 1, 2]);
-      if (o[0].n === 0) first++;
-    }
+    for (let t = 1; t <= 1000; t++) if (weeklyDraw([0, 1], t, 'inputs', () => 'you')[0] === 0) first++;
     expect(Math.abs(first - 500)).toBeLessThan(70);
+  });
+});
+
+describe('the week\'s trades', () => {
+  it('are written down for one week, match both sides\' books and stay out of the save', () => {
+    const s = newGame(42);
+    for (let i = 0; i < 6; i++) {
+      advanceTick(s);
+      expect(s.trades!.length).toBeGreaterThan(0);
+      const sold: Record<string, number> = {}, bought: Record<string, number> = {};
+      for (const t of s.trades!) {
+        expect(t.tick).toBe(s.tick);
+        expect(t.seller).not.toBe(t.buyer);
+        for (const n of [t.units, t.price, t.market]) expect(Number.isSafeInteger(n) && n > 0).toBe(true);
+        sold[`${t.seller}:${t.product}`] = (sold[`${t.seller}:${t.product}`] ?? 0) + t.units;
+        bought[`${t.buyer}:${t.product}`] = (bought[`${t.buyer}:${t.product}`] ?? 0) + t.units;
+      }
+      for (const c of companiesOf(s)) for (const [id, fl] of Object.entries(c.flows)) {
+        expect(bought[`${keyOf(c)}:${id}`] ?? 0).toBe(fl.direct ?? 0);
+        expect(sold[`${keyOf(c)}:${id}`] ?? 0).toBeLessThanOrEqual(fl.sold);
+      }
+    }
+    expect(JSON.stringify(packState(s))).not.toContain('"trades"');
+    expect(packState(s).trades).toBeUndefined();
+    const back = importSave(exportSave(s)) as GameState;
+    expect(back.trades).toBeUndefined();
+    // A game that was saved and loaded goes on exactly as one that was not.
+    advance(s, 3); advance(back, 3);
+    expect(back.trades).toEqual(s.trades);
+    expect(JSON.stringify(packState(back))).toBe(JSON.stringify(packState(s)));
+  });
+  it('and the whole week are the same in two runs from the same state', () => {
+    const run = (): GameState => { const s = newGame(9); advance(s, 30); return s; };
+    const a = run(), b = run();
+    expect(a.trades).toEqual(b.trades);
+    expect(JSON.stringify(packState(a))).toBe(JSON.stringify(packState(b)));
   });
 });

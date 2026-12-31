@@ -248,6 +248,20 @@ export function companyNameRefusal(name: string): string | null {
     : !/^[\p{L}\p{Nd} &.,'-]+$/u.test(name) ? "A company name can use letters, digits, spaces and & . , ' -"
     : null;
 }
+/** One sale of stored goods from a company to another. Freight, which the buyer pays the carriers, is not in it. */
+export interface Trade {
+  tick: number;
+  /** The two companies, by their names in the capital books (`keyOf`). */
+  seller: string; buyer: string;
+  product: ProductId;
+  /** In milli-units, as all quantities. */
+  units: number;
+  /** Whole cents per unit, before freight. */
+  price: number;
+  quality: number;
+  /** The going price that week for standard quality, in whole cents per unit. */
+  market: number;
+}
 /** What the player's company is called. The capital books keep calling it 'you' (see `keyOf`), so a new name changes nothing there. */
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
@@ -363,6 +377,8 @@ export interface GameState {
   /** Buying limits by `buildingType:input`. */
   buyLimits?: Record<string, BuyLimit>;
   lastAdminRate: number;
+  /** On the realm: this week's sales between companies. Emptied as each week starts, and not saved. */
+  trades?: Trade[];
 }
 
 export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number } = {}): GameState {

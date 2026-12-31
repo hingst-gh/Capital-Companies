@@ -41,6 +41,7 @@ const SHARED: Record<keyof World, true> = {
   schema: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
   wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
   basketGap: true, popBase: true, popExtra: true, standIns: true,
+  trades: true, // for the compiler: `packState` leaves the week's trades out
 };
 const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);
 /** What belongs to the person and not to the company. Computer-run companies have a `personal` too, but nobody behind it, so it stays with them. */

@@ -405,17 +405,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Multiplayer server
 - [x] 1. Input checks and a tick that one bad order cannot break: every player order checks its arguments (`src/engine/validate.ts`) and refuses a bad one without changing anything; `tryAdvanceTick` (`src/engine/guard.ts`) runs a week on a copy, checks the books and every number, and keeps the week before if it fails; `tests/hostile.test.ts` sends hostile values to every order and fails when a new order is not on its list
-- [ ] 2. Per-player view that hides other companies' private data
-- [ ] 3. Fair order for purchases instead of first in line
-- [ ] 4. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
-- [ ] 5. Many human companies in one world
+- [x] 2. Fair order for purchases and a shared offer index: one ranked list of offers per product and city for all buyers (`src/engine/purchasing.ts`); players' companies buy in an order drawn from the week and their keys, ahead of the computer-run ones, which keep their fixed order; players' offers tied at equal value share the sale by what they have; the week's sales between companies are listed in `trades` on the realm, which is not saved; `node scripts/bench-tick.ts` times a tick
+- [ ] 3. Many human companies in one world (split world from companies, stable company and founder ids)
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
-- [ ] 6. World stored in Postgres as rows
+- [ ] 4. Per-player view that hides other companies' private data
+- [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `budget` of `issueBond` or `owner` of `buyback`: those are the engine's own)
+- [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
+- [ ] 7. World stored in Postgres as rows
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
   - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
-- [ ] 7. Server with scheduled tick and announced order cutoff
-- [ ] 8. Cloud setup
+- [ ] 8. Server with scheduled tick and announced order cutoff
+- [ ] 9. Cloud setup
 
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)

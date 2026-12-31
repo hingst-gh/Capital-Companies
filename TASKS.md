@@ -383,3 +383,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Missing screens (wealth, investing, skills, reset, funding, land, settings)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
+
+## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
+- [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
+- [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders
+- [x] Eight of the owner's goals measured, never called met on too little data (`goals.ts`)
+- [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
+- [x] The report as text and as data, with the new money restart grants added (`report.ts`)
+- [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
+- [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them, today's game does not keep them
+- [ ] Many human companies: the adapter and the engine know one; the goals that compare founders stay without enough data until then
+- [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
+- [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters

@@ -33,7 +33,7 @@ export interface Facility {
    * The machines installed, each group wearing on its own: how many, their quality, their condition 0 to 1.
    * Present on a player's building, which is built empty. `condition` and `machineQ` are then the pooled averages.
    */
-  machines?: { n: number; q: number; c: number }[];
+  machines?: { n: number; q: number; c: number; /** What one of them cost, in cents. */ v?: number }[];
   /**
    * Enterprise SaaS for a building that runs on computers: percent more hours than its working computers carry that it may
    * cover with rented seats, and the Employees' worth of seats live this week. A top-up, never a stand-in for computers.

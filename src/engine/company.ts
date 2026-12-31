@@ -82,12 +82,13 @@ export function machineContribution(f: Facility): number {
 /** Brings the pooled view in line with the machines: average condition and quality. Groups in the same condition merge. */
 export function poolMachines(f: Facility): void {
   if (!f.machines) return;
-  const out: { n: number; q: number; c: number }[] = [];
+  const out: NonNullable<Facility['machines']> = [];
   for (const m of [...f.machines].sort((a, b) => a.c - b.c)) {
     if (m.n <= 1e-9) continue;
     const last = out[out.length - 1];
     if (last && Math.abs(last.c - m.c) < 0.002) {
       const n = last.n + m.n;
+      if (last.v !== undefined || m.v !== undefined) last.v = ((last.v ?? m.v ?? 0) * last.n + (m.v ?? last.v ?? 0) * m.n) / n;
       last.q = (last.q * last.n + m.q * m.n) / n; last.c = (last.c * last.n + m.c * m.n) / n; last.n = n;
     } else out.push({ ...m });
   }
@@ -183,6 +184,8 @@ export function maxWeeklyHours(f: Facility): number {
 /** Staffing percent, tolerating saves made when buildings ran one to three shifts. */
 export function staffPctOf(f: Facility): number {
   const old = (f as unknown as { shifts?: number }).shifts;
+  // A building that has never been given a machine hires nobody: there is nothing to work at.
+  if (f.machines && !f.machines.some((m) => m.n > 0)) return 0;
   return f.staffPct ?? Math.min(K.staffMaxPct, (old ?? 1) * 100);
 }
 function bell(x: number, peak: number, width: number): number {

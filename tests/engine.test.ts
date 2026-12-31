@@ -13,7 +13,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { qualityMult } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
-import { setMachineLimits, machineQuote, machineContribution, machineHoursCap, workingMachines, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
+import { setMachineLimits, machineQuote, machineContribution, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
   assertBalanced(s.ledger);
@@ -501,6 +501,35 @@ describe('machines', () => {
     // A factory has no use for it.
     build(s, 'F18');
     expect(setSaas(s, s.facilities[1].id, 30)).not.toBeNull();
+    checkInvariants(s);
+  });
+  it('hires nobody while empty, and sells a machine only at a loss', () => {
+    const s = newGame(4);
+    buildEmpty(s, 'F18', 0);
+    advance(s, K.buildTicks + 3);
+    const f = s.facilities[0];
+    // No machines yet: no crew, no wages.
+    expect(headcount(f)).toBe(0);
+    expect(s.ledger.wages).toBe(0);
+    const n = normalMachines('F18', 1);
+    setMachineWant(s, f.id, n);
+    advance(s, 2);
+    expect(s.ledger.wages).toBeGreaterThan(0);
+    // Sell one: it fetches less than it cost, the shortfall is a loss, and it is not bought again.
+    const cost = f.machines![0].v!;
+    const cash = s.ledger.cash, book = f.book, loss = s.ledger.disposal;
+    const quote = machineResaleValue(s, f)!;
+    expect(quote).toBeLessThanOrEqual(Math.round(cost * K.machineResale));
+    expect(sellMachine(s, f.id)).toBeNull();
+    expect(s.ledger.cash - cash).toBe(quote);
+    expect(f.book).toBeLessThan(book);
+    expect(s.ledger.disposal).toBeGreaterThan(loss);
+    expect(machineCount(f)).toBeCloseTo(n - 1, 6);
+    expect(f.machineWant).toBe(n - 1);
+    advance(s, 2);
+    expect(machineCount(f)).toBeCloseTo(n - 1, 6);
+    while (machineCount(f) > 0.001) expect(sellMachine(s, f.id)).toBeNull();
+    expect(sellMachine(s, f.id)).not.toBeNull();
     checkInvariants(s);
   });
   it('gives every building at least one machine with a positive life in hours', () => {

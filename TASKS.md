@@ -432,6 +432,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
+- [x] Company page (`src/engine/companyView.ts`, `Company.tsx`, `tests/companyView.test.ts`): main figures in total or per share and the three statements of any listed company as of the last closed month, opened from INVEST, WEALTH and RIVALS; a private company shows only who it is (market share is left out: sales by product are not kept per month)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server

@@ -95,6 +95,26 @@ export const K = {
    * so three times as fast at the end with 2. The neglected life stays 1 / wearPerShiftTick weeks whatever this is; 0 is even wear.
    */
   wearAccel: 2,
+  /** A machine far above standard still wears at least this share of the base rate. */
+  wearMinFactor: 0.4,
+  /** One number per machine: its quality. A machine at this quality carries one rated machine's hours; a new standard one a little more. */
+  machineRatedQ: 40,
+  /** How hours follow quality: (quality / rated) ^ this. Under 1, so hours fall slowly at first and steeply near the end. */
+  machineHoursExp: 0.4,
+  /** At or under this quality a machine has broken for good. */
+  machineBrokenQ: 0.5,
+  /** Warn when a machine is this close to breaking. */
+  machineWarnQ: 8,
+  /** Full upkeep undoes this share of each week's wear, never all of it: a standard machine lasts about ten years kept, five neglected. */
+  machineUpkeepMaxUndo: 0.48,
+  /** Parts cost this share of the value of the wear they undo, so upkeep is cheaper than wearing machines out. */
+  machineRepairCostShare: 0.6,
+  /** A new player building's upkeep effort, 0 to 1. */
+  defaultUpkeep: 1,
+  /** What a dealer keeps when a machine is traded in or sold: the rest of its market value at its quality is paid. */
+  machineTradeInFee: 0.3,
+  /** A new building replaces machines that fall under this quality, when it can buy better within its limits. 0 = never. */
+  machineReplaceBelow: 15,
   /** A machine this close to worn out raises a warning. At zero it expires and leaves the building. */
   machineExpiryWarn: 0.15,
   /** Machines are worth this share of a building's base build cost, priced at the OEM product. */
@@ -403,11 +423,37 @@ export const K = {
 };
 
 export type Tuning = typeof K;
-/** Weekly wear of a machine at a condition, at normal hours. Scaled so that the life from new to nothing is 1 / wearPerShiftTick weeks. */
+/**
+ * Weekly wear of a machine at normal hours, as a share of a standard machine's quality. `condition` is the machine's
+ * quality against the standard (1 = K.marketQuality): the lower it stands the faster it goes, and a better machine wears
+ * slower. Scaled so that a neglected standard machine takes 1 / wearPerShiftTick weeks from new to nothing.
+ */
 export function wearRateAt(condition: number): number {
   const a = K.wearAccel;
   const base = a > 1e-9 ? (K.wearPerShiftTick * Math.log(1 + a)) / a : K.wearPerShiftTick;
-  return base * (1 + a * (1 - Math.min(1, Math.max(0, condition))));
+  return base * Math.max(K.wearMinFactor, 1 + a * (1 - Math.max(0, condition)));
+}
+/** Hours a machine of this quality carries, against a rated one: none once it has worn to nothing. */
+export function machineHoursAt(q: number): number {
+  return q > K.machineBrokenQ ? Math.pow(q / K.machineRatedQ, K.machineHoursExp) : 0;
+}
+let service: number[] | null = null;
+/**
+ * The work left in a machine of this quality against a new standard one: the hours it will carry before it wears to
+ * nothing. This is what a machine below standard is worth, so a worn machine and a cheap new one of the same quality
+ * cost the same, and the worth reaches nothing at nothing.
+ */
+export function machineWorkLeft(q: number): number {
+  if (!service) {
+    service = [0];
+    for (let i = 1; i <= 1000; i++) { const x = (i - 0.5) / 10; service.push(service[i - 1] + (0.1 * machineHoursAt(x)) / (K.marketQuality * wearRateAt(x / K.marketQuality))); }
+  }
+  const at = (x: number): number => service![Math.round(Math.min(100, Math.max(0, x)) * 10)];
+  return at(q) / at(K.marketQuality);
+}
+/** What machines cost a building a week, as a share of their value, at the default upkeep: parts plus wearing them out. */
+export function machineCostRate(): number {
+  return K.wearPerShiftTick * (1 - K.defaultUpkeep * K.machineUpkeepMaxUndo * (1 - K.machineRepairCostShare));
 }
 /** Bumped whenever K is edited at runtime so derived tables rebuild. */
 export const tuningVersion = { n: 0 };

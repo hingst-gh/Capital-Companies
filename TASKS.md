@@ -169,3 +169,11 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Own five-year write-down per machine group (K.machineDepreciationTicks), shell stays on twenty years
 - [x] Building sales and the borrowing limit use `marketValue` (shell at cost less age, floor K.shellResidual; machines at resale value)
 - [ ] Rivals keep pooled machines on the twenty-year clock; no hard end of life for a well-kept machine
+
+## Machines on one number (Drenin 2026-12-31)
+- [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it
+- [x] Upkeep (the building's `maintFloor`, now effort 0 to 1) undoes at most K.machineUpkeepMaxUndo of a week's wear; parts cost K.machineRepairCostShare of the wear undone
+- [x] Replace: `replaceMachines` (weakest first, at the close) and `setReplaceBelow` (automatic, default K.machineReplaceBelow); the old machine goes only when a better one was bought within the building's limits
+- [x] Worth: `tradeInValue` = the market's price at that quality (lower of the going price and the import rule) less K.machineTradeInFee; used for trade-in, sale, building sale and lending
+- [x] Machines below standard are priced for the work left in them (`machineWorkLeft` in `qualityMult`); the import desk's basic machine too
+- [ ] Machines above standard keep the ordinary quality premium, which is cheap for the hours and life they add; rivals keep pooled machines

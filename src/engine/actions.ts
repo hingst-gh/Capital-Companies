@@ -4,9 +4,10 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
+import { disposeMachines } from './tick.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, creditAvailable, marketValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
+import { bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
 
 type Result = string | null;
 
@@ -36,7 +37,7 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
   const f: Facility = {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: [], machineWant: 0, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
-    maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
+    maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   s.facilities.push(f);
   policyOf(s, recipe).sell = true;
@@ -92,6 +93,25 @@ export function setMachineLimits(s: GameState, id: number, patch: { minQ?: numbe
   if (patch.maxPrice !== undefined) { if (patch.maxPrice === null || patch.maxPrice <= 0) delete f.machineMaxPrice; else f.machineMaxPrice = Math.round(patch.maxPrice); }
   return null;
 }
+/** The quality under which a building trades its machines in for new ones by itself. 0 = never; null = back to the default. Internal setting. */
+export function setReplaceBelow(s: GameState, id: number, q: number | null): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!f.machines) return 'This building came with its machines';
+  if (q === null) delete f.replaceBelowQ; else f.replaceBelowQ = Math.min(100, Math.max(0, Math.round(q)));
+  return null;
+}
+/**
+ * Trades in this many of a building's weakest machines for new ones at the coming week's close. Each is given up only
+ * when a better one was bought within the building's limits, and the dealer's price for the old one comes off the cost.
+ */
+export function replaceMachines(s: GameState, id: number, count: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!f.machines || machineCount(f) < 0.01) return 'No machine to replace';
+  f.replaceNow = Math.max(0, Math.min(Math.ceil(machineCount(f)), Math.round(count)));
+  return null;
+}
 
 /** Sells the shell at a discount to net book value. */
 export function divest(s: GameState, id: number): Result {
@@ -120,9 +140,9 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
 
 /** What selling the most worn machine would bring in today, or null with none to sell. */
 export function machineResaleValue(s: GameState, f: Facility): number | null {
-  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.c - b.c)[0];
+  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.q - b.q)[0];
   if (!m) return null;
-  return Math.round(K.machineResale * (m.v ?? machineUnitCost(s, f)) * Math.min(1, m.n) * m.c);
+  return Math.round(tradeInValue(s, f, m.q) * Math.min(1, m.n));
 }
 /**
  * Sells one machine, the most worn first, to a dealer outside the realm for less than it is worth to keep. Its cost and
@@ -132,16 +152,10 @@ export function machineResaleValue(s: GameState, f: Facility): number | null {
 export function sellMachine(s: GameState, id: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
-  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.c - b.c)[0];
+  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.q - b.q)[0];
   if (!f.machines || !m) return 'No machine to sell';
   const qty = Math.min(1, m.n);
-  const proceeds = machineResaleValue(s, f) ?? 0;
-  const gross = Math.min(f.book, Math.round((m.v ?? machineUnitCost(s, f)) * qty));
-  // The machine's own write-down leaves the books with it.
-  const dep = Math.min(gross, f.accumDep, Math.round(((m.d ?? 0) * qty) / m.n));
-  post(s.ledger, { cash: proceeds, accumDep: dep, disposal: gross - dep - proceeds, ppe: -gross }, s.cf, 'investing');
-  f.book -= gross; f.accumDep -= dep; m.d = Math.max(0, (m.d ?? 0) - dep);
-  m.n -= qty;
+  disposeMachines(s, f, m, qty, machineResaleValue(s, f) ?? 0);
   poolMachines(f);
   f.machineWant = Math.max(0, Math.min(f.machineWant ?? 0, Math.round(machineCount(f))));
   return null;

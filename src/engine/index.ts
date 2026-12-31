@@ -22,6 +22,7 @@ export * from './capital.ts';
 export * from './bonds.ts';
 export * from './shares.ts';
 export * from './insolvency.ts';
+export * from './takeover.ts';
 export * from './brokerage.ts';
 export * from './migrate.ts';
 export * from './districts.ts';

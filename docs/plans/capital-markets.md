@@ -1,7 +1,8 @@
 # Capital markets core: implementation plan
 
 Scope: credit rating and rating-driven borrowing (stage A), bonds and the investor pool (stage B), shares, IPO, dividends, brokerage and reset settlement (stage C). Engine only.
-Out of scope: Sovereign Conduit, ABS/CLO, antitrust, playable banks/REITs/ETF sponsor, bilateral loan cards, M&A, voting and dual-class shares.
+Added after the owner's review: takeovers, tender offers and the revised share rules (section 16, which wins wherever an earlier section differs).
+Out of scope: Sovereign Conduit, ABS/CLO, antitrust, playable banks/REITs/ETF sponsor, bilateral loan cards, voting and dual-class shares.
 Owner decisions of 2026-12-31 are worked in: a failed player company is reset without a bonus, going public needs a paid course, and household savings fund the pool. Points marked **our proposal** are not yet confirmed by the owner.
 All money is integer cents. Rates are integer basis points (bp). All tuning lives in `src/data/finance.ts`; every number below is a starting value for playtests.
 
@@ -77,7 +78,7 @@ export interface Listing {
   poolCost: number; pressure: number;
   fair: number; mid: number;                              // published equity value / price per share in cents (float)
   lastIssue: number; lastBuyback: number; lastFounderSale: number;
-  quarter: { start: number; buyback: number; founderSold: number };
+  bought?: { tick: number; by: Record<string, number> };   // shares each buyer bought this week (section 16)
   rights: number[];                                       // ticks of owner refinancings
   history: { tick: number; mid: number; fair: number }[]; // weekly, last 96
 }
@@ -235,7 +236,7 @@ Holders: personal share = `floor(amount * personalFace / face)`, the rest to the
 
 `callBond(s, id)`: whole issue only, at par + accrued + premium: 3% in the first third of the term, 2% in the second, 1% in the last, 0 in the final 12 weeks. Companies have no other way to retire their bonds, so nobody can depress their own rating and buy their debt back cheaply.
 
-Covenant, for any company with bonds: `payDividend` and buybacks are refused if afterwards `(revolver + bonds) > debtCap * creditAssets`, or grade is below BB, or bond money is missed. Put the check in hook 12's function even for private companies; without bonds it never runs.
+Covenant, for any company with bonds or a takeover loan: `payDividend` and buybacks are refused if afterwards `(revolver + bonds + acquisitionLoan) > debtCap * creditAssets`, or grade is below BB, or bond money is missed. Put the check in hook 12's function even for private companies; without bonds it never runs.
 
 ### 4.4 Secondary market
 
@@ -293,15 +294,15 @@ Securities course: `hasClearance(s, 'ipo')` returns true when the flag is off, e
 At listing, restate the founder's holding so that the pre-money price is $10: `shares = max(1000, round(fair / 1000))`. `newShares` and `founderShares` refer to the restated count.
 Price: `p = fair / shares * (1 - disc)`, `disc = 0.05 + 0.20 * float`, `float = sold / (shares + newShares)`. Float must be at least 10%. Gross must fit `pool.weekLeft`. Fee 4% of gross (`F.ipoFee`): the company pays it on new shares, the founder on their own.
 
-Hard limit, checked by one helper on every path: refuse unless `founder * 2 > shares` afterwards.
+The founder may go to half or below. Every path that does so carries `controlAtRisk` and a warning (16.2).
 
 | Action | Company entry | Notes |
 |---|---|---|
 | New shares sold | Dr cash `gross - fee`, Cr paidIn `gross - fee` (financing) | fee is a cost of raising equity, not an expense |
 | Founder shares sold | none | `personal.cash += gross - fee`, `portfolio.ownSales +=` the same |
-| `followOn` | as new shares | grade BB or better, 12 weeks since the last issue, `disc` halved, fee 3% |
-| `sellFounderShares` | none | at the bid with impact, up to 5% of shares a quarter, not within 12 weeks of a buyback |
-| `buyback(s, n)` | Dr paidIn `cost`, Cr cash `cost` (financing) | shares cancelled; pool sells at `max(ask with impact, 12-week average mid)`; up to 5% of shares a quarter; not within 12 weeks of an issue or founder sale; covenant applies; cost from cash only |
+| `followOn` | as new shares | grade BB or better, 12 weeks since the last issue, at most 25% of the shares there are, investors only, `disc` halved, fee 3% |
+| `sellFounderShares` | none | at the bid with impact, no limit on the number, not within 12 weeks of a buyback |
+| `buyback(s, n, premium)` | Dr paidIn `cost`, Cr cash `cost` (financing) | a tender offer, see 16.5; shares cancelled; not within 12 weeks of an issue, a founder sale or another offer; covenant applies; cost from cash only |
 | `injectForShares` | Dr cash, Cr paidIn | founder gets `floor(amount / (fair / shares))` new shares at fair value; `personal.invested += amount` |
 | `payDividendProRata` | Dr dividends, Cr cash | outside holders get `floor(amount * n / shares)` each, the founder the rest; `personal.dividends` rises by the founder's part only |
 
@@ -344,7 +345,7 @@ Why a round trip always loses: the path is the same line in both directions, so 
 
 ### 6.2 Rules
 
-`buyShares(s, key, n)`, `sellShares`, `buyBond`, `sellBond`: refuse if `s.ai`, if the target is the player's own company, if personal cash is short, if the pool lacks the stock or the cash, or if the stake would exceed `F.passiveCap` = 20% of shares. A stake pushed over the cap by a cancellation of shares is not force-sold; it just cannot grow. No short selling and no margin.
+`buyShares(s, key, n)`, `sellShares`, `buyBond`, `sellBond`: refuse if `s.ai`, if the target is the player's own company, if personal cash is short, if the pool lacks the stock or the cash, or if the founder would have bought more than `F.buyPerTick` = 10% of the shares this week. A purchase that takes the stake past half is a takeover and needs `confirmTakeover` (section 16). No short selling and no margin.
 
 Trades touch `personal.cash`, `portfolio`, `pool` and `held` only, never a company ledger and never Complexity. Coupons and dividends reach `personal.cash` in the tick. `personal.dividends` and `personal.invested` keep their present meaning (money to and from the player's own company).
 
@@ -379,8 +380,8 @@ Default test, weekly: (a) `credit.missed` is set, or (b) the overdraft has been 
 
 **`windUp` for the player (built, on: the owner chose a forced reset without a bonus).** Calls `resetCompany(s, { forced: true, give: 0 })`: no bonus points, buildings and lanes at `F.distressFactor` (0.75) of the voluntary value, same waterfall. The run's skills are kept. The player gets a CFO exception each week the default test is counting (missed money, or an overdraft over the line) with the weeks left, so the reset never comes unannounced.
 
-**Restart grant (our proposal, a stand-in for the owner to confirm).** A founder with no personal cash could not start again after a forced reset. The government then pays a new-business grant that tops the restart injection up to `F.restartFloor`, half of `K.startingInjection` ($320,000 today, which covers the building cost of 44 of the 91 recipes).
-- `own = min(K.startingInjection, personal.cash)`; `grant = max(0, F.restartFloor - own - max(0, personal.cash - own) - portfolio at bid)`. A founder who still has money or securities uses those first. Forced resets only.
+**Restart grant (the owner's rule).** A founder with no personal cash could not start again after a forced reset. The government then pays a new-business grant that tops the founder up to the money everyone starts with.
+- `wealth = personal.cash + portfolio at bid + all tuition ever paid`; `grant = max(0, F.restartWealth - wealth)`, with `F.restartWealth = K.startingPersonalCash` ($700,000). Forced resets only. See 16.6.
 - Entry on the new ledger: Dr cash `grant`, Cr paidIn `grant` (financing). It is recorded as government spending in a new `gov.grantsPaid`, and `money(s)` in the tests allows for it.
 - It does not count in `personal.invested`: the founder did not put it in, so it is taxed as a gain when it comes out at the next exit.
 - It cannot be drawn out: `payDividend` is refused if it would leave book equity below `founder.run.grant`. Otherwise a founder could pay it to themselves, spend it on courses, fail and be paid again.
@@ -388,7 +389,7 @@ Default test, weekly: (a) `credit.missed` is set, or (b) the overdraft has been 
 **`windUp` for a rival (built, on).** Its assets pass to a successor in the same slot of `s.rivals`, so the realm keeps the capacity.
 
 Waterfall, in order; each class is paid in full before the next, and within a class pro rata:
-1. revolver, then overdraft
+1. revolver, then overdraft, then the takeover loan
 2. tax loan, prior-year tax, tax payable (paid amounts added to `gov.taxesReceived`)
 3. bonds: face plus accrued interest, pro rata over all issues by claim
 4. shareholders, pro rata by shares
@@ -459,17 +460,17 @@ Stage B
 
 Stage C
 - C1 480 weeks: a player with bonds and public shares plus a portfolio trading every month; `checkBooks` after every action and tick, for all companies.
-- C2 `money(s)` unchanged by each of: IPO, follow-on, founder sale, buyback, injection, dividend, share and bond trades.
-- C3 Round trips in shares lose money at 1 share, 1%, 10% and 20%, whole or split into 10 parts. Pump: buy to the cap, wait 0, 1, 4 or 12 weeks at frozen fundamentals, sell: loss each time.
-- C4 The 20% cap holds, including through many small orders.
-- C5 Every path that would leave the founder at 50% or less is refused and changes nothing; 50% plus one share is allowed.
+- C2 `money(s)` unchanged by each of: IPO, follow-on, founder sale, tender offer, injection, dividend, share and bond trades.
+- C3 Round trips in shares lose money at 1 share, 1%, 10% and 20%, whole or split into 10 parts. Pump: buy the week's 10%, wait 0, 1, 4 or 12 weeks at frozen fundamentals, sell: loss each time.
+- C4 One buyer gets at most 10% of a company a week, also through many small orders; the next week opens a new allowance; selling is not limited.
+- C5 The founder can sell past half, and each path that does so warns first; at half plus one share there is no warning.
 - C6 Dividend: price falls by exactly the dividend per share (rounding only); founder receives only their part.
 - C7 IPO gates each refuse in turn, the missing securities course among them; the course can be found, paid for and finished, and survives a reset; with the flag off it is not asked for. `fair` after an IPO equals pre-money plus net cash raised.
 - C8 Refinance: rival cash after `rivalStep` is the same as without the listing; other holders diluted; a third refinance within 96 weeks is refused.
 - C9 Rival wind-up from a forced missed payment: waterfall order, all old accounts zero, holders' losses equal unpaid claims, successor passes the ledger and stock checks, realm capacity by product unchanged.
 - C10 Reset with bonds and outsiders: order of payment, bonds at par, split by shares, founder-only tax, portfolio kept, ledgers balanced. One case with a bond shortfall, one with lanes.
 - C11 Private company: `resetPreview`, `payDividend`, `inject` and `founderNetWorth` equal reference copies of today's formulas, through a 96-week bot run.
-- C12 Player failure: by default a forced reset with zero points; a broke founder restarts with exactly `F.restartFloor`, recorded in `gov.grantsPaid`, a founder with money gets no grant, and the grant cannot be paid out as a dividend. With `rateOnly` the company keeps running and can cure.
+- C12 Player failure: by default a forced reset with zero points; a broke founder restarts with exactly `F.restartWealth`, recorded in `gov.grantsPaid`, a founder with money gets no grant, and the grant cannot be paid out as a dividend. With `rateOnly` the company keeps running and can cure.
 - C13 Determinism: same seed and actions twice give equal `JSON.stringify`; saving with `packState`, reloading and `linkRealm` halfway gives the same end state.
 - C14 480 weeks without a player: no rival wound up, none refinanced more than twice, overdrafts 0 at year ends, total rival cash under half of the $7.2B it reaches today, total rival `ppe` within 10% of a run with dividends and bonds off.
 
@@ -542,9 +543,10 @@ What a listing raises, selling a third of the company (seed 1): single-building 
 | Where the pool's surplus goes | back to savers, outside household spending | on: `F.poolTargetWeeks` |
 | IPO gate | **Owner's decision:** the track record (BBB, $1M value, four profitable quarters, no tax loan) plus a paid securities course | both on: `F.ipoNeedsCourse = true`. Course price ($25,000) and length (12 weeks) are our proposal; the value gate is $800,000 |
 | What happens when the player's company fails | **Owner's decision:** forced reset, no bonus | on: `F.insolvency.player = 'windUp'`, after four weeks' notice |
-| How a founder with no personal cash starts again | **Our proposal, to confirm:** a government new-business grant tops the restart injection up to half the normal one | on: `F.restartFloor`, now $320,000 (44 of 91 recipes can be built with it); it goes back at the next exit |
+| How a founder with no personal cash starts again | **Owner's decision:** a government grant tops them up to the $700,000 everyone starts with, less cash, securities and all tuition paid | on: `F.restartWealth`; it goes back at the next exit |
 | What happens when a rival fails | wound up, successor takes the plants | on: `F.insolvency.rivals = 'windUp'` |
-| Largest passive stake | 20% | on: `F.passiveCap` |
+| Buying shares in another company | **Owner's decision:** at most 10% of a company a week; past half the buyer must buy everyone out | on: `F.buyPerTick`, `F.controlShare` |
+| Computer-run companies taking over players | undecided | off: `F.aiTakeovers`; the rule is in 16.4 |
 | Player holding their own company's bonds | no | off: `F.ownBonds` |
 | Tax on personal securities income | realised income joins the exit tax at reset, nothing during play | on: `F.taxSecurities` |
 | Bond priority at reset | after secured credit and tax (your decision; the reset file ranks bonds level with the tax loan) | order in one constant: `F.waterfall` |
@@ -560,3 +562,100 @@ What a listing raises, selling a third of the company (seed 1): single-building 
 6. **Existing bug found while planning:** `resetCompany` ignores the player's freight lanes. The new company keeps the old lane and books its depreciation against zero fixed assets (reproduced: `ppe` 0, `accumDep` -$20,833 after one week). Section 9 fixes it, which raises reset proceeds for a player with lanes.
    Fixed in stage C (test C10c).
 7. **Merge conflicts:** `creditLimit`, the interest line and `advanceTick` are one-line edits; take them last and rebase on the store-balance and land work. If land gets its own value, add it inside `siteWorth` and both rating and limits follow.
+
+## 16. Takeovers and revised share rules
+
+The owner's rules after reviewing stage C: no 20% limit, at most 10% of a company bought per week, a founder may sell past half and then risks a takeover, whoever passes half must buy out the rest and gets everything the company owns, what cash cannot pay is borrowed at the market rate, buybacks are offers at a premium, and the restart grant is the original money less the founder's wealth, study included. Tuning is in `src/data/finance.ts`; the deal itself is `src/engine/takeover.ts`.
+
+### 16.1 Shapes
+
+- Ledger: asset `goodwill`, liability `acquisitionLoan`. Both are in the statements and on the balance sheet.
+- `Listing.bought?: { tick, by }`: shares each buyer bought this week. A new tick opens a new allowance.
+- `GameState.takeoverLoan? { ticksLeft, rate }`, `goodwillWeekly?`, `merged?: MergedYear[]` (last-year profit, costs and interest that came with a bought company), `orphaned?` (products whose last computer-run maker was bought).
+- `CapitalBook.takeovers?: TakeoverRecord[]`: price, who was paid, where the money came from, debts taken over, goodwill, rating before and after.
+- `Founder.tuition?`: all tuition ever paid. Older saves work it out from the courses held.
+
+### 16.2 Control
+
+`founder * 2 > shares` keeps control. While that holds, nobody else can reach a majority. `sellFounderShares`, `goPublic` and `followOn` may go below it; their previews return `controlAtRisk: true` and a `warning` text.
+
+For a computer-run company **the whole investor pool counts as the operator**, and every share is either the pool's or the player's. The pool is many savers, so it is never an acquirer itself. The player passes half when `personal * 2 > shares`.
+
+A follow-on is sold to the pool only, at most `F.followOnShare` (25%) of the shares every 12 weeks. So no issue can create an outside majority, and watering down a holder at 49% takes repeated, discounted, public issues. `injectForShares` can lift a founder back over half at fair value: they pay for it in full.
+
+### 16.3 The deal
+
+`buyShares(s, key, n, { confirmTakeover })` refuses an order that crosses half unless the flag is set. `takeoverPreview(s, key, n)` runs the deal on a copy and returns the bill, the split of the money, the rating, the Complexity load, overhead and the work people still get done.
+
+Price per share, for every other holder: `max(fair / shares * 1.01, average mid of the last 12 weeks)`. `fair` ignores trading pressure, so selling first cannot make the deal cheaper. A buyer rated D is refused.
+
+Money: the company's cash, then `creditAvailable`, then a loan at base rate plus the spread of the buyer's rating, repaid over `F.acquisitionTicks` (240 weeks). A second loan is blended into the first. `repayTakeoverLoan` pays early. The loan counts as debt in the rating, the debt cap, the covenant and net worth.
+
+The buyer's own shares go into their company at the same price (paid-in capital). A public buyer issues new shares to the founder for them at fair value.
+
+| Step | Entry on the buyer's ledger |
+|---|---|
+| Credit line and loan drawn | Dr cash, Cr revolver, Cr acquisitionLoan |
+| Purchase and merge | Dr ppe, Dr inventory, Dr goodwill, Dr cash (target's cash less the price paid); Cr each debt and tax balance taken over, Cr paidIn (own shares put in), Cr disposal (bargain gain, if any) |
+| Each week | Dr interest, Dr acquisitionLoan, Cr cash; Dr depreciation, Cr goodwill (over 480 weeks) |
+
+`worth = paid + contributed + debts taken over - target cash`. Buildings and stock come in at their old book value, scaled down by one factor if `worth` is less; if it is more, the rest is goodwill. If `worth` is negative, the gain goes to `disposal`.
+
+Buildings, land, plots, terminals, lanes, stock, brand, bonds and tax balances move over; bonds keep their terms with a new issuer. A computer-run block becomes one entry with a `count`. The player can sell part of it (`divest(s, id, count)`), but cannot upgrade or automate it. The bought company leaves `s.rivals` and the listings. If a product loses its last computer-run maker, `entryStep` lets a rival enter after the usual wait, sized for the whole realm.
+
+Rating: the bought company's last-year profit counts for the buyer, multiplied by the share of work done at the buyer's new Complexity load, and fades out over 48 weeks. The rating changes at once.
+
+Weekly order: `acquisitionWeek` runs in `close`, after the tax loan and before bonds.
+
+### 16.4 A player's company being bought
+
+`sellToBidder(s, key)` buys the company for a computer-run one. The founder is paid into personal cash, an open restart grant is taken back, and the ordinary reset follows: bonus only at the cap, exit tax as at any exit.
+
+`F.aiTakeovers` is false, and `bidRefusal` refuses while it is. No trigger is built. **Proposed trigger, for the owner to decide:** once a quarter, a computer-run company in the same industry bids if the founder holds half or less, the share price is under the asset value per share, and the bidder would still be rated BBB after paying. The CFO would warn the founder a quarter ahead, which leaves time to buy back shares or put cash in.
+
+### 16.5 Tender offers
+
+`buybackQuote(s, n, premium)` and `buyback(s, n, premium)`. Offer price: market ask or the 12-week average, whichever is higher, plus the premium (0 to 50%).
+
+| Premium | Part of their shares investors hand in |
+|---|---|
+| 0% | 5% |
+| 10% | 35% |
+| 20% | 60% |
+| 30% | 80% |
+| 50% | 100% |
+
+Straight lines in between. Another founder's holding is handed in whole from 10%, and not at all below. The company buys no more than it asked for. One offer every 12 weeks. An offer that would leave some other holder with more than half is refused.
+
+### 16.6 Restart grant
+
+`grant = max(0, $700,000 - personal cash - securities at bid - all tuition ever paid)`, after a forced reset only. Examples: broke founder $700,000; $100,000 cash and $40,000 tuition $560,000; $900,000 cash nothing.
+
+It is still paid into the company, still cannot be paid out as a dividend, and still goes back at the next exit. Without that a founder could take the grant, exit and keep it.
+
+### 16.7 Tests (stage T)
+
+- T1 The takeover starts exactly past half, only when confirmed, and matches the preview.
+- T2 The loan covers what cash cannot, and an over-stretched buyer is marked down.
+- T3 Selling first does not lower the price.
+- T4 A player buys a real computer-run company and the realm runs five more years balanced, the same every time.
+- T5 A product that lost its last computer-run maker gets a new one.
+- T6 A founder who is bought out is paid and starts again by the ordinary reset (bidder driven by the test).
+- T7, T8 Tender offers: more shares at a higher premium, never more than asked, cash conserved, no accidental majority.
+- T9 The grant, three cases. T10 goodwill and loan run down on time.
+
+C1 to C5 and C12 were our own tests of the old rules and were changed to the new ones.
+
+### 16.8 Measured (seed 1)
+
+- The smallest computer-run company, Vantage Property, is worth $55M to $59M. Passing half takes six weeks of purchases and $31M to $33M of the founder's own money. The attentive bot has a net worth of about $0.7M in year 5, so **an ordinary founder cannot buy any computer-run company**.
+- If that founder were given the personal money: the company pays $29M to $31M, nearly all by loan at 7.00% (about $0.17M a week), total debt is $38M to $40M, and the rating goes from BBB to B.
+- About 470 buildings then sit at 70 times the Complexity cap. Overhead reaches $0.9B to $1.8B a week and the company is wound up by week 12. Test T4 gives its founder very high management skills to get past this.
+
+### 16.9 Deviations and open points
+
+1. The founder's limit of 5% a quarter on selling their own shares is gone too, because selling is not to be limited. Price impact and the pool's cash remain.
+2. The bargain gain uses `disposal`, not an account of its own.
+3. Shares received for an injection do not count toward the 10% a week.
+4. **For the owner:** over-cap overhead makes every takeover of a computer-run company fatal to an ordinary founder. Options are a gentler overhead curve, smaller companies for sale, or an integration period.
+5. Not built: computer-run companies making tender offers, or building a stake week by week.

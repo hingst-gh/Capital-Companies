@@ -27,13 +27,14 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   // 1. The buildings, lanes and terminals go at a distressed price, the stock at cost.
   if (l.ppe || l.accumDep) post(l, { cash: w.buildings, accumDep: -l.accumDep, disposal: l.ppe + l.accumDep - w.buildings, ppe: -l.ppe }, c.cf, 'investing');
   if (l.inventory) post(l, { cash: l.inventory, inventory: -l.inventory }, c.cf, 'operating');
+  if (l.goodwill) post(l, { disposal: l.goodwill, goodwill: -l.goodwill }); // nobody buys goodwill
   // 2. Secured lenders, then tax. What cannot be paid is written off.
   for (const group of F.waterfall.slice(0, 2)) for (const a of group) {
     const owed = -l[a], paid = w.paid[a] ?? 0;
     if (owed <= 0) continue;
     if (paid) post(l, { [a]: paid, cash: -paid }, c.cf, a === 'taxesDuePriorYear' || a === 'taxesPayable' ? 'operating' : 'financing');
     if (owed > paid) post(l, { [a]: owed - paid, disposal: paid - owed });
-    if (s.gov && a !== 'revolver' && a !== 'overdraft') s.gov.taxesReceived += paid;
+    if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
   }
   // 3. Bondholders. 4. Shareholders.
   settleBonds(c, s);
@@ -66,6 +67,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   for (const y of hauls) y.owner = c.ai.name;
   c.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   c.taxLoan = { ticksLeft: 0, rate: 0 };
+  delete c.takeoverLoan; delete c.goodwillWeekly; delete c.merged;
   c.credit = newCreditFile(tick);
   c.history = [{ tick, ledger: { ...n }, cf: { ...c.cf } }];
   book.pool.contributed += funds;

@@ -6,7 +6,7 @@ import { FEATURES, FEATURE_RULES } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
-import { LAND, homeDistrict, landUnits } from '../data/land.ts';
+import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
@@ -16,9 +16,11 @@ import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
-import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
+import { countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
+/** capital-markets: buildings that came with a takeover are run as one block. */
+const BLOCK = 'These buildings came with a takeover and are run as one. They can be sold, all or some, but not changed one by one';
 
 /** Where a building stands and how it holds its land. Left out: its home district, bought if buying is allowed. */
 export interface Site { district?: DistrictId; tenure?: Tenure }
@@ -66,6 +68,7 @@ export function upgrade(s: GameState, id: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (countOf(f) > 1) return BLOCK; // capital-markets:
   const cost = upgradeCost(s, f), total = cost + upgradeLandCost(s, f);
   if (!pay(s, total)) return shortOf(total);
   growLand(s, f);
@@ -88,6 +91,7 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (!FEATURES[feature]) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
   f.features ??= [];
@@ -133,6 +137,7 @@ export function automate(s: GameState, id: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (automationOf(f) >= K.automationMaxLevel) return 'Already fully automated';
   const cost = automationCost(f.recipe, f.level);
   if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
@@ -185,11 +190,29 @@ export function replaceMachines(s: GameState, id: number, count: number): Result
   return null;
 }
 
+/** capital-markets: takes this many buildings out of a block that came with a takeover, with their part of everything in it. */
+function splitBlock(s: GameState, f: Facility, count: number): Facility {
+  const share = count / countOf(f), part: Facility = { ...f, id: s.nextFacilityId++, count, pnl: zeroSitePnl(), pnlPrev: undefined };
+  const cut = (n: number): number => Math.floor(n * share);
+  for (const k of ['book', 'accumDep', 'depositCost', 'depletionDue', 'reserve', 'reserve0'] as const) if (f[k] !== undefined) { part[k] = cut(f[k]!); f[k]! -= part[k]!; }
+  part.machines = f.machines?.map((m) => ({ ...m, n: m.n * share, d: cut(m.d ?? 0) }));
+  f.machines?.forEach((m, i) => { m.n -= part.machines![i].n; m.d = (m.d ?? 0) - part.machines![i].d!; });
+  part.crop = f.crop?.map((l) => ({ ...l, qty: cut(l.qty), cost: cut(l.cost) }));
+  f.crop?.forEach((l, i) => { l.qty -= part.crop![i].qty; l.cost -= part.crop![i].cost; });
+  if (f.land) { part.land = { ...f.land, owned: 0, cost: 0, rented: roundUnits(f.land.rented * share) }; f.land.rented = roundUnits(f.land.rented - part.land.rented); } // a block only ever rents
+  if (f.prospect) { part.prospect = { ...f.prospect, reserve: cut(f.prospect.reserve), cost: cut(f.prospect.cost ?? 0) }; f.prospect.reserve -= part.prospect.reserve; f.prospect.cost = (f.prospect.cost ?? 0) - part.prospect.cost!; }
+  f.count = countOf(f) - count;
+  if (f.reserveSites !== undefined) { part.reserveSites = count; f.reserveSites = f.count; }
+  if (f.machineWant) f.machineWant *= 1 - share;
+  s.facilities.push(part);
+  return part;
+}
 /** Sells a building: the shell at a discount to its market value, the machines at resale value, and its land back to the city. A lease just ends. */
-export function divest(s: GameState, id: number): Result {
-  const i = s.facilities.findIndex((x) => x.id === id);
-  if (i < 0) return 'No such facility';
-  const f = s.facilities[i];
+export function divest(s: GameState, id: number, /** capital-markets: how many of a block's buildings; left out, all. */ count?: number): Result {
+  const whole = s.facilities.find((x) => x.id === id);
+  if (!whole) return 'No such facility';
+  if (count !== undefined && !(Number.isInteger(count) && count >= 1 && count <= countOf(whole))) return 'Enter how many of the buildings to sell';
+  const f = count !== undefined && count < countOf(whole) ? splitBlock(s, whole, count) : whole, i = s.facilities.indexOf(f);
   const net = f.book - f.accumDep;
   // The buyer pays for what is there today: the shell at a discount to its market value, the machines at their resale value.
   const mv = marketValue(s, f);

@@ -298,11 +298,11 @@ Stage B: bonds and the investor pool
 
 Stage C: shares, IPO, dividends, brokerage, reset settlement
 - [x] Every company has a listing and a live fair value: half what its operating assets ordinarily earn, half its own earnings, both at the return its rating asks, plus net cash (`src/engine/shares.ts`)
-- [x] Founders buy and sell shares of computer-run companies from personal cash, up to 20% of each; every round trip and pump attempt loses
+- [x] Founders buy and sell shares of computer-run companies from personal cash, up to 10% of a company a week; every round trip and pump attempt loses
 - [x] Computer-run companies pay down their credit line and pay dividends quarterly; owner refinancing is a rights issue and is refused a third time in two years
-- [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares; the founder always keeps more than half
+- [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares
 - [x] A company in default has four weeks to recover, then is wound up: rivals pass to a successor (`src/engine/insolvency.ts`), the player is reset without a bonus
-- [x] A government grant tops a broke founder's restart up to $320,000; it cannot be paid out and goes back at the next exit (our proposal, to confirm)
+- [x] A government grant tops a failed founder up to the $700,000 everyone starts with, less cash, securities and all tuition paid; it cannot be paid out and goes back at the next exit
 - [x] Reset pays lenders, tax, bondholders, then every shareholder; income realised on own securities joins the exit tax; the player's freight lanes are sold too (they were left behind before)
 - [x] Computer-run companies are rated on their figures from the start, which closes the free gain on their early bonds
 - [x] Share prices retuned: a typical rival share held 5 to 10 years returns about 10% a year with dividends, above bonds, and no calendar strategy beats holding (tests C17, C18)
@@ -311,6 +311,16 @@ Stage C: shares, IPO, dividends, brokerage, reset settlement
 - [ ] Final design of the share, portfolio, listing and reset-settlement screens
 - [x] Joined with land and districts: land, plots and terminals count for credit, share value and wind-ups; a failed carrier's terminals go to its successor
 - [ ] Rivals earn about 5% on their assets now that they pay rent, so their shares return 6% to 7% a year, not the 10% asked for
+
+Stage T: takeovers and revised share rules (plan, section 16)
+- [x] At most 10% of a company bought per week, in place of the 20% limit; selling is not limited
+- [x] A founder can sell past half, after a warning
+- [x] Whoever passes half buys out everyone else (`src/engine/takeover.ts`): paid from cash, credit line, then a five-year loan; all assets, debts, bonds and taxes merge; preview and confirmation first
+- [x] A founder whose company is bought is paid and starts again by the ordinary reset (engine and tests only; nothing in the game triggers it)
+- [x] Buybacks are tender offers: a higher premium brings in more shares
+- [x] Share panels show the weekly allowance, control warning, takeover preview, takeover loan and tender offer
+- [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a computer-run company
+- [ ] Owner to decide: whether computer-run companies may take over players (`F.aiTakeovers`, off; trigger not built)
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate

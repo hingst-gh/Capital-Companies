@@ -169,19 +169,21 @@ export function entryStep(s: GameState): void {
     if (s.rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
     if (first[id] === undefined) { if ((s.flows[id]?.sold ?? 0) > 0) first[id] = s.tick; continue; }
     if (s.tick - first[id]! < K.aiEntryDelayTicks || s.tick % K.ticksPerMonth !== 0) continue;
-    const mine = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0);
-    if (!mine.length) continue;
+    const mine = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0), lost = s.orphaned?.[id] !== undefined;
+    if (!mine.length && !lost) continue;
     let cap = 0;
     for (const f of mine) cap += capacityOf(f, s.tick + 1);
+    if (lost) cap = Math.max(cap, (realmSiteNeeds(s)[id] ?? 0) * T[id].capacityMilli); // capital-markets: its last computer-run maker was taken over, so the whole realm is short of one
     const count = Math.max(1, Math.round((cap * K.aiEntryShare) / T[id].capacityMilli));
     const cost = blockCost(id, 1, 1) * count;
     const trade = s.rivals.filter((r) => r.ai!.domain === RECIPES[id].domain);
     const pick = (trade.length ? trade : s.rivals).filter((r) => r.ledger.cash * 0.5 > cost).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
     if (!pick) continue;
-    let where = mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0;
+    let where = mine.length ? mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0 : Math.max(0, cheapestCity(pick, id, count));
     // Beside the player, unless the crop does not grow there.
     if (!climateSuits(s, id, where)) { const to = cheapestCity(pick, id, count); if (to >= 0) where = to; }
     addBlock(pick, id, where, count, true);
+    delete s.orphaned?.[id];
   }
 }
 

@@ -16,6 +16,7 @@ import { ACCOUNTS, assertBalanced } from './ledger.ts';
 import { windUpRival } from './insolvency.ts';
 import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
 import type { GameState } from './state.ts';
+import type { TakeoverRecord } from './takeover.ts';
 
 export interface Bond {
   id: number; issuer: string;
@@ -36,7 +37,8 @@ export interface Listing {
   /** Published equity value in cents, and price per share in cents. */
   fair: number; mid: number;
   lastIssue: number; lastBuyback: number; lastFounderSale: number;
-  quarter: { start: number; buyback: number; founderSold: number };
+  /** Shares each buyer has bought in the week `tick`: `F.buyPerTick` limits them together. */
+  bought?: { tick: number; by: Record<string, number> };
   /** Weeks its owners refinanced it. */
   rights: number[];
   history: { tick: number; mid: number; fair: number }[];
@@ -48,6 +50,8 @@ export interface CapitalBook {
   bonds: Bond[]; nextBondId: number;
   closed: { id: number; issuer: string; how: 'repaid' | 'called' | 'defaulted'; tick: number; lossFace: number }[];
   listings: Listing[];
+  /** Every takeover so far. */
+  takeovers?: TakeoverRecord[];
   /** Cash owed to the founder inside a tick, and the bond payments it is made of; 0 and empty outside it. */
   personalDue: number;
   dues: { bond: number; coupon: number; principal: number; closes: boolean }[];
@@ -196,7 +200,8 @@ export function assertCapitalConserved(s: GameState): void {
     if (![x.shares, x.held.founder, x.held.pool, x.held.personal, x.poolCost].every(whole)) fail(`${x.key} has a bad share count`);
     if (x.held.founder + x.held.pool + x.held.personal !== x.shares) fail(`the shares of ${x.key} are not fully held`);
     if (!x.public && x.held.pool + x.held.personal > 0) fail(`${x.key} is private and has outside shareholders`);
-    if (x.key === keyOf(s) ? x.held.founder * 2 <= x.shares : x.held.founder > 0) fail(`${x.key} is held by the wrong founder`);
+    if (x.key !== keyOf(s) && x.held.founder > 0) fail(`${x.key} is held by the wrong founder`);
+    if (x.held.personal > F.controlShare * x.shares) fail(`${x.key} has a majority holder who has not taken it over`);
     if ((p?.shares[x.key]?.n ?? 0) !== x.held.personal) fail(`the founder's holding of ${x.key} differs`);
     costs += x.poolCost;
   }

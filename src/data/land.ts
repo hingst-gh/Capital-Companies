@@ -85,33 +85,52 @@ export const LAND = {
   rentRiseCap: 0.005,
   /** Lost on every sale of land. */
   sellFee: 0.05,
-  /** Weekly tax on idle land as a share of its market value; the weeks until the city takes it back, and what it then pays. */
+  /** Weekly tax on idle land as a share of its market value, or of the price paid to another company for it; the weeks until the city takes it back, and what it then pays. */
   holdingTax: 0.002,
   idleWeeks: 48,
   idleRefund: 0.7,
   /** Harvest of a crop in a climate that does not suit it, for the same cost. */
   climatePenalty: 0.5,
 
-  /** A search for land costs this share of the building's catalog price and takes these weeks; a find can be claimed for so many weeks after. */
+  /** The first plot of a survey round costs this share of the building's catalog price, and each further one this much of the first more than the one before. */
   surveyCostShare: 0.1,
+  surveyStepUp: 0.25,
   surveyWeeks: 4,
-  offerWeeks: 12,
-  /** Each mineral in the ground when the realm opens, in years of what the realm then needs, over all cities. */
-  oreYears: 30,
-  /** How unevenly the cities share it: from the first to the second times an even part, and more or less by kind of city. */
-  oreSpread: [0.2, 1.8] as [number, number],
-  oreKind: { service: 0.7, industrial: 1, farm: 1.3 } as Record<CityKind, number>,
-  /** Size of the finds in a city with nothing left, against its opening ones, and the same for their grade. */
-  oreFloor: 0.35,
-  gradeFloor: 0.7,
+  /** Sold within this many weeks, a building put up on unsurveyed ground loses the price of one search, so building to look is never the cheaper survey. */
+  unsurveyedWeeks: 48,
+  /** How many plots every founder can have searched in one round, and the most any founder's limit can be raised to. */
+  surveyPlots: 3,
+  surveyMaxPlots: 5,
+  /** Weeks a find that was passed on stays on the public list: a quarter, long enough to be seen and short enough not to pile up. */
+  listWeeks: 12,
+  /** Size of the average find while the realm digs what it needs, in average deposits (K.reserveYears of digging); any mineral can be given its own. */
+  findAverage: 1,
+  findAverageOf: {} as Partial<Record<ProductId, number>>,
+  /** The average find never falls under this share of normal: every mineral can always be mined, at up to twice the usual search cost. */
+  findLow: 0.5,
+  /** The worst grade there is, the average in normal times (halfway to perfect, as it always was) and the lowest the average can fall to. */
+  gradeWorst: 0.3,
+  gradeAverage: 0.65,
+  gradeLow: 0.5,
+  /** Weeks over which digging and searching are remembered: a year and a half, so a rush is felt and then forgotten. */
+  findPeriod: 72,
+  /** One search weighs on the realm like this many weeks of a mine's digging, so searching over and over spoils the odds. */
+  searchWeeks: 24,
+  /** One search in fifty turns up a very big deposit in normal times, between these sizes. They count toward the average. */
+  bigFindOdds: 0.02,
+  bigFind: [2, 4] as [number, number],
 
-  /** People leave a city whose jobless share is this far above the realm's. */
+  /** People leave a city once its jobless share is this far above the realm's, whatever it was before. */
   moveGap: 0.08,
+  /** Part of the people out of work beyond a city's usual share who leave in a week: half of a loss works through in about a year and a half. */
+  moveSpeed: 0.02,
+  /** A jobless share this close to the usual one moves nobody, so weekly noise does not. */
+  moveSlack: 0.005,
   /** The most that leave a city in a week and that a city takes in, as shares of its people. */
-  moveRate: 0.001,
+  moveRate: 0.004,
   moveInCap: 0.002,
-  /** Moving away never takes a city under this share of its opening size. */
-  moveFloor: 0.6,
+  /** Moving away never takes a city under this share of its opening size. Only there so that no city reaches zero; jobs decide the rest. */
+  moveFloor: 0.1,
   /** The smallest piece of land, in units. */
   minUnits: 0.1,
 };

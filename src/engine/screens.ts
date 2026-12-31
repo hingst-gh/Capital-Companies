@@ -32,12 +32,14 @@ import type { IpoGate, ShareDeal, TenderQuote } from './shares.ts';
 import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName, coursesOpen, enroll, industryRelief, newFounder, skillAt } from './skills.ts';
 import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
-import type { GameState, LandHolding } from './state.ts';
-import { pay, shortOf } from './land.ts';
-import { canSurvey, surveyCost, surveyLand, surveyOffers, surveyQuote } from './survey.ts';
+import type { GameState, LandHolding, Tenure } from './state.ts';
+import { askForPlot, buyFromCompany, idleTax } from './land.ts';
+import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
+import { linkCompany, worldOf } from './realm.ts';
+import { companiesOf } from './tick.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -58,11 +60,14 @@ const founderIn = (s: GameState): Founder => s.founder ?? newFounder();
 const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder() });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it: only actions that leave those alone may run on it. */
 function trial(s: GameState): GameState {
-  return {
+  const t: GameState = {
     ...s, ledger: { ...s.ledger }, cf: { ...s.cf }, tax: { ...s.tax }, taxLoan: { ...s.taxLoan }, gov: s.gov && { ...s.gov },
     personal: structuredClone(s.personal), credit: structuredClone(s.credit), capital: structuredClone(s.capital), founder: structuredClone(founderIn(s)),
     history: [...s.history], exceptions: [...s.exceptions],
   };
+  // A spread loses the way to the world, which only the player's own state can do without.
+  if (worldOf(s) !== s) linkCompany(t, worldOf(s));
+  return t;
 }
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */
 function largest(most: number, passes: (n: number) => boolean): number {
@@ -647,16 +652,23 @@ export interface LandRow {
   /** Weeks until empty land goes back to the city; null for land in use. */
   weeksLeft: number | null;
   find?: { product: ProductId; name: string; grade: number };
+  /** What other companies are asked for it, when it is up for sale. */
+  ask?: number;
 }
-export interface FindRow { id: number; product: ProductId; name: string; city: number; cityName: string; grade: number; /** Deposit against an average one; null for farmland. */ deposit: number | null; units: number; /** Cents to buy the land, or to rent it for a week. */ claimCost: number; claimRent: number; weeksLeft: number }
+export interface FindRow { id: number; product: ProductId; name: string; city: number; cityName: string; grade: number; /** Deposit against an average one; null for farmland. */ deposit: number | null; units: number; /** Cents to buy the land, or to rent it for a week. */ claimCost: number; claimRent: number; /** Weeks it stays on the public list; null for a find that waits for our review. */ weeksLeft: number | null }
+/** Land another company sells at its own price. */
+export interface OfferRow { seller: number; id: number; city: number; cityName: string; districtName: string; units: number; worth: number; ask: number; find: string; grade: number | null; deposit: number | null; /** Weeks left to build on it: the year does not start over. */ weeksLeft: number | null }
 export interface SearchRow { id: number; product: ProductId; name: string; city: number; cityName: string; weeksLeft: number; paid: number }
 export interface DistrictRow { id: DistrictId; name: string; /** Cents for a unit this week, before the surcharge for land already held there, and a year's rent for it. */ price: number; rentYear: number; /** Part in use, homes and the city itself included. It can pass 1. */ full: number; /** Shoppers against a commercial street. */ shoppers: number }
 export interface LandView {
   units: number; cities: number; worth: number; weekly: number; idleUnits: number; /** Weeks until the first empty piece goes back. */ idleWeeksLeft: number | null;
   holdings: LandRow[];
+  /** Finds of our own round that wait for the review. */
   found: FindRow[]; searching: SearchRow[];
+  /** The public list: finds companies passed on, and land other companies sell. */
+  listed: FindRow[]; offers: OfferRow[];
   /** A new survey: how long it takes, the least it costs, and the cost for each thing to look for. */
-  survey: { weeks: number; from: number; options: { product: ProductId; name: string; cost: number }[] };
+  survey: { weeks: number; from: number; /** The most plots in one round. */ limit: number; /** Why none can be ordered now. */ blocked: string | null; options: { product: ProductId; name: string; cost: number }[] };
   city: number; cityName: string; climate: Climate | null; climateName: string; districts: DistrictRow[];
 }
 /** Land held, land searched for and what land costs in one city. */
@@ -674,21 +686,28 @@ export function landView(s: GameState, city: number): LandView {
     holdings.push(row(t.city, t.land, taxOn(cost + t.land.cost * open) - taxOn(cost), { kind: 'terminal', id: t.id, name: TERMINAL_NAME[t.kind], building: t.level === 0 }));
   }
   for (const p of s.plots ?? []) holdings.push({
-    ...row(p.city, p, taxOn(p.cost) + (LAND.useIt ? Math.round(landValue(s, p.city, p) * LAND.holdingTax) : 0), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
+    ...row(p.city, p, taxOn(p.cost) + idleTax(s, p), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
     ...(p.find ? { find: { product: p.find.recipe, name: RECIPES[p.find.recipe].name, grade: p.find.grade } } : {}),
+    ...(p.ask === undefined ? {} : { ask: p.ask }),
   });
   holdings.sort((a, b) => a.city - b.city || DISTRICT_IDS.indexOf(a.district) - DISTRICT_IDS.indexOf(b.district));
   const idle = holdings.filter((r) => r.use.kind === 'empty'), waits = idle.flatMap((r) => (r.weeksLeft === null ? [] : [r.weeksLeft]));
-  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
+  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null, companies = companiesOf(s);
+  const findRow = (x: { id: number; recipe: ProductId; city: number; grade: number; reserve?: number }, weeksLeft: number | null): FindRow => {
+    const lot = quoteLand(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1));
+    return { id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), grade: x.grade, deposit: x.reserve === undefined ? null : x.reserve / averageReserve(x.recipe, 1), units: lot.units, claimCost: lot.cost, claimRent: lot.weekly, weeksLeft };
+  };
   return {
     units: roundUnits(sum(holdings, (r) => r.units)), cities: new Set(holdings.map((r) => r.city)).size, worth: sum(holdings, (r) => r.worth), weekly: sum(holdings, (r) => r.weekly),
     idleUnits: roundUnits(sum(idle, (r) => r.units)), idleWeeksLeft: waits.length ? Math.min(...waits) : null, holdings,
-    found: surveyOffers(s).map((x) => {
-      const lot = quoteLand(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1));
-      return { id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), grade: x.grade, deposit: x.reserve === undefined ? null : x.reserve / averageReserve(x.recipe, 1), units: lot.units, claimCost: lot.cost, claimRent: lot.weekly, weeksLeft: Math.max(0, (x.expires ?? s.tick) - s.tick) };
-    }),
-    searching: (s.surveys ?? []).filter((x) => x.ticksLeft > 0).map((x) => ({ id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), weeksLeft: x.ticksLeft, paid: surveyCost(x.recipe) })),
-    survey: { weeks: LAND.surveyWeeks, from: Math.min(...options.map((o) => o.cost)), options },
+    found: surveyFinds(s).map((x) => findRow(x, null)),
+    searching: (s.surveys ?? []).filter((x) => x.ticksLeft > 0).map((x) => ({ id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), weeksLeft: x.ticksLeft, paid: x.fee ?? 0 })),
+    listed: (s.listed ?? []).map((x) => findRow(x, Math.max(0, x.until - s.tick))),
+    offers: plotsForSale(companies.filter((c) => c !== s)).map(({ seller, plot: p }) => ({
+      seller: companies.indexOf(seller), id: p.id, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!,
+      find: p.find ? RECIPES[p.find.recipe].name : '', grade: p.find?.grade ?? null, deposit: p.find?.reserve === undefined ? null : p.find.reserve / averageReserve(p.find.recipe, 1), weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null,
+    })),
+    survey: { weeks: LAND.surveyWeeks, from: Math.min(...options.map((o) => o.cost)), limit: surveyLimitOf(s), blocked: surveyBlock(s), options },
     city, cityName: nameOf(city), climate, climateName: climate ? CLIMATE_NAMES[climate] : '',
     districts: DISTRICT_IDS.flatMap((id) => {
       const d = districtOf(s, city, id), price = d ? landPrice(s, city, id) : 0;
@@ -696,11 +715,37 @@ export function landView(s: GameState, city: number): LandView {
     }),
   };
 }
-/** What a new survey would cost and could find, and what the company has left after paying for it. */
-export function surveyPreview(s: GameState, city: number, product: ProductId): SurveyQuote & { refusal: string | null; companyCashAfter: number } {
-  const t = trial(s);
-  t.surveys = [...(s.surveys ?? [])];
-  return { ...surveyQuote(s, city, product), refusal: surveyLand(t, city, product), companyCashAfter: t.ledger.cash };
+/** A trial copy on which land can be searched, taken, listed and sold as well. */
+function landTrial(s: GameState): GameState {
+  return Object.assign(trial(s), { cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), listed: structuredClone(s.listed), ground: structuredClone(s.ground) });
 }
-/** Why the company cannot buy the land of a find now, or null. Renting it asks for no money up front. */
-export const claimRefusal = (s: GameState, find: Pick<FindRow, 'claimCost'>): string | null => (pay(trial(s), find.claimCost) ? null : shortOf(find.claimCost));
+/** What a round of surveys would cost and could find, and what the company has left after paying for it. */
+export function surveyPreview(s: GameState, city: number, product: ProductId, plots = 1): SurveyQuote & { refusal: string | null; companyCashAfter: number } {
+  const t = landTrial(s), refusal = surveyLand(t, city, product, plots);
+  return { ...surveyQuote(s, city, product, plots), refusal, companyCashAfter: t.ledger.cash };
+}
+/** What closing the round this way would do. `cost` is the land bought, `weekly` the rent of the land rented, `lost` the part of the fee that becomes an expense with the finds passed on. When it is refused the round stays as it is. */
+export interface ReviewPreview { refusal: string | null; cost: number; weekly: number; kept: number; lost: number; passed: number; companyCashAfter: number }
+export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure }[]): ReviewPreview {
+  const t = landTrial(s), before = t.plots?.length ?? 0, refusal = reviewSurvey(t, takes), fees = sum(s.surveys ?? [], (x) => x.fee ?? 0), taken = refusal ? [] : (t.plots ?? []).slice(before), kept = sum(taken, (p) => p.find?.fee ?? 0);
+  return { refusal, cost: sum(taken, (p) => p.cost), weekly: sum(taken, (p) => weeklyRent(p.rented, p.rent)), kept, lost: fees - kept, passed: surveyFinds(s).length - takes.length, companyCashAfter: t.ledger.cash };
+}
+/** Why the company cannot take a find from the public list now, or null. */
+export const listedRefusal = (s: GameState, id: number, tenure: Tenure): string | null => takeListed(landTrial(s), id, tenure);
+/** The company with this number in the realm, if there is one. Text or a list that reads like a number is none. */
+const sellerIn = (s: GameState, n: unknown): GameState | undefined => (Number.isInteger(n) ? companiesOf(s)[n as number] : undefined);
+/** Why the company cannot buy this land of another company now, or null. `seller` counts the companies of the realm as `landView` does. */
+export function offerRefusal(s: GameState, seller: number, id: number): string | null {
+  const from = sellerIn(s, seller);
+  return from ? buyFromCompany(landTrial(s), from === s ? from : landTrial(from), id) : 'No longer for sale';
+}
+/** Buys land another company offers in the public list. */
+export function buyOffer(s: GameState, seller: number, id: number): string | null {
+  const from = sellerIn(s, seller);
+  return from ? buyFromCompany(s, from, id) : 'No longer for sale';
+}
+/** What asking a price for empty land would mean: the gain or loss before tax if another company pays it, and what the city would pay instead is in `saleProceeds`. */
+export function askPreview(s: GameState, id: number, price: number): { refusal: string | null; paid: number; fee: number; gain: number } {
+  const p = s.plots?.find((x) => x.id === id), paid = p?.cost ?? 0, fee = p?.find?.fee ?? 0;
+  return { refusal: askForPlot(landTrial(s), id, price), paid, fee, gain: price - paid - fee };
+}

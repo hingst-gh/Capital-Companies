@@ -18,7 +18,7 @@ import type { City } from '../data/cities.ts';
 import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, householdClasses, isConsumerProduct } from '../data/households.ts';
 import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
-import { crewOf, staffPctOf } from './company.ts';
+import { crewKept, crewOf, staffPctOf } from './company.ts';
 import { companiesOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 
@@ -175,7 +175,7 @@ function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, p
 
 function wantedJobs(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused || f.resting ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * crewKept(f);
 }
 
 /**

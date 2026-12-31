@@ -28,7 +28,7 @@ import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
-import { drawDown, surveyStep } from './survey.ts';
+import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
@@ -615,7 +615,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // A crop goes into the ground and reaches stock as a harvest once it has grown; everything else is made this week.
   const done = isCrop(f.recipe) ? growCrop(f, out, f.lastUtil) : out;
   const made = done === out ? fresh : done?.qty ?? 0;
-  drawDown(s, f.recipe, f.city ?? 0, deplete(f, runs));
+  countDug(s, f.recipe, deplete(f, runs));
   if (done) {
     site.output += valueOf(made, Math.round(priceOf(s, f.recipe) * qualityMult(f.recipe, done.quality)));
     flowOf(s, f.recipe).produced += made;
@@ -928,12 +928,12 @@ export function linkRealm(s: GameState): void {
   ensureCapital(s); // capital-markets:
   ensureHouseholds(s);
   for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; r.ground = s.ground; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, ground: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -1776,6 +1776,7 @@ export function advanceTick(s: GameState): void {
   planHaul(s, runs.map((r) => r.c), tick);
   activeRuns = runs;
   try { for (const run of runs) produce(run, tick); stockShelves(runs, tick); runCampaigns(s, runs); } finally { activeRuns = null; serviceYield = null; }
+  groundStep(s);
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
   governmentBuys(s, runs, tick);

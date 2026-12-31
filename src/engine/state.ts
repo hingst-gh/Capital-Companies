@@ -15,7 +15,7 @@ import type { CreditFile } from './credit.ts'; // capital-markets:
 import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureHouseholds } from './owners.ts';
 import type { OwnerCity } from './owners.ts';
-import { ensureOre } from './survey.ts';
+import { ensureGround } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
 import { linkCompany, worldOf } from './realm.ts';
@@ -40,20 +40,28 @@ export interface Plot extends LandHolding {
   city: number;
   /** The week it became idle. */
   since: number;
+  /** The price its owner asks for it on the public list, in cents. */
+  ask?: number;
+  /** Land bought from another company: who sold it (`keyOf`) and the cents paid. That company cannot buy it back for less, and the tax on idle land goes by this price. */
+  from?: string;
+  paid?: number;
   /** What a survey found here. A building of this kind takes the grade and the deposit as they are, with no dice. */
-  find?: { recipe: ProductId; grade: number; reserve?: number };
+  find?: { recipe: ProductId; grade: number; reserve?: number; /** What is held of the survey's fee, in cents. */ fee?: number };
 }
-/** A search for land. Its result is fixed when it is ordered and is shown once no weeks are left; the offer then stands until `expires`. */
+/** One plot of a round of searches. Its result is fixed when it is ordered and is shown once the round is back; then it waits for the review. */
 export interface Survey {
   id: number;
   city: number;
   recipe: ProductId;
+  /** Its part of the round's fee, in cents, held in the ledger's `surveys`. Surveys from before rounds were expensed at once and have none. */
+  fee?: number;
   ticksLeft: number;
-  expires?: number;
   grade: number;
   /** What the deposit holds, in milli-units. */
   reserve?: number;
 }
+/** A find on the public list that nobody owns: whoever takes the land gets it as it is. It is gone in the week `until`. */
+export interface ListedFind { id: number; city: number; recipe: ProductId; grade: number; reserve?: number; until: number }
 
 export interface Facility {
   id: number;
@@ -134,6 +142,8 @@ export interface Facility {
    * `share` is how much of that week's full work was done (1 = all the fields were tended).
    */
   crop?: (Holding & { share?: number })[];
+  /** The week until which a building put up on unsurveyed ground sells for less (see `searchOwed`). */
+  unsurveyed?: number;
   /** A farm's soil today, 0 to 1. It starts at the grade the land was prospected at. */
   soil?: number;
   /** The soil level the farm buys chemicals to hold (0 or unset: none), and the most it may spend on them in a week, in cents. */
@@ -252,7 +262,7 @@ export function companyNameRefusal(name: string): string | null {
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 3;
+export const SAVE_SCHEMA = 4;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -324,6 +334,18 @@ export interface GameState {
   /** Realm-wide: how much marketing by every seller has lifted each good's share of household spending (0 = none). */
   adLift?: Partial<Record<ProductId, number>>;
   firstSale?: Partial<Record<ProductId, number>>;
+  /**
+   * Realm-wide, by mineral: units dug lately (searches count as digging too) and units the realm needed, both fading over
+   * `LAND.findPeriod` weeks, and the weekly need when the realm opened (see survey.ts).
+   */
+  ground?: Partial<Record<ProductId, { open: number; taken: number; need: number }>>;
+  /** Finds companies have passed on, open to all. It belongs to the realm and outlives a company. */
+  listed?: ListedFind[];
+  nextListedId?: number;
+  /** The most plots this founder can have surveyed in one round. Left out: `LAND.surveyPlots`. It outlives a reset. */
+  surveyLimit?: number;
+  /** Each city's jobless share against the realm's when people first settled there (see migration.ts). */
+  usualIdle?: number[];
   /** Jobs with employers outside the catalog (landlords, clinics, schools), per city and labor tier. */
   otherJobs?: [number, number, number][];
   /** By city and labor tier: the smoothed share of the tier's shopping that went unmet. Drives wage demands. */
@@ -402,7 +424,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   if (opts.injection !== undefined) s.founder.run.freeIn = inj;
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
-  ensureOre(s);
+  ensureGround(s);
   if (opts.rivals !== false) seedRivals(s);
   recountLand(s);
   publishLand(s, { settle: true });

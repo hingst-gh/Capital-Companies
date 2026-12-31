@@ -82,6 +82,33 @@ describe('a world as rows', () => {
     }
   });
 
+  it('keeps land searches, the public list and land for sale, each in the row of whom it belongs to', () => {
+    const s = E.newGame(1, { personalCash: 90_000_000_00, injection: 80_000_000_00 }), other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
+    s.surveyLimit = 5;
+    expect(E.surveyLand(s, 0, 'M1', 4)).toBeNull();
+    E.advance(s, 20);
+    const [a, b] = E.surveyFinds(s);
+    expect(E.reviewSurvey(s, [{ id: a.id, tenure: 'buy' }, { id: b.id, tenure: 'buy' }])).toBeNull(); // the other two go on the public list
+    expect(E.askForPlot(s, s.plots![0].id, 50_000_00)).toBeNull();
+    expect(E.buyFromCompany(other, s, s.plots![0].id)).toBeNull();
+    expect(E.askForPlot(s, s.plots![0].id, 60_000_00)).toBeNull();
+    expect(E.surveyLand(s, 0, 'E1', 3)).toBeNull();
+    expect(s.listed).toHaveLength(2);
+    expect(s.surveys!.some((x) => x.fee! > 0)).toBe(true);
+    expect(s.ledger.surveys).not.toBe(0);
+    expect(s.plots![0]).toMatchObject({ ask: 60_000_00, find: { recipe: 'M1' } });
+    expect(other.plots!.at(-1)).toMatchObject({ from: E.keyOf(s), paid: 50_000_00, find: { recipe: 'M1' } });
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['ground', 'listed', 'nextListedId', 'usualIdle', 'owners']) { expect(shared[k]).toBeDefined(); expect(mine).not.toHaveProperty(k); }
+    for (const k of ['surveys', 'plots']) expect(mine[k]).toBeDefined();
+    expect(person.surveyLimit).toBe(5);
+    expect(mine).not.toHaveProperty('surveyLimit');
+    E.advance(s, 10); E.advance(back, 10);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
   it('has one row for the world, one for each company and one for each founder', () => {
     const s = played(1, 5), rows = toRows(s);
     expect(rows.companies.map((c) => c.id)).toEqual(E.companiesOf(s).map(rowIdOf));

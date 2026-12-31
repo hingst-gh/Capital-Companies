@@ -23,7 +23,7 @@ import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit, shelfStockCost } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
-import { outlook } from './survey.ts';
+import { averageFind } from './survey.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -337,15 +337,20 @@ export function capacityOf(f: Facility, tick: number): number {
   return Math.min(f.reserve ?? Infinity, Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick) * physicalFactor(f)));
 }
 
+/** Share of its crew a building keeps on: a skeleton while it is paused or its fields rest, nobody once its deposit is dug out. */
+export function crewKept(f: Facility): number {
+  if (f.reserve === 0 && (f.reserve0 ?? 0) > 0) return 0;
+  return f.paused || f.resting ? 0.3 : 1;
+}
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
   const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.stance];
-  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1));
+  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * crewKept(f));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * crewKept(f);
 }
 
 /** Admin overhead as a share of payroll and base overhead, by load against the Complexity cap. */
@@ -485,7 +490,7 @@ export function debtRoom(s: GameState): number {
 let portfolioWorth: ((s: GameState) => number) | null = null;
 export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
-  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
+  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land + s.ledger.surveys
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
     + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
@@ -583,7 +588,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
+  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, averageFind(s, recipe));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;

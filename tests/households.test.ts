@@ -83,7 +83,7 @@ describe('household classes', () => {
 
 describe('company owners', () => {
   it('are paid exactly what the investors give back, spread over the weeks, and their number moves slowly', () => {
-    const s = E.newGame(1), before = JSON.stringify(s.cities!.map((c) => c.people));
+    const s = E.newGame(1), workers = () => [0, 1, 2].map((k) => sum(s.cities!, (c) => c.people[k])), before = workers();
     let last = s.owners!.map((o) => o.people);
     for (let i = 0; i < 230; i++) {
       E.advanceTick(s);
@@ -100,8 +100,8 @@ describe('company owners', () => {
     expect(sum(s.owners!, (o) => o.paid + o.drawn + o.purse)).toBe(distributed);
     expect(sum(s.owners!, (o) => o.paid)).toBeGreaterThan(0);
     for (const e of s.econ!) expect(e.groups![0].cls).toBe('owners');
-    // They take no jobs: the labor pool is what it was.
-    expect(JSON.stringify(s.cities!.map((c) => c.people))).toBe(before);
+    // They take no jobs: people may move between cities for work, but owners take nobody out of the realm's labor pool.
+    expect(workers()).toEqual(before);
     checkBooks(s);
   }, 60_000);
 

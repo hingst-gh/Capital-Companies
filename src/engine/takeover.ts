@@ -16,7 +16,7 @@ import { bondsIssuedBy, companyOf, portfolioOf } from './bonds.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, levelScale, machineCount, usesMachines } from './company.ts';
 import { keyOf, rerate, weeklyCosts, yearEbit } from './credit.ts';
 import { blockUnits, landPrice, recountLand } from './districts.ts';
-import { releaseLand } from './land.ts';
+import { releaseLand, writeOffFee } from './land.ts';
 import { ACCOUNTS, LIABILITY_ACCOUNTS, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
 import { originsOf } from './economy.ts';
@@ -127,6 +127,8 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
     for (const d of target.plots ?? []) releaseLand(target, d.city, d);
     target.plots = [];
   }
+  // Surveys under way and finds not built on end with the company.
+  if (!target.ai) { for (const x of target.surveys ?? []) writeOffFee(target, x); for (const p of target.plots ?? []) writeOffFee(target, p.find); target.surveys = []; }
   const cashGained = t.cash;
   // 4. What was bought, at what was paid for it. Assets that cost less than they stood at are written down in step; anything paid beyond them is goodwill.
   const hauls = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((d) => d.owner === old), things = [...target.facilities, ...hauls];

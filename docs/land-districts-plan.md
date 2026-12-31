@@ -195,6 +195,8 @@ Repair, in realms of 2+ cities, while some crop has no suitable city: set the ta
 `climatePenalty = 0.5`: half the harvest for the same cost, so shipping the crop in nearly always wins.
 
 ### Survey, endowment, migration (stage B)
+**Superseded.** The rules for ore stocks, claims and the migration trigger below (and wherever this plan names `oreFloor`, `gradeFloor`, `ensureOre`, `drawDown`, `outlook`, `claimSurvey`, `dropSurvey`, `offerWeeks`) were replaced: no city stock, finds drawn from one distribution whose average follows realm-wide digging and searching, survey rounds with a review and a public list, and migration by jobs with no 60% minimum. `src/data/land.ts` and "Stage B" in TASKS.md hold what is built.
+
 | Key | Value | Why |
 |---|---|---|
 | `surveyCostShare` | 0.10 of `buildCostCents` | A second roll lifts the expected best grade from 0.65 to about 0.77, worth roughly 2 points of return. At 10% one or two surveys pay and a fifth does not. |

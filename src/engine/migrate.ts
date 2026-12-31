@@ -11,7 +11,7 @@ import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
-import { ensureOre } from './survey.ts';
+import { ensureGround } from './survey.ts';
 import { linkWorld } from './realm.ts';
 import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
@@ -42,8 +42,6 @@ function upgradeUnnumbered(s: GameState): void {
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
-  // Minerals start whole, however long the realm has been dug.
-  ensureOre(s);
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;
@@ -73,12 +71,27 @@ function upgradeEntryTax(s: GameState): void {
   run.freeIn ??= run.putIn;
 }
 
-/** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
 /** Shape 2 to 3: a purse for each city's company owners, and the government's purchase counts. */
 function upgradeHouseholds(s: GameState): void {
   ensureHouseholds(s);
 }
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+
+/**
+ * Shape 3 to 4: minerals follow what the whole realm digs and searches for instead of a stock in each city, and surveys come in
+ * rounds that wait for a review. Everything an old save had found or ordered becomes one round: finds no longer lapse, and as
+ * their fees were expenses when they were paid, nothing is held for them. What else came with this (the public list, prices
+ * asked for land, a founder's own survey limit) starts out missing.
+ */
+function upgradeFinds(s: GameState): void {
+  for (const c of [s, ...(s.rivals ?? [])]) { c.ledger.surveys ??= 0; for (const h of c.history) h.ledger.surveys ??= 0; }
+  linkRealm(s); // computer-run mines need their cities to be counted
+  for (const c of s.cities ?? []) delete (c as { ore?: unknown }).ore;
+  ensureGround(s);
+  for (const x of s.surveys ?? []) { delete (x as { expires?: number }).expires; x.fee ??= 0; }
+}
+
+/** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -1,4 +1,4 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was before the number existed, and must stay as it is. */
+/** Saved games carry a numbered shape. The v0 fixtures were written by the game as it was before the number existed, v2 by the last version with ore stocks and single surveys. They must stay as they are. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,8 +19,8 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz']);
-    for (const file of FILES) expect(read(file).schema).toBeUndefined();
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz']);
+    for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : 2);
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
     expect(old.capital).toBeUndefined();
@@ -46,6 +46,31 @@ describe('numbered saves', () => {
     E.advance(s, 3); E.advance(again, 3);
     expect(packed(again)).toBe(packed(s));
   }, 120_000);
+
+  it('turns the surveys and ore of a save numbered 2 into a round that waits for its review', () => {
+    type Old = { surveys: { expires?: number; ticksLeft: number }[]; cities: { ore: Record<string, { left: number }> }[]; ledger: Record<string, number> };
+    const was = read('v2-surveys.json.gz') as unknown as Old, s = E.upgradeSave(read('v2-surveys.json.gz')), cash = s.ledger.cash;
+    expect(was.surveys.map((x) => [x.ticksLeft, x.expires !== undefined])).toEqual([[0, true], [3, false]]);
+    expect(was.cities.every((c) => Object.keys(c.ore).length > 0)).toBe(true);
+    expect(was.ledger.surveys).toBeUndefined();
+    sound(s);
+    expect([cash, s.ledger.sga, s.ledger.surveys]).toEqual([was.ledger.cash, was.ledger.sga, 0]);
+    for (const c of s.cities!) expect('ore' in c).toBe(false);
+    for (const id of E.ORES) expect(E.averageFind(s, id)).toBe(1);
+    // The land claimed before keeps its find. The offer and the search under way are one round.
+    expect(s.plots![0].find).toMatchObject({ recipe: 'F1', grade: expect.any(Number) });
+    expect(s.surveys!.map((x) => x.fee)).toEqual([0, 0]);
+    expect(E.surveyLand(s, 0, 'F1')).toMatch(/under way/);
+    for (let i = 0; i < 10; i++) { E.advance(s, 1); sound(s); }
+    // Later than the offer would have lapsed, both are still there.
+    E.advance(s, 10);
+    const [a, b] = E.surveyFinds(s);
+    expect([a.recipe, b.recipe]).toEqual(['M1', 'E1']);
+    expect(E.reviewSurvey(s, [{ id: a.id, tenure: 'buy' }])).toBeNull();
+    expect(s.listed!.map((x) => x.recipe)).toEqual(['E1']);
+    expect(E.surveyLand(s, 0, 'F1', 3)).toBeNull();
+    sound(s);
+  }, 60_000);
 
   it('gives a new game the current number', () => {
     expect(E.newGame(1).schema).toBe(E.SAVE_SCHEMA);

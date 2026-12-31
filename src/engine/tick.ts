@@ -27,6 +27,7 @@ import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
 import { drawDown, surveyStep } from './survey.ts';
+import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
@@ -919,13 +920,14 @@ export function companiesOf(s: GameState): GameState[] {
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
   ensureCapital(s); // capital-markets:
+  ensureHouseholds(s);
   for (const r of s.rivals ?? []) r.capital = s.capital; // capital-markets: one shared book, saved on the player
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -1680,6 +1682,7 @@ export function advanceTick(s: GameState): void {
   const runs = companiesOf(s).map(begin);
   populationStep(s);
   migrationStep(s);
+  ownerWeek(s);
   // Jobs, wages and household demand for the week, from today's prices and every company's staffing.
   refreshEconomy(s);
   const realmNeeds: Partial<Record<ProductId, number>> = {};

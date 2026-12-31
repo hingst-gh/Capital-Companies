@@ -324,6 +324,16 @@ export const K = {
   importFreightKm: 120,
   /** Bulk rate: freight never costs more than this share of a product's reference price per 100 km. */
   bulkFreightSharePer100Km: 0.08,
+  // --- company owners (docs/plans/households-government.md) ---
+  /** Weeks over which a city's purse of owner income is paid out: each week this fraction of what is in it. Payments into it come once a quarter. */
+  ownerPayoutWeeks: 48,
+  /** Income over the cost of survival at which the number of owner households holds steady. Degreed workers are at 9 to 12. */
+  ownerTargetWealth: 18,
+  /** Owners are paid out at most this much, on the same scale. The rest waits in the purse until there are more of them. */
+  ownerMaxWealth: 36,
+  /** The number of owner households moves by at most this share of itself a week, or by this share of the city's people where that is more. */
+  ownerMaxWeeklyChange: 0.01,
+  ownerMinStepShare: 0.0003,
   /** Share of every city's people who work for the government. */
   governmentShare: 0.15,
   /**

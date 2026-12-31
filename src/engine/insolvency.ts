@@ -10,6 +10,7 @@ import { F } from '../data/finance.ts';
 import { settleBonds, shareOf, waterfallOf } from './bonds.ts';
 import { keyOf, newCreditFile, weeklyCosts } from './credit.ts';
 import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts';
+import { callOwners } from './owners.ts';
 import { listingOf, newListing } from './shares.ts';
 import type { GameState } from './state.ts';
 
@@ -71,6 +72,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   c.credit = newCreditFile(tick);
   c.history = [{ tick, ledger: { ...n }, cf: { ...c.cf } }];
   book.pool.contributed += funds;
+  callOwners(s, funds, c);
   book.listings[book.listings.indexOf(x)] = newListing(c, funds);
   s.exceptions.push({ level: 'info', role: 'CFO', text: `${old} failed`, note: `Its lenders and shareholders shared what was left. ${c.ai.name} took over its buildings and stock.` });
 }

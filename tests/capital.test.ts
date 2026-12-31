@@ -1245,8 +1245,8 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   });
 
   it('C14 runs ten years without a player: no rival fails, the cash hoard stays under half, and growth holds', () => {
-    const run = (on: boolean) => {
-      F.rivalDividends = on; F.rivalBonds = on ? 'grow' : 'off';
+    const run = (on: boolean, owners: number) => {
+      F.rivalDividends = on; F.rivalBonds = on ? 'grow' : 'off'; F.poolToOwners = owners;
       try {
         const s = newGame(1), names = s.rivals!.map(keyOf);
         for (let t = 1; t <= 480; t++) { advanceTick(s); if (t % 48 === 0) for (const r of s.rivals!) expect(r.ledger.overdraft, `${keyOf(r)} week ${t}`).toBe(0); }
@@ -1254,9 +1254,11 @@ describe('stage C: shares, brokerage, failure and reset', () => {
         expect(s.rivals!.map(keyOf)).toEqual(names);
         for (const r of s.rivals!) expect(r.ai!.rescues ?? 0).toBeLessThanOrEqual(2);
         return { cash: s.rivals!.reduce((a, r) => a + r.ledger.cash, 0), ppe: s.rivals!.reduce((a, r) => a + netPpe(r), 0) };
-      } finally { F.rivalDividends = true; F.rivalBonds = 'grow'; }
+      } finally { F.rivalDividends = true; F.rivalBonds = 'grow'; F.poolToOwners = 1; }
     };
-    const on = run(true), off = run(false);
+    expect(run(true, 1).cash).toBeLessThan(3_600_000_000_00);
+    // Growth is compared with nobody spending the dividends: owner households buy more once they are paid, and companies build for it.
+    const on = run(true, 0), off = run(false, 0);
     expect(on.cash).toBeLessThan(3_600_000_000_00);
     // Was 10%. A few high-turnover products are now priced lower by computer-run makers, which leaves them less to grow on
     // once they also pay dividends: 12% apart after ten years.

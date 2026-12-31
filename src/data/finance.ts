@@ -90,8 +90,10 @@ export const F = {
   poolEndowmentWeeks: 6,
   /** Share of each week's household saving paid into the pool. */
   poolSavingsShare: 0.1,
-  /** Free cash above this many weeks of household saving goes back to the savers each quarter. */
+  /** Free cash above this many weeks of household saving goes back to the investors each quarter. */
   poolTargetWeeks: 12,
+  /** Share of what goes back that is paid to the realm's company owners, who are households. The rest leaves the game. */
+  poolToOwners: 1,
   /** Share of the pool's cash that player issues can raise in one week. */
   poolWeeklyShare: 0.1,
   /** Share of the pool's cash all computer-run companies together can raise in one quarter. */

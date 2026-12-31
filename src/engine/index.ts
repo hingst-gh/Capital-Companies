@@ -8,6 +8,7 @@ export * from './statements.ts';
 export * from './sites.ts';
 export * from './bots.ts';
 export * from './economy.ts';
+export * from './owners.ts';
 export * from './rivals.ts';
 export * from './population.ts';
 export * from './freight.ts';

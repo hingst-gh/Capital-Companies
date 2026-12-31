@@ -3,7 +3,7 @@
  *
  * Every working person in a city is counted in exactly one place each week: a player company,
  * the other employers (a stand-in for AI corporations until piece 2), the government, or
- * unemployed. Wages and benefits become household income, and households spend it in layers:
+ * unemployed. Company owners are counted beside them. Wages, benefits and what owners are paid out become household income, and households spend it in layers:
  * survival, comfort, then discretionary money whose mix shifts with how well off they are.
  * Everything here is a pure function of the state, so a tick stays deterministic.
  */
@@ -15,7 +15,7 @@ import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { distanceKm, generateCities } from '../data/cities.ts';
 import type { City } from '../data/cities.ts';
-import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, isConsumerProduct } from '../data/households.ts';
+import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, householdClasses, isConsumerProduct } from '../data/households.ts';
 import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewOf, staffPctOf } from './company.ts';
@@ -44,8 +44,9 @@ export interface CityEconomy {
   unemployed: Tier3;
   /** Weekly benefit paid to each unemployed person, in cents. */
   benefit: number;
-  /** Weekly household income from wages and benefits, in cents. */
+  /** Weekly household income from wages, benefits and company profits, in cents, and the last of the three alone. */
   income: number;
+  ownerIncome?: number;
   spending: Spending;
   /** Units households want this week at today's price, in milli-units. */
   demand: Partial<Record<ProductId, number>>;
@@ -54,7 +55,7 @@ export interface CityEconomy {
   /** The city's households by income group, richest first: how many, how well off, and what each will spend on every product. */
   groups?: HouseholdGroup[];
 }
-export interface HouseholdGroup { people: number; /** Income over the local cost of survival. */ wealth: number; budget: Partial<Record<ProductId, number>> }
+export interface HouseholdGroup { /** Id of the household class it belongs to. */ cls?: string; people: number; /** Income over the local cost of survival. */ wealth: number; budget: Partial<Record<ProductId, number>> }
 
 /** Shelf value a store-batch can sell in a week, in cents of goods at reference shelf prices. */
 export function storeThroughput(store: ProductId): number {
@@ -252,8 +253,8 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const dollars: Partial<Record<ProductId, number>> = {};
     const groups: HouseholdGroup[] = [];
     let income = 0;
-    const group = (people: number, pay: number) => {
-      if (people <= 0) return;
+    const group = (cls: string, people: number, pay: number) => {
+      if (people <= 0 || pay <= 0) return;
       const one = householdSpending(pay, costs);
       addSpending(spending, one, people);
       const mine: Partial<Record<ProductId, number>> = {};
@@ -261,12 +262,15 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       // Heating and cooling: households want more power in summer and winter and less in between.
       if (mine[POWER]) mine[POWER] *= seasonalDemand(POWER, s.tick + 1);
       for (const id of Object.keys(mine) as ProductId[]) { mine[id] = Math.floor(mine[id]!); dollars[id] = (dollars[id] ?? 0) + mine[id]!; }
-      groups.push({ people, wealth: pay / costs.survival, budget: mine });
+      groups.push({ cls, people, wealth: pay / costs.survival, budget: mine });
       income += pay * people;
     };
-    for (let k = 0; k < 3; k++) {
-      group(gov[k] + other[k] + taken[k], wage[k]);
-      group(unemployed[k], benefit);
+    const owners = s.owners?.[city.id], ownerIncome = owners?.people ? owners.income : 0;
+    for (const c of householdClasses()) {
+      const people = c.people ?? 1, pay = c.payMult ?? 1;
+      if (c.source === 'wage') group(c.id, (gov[c.tier!] + other[c.tier!] + taken[c.tier!]) * people, wage[c.tier!] * pay);
+      else if (c.source === 'benefit') for (const n of unemployed) group(c.id, n * people, benefit * pay);
+      else if (ownerIncome > 0) group(c.id, owners!.people * people, (ownerIncome / owners!.people) * pay);
     }
     const demand: Partial<Record<ProductId, number>> = {};
     // Goods reach households at shelf prices, a store markup above the wholesale market price.
@@ -286,7 +290,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const playerJobs = playerWant.map((w, k) => w * fillOf(k)) as Tier3;
     const budget: Partial<Record<ProductId, number>> = {};
     for (const id of CONSUMER_PRODUCTS) budget[id] = Math.floor(dollars[id] ?? 0);
-    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), spending, demand, sold: {}, groups, basketGap };
+    return { wage, playerJobs, companyJobs: taken, budget, spent: {}, otherJobs: other, governmentJobs: gov, unemployed, benefit, income: Math.round(income), ownerIncome, spending, demand, sold: {}, groups, basketGap };
   });
 }
 

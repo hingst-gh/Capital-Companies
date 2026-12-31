@@ -13,6 +13,8 @@ import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { CreditFile } from './credit.ts'; // capital-markets:
 import type { MergedYear } from './takeover.ts'; // capital-markets:
+import { ensureHouseholds } from './owners.ts';
+import type { OwnerCity } from './owners.ts';
 import { ensureOre } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
@@ -298,6 +300,8 @@ export interface GameState {
   /** This week's jobs, wages, income and demand per city. */
   econ?: CityEconomy[];
   gov?: Government;
+  /** Households that live off company profits, by city. Shared by every company in the realm. */
+  owners?: OwnerCity[];
   /** Set on computer-run companies. */
   ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
@@ -393,6 +397,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   recountLand(s);
   publishLand(s, { settle: true });
   ensureCapital(s); // capital-markets:
+  ensureHouseholds(s);
   return s;
 }
 

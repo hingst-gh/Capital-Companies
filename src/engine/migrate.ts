@@ -11,6 +11,7 @@ import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
 import { assertBalanced, post } from './ledger.ts';
 import { isCrop } from './physical.ts';
+import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureOre } from './survey.ts';
@@ -27,6 +28,7 @@ export function upgradeSave(s: GameState): GameState {
   // Saves from before the city map: redraw the cities.
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
   economyOf(s);
+  ensureHouseholds(s);
   const landless = !!s.cities?.some((c) => !c.districts);
   ensureDistricts(s);
   // Farms already standing keep their full harvests, whatever the climate turns out to be.

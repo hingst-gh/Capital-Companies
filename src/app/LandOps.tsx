@@ -5,7 +5,7 @@ import { LAND, homeDistrict } from '../data/land.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Plot, Tenure } from '../engine/index.ts';
-import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, usd } from './kit.tsx';
+import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, short, usd } from './kit.tsx';
 import type { Act, Cell } from './kit.tsx';
 
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
@@ -18,7 +18,7 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
   const tenure = (r: E.LandRow): string => (r.bought > 0 ? (r.rented > 0 ? 'part rented' : 'bought') : 'rented');
   const head = (r: E.LandRow): Cell => ({
     text: `${r.cityName}, ${r.districtName}`, subTone: r.use.kind === 'empty' ? 'bad' : undefined,
-    sub: `${tenure(r)} · ${r.use.kind === 'empty' ? (r.weeksLeft === null ? 'empty' : `empty, lost in ${r.weeksLeft} wk`) : r.use.name + (r.use.building ? ', being built' : '')}${r.ask === undefined ? '' : ` · asking ${money(r.ask)}`}`,
+    sub: `${tenure(r)} · ${r.use.kind === 'empty' ? (r.weeksLeft === null ? 'empty' : `empty, lost in ${r.weeksLeft} wk`) : r.use.name + (r.use.building ? ', being built' : '')}`,
   });
   return (
     <>
@@ -30,7 +30,7 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
       )}>
         <Sec title="Land held" />
         <Table cols={[['City and district', 43], ['Units', 14], ['Worth', 22], ['A week', 21]]}>
-          {v.holdings.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={head(r)} cells={[area(r.units), r.bought > 0 ? money(r.worth) : '–', { text: money(r.weekly), sub: r.rent > 0 ? (r.tax > 0 ? 'rent and tax' : 'rent') : 'tax' }]} />)}
+          {v.holdings.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={head(r)} cells={[area(r.units), r.bought > 0 ? { text: money(r.worth), sub: r.ask === undefined ? undefined : `asks ${short(r.ask)}`, subTone: 'amber' } : '–', { text: money(r.weekly), sub: r.rent > 0 ? (r.tax > 0 ? 'rent and tax' : 'rent') : 'tax' }]} />)}
         </Table>
         {!v.holdings.length && <div className="pad sub">No land yet. A building brings its own, or a survey finds some.</div>}
         <Sec title="Surveys" right={v.found.length ? `${many(v.found.length, 'find')} to review` : v.searching.length ? 'under way' : 'none open'} />
@@ -40,14 +40,14 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
           {!v.found.length && !v.searching.length && <Row head={{ text: 'None', sub: 'order one below' }} cells={['–', '–', '–']} />}
         </Table>
         <div style={{ padding: '6px 12px 0', flex: 'none', display: 'grid', gap: 6 }}>
-          {v.found.length > 0 && <button className="btn go" style={{ width: '100%', fontSize: 11 }} onClick={() => setOpen('review')}>REVIEW {many(v.found.length, 'find').toUpperCase()}</button>}
-          <button className="btn" style={{ width: '100%', fontSize: 11 }} disabled={!!v.survey.blocked} onClick={() => setOpen('order')}>ORDER A SURVEY · {v.survey.weeks} WEEKS · FROM {money(v.survey.from).toUpperCase()}</button>
-          {v.survey.blocked && <p className="amber" style={{ margin: 0, fontSize: 12.5 }}>{v.survey.blocked}.</p>}
+          {v.found.length > 0 ? <button className="btn go" style={{ width: '100%', fontSize: 11 }} onClick={() => setOpen('review')}>REVIEW {many(v.found.length, 'find').toUpperCase()}</button>
+            : <button className="btn" style={{ width: '100%', fontSize: 11 }} disabled={!!v.survey.blocked} onClick={() => setOpen('order')}>ORDER A SURVEY · {v.survey.weeks} WEEKS · FROM {money(v.survey.from).toUpperCase()}</button>}
+          {v.survey.blocked && !v.found.length && <p className="amber" style={{ margin: 0, fontSize: 12.5 }}>{v.survey.blocked}.</p>}
         </div>
         <Sec title="Public list" right="open to every company" />
         <Table cols={[['Land', 43], ['Grade', 16], ['Deposit', 21], ['Price', 20]]}>
           {v.listed.map((f) => <Row key={'l' + f.id} sel={sel === 'listed' + f.id} tap={() => pick('listed' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `listed for ${f.weeksLeft} more wk` }} cells={[...ground(f), money(f.claimCost)]} />)}
-          {v.offers.map((o) => { const id = 'offer' + o.seller + '-' + o.id; return <Row key={id} sel={sel === id} tap={() => pick(id)} head={{ text: `${o.find || o.districtName}, ${o.cityName}`, sub: 'sold by a company' }} cells={[...ground(o), money(o.ask)]} />; })}
+          {v.offers.map((o) => { const id = 'offer' + o.seller + '-' + o.id; return <Row key={id} sel={sel === id} tap={() => pick(id)} head={{ text: `${o.find || o.districtName}, ${o.cityName}`, sub: o.grade === null ? 'by a company, not surveyed' : 'sold by a company' }} cells={[...ground(o), money(o.ask)]} />; })}
           {!v.listed.length && !v.offers.length && <Row head={{ text: 'Empty', sub: 'finds companies pass on' }} cells={['–', '–', '–']} />}
         </Table>
         <Sec title="District prices" right={`per unit · ${v.climateName.toLowerCase()}`} />
@@ -64,12 +64,13 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
   );
 }
 /** Grade and deposit of a piece of ground, as two cells. */
-const ground = (f: { grade: number | null; deposit: number | null }): Cell[] => [f.grade === null ? { text: '–' } : { text: pct(f.grade, 0), tone: 'good' }, f.deposit === null ? { text: '–', sub: f.grade === null ? 'not surveyed' : 'farmland' } : { text: pct(f.deposit, 0), tone: f.deposit >= 1 ? 'good' : '', sub: 'of average' }];
-const EMPTY_RULE = (): string => (LAND.useIt ? `Empty land is taxed ${pct(LAND.holdingTax)} of its value, or of the price paid to another company if that is higher, a week and goes back to the city after ${LAND.idleWeeks} weeks. The city then pays ${pct(LAND.idleRefund, 0)} of what bought land cost or is worth, whichever is less. Selling it on does not start the ${LAND.idleWeeks} weeks over.` : '');
+const ground = (f: { grade: number | null; deposit: number | null }): Cell[] => [f.grade === null ? { text: '–' } : { text: pct(f.grade, 0), tone: 'good' }, f.deposit === null ? { text: '–', sub: f.grade === null ? undefined : 'farmland' } : { text: pct(f.deposit, 0), tone: f.deposit >= 1 ? 'good' : '', sub: 'of average' }];
+/** What land costs that is bought and left empty. */
+const Empty = ({ tax, weeks = LAND.idleWeeks }: { tax: number; weeks?: number }) => (LAND.useIt ? <><Ln label="Tax a week until you build on it">{usd(tax)}</Ln><Ln label="Left empty, it goes back to the city in" tone="amber">{many(weeks, 'week')}</Ln></> : null);
 function HeldPanel({ s, r, how, act, build, openSite, onClose }: { s: GameState; r: E.LandRow; how: string; act: Act; build: (p: Plot) => void; openSite: (id: number) => void; onClose: () => void }) {
   const plot = r.use.kind === 'empty' ? s.plots?.find((p) => p.id === r.use.id) : undefined, land = plot ?? (r.use.kind === 'building' ? s.facilities.find((f) => f.id === r.use.id)?.land : undefined);
   const [asking, setAsking] = useState(false), done = doing(act, onClose);
-  if (asking && plot) return <AskWindow s={s} plot={plot} worth={r.worth} act={act} onClose={() => setAsking(false)} />;
+  if (asking && plot) return <AskWindow s={s} plot={plot} r={r} act={act} onClose={() => setAsking(false)} />;
   return (
     <Panel title={`${r.cityName}, ${r.districtName}`} cue={`${area(r.units)} units ${how}`} onClose={onClose} foot={
       plot ? <><button className="btn" onClick={() => done(E.sellPlot(s, plot.id))}>{r.bought > 0 ? 'SELL TO CITY' : 'END LEASE'}</button>
@@ -79,24 +80,26 @@ function HeldPanel({ s, r, how, act, build, openSite, onClose }: { s: GameState;
       <Ln label="Used for">{r.use.kind === 'empty' ? 'nothing yet' : r.use.name}</Ln>
       {r.find && <Ln label="Found here" tone="good">{r.find.name}, grade {pct(r.find.grade, 0)}{plot?.find?.reserve === undefined ? '' : ` · deposit ${pct(plot.find.reserve / E.averageReserve(plot.find.recipe, 1), 0)}`}</Ln>}
       {r.bought > 0 && <Ln label={land ? 'Paid · worth today' : 'Worth today'}>{land ? `${usd(land.cost)} · ` : ''}{usd(r.worth)}</Ln>}
-      {plot && r.bought > 0 && <Ln label="The city pays">{usd(E.saleProceeds(r.worth))}</Ln>}{r.ask !== undefined && <Ln label="Asked of other companies" tone="amber">{usd(r.ask)}</Ln>}
+      {plot && r.bought > 0 && <Ln label="The city pays now">{usd(E.saleProceeds(r.worth))}</Ln>}{r.ask !== undefined && <Ln label="Asked of other companies" tone="amber">{usd(r.ask)}</Ln>}
       {r.rent > 0 && <Ln label="Rent a week">{usd(r.rent)}</Ln>}{r.tax > 0 && <Ln label="Tax a week">{usd(r.tax)}</Ln>}
       {r.weeksLeft !== null && <Ln label="Goes back to the city in" tone={r.weeksLeft <= K.ticksPerQuarter ? 'bad' : 'amber'}>{many(r.weeksLeft, 'week')}</Ln>}
-      {plot && <p className="sub" style={{ margin: '8px 0 0', fontSize: 12.5 }}>{EMPTY_RULE()}</p>}
+      {r.weeksLeft !== null && r.bought > 0 && r.refund !== null && <Ln kind="s" label="the city then pays, at today's worth">{usd(r.refund)}</Ln>}
+      {r.fee > 0 && <Ln label="Survey fee, lost if it goes to the city">{usd(r.fee)}</Ln>}
       {r.use.kind === 'terminal' && <p className="sub" style={{ margin: '8px 0 0' }}>It is run under MKTS, FREIGHT.</p>}
     </Panel>
   );
 }
 /** What empty land is offered to other companies for. */
-function AskWindow({ s, plot, worth, act, onClose }: { s: GameState; plot: Plot; worth: number; act: Act; onClose: () => void }) {
+function AskWindow({ s, plot, r, act, onClose }: { s: GameState; plot: Plot; r: E.LandRow; act: Act; onClose: () => void }) {
   const [dollars, setDollars] = useState(Math.round((plot.cost + (plot.find?.fee ?? 0)) / 100)), q = E.askPreview(s, plot.id, dollars * 100);
   return (
     <Window title="Sell to another company" cue={`${area(plot.owned)} units`} onClose={onClose} confirm={{ label: `ASK ${usd(dollars * 100)}`, refusal: q.refusal, run: () => doing(act, onClose)(E.askForPlot(s, plot.id, dollars * 100)) }}>
-      <Stepper label="Price" note="in dollars" value={dollars} set={setDollars} step={1000} width={110} />
+      <Stepper label="Price" value={dollars} set={setDollars} step={1000} width={110} show={(x) => usd(x * 100)} />
       <Ln label="Paid for the land">{usd(q.paid)}</Ln>{q.fee > 0 && <Ln label="Paid for the survey">{usd(q.fee)}</Ln>}
       <Ln label="Gain before tax, if it sells" kind="b" tone={q.gain < 0 ? 'bad' : 'good'}>{usd(q.gain, true)}</Ln>
-      <Ln label="The city pays today">{usd(E.saleProceeds(worth))}</Ln>
-      <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>Any company can buy it at this price until you take it off the list or build on it. {EMPTY_RULE()}</p>
+      <Ln label="The city pays now">{usd(E.saleProceeds(r.worth))}</Ln>
+      {r.weeksLeft !== null && <Ln label="Goes back to the city in, sold on or not" tone="amber">{many(r.weeksLeft, 'week')}</Ln>}
+      <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>Any company can buy it at this price until you take it off the list or build on it.</p>
     </Window>
   );
 }
@@ -118,9 +121,11 @@ function ReviewWindow({ s, act, finds, onClose }: { s: GameState; act: Act; find
       ))}
       {!mixed && <Ln label={`Land each takes, in ${E.DISTRICT_NAMES[homeDistrict(f.product)]}`}>{area(f.units)} units</Ln>}
       {q.weekly > 0 && <Ln label="Rent a week">{usd(q.weekly)}</Ln>}
+      {q.tax > 0 && <Ln label="Tax a week until you build on it">{usd(q.tax)}</Ln>}
+      {takes.length > 0 && LAND.useIt && <Ln label="Left empty, land goes back to the city in" tone="amber">{many(LAND.idleWeeks, 'week')}</Ln>}
       {!q.refusal && <><Ln label="Survey fee kept with the land">{usd(q.kept)}</Ln><Ln label="Survey fee written off">{usd(q.lost)}</Ln></>}
       <Ln label="Company cash afterwards">{usd(q.companyCashAfter)}</Ln>
-      <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>What you pass on goes on the public list for {LAND.listWeeks} weeks, where any company can take it. A building on land you take gets exactly this grade{f.deposit === null ? '' : ' and deposit'}. {EMPTY_RULE()}</p>
+      <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>What you pass on goes on the public list for {LAND.listWeeks} weeks, where any company can take it. A building on land you take gets exactly this grade{f.deposit === null ? '' : ' and deposit'}.</p>
     </Window>
   );
 }
@@ -132,9 +137,8 @@ function ListedPanel({ s, f, act, onClose }: { s: GameState; f: E.FindRow; act: 
       {LAND.allowBuy && <button className="btn go" disabled={!!short} onClick={() => done(E.takeListed(s, f.id, 'buy'))}>BUY IT</button>}</>}>
       <Ln label="Grade" tone="good">{pct(f.grade, 0)}</Ln>{f.deposit !== null && <Ln label="Deposit, against an average one">{pct(f.deposit, 0)}</Ln>}
       <Ln label="Land it takes">{area(f.units)} units of {E.DISTRICT_NAMES[homeDistrict(f.product)]}</Ln>
-      <Ln label="To buy it">{usd(f.claimCost)}</Ln><Ln label="Or to rent it">{usd(f.claimRent)} a week</Ln>
+      <Ln label="To buy it">{usd(f.claimCost)}</Ln><Ln label="Or to rent it">{usd(f.claimRent)} a week</Ln><Empty tax={f.idleTax} />
       {LAND.allowBuy && short && <p className="amber" style={{ margin: '8px 0 0' }}>{short}.</p>}
-      <p className="sub" style={{ margin: '8px 0 0', fontSize: 12.5 }}>The land waits empty until you build on it. {EMPTY_RULE()}</p>
     </Panel>
   );
 }
@@ -144,7 +148,7 @@ function OfferPanel({ s, o, act, onClose }: { s: GameState; o: E.OfferRow; act: 
     <Panel title={`${o.find || o.districtName}, ${o.cityName}`} cue="sold by a company" onClose={onClose} foot={<button className="btn go" disabled={!!short} onClick={() => doing(act, onClose)(E.buyOffer(s, o.seller, o.id))}>BUY IT · {usd(o.ask)}</button>}>
       {o.grade !== null && <Ln label="Grade" tone="good">{pct(o.grade, 0)}</Ln>}{o.deposit !== null && <Ln label="Deposit, against an average one">{pct(o.deposit, 0)}</Ln>}
       <Ln label="Land">{area(o.units)} units of {o.districtName}</Ln><Ln label="Worth as plain land">{usd(o.worth)}</Ln>
-      {o.weeksLeft !== null && <Ln label="Goes back to the city in" tone="amber">{many(o.weeksLeft, 'week')}</Ln>}
+      <Empty tax={o.idleTax} weeks={o.weeksLeft ?? undefined} />
       {short && <p className="amber" style={{ margin: '8px 0 0' }}>{short}.</p>}
     </Panel>
   );
@@ -162,7 +166,7 @@ function SurveyWindow({ s, act, start, onClose }: { s: GameState; act: Act; star
           <optgroup label="Farmland">{crops.map((o) => <option key={o.product} value={o.product}>{o.name}</option>)}</optgroup>
           <optgroup label="Deposits, forests, fishing grounds">{rest.map((o) => <option key={o.product} value={o.product}>{o.name}</option>)}</optgroup>
         </select></div>
-      <div style={{ margin: '4px -12px 0' }}><Table cols={[['City', 32], [crop ? 'Harvest' : 'Units', 18], [crop ? 'Climate' : 'To buy', 26], [crop ? 'To buy' : 'Rent / wk', 24]]}>
+      <div style={{ margin: '4px -12px 0' }}><Table cols={[['City', 29], [crop ? 'Harvest' : 'Units', 18], [crop ? 'Climate' : 'To buy', 32], [crop ? 'To buy' : 'Rent / wk', 21]]}>
         {cities.map((c) => { const x = E.surveyQuote(s, c.id, id); return <Row key={c.id} sel={c.id === city} tap={() => setCity(c.id)} head={c.name} cells={crop ? [{ text: pct(x.climate, 0), tone: x.climate < 1 ? 'bad' : '' }, c.climate ? E.CLIMATE_NAMES[c.climate] : '–', money(x.land.cost)] : [one(x.land.units), money(x.land.cost), money(x.land.weekly)]} />; })}
       </Table></div>
       <p className="muted" style={{ margin: '6px 0', fontSize: 11.5 }}>{crop ? 'Harvest: share of a full harvest in this climate.' : 'The ground is alike in every city. Finds get poorer while the realm digs and searches more than it needs.'}</p>

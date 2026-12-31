@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { BBB, D, F, GRADE_NAMES, gradeFrom, ltvMult, revolverSpread } from '../src/data/finance.ts';
+import { BBB, D, F, GRADE_NAMES, SHARE as SH, gradeFrom, ltvMult, revolverSpread } from '../src/data/finance.ts';
 import type { Grade } from '../src/data/finance.ts';
 import {
   advance, advanceTick, assertBalanced, assertCapitalConserved, blankCompany, bondBoard, bondQuote, bondTradeQuote, bondsOf, buyBond, callBond, callQuote, debtRoom, ensureCapital,
-  founderNetWorth, issueBond, payDividend, poolView, portfolioView, recoveryShare, repay, requiredBp, resetPreview, sellBond, statementsBetween, waterfallOf,
-  borrow, build, companiesOf, creditAssets, creditAvailable, creditLimit, creditView, keyOf, linkRealm,
+  founderNetWorth, issueBond as offerBond, payDividend, poolView, portfolioView, recoveryShare, repay, requiredBp, resetPreview, sellBond, statementsBetween, waterfallOf,
+  borrow, build, companiesOf, creditAssets, creditAvailable, creditLimit, creditView, keyOf, linkRealm, upgradeSave,
   marketValue, netPpe, newCreditFile, newGame, newLedger, notchesOf, packState, payTaxes, post, ratingOf, rerate, resetCompany, scoreOf,
   SECURITIES, bookRights, buyShares, buyback, buybackQuote, coursesOpen, enroll, equity, equityValue, exitTax, restartAllowance, fairValue, followOn, followOnQuote, founderSaleQuote, goPublic, holdersOf, inject,
   ipoGates, ipoPreview, listingOf, ownersWillFund, plannedEbit, realmSitesOf, realizedOf, rivalStep, runBot, sellFounderShares, sellShares, shareBoard, shareQuote,
-  shareTradeQuote, acquisitionWeek, bidRefusal, complexity, countOf, debtOf, divest, repayTakeoverLoan, restartGrant, sellToBidder, takeoverPreview, takeoverPrice, tenderedAt, totalAssets, tuitionPaid, upgrade, saleProceeds, siteWorth, buyPlot, isCoastal, openTerminal, strategies, studyStep, successorName, windUpRival,
+  shareTradeQuote, computerRun, takeOver, takeoverRefusal, acquisitionWeek, bidRefusal, complexity, countOf, debtOf, divest, repayTakeoverLoan, restartGrant, sellToBidder, takeoverPreview, takeoverPrice, tenderedAt, totalAssets, tuitionPaid, upgrade, saleProceeds, siteWorth, buyPlot, isCoastal, openTerminal, strategies, studyStep, successorName, windUpRival,
 } from '../src/engine/index.ts';
-import type { GameState } from '../src/engine/index.ts';
+import { blockedGrowth, cashUse, forSale, reserveOf, rivalPayouts, sharesForMoney, splitPayment } from '../src/engine/index.ts';
+import { heldBondQuote, heldBondsOf, heldBondsWorth, lendsTo, offersOf, quarterCoupon, sellHeldBond, setBondOrder, settleOffers, shareOut, withdrawOffer } from '../src/engine/index.ts';
+import type { BondOrder, BondStandingOrder, GameState } from '../src/engine/index.ts';
 
 function checkBooks(s: GameState): void {
   for (const c of companiesOf(s)) {
@@ -23,7 +25,8 @@ function checkBooks(s: GameState): void {
 /** All cash in the capital markets: no capital action may change it. Savings paid into the pool come from outside. */
 function money(s: GameState): number {
   const pool = s.capital!.pool;
-  return companiesOf(s).reduce((a, c) => a + c.ledger.cash, 0) + s.personal.cash + pool.cash + pool.distributed - pool.contributed - (s.gov?.grantsPaid ?? 0) + (s.founder?.run.entryTaxPaid ?? 0);
+  return companiesOf(s).reduce((a, c) => a + c.ledger.cash, 0) + s.personal.cash + pool.cash + pool.distributed - pool.contributed - (s.gov?.grantsPaid ?? 0) + (s.founder?.run.entryTaxPaid ?? 0)
+    + (s.capital!.others ?? 0) + (s.rivals ?? []).reduce((a, r) => a + r.personal.cash, 0);
 }
 const alone = (o: Parameters<typeof newGame>[1] = {}) => newGame(1, { rivals: false, ...o });
 const idx = (name: (typeof GRADE_NAMES)[number]) => GRADE_NAMES.indexOf(name) as Grade;
@@ -236,6 +239,15 @@ function keeps(s: GameState, act: () => string | null): void {
   expect(money(s)).toBe(before);
   checkBooks(s);
 }
+/** Offers a bond and sells it at once, for tests of what comes after a sale. In the game it sells in the next week (stage O). What nobody buys is withdrawn. */
+function issueBond(s: GameState, o: BondOrder, realm = s): string | null {
+  const refused = offerBond(s, o);
+  if (refused) return refused;
+  const id = s.capital!.offers!.at(-1)!.id, bonds = s.capital!.bonds.length;
+  settleOffers(realm, realm.tick);
+  withdrawOffer(s, id);
+  return s.capital!.bonds.length > bonds ? null : 'Nobody bought it';
+}
 /** The realm with an outside company that has sold one bond, for trading tests. */
 function withIssuer(couponBp = 625, face = 2_000_000): { s: GameState; c: GameState; id: number } {
   const s = rich();
@@ -244,7 +256,7 @@ function withIssuer(couponBp = 625, face = 2_000_000): { s: GameState; c: GameSt
   c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
   s.rivals = [c];
   ensureCapital(s);
-  expect(issueBond(c, order(face, couponBp))).toBeNull();
+  expect(issueBond(c, order(face, couponBp), s)).toBeNull();
   return { s, c, id: s.capital!.bonds.at(-1)!.id };
 }
 
@@ -256,7 +268,7 @@ describe('stage B: bonds and the investor pool', () => {
       c.credit!.grade = g as Grade;
       const { floorBp } = bondQuote(c, order(100_000, 0, 'all', term));
       expect(floorBp).toBe(Math.ceil(requiredBp(g as Grade, term)));
-      expect(issueBond(c, order(100_000, floorBp, 'all', term))).toBeNull();
+      expect(issueBond(c, order(100_000, floorBp, 'all', term), s)).toBeNull();
       const b = bondsOf(s, 'Issuer Co').at(-1)!;
       expect(Math.abs(b.price - 100)).toBeLessThan(0.01);
       expect(Math.abs(b.yieldBp - floorBp)).toBeLessThan(1);
@@ -286,7 +298,7 @@ describe('stage B: bonds and the investor pool', () => {
     s.credit!.grade = BBB;
     // Refusals change nothing.
     const before = JSON.stringify(s);
-    expect(issueBond(s, order(9_000_000, 625))).toMatch(/would buy \$2,600,000/);
+    expect(at()).toMatchObject({ error: null, note: expect.stringMatching(/would buy \$2,600,000/) });
     expect(issueBond(s, order(49_000, 625))).toMatch(/at least \$50,000/);
     expect(issueBond(s, order(100_500, 625))).toMatch(/steps of/);
     expect(issueBond(s, order(100_000, 624))).toMatch(/6\.25%/);
@@ -577,7 +589,7 @@ describe('stage B: bonds and the investor pool', () => {
         if (t === reload) { s = JSON.parse(JSON.stringify(packState(s))) as GameState; linkRealm(s); }
         const act = (f: () => string | null) => { const m = money(s); const e = f(); expect(money(s)).toBe(m); checkBooks(s); if (e === null) trades++; };
         if (s.ledger.taxesDuePriorYear < 0) payTaxes(s);
-        if (t % 12 === 2) act(() => issueBond(s, { face: 200_000_00, termTicks: t % 24 === 2 ? 240 : 480, couponBp: bondQuote(s, order(0, 0, 'all', t % 24 === 2 ? 240 : 480)).floorBp + 25, mode: 'partial' }));
+        if (t % 12 === 2) act(() => offerBond(s, { face: 200_000_00, termTicks: t % 24 === 2 ? 240 : 480, couponBp: bondQuote(s, order(0, 0, 'all', t % 24 === 2 ? 240 : 480)).floorBp + 25, mode: 'partial' }));
         if (t % 48 === 30) act(() => callBond(s, bondsOf(s)[0]?.id ?? 0));
         if (t % 4 === 3) for (const b of bondBoard(s).filter((x) => x.issuer !== 'you').slice(-3)) {
           if (b.pool >= 100_000_00) act(() => buyBond(s, b.id, 100_000_00));
@@ -592,7 +604,7 @@ describe('stage B: bonds and the investor pool', () => {
       }
       return { s, trades, both };
     };
-    const a = run(252);
+    const a = run(253); // the first ones are sold in week 13, the week after they are offered
     expect(a.trades).toBeGreaterThan(80);
     expect(a.both).toBeGreaterThan(200);
     expect(a.s.capital!.closed.some((x) => x.issuer !== 'you' && x.how === 'repaid')).toBe(true);
@@ -605,7 +617,7 @@ describe('stage B: bonds and the investor pool', () => {
     advance(s, 5);
     for (const c of companiesOf(s)) {
       delete c.capital; delete c.personal.portfolio;
-      for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const k of ['bonds', 'bondInterest', 'goodwill', 'acquisitionLoan'] as const) delete (l as Partial<typeof l>)[k];
+      for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const k of ['bonds', 'bondInterest', 'goodwill', 'acquisitionLoan', 'bondsHeld', 'bondIncome'] as const) delete (l as Partial<typeof l>)[k];
     }
     linkRealm(s);
     checkBooks(s);
@@ -641,18 +653,21 @@ function sound(): GameState {
   return copy(soundCompany);
 }
 /** The same company, listed with about a fifth of it sold. */
-function listed(newShares = 100_000, founderShares = 0): GameState {
+function listed(newShares = 100_000 * SH, founderShares = 0): GameState {
   const s = sound();
   s.founder!.clearances = ['ipo'];
   expect(goPublic(s, { newShares, founderShares })).toBeNull();
   checkBooks(s);
   return s;
 }
-/** A small realm of one steady computer-run company the pool owns, for trading tests. Nothing it earns changes. */
-function withShares(): { s: GameState; c: GameState; key: string } {
+/** Lets a company of the realm stand for another player's, which has no ownership limit and can be taken over. */
+const asPlayers = (c: GameState): GameState => { c.ai!.player = true; return c; };
+/** A small realm of one steady company the pool owns, for trading tests, run by the computer or standing for another player's. Nothing it earns changes. */
+function withShares(player = false): { s: GameState; c: GameState; key: string } {
   const s = rich(), c = blankCompany(s, 'Quiet Co', 'MANUFACTURING_LOGISTICS');
   post(c.ledger, { cash: 20_000_000_00, paidIn: -20_000_000_00 }, c.cf, 'financing');
   c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+  if (player) asPlayers(c);
   s.rivals = [c];
   ensureCapital(s);
   checkBooks(s);
@@ -701,18 +716,18 @@ describe('stage C: shares, brokerage, failure and reset', () => {
         if (s.ledger.taxesDuePriorYear < 0) payTaxes(s);
         // Steady custom from outside, so that the company has the record to list on.
         post(s.ledger, { cash: 20_000_00, revenue: -20_000_00 }, s.cf, 'operating');
-        if (t % 48 === 2) act('bond', () => issueBond(s, { face: 300_000_00, termTicks: 240, couponBp: bondQuote(s, order(0, 0)).floorBp + 25, mode: 'partial' }));
-        if (!listingOf(s)!.public && t >= 97) act('ipo', () => goPublic(s, { newShares: 120_000, founderShares: 30_000 }));
+        if (t % 48 === 2) act('bond', () => offerBond(s, { face: 300_000_00, termTicks: 240, couponBp: bondQuote(s, order(0, 0)).floorBp + 25, mode: 'partial' }));
+        if (!listingOf(s)!.public && t >= 97) act('ipo', () => goPublic(s, { newShares: 120_000 * SH, founderShares: 30_000 * SH }));
         else if (listingOf(s)!.public) {
-          if (t % 48 === 20) act('followOn', () => followOn(s, 20_000));
-          if (t % 48 === 35) act('sale', () => sellFounderShares(s, 10_000));
-          if (t % 48 === 7) act('buyback', () => buyback(s, 5_000, 0.2));
+          if (t % 48 === 20) act('followOn', () => followOn(s, 20_000 * SH));
+          if (t % 48 === 35) act('sale', () => sellFounderShares(s, 10_000 * SH));
+          if (t % 48 === 7) act('buyback', () => buyback(s, 5_000 * SH, 0.2));
           if (t % 48 === 40) act('inject', () => inject(s, 50_000_00));
         }
         if (t % 12 === 9) act('dividend', () => payDividend(s, 30_000_00));
         if (t % 4 === 3) {
           const r = shareBoard(s).filter((v) => v.key !== 'you'), v = r[(t >> 2) % r.length];
-          act('buyShares', () => buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor(300_000_00 / v.ask))));
+          act('buyShares', () => buyShares(s, v.key, Math.min(v.roomToBuy, sharesForMoney(s, v.key, 300_000_00, 'buy'))));
           for (const h of portfolioView(s).shares) if (h.mine > 10 && (t >> 2) % 3 === 0) act('sellShares', () => sellShares(s, h.key, Math.ceil(h.mine / 3)));
           for (const b of bondBoard(s).filter((x) => x.issuer !== 'you').slice(-2)) {
             if (b.pool >= 100_000_00) act('buyBond', () => buyBond(s, b.id, 100_000_00));
@@ -735,31 +750,31 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   it('C2 moves money without making or losing any, in every share action', () => {
     const s = sound();
     s.founder!.clearances = ['ipo'];
-    const pre = fairValue(s), plan = { newShares: 100_000, founderShares: 50_000 }, q = ipoPreview(s, plan), cash = s.personal.cash;
+    const pre = fairValue(s), plan = { newShares: 100_000 * SH, founderShares: 50_000 * SH }, q = ipoPreview(s, plan), cash = s.personal.cash;
     expect(q.error).toBeNull();
     keeps(s, () => goPublic(s, plan));
     expect(fairValue(s)).toBe(pre + q.companyNet);
     expect(s.personal.cash - cash).toBe(q.founderNet);
     expect(s.personal.portfolio!.ownSales).toBe(q.founderNet);
     expect(q.discount).toBeCloseTo(F.issueDiscount + F.issueDiscountFloat * q.float, 12);
-    expect(q.price).toBeCloseTo((pre / q.shares) * (1 - q.discount), 6);
-    expect(Math.abs(pre / q.shares - F.ipoPrice)).toBeLessThan(1);
-    expect(holdersOf(s)).toEqual({ shares: q.shares + 100_000, founder: q.shares - 50_000, pool: 150_000, personal: 0, public: true });
+    expect(q.price).toBeCloseTo((pre / q.shares) * SH * (1 - q.discount), 6);
+    expect(Math.abs((pre / q.shares) * SH - F.ipoPrice)).toBeLessThan(1);
+    expect(holdersOf(s)).toEqual({ shares: q.shares + 100_000 * SH, founder: q.shares - 50_000 * SH, pool: 150_000 * SH, personal: 0, public: true });
     refuses(s, () => goPublic(s, plan), /already public/);
-    refuses(s, () => followOn(s, 10_000), /wait 12 weeks/);
-    refuses(s, () => buyback(s, 1_000), /wait 12 weeks/);
+    refuses(s, () => followOn(s, 10_000 * SH), /wait 12 weeks/);
+    refuses(s, () => buyback(s, 1_000 * SH), /wait 12 weeks/);
     advance(s, 12);
-    keeps(s, () => followOn(s, 10_000));
-    keeps(s, () => sellFounderShares(s, 10_000));
+    keeps(s, () => followOn(s, 10_000 * SH));
+    keeps(s, () => sellFounderShares(s, 10_000 * SH));
     keeps(s, () => inject(s, 100_000_00));
     keeps(s, () => payDividend(s, 100_000_00));
     advance(s, 12);
-    const before = { n: holdersOf(s)!, cash: s.ledger.cash }, b = buybackQuote(s, 20_000, 0.3);
-    keeps(s, () => buyback(s, 20_000, 0.3));
+    const before = { n: holdersOf(s)!, cash: s.ledger.cash }, b = buybackQuote(s, 20_000 * SH, 0.3);
+    keeps(s, () => buyback(s, 20_000 * SH, 0.3));
     expect(before.cash - s.ledger.cash).toBe(b.cash);
-    expect(holdersOf(s)).toMatchObject({ shares: before.n.shares - 20_000, pool: before.n.pool - 20_000, founder: before.n.founder });
-    refuses(s, () => sellFounderShares(s, 1_000), /wait 12 weeks/);
-    refuses(s, () => buyback(s, 40_000, 0.5), /next offer has to wait 12 weeks/);
+    expect(holdersOf(s)).toMatchObject({ shares: before.n.shares - 20_000 * SH, pool: before.n.pool - 20_000 * SH, founder: before.n.founder });
+    refuses(s, () => sellFounderShares(s, 1_000 * SH), /wait 12 weeks/);
+    refuses(s, () => buyback(s, 40_000 * SH, 0.5), /next offer has to wait 12 weeks/);
     // The last outside share bought back makes it private.
     advance(s, 12);
     keeps(s, () => buyback(s, holdersOf(s)!.pool, 0.5));
@@ -770,7 +785,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   it('C3 loses money on every round trip and pump in shares, at any size, split and wait', () => {
     const total = listingOf(withShares().s, 'Quiet Co')!.shares;
     for (const n of [1, Math.round(total * 0.01), Math.round(total * 0.1), Math.round(total * 0.2)]) for (const parts of n > 1 ? [1, 10] : [1]) for (const wait of [0, 1, 4, 12]) {
-      const { s, c, key } = withShares(), start = s.personal.cash, value = fairValue(c);
+      const { s, c, key } = withShares(true), start = s.personal.cash, value = fairValue(c);
       const trade = (f: typeof buyShares) => { for (let i = 0; i < parts; i++) keeps(s, () => f(s, key, i ? Math.floor(n / parts) : n - (parts - 1) * Math.floor(n / parts))); };
       if (n > total * F.buyPerTick) buyUp(s, key, n); else trade(buyShares);
       expect(fairValue(c)).toBe(value);
@@ -782,7 +797,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       expect(realizedOf(s)).toBe(s.personal.cash - start);
     }
     // Pump in one go, sell off slowly while the price fades; and sell first, then buy the dip.
-    const { s, key } = withShares(), start = s.personal.cash, big = Math.round(total * 0.2);
+    const { s, key } = withShares(true), start = s.personal.cash, big = Math.round(total * 0.2);
     for (let round = 0; round < 3; round++) {
       buyUp(s, key, big);
       for (let i = 0; i < 10; i++) { keeps(s, () => sellShares(s, key, i ? Math.floor(big / 10) : big - 9 * Math.floor(big / 10))); advance(s, 2); }
@@ -790,12 +805,12 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(s.personal.cash).toBeLessThan(start);
   });
 
-  it('C4 lets one buyer buy at most a tenth of a company a week, however small the orders, and refuses what cannot be', () => {
-    const { s, c, key } = withShares(), x = listingOf(s, key)!, room = Math.floor(F.buyPerTick * x.shares), step = Math.ceil(room / 7);
+  it('C4 lets one buyer buy at most a tenth of a company run by a player a week, with no limit on the whole holding, however small the orders, and refuses what cannot be', () => {
+    const { s, c, key } = withShares(true), x = listingOf(s, key)!, room = Math.floor(F.buyPerTick * x.shares), step = Math.ceil(room / 7);
     let bought = 0;
     for (let i = 0; i < 20; i++) if (buyShares(s, key, step) === null) bought += step;
     expect(bought).toBe(6 * step);
-    expect(shareQuote(s, key, 1)!.roomToBuy).toBe(room - bought);
+    expect(shareQuote(s, key, 1)).toMatchObject({ roomToBuy: room - bought, capRoom: null, buy: { capRoom: null } });
     refuses(s, () => buyShares(s, key, room - bought + 1), /at most 10% of a company a week/);
     keeps(s, () => buyShares(s, key, room - bought));
     refuses(s, () => buyShares(s, key, 1), /at most 10%/);
@@ -811,8 +826,8 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     refuses(s, () => sellShares(s, key, bought + 1), /do not hold/);
     refuses(s, () => buyShares(s, 'you', 1), /own company/);
     refuses(s, () => buyShares(s, 'Nobody', 1), /No such company/);
-    refuses(s, () => buyShares(s, key, 1.5), /whole number/);
-    refuses(s, () => sellShares(s, key, -5), /whole number/);
+    refuses(s, () => buyShares(s, key, 1.5), /thousandth/);
+    refuses(s, () => sellShares(s, key, -5), /thousandth/);
     expect(buyShares(c, 'you', 1)).toMatch(/Only a founder/);
     // Holdings are the person's: no Complexity, no company ledger.
     expect(shareQuote(s, key, 1)).toMatchObject({ mine: bought, public: true, sell: { error: null } });
@@ -822,6 +837,39 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     advance(s, 1);
     s.personal.cash = 0;
     expect(shareTradeQuote(s, key, 1, 'buy').error).toMatch(/personal cash/);
+  });
+
+  it('C4b lets one player own at most a twentieth of a computer-run company, and never force-sells a holding that ends up above it', () => {
+    const { s, c, key } = withShares(), x = listingOf(s, key)!, cap = Math.floor(F.aiOwnershipCap * x.shares);
+    expect(F.aiOwnershipCap).toBe(0.05);
+    expect(shareQuote(s, key, 1)).toMatchObject({ capRoom: cap, roomToBuy: cap, buy: { capRoom: cap, error: null } });
+    refuses(s, () => buyShares(s, key, cap + 1), /at most 5% of a computer-run company.*you can buy 40,000 more/);
+    keeps(s, () => buyShares(s, key, cap - 10));
+    expect(shareQuote(s, key, 1)).toMatchObject({ capRoom: 10, roomToBuy: 10 });
+    keeps(s, () => buyShares(s, key, 10));
+    refuses(s, () => buyShares(s, key, 1), /cannot buy more/);
+    // A new week opens the weekly allowance, not the limit.
+    advance(s, 1);
+    refuses(s, () => buyShares(s, key, 1), /cannot buy more/);
+    // The weekly limit still counts on its own: selling opens room under the 5%, not in the week.
+    for (let i = 0; i < 2; i++) { keeps(s, () => sellShares(s, key, cap)); keeps(s, () => buyShares(s, key, cap)); }
+    keeps(s, () => sellShares(s, key, cap));
+    expect(shareQuote(s, key, 1)).toMatchObject({ capRoom: cap, roomToBuy: 0, buy: { error: expect.stringMatching(/at most 10% of a company a week/) } });
+    advance(s, 12);
+    keeps(s, () => buyShares(s, key, cap));
+    // The company buys back other people's shares: the founder's part passes 5% and stays as it is.
+    keeps(s, () => buyback(c, 30_000 * SH, 0.05, s));
+    expect(x.held.personal).toBe(cap);
+    expect(x.held.personal / x.shares).toBeGreaterThan(F.aiOwnershipCap);
+    advance(s, 4);
+    checkBooks(s);
+    expect(x.held.personal).toBe(cap);
+    expect(shareQuote(s, key, 1)).toMatchObject({ capRoom: 0, roomToBuy: 0 });
+    refuses(s, () => buyShares(s, key, 1), /cannot buy more/);
+    const over = cap - Math.floor(F.aiOwnershipCap * x.shares);
+    keeps(s, () => sellShares(s, key, over + 5));
+    expect(shareQuote(s, key, 1)!.capRoom).toBe(5);
+    keeps(s, () => buyShares(s, key, 5));
   });
 
   it('C5 lets the founder sell past half on every path, and says plainly what that risks', () => {
@@ -879,7 +927,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   });
 
   it('C7 asks for the paid course and the track record before a listing, one by one', () => {
-    const s = sound(), plan = { newShares: 100_000, founderShares: 0 };
+    const s = sound(), plan = { newShares: 100_000 * SH, founderShares: 0 };
     refuses(s, () => goPublic(s, plan), /securities course \(\$25,000, 12 weeks/);
     // The course: found, paid from the founder's own cash, finished, and kept through a reset.
     expect(coursesOpen(s, 'FOOD_BEV_HOSPITALITY').some((c) => c.level === SECURITIES)).toBe(false);
@@ -935,7 +983,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     const s = newGame(1, { personalCash: 50_000_000_00 });
     advance(s, 5);
     const r = s.rivals![0], key = keyOf(r), x = listingOf(s, key)!;
-    keeps(s, () => buyShares(s, key, 100_000));
+    keeps(s, () => buyShares(s, key, 100_000 * SH));
     const sink = () => { const gone = r.ledger.cash; post(r.ledger, { disposal: gone + 5_000_000_00, cash: -gone, overdraft: -5_000_000_00 }, r.cf, 'operating'); };
     sink();
     const bare = copy(s).rivals![0];
@@ -948,7 +996,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     const paid = s.capital!.pool.contributed - was.called;
     expect(paid).toBeGreaterThan(5_000_000_00);
     expect(Math.abs(x.shares - was.shares - paid / was.price)).toBeLessThanOrEqual(1);
-    expect(x.held.personal).toBe(100_000);
+    expect(x.held.personal).toBe(100_000 * SH);
     expect(x.rights.length).toBe(1);
     checkBooks(s);
     sink(); rivalStep(r);
@@ -977,7 +1025,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     while (!s.capital!.bonds.length) advanceTick(s);
     const b = s.capital!.bonds[0], c = s.rivals!.find((r) => keyOf(r) === b.issuer)!, key = b.issuer;
     keeps(s, () => buyBond(s, b.id, 500_000_00));
-    keeps(s, () => buyShares(s, key, 10_000));
+    keeps(s, () => buyShares(s, key, 10_000 * SH));
     return { s, b, c, key };
   };
 
@@ -1016,7 +1064,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     post(c.ledger, { incomeTax: 40_000_00, taxesDuePriorYear: -40_000_00 });
     const w = waterfallOf(c), claims = -(c.ledger.revolver + c.ledger.overdraft + c.ledger.taxLoan + c.ledger.taxesDuePriorYear + c.ledger.taxesPayable + c.ledger.bonds + c.ledger.bondInterest);
     expect(w.left).toBe(w.pot - claims);
-    const x = listingOf(s, key)!, mine = Math.floor(Number((BigInt(w.left) * 10_000n) / BigInt(x.shares)));
+    const x = listingOf(s, key)!, mine = Math.floor(Number((BigInt(w.left) * 10_000_000n) / BigInt(x.shares)));
     const sites = JSON.stringify(realmSitesOf([c], 3)), counts = c.facilities.map((f) => f.count), cash = s.personal.cash, taxes = s.gov!.taxesReceived;
     const p = s.personal.portfolio!, cost = p.bonds[b.id].cost + p.shares[key].cost, coupons = p.coupons, taxOwed = w.paid.taxesDuePriorYear! + w.paid.taxesPayable!;
     const secured = -(c.ledger.revolver + c.ledger.overdraft), total = money(s);
@@ -1042,7 +1090,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   });
 
   it('C10 settles a public company at a reset: lenders, tax, bonds at par, then every shareholder, and taxes only the founder\'s part', () => {
-    const s = listed(150_000, 50_000);
+    const s = listed(150_000 * SH, 50_000 * SH);
     expect(issueBond(s, order(1_000_000, 625))).toBeNull();
     advance(s, 5);
     const x = listingOf(s)!, l = s.ledger, r = s.founder!.run;
@@ -1063,8 +1111,8 @@ describe('stage C: shares, brokerage, failure and reset', () => {
   });
 
   it('C10b taxes realised securities income at the exit even with an empty company, keeps the portfolio, and lets holders lose at a shortfall', () => {
-    const { s, key } = withShares();
-    keeps(s, () => buyShares(s, key, 80_000));
+    const { s, key } = withShares(true);
+    keeps(s, () => buyShares(s, key, 80_000 * SH));
     const p = s.personal.portfolio!;
     // A dividend and a gain, as a good year would bring.
     p.dividends += 2_000_000_00; s.personal.cash += 2_000_000_00;
@@ -1351,6 +1399,41 @@ describe('stage C: shares, brokerage, failure and reset', () => {
         expect(edge(cycle, from, weeks, park), `buy in week ${from} of ${cycle}, hold ${weeks}`).toBeLessThan(TOLERANCE);
     }
   }, 120_000);
+
+  it('C19 lets only the investor pool and the player\'s own account hold shares and bonds, through ten years', () => {
+    const s = newGame(1, { personalCash: 20_000_000_00 });
+    let bonds = 0;
+    for (let t = 1; t <= 480; t++) {
+      advanceTick(s);
+      if (t % 12 === 6) {
+        const v = shareBoard(s).filter((x) => x.key !== 'you')[(t / 6) % s.rivals!.length], b = bondBoard(s).find((x) => x.issuer !== 'you' && x.pool >= 100_000_00);
+        if (v.roomToBuy >= 1_000 * SH) keeps(s, () => buyShares(s, v.key, 1_000 * SH));
+        if (b && s.personal.cash > 200_000_00) keeps(s, () => buyBond(s, b.id, 100_000_00));
+      }
+      const book = s.capital!, mine = s.personal.portfolio;
+      for (const x of book.listings) {
+        const { founder, pool, personal, ...others } = x.held;
+        expect(others).toEqual({});
+        expect(pool + personal + founder).toBe(x.shares);
+        if (x.key !== 'you') { expect(founder).toBe(0); expect(personal).toBe(mine?.shares[x.key]?.n ?? 0); expect(Object.keys(x.bought?.by ?? {}).every((k) => k === 'you')).toBe(true); }
+      }
+      for (const b of book.bonds) {
+        const { pool, personal, ...others } = b.held;
+        expect(others).toEqual({});
+        expect(pool + personal).toBe(b.face);
+        expect(personal).toBe(mine?.bonds[b.id]?.face ?? 0);
+        bonds++;
+      }
+      for (const c of s.rivals!) { expect(computerRun(c)).toBe(true); expect(c.personal.portfolio).toBeUndefined(); }
+    }
+    expect(bonds).toBeGreaterThan(0);
+    expect(Object.keys(s.personal.portfolio!.shares).length).toBeGreaterThan(0);
+    // Nor can one be made to.
+    const [a, b] = s.rivals!;
+    expect(buyShares(a, keyOf(b), 1)).toMatch(/Only a founder/);
+    expect(buyBond(a, s.capital!.bonds[0]?.id ?? 0, F.bondLot)).toMatch(/Only a founder/);
+    checkBooks(s);
+  }, 240_000);
 });
 
 describe('stage T: takeovers, tender offers and the restart grant', () => {
@@ -1360,7 +1443,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
   const tycoon = (personal: number, company: number, seed = 1, spans?: number) => newGame(seed, { personalCash: (personal + company) * 100, injection: company * 100, spans });
 
   it('T1 sets off a takeover exactly past half, only when it is confirmed, and does what the preview said', () => {
-    const { s, c, key } = withShares(), x = listingOf(s, key)!;
+    const { s, c, key } = withShares(true), x = listingOf(s, key)!;
     toHalf(s, key);
     expect(x.held.personal * 2 === x.shares || x.held.personal * 2 === x.shares - 1).toBe(true);
     checkBooks(s);
@@ -1371,19 +1454,21 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     const frozen = JSON.stringify(s), v = takeoverPreview(s, key, n);
     expect(JSON.stringify(s)).toBe(frozen);
     expect(v.error).toBeNull();
-    const before = money(s), equityBefore = equity(s.ledger), invested = s.personal.invested, price = v.deal!.price;
-    expect(price).toBeGreaterThanOrEqual((fairValue(c) / x.shares) * (1 + F.shareHalfSpread));
+    const before = money(s), equityBefore = equity(s.ledger), invested = s.personal.invested, cost = s.personal.portfolio!.shares[key].cost, price = v.deal!.price;
+    expect(price).toBeGreaterThanOrEqual((fairValue(c) / x.shares) * SH);
     expect(buyShares(s, key, n, { confirmTakeover: true })).toBeNull();
     checkBooks(s);
     const deal = s.capital!.takeovers![0];
     expect(deal).toEqual(v.deal);
-    // Everyone else is paid the same per share; the founder's own shares go into the company at that price.
-    expect(deal.toPool).toBe(Math.ceil(price * (x.shares - x.held.personal)));
-    expect(deal.cash + deal.credit + deal.loan).toBe(deal.toPool);
-    expect(money(s) - before).toBe(deal.credit + deal.loan);
-    expect(equity(s.ledger) - equityBefore).toBe(deal.contributed);
-    expect(s.personal.invested - invested).toBe(deal.contributed);
+    // The bought company has no founder with shares, so no cash is paid and nothing is borrowed: everyone's shares are exchanged at that price.
+    expect(deal).toMatchObject({ toFounder: 0, cash: 0, credit: 0, loan: 0, exchanged: Math.round((price * x.shares) / SH) });
+    expect(money(s)).toBe(before);
+    expect(equity(s.ledger) - equityBefore).toBe(deal.exchanged);
+    expect(s.personal.invested - invested).toBe(cost + v.order);
     expect(s.personal.portfolio!.shares).toEqual({});
+    const own = listingOf(s)!;
+    expect(own.held.pool).toBe(deal.newShares.pool);
+    expect(own.held.pool / deal.newShares.founder).toBeCloseTo(1, 3);
     // The company is gone.
     expect(s.rivals).toEqual([]);
     expect(s.capital!.listings.map((y) => y.key)).toEqual(['you']);
@@ -1391,14 +1476,34 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     checkBooks(s);
   });
 
+  it('T1b never lets a player take over a computer-run company, not even from a holding of half', () => {
+    const { s, c, key } = withShares(), x = listingOf(s, key)!;
+    expect(takeoverRefusal(s, s, c)).toMatch(/Computer-run companies cannot be taken over/);
+    // An older save could hold this much.
+    const half = Math.floor(x.shares / 2);
+    x.held.personal = half; x.held.pool -= half;
+    s.personal.portfolio!.shares[key] = { n: half, cost: 0 };
+    checkBooks(s);
+    refuses(s, () => buyShares(s, key, 1, { confirmTakeover: true }), /cannot be taken over/);
+    expect(takeoverPreview(s, key, 1)).toMatchObject({ error: expect.stringMatching(/cannot be taken over/), deal: null });
+    expect(() => takeOver(s, s, c)).toThrow(/cannot be taken over/);
+    advance(s, 8);
+    checkBooks(s);
+    expect(x.held.personal).toBe(half);
+    keeps(s, () => sellShares(s, key, 1_000));
+  });
+
   it('T2 finances what cash cannot pay, and marks down a buyer who borrows too much', () => {
-    const s = tycoon(100_000_000, 2_000_000), key = keyOf(s.rivals!.at(-3)!), target = s.rivals!.at(-3)!;
+    const s = tycoon(100_000_000, 2_000_000), target = asPlayers(s.rivals!.at(-3)!), key = keyOf(target);
     expect(key).toBe('Vantage Property');
     advance(s, 4);
     // The company also has a bond out, which the buyer takes over.
-    expect(issueBond(target, { face: 1_000_000_00, termTicks: 240, couponBp: bondQuote(target, order(0, 0)).floorBp, mode: 'partial' })).toBeNull();
+    expect(issueBond(target, { face: 1_000_000_00, termTicks: 240, couponBp: bondQuote(target, order(0, 0)).floorBp, mode: 'partial' }, s)).toBeNull();
     const bond = bondsOf(s, key).at(-1)!;
     keeps(s, () => buyBond(s, bond.id, 100_000_00));
+    // Its founder kept 45%, which has to be paid in cash.
+    const x = listingOf(s, key)!, founder = Math.floor(x.shares * 0.45);
+    x.held.founder = founder; x.held.pool -= founder;
     toHalf(s, key);
     expect(s.credit).toMatchObject({ grade: BBB, provisional: true });
     const was = { ...target.ledger }, count = target.facilities.reduce((a, f) => a + countOf(f), 0), v = takeoverPreview(s, key, 10);
@@ -1413,15 +1518,19 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(s.credit!.provisional).toBe(false);
     expect(s.credit!.grade).toBeGreaterThan(BBB);
     expect(v.gradeAfter).toBe(s.credit!.grade);
-    expect(creditAvailable(s)).toBe(0);
+    expect(creditAvailable(s)).toBeLessThan(deal.loan / 4);
+    // One step further down the lenders stop payments to owners.
+    const after = s.credit!.grade;
+    s.credit!.grade = idx('B');
     refuses(s, () => payDividend(s, 100_00), /do not allow/);
+    s.credit!.grade = after;
     // Everything came across: buildings, bonds, taxes. Assets stand at what was paid for them.
     expect(s.facilities.reduce((a, f) => a + countOf(f), 0)).toBe(count);
     expect(l.bonds).toBe(was.bonds);
     expect(bondsOf(s).map((b) => b.id)).toContain(bond.id);
     expect(l.taxesPayable + l.taxesDuePriorYear).toBe(was.taxesPayable + was.taxesDuePriorYear);
     expect(l.ppe + l.accumDep).toBe(s.facilities.reduce((a, f) => a + f.book - f.accumDep, 0));
-    expect(l.ppe + l.inventory + l.goodwill + was.cash - deal.assumed).toBe(deal.toPool + deal.contributed);
+    expect(l.ppe + l.inventory + l.goodwill + was.cash - deal.assumed).toBe(deal.toFounder + deal.exchanged);
     // Own bonds can be sold, not bought.
     refuses(s, () => buyBond(s, bond.id, 1_000_00), /own company/);
     keeps(s, () => sellBond(s, bond.id, 100_000_00));
@@ -1444,7 +1553,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(-l.acquisitionLoan).toBe(owed - spare - Math.round((owed - spare) / F.acquisitionTicks));
     // A company in default cannot buy another.
     s.credit!.grade = D;
-    const other = keyOf(s.rivals![0]), y = listingOf(s, other)!;
+    const other = keyOf(asPlayers(s.rivals![0])), y = listingOf(s, other)!;
     y.held.personal = Math.floor(y.shares / 2); y.held.pool -= y.held.personal;
     s.personal.cash = 1e13;
     expect(shareTradeQuote(s, other, 10, 'buy')).toMatchObject({ takeover: true, error: expect.stringMatching(/in default/) });
@@ -1452,20 +1561,21 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
 
   it('T3 lets the buyer make the deal no cheaper by selling first', () => {
     const price = (sellFirst: boolean) => {
-      const { s, c, key } = withShares(), x = listingOf(s, key)!;
+      const { s, c, key } = withShares(true), x = listingOf(s, key)!;
       toHalf(s, key);
       advance(s, 12);
-      if (sellFirst) { keeps(s, () => sellShares(s, key, Math.floor(x.shares * 0.3))); expect(x.mid).toBeLessThan(fairValue(c) / x.shares); }
-      return { price: takeoverPrice(s, key), fair: (fairValue(c) / x.shares) * (1 + F.shareHalfSpread) };
+      if (sellFirst) { keeps(s, () => sellShares(s, key, Math.floor(x.shares * 0.3))); expect(x.mid).toBeLessThan((fairValue(c) / x.shares) * SH); }
+      return { price: takeoverPrice(s, key), fair: (fairValue(c) / x.shares) * SH };
     };
     const calm = price(false), pushed = price(true);
     expect(pushed.price).toBe(calm.price);
     expect(pushed.price).toBeGreaterThanOrEqual(pushed.fair);
   });
 
-  it('T4 lets a player take over a real company and the realm go on for five years, to the cent and the same every time', () => {
+  it('T4 lets a player take over a full-size company of another player and the realm go on for five years, to the cent and the same every time', () => {
     const run = (weeks: number, reload = -1) => {
       let s = tycoon(120_000_000, 40_000_000, 1, 600);
+      asPlayers(s.rivals!.find((c) => keyOf(c) === 'Vantage Property')!);
       advance(s, 8);
       toHalf(s, 'Vantage Property');
       expect(buyShares(s, 'Vantage Property', 5, { confirmTakeover: true })).toBeNull();
@@ -1487,30 +1597,29 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(JSON.stringify(packState(run(60, 20)))).toBe(JSON.stringify(packState(run(60))));
   }, 240_000);
 
-  it('T5 opens a product to new makers once its last computer-run one is taken over', () => {
+  it('T5 opens a product to new makers once its last maker is taken over', () => {
     const s = tycoon(900_000_000, 200_000_000), made = () => new Set(s.rivals!.flatMap((c) => c.facilities.map((f) => f.recipe)));
     const before = made();
     advance(s, 2);
-    for (const key of ['Vantage Property', 'Lumen Property']) { toHalf(s, key); expect(buyShares(s, key, 5, { confirmTakeover: true })).toBeNull(); checkBooks(s); }
+    for (const key of ['Vantage Property', 'Lumen Property']) { asPlayers(s.rivals!.find((c) => keyOf(c) === key)!); toHalf(s, key); expect(buyShares(s, key, 5, { confirmTakeover: true })).toBeNull(); checkBooks(s); for (const f of [...s.facilities]) expect(divest(s, f.id)).toBeNull(); }
     const lost = [...before].filter((id) => !made().has(id));
     expect(lost.length).toBeGreaterThan(0);
     for (const id of lost) { expect(s.realmMakers![id]).toBeUndefined(); expect(s.orphaned![id]).toBe(s.tick); }
-    // The new owner closes them all: nobody makes these goods until a rival steps in.
-    for (const f of [...s.facilities]) expect(divest(s, f.id)).toBeNull();
+    // The new owner has closed them all: nobody makes these goods until a rival steps in.
     checkBooks(s);
     for (let t = 0; t < K.aiEntryDelayTicks + 12; t++) { advanceTick(s); checkBooks(s); }
     const now = made();
     expect(lost.some((id) => now.has(id))).toBe(true);
     // A realm with no computer-run company left still runs.
-    s.rivals = []; s.capital!.listings = s.capital!.listings.filter((x) => x.key === 'you'); s.capital!.bonds = s.capital!.bonds.filter((b) => b.issuer === 'you');
+    s.rivals = []; s.capital!.listings = s.capital!.listings.filter((x) => x.key === 'you'); s.capital!.bonds = s.capital!.bonds.filter((b) => b.issuer === 'you'); s.capital!.offers = [];
     F.checks = false;
     try { advance(s, 8); } finally { F.checks = true; }
   }, 120_000);
 
   it('T6 pays a founder whose company is taken over, and starts them again by the ordinary reset', () => {
     const build2 = () => {
-      const s = listed(150_000, 100_000), r = blankCompany(s, 'Bidder Co', 'MANUFACTURING_LOGISTICS');
-      post(r.ledger, { cash: 3_000_000_00, paidIn: -3_000_000_00 }, r.cf, 'financing');
+      const s = listed(150_000 * SH, 100_000 * SH), r = blankCompany(s, 'Bidder Co', 'MANUFACTURING_LOGISTICS');
+      post(r.ledger, { cash: 1_000_000_00, paidIn: -1_000_000_00 }, r.cf, 'financing');
       r.history.push({ tick: s.tick, ledger: { ...r.ledger }, cf: { ...r.cf } });
       r.tick = s.tick;
       s.rivals = [r];
@@ -1527,13 +1636,15 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
       const x = listingOf(s)!;
       keeps(s, () => sellFounderShares(s, Math.floor(x.held.founder * 0.4)));
       expect(x.held.founder * 2).toBeLessThan(x.shares);
-      const cash = s.personal.cash, price = takeoverPrice(s, 'you'), founder = x.held.founder, pool = s.capital!.pool.cash, toPool = Math.ceil(price * x.held.pool), was = { ...s.ledger }, sites = s.facilities.length;
+      const cash = s.personal.cash, price = takeoverPrice(s, 'you'), founder = x.held.founder, pool = s.capital!.pool.cash, theirs = x.held.pool, was = { ...s.ledger }, sites = s.facilities.length;
       const invested = s.personal.invested - s.founder!.run.startInvested, taken = s.personal.dividends - s.founder!.run.startDividends;
       expect(sellToBidder(s, 'Bidder Co')).toBeNull();
       checkBooks(s);
       const deal = s.capital!.takeovers!.at(-1)!, reset = s.founder!.resets.at(-1)!;
-      expect(deal).toMatchObject({ buyer: 'Bidder Co', target: 'you', toFounder: Math.ceil(price * founder), toPool });
-      expect(s.capital!.pool.cash - pool).toBe(toPool);
+      expect(deal).toMatchObject({ buyer: 'Bidder Co', target: 'you', toFounder: Math.round((price * founder) / SH) + deal.premium, premium: Math.round(Math.round((price * founder) / SH) * F.controlPremium) });
+      // The investors get shares of the bidder, not cash.
+      expect(deal.newShares).toEqual({ founder: 0, pool: Math.floor((theirs * price) / deal.buyerPrice + 1e-6), personal: 0, others: 0 });
+      expect(s.capital!.pool.cash).toBe(pool);
       expect(deal.loan).toBeGreaterThan(0);
       const tax = exitTax(cash + deal.toFounder, restartAllowance(s.founder!.run.startSkills));
       expect(invested + taken).toBeGreaterThanOrEqual(0);
@@ -1553,6 +1664,148 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     } finally { F.aiTakeovers = false; }
   });
 
+  /** The owner's example: a company worth $10M with 1,000,000 shares, and one worth $4M held 40% by its founder, 49% by the player and 11% by investors. */
+  const example = () => {
+    const s = newGame(1, { rivals: false, personalCash: 20_000_000_00 }), c = blankCompany(s, 'Quiet Co', 'MANUFACTURING_LOGISTICS'), l = s.ledger;
+    post(c.ledger, { cash: 4_000_000_00, paidIn: -4_000_000_00 }, c.cf, 'financing');
+    c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+    asPlayers(c); s.rivals = [c]; ensureCapital(s);
+    // Goods that are worth $10M at what operating assets ordinarily earn, against the return a BBB company is asked for.
+    const goods = Math.round((10_000_000_00 * F.grades[idx('BBB')].returnBp) / 10_000 / F.assetReturn);
+    post(l, { cash: -l.cash, inventory: goods, paidIn: l.cash - goods }, s.cf, 'financing');
+    const y = listingOf(s)!, x = listingOf(s, 'Quiet Co')!, N = 1_000_000 * SH;
+    Object.assign(y, { public: true, shares: N, held: { founder: 600_000 * SH, pool: 400_000 * SH, personal: 0 } });
+    Object.assign(x, { shares: N, held: { founder: 400_000 * SH, pool: 110_000 * SH, personal: 490_000 * SH } });
+    Object.assign(s.personal.portfolio!, { bought: 1_500_000_00, shares: { 'Quiet Co': { n: 490_000 * SH, cost: 1_500_000_00 } } });
+    s.capital!.pool.contributed += 3_000_000_00 + 440_000_00 - x.poolCost - y.poolCost;
+    y.poolCost = 3_000_000_00; x.poolCost = 440_000_00;
+    checkBooks(s);
+    return { s, c, x, y };
+  };
+
+  it('V1 closes the owner\'s example to the cent: the founder in cash with a 15% premium, everyone else in shares', () => {
+    const { s, c, y } = example();
+    expect([fairValue(s), fairValue(c)]).toEqual([10_000_000_00, 4_000_000_00]);
+    const before = money(s), debt = debtOf(s), share = y.held.founder / y.shares;
+    expect(share).toBeGreaterThan(0.5);
+    expect(buyShares(s, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    checkBooks(s);
+    const deal = s.capital!.takeovers![0];
+    expect(deal).toMatchObject({ toFounder: 1_840_000_00, premium: 240_000_00, exchanged: 2_400_000_00, newShares: { founder: 204_000 * SH, pool: 36_000 * SH, personal: 0, others: 0 }, listed: false });
+    expect(deal.price).toBeCloseTo(4_00, 9);
+    expect(deal.buyerPrice).toBeCloseTo(10_00, 9);
+    expect(deal.cash + deal.credit + deal.loan).toBe(1_840_000_00);
+    expect(debtOf(s) - debt).toBe(1_840_000_00);
+    expect(money(s) - before).toBe(1_840_000_00);
+    expect(s.capital!.others).toBe(1_840_000_00);
+    expect(y.shares).toBe(1_240_000 * SH);
+    // $14M of value less $1.84M of debt, at the rating both had before the deal.
+    const l = s.ledger, value = Math.round(((l.inventory + l.ppe + l.accumDep) * F.assetReturn * 10_000) / F.grades[idx('BBB')].returnBp) + l.cash;
+    expect(value).toBe(14_000_000_00);
+    expect(value - debtOf(s)).toBe(12_160_000_00);
+    // The premium is all that the deal costs the holders: $240,000 over 1,240,000 shares.
+    expect((value - debtOf(s)) / (y.shares / SH)).toBeCloseTo(10_00 - 240_000_00 / 1_240_000, 9);
+    // Without the premium the deal is even, and the same new shares are issued.
+    const { s: t, y: z } = example();
+    F.controlPremium = 0;
+    try { expect(buyShares(t, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull(); } finally { F.controlPremium = 0.15; }
+    const plain = t.capital!.takeovers![0];
+    expect(plain).toMatchObject({ toFounder: 1_600_000_00, premium: 0, exchanged: deal.exchanged, newShares: deal.newShares });
+    expect(z.shares).toBe(y.shares);
+    // Every cent of it is goodwill: the bought company was all cash, so its shares cost nothing above what came with them.
+    expect([plain.goodwill, deal.goodwill]).toEqual([0, 240_000_00]);
+    // The founder still has more than half of their company.
+    expect(y.held.founder).toBe(804_000 * SH);
+    expect(y.held.founder * 2).toBeGreaterThan(y.shares);
+  });
+
+  it('V2 carries over what everyone paid for their shares, with no gain and no loss', () => {
+    const { s, c, y } = example(), order = shareTradeQuote(s, 'Quiet Co', 20_000 * SH, 'buy').cash;
+    const p = s.personal.portfolio!, invested = s.personal.invested, gains = p.gains, sold = p.sold;
+    expect(buyShares(s, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    expect(s.personal.invested - invested).toBe(1_500_000_00 + order);
+    expect(p.sold - sold).toBe(1_500_000_00 + order);
+    expect(p.gains).toBe(gains);
+    expect(p.shares).toEqual({});
+    expect(y.poolCost).toBe(3_000_000_00 + 360_000_00);
+    expect(s.rivals).not.toContain(c);
+    // Someone else's company buys: the player's holding becomes a holding of that company.
+    const { s: t, c: buyer } = example(), other = blankCompany(t, 'Third Co', 'MANUFACTURING_LOGISTICS');
+    post(other.ledger, { cash: 1_000_000_00, paidIn: -1_000_000_00 }, other.cf, 'financing');
+    other.history.push({ tick: 0, ledger: { ...other.ledger }, cf: { ...other.cf } });
+    asPlayers(other); t.rivals!.push(other); ensureCapital(t);
+    const z = listingOf(t, 'Third Co')!, n = Math.floor(z.shares * 0.2);
+    z.held.pool -= n; z.held.personal = n; t.personal.portfolio!.shares['Third Co'] = { n, cost: 123_456_00 }; t.personal.portfolio!.bought += 123_456_00;
+    const cost = t.personal.portfolio!.shares['Quiet Co'].cost, had = t.personal.portfolio!.shares['Quiet Co'].n;
+    const deal = takeOver(t, buyer, other);
+    checkBooks(t);
+    expect(t.personal.portfolio!.shares).toEqual({ 'Quiet Co': { n: had + deal.newShares.personal, cost: cost + 123_456_00 } });
+    expect(deal.newShares.personal).toBeGreaterThan(0);
+  });
+
+  it('V3 lists a private buyer at fair value when others have shares to exchange', () => {
+    const { s, y } = example();
+    Object.assign(y, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
+    const v = takeoverPreview(s, 'Quiet Co', 20_000 * SH);
+    expect(v.deal).toMatchObject({ listed: true, toFounder: 1_840_000_00 });
+    expect(buyShares(s, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    checkBooks(s);
+    expect(y).toMatchObject({ public: true, shares: 1_240_000 * SH, held: { founder: 1_204_000 * SH, pool: 36_000 * SH } });
+    advance(s, 4);
+    checkBooks(s);
+    // With nobody else to give shares to, it stays private and nothing is issued.
+    const { s: t, x, y: mine } = example();
+    Object.assign(mine, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
+    x.held.founder += 90_000 * SH; x.held.pool = 20_000 * SH;
+    expect(buyShares(t, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    checkBooks(t);
+    expect(mine).toMatchObject({ public: false, shares: F.privateShares });
+    expect(t.capital!.takeovers![0]).toMatchObject({ listed: false, newShares: { founder: 0, pool: 0 } });
+  });
+
+  it('V4 leaves a later issue and the early repayment of the loan to the founder', () => {
+    const raise = (s: GameState) => { listingOf(s)!.lastIssue = -100_000; keeps(s, () => followOn(s, 100_000 * SH)); };
+    const plain = example(), before = example();
+    // Both have paid out all their credit line would give, so the deal needs a loan.
+    for (const { s } of [plain, before]) { const n = creditAvailable(s); expect(n).toBeGreaterThan(0); post(s.ledger, { revolver: -n, paidIn: n }, s.cf, 'financing'); }
+    raise(before.s);
+    for (const { s } of [plain, before]) expect(buyShares(s, 'Quiet Co', 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    const [a, b] = [plain, before].map(({ s }) => s.capital!.takeovers![0]);
+    // Cash raised first means less to borrow.
+    expect(b.cash).toBeGreaterThan(a.cash);
+    expect(b.loan).toBeLessThan(a.loan);
+    // Raised afterwards it pays the debt back early.
+    const s = plain.s, owed = debtOf(s);
+    expect(a.loan).toBeGreaterThan(0);
+    raise(s);
+    const pay = Math.floor(Math.min(s.ledger.cash, a.loan) / 2);
+    expect(pay).toBeGreaterThan(0);
+    keepsButDebt(s, () => repayTakeoverLoan(s, pay));
+    expect(debtOf(s)).toBe(owed - pay);
+    expect(-s.ledger.acquisitionLoan).toBe(a.loan - pay);
+    s.personal.cash += a.loan;
+    keeps(s, () => inject(s, a.loan));
+    keepsButDebt(s, () => repayTakeoverLoan(s, a.loan));
+    expect(s.ledger.acquisitionLoan).toBe(0);
+    expect(s.takeoverLoan).toBeUndefined();
+  });
+
+  it('V5 refuses an exchange that cannot be fair', () => {
+    const { s } = example(), l = s.ledger;
+    post(l, { cash: 1_000_00, taxLoan: -20_000_000_00, inventory: 0, paidIn: 20_000_000_00 - 1_000_00 }, s.cf, 'financing');
+    refuses(s, () => buyShares(s, 'Quiet Co', 20_000 * SH, { confirmTakeover: true }), /worth less than it owes/);
+    // Another holder must not end up in control of the buyer's company by it.
+    const { s: t, c, y } = example(), other = blankCompany(t, 'Third Co', 'MANUFACTURING_LOGISTICS');
+    post(other.ledger, { cash: 100_000_000_00, paidIn: -100_000_000_00 }, other.cf, 'financing');
+    other.history.push({ tick: 0, ledger: { ...other.ledger }, cf: { ...other.cf } });
+    asPlayers(other); t.rivals!.push(other); ensureCapital(t);
+    const z = listingOf(t, 'Third Co')!;
+    z.held.personal = Math.floor(z.shares * 0.9); z.held.pool -= z.held.personal;
+    t.personal.portfolio!.shares['Third Co'] = { n: z.held.personal, cost: 0 };
+    expect(takeoverRefusal(t, c, other)).toMatch(/more than half of the buying company/);
+    expect(y.shares).toBe(1_000_000 * SH);
+  });
+
   it('T7 takes more shares in a tender offer the more it pays, never above what was asked, and moves every cent', () => {
     const got = [0, 0.05, 0.1, 0.2, 0.3, 0.5].map((premium) => {
       const s = listed();
@@ -1568,21 +1821,21 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(got[0]).toBeCloseTo(0.05, 2);
     expect(got.at(-1)).toBe(1);
     // Fewer asked for than handed in; a premium that cannot be; and a founder back over half.
-    const s = listed(150_000, 150_000);
+    const s = listed(150_000 * SH, 150_000 * SH);
     advance(s, 12);
-    keeps(s, () => sellFounderShares(s, 160_000));
+    keeps(s, () => sellFounderShares(s, 160_000 * SH));
     advance(s, 12);
     const x = listingOf(s)!;
     expect(x.held.founder * 2).toBeLessThan(x.shares);
-    refuses(s, () => buyback(s, 1_000, 0.6), /premium/);
-    refuses(s, () => buyback(s, 1_000, -0.1), /premium/);
-    expect(buybackQuote(s, 1_000, 0.5).taken).toBe(1_000);
-    keeps(s, () => buyback(s, 200_000, 0.5));
+    refuses(s, () => buyback(s, 1_000 * SH, 0.6), /premium/);
+    refuses(s, () => buyback(s, 1_000 * SH, -0.1), /premium/);
+    expect(buybackQuote(s, 1_000 * SH, 0.5).taken).toBe(1_000 * SH);
+    keeps(s, () => buyback(s, 200_000 * SH, 0.5));
     expect(x.held.founder * 2).toBeGreaterThan(x.shares);
   });
 
   it('T8 hands in another founder\'s shares from a tenth over the market, and never leaves them with a majority by accident', () => {
-    const { s, c, key } = withShares(), x = listingOf(s, key)!;
+    const { s, c, key } = withShares(true), x = listingOf(s, key)!;
     buyUp(s, key, Math.floor(x.shares * 0.3));
     advance(s, 1);
     expect(tenderedAt(x, 0.09).holder).toBe(0);
@@ -1598,6 +1851,44 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     refuses(s, () => buyback(c, x.shares, 0.09, s), /more than half/);
   });
 
+  it('T6b gives a founder who was bought out the same grant as any other reset, with their shares counted at what they would fetch', () => {
+    F.aiTakeovers = true;
+    try {
+      const s = listed(100_000 * SH), names = ['Bidder Co', 'Quiet Co'].map((name) => {
+        const r = blankCompany(s, name, 'MANUFACTURING_LOGISTICS');
+        post(r.ledger, { cash: 100_000_000_00, paidIn: -100_000_000_00 }, r.cf, 'financing');
+        r.history.push({ tick: s.tick, ledger: { ...r.ledger }, cf: { ...r.cf } });
+        r.tick = s.tick;
+        return r;
+      });
+      s.rivals = names;
+      ensureCapital(s);
+      s.personal.cash = 10_000_000_00;
+      keeps(s, () => buyShares(s, 'Quiet Co', 1_234_567));
+      // The founder is left with a tenth of a company worth little, an old grant to give back, and hardly any cash.
+      const x = listingOf(s)!, gave = Math.floor(0.9 * x.shares) - x.held.pool;
+      x.held.pool += gave; x.held.founder -= gave;
+      post(s.ledger, { disposal: s.ledger.cash - 2_000_000_00, cash: 2_000_000_00 - s.ledger.cash }, s.cf, 'operating');
+      x.history = []; // the average price of the last weeks no longer says anything
+      s.personal.cash = 20_000_00;
+      s.founder!.run.grant = 30_000_00;
+      s.gov!.grantsPaid = 30_000_00;
+      const view = shareBoard(s).find((v) => v.key === 'Quiet Co')!, n = s.personal.portfolio!.shares['Quiet Co'].n, worth = Math.floor((n * view.bid) / SH);
+      expect(n).toBe(1_234_567);
+      expect(portfolioView(s).worth).toBe(worth);
+      expect(sellToBidder(s, 'Bidder Co')).toBeNull();
+      checkBooks(s);
+      const deal = s.capital!.takeovers!.at(-1)!, tax = s.founder!.resets.at(-1)!.tax;
+      expect(deal.toFounder).toBeGreaterThan(0);
+      const cash = 20_000_00 + deal.toFounder - Math.min(30_000_00, deal.toFounder) - tax, due = K.startingPersonalCash - cash - worth - tuitionPaid(s);
+      expect(due).toBeGreaterThan(0);
+      expect(s.founder!.run.grant).toBe(due);
+      expect(s.gov!.grantsPaid).toBe(30_000_00 - Math.min(30_000_00, deal.toFounder) + due);
+      expect(s.ledger.cash + s.personal.cash).toBe(cash + due);
+      expect(resetPreview(s).grantBack).toBe(Math.min(due, resetPreview(s).founderPart));
+    } finally { F.aiTakeovers = false; }
+  });
+
   it('T9 grants a failed founder what everyone starts with less cash, securities and all tuition', () => {
     const grant = (o: { cash?: number; study?: boolean; shares?: boolean }) => {
       const s = o.shares ? withShares().s : alone();
@@ -1611,7 +1902,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
         const old = copy(s); delete old.founder!.tuition;
         expect(tuitionPaid(old)).toBe(40_000_00);
       }
-      if (o.shares) keeps(s, () => buyShares(s, 'Quiet Co', 10_000));
+      if (o.shares) keeps(s, () => buyShares(s, 'Quiet Co', 10_000 * SH));
       s.personal.cash = o.cash ?? 0;
       post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); // the company is left with nothing
       const held = portfolioView(s).worth, due = restartGrant(s);
@@ -1641,4 +1932,650 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(c.takeoverLoan).toBeUndefined();
     expect(totalAssets(c.ledger)).toBeLessThan(assets - 2_000_002);
   });
+});
+
+describe('stage M: parts of a share', () => {
+  it('M1 lets a founder with little money buy into the dearest company, by amount or by number', () => {
+    const { s, c, key } = withShares(), x = listingOf(s, key)!;
+    // One share is worth $20,000.
+    x.shares = 1_000 * SH; x.held.pool = x.shares;
+    ensureCapital(s); s.personal.cash = 50_00;
+    expect(fairValue(c) / 1_000).toBe(20_000_00);
+    refuses(s, () => buyShares(s, key, SH), /personal cash/);
+    const n = sharesForMoney(s, key, 50_00, 'buy');
+    expect(n).toBe(2);
+    keeps(s, () => buyShares(s, key, n));
+    expect(s.personal.cash).toBeGreaterThanOrEqual(0);
+    expect(portfolioView(s).shares[0]).toMatchObject({ mine: 2, stake: 2 / x.shares });
+    keeps(s, () => sellShares(s, key, 1));
+    keeps(s, () => sellShares(s, key, 1));
+    expect(s.personal.portfolio!.shares).toEqual({});
+    refuses(s, () => buyShares(s, key, 0.5), /thousandth/);
+  });
+
+  it('M2 neither makes nor loses a cent or a piece of a share in thousands of odd payments and trades', () => {
+    const s = listed(100_003 * SH + 7), x = listingOf(s)!;
+    const o = withShares(), y = listingOf(o.s, o.key)!;
+    for (let i = 1; i <= 400; i++) {
+      keeps(s, () => payDividend(s, 1 + ((i * 7919) % 100_003)));
+      const amount = 1 + ((i * 104_729) % 1_000_003), part = splitPayment(x, amount);
+      expect(part.founder + part.pool + part.personal + part.others).toBe(amount);
+      expect(part.pool).toBe(Math.floor((amount * x.held.pool) / x.shares));
+      const n = 1 + ((i * 7_907) % 9_973);
+      if (i % 3) { if (n <= shareQuote(o.s, o.key, 1)!.roomToBuy) keeps(o.s, () => buyShares(o.s, o.key, n)); }
+      else keeps(o.s, () => sellShares(o.s, o.key, Math.min(n, y.held.personal)));
+    }
+    expect(y.held.personal % SH).not.toBe(0);
+    // The odd cent goes to the founder of a player's company, and to the investors of a computer-run one.
+    y.held.personal = Math.floor(y.shares / 3); y.held.pool = y.shares - y.held.personal;
+    expect(splitPayment(y, 100)).toMatchObject({ founder: 0, personal: 33, pool: 67 });
+  });
+
+  it('M3 brings an old save that counted whole shares to thousandths, with the same parts and prices', () => {
+    const s = newGame(1, { personalCash: 50_000_000_00 }), key = keyOf(s.rivals![0]);
+    advance(s, 5);
+    keeps(s, () => buyShares(s, key, 1_000 * SH));
+    advance(s, 1);
+    const old = JSON.parse(JSON.stringify(packState(s))) as GameState, book = old.capital!;
+    old.schema = 2;
+    for (const x of book.listings) {
+      x.shares /= SH; for (const k of ['founder', 'pool', 'personal'] as const) x.held[k] /= SH;
+      for (const k of Object.keys(x.bought?.by ?? {})) x.bought!.by[k] /= SH;
+    }
+    old.personal.portfolio!.shares[key].n /= SH;
+    upgradeSave(old);
+    expect(JSON.stringify(packState(old).capital!.listings)).toBe(JSON.stringify(s.capital!.listings));
+    expect(old.personal.portfolio).toEqual(s.personal.portfolio);
+    upgradeSave(old);
+    expect(listingOf(old, key)!.shares).toBe(listingOf(s, key)!.shares);
+    advance(s, 4); advance(old, 4);
+    checkBooks(old);
+    expect(portfolioView(old).worth).toBe(portfolioView(s).worth);
+  });
+
+  it('M4 finds the largest order for an amount of money, never dearer than that', () => {
+    const { s, c, key } = withShares();
+    for (const cents of [1, 3, 99, 1_00, 1234_56, 500_000_00]) {
+      const n = sharesForMoney(s, key, cents, 'buy');
+      if (n) expect(shareTradeQuote(s, key, n, 'buy').cash).toBeLessThanOrEqual(cents);
+      expect(shareTradeQuote(s, key, n + 1, 'buy').cash).toBeGreaterThan(cents);
+    }
+    keeps(s, () => buyShares(s, key, sharesForMoney(s, key, 100_000_00, 'buy')));
+    const n = sharesForMoney(s, key, 40_000_00, 'sell');
+    expect(shareTradeQuote(s, key, n, 'sell').cash).toBeLessThanOrEqual(40_000_00);
+    expect(shareTradeQuote(s, key, n + 1, 'sell').cash).toBeGreaterThanOrEqual(40_000_00 - 3);
+    expect(sharesForMoney(s, key, 1e12, 'sell')).toBe(listingOf(s, key)!.held.personal);
+    expect([sharesForMoney(s, key, 0, 'buy'), sharesForMoney(s, 'Nobody', 100, 'buy'), sharesForMoney(s, key, NaN, 'buy')]).toEqual([0, 0, 0]);
+    expect(fairValue(c)).toBeGreaterThan(0);
+  });
+});
+
+describe('stage I: computer-run companies issue shares on demand', () => {
+  /** As `keeps`, where a company may use the money to pay its credit line down: that lender is outside the capital markets. */
+  const keeps = (s: GameState, act: () => string | null): void => {
+    const net = () => money(s) + companiesOf(s).reduce((a, c) => a + c.ledger.revolver + c.ledger.overdraft, 0), before = net();
+    expect(act()).toBeNull();
+    expect(net()).toBe(before);
+    checkBooks(s);
+  };
+  /** Other players buy what the investors hold, all but `left` shares, at what the investors paid. */
+  const crowd = (s: GameState, key: string, left = 0): void => {
+    const x = listingOf(s, key)!, n = x.held.pool - left, cost = left ? Math.round((x.poolCost * n) / x.held.pool) : x.poolCost;
+    if (n <= 0) return;
+    x.held.pool -= n; x.held.others = (x.held.others ?? 0) + n; x.poolCost -= cost; s.capital!.pool.cash += cost;
+    checkBooks(s);
+  };
+  /** A computer-run company with a drawn credit line that its cash does not cover, held by other players but for `left` shares. */
+  const indebted = (left = 0, debt = 8_000_000_00) => {
+    const { s, c, key } = withShares();
+    post(c.ledger, { ppe: 20_000_000_00 + debt, cash: -18_000_000_00, revolver: -debt, paidIn: -2_000_000_00 }, undefined);
+    c.cf.investing -= 18_000_000_00;
+    advance(s, 1);
+    crowd(s, key, left);
+    return { s, c, key, x: listingOf(s, key)! };
+  };
+
+  it('I1 sells what investors hold first, then new shares at no less than fair value: others lose percentage, not value', () => {
+    const { s, c, key, x } = indebted(500 * SH), week = Math.floor(F.aiIssuePerWeek * x.shares);
+    expect(forSale(c, x)).toEqual({ pool: 500 * SH, fresh: week });
+    keeps(s, () => buyShares(s, key, 500 * SH));
+    expect(x.issued).toBeUndefined();
+    const before = { shares: x.shares, price: fairValue(c) / x.shares, paidIn: c.ledger.paidIn, debt: c.ledger.revolver, others: x.held.others }, n = 1_000 * SH, q = shareTradeQuote(s, key, n, 'buy');
+    expect(q).toMatchObject({ error: null, fresh: n });
+    keeps(s, () => buyShares(s, key, n));
+    expect(x.shares).toBe(before.shares + n);
+    expect(x.held).toMatchObject({ pool: 0, personal: 1_500 * SH, others: before.others });
+    expect(before.paidIn - c.ledger.paidIn).toBe(q.cash);
+    // It has nothing to build, so the money goes to its credit line.
+    expect(c.ledger.revolver - before.debt).toBe(q.cash);
+    expect(fairValue(c) / x.shares).toBeGreaterThanOrEqual(before.price);
+    // Demand shows in the price.
+    expect(x.pressure).toBeGreaterThan(0);
+    // Even where sellers have pushed the price under fair value, new shares are not sold under it.
+    x.pressure = -0.2;
+    const low = shareTradeQuote(s, key, 100 * SH, 'buy');
+    expect(low.average).toBeGreaterThan((fairValue(c) / x.shares) * SH);
+  });
+
+  it('I2 issues nothing without a use for the cash, and refuses what is not for sale', () => {
+    const { s, c, key } = withShares();
+    crowd(s, key, 50 * SH);
+    expect(cashUse(c)).toEqual({ growth: 0, debt: 0 });
+    refuses(s, () => buyShares(s, key, 50 * SH + 1), /Only 50 shares are for sale.*no use for more cash/);
+    keeps(s, () => buyShares(s, key, 50 * SH));
+    refuses(s, () => buyShares(s, key, 1), /No shares are for sale/);
+    expect(shareQuote(s, key, 1)).toMatchObject({ roomToBuy: 0, fresh: 0 });
+    expect(s.rivals!.length).toBe(1);
+    // Debt that its own spare cash covers is no use for new money either; nor does a company behind on its bonds sell any.
+    post(c.ledger, { ppe: 5_000_000_00, revolver: -5_000_000_00 });
+    expect(forSale(c, listingOf(s, key)!).fresh).toBe(0);
+    const d = indebted();
+    d.c.credit!.missed = { bond: 1, tick: 1 };
+    refuses(d.s, () => buyShares(d.s, d.key, 1), /for sale/);
+    // A company run by a player never issues by itself.
+    const p = withShares(true);
+    crowd(p.s, p.key, 10);
+    refuses(p.s, () => buyShares(p.s, p.key, 11), /Investors do not hold that many/);
+  });
+
+  it('I3 sells at most 1% new shares a week, and never more than it can use', () => {
+    const { s, c, key, x } = indebted(), start = x.shares, week = Math.floor(F.aiIssuePerWeek * start);
+    for (const n of [3_000 * SH, 3_000 * SH]) keeps(s, () => buyShares(s, key, n));
+    expect(forSale(c, x).fresh).toBe(week - 6_000 * SH);
+    refuses(s, () => buyShares(s, key, week - 6_000 * SH + 1), /only a few new ones a week/);
+    keeps(s, () => buyShares(s, key, week - 6_000 * SH));
+    refuses(s, () => buyShares(s, key, 1), /No shares are for sale/);
+    advance(s, 1);
+    expect(forSale(c, x).fresh).toBe(Math.floor(F.aiIssuePerWeek * x.shares));
+    // Little debt left: only as much as that.
+    const owed = cashUse(c).debt;
+    post(c.ledger, { revolver: owed - 10_000_00, ppe: 10_000_00 - owed });
+    const spare = cashUse(c).debt, { fresh } = forSale(c, x);
+    expect(fresh).toBeLessThan(week);
+    expect(fresh * (fairValue(c) / x.shares)).toBeLessThanOrEqual(spare);
+    // What growth asks for is what the company's own growth rule is short of.
+    const r = newGame(1);
+    advance(r, 12);
+    const short = r.rivals!.filter((y) => blockedGrowth(y) > 0);
+    expect(short.length).toBeGreaterThan(0);
+    for (const y of r.rivals!) expect(cashUse(y).growth).toBe(blockedGrowth(y) > 0 ? 2 * blockedGrowth(y) - y.ledger.cash : 0);
+  });
+
+  it('I4 lets a holder who was diluted under 5% buy back up to it, and no further', () => {
+    const { s, key, x } = indebted(50_000 * SH), cap = Math.floor(F.aiOwnershipCap * x.shares);
+    keeps(s, () => buyShares(s, key, cap));
+    refuses(s, () => buyShares(s, key, 1), /cannot buy more/);
+    // Newcomers buy new shares: the holder's part shrinks.
+    x.shares += 40_000 * SH; x.held.others! += 40_000 * SH;
+    expect(x.held.personal / x.shares).toBeLessThan(F.aiOwnershipCap);
+    advance(s, 1);
+    const room = Math.floor(F.aiOwnershipCap * x.shares) - cap;
+    expect(shareQuote(s, key, 1)!.capRoom).toBe(room);
+    refuses(s, () => buyShares(s, key, room + 1), /at most 5%/);
+    keeps(s, () => buyShares(s, key, room));
+  });
+
+  it('I5 loses money on every round trip through an issue', () => {
+    for (const start of [0, -0.25, 0.1]) for (const parts of [1, 5]) for (const wait of [0, 1, 4]) {
+      const { s, c, key, x } = indebted(), cash = s.personal.cash, n = 5_000 * SH;
+      x.pressure = start;
+      // Nothing else happens in the weeks between.
+      const frozen = JSON.stringify([fairValue(c) / x.shares]);
+      for (let i = 0; i < parts; i++) keeps(s, () => buyShares(s, key, n / parts));
+      expect(fairValue(c) / x.shares).toBeGreaterThanOrEqual(JSON.parse(frozen)[0] as number);
+      for (let i = 0; i < wait; i++) advance(s, 1);
+      for (let i = 0; i < parts; i++) keeps(s, () => sellShares(s, key, n / parts));
+      expect(s.personal.cash - cash, `from ${start} in ${parts} after ${wait}`).toBeLessThan(0);
+    }
+  });
+
+  it('I6 works beside an owner refinancing, dividends and the reserve', () => {
+    const s = newGame(1, { personalCash: 900_000_000_00 });
+    advance(s, 5);
+    const r = s.rivals![0], key = keyOf(r), x = listingOf(s, key)!;
+    crowd(s, key);
+    const gone = r.ledger.cash;
+    post(r.ledger, { disposal: gone + 5_000_000_00, cash: -gone, overdraft: -5_000_000_00 }, r.cf, 'operating');
+    const { fresh } = forSale(r, x), n = Math.min(1_000 * SH, fresh);
+    expect(n).toBeGreaterThan(0);
+    const rights = x.rights.length;
+    keeps(s, () => buyShares(s, key, n));
+    expect(x.rights.length).toBe(rights);
+    // The owners put in the rest, and their new shares are for sale again.
+    rivalStep(r);
+    checkBooks(s);
+    expect(r.ledger.overdraft).toBe(0);
+    expect(x.rights.length).toBe(rights + (r.ai!.rescues ?? 0));
+    expect(x.held.pool).toBeGreaterThan(0);
+    // Money raised for growth is not paid out again: growth steps are in the reserve twice over.
+    const g = newGame(1, { personalCash: 900_000_000_00 });
+    advance(g, 11);
+    let seen = 0;
+    for (const c of g.rivals!) {
+      const y = listingOf(g, keyOf(c))!, use = cashUse(c);
+      if (use.growth <= 0) continue;
+      crowd(g, keyOf(c));
+      keeps(g, () => buyShares(g, keyOf(c), Math.min(forSale(c, y).fresh, 10_000 * SH)));
+      const paid = c.ledger.dividends;
+      expect(c.ledger.cash).toBeLessThanOrEqual(reserveOf(c));
+      rivalPayouts(g, 12);
+      expect(c.ledger.dividends).toBe(paid);
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(0);
+    advance(g, 24);
+    checkBooks(g);
+  });
+
+  it('I7 stays healthy through ten years in which new players keep buying everything that is for sale', () => {
+    const s = newGame(1, { personalCash: 900_000_000_000_00 }), names = s.rivals!.map(keyOf), fresh: Record<string, number> = {};
+    for (const k of names) crowd(s, k);
+    for (let t = 1; t <= 480; t++) {
+      advanceTick(s);
+      for (const r of s.rivals!) {
+        const k = keyOf(r), x = listingOf(s, k)!, sale = forSale(r, x), n = Math.min(sale.fresh, Math.floor(F.aiOwnershipCap * x.shares));
+        crowd(s, k);
+        if (n < 1) continue;
+        keeps(s, () => buyShares(s, k, n));
+        fresh[k] = (fresh[k] ?? 0) + n;
+        // The next buyer is somebody else.
+        const p = s.personal.portfolio!, mine = p.shares[k];
+        x.held.others = (x.held.others ?? 0) + mine.n; x.held.personal = 0; p.sold += mine.cost; delete p.shares[k];
+      }
+    }
+    checkBooks(s);
+    expect(s.rivals!.map(keyOf)).toEqual(names);
+    expect(Object.values(fresh).some((n) => n > 0)).toBe(true);
+    for (const r of s.rivals!) { expect(r.ledger.overdraft).toBe(0); expect(r.ai!.rescues ?? 0).toBeLessThanOrEqual(2); }
+  }, 240_000);
+});
+
+describe('stage O: bond offers, standing orders and bonds that companies hold', () => {
+  const want = (o: Partial<BondStandingOrder> = {}) => ({ minCouponBp: 600, worstGrade: BBB, minFace: 0, maxFace: 10_000_000_00, maxTerm: 480, limit: 5_000_000_00, perIssuer: 5_000_000_00, ...o });
+  /** The player's sound company and others, each run by another player, with $20M in cash. */
+  function club(...names: string[]): { s: GameState; cos: GameState[] } {
+    const s = rich(), cos = names.map((name) => {
+      const c = blankCompany(s, name, 'MANUFACTURING_LOGISTICS');
+      post(c.ledger, { cash: 20_000_000_00, paidIn: -20_000_000_00 }, c.cf, 'financing');
+      c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+      return asPlayers(c);
+    });
+    s.rivals = cos;
+    ensureCapital(s);
+    checkBooks(s);
+    return { s, cos };
+  }
+  /** Investors buy nothing in the coming week. */
+  const noPool = (s: GameState) => { s.capital!.pool.weekLeft = 0; };
+  const faces = (s: GameState, id = s.capital!.bonds.at(-1)!.id) => s.capital!.bonds.find((b) => b.id === id)!.held;
+
+  it('O1 posts an offer now and sells it in the next week, with interest from the week after that', () => {
+    const { s } = club('Lender Co'), cash = s.ledger.cash;
+    keeps(s, () => offerBond(s, order(1_000_000, 650)));
+    expect(s.capital!.offers).toEqual([{ id: 1, issuer: 'you', size: 1_000_000_00, face: 1_000_000_00, couponBp: 650, termTicks: 240, mode: 'all', posted: 0 }]);
+    expect(offersOf(s)[0]).toMatchObject({ mine: true, likely: 1_000_000_00 });
+    expect([s.ledger.cash, s.ledger.bonds, s.capital!.bonds.length]).toEqual([cash, 0, 0]);
+    const before = money(s);
+    advanceTick(s);
+    checkBooks(s);
+    expect(money(s)).toBe(before);
+    expect(s.capital!.offers).toEqual([]);
+    expect(s.ledger).toMatchObject({ cash: cash + 985_000_00, bonds: -1_000_000_00, bondInterest: 0 });
+    expect(s.capital!.bonds[0]).toMatchObject({ issued: 1, matures: 241 });
+    expect(s.exceptions.some((e) => /Sold \$1,000,000 of bonds/.test(e.text))).toBe(true);
+    advanceTick(s);
+    expect(s.ledger.bondInterest).toBeLessThan(0);
+    // Only a few offers at a time.
+    for (let i = 0; i < F.bondOffers; i++) expect(offerBond(s, order(50_000, 650))).toBeNull();
+    refuses(s, () => offerBond(s, order(50_000, 650)), /5 offers open/);
+  });
+
+  it('O2 fills investors first, then standing orders: the lowest accepted interest first and equal ones evenly', () => {
+    const { s, cos: [a, b, c] } = club('Alder Co', 'Birch Co', 'Cedar Co');
+    expect(setBondOrder(a, want({ minCouponBp: 625, limit: 300_000_00 }))).toBeNull();
+    expect(setBondOrder(b, want({ minCouponBp: 600, limit: 2_000_000_00 }))).toBeNull();
+    expect(setBondOrder(c, want({ minCouponBp: 600, limit: 101_000_00 }))).toBeNull();
+    s.capital!.pool.weekLeft = 197_000_00;
+    keeps(s, () => offerBond(s, order(1_000_000, 650)));
+    const before = money(s), cash = s.ledger.cash, pool = s.capital!.pool.cash;
+    settleOffers(s, 1);
+    checkBooks(s);
+    expect(money(s)).toBe(before);
+    // Investors $200,000. Then b and c at 6.00%: c gets its whole $101,000 and b the rest. a, at 6.25%, gets nothing.
+    expect(faces(s)).toEqual({ pool: 200_000_00, personal: 0, companies: { 'Birch Co': 699_000_00, 'Cedar Co': 101_000_00 } });
+    expect(s.ledger.cash - cash).toBe(1_000_000_00 - 15_000_00);
+    expect(pool - s.capital!.pool.cash).toBe(200_000_00 - 15_000_00);
+    expect(b.ledger.bondsHeld).toBe(699_000_00);
+    expect(b.bondOrder!.spent).toBe(699_000_00);
+    // Lots that do not divide go one each in the order of the realm.
+    const lot = F.bondLot, o = (minCouponBp: number, most: number) => ({ minCouponBp, most: most * lot });
+    expect(shareOut(11 * lot, [o(600, 50), o(600, 50), o(600, 50)]).map((n) => n / lot)).toEqual([4, 4, 3]);
+    expect(shareOut(20 * lot, [o(625, 50), o(600, 5), o(600, 50)]).map((n) => n / lot)).toEqual([0, 5, 15]);
+    expect(shareOut(90 * lot, [o(625, 50), o(600, 5), o(600, 50)]).map((n) => n / lot)).toEqual([35, 5, 50]);
+    expect(shareOut(2 * lot, [o(600, 0), o(600, 9), o(600, 9), o(600, 9)]).map((n) => n / lot)).toEqual([0, 1, 1, 0]);
+  });
+
+  it('O3 keeps to every filter and limit of an order, and never buys for a computer-run company', () => {
+    const got = (o: Partial<BondStandingOrder>, offer = order(500_000, 650, 'partial'), grade: Grade = BBB, prepare?: (c: GameState) => void) => {
+      const { s, cos: [c] } = club('Lender Co');
+      expect(setBondOrder(c, want(o))).toBeNull();
+      prepare?.(c);
+      expect(offerBond(s, offer)).toBeNull();
+      s.credit!.grade = grade;
+      noPool(s);
+      settleOffers(s, 1);
+      checkBooks(s);
+      return c.ledger.bondsHeld / 100;
+    };
+    expect(got({})).toBe(500_000);
+    expect(got({ minCouponBp: 650 })).toBe(500_000);
+    expect(got({ minCouponBp: 651 })).toBe(0);
+    expect(got({}, undefined, idx('BB'))).toBe(0);
+    expect(got({ worstGrade: idx('BB') }, undefined, idx('BB'))).toBe(500_000);
+    expect(got({ minFace: 501_000_00 })).toBe(0);
+    expect(got({ maxFace: 499_000_00 })).toBe(0);
+    expect(got({ limit: 120_000_00 })).toBe(120_000);
+    expect(got({ perIssuer: 80_000_00 })).toBe(80_000);
+    expect(got({}, undefined, BBB, (c) => post(c.ledger, { disposal: 19_900_000_00 - 50, cash: 50 - 19_900_000_00 }, c.cf))).toBe(100_000);
+    expect(got({}, undefined, BBB, (c) => { c.credit!.grade = D; })).toBe(0);
+    // Less than an issue's smallest size is not sold.
+    expect(got({ limit: 49_000_00 })).toBe(0);
+    // The limit is for everything bought since the order was set, and one company counts over all its bonds.
+    const { s, cos: [c] } = club('Lender Co');
+    expect(setBondOrder(c, want({ limit: 300_000_00, perIssuer: 200_000_00 }))).toBeNull();
+    for (let i = 0; i < 3; i++) { expect(offerBond(s, order(150_000, 650, 'partial'))).toBeNull(); noPool(s); settleOffers(s, 1); checkBooks(s); }
+    expect(c.bondOrder!.spent).toBe(200_000_00);
+    // Orders that make no sense, and companies that may not have one.
+    const before = JSON.stringify(c);
+    expect(setBondOrder(c, want({ minCouponBp: -1 }))).toMatch(/interest/);
+    expect(setBondOrder(c, want({ worstGrade: D }))).toMatch(/rating/);
+    expect(setBondOrder(c, want({ limit: 1_50 }))).toMatch(/steps/);
+    expect(setBondOrder(c, want({ minFace: 2_000_00, maxFace: 1_000_00 }))).toMatch(/smaller/);
+    expect(setBondOrder(c, want({ limit: 0 }))).toMatch(/at least/);
+    expect(JSON.stringify(c)).toBe(before);
+    delete c.ai!.player;
+    expect(setBondOrder(c, want())).toMatch(/Computer-run/);
+  });
+
+  it('O4 sells an all-or-nothing offer only whole, keeps what is unsold on offer, and lets the issuer withdraw it', () => {
+    const { s, cos: [c] } = club('Lender Co');
+    noPool(s);
+    expect(setBondOrder(c, want({ limit: 400_000_00 }))).toBeNull();
+    keeps(s, () => offerBond(s, order(500_000, 650, 'all')));
+    keeps(s, () => offerBond(s, order(600_000, 650, 'partial')));
+    settleOffers(s, 1);
+    checkBooks(s);
+    expect(s.capital!.offers!.map((o) => [o.mode, o.size, o.face])).toEqual([['all', 500_000_00, 500_000_00], ['partial', 600_000_00, 200_000_00]]);
+    // The rest sells as soon as somebody wants it, here the investors a week later.
+    s.capital!.pool.weekLeft = 250_000_00;
+    settleOffers(s, 2);
+    checkBooks(s);
+    expect(s.capital!.offers!.map((o) => o.mode)).toEqual(['all']);
+    expect(c.capital!.bonds.map((b) => b.face)).toEqual([400_000_00, 200_000_00]);
+    expect(withdrawOffer(c, 1)).toBe('No such offer');
+    keeps(s, () => withdrawOffer(s, 1));
+    expect(s.capital!.offers).toEqual([]);
+    advance(s, 3);
+    expect(-s.ledger.bonds).toBe(600_000_00);
+    // A computer-run company takes back at the end of the quarter what nobody bought.
+    delete c.ai!.player; delete c.bondOrder;
+    const own = s.capital!.bonds.find((b) => b.held.companies)!;
+    c.ai!.player = true; keeps(s, () => sellHeldBond(c, own.id, 400_000_00, s)); delete c.ai!.player;
+    expect(offerBond(c, order(9_000_000, 650, 'partial'))).toBeNull();
+    while (s.tick < 11) advanceTick(s);
+    const left = s.capital!.offers![0];
+    expect(left.face).toBeGreaterThan(0);
+    expect(left.face).toBeLessThan(left.size);
+    advanceTick(s);
+    expect(s.capital!.offers!.some((o) => o.id === left.id)).toBe(false);
+  });
+
+  it('O5 pays a company its coupons, taxes them, and pays it back at the end or when called', () => {
+    const start = () => {
+      const { s, cos: [c] } = club('Lender Co');
+      expect(setBondOrder(c, want({ limit: 333_000_00 }))).toBeNull();
+      s.capital!.pool.weekLeft = 200_000_00;
+      expect(offerBond(s, order(500_000, 650, 'partial'))).toBeNull();
+      advanceTick(s);
+      checkBooks(s);
+      expect(c.ledger.bondsHeld).toBe(faces(s).companies!['Lender Co']);
+      return { s, c, b: s.capital!.bonds[0], face: c.ledger.bondsHeld };
+    };
+    const { s, c, b, face } = start(), quarterly = Math.floor((quarterCoupon(b) * face) / b.face), was = money(s), pretax = c.tax.ytdPretax, op = c.cf.operating;
+    advance(s, 12);
+    checkBooks(s);
+    expect(money(s)).toBe(was);
+    expect(-c.ledger.bondIncome).toBe(quarterly);
+    expect(c.cf.operating - op).toBe(quarterly);
+    expect(c.tax.ytdPretax - pretax).toBe(quarterly);
+    const st = statementsBetween(c.history[0], { tick: s.tick, ledger: c.ledger, cf: c.cf });
+    expect(st.income).toMatchObject({ bondIncome: quarterly, pretax: quarterly });
+    expect(st.balance).toMatchObject({ bondsHeld: face });
+    expect(st.balance.totalAssets).toBe(st.balance.totalLiabilities + st.balance.equity);
+    advanceTick(s);
+    expect(-c.ledger.incomeTax).toBeLessThan(0);
+    // Called early: the premium is shared too.
+    const q = callQuote(s, b.id)!, cash = c.ledger.cash;
+    keeps(s, () => callBond(s, b.id));
+    expect(c.ledger.bondsHeld).toBe(0);
+    expect(c.bondsOwned).toBeUndefined();
+    expect(c.ledger.cash - cash).toBe(Number((BigInt(q.interest) * BigInt(face)) / BigInt(500_000_00)) + Number((BigInt(q.principal + q.premium) * BigInt(face)) / BigInt(500_000_00)));
+    // To the end of its term.
+    const end = start();
+    advance(end.s, 239);
+    expect(end.c.ledger.bondsHeld).toBe(end.face);
+    advanceTick(end.s);
+    checkBooks(end.s);
+    expect(end.c.ledger.bondsHeld).toBe(0);
+    expect(-end.c.ledger.bondIncome).toBeGreaterThan(19 * quarterly);
+  });
+
+  it('O6 writes off what a failed issuer cannot pay, in proportion with the other holders', () => {
+    const { s, cos: [bad, c] } = club('Shaky Co', 'Lender Co');
+    expect(setBondOrder(c, want({ limit: 400_000_00 }))).toBeNull();
+    s.capital!.pool.weekLeft = 600_000_00;
+    expect(offerBond(bad, order(1_000_000, 650, 'partial'))).toBeNull();
+    advanceTick(s);
+    const b = s.capital!.bonds[0], face = c.ledger.bondsHeld, poolFace = b.held.pool;
+    expect(face).toBeGreaterThan(300_000_00);
+    const worth = equityValue(c);
+    expect(heldBondsWorth(c, 'lenders')).toBe(Math.floor(face * F.heldBondShare[BBB]));
+    // The issuer loses nearly everything. Its next coupon is missed: its rating and the price of its bond fall, and lenders stop counting it.
+    const gone = bad.ledger.cash - 100_00;
+    post(bad.ledger, { disposal: gone, cash: -gone }, bad.cf, 'operating');
+    while (bad.credit!.grade !== D) { expect(s.tick).toBeLessThan(20); advanceTick(s); checkBooks(s); }
+    expect(b.grade).toBe(D);
+    expect(heldBondsWorth(c, 'lenders')).toBe(0);
+    expect(equityValue(c)).toBeLessThan(worth - face * 0.9);
+    // A little comes back when it is wound up, and every holder gets the same part.
+    post(bad.ledger, { cash: 250_000_00, disposal: -250_000_00 }, bad.cf, 'operating');
+    const before = money(s), had = c.ledger.cash, pool = s.capital!.pool.cash, funds = s.capital!.pool.contributed;
+    windUpRival(s, bad, s.tick);
+    checkBooks(s);
+    const back = c.ledger.cash - had, toPool = s.capital!.pool.cash - pool;
+    // The successor's cash is new money from its owners.
+    expect(money(s)).toBe(before);
+    expect(s.capital!.pool.contributed - funds).toBe(bad.ledger.cash);
+    expect(back + toPool).toBe(250_100_00);
+    expect(Math.abs(back - (toPool * face) / poolFace)).toBeLessThan(5);
+    expect(c.ledger.bondIncome).toBe(face - back);
+    expect(c.ledger.bondsHeld).toBe(0);
+    expect(c.ledger.bondIncome).toBeGreaterThan(0);
+    expect(s.capital!.closed.at(-1)!.how).toBe('defaulted');
+  });
+
+  it('O7 sells a held bond to investors at the bid, and loses money on a round trip', () => {
+    const { s, cos: [c] } = club('Lender Co');
+    expect(setBondOrder(c, want({ limit: 500_000_00 }))).toBeNull();
+    noPool(s);
+    expect(offerBond(s, order(500_000, 650, 'partial'))).toBeNull();
+    const start = c.ledger.cash;
+    settleOffers(s, 1);
+    const b = s.capital!.bonds[0], q = heldBondQuote(c, b.id, 200_000_00, s);
+    expect(q.error).toBeNull();
+    expect(q.cash).toBeLessThan(200_000_00 * 1.02);
+    keeps(s, () => sellHeldBond(c, b.id, 200_000_00, s));
+    expect(faces(s)).toEqual({ pool: 200_000_00, personal: 0, companies: { 'Lender Co': 300_000_00 } });
+    refuses(s, () => sellHeldBond(c, b.id, 301_000_00, s), /does not hold that much/);
+    refuses(s, () => sellHeldBond(c, b.id, 1_50, s), /steps/);
+    refuses(s, () => sellHeldBond(s, b.id, 1_000_00), /does not hold this bond/);
+    keeps(s, () => sellHeldBond(c, b.id, 300_000_00, s));
+    expect(faces(s).companies).toBeUndefined();
+    expect(c.ledger.bondsHeld).toBe(0);
+    expect(c.ledger.cash - start).toBe(-c.ledger.bondIncome);
+    // At the floor coupon a round trip only costs money.
+    expect(setBondOrder(c, want({ minCouponBp: 0 }))).toBeNull();
+    noPool(s);
+    expect(offerBond(s, order(500_000, 625, 'partial'))).toBeNull();
+    const cash = c.ledger.cash;
+    settleOffers(s, 1);
+    keeps(s, () => sellHeldBond(c, s.capital!.bonds.at(-1)!.id, 500_000_00, s));
+    expect(c.ledger.cash).toBeLessThan(cash);
+  });
+
+  it('O8 lets no company lend to itself, directly or in a circle, and gives no better rating for lending borrowed money', () => {
+    const { s, cos: [a, b, c] } = club('Alder Co', 'Birch Co', 'Cedar Co'), sell = (x: GameState) => { noPool(s); expect(offerBond(x, order(500_000, 650, 'partial'))).toBeNull(); settleOffers(s, 1); checkBooks(s); const o = s.capital!.offers!.at(-1); if (o) withdrawOffer(x, o.id); };
+    // Two players who try to lend to each other.
+    expect(setBondOrder(a, want())).toBeNull();
+    expect(setBondOrder(b, want())).toBeNull();
+    sell(a);
+    expect(b.ledger.bondsHeld).toBe(500_000_00);
+    expect(a.ledger.bondsHeld).toBe(0); // nor does a buy its own
+    sell(b);
+    expect(a.ledger.bondsHeld).toBe(0);
+    expect(b.ledger.bonds).toBe(0);
+    // A circle of three: b holds a's bonds, c holds b's, so a may not hold c's.
+    expect(setBondOrder(c, want())).toBeNull();
+    sell(b);
+    expect(c.ledger.bondsHeld).toBe(500_000_00);
+    expect([lendsTo(s.capital!, 'Cedar Co', 'Alder Co'), lendsTo(s.capital!, 'Alder Co', 'Cedar Co')]).toEqual([true, false]);
+    expect(setBondOrder(b, null)).toBeNull();
+    sell(c);
+    expect([a.ledger.bondsHeld, c.ledger.bonds]).toEqual([0, 0]);
+    // Somebody outside the circle may.
+    expect(setBondOrder(s, want())).toBeNull();
+    sell(c);
+    expect(s.ledger.bondsHeld).toBe(500_000_00);
+
+    // Borrowed money lent on: the bonds count for nothing against the debt that paid for them.
+    const base = () => { const w = club('Alder Co', 'Birch Co'); const l = w.cos[0].ledger; post(l, { inventory: 15_000_000_00, cash: -15_000_000_00 }, w.cos[0].cf, 'operating'); return w; };
+    const plain = base(), lender = base(), x = lender.cos[0];
+    const [was, limit, room] = [scoreOf(plain.cos[0]).score, creditLimit(plain.cos[0]), debtRoom(plain.cos[0])];
+    const loan = Math.floor(creditAvailable(x) / 2 / F.bondLot) * F.bondLot;
+    expect(borrow(x, loan)).toBeNull();
+    expect(setBondOrder(x, want({ limit: loan, perIssuer: loan, maxFace: loan }))).toBeNull();
+    noPool(lender.s);
+    expect(offerBond(lender.cos[1], { face: loan, couponBp: 650, mode: 'partial', termTicks: 240 })).toBeNull();
+    settleOffers(lender.s, 1);
+    checkBooks(lender.s);
+    expect(x.ledger.bondsHeld).toBe(loan);
+    expect(creditAssets(x)).toBe(creditAssets(plain.cos[0]));
+    expect(scoreOf(x).score).toBeLessThanOrEqual(was);
+    expect(creditLimit(x)).toBe(limit);
+    expect(debtRoom(x)).toBeLessThan(room);
+    // Bonds paid from own cash do count, at less than their face, and drawing the whole line never goes over the limit.
+    const own = base(), y = own.cos[0];
+    expect(setBondOrder(y, want({ limit: 2_000_000_00 }))).toBeNull();
+    noPool(own.s);
+    expect(offerBond(own.cos[1], order(2_000_000, 650, 'partial'))).toBeNull();
+    settleOffers(own.s, 1);
+    expect(creditAssets(y)).toBe(18_000_000_00 + 2_000_000_00 * F.heldBondShare[BBB]);
+    expect(creditLimit(y)).toBeGreaterThan(limit);
+    expect(borrow(y, creditAvailable(y))).toBeNull();
+    expect(-y.ledger.revolver).toBeLessThanOrEqual(creditLimit(y));
+    expect(creditLimit(y) + y.ledger.revolver).toBeLessThanOrEqual(2);
+  });
+
+  it('O9 carries held bonds through a takeover, a reset and a save', () => {
+    const { s, cos: [a, b, c] } = club('Alder Co', 'Birch Co', 'Cedar Co');
+    const lend = (from: GameState, to: GameState, face: number) => { for (const x of [s, a, b, c]) delete x.bondOrder; expect(setBondOrder(from, want())).toBeNull(); noPool(s); expect(offerBond(to, order(face, 650, 'partial'))).toBeNull(); settleOffers(s, 1); checkBooks(s); expect(s.capital!.offers).toEqual([]); };
+    lend(a, b, 300_000);
+    lend(a, s, 200_000); // cancelled when s buys a
+    lend(b, c, 100_000);
+    lend(c, s, 400_000); // with a's bond of b, and b's of c, this makes a circle once s owns a
+    advance(s, 2);
+    checkBooks(s);
+    const copyOf = copy(s);
+    expect(JSON.stringify(packState(copyOf))).toBe(JSON.stringify(packState(s)));
+    const owed = -s.ledger.bonds, deal = takeOver(s, s, a);
+    checkBooks(s);
+    expect(deal.target).toBe('Alder Co');
+    expect(owed + s.ledger.bonds).toBe(200_000_00);
+    expect(s.bondsOwned).toBeUndefined();
+    expect(s.capital!.bonds.map((x) => x.issuer).sort()).toEqual(['Birch Co', 'Cedar Co', 'you']);
+    expect(faces(s, s.capital!.bonds.find((x) => x.issuer === 'Birch Co')!.id)).toEqual({ pool: 300_000_00, personal: 0 });
+    advance(s, 3);
+    checkBooks(s);
+    // Without a circle the holding passes to the buyer.
+    const w = club('Alder Co', 'Birch Co');
+    expect(setBondOrder(w.cos[0], want())).toBeNull();
+    noPool(w.s);
+    expect(offerBond(w.cos[1], order(300_000, 650, 'partial'))).toBeNull();
+    settleOffers(w.s, 1);
+    takeOver(w.s, w.s, w.cos[0]);
+    checkBooks(w.s);
+    expect(w.s.ledger.bondsHeld).toBe(300_000_00);
+    expect(heldBondsOf(w.s)).toMatchObject([{ issuer: 'Birch Co', face: 300_000_00, cost: 300_000_00 }]);
+    advance(w.s, 14);
+    checkBooks(w.s);
+    // A reset sells them to investors, and offers and orders go too.
+    expect(setBondOrder(w.s, want())).toBeNull();
+    expect(offerBond(w.s, order(50_000, 650, 'partial'))).toBeNull();
+    const worth = resetPreview(w.s).heldBonds;
+    expect(worth).toBeGreaterThan(250_000_00);
+    w.s.capital!.pool.contributed -= w.s.capital!.pool.cash; w.s.capital!.pool.cash = 0; w.s.capital!.pool.weekLeft = 0;
+    checkBooks(w.s);
+    expect(resetCompany(w.s, { injection: 1_000_000_00 })).toBeNull();
+    checkBooks(w.s);
+    expect(w.s.bondsOwned).toBeUndefined();
+    expect(w.s.bondOrder).toBeUndefined();
+    expect(w.s.capital!.offers).toEqual([]);
+    expect(faces(w.s)).toMatchObject({ pool: 300_000_00 });
+  });
+
+  it('O10 keeps every book right through 240 weeks of offers, standing orders, a default and a takeover', () => {
+    const run = (weeks: number, reload = -1) => {
+      let s = newGame(3, { personalCash: 60_000_000_00, injection: 20_000_000_00 });
+      const names = ['Alder Co', 'Birch Co', 'Cedar Co'];
+      for (const name of names) {
+        const c = blankCompany(s, name, 'MANUFACTURING_LOGISTICS');
+        post(c.ledger, { cash: 8_000_000_00, paidIn: -8_000_000_00 }, c.cf, 'financing');
+        c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+        s.rivals!.push(asPlayers(c));
+      }
+      ensureCapital(s);
+      const seen = { byCompany: 0, defaulted: 0, taken: 0, sold: 0, withdrawn: 0, rivalBonds: 0 };
+      const act = (f: () => string | null) => { const m = money(s), e = f(); expect(money(s)).toBe(m); checkBooks(s); return e === null; };
+      for (let t = 1; t <= weeks; t++) {
+        advanceTick(s);
+        checkBooks(s);
+        if (t === reload) s = copy(s);
+        const at = (name: string) => s.rivals!.find((c) => keyOf(c) === name), [a, b, c] = names.map(at);
+        if (s.ledger.taxesDuePriorYear < 0) payTaxes(s);
+        if (t === 2) for (const [i, x] of [s, a, b, c].entries()) act(() => setBondOrder(x!, want({ minCouponBp: 550 + 25 * (i % 2), worstGrade: idx('B'), limit: 3_000_000_00, perIssuer: 600_000_00 + i * 50_000_00 })));
+        const offer = (x: GameState | undefined, face: number, extra: number, mode: 'all' | 'partial') => { if (x) act(() => offerBond(x, { face, couponBp: bondQuote(x, order(0, 0)).floorBp + extra, mode, termTicks: 240 })); };
+        if (t % 10 === 3) offer(s, 900_000_00, 25, 'partial');
+        if (t % 14 === 5) offer(a, 700_000_00, 0, 'all');
+        if (t % 14 === 9) offer(b, 1_300_000_00, 50, 'partial');
+        if (t % 18 === 11) offer(c, 2_500_000_00, 75, 'partial');
+        if (t % 7 === 6) for (const x of [s, a, b, c]) {
+          const held = x && Object.keys(x.bondsOwned ?? {}).map(Number);
+          if (x && held?.length && act(() => sellHeldBond(x, held[0], F.bondLot * 20, s))) seen.sold++;
+          const open = x && s.capital!.offers!.find((o) => o.issuer === keyOf(x) && t - o.posted > 6);
+          if (x && open && act(() => withdrawOffer(x, open.id))) seen.withdrawn++;
+        }
+        if (t % 48 === 30 && bondsOf(s)[0]) act(() => callBond(s, bondsOf(s)[0].id));
+        // One of them loses everything it has.
+        if (t === 100 && c) { const gone = c.ledger.cash - 1_00; post(c.ledger, { disposal: gone, cash: -gone }, c.cf, 'operating'); }
+        // Another is taken over by the player, with whatever it holds and owes.
+        if (t === 160 && b) { takeOver(s, s, b); checkBooks(s); seen.taken++; }
+        for (const x of s.capital!.bonds) { if (x.held.companies) seen.byCompany++; if (computerRun(companiesOf(s).find((y) => keyOf(y) === x.issuer)!)) seen.rivalBonds++; }
+        seen.defaulted = s.capital!.closed.filter((x) => x.how === 'defaulted').length;
+      }
+      return { s, seen };
+    };
+    const { seen } = run(240);
+    for (const n of Object.values(seen)) expect(n, JSON.stringify(seen)).toBeGreaterThan(0);
+    expect(JSON.stringify(packState(run(110, 60).s))).toBe(JSON.stringify(packState(run(110).s)));
+  }, 240_000);
 });

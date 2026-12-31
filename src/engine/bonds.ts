@@ -1,6 +1,6 @@
 /**
  * Company bonds: price, issue, weekly interest, coupons, repayment and default
- * (docs/plans/capital-markets.md, sections 4 and 8). The investor pool buys every new issue.
+ * (docs/plans/capital-markets.md, sections 4 and 8). A new issue is posted here and sold the week after (offers.ts).
  * A bond's price per cent of face already contains the interest earned so far. Prices follow the grade a company's
  * figures already earn (`marketGrade`), so nobody can buy ahead of a published rating on its way up.
  *
@@ -9,9 +9,9 @@
 import { K } from '../data/constants.ts';
 import { BBB, CCC, D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
-import type { Bond, CapitalBook, Portfolio } from './capital.ts';
+import type { Bond, BondOffer, CapitalBook, Portfolio } from './capital.ts';
 import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom } from './company.ts';
-import { keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
+import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
 import type { GameState } from './state.ts';
@@ -19,7 +19,8 @@ import { badChoice, badFields } from './validate.ts';
 
 const QUARTER = K.ticksPerMonth * 3;
 const usd = (cents: number) => `$${Math.floor(cents / 100).toLocaleString('en-US')}`;
-const lots = (cents: number) => Math.max(0, Math.floor(cents / F.bondLot) * F.bondLot);
+/** Rounded down to whole lots, never below 0. */
+export const lots = (cents: number) => Math.max(0, Math.floor(cents / F.bondLot) * F.bondLot);
 /** Rounded-down part of an amount, exact for any size. */
 export function shareOf(amount: number, part: number, whole: number): number {
   return whole > 0 ? Number((BigInt(amount) * BigInt(part)) / BigInt(whole)) : 0;
@@ -63,11 +64,17 @@ export function fairPrice(s: GameState, b: Bond): number {
 export const midPrice = (s: GameState, b: Bond): number => fairPrice(s, b) * (1 + b.pressure);
 
 // --- failure ----------------------------------------------------------------------------------
+/** What investors pay for a bond a company has to give up, at the price published this week. */
+export const bidOf = (b: Bond, face: number): number => Math.max(0, Math.floor(face * (b.mark ?? 1) * (1 - F.bondHalfSpread)));
+/** The same for all the bonds a company holds. */
+export function heldBondsBid(c: GameState): number {
+  return Object.entries(c.bondsOwned ?? {}).reduce((a, [id, h]) => a + bidOf(c.capital!.bonds.find((b) => b.id === Number(id))!, h.face), 0);
+}
 export interface Waterfall { buildings: number; stock: number; pot: number; paid: Partial<Record<Account, number>>; left: number }
 /** Who would get what if the company were wound up today. Changes nothing. */
 export function waterfallOf(c: GameState): Waterfall {
   const buildings = clearance(c, true).total;
-  const stock = c.ai ? c.ledger.inventory : Math.round(c.ledger.inventory * K.resetInventoryFloor), pot = Math.max(0, buildings + stock + c.ledger.cash);
+  const stock = c.ai ? c.ledger.inventory : Math.round(c.ledger.inventory * K.resetInventoryFloor), pot = Math.max(0, buildings + stock + heldBondsBid(c) + c.ledger.cash);
   const paid: Waterfall['paid'] = {};
   let left = pot;
   for (const group of F.waterfall) {
@@ -89,10 +96,15 @@ export function recoveryShare(c: GameState): number {
 }
 
 // --- money to holders ----------------------------------------------------------------------------
-/** Splits a payment between the pool and the founder. `closes` ends the issue; `principal` is then all that comes back for the face. */
+/** Splits a payment by face between the founder, companies and the pool, which gets the odd cents. `closes` ends the issue; `principal` is then all that comes back for the face. */
 function payHolders(book: CapitalBook, b: Bond, interest: number, principal: number, closes: CapitalBook['closed'][number]['how'] | null, tick: number, lossFace = 0): void {
   const coupon = shareOf(interest, b.held.personal, b.face), back = shareOf(principal, b.held.personal, b.face);
-  const toPool = interest - coupon + (principal - back);
+  let toPool = interest - coupon + (principal - back);
+  for (const [to, face] of Object.entries(b.held.companies ?? {})) {
+    const part = shareOf(interest, face, b.face), whole = shareOf(principal, face, b.face);
+    toPool -= part + whole;
+    book.dues.push({ bond: b.id, coupon: part, principal: whole, closes: closes !== null, to });
+  }
   book.pool.cash += toPool;
   book.pool.income += toPool - (closes ? b.poolCost : 0);
   if (b.held.personal > 0) {
@@ -104,12 +116,24 @@ function payHolders(book: CapitalBook, b: Bond, interest: number, principal: num
   book.closed.push({ id: b.id, issuer: b.issuer, how: closes, tick, lossFace });
   if (book.closed.length > F.closedKept) book.closed.splice(0, book.closed.length - F.closedKept);
 }
-/** Pays the founder what bonds brought in. A rival's books close without sight of the founder's, so its payments wait here. */
+/** Pays the founder and companies what bonds brought in. One company's books close without sight of another's, so payments wait here. `s` is the realm. */
 export function settleDues(s: GameState): void {
   const book = s.capital;
   if (!book?.dues.length) return;
   const p = portfolioOf(s);
   for (const d of book.dues) {
+    if (d.to !== undefined) {
+      const c = companyOf(s, d.to)!, cost = d.closes ? c.bondsOwned![d.bond].cost : 0, gain = d.principal - cost;
+      if (d.coupon) post(c.ledger, { cash: d.coupon, bondIncome: -d.coupon }, c.cf, 'operating');
+      if (d.closes) {
+        post(c.ledger, { cash: d.principal, bondsHeld: -cost, bondIncome: -gain }, c.cf, 'investing');
+        delete c.bondsOwned![d.bond];
+        if (!Object.keys(c.bondsOwned!).length) delete c.bondsOwned;
+        if (gain < 0 && !c.ai) c.exceptions.push({ level: 'bad', role: 'CFO', amount: -gain, text: 'Lost money on a bond', note: 'Its issuer failed and could not pay all of it back.' });
+      }
+      c.tax.ytdPretax += d.coupon + gain;
+      continue;
+    }
     s.personal.cash += d.coupon + d.principal;
     book.personalDue -= d.coupon + d.principal;
     p.coupons += d.coupon;
@@ -139,12 +163,14 @@ export interface BondQuote {
   /** Unpaid tax is holding investors back. */
   taxHit: boolean;
   fee: number; netCash: number; quarterly: number;
+  /** Why investors would not buy all of it. Companies' standing orders may take the rest. */
+  note: string | null;
   error: string | null;
 }
 /** The lowest coupon investors accept for a new issue. */
 export const floorBpOf = (s: GameState, termTicks: number): number => Math.ceil(requiredBp(gradeOf(s), termTicks) - 1e-9);
 export const poolAssets = (book: CapitalBook): number => book.pool.cash + book.bonds.reduce((a, b) => a + b.poolCost, 0);
-const feeOn = (face: number): number => Math.round(face * F.bondFee);
+export const feeOn = (face: number): number => Math.round(face * F.bondFee);
 
 /** What an issue would raise today. Changes nothing. `budget` replaces the pool's weekly money for computer-run issuers. */
 export function bondQuote(s: GameState, o: BondOrder, budget?: number): BondQuote {
@@ -173,38 +199,41 @@ export function bondQuote(s: GameState, o: BondOrder, budget?: number): BondQuot
     : o.face < F.bondMin ? `An issue is at least ${usd(F.bondMin)}`
     : !Number.isInteger(o.couponBp) || o.couponBp < floorBp ? `Investors ask for at least ${(floorBp / 100).toFixed(2)}% a year`
     : o.couponBp > floorBp + F.maxPremiumBp ? `The coupon can be at most ${((floorBp + F.maxPremiumBp) / 100).toFixed(2)}% a year`
-    : sold < F.bondMin || (o.mode === 'all' && sold < o.face) ? `Investors would buy ${usd(most)} of this issue. ${LIMIT_WHY[binding]}`
+    : (book.offers ?? []).filter((x) => x.issuer === keyOf(s)).length >= F.bondOffers ? `A company can have ${F.bondOffers} offers open at most`
     : null;
-  return { floorBp, most, sold, limits, binding, why: LIMIT_WHY[binding], taxHit, fee, netCash: sold - fee, quarterly: quarterCoupon({ face: sold, couponBp: o.couponBp }), error };
+  const note = valid && sold < o.face ? `Investors would buy ${usd(most)} of this issue. ${LIMIT_WHY[binding]}` : null;
+  return { floorBp, most, sold, limits, binding, why: LIMIT_WHY[binding], taxHit, fee, netCash: sold - fee, quarterly: quarterCoupon({ face: sold, couponBp: o.couponBp }), note, error };
 }
 
-/**
- * Puts a sold issue with its lenders. Today the investor pool is the only one. A playable bank or
- * credit fund later goes ahead of it here with its own rate and ledger, and the pool stays the last lender.
- */
-function placeIssue(book: CapitalBook, b: Bond, fee: number, ofWeek: boolean): void {
-  book.pool.cash -= b.face - fee;
-  book.pool.income += fee;
-  book.pool.fees += fee;
-  if (ofWeek) book.pool.weekLeft -= b.face - fee;
-  b.held.pool = b.face;
-  b.poolCost = b.face;
-  book.bonds.push(b);
-}
-/** Sells a new issue to investors at par. `budget` is for computer-run issuers (see `bondQuote`). */
-export function issueBond(s: GameState, o: BondOrder, budget?: number): string | null {
+/** Offers a new issue for sale at par. It is sold in the next week (`settleOffers`), to investors first and then to companies with a standing order. */
+export function issueBond(s: GameState, o: BondOrder): string | null {
   const bad = badFields(o, { mode: badChoice(['all', 'partial']) }); // the quote checks the numbers
   if (bad) return bad;
-  const q = bondQuote(s, o, budget);
+  const q = bondQuote(s, o);
   if (q.error) return q.error;
-  const book = s.capital!;
-  post(s.ledger, { cash: q.netCash, interest: q.fee, bonds: -q.sold }, s.cf, 'financing');
-  s.tax.ytdPretax -= q.fee;
-  placeIssue(book, {
-    id: book.nextBondId++, issuer: keyOf(s), face: q.sold, couponBp: o.couponBp, issued: s.tick, matures: s.tick + o.termTicks,
-    gradeAtIssue: gradeOf(s), accrued: 0, overdue: 0, held: { pool: 0, personal: 0 }, poolCost: 0, pressure: 0,
-  }, q.fee, budget === undefined);
+  const book = s.capital!, id = book.nextOfferId ?? 1;
+  book.nextOfferId = id + 1;
+  (book.offers ??= []).push({ id, issuer: keyOf(s), size: o.face, face: o.face, couponBp: o.couponBp, termTicks: o.termTicks, mode: o.mode, posted: s.tick });
   return null;
+}
+/**
+ * Books the sale of `face` of an offer: the issuer gets it less the fee, and the investors pay for the part they take and keep
+ * the fee for arranging it. The caller books what companies take, at par. A playable bank or credit fund would go ahead of the
+ * investors here, with its own rate and ledger.
+ */
+export function fillBond(issuer: GameState, o: BondOffer, face: number, byPool: number, fee: number, tick: number): Bond {
+  const { pool, bonds } = issuer.capital!, book = issuer.capital!;
+  post(issuer.ledger, { cash: face - fee, interest: fee, bonds: -face }, issuer.cf, 'financing');
+  issuer.tax.ytdPretax -= fee;
+  pool.cash -= byPool - fee;
+  pool.income += fee;
+  pool.fees += fee;
+  const b: Bond = {
+    id: book.nextBondId++, issuer: keyOf(issuer), face, couponBp: o.couponBp, issued: tick, matures: tick + o.termTicks,
+    gradeAtIssue: gradeOf(issuer), accrued: 0, overdue: 0, held: { pool: byPool, personal: 0 }, poolCost: byPool, pressure: 0, grade: gradeOf(issuer), mark: 1,
+  };
+  bonds.push(b);
+  return b;
 }
 
 // --- weekly interest, coupons and repayment ----------------------------------------------------------
@@ -257,14 +286,14 @@ export function callQuote(s: GameState, id: number): { principal: number; intere
   return { principal: b.face, interest: b.accrued, premium, total: b.face + b.accrued + premium };
 }
 /** Repays a whole issue early. It is the only way a company can retire its own bonds. */
-export function callBond(s: GameState, id: number): string | null {
+export function callBond(s: GameState, id: number, realm = s): string | null {
   const q = callQuote(s, id);
   if (!q) return 'No such bond';
   const book = s.capital!, b = book.bonds.find((x) => x.id === id)!;
   if (!payFromFunds(s, q.interest, q.principal, q.premium)) return `Not enough cash or credit: needs ${usd(q.total)}`;
   s.tax.ytdPretax -= q.premium;
   payHolders(book, b, q.interest, q.principal + q.premium, 'called', s.tick);
-  settleDues(s);
+  settleDues(realm);
   if (s.credit?.missed && !bondsIssuedBy(book, keyOf(s)).some((x) => x.overdue > 0 || s.tick >= x.matures)) delete s.credit.missed;
   return null;
 }
@@ -314,18 +343,17 @@ export function blockedGrowth(c: GameState): number {
   }
   return sum;
 }
-/** The quarter's bond issues of the computer-run companies, from their own share of the pool's cash. */
+/** The quarter's new bond offers of the computer-run companies. Investors have their own money for them. */
 export function rivalIssues(s: GameState, tick: number): void {
   const book = s.capital;
   if (!book || F.rivalBonds === 'off') return;
-  let budget = Math.floor(F.poolRivalShare * book.pool.cash);
   const sell = (c: GameState, want: number) => {
-    const face = lots(want), before = book.pool.cash;
+    const face = lots(want);
     if (face < F.bondMin || gradeOf(c) >= CCC) return;
-    issueBond(c, { face, termTicks: F.bondTerms[0], couponBp: floorBpOf(c, F.bondTerms[0]) + F.rivalPremiumBp, mode: 'partial' }, budget);
-    budget -= before - book.pool.cash;
+    issueBond(c, { face, termTicks: F.bondTerms[0], couponBp: floorBpOf(c, F.bondTerms[0]) + F.rivalPremiumBp, mode: 'partial' });
   };
   for (const c of s.rivals ?? []) {
+    if (!computerRun(c)) continue;
     const grade = gradeOf(c);
     const due = bondsIssuedBy(book, keyOf(c)).filter((b) => b.matures === tick + QUARTER).reduce((a, b) => a + b.face, 0);
     if (due && grade <= 4 && c.ledger.cash < due + F.rivalRefinanceWeeks * weeklyCosts(c)) sell(c, due);

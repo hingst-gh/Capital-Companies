@@ -6,16 +6,18 @@
  * register themselves with `company.ts` as they load.
  */
 import { K } from '../data/constants.ts';
-import { CCC, D, F } from '../data/finance.ts';
+import { CCC, D, F, SHARE } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import { midPrice, poolAssets, portfolioOf, rivalIssues, settleDues } from './bonds.ts';
 import { portfolioWorth } from './brokerage.ts';
 import { creditAssets, creditAvailable, setPortfolioWorth } from './company.ts';
-import { keyOf, newCreditFile, rerate } from './credit.ts';
+import { computerRun, keyOf, newCreditFile, rerate } from './credit.ts';
 import { ACCOUNTS, assertBalanced } from './ledger.ts';
 import { ownersOff, payOwners } from './owners.ts';
 import { windUpRival } from './insolvency.ts';
+import { lendsTo, markBonds, settleOffers, withdrawComputerOffers } from './offers.ts';
 import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
+import { SAVE_SCHEMA } from './state.ts';
 import type { GameState } from './state.ts';
 import type { TakeoverRecord } from './takeover.ts';
 
@@ -27,19 +29,34 @@ export interface Bond {
   /** Unpaid interest, cents, and the part of it that was due and not paid. */
   accrued: number; overdue: number;
   /** Face by holder; sums to `face`. */
-  held: { pool: number; personal: number };
+  held: { pool: number; personal: number; /** Players' companies, by key. Absent when none hold it. */ companies?: Record<string, number> };
   poolCost: number; pressure: number;
+  /** The issuer's rating and the price per cent of face, before trading, as of the last week. */
+  grade?: Grade; mark?: number;
+}
+/** A new issue that is for sale. It is offered to buyers every week until it is sold or withdrawn. */
+export interface BondOffer {
+  id: number; issuer: string;
+  /** Face first offered, and what is still unsold, in cents. */
+  size: number; face: number;
+  couponBp: number; termTicks: number; mode: 'all' | 'partial';
+  /** Week it was made: it first sells in the week after. */
+  posted: number;
 }
 export interface Listing {
-  key: string; public: boolean; shares: number;
+  key: string; public: boolean;
+  /** In thousandths of a share, like every count here. */
+  shares: number;
   /** Sums to `shares`. */
-  held: { founder: number; pool: number; personal: number };
+  held: { founder: number; pool: number; personal: number; /** Held by other players' own accounts. Absent while the realm has one player. */ others?: number };
   poolCost: number; pressure: number;
-  /** Published equity value in cents, and price per share in cents. */
+  /** Published equity value in cents, and price per whole share in cents. */
   fair: number; mid: number;
   lastIssue: number; lastBuyback: number; lastFounderSale: number;
   /** Shares each buyer has bought in the week `tick`: `F.buyPerTick` limits them together. */
   bought?: { tick: number; by: Record<string, number> };
+  /** New shares a computer-run company sold on demand in the week `tick`. */
+  issued?: { tick: number; n: number };
   /** Weeks its owners refinanced it. */
   rights: number[];
   history: { tick: number; mid: number; fair: number }[];
@@ -49,16 +66,20 @@ export interface Listing {
 export interface CapitalBook {
   pool: { cash: number; contributed: number; distributed: number; income: number; fees: number; weekLeft: number };
   bonds: Bond[]; nextBondId: number;
+  offers?: BondOffer[]; nextOfferId?: number;
   closed: { id: number; issuer: string; how: 'repaid' | 'called' | 'defaulted'; tick: number; lossFace: number }[];
   listings: Listing[];
+  /** Cash paid to other players' own accounts, which this realm does not hold. Absent while there are none. */
+  others?: number;
   /** Every takeover so far. */
   takeovers?: TakeoverRecord[];
   /** Cash owed to the founder inside a tick, and the bond payments it is made of; 0 and empty outside it. */
   personalDue: number;
-  dues: { bond: number; coupon: number; principal: number; closes: boolean }[];
+  /** `to` is the company that is paid; without it, the founder. */ dues: { bond: number; coupon: number; principal: number; closes: boolean; to?: string }[];
 }
 /** The founder's own securities. */
 export interface Portfolio {
+  /** `n` in thousandths of a share. */
   shares: Record<string, { n: number; cost: number }>;
   bonds: Record<number, { face: number; cost: number }>;
   bought: number; sold: number;
@@ -69,7 +90,7 @@ export interface Portfolio {
 /** What the realm's households save in a week, in cents. */
 const weekSaving = (s: GameState): number => (s.econ ?? []).reduce((a, e) => a + e.spending.saved, 0);
 
-/** Gives every company in the realm whatever capital records it lacks. Safe to call at any time, so old saves heal. */
+/** Gives every company in the realm whatever capital records it lacks. Safe to call at any time. */
 export function ensureCapital(s: GameState): void {
   setPortfolioWorth(portfolioWorth);
   for (const c of [s, ...(s.rivals ?? [])]) {
@@ -78,7 +99,10 @@ export function ensureCapital(s: GameState): void {
       for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const a of ACCOUNTS) l[a] ??= 0;
   }
   portfolioOf(s);
-  if (!s.capital && s.econ?.length) {
+  // A save on its way through its upgrades (migrate.ts) gets a book and listings only after the last one: made now, they would be in
+  // today's shape, and a later upgrade would convert them as if they were in the old one.
+  const old = (s.schema ?? 0) < SAVE_SCHEMA;
+  if (!old && !s.capital && s.econ?.length) {
     const cash = Math.floor(F.poolEndowmentWeeks * weekSaving(s));
     s.capital = {
       pool: { cash, contributed: cash, distributed: 0, income: 0, fees: 0, weekLeft: Math.floor(F.poolWeeklyShare * cash) },
@@ -86,7 +110,7 @@ export function ensureCapital(s: GameState): void {
     };
   }
   for (const r of s.rivals ?? []) r.capital = s.capital;
-  ensureListings(s);
+  if (!old) ensureListings(s);
 }
 
 /**
@@ -153,7 +177,10 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
     if (c.ai) { if (book) windUpRival(s, c, tick); } else windUpPlayer?.(s);
   }
   if (book) {
+    markBonds(s);
+    settleOffers(s, tick);
     if (tick % 12 === 0) {
+      withdrawComputerOffers(s);
       rivalIssues(s, tick);
       rivalPayouts(s, tick);
       const spare = book.pool.cash - Math.floor(F.poolTargetWeeks * saving);
@@ -181,7 +208,14 @@ export function assertCapitalConserved(s: GameState): void {
   const p = s.personal.portfolio;
   for (const b of book.bonds) {
     if (![b.face, b.accrued, b.overdue, b.held.pool, b.held.personal, b.poolCost].every(whole)) fail(`bond ${b.id} has a bad amount`);
-    if (b.held.pool + b.held.personal !== b.face) fail(`bond ${b.id} is not fully held`);
+    const lent = Object.entries(b.held.companies ?? {});
+    for (const [key, n] of lent) {
+      const c = companies.find((x) => keyOf(x) === key);
+      if (!whole(n) || n === 0 || !c || c.bondsOwned?.[b.id]?.face !== n) fail(`the holding of bond ${b.id} by ${key} differs`);
+      if (computerRun(c!)) fail(`${key} is computer-run and holds bond ${b.id}`);
+      if (key === b.issuer || lendsTo(book, b.issuer, key)) fail(`${key} lends to itself through bond ${b.id}`);
+    }
+    if (b.held.pool + b.held.personal + lent.reduce((a, [, n]) => a + n, 0) !== b.face) fail(`bond ${b.id} is not fully held`);
     if (b.overdue > b.accrued) fail(`bond ${b.id} has more overdue than owed`);
     if ((p?.bonds[b.id]?.face ?? 0) !== b.held.personal) fail(`the founder's holding of bond ${b.id} differs`);
     face.set(b.issuer, (face.get(b.issuer) ?? 0) + b.face);
@@ -193,16 +227,26 @@ export function assertCapitalConserved(s: GameState): void {
     if ((face.get(key) ?? 0) !== -c.ledger.bonds) fail(`${key} owes ${-c.ledger.bonds} on its books and ${face.get(key) ?? 0} in bonds`);
     if ((accrued.get(key) ?? 0) !== -c.ledger.bondInterest) fail(`${key} owes ${-c.ledger.bondInterest} interest on its books and ${accrued.get(key) ?? 0} in bonds`);
     face.delete(key);
+    const owned = Object.entries(c.bondsOwned ?? {});
+    if (owned.reduce((a, [, h]) => a + h.cost, 0) !== c.ledger.bondsHeld) fail(`${key} holds bonds that are not what its books say`);
+    for (const [id, h] of owned) if (!whole(h.cost) || book.bonds.find((b) => b.id === Number(id))?.held.companies?.[key] !== h.face) fail(`${key} holds bond ${id}, which does not say so`);
+    if (c.bondOrder && (computerRun(c) || !whole(c.bondOrder.spent) || c.bondOrder.spent > c.bondOrder.limit)) fail(`${key} has a bad standing order`);
   }
   if (face.size) fail(`bonds without a company: ${[...face.keys()].join(', ')}`);
   const names = new Set(companies.map(keyOf));
+  for (const o of book.offers ?? []) {
+    if (!names.has(o.issuer)) fail(`offer ${o.id} is made by ${o.issuer}, which does not exist`);
+    if (![o.face, o.size].every(whole) || o.face === 0 || o.face > o.size || o.face % F.bondLot !== 0) fail(`offer ${o.id} has a bad amount`);
+    if (o.mode === 'all' && o.face !== o.size) fail(`offer ${o.id} was sold in part`);
+  }
   if (book.listings.length !== companies.length || new Set(book.listings.map((x) => x.key)).size !== companies.length) fail('there is not one listing for each company');
   for (const x of book.listings) {
     if (!names.has(x.key)) fail(`${x.key} is listed and does not exist`);
-    if (![x.shares, x.held.founder, x.held.pool, x.held.personal, x.poolCost].every(whole)) fail(`${x.key} has a bad share count`);
-    if (x.held.founder + x.held.pool + x.held.personal !== x.shares) fail(`the shares of ${x.key} are not fully held`);
-    if (!x.public && x.held.pool + x.held.personal > 0) fail(`${x.key} is private and has outside shareholders`);
-    if (x.key !== keyOf(s) && x.held.founder > 0) fail(`${x.key} is held by the wrong founder`);
+    const others = x.held.others ?? 0;
+    if (![x.shares, x.held.founder, x.held.pool, x.held.personal, others, x.poolCost].every(whole)) fail(`${x.key} has a bad share count`);
+    if (x.held.founder + x.held.pool + x.held.personal + others !== x.shares) fail(`the shares of ${x.key} are not fully held`);
+    if (!x.public && x.held.pool + x.held.personal + others > 0) fail(`${x.key} is private and has outside shareholders`);
+    if (x.held.founder > 0 && computerRun(companies.find((c) => keyOf(c) === x.key)!)) fail(`${x.key} is held by the wrong founder`);
     if (x.held.personal > F.controlShare * x.shares) fail(`${x.key} has a majority holder who has not taken it over`);
     if ((p?.shares[x.key]?.n ?? 0) !== x.held.personal) fail(`the founder's holding of ${x.key} differs`);
     costs += x.poolCost;
@@ -226,5 +270,5 @@ export function poolView(s: GameState): PoolView | null {
   if (!book) return null;
   const { cash, weekLeft, contributed, distributed, income, fees } = book.pool, bondsAtCost = poolAssets(book) - cash;
   const sharesAtCost = book.listings.reduce((a, x) => a + x.poolCost, 0), assets = cash + bondsAtCost + sharesAtCost;
-  return { cash, bondsAtCost, sharesAtCost, sharesAtPrice: book.listings.reduce((a, x) => a + Math.floor(x.held.pool * x.mid), 0), bondsAtPrice: book.bonds.reduce((a, b) => a + Math.floor(b.held.pool * midPrice(s, b)), 0), assets, weekLeft, contributed, distributed, income, fees, weekSaving: Math.floor(weekSaving(s)) };
+  return { cash, bondsAtCost, sharesAtCost, sharesAtPrice: book.listings.reduce((a, x) => a + Math.floor((x.held.pool / SHARE) * x.mid), 0), bondsAtPrice: book.bonds.reduce((a, b) => a + Math.floor(b.held.pool * midPrice(s, b)), 0), assets, weekLeft, contributed, distributed, income, fees, weekSaving: Math.floor(weekSaving(s)) };
 }

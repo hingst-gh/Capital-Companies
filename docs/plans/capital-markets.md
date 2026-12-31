@@ -565,7 +565,11 @@ What a listing raises, selling a third of the company (seed 1): single-building 
 
 ## 16. Takeovers and revised share rules
 
+Section 17.3 replaces the payment terms of 16.3: only the founder of the bought company is paid cash.
+
 The owner's rules after reviewing stage C: no 20% limit, at most 10% of a company bought per week, a founder may sell past half and then risks a takeover, whoever passes half must buy out the rest and gets everything the company owns, what cash cannot pay is borrowed at the market rate, buybacks are offers at a premium, and the restart grant is the original money less the founder's wealth, study included. Tuning is in `src/data/finance.ts`; the deal itself is `src/engine/takeover.ts`.
+
+**Later rule from the owner: one player may own at most 5% of a computer-run company** (`F.aiOwnershipCap`), so that every player has a chance to buy in. Takeovers are therefore only between companies run by players. See 16.10.
 
 ### 16.1 Shapes
 
@@ -579,7 +583,7 @@ The owner's rules after reviewing stage C: no 20% limit, at most 10% of a compan
 
 `founder * 2 > shares` keeps control. While that holds, nobody else can reach a majority. `sellFounderShares`, `goPublic` and `followOn` may go below it; their previews return `controlAtRisk: true` and a `warning` text.
 
-For a computer-run company **the whole investor pool counts as the operator**, and every share is either the pool's or the player's. The pool is many savers, so it is never an acquirer itself. The player passes half when `personal * 2 > shares`.
+A computer-run company cannot be taken over at all (16.10). In another player's company the buyer passes half when `personal * 2 > shares`. The investor pool is many savers, so it is never an acquirer itself.
 
 A follow-on is sold to the pool only, at most `F.followOnShare` (25%) of the shares every 12 weeks. So no issue can create an outside majority, and watering down a holder at 49% takes repeated, discounted, public issues. `injectForShares` can lift a founder back over half at fair value: they pay for it in full.
 
@@ -638,8 +642,9 @@ It is still paid into the company, still cannot be paid out as a dividend, and s
 - T1 The takeover starts exactly past half, only when confirmed, and matches the preview.
 - T2 The loan covers what cash cannot, and an over-stretched buyer is marked down.
 - T3 Selling first does not lower the price.
-- T4 A player buys a real computer-run company and the realm runs five more years balanced, the same every time.
-- T5 A product that lost its last computer-run maker gets a new one.
+- T4 A player buys a full-size company, standing for another player's, and the realm runs five more years balanced, the same every time.
+- T1b A computer-run company cannot be taken over, even from an old holding of half.
+- T5 A product that lost its last maker gets a new one.
 - T6 A founder who is bought out is paid and starts again by the ordinary reset (bidder driven by the test).
 - T7, T8 Tender offers: more shares at a higher premium, never more than asked, cash conserved, no accidental majority.
 - T9 The grant, three cases. T10 goodwill and loan run down on time.
@@ -647,6 +652,8 @@ It is still paid into the company, still cannot be paid out as a dividend, and s
 C1 to C5 and C12 were our own tests of the old rules and were changed to the new ones.
 
 ### 16.8 Measured (seed 1)
+
+Measured before the 5% limit, when computer-run companies could still be bought. The sizes still show what a takeover of a company this large would do.
 
 - The smallest computer-run company, Vantage Property, is worth $55M to $59M. Passing half takes six weeks of purchases and $31M to $33M of the founder's own money. The attentive bot has a net worth of about $0.7M in year 5, so **an ordinary founder cannot buy any computer-run company**.
 - If that founder were given the personal money: the company pays $29M to $31M, nearly all by loan at 7.00% (about $0.17M a week), total debt is $38M to $40M, and the rating goes from BBB to B.
@@ -657,5 +664,175 @@ C1 to C5 and C12 were our own tests of the old rules and were changed to the new
 1. The founder's limit of 5% a quarter on selling their own shares is gone too, because selling is not to be limited. Price impact and the pool's cash remain.
 2. The bargain gain uses `disposal`, not an account of its own.
 3. Shares received for an injection do not count toward the 10% a week.
-4. **For the owner:** over-cap overhead makes every takeover of a computer-run company fatal to an ordinary founder. Options are a gentler overhead curve, smaller companies for sale, or an integration period.
+4. **For the owner:** over-cap overhead makes a takeover of any company this large fatal to an ordinary founder. Computer-run companies are no longer for sale, so this matters only once players can buy each other. Options are a gentler overhead curve, smaller companies for sale, or an integration period.
 5. Not built: computer-run companies making tender offers, or building a stake week by week.
+
+### 16.10 Computer-run companies: 5% for each player
+
+- `F.aiOwnershipCap` = 0.05 of the shares outstanding. `buyShares` refuses an order that would pass it and says how many shares are left. The 10% a week limit applies as well.
+- `ownershipRoom(s, listing)` is the room left. Share views and quotes carry it as `capRoom` (null for a player's company); `roomToBuy` already counts it.
+- If the part rises above 5% without a purchase, because the company bought back shares, nothing is sold by force. The holder cannot buy more until they are under the limit again. The same goes for larger holdings in older saves.
+- `takeoverRefusal(buyer, target)` refuses a computer-run target, and `takeOver` throws on one. The merge code stays for takeovers between players.
+- Companies run by players are unchanged: 10% a week, no ownership limit, a takeover on passing half.
+- `ai.player` marks a company of the realm that stands for another player's. Nothing in the game sets it yet; the takeover tests use it as the target.
+- Computer-run companies never buy shares or bonds of others. They steady the markets for goods, and holding securities does not serve that. Test C19 checks it over ten years.
+- They can fail: the rules wind one up after `F.windUpWeeks` weeks in default (section 8). Measured over ten years on seeds 1, 2 and 3 with no player action, none of the 12 did, and none needed its owners to refinance it. So failure is possible but rare, which is why the limit is low.
+
+## 17. Shares on demand, fractional shares, share-for-share takeovers, bond offers
+
+Four rule sets the owner gave after section 16. This section wins wherever an earlier one differs. It is built in four stages, one commit each.
+
+### 17.1 Computer-run companies issue shares on demand
+
+**For sale** means what it means today: everything the investor pool holds (`held.pool`). Shares held by the founder's own account or by other players are not for sale.
+
+```
+order n   = fromPool + issued        fromPool = min(n, held.pool)
+issued    <= issueRoom(c)
+issueRoom = min( floor(F.aiIssuePerWeek * shares at the start of the week) - issued this week,
+                 floor(cashUse(c) / price per share) )
+cashUse   = max(0, 2 * blockedGrowth(c) - cash)                                  // buildings that are sold out and that cash is too thin to add to
+          + max(0, revolver + overdraft - max(0, cash - reserveOf(c)))           // debt that spare cash does not already cover
+```
+
+- `F.aiIssuePerWeek` = 0.01. `blockedGrowth` is the test `rivalStep` and the bond rule already use: a block over 97% full whose next step costs half of cash or more. `rivalStep` spends at most half of cash on a step, hence twice the cost.
+- `issueRoom` is 0 for a company run by a player, in default, with bond money overdue, or worth nothing.
+- Price: the order runs along one line (`fillOrder`), pool shares first. New shares are never sold under fair value: trading pressure below zero counts as zero for them. So other holders lose percentage, not value.
+- Entry on the company: Dr cash, Cr paidIn (financing). What the growth does not need goes straight to the credit line: Dr revolver, Cr cash. An overdraft is paid first.
+- An order larger than `held.pool + issueRoom` is refused, and the refusal says how much is available. The price effect of the part bought is the existing one. No company is ever created because of share demand.
+- The 5% limit is checked on the shares there are before the issue. A holder diluted under 5% can buy back up to it.
+- `Listing.issued?: { tick, n }`, `Listing.held.others?` and `CapitalBook.others?`: shares held by other players' own accounts, and cash paid to them. Both are absent in a realm with one player.
+
+**In today's realm this rarely shows.** One player may hold 5% and investors hold the other 95%, so there is always enough for sale. It matters once many players hold shares. Measured with a stream of new players buying everything on offer for ten years (seed 1), the shares outstanding grow by: Meridian Energy 53%, Halcyon Energy 44%, Ironvale Foods 7%, Crestline Foods 2%, Bluewater 26%, Summit 28%, Arden Tech 128%, Kestrel Tech 56%, Lumen Property 74%, Vantage Property 76%, both retailers 0%. None of the 12 failed.
+
+Tests: I1 pool first, then new shares, value per share kept. I2 no use for cash, no issue. I3 the weekly limit is shared by all buyers. I4 a diluted holder buys back to 5%. I5 round trips through an issue lose. I6 works beside an owner refinancing, dividends and the reserve. I7 ten years with a stream of buyers: no failure, no new company.
+
+### 17.2 Fractional shares
+
+The unit of every share count becomes the milli-share: `SHARE = 1000` units are one share. Prices shown or stored (`mid`, quotes, `takeoverPrice`) stay per whole share. `fair / shares` is a price per unit, so formulas that use only that ratio do not change. It holds for all companies, players' too: control and takeover tests compare exact integers, so nothing breaks there.
+
+- Saves: save shape 5 (`upgradeCapital` in `migrate.ts`) multiplies every stored count by 1000 (listings, weekly records, portfolio, takeover records), once. `ensureCapital` never converts anything, and gives a save still being upgraded its book only after the last upgrade.
+- Rounding of money paid to holders: everyone's part is rounded down; the odd cents go to the founder of a player's company, else to the investor pool.
+- Rounding of trades: against whoever places the order, as before. A sale can round to 0 cents.
+- Rounding of share counts (conversions, injections): down to a milli-share. The fraction is not issued, so its value stays with all holders of the company.
+- Upper bound of a share count: 1e15 units (a safe integer is 9e15).
+- `sharesForMoney(s, key, cents, side)`: the largest order that costs, or brings in, no more than that.
+
+Tests: M1 a founder with $50 buys into a dear company. M2 thousands of odd dividends and trades conserve cash and shares. M3 an old save has the same holdings and prices. M4 the money order never costs more than was entered. M5 takeover starts one milli-share past half.
+
+### 17.3 Takeovers convert shares
+
+Only the founder of the bought company is paid cash, with a control premium (below): from the buyer company's cash, then its credit line, then the acquisition loan. Every other holder, the buyer's own person included, gets new shares of the buyer's company.
+
+```
+price   = max(fair / shares, 12-week average)        // of the bought company, for everybody
+buyer's = the same rule on the buyer's company
+new shares of a holder = floor(n * price / buyer's price)
+```
+
+**Control premium (owner's rule).** The founder of the bought company gets `F.controlPremium` = 15% over the takeover price, for their own shares only:
+
+```
+paid = round(price * founder's shares) * (1 + F.controlPremium)
+```
+
+It is part of the same bill: company cash, credit line, then the loan. It raises what was paid for the company, so it ends up in goodwill. In a bargain, where the assets are written down to what was paid, it makes the write-down smaller first. `TakeoverRecord.toFounder` includes it and `premium` names it; the preview shows it on its own line. Nobody else's conversion changes.
+
+The 1% over fair value of section 16 is gone, so that the conversion is equal. Trading pressure still does not count.
+
+| | Dr | Cr |
+|---|---|---|
+| Founder paid | (part of the purchase entry) | cash, revolver, acquisitionLoan |
+| Purchase | ppe, inventory, goodwill, bondsHeld, the bought company's cash | each debt and tax taken over, paidIn at the value of the converted shares, disposal for a bargain |
+
+- Cost basis carries over. Buyer's own holding: its cost becomes `personal.invested`, and no gain is realised. Another player's holding: the cost moves to the new position. The pool: `poolCost` moves over; no income.
+- Buyer's company private: **it is listed at fair value by the conversion**, at about $10 a share, if anybody but the buyer has shares to convert. Chosen over paying them cash because the owner asked for conversion, and because half the bill in cash is what sank buyers in 16.8. It skips the conditions for going public (17.7).
+- Refused if the buyer's company is worth nothing (its shares have no price), or if the conversion would leave some other holder with more than half of it.
+- A buyer who had more than half of their company still has: they hold more than half of the shares converted or paid.
+- A bought stand-in's founder is paid into `CapitalBook.others`.
+- Nothing about follow-ons is automatic. `repayTakeoverLoan` (already there) repays the loan early.
+
+Tests: V1 the owner's example to the cent ($1.6M plus a premium of $240,000 is $1.84M of debt, 204,000 and 36,000 new shares, 1,240,000 of them; without the premium they are worth $10 each). V2 cost basis. V3 a private buyer is listed. V4 follow-on before, follow-on and early repayment after. V5 refusals.
+
+### 17.4 Bond offers
+
+`issueBond` posts `BondOffer { id, issuer, size, face, couponBp, termTicks, mode, posted }` in `CapitalBook.offers`; `face` is what is still unsold. `settleOffers(s, tick)` fills them inside `capitalStep`, after ratings and default checks and before the quarter's computer-run offers. A bond sold in week t earns interest from week t + 1. Offers go in the order they were posted.
+
+For one offer:
+1. Nothing is sold while the issuer is in default or has bond money overdue.
+2. `room = min(face, debtRoom(issuer))`, in lots of $1,000.
+3. The investor pool takes what `bondQuote` allows, if the coupon is at least today's floor. Players' offers share `pool.weekLeft`. Computer-run offers share half of the pool's cash and meet the pool only in their first week.
+4. Standing orders of player companies take the rest, lowest `minCouponBp` first. Equal ones split evenly in lots; odd lots go one each in realm order.
+5. An all-or-nothing offer is filled whole or not at all. Another sells at least $50,000 at a time, or all that is left of it.
+6. What is left stays on offer until `withdrawOffer`. Computer-run companies withdraw at the end of the quarter.
+
+Everyone gets the stated coupon and pays par. The issue fee goes to the pool, which arranges the sale.
+
+`GameState.bondOrder?: { minCouponBp, worstGrade, minFace, maxFace, maxTerm, limit, perIssuer, spent }`. `limit` is all the order may spend, `spent` what it has; setting the order anew starts again from 0. `perIssuer` limits the face held of one company. It pays from cash only. Computer-run companies cannot have one. There are none for shares.
+
+### 17.5 Bonds a company holds
+
+- `Bond.held.companies?: Record<key, face>`, `GameState.bondsOwned?: Record<bond id, { face, cost }>`.
+- Asset account `bondsHeld` (at cost). Result account `bondIncome`: coupons, less losses, plus gains. It is outside EBIT, inside pre-tax profit and tax.
+
+| Event | Entry on the holder |
+|---|---|
+| Purchase | Dr bondsHeld, Cr cash (investing) |
+| Coupon | Dr cash, Cr bondIncome (operating) |
+| Repaid or called | Dr cash, Cr bondsHeld, difference to bondIncome (investing) |
+| Default, wind-up | Dr cash for what is recovered, Dr bondIncome, Cr bondsHeld |
+| Sold to the pool | as repaid, at the bid of section 4.4 |
+
+- Payments are split by face, everyone rounded down, odd cents to the pool. They wait in `book.dues` and are booked at the start of `capitalStep`, so the order in which companies close does not matter.
+- `Bond.grade` and `Bond.mark` hold the issuer's rating and the fair price of the week, so any company can value what it holds.
+- Company value counts them at `mark`.
+- **Rating, debt cap and credit line:** `counted = max(0, sum(face * F.heldBondShare[grade]) - everything owed that carries interest)`. Bonds bought with borrowed money therefore count for nothing. The credit line lends on half of the same figure (`F.heldBondLtv`).
+- Wind-up and reset sell the holdings to the pool at the bid without price effect. If the pool is short of cash, savers put in the difference (`contributed`).
+
+### 17.6 No lending in circles
+
+An order never buys its own company's bonds, nor those of an issuer that holds, directly or through any chain of companies, bonds of the buyer. It is checked when an offer is filled. A takeover can close a circle: bonds between the two companies are cancelled, and holdings that would lead back to the merged company go to the pool.
+
+Tests: O1 posted now, settled next tick. O2 pool first, then orders, best for the issuer first, even split. O3 filters and limits. O4 all or nothing, unsold parts, withdrawal. O5 coupon, tax, repayment, call. O6 default loss. O7 sale to the pool. O8 two companies and a chain of three cannot lend in circles, and borrowing to lend lifts neither rating nor limit. O9 merger, reset. O10 240 weeks with all of it, books checked after every action and tick.
+
+### 17.7 Deviations and choices
+
+**Built differently, or chosen here**
+
+- 17.1: "for sale" is the investor pool's whole holding. With one player, capped at 5%, the pool always has enough, so no new shares are issued in today's game.
+- 17.3: a private buyer goes public by the deal without meeting the conditions of section 5 (course, two years of books, profit). It is a way round them, but only for somebody who can buy a whole company.
+- 17.3: `repayTakeoverLoan` already repaid the loan early, so there is no `repayAcquisitionLoan`.
+- 17.3: with no founder's shares to pay for, a takeover costs no cash and adds no debt of its own.
+- 17.4: the "principal" filter looks at the size of the whole offer, not at the part a company takes. The spending limit counts from when the order was last set and does not free up when a bond is repaid.
+- 17.4: a company may have five offers open. Offers that nobody bought are reported once, in their first week.
+- 17.4: the investors' fee is taken on the whole sale, also on the part companies buy at par.
+- 17.4: computer-run companies post their offers at the end of a quarter and sell them a week later. A company marked as another player's no longer issues bonds by itself.
+- 17.5: coupons are booked when they are paid, not week by week. A coupon paid in the week the tax year closes counts in the next year.
+- 17.5: all interest-bearing debt is set against the bonds held, the credit line too. `creditAvailable` allows for it, so drawing all that is offered stays within the limit. This is stricter than 17.5 first said for the credit line.
+- Shares and cash of other players' own accounts are kept as one sum (`held.others`, `CapitalBook.others`) until the realm has accounts for them.
+
+**Old tests that changed because a rule did**
+
+- Share counts are written in thousandths: C1, C2, C4, C4b, C7 to C10b, C19, T1, T3, T6, T7, T9.
+- Takeover terms: T1 (no cash when there is no other founder), T2 (its target now has a founder with 45%; the buyer keeps some credit, and the dividend ban is tested one grade lower), T3 (no 1% on top), T5 (buildings are sold after each deal, because a company worth nothing cannot give shares), T6 (investors get shares, the bidder starts with less cash).
+- Bonds: tests of what follows a sale use a helper that offers and settles at once. B2 no longer expects a refusal for an offer larger than the demand, only the note. B11 runs one week longer, because a bond offered in week 12 now falls due in week 253. T5 clears offers along with the companies it removes by hand.
+
+### 17.8 Does a takeover pay? (`node scripts/takeover-study.ts`, about 8 minutes)
+
+Two companies grown for four years by the manager bot (food makers, equity about $0.8M each), seeds 1 and 2. The target's founder holds 40%, investors 60%. The buyer's founder (a) takes the target over, (b) puts the same money and debt into new buildings of the same kinds, or (c) does nothing. Nobody expands afterwards. Figures are the founder's net worth after ten years against (c), and the yearly after-tax profit before interest on the money put in, averages of both seeds at a 15% premium.
+
+| Target's price | Room: (a) | Room: (b) | Return (a) / (b) | At the cap: (a) | At the cap, then sells down to it |
+|---|---|---|---|---|---|
+| its own market value (94% and 100% of equity) | +$840k | +$479k | 11.0% / 5.2% | -$2,236k | -$289k |
+| 80% of equity | +$959k | +$319k | 14.9% / 4.3% | -$2,127k | -$180k |
+| 100% | +$833k | +$479k | 10.9% / 5.2% | -$2,243k | -$292k |
+| 120% | +$679k | +$613k | 7.9% / 5.5% | -$2,417k | -$420k |
+
+- **With room under the Complexity cap it pays**, better than building in the average of every case. Four-year-old buildings earn as much as new ones but come at their written-down value, and they earn from the first week.
+- **At the cap it does not.** Both buyers fail (loads 187% and 206%), and so do those who build instead. Selling down to the cap at once keeps them alive but still loses against doing nothing. Only switching off the overhead turns it around.
+- The premium is small: at a price of 100%, 0%, 15% and 25% give +$872k, +$833k and +$807k, and returns of 11.9%, 10.9% and 10.2%.
+- What each part costs a buyer with room by year ten: share dilution $223k (the buyer's own shares are issued at 93% to 94% of its equity), buying the stake on the market $40k, overhead $39k, premium $39k, goodwill write-off $36k, a target of seed 1 earning 9% and not 10% $36k, interest $11k. The higher-of-both price rule adds $38k to the price of one target, whose 12-week average is above today's value.
+
+Limits: two seeds, one kind of company; the founder's spare cash earns nothing in (c); the target is absent from the realm in (b) and (c).
+
+**Before real players can buy each other:** `convert` was written for stand-ins that rent their land. For a company in a player's own form it would drop land it owns and count the wear of its machines twice. The study avoids both; the engine still has to be changed.

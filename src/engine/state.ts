@@ -11,6 +11,7 @@ import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
+import type { BondStandingOrder } from './offers.ts'; // capital-markets:
 import type { CreditFile } from './credit.ts'; // capital-markets:
 import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureHouseholds } from './owners.ts';
@@ -262,7 +263,7 @@ export function companyNameRefusal(name: string): string | null {
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 4;
+export const SAVE_SCHEMA = 5;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -309,6 +310,9 @@ export interface GameState {
   takeoverLoan?: { ticksLeft: number; rate: number };
   goodwillWeekly?: number;
   merged?: MergedYear[];
+  /** capital-markets: bonds of other companies this company holds, by bond, and what it buys by itself. */
+  bondsOwned?: Record<number, { face: number; cost: number }>;
+  bondOrder?: BondStandingOrder;
   /** capital-markets: products whose last computer-run maker was taken over, and when. */
   orphaned?: Partial<Record<ProductId, number>>;
   /** The realm's cities, generated once from the seed. */
@@ -319,7 +323,7 @@ export interface GameState {
   /** Households that live off company profits, by city. Shared by every company in the realm. */
   owners?: OwnerCity[];
   /** Set on computer-run companies. */
-  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
+  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; /** capital-markets: it stands for another player's company, so the ownership limit on computer-run companies does not apply and it can be taken over. Nothing in the game sets this yet; tests do. */ player?: boolean };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */

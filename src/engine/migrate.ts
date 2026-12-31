@@ -58,8 +58,20 @@ function upgradeUnnumbered(s: GameState): void {
   if (landless) { recountLand(s); publishLand(s, { settle: true }); }
 }
 
+/**
+ * Shape 1 to 2: the tax on personal money put into a company counts what has gone in this run. A save from before it has
+ * no count, so everything put in so far is taken as this run's and as already cleared: none of it is taxed after the fact,
+ * and the company does not get a second tax-free allowance on top of it.
+ */
+function upgradeEntryTax(s: GameState): void {
+  const run = s.founder?.run;
+  if (!run || run.putIn !== undefined) return;
+  run.putIn = Math.max(0, s.personal?.invested ?? 0);
+  run.freeIn ??= run.putIn;
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

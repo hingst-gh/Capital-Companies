@@ -5,6 +5,7 @@ import type { Ledger, CashFlows } from './ledger.ts';
 import type { City } from '../data/cities.ts';
 import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
+import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
@@ -199,6 +200,13 @@ export interface GameState {
   realmMakers?: Partial<Record<ProductId, true>>;
   /** Realm-wide: weekly capacity of each product by city, over every company. Tells a maker how far its inputs and customers are. */
   realmSites?: Partial<Record<ProductId, number[]>>;
+  /** The realm's freight book: price level, sea and air lanes, and this week's haulage. Shared by every company in the realm. */
+  haul?: HaulBook;
+  /** Milli-units of land freight this carrier can expect this week at its asking price, and what it hauled last week. */
+  haulPlan?: number;
+  hauled?: number;
+  /** Fees each of our lanes earned last week, in cents, by lane id. */
+  laneFees?: Record<number, number>;
   history: Snapshot[];
   exceptions: Exception[];
   parTicks: number;

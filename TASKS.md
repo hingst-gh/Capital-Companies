@@ -132,7 +132,18 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A computer-run buyer fills a player's offer first among offers within the tie band, instead of sharing the order by stock size (a one-building player got about 3%). Goods sold to businesses now earn a lone player 7 to 13%
 - [ ] Half-catalog median is 13.3%, above the 10% target: household goods 14 to 19%, stores and services 15 to 28%; K1 1.4%, F11 5.3%
 - [ ] Purchases for a building type land in its main city only; stores in other cities pay freight to bring stock over
-- [ ] Freight carriers as companies, land/air/sea legs, land and nodes
+- [x] Freight carriers as companies (`src/engine/carriers.ts`, `src/data/transport.ts`): every freight payment goes into the realm's freight book and is paid out each week to the Logistics Depots (M28) that had capacity, cheapest for the quality first, each in proportion to its ask; the public carrier takes what is left at 5% over the base rate. Shippers' cash out equals carriers' cash in plus the public carrier's take
+- [x] Freight price level (`haul.index`): published each week from what carriers really charged the week before; bounded by the public carrier's rate
+- [x] Sea and air lanes between specific cities (`openLane`, `closeLane`, `laneQuote`): sea only between coastal cities, air between any two; a lane too short to beat a truck cannot be opened; owner earns the fees on its legs up to the lane's room, pays 60% of them in running costs, and writes the lane off over 10 years
+- [x] Multi-leg routes (`src/engine/routes.ts`): cheapest chain of truck, sea and air legs per product, each leg paid; tables rebuilt only when a lane opens or closes; no delivery delay by any mode
+- [x] While a link's lanes are too small for its traffic, shippers pay a price between truck and lane by the share the lanes can carry (published for the next week)
+- [x] Computer-run carriers add depots while the public carrier hauls too much, and open or extend the lane with the most traffic waiting (`carrierStep`)
+- [x] MKTS > FREIGHT screen: who carried last week's freight, our carrier's price against the public carrier, routes by city pair, lane quotes and our lanes
+- [ ] Port and airport buildings: today a lane's price includes its terminals; which cities are coastal comes from the map (within a quarter of its width from an edge)
+- [ ] Lanes add no Complexity and need no Employees or fuel; their running cost is a flat share of fees that leaves the realm
+- [ ] Lane owners cannot set their own tariff; a lane's price is a fixed share of the truck rate
+- [ ] Carrier quality only decides who gets work first; it does not earn a higher fee
+- [ ] Land, districts and nodes inside a city (owned by nobody yet)
 ### Piece 5: physical rules
 
 ### Machines as products (Drenin, 2026-12-30)

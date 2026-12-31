@@ -17,6 +17,8 @@ import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
+import { noteHaul } from './routes.ts';
+import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { machineContribution, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
@@ -57,7 +59,7 @@ interface Seller { c: GameState; par: Map<ProductId, number> }
 function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number): InputOffer[] {
   const out: InputOffer[] = [];
   // Goods are carried from where the seller makes them to the buyer's city. Sellers outside the realm are a set distance away.
-  const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km));
+  const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km, s));
   const value = (unit: number, quality: number): number => unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, quality));
   if (RECIPES[id].storable) for (const run of sellers) {
     const c = run.c, h = c.inv[id];
@@ -122,8 +124,9 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     if (valueOf(q, o.unit + o.freight) > budget) q = Math.max(0, Math.floor((budget * 1000) / (o.unit + o.freight)));
     if (q <= 0) return;
     const cost = valueOf(q, o.unit);
-    // Freight in is part of what the goods cost us; it is paid to carriers outside the realm.
+    // Freight in is part of what the goods cost us. It goes into the realm's freight book for the carriers that hauled it.
     const carried = valueOf(q, o.freight);
+    noteHaul(s, carried, id, o.kind === 'company' ? o.city : undefined, to);
     if (o.run) {
       const c = o.run.c;
       const slice = takeStock(c, id, q, o.city ?? to).lot;
@@ -187,26 +190,30 @@ function putStock(c: GameState, id: ProductId, lot: Holding, city: number): void
  * Takes stock for use or delivery in a city: from that city first, then from the nearest city that holds some. Returns the slice
  * at average cost and the freight owed for carrying what had to come from elsewhere. With no city, the largest pile goes first.
  */
-function takeStock(c: GameState, id: ProductId, qty: number, city?: number): { lot: Holding; freight: number } {
+interface Taken { lot: Holding; freight: number; id: ProductId; to?: number; /** Cents owed by the city each part came from. */ from: [number, number][] }
+function takeStock(c: GameState, id: ProductId, qty: number, city?: number): Taken {
   const a = placeOf(c, id);
   const lot = takeFrom(holdingOf(c, id), qty);
   const far = (i: number): number => (city === undefined ? -a[i] : freightPerUnit(c, id, i, city));
   let left = lot.qty, freight = 0;
+  const from: [number, number][] = [];
   for (const i of a.map((_, k) => k).filter((k) => a[k] > 0).sort((x, y) => far(x) - far(y) || x - y)) {
     if (left <= 0) break;
     const q = Math.min(left, a[i]);
     a[i] -= q; left -= q;
-    if (city !== undefined) freight += valueOf(q, freightPerUnit(c, id, i, city));
+    if (city !== undefined && i !== city) { const cents = valueOf(q, freightPerUnit(c, id, i, city)); freight += cents; if (cents > 0) from.push([i, cents]); }
   }
-  return { lot, freight };
+  return { lot, freight, id, to: city, from };
 }
 /** Takes from a holding; when it is the company's stock of a stored product, its location record moves with it. */
 function takeHeld(c: GameState, id: ProductId, h: Holding, qty: number, city?: number): Holding {
   return h === c.inv[id] ? takeStock(c, id, qty, city).lot : takeFrom(h, qty);
 }
-/** Pays carriers a sum for moving our own stock between cities. */
-function payHaul(c: GameState, cents: number): void {
-  if (cents > 0) post(c.ledger, { freight: cents, cash: -cents }, c.cf, 'operating');
+/** Pays carriers for moving our own stock between cities. */
+function payHaul(c: GameState, t: Taken): void {
+  if (t.freight <= 0) return;
+  post(c.ledger, { freight: t.freight, cash: -t.freight }, c.cf, 'operating');
+  for (const [from, cents] of t.from) noteHaul(c, cents, t.id, from, t.to);
 }
 /** Removes `qty` from a holding at average cost and returns the removed slice. */
 function takeFrom(h: Holding, qty: number): Holding {
@@ -365,10 +372,11 @@ function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: numbe
   noteSale(fl, id, revenue, slice.quality);
   return revenue;
 }
-/** Charges the flat test freight fee for moving `qty` milli-units at `perUnit` cents each. */
-function payFreight(s: GameState, qty: number, perUnit: number): void {
+/** Charges freight for moving `qty` milli-units at `perUnit` cents each. With a route given, the money goes to the carriers on it. */
+function payFreight(s: GameState, qty: number, perUnit: number, haul?: { id: ProductId; from: number; to: number }): void {
   const cost = valueOf(qty, perUnit);
   if (cost > 0) post(s.ledger, { freight: cost, cash: -cost }, s.cf, 'operating');
+  if (haul) noteHaul(s, cost, haul.id, haul.from, haul.to);
 }
 /** Full-rate weekly input need by product across running facilities, in milli-units. */
 /** Cents per unit to send a product to homes as parcels: [carrier handling, the seller's own pick-and-pack wages]. */
@@ -469,7 +477,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     const made = pool.get(f.recipe)?.qty ?? 0;
     const demand = sellsLocally(f.recipe)
       ? Math.max(0, Math.max(0, (needLeft.get(f.recipe) ?? 0) - (serviceYield?.get(f.recipe) ?? 0)) + customAllowance(s, f.recipe, f.city ?? 0, tick) - (local.get(`${f.city ?? 0}:${f.recipe}`) ?? 0))
-      : Math.max(0, Math.max(0, (needs.get(f.recipe) ?? 0) - (serviceYield?.get(f.recipe) ?? 0)) + sellable(s, f.recipe) + exchangeAllowance(s, f.recipe, tick) - made);
+      : Math.max(0, Math.max(0, (needs.get(f.recipe) ?? 0) - (serviceYield?.get(f.recipe) ?? 0)) + sellable(s, f.recipe) + exchangeAllowance(s, f.recipe, tick) + (f.recipe === FREIGHT ? s.haulPlan ?? 0 : 0) - made);
     if (demand < limit) { limit = demand; note = 'Limited by demand at your price'; }
   } else if (policyOf(s, f.recipe).sell) {
     // Stop adding to a pile that is not selling.
@@ -512,7 +520,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       const t = takeStock(s, i.productId, need, f.city ?? 0);
       used = t.lot;
       // Stock held in another of our cities has to be carried here.
-      if (t.freight > 0) { payHaul(s, t.freight); site.materials += t.freight; }
+      if (t.freight > 0) { payHaul(s, t); site.materials += t.freight; }
     } else {
       const p = pool.get(i.productId);
       // The share left to better-value makers is bought first; the rest comes from our own output.
@@ -540,7 +548,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
       const need = Math.max(1, Math.round(runs * i.qty));
       const t = takeStock(s, i.productId, need, f.city ?? 0);
       const used = t.lot;
-      if (t.freight > 0) { payHaul(s, t.freight); site.materials += t.freight; }
+      if (t.freight > 0) { payHaul(s, t); site.materials += t.freight; }
       out.cost += used.cost;
       site.materials += valueOf(used.qty, priceOf(s, i.productId));
       chem = Math.max(chem, (used.qty / need) * (0.5 + used.quality / 200));
@@ -658,12 +666,12 @@ export function companiesOf(s: GameState): GameState[] {
 }
 /** Computer-run companies share the realm's cities, prices and household economy with the player. */
 export function linkRealm(s: GameState): void {
-  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; }
+  for (const r of s.rivals ?? []) { r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; }
 }
 
 /** A copy for saving: computer-run companies drop the realm data they share with the player. */
 export function packState(s: GameState): GameState {
-  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined })) };
+  return { ...s, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined })) };
 }
 
 // 1. Quote activation and timers.
@@ -847,7 +855,7 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
       const slice = takeHeld(c, id, o.h, q, city);
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
-      payFreight(c, q, freight);
+      payFreight(c, q, freight, o.city === null ? { id, from: o.origins.reduce((a, b) => (freightPerUnit(c, id, b, city) < freightPerUnit(c, id, a, city) ? b : a), o.origins[0] ?? 0), to: city } : undefined);
       if (o.city === null) shipToHome(c, id, q, o.origins[0] ?? 0);
       const fl = flowOf(c, id);
       fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, revenue, slice.quality);
@@ -943,7 +951,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       // A store sells from its own city; a direct sale ships from the nearest stock to the customer.
       const taken = takeStock(c, id, q, o.store ? o.home : city);
       const slice = taken.lot;
-      payHaul(c, taken.freight);
+      payHaul(c, taken);
       post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       const fl = flowOf(c, id);
@@ -1019,7 +1027,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       if (i.optional) continue;
       const need = Math.max(1, Math.round(used * i.qty));
       const held = RECIPES[i.productId].storable ? takeStock(c, i.productId, need, Number(city)) : undefined;
-      if (held) payHaul(c, held.freight);
+      if (held) payHaul(c, held);
       const got = held ? held.lot : buy(c, i.productId, need, buyLimitOf(c, store, i.productId));
       cost += got.cost;
       value += valueOf(got.qty, priceOf(c, i.productId));
@@ -1350,8 +1358,10 @@ function close(run: Run, tick: number): void {
 export function advanceTick(s: GameState): void {
   const tick = s.tick + 1;
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
+  haulBook(s);
   linkRealm(s);
   entryStep(s);
+  carrierStep(s);
   for (const r of s.rivals ?? []) rivalStep(r);
   const runs = companiesOf(s).map(begin);
   populationStep(s);
@@ -1366,11 +1376,14 @@ export function advanceTick(s: GameState): void {
   s.realmSites = realmSitesOf(companiesOf(s), s.cities?.length ?? 1);
   linkRealm(s);
   for (const run of runs) run.par = parTargets(run.c, tick);
+  planHaul(s, runs.map((r) => r.c), tick);
   activeRuns = runs;
   try { for (const run of runs) produce(run, tick); stockShelves(runs, tick); runCampaigns(s, runs); } finally { activeRuns = null; serviceYield = null; }
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
   if (runs.length > 1) clearExchange(s, runs);
+  // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.
+  settleHaul(s, runs);
   for (const run of runs) run.c.lastLocal = run.soldLocal;
   // How full the realm's computer-run makers of each good really ran last week, against their best-case capacity,
   // smoothed over about a year. They price on it together, so one falling behind does not price itself out.

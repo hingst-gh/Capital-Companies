@@ -7,7 +7,7 @@ import type { Facility, GameState } from './state.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
-import { freightForKm } from './economy.ts';
+import { freightPerUnit } from './economy.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -303,9 +303,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     let total = 0, weighted = 0;
     s.cities.forEach((c, i) => {
       const d = s.econ![i].demand[recipe] ?? 0;
-      const from = s.cities![city];
-      const km = from ? Math.hypot(c.x - from.x, c.y - from.y) : 0;
-      total += d; weighted += d * freightForKm(recipe, km);
+      total += d; weighted += d * freightPerUnit(s, recipe, city, c.id);
     });
     if (total > 0) freight = units * (weighted / total);
     // Sold straight to homes: parcel handling and pick-and-pack hours.

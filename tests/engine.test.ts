@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_PRODUCT_IDS, RECIPES, validateRecipeCatalog } from '../src/data/recipes.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
 import { K } from '../src/data/constants.ts';
+import { TRANSPORT } from '../src/data/transport.ts';
 import {
   ACCOUNTS, advance, advanceTick, assertBalanced, build, dateOf, inject, newGame, newLedger, payDividend, payTaxes,
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
@@ -30,8 +31,10 @@ function checkInvariants(s: GameState): void {
   for (const [id, at] of Object.entries(s.invAt ?? {})) { for (const n of at!) expect(n).toBeGreaterThanOrEqual(0); expect(at!.reduce((x, y) => x + y, 0)).toBe(s.inv[id as ProductId]?.qty ?? 0); }
   for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
-  expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0));
-  expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0)).toBe(0);
+  // Buildings and the sea and air lanes the company runs make up its fixed assets.
+  const lanes = (s.haul?.lanes ?? []).filter((l) => l.owner === (s.ai?.name ?? 'you'));
+  expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0) + lanes.reduce((x, l) => x + l.book, 0));
+  expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0) + lanes.reduce((x, l) => x + l.accumDep, 0)).toBe(0);
   expect(s.ledger.cash).toBe(s.cf.operating + s.cf.investing + s.cf.financing);
   expect(s.ledger.cash).toBeGreaterThanOrEqual(0);
   for (const f of s.facilities) {
@@ -1005,7 +1008,8 @@ describe('freight on purchases', () => {
     for (const id of ALL_PRODUCT_IDS) if (RECIPES[id].storable) {
       expect(freightPerUnit(s, id, 0, 0)).toBe(0);
       const km = Math.hypot(s.cities![0].x - s.cities![1].x, s.cities![0].y - s.cities![1].y);
-      expect(freightPerUnit(s, id, 0, 1)).toBeLessThanOrEqual(Math.round(RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km * km / 100));
+      // The week's freight price level sits on top; it never passes the public carrier's rate.
+      expect(freightPerUnit(s, id, 0, 1)).toBeLessThanOrEqual(Math.ceil(RECIPES[id].referenceUnitPriceCents * K.bulkFreightSharePer100Km * km / 100 * TRANSPORT.publicPremium));
     }
     const id = ALL_PRODUCT_IDS.find((x) => RECIPES[x].storable && inputOffers(s, x, 0).filter((o) => o.kind === 'company').length > 0 && freightPerUnit(s, x, 0, 2) > 0)!;
     expect(id).toBeDefined();

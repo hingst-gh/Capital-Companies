@@ -14,6 +14,7 @@ import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
 import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
+import { Freight } from './Freight.tsx';
 
 const SAVE_KEY = 'capital-companies-sandbox-v1';
 const UI_KEY = 'capital-companies-ui-v1';
@@ -1012,7 +1013,7 @@ function Spark({ data }: { data: number[] }) {
 function Markets({ s, act }: { s: GameState; act: Act }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
-  const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS'>('PRICES');
+  const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'>('PRICES');
   const [rivalOpen, setRivalOpen] = useState<number | null>(null);
   const rivals = s.rivals ?? [];
   const staff = (c: GameState, city?: number) => c.facilities.reduce((a, f) => a + (city === undefined || (f.city ?? 0) === city ? E.headcount(f) : 0), 0);
@@ -1028,8 +1029,9 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
   return (
     <div className="body">
       <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
-        {(['PRICES', 'CITIES', 'RIVALS'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
+        {(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
       </div>
+      {view === 'FREIGHT' && <Freight s={s} act={act} />}
       {view === 'CITIES' && (
         <>
           <Sec title="Cities" right="people · jobs · pay" />

@@ -8,6 +8,7 @@
  * Everything here is a pure function of the state, so a tick stays deterministic.
  */
 import { RECIPES } from '../data/recipes.ts';
+import { freightIndex, routeCents } from './routes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
@@ -305,18 +306,17 @@ export function unemploymentRate(c: CityEconomy, city: City): number {
 export function unitVolumeM3(id: ProductId): number {
   return RECIPES[id].freightWeightPer100 / 100;
 }
-/** Cost in cents to move one unit of a product between two cities. Zero inside a city. */
+/** Cost in cents to move one unit of a product between two cities this week, by the cheapest chain of legs. Zero inside a city. */
 export function freightPerUnit(s: GameState, id: ProductId, from: number, to: number): number {
-  const a = s.cities?.[from], b = s.cities?.[to];
-  if (!a || !b || from === to) return 0;
-  return freightForKm(id, distanceKm(a, b));
+  return routeCents(s, id, from, to);
 }
 /**
- * Freight for one unit over a distance: the flat fee by size, but never more than the bulk rate. Cheap bulky goods
- * (water, ore, grain) move in bulk, so their freight is held to a share of their value per 100 km.
+ * Freight by truck for one unit over a distance: the flat fee by size, but never more than the bulk rate. Cheap bulky goods
+ * (water, ore, grain) move in bulk, so their freight is held to a share of their value per 100 km. With a company given,
+ * it is priced at its realm's freight price level this week.
  */
-export function freightForKm(id: ProductId, km: number): number {
-  return Math.round(freightRatePerKm(id) * km);
+export function freightForKm(id: ProductId, km: number, s?: GameState): number {
+  return Math.round(freightRatePerKm(id) * km * (s ? freightIndex(s) : 1));
 }
 /**
  * A product's own freight cost in cents per unit per km. It comes from the product's freight factor (its space and weight in one

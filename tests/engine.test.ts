@@ -7,7 +7,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
+import { buildBrief, populationTarget, priceOf, priceIn } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { qualityMult } from '../src/engine/index.ts';
@@ -1103,4 +1103,31 @@ describe('selling to businesses', () => {
     expect(sold).toBeGreaterThan(made * 0.9);
     for (const c of companiesOf(s)) assertBalanced(c.ledger);
   }, 180_000);
+});
+
+describe('where to build', () => {
+  it('reports demand, makers and return by city, and the room left for a newcomer', () => {
+    const s = newGame(1);
+    advance(s, 12);
+    const b = buildBrief(s, 'F15');
+    expect(b.local).toBe(false);
+    expect(b.cities.length).toBe(s.cities!.length);
+    expect(b.households).toBe(b.cities.reduce((a, c) => a + c.demand, 0));
+    expect(b.households).toBeGreaterThan(0);
+    expect(b.capacity).toBe(b.cities.reduce((a, c) => a + c.capacity, 0));
+    expect(b.capacity).toBeGreaterThan(0);
+    expect(b.room).toBeCloseTo((b.households + b.business - b.capacity) / (b.households + b.business), 9);
+    for (const c of b.cities) { expect(c.wage).toBe(s.econ![c.city].wage[b.tier]); expect(Number.isFinite(c.roic)).toBe(true); }
+    // A service is judged city by city.
+    const cafe = buildBrief(s, 'F18');
+    expect(cafe.local).toBe(true);
+    expect(cafe.roomByCity.length).toBe(s.cities!.length);
+    // Building more of it takes room away in that city only.
+    const before = cafe.roomByCity.slice();
+    build(s, 'F18', 1);
+    advance(s, 1);
+    const after = buildBrief(s, 'F18');
+    expect(after.cities[1].capacity).toBeGreaterThan(cafe.cities[1].capacity);
+    expect(after.roomByCity[1]).toBeLessThan(before[1] + 0.02);
+  }, 120_000);
 });

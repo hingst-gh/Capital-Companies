@@ -145,3 +145,9 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [ ] Enterprise SaaS as a weekly top-up to an office's computers (Drenin: a top-up, not a replacement)
 - [ ] "Where to build" view: demand, supply, gap, price, wage, free labor and return by city and by product
 
+
+## Where to build
+- [x] `buildBrief(s, id)` (src/engine/brief.ts): per city what homes want, what makers there can make, going price, wage and free people of the building's labor tier, estimated return; realm totals for household demand, business use and capacity; room left for a newcomer
+- [x] Build sheet compares the cities in one table; build list ranks every product for one picked city and shows a supply column
+- [ ] Business use is known realm-wide only, so a city's share of it is spread by household demand
+- [ ] Stores show no demand or supply figure (their demand is the goods they carry)

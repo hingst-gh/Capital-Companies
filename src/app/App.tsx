@@ -443,11 +443,19 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const [cityPick, setCityPick] = useState<number | null>(null);
+  // The list ranks every product in its best city, or in one city the player wants to look at.
+  const [where, setWhere] = useState<number | null>(null);
   const T = tunedRecipes();
   const funds = s.ledger.cash + E.creditAvailable(s);
   const cities = s.cities ?? [];
-  const rows = useMemo(() => ALL_PRODUCT_IDS.map((id) => { const best = E.bestCityFor(s, id); return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best) }; }).sort((a, b) => a.e.capex - b.e.capex), [s, s.tick, s.facilities.length]);
-  const city = cityPick ?? (sel ? E.bestCityFor(s, sel) : 0);
+  const rows = useMemo(() => ALL_PRODUCT_IDS.map((id) => {
+    const b = E.buildBrief(s, id);
+    const best = where ?? b.cities.reduce((a, c) => (c.roic > a.roic + 1e-12 ? c : a), b.cities[0]).city;
+    return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best), room: b.local ? b.roomByCity[best] : b.room };
+  }).sort((a, b) => (where === null ? a.e.capex - b.e.capex : b.e.roic - a.e.roic)), [s, s.tick, s.facilities.length, where]);
+  const city = cityPick ?? where ?? (sel ? E.bestCityFor(s, sel) : 0);
+  const brief = sel ? E.buildBrief(s, sel) : null;
+  const roomText = (r: number) => (r > 0.005 ? `${pct(r)} short` : r < -0.005 ? `${pct(-r)} over` : 'in balance');
   const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city) : null;
   const local = sel ? E.sellsLocally(sel) : false;
   return (
@@ -457,11 +465,17 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
         <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
         {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}
       </div>
+      <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · ranks by return when a city is picked</div>
+      <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}>
+        <button className={'btn sm' + (where === null ? ' on' : '')} onClick={() => setWhere(null)}>BEST CITY</button>
+        {cities.map((c) => <button key={c.id} className={'btn sm' + (where === c.id ? ' on' : '')} onClick={() => setWhere(c.id)}>{c.name.toUpperCase()}</button>)}
+      </div>
       <div className="tw"><table className="t">
-        <thead><tr><th scope="col">Facility</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
-        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, best, e: x }) => (
+        <thead><tr><th scope="col">Facility</th><th scope="col">Supply</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
+        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, best, e: x, room }) => (
           <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); setCityPick(null); }}>
-            <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name} · best in {cityName(s, best)}</span></th>
+            <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name} · {where === null ? 'best in' : 'in'} {cityName(s, best)}</span></th>
+            <td className={room > 0.05 ? 'good' : room < -0.25 ? 'bad' : ''} style={{ fontSize: 11 }}>{isStore(id) ? '–' : roomText(room)}</td>
             <td>{k(x.capex)}</td><td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>
           </tr>
         ))}</tbody>
@@ -469,10 +483,20 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
           <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
-          <div className="lbl">City · return there</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0 6px' }}>
-            {cities.map((c) => <button key={c.id} className={'btn sm' + (c.id === city ? ' on' : '')} onClick={() => setCityPick(c.id)}>{c.name} {pct(E.estimate(s, sel, 1, 100, true, 0, c.id).roic)}</button>)}
-          </div>
+          <div className="lbl">Where to build · tap a city</div>
+          {brief && <div className="tw" style={{ margin: '4px 0 6px' }}><table className="t">
+            <thead><tr><th scope="col">City</th><th scope="col">Want</th><th scope="col">Made</th><th scope="col">Wage</th><th scope="col">Free</th><th scope="col">ROI</th></tr></thead>
+            <tbody>{brief.cities.map((c) => (
+              <tr key={c.city} className={'tap' + (c.city === city ? ' sel' : '')} onClick={() => setCityPick(c.city)} aria-label={`Build in ${cityName(s, c.city)}`}>
+                <th scope="row">{cityName(s, c.city)}{brief.local && <span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>@ {px(c.price)}</span>}</th>
+                <td>{isStore(sel) ? '–' : qty(c.demand)}</td><td>{qty(c.capacity)}</td><td>{k(c.wage)}</td><td>{Math.round(c.free).toLocaleString()}</td>
+                <td className={c.roic > 0.15 ? 'good' : c.roic < 0 ? 'bad' : ''}>{pct(c.roic)}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>}
+          {brief && !isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>{brief.local
+            ? `In ${cityName(s, city)} homes want ${qty(brief.cities[city]?.demand ?? 0)} a week and the buildings there can make ${qty(brief.cities[city]?.capacity ?? 0)}: ${roomText(brief.roomByCity[city] ?? 0)}.`
+            : `Across the realm homes want ${qty(brief.households)} a week and companies use ${qty(brief.business)} as an input. All makers together can make ${qty(brief.capacity)}: ${roomText(brief.room)}.`} Wage and free people are for the {TIER_NAMES[brief.tier].toLowerCase()} labor this building hires. Quantities are a week, at a normal crew and today's prices.</p>}
           <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is $${px(K.freightFeePerM3KmCents)} per m³ per km, capped at ${pct(K.bulkFreightSharePer100Km)} of value per 100 km for bulky goods, which makes ${px(E.freightRatePerKm(sel) * 100)} per 100 km for a unit of this. Here that is about ${px(E.inboundFreight(s, sel, city))} a unit to bring inputs in${E.distanceDiscount(s, sel, city) > 0 ? ` and ${px(E.distanceDiscount(s, sel, city))} a unit we must take off the price to match makers nearer the buyers` : ''}.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{(() => { const kk = T[sel].wageTier - 1, oe = s.econ?.[city], oc = cities.find((c) => c.id === city); if (!oe || !oc) return ''; const free = Math.round(oe.unemployed[kk]); return ` ${free.toLocaleString()} of its ${oc.people[kk].toLocaleString()} ${TIER_NAMES[kk].toLowerCase()} people are free to hire (${pct(free / Math.max(1, oc.people[kk]))}). Pay climbs as a city fills, steeply near the end, and a full city cannot staff new buildings.`; })()}{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           {isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>A store sells no product of its own. It resells {merchOf(sel).map((g) => RECIPES[g].name).join(', ')}, bought from any maker. The revenue below is the margin it keeps on about {k(Math.round((T[sel].capacityMilli / 1000) * E.storeThroughput(sel)))} of goods a week. Allow about {k(E.shelfStockCost(sel))} more to fill the shelves.</p>}
           <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>

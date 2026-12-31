@@ -1,3 +1,4 @@
+import type { FeatureId } from '../data/features.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { newLedger, post } from './ledger.ts';
@@ -25,6 +26,12 @@ export interface Facility {
   /** Share of each Employee's work that counts while the company is over its Complexity cap (1 = all of it). */
   laborValue?: number;
   level: number;
+  /**
+   * Upgrades in this building's slots. `ticksLeft` weeks until one works (or, with `leaving`, until it is gone);
+   * `v` is what was paid for it, inside `book`. Undefined on buildings from before upgrades and on computer-run blocks,
+   * which keep the old rules (direct selling and full machine room for all).
+   */
+  features?: { id: FeatureId; ticksLeft: number; v: number; leaving?: boolean }[];
   /** Identical buildings run as one block. Computer-run companies use blocks; a player's building is 1. */
   count?: number;
   /** Employees as a percent of the recipe's normal crew for this level (100 = normal). */

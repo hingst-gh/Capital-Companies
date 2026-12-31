@@ -1,5 +1,8 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
+import { FEATURES, FEATURE_RULES } from '../data/features.ts';
+import type { FeatureId } from '../data/features.ts';
+import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
 
@@ -26,7 +29,41 @@ export function upgradeCost(s: GameState, f: Facility): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
   // A building that buys its own machines pays for the shell only; the bigger shell then has room for more machines.
   const share = f.machines && usesMachines(f.recipe) ? 1 - K.restoreCostShareOfCapex : 1;
-  return Math.round((capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share);
+  // Upgrades are the size of their building, so each one adds its share to the cost of growing it.
+  return Math.round((capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share * (1 + featureShare(f)));
+}
+
+/** Upgrade slots a building of this level has. They come with expansion, up to a fixed most. */
+export function featureSlots(level: number): number {
+  return Math.min(FEATURE_RULES.slotsMax, FEATURE_RULES.slotsBase + Math.floor((level - 1) / FEATURE_RULES.levelsPerSlot));
+}
+/** Whether a building has an upgrade working: installed, finished, and not being taken out. Old buildings and computer-run blocks count as having the ones that used to be free. */
+export function featureLive(f: Facility, id: FeatureId): boolean {
+  if (!f.features) return id !== 'signage';
+  return f.features.some((x) => x.id === id && x.ticksLeft === 0 && !x.leaving);
+}
+export function featureFits(recipe: ProductId, id: FeatureId): boolean {
+  const fits = FEATURES[id].fits;
+  if (fits === 'stores') return isStore(recipe);
+  if (fits === 'machines') return usesMachines(recipe);
+  return isConsumerProduct(recipe) && RECIPES[recipe].storable && !isStore(recipe);
+}
+/** Cost shares of the upgrades a building holds, being taken out or not. */
+export function featureShare(f: Facility): number {
+  return (f.features ?? []).reduce((a, x) => a + (x.leaving ? 0 : FEATURES[x.id].costShare), 0);
+}
+/** What an upgrade costs this building today: its share of the shell at the building's level. */
+export function featureCost(s: GameState, f: Facility, id: FeatureId): number {
+  const k = Math.max(1, s.facilities.indexOf(f) + 1);
+  return Math.round(shellCost(f.recipe, f.level, k) * FEATURES[id].costShare);
+}
+/** Machines a building has room for. */
+export function machineRoom(f: Facility): number {
+  return normalMachines(f.recipe, f.level) * (featureLive(f, 'machineRoom') ? K.machineMaxMultiple : FEATURE_RULES.machineBaseMultiple);
+}
+/** Whether a company can sell a good straight to households: one of its working buildings that make it ships to homes. */
+export function shipsHome(c: GameState, id: ProductId): boolean {
+  return c.facilities.some((f) => f.recipe === id && f.buildTicksLeft === 0 && featureLive(f, 'shipHome'));
 }
 
 export function levelScale(level: number): number {
@@ -294,7 +331,7 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   for (const f of s.facilities) {
     recipes.add(f.recipe);
     domains.add(RECIPES[f.recipe].domain);
-    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1));
+    sites += K.cuPerSite * (1 + K.cuPerSiteLevel * (f.level - 1)) + FEATURE_RULES.cuEach * (f.features ?? []).filter((x) => !x.leaving).length;
     labor += K.cuPerFte * headcount(f);
   }
   if (extra) {

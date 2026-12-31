@@ -2,13 +2,15 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
+import { FEATURES, FEATURE_RULES } from '../data/features.ts';
+import type { FeatureId } from '../data/features.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { disposeMachines } from './tick.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, startProspect, POWER } from './physical.ts';
-import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
+import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
 
@@ -39,7 +41,7 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
     // Only land is prospected. A lender's capital fit is not a roll of the dice.
     site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
-    maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
+    features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   // The prospecting roll also sets how much the deposit holds.
   openDeposit(s, f);
@@ -55,10 +57,62 @@ export function upgrade(s: GameState, id: number): Result {
   const cost = upgradeCost(s, f);
   if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  // The part of the cost that grew the upgrades is theirs, so taking one out later writes off the right amount.
+  const held = (f.features ?? []).filter((x) => !x.leaving);
+  const shares = held.reduce((a, x) => a + FEATURES[x.id].costShare, 0);
+  for (const x of held) x.v += Math.round((cost * FEATURES[x.id].costShare) / (1 + shares));
   f.book += cost;
   f.level++;
   f.buildTicksLeft = K.upgradeTicks;
   return null;
+}
+
+/**
+ * Puts an upgrade in one of a building's slots, optionally in place of one it holds. Either way it takes
+ * FEATURE_RULES.buildTicks weeks, during which neither the new upgrade nor the one it replaces does anything.
+ */
+export function addFeature(s: GameState, id: number, feature: FeatureId, replace?: FeatureId): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (!FEATURES[feature]) return 'No such upgrade';
+  if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
+  f.features ??= [];
+  if (f.features.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
+  const out = replace ? f.features.find((x) => x.id === replace && !x.leaving) : undefined;
+  if (replace && !out) return 'Nothing to replace';
+  if (!out && f.features.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
+  const cost = featureCost(s, f, feature);
+  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
+  f.book += cost;
+  if (out) dropFeature(s, f, out);
+  f.features.push({ id: feature, ticksLeft: FEATURE_RULES.buildTicks, v: cost });
+  return null;
+}
+/** Takes an upgrade out. Its slot frees after FEATURE_RULES.buildTicks weeks; what it cost and has not been written down is lost. */
+export function removeFeature(s: GameState, id: number, feature: FeatureId): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  const x = f?.features?.find((y) => y.id === feature && !y.leaving);
+  if (!f || !x) return 'No such upgrade';
+  dropFeature(s, f, x);
+  x.leaving = true;
+  x.ticksLeft = FEATURE_RULES.buildTicks;
+  f.features!.push(x);
+  return null;
+}
+/** Writes an upgrade off the books and takes it off the building's list. */
+function dropFeature(s: GameState, f: Facility, x: NonNullable<Facility['features']>[number]): void {
+  let machineCost = 0, machineDep = 0;
+  for (const m of f.machines ?? []) { machineCost += Math.round((m.v ?? 0) * m.n); machineDep += m.d ?? 0; }
+  const shell = Math.max(1, f.book - machineCost), shellDep = Math.max(0, f.accumDep - machineDep);
+  const v = Math.min(x.v, shell);
+  const dep = Math.min(shellDep, Math.round((v * shellDep) / shell));
+  post(s.ledger, { accumDep: dep, disposal: v - dep, ppe: -v }, s.cf, 'investing');
+  f.book -= v;
+  f.accumDep -= dep;
+  x.v = 0;
+  f.features!.splice(f.features!.indexOf(x), 1);
 }
 
 /** Buys one automation level: fewer work hours per unit for a capital cost. */
@@ -85,7 +139,7 @@ export function setMachineWant(s: GameState, id: number, want: number): Result {
   if (!f) return 'No such facility';
   if (!usesMachines(f.recipe)) return 'A farm runs on its land and has no machines';
   if (!f.machines) return 'This building came with its machines';
-  const room = normalMachines(f.recipe, f.level) * K.machineMaxMultiple;
+  const room = machineRoom(f);
   if (want > room) return 'No room for more machines';
   f.machineWant = Math.max(0, Math.round(want));
   return null;

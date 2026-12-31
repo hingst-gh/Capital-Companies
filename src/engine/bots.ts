@@ -8,10 +8,10 @@ import { K } from '../data/constants.ts';
 import { netIncome } from './ledger.ts';
 import { newGame } from './state.ts';
 import type { GameState } from './state.ts';
-import { automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
+import { addFeature, automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
 import { isStore } from '../data/retail.ts';
 import { shelfStockCost } from './economy.ts';
-import { bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { featureFits, featureSlots, bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 import { isCrop, isExtraction } from './physical.ts';
 
@@ -197,6 +197,8 @@ export function runBot(name: string, strategy: Strategy, ticks: number, opts: { 
     strategy(s);
     // A bot keeps every building at its normal machine set, bought within whatever is on offer.
     for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
+    // A maker of household goods ships to homes as soon as it can pay for the upgrade.
+    for (const f of s.facilities) if (f.features && f.buildTicksLeft === 0 && featureFits(f.recipe, 'shipHome') && !f.features.some((x) => x.id === 'shipHome') && f.features.length < featureSlots(f.level)) addFeature(s, f.id, 'shipHome');
     // And looks after the land: soil is held where it was found, and a mine orders its next deposit in good time.
     for (const f of s.facilities) { if (isCrop(f.recipe)) f.soilFloor ??= f.site; if (isExtraction(f.recipe)) f.autoProspect ??= true; }
     advanceTick(s);

@@ -3,3 +3,5 @@ dist
 *.log
 .preview-shots/
 /snapshots
+.env
+/.local-world/

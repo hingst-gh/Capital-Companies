@@ -86,7 +86,9 @@ function allot(bids: { score: number; has: number }[], want: number): number[] {
  */
 export function planHaul(s: GameState, companies: GameState[], tick: number): void {
   const book = haulBook(s);
-  book.paid = 0; book.linkCents = {}; book.linkWant = {}; book.pair = {};
+  // What was bought since the last tick has paid its freight already: the week starts from that.
+  Object.assign(book, book.early ?? { paid: 0, linkCents: {}, linkWant: {}, pair: {} });
+  delete book.early;
   const want = Math.floor((book.last?.landUnits ?? 0) * TRANSPORT.demandHeadroom);
   const bids = companies.map((c) => {
     let has = 0;

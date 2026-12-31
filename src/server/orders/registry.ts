@@ -17,7 +17,7 @@ export type Arg = Name | (Name | Group)[] | Whole;
 export type Args = Record<string, unknown>;
 
 export interface OrderType {
-  /** `queued` orders wait for the week to be resolved; `immediate` ones are the founder's own trades, which happen at once. */
+  /** `queued` orders wait for the week to be resolved; `immediate` ones happen at once: the founder's own trades, and what a company does between two weeks. */
   when: 'queued' | 'immediate';
   /** The arguments after the company, in the engine's order. */
   args: Arg[];
@@ -92,6 +92,11 @@ export const ORDER_TYPES: Registry = {
   renameCompany: queued(E.renameCompany, 'name'),
   enroll: queued(E.enroll, 'domain', 'level?'),
   resetCompany: queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
+  // Winds the company up and lets a new founder join, so it waits for the week like a reset
+  wipeAccount: queued(E.wipeAccount, ['confirmName']),
+  // Between two weeks
+  finishNow: immediate(E.finishNow, ['kind', 'id', 'feature?']),
+  sourceNow: immediate(E.sourceNow, ['credit?']),
   // The founder's own trades
   buyBond: immediate(E.buyBond, 'id', 'face'),
   sellBond: immediate(E.sellBond, 'id', 'face'),
@@ -155,10 +160,13 @@ export function argList(type: OrderType, args: Args): unknown[] {
   });
 }
 
+/** Does what an order of this type says. The company's world may be half changed when it throws. */
+export const carryOut = (type: OrderType, c: GameState, args: Args): string | null => (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+
 /** Carries out a queued order on its company: null, or a sentence on why it was refused. If it throws, the company's world may be half changed and must be thrown away. */
 export function applyOrder(c: GameState | undefined, order: { type: string; args: Args }, registry: Registry = ORDER_TYPES): string | null {
   const type = orderType(order.type, registry);
   if (type?.when !== 'queued') return 'There is no such order';
   if (!c) return 'The company is no longer there';
-  return (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, order.args));
+  return carryOut(type, c, order.args);
 }

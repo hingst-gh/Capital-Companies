@@ -3,24 +3,56 @@
 /** `listed` means once the company's shares are public. */
 export type When = 'always' | 'listed' | 'never';
 
-/** What a player sees of a company that is not their own. Its cash, orders, waiting prices, limits, finds, staff and settings have no entry: no view reads them. Nor its bonds on offer, the bonds it holds and its standing order for them, or its empty land that is not for sale. */
+/**
+ * What a player sees of a company that is not their own, besides its books (below). What is on no statement stays hidden: its stock of each
+ * good, how many buildings it has, staff, how full they run, orders, waiting prices, limits, surveys and settings have no entry, as no view
+ * reads them. Nor have its bonds on offer, its standing order for bonds, or its empty land that is not for sale.
+ */
 export const OTHER_COMPANY = {
   name: 'always',
   /** Run by a person or by the computer. */
   kind: 'always',
   products: 'always',
   cities: 'always',
+  /** The industry, and the city, that most of its buildings are in. */
+  industry: 'always',
+  mainCity: 'always',
+  /** Weeks since its books began. */
+  age: 'always',
   rating: 'always',
-  statements: 'listed',
-  /** The cash line of those statements, and their cash flows. Hidden, cash is only given together with stock, survey fees and bonds held. */
-  statementCash: 'never',
-  /** The average price its goods went for last week, on the product's page. What share of the market it sold is not shown. */
+  /** Its share of the sales of each product in the last closed month. Null for now, meaning not known: see `marketShareOf` in `public.ts`. */
+  marketShare: 'always',
+  /** The average price its goods went for last week, on the product's page. */
   householdPrice: 'always',
   /** How much it has in stock of what it offers us. The price, quality and city of the offer are always shown. */
   offerStock: 'never',
 } satisfies Record<string, When>;
 
-/** How many closed quarters of statements are shown, as far as the books go back: a computer-run company keeps 13 months, which can be three. */
-export const STATEMENT_QUARTERS = 4;
+export type Period = 'month' | 'quarter' | 'year';
+interface BookRules {
+  /** The full income statement, balance sheet and cash flow, with every line its owner sees. Sent when a player opens them. */
+  listedStatements: boolean; privateStatements: boolean;
+  /** A few totals, sent with every view. */
+  listedSummary: boolean; privateSummary: boolean;
+  monthsLate: number; periods: readonly Period[]; summaryMonths: number;
+}
+/**
+ * The books of a company that is not the player's own. `listed` means its shares are public, `private` is all others. They always end at a
+ * month end that has closed: the month under way is never in them, whatever is set here.
+ */
+export const OTHER_BOOKS: BookRules = {
+  listedStatements: true,
+  privateStatements: false,
+  listedSummary: true,
+  privateSummary: false,
+  /** 0 shows a month as soon as it has closed, 1 a month later, and so on. */
+  monthsLate: 0,
+  /** Statements are over each of these up to that month end, next to the period before and the same one a year earlier, as far as the books go back. */
+  periods: ['month', 'quarter', 'year'],
+  /** How many single months the summary lists. A computer-run company keeps 12. */
+  summaryMonths: 12,
+};
+export const statementsShown = (listed: boolean): boolean => (listed ? OTHER_BOOKS.listedStatements : OTHER_BOOKS.privateStatements);
+export const summaryShown = (listed: boolean): boolean => (listed ? OTHER_BOOKS.listedSummary : OTHER_BOOKS.privateSummary);
 
 export const allowed = (rule: keyof typeof OTHER_COMPANY, listed: boolean): boolean => (OTHER_COMPANY[rule] as When) === 'always' || ((OTHER_COMPANY[rule] as When) === 'listed' && listed);

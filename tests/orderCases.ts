@@ -4,6 +4,7 @@ import { F } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
+import type { Args, OrderType } from '../src/server/orders/registry.ts';
 
 type Act = (s: GameState, ...args: unknown[]) => unknown;
 export const engine = E as unknown as Record<string, Act>;
@@ -101,6 +102,7 @@ export interface Order {
   text?: boolean;
 }
 const on = (id: ProductId, ...rest: unknown[]): Order => ({ args: (s) => [at(s, id).id, ...rest] });
+const welcome = (s: GameState): void => { s.founder!.welcomeUntil = s.tick + 5; };
 const plain = (...args: unknown[]): Order => ({ args: () => args });
 /**
  * Every order a player can give. Left out on purpose are arguments that are not the player's to send: `realm` of `callBond` and `sellHeldBond`, `owner` of
@@ -139,6 +141,9 @@ export const ORDERS: Record<string, Order | Order[]> = {
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
   followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2], listed: true },
   enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00),
+  finishNow: [{ args: (s) => [{ kind: 'feature', id: at(s, 'M17').id, feature: 'shipHome' }], prepare: welcome }, { args: (s) => [{ kind: 'building', id: at(s, 'F18').id }], prepare: (s) => { welcome(s); at(s, 'F18').buildTicksLeft = 3; } }],
+  sourceNow: [plain({ credit: 1000_00 }), { args: () => [], prepare: (s) => { welcome(s); at(s, 'M17').machineWant = 3; } }],
+  wipeAccount: [plain({ confirmName: E.DEFAULT_COMPANY_NAME }), { args: () => [{ confirmName: E.DEFAULT_COMPANY_NAME }], listed: true }],
   resetCompany: plain({ give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 }, injection: 100_000_00 }),
 };
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
@@ -158,3 +163,9 @@ export const fresh = (o: Order): GameState => {
   o.prepare?.(s);
   return s;
 };
+/** The arguments of a call as a client would name them. */
+export function named(type: OrderType, list: unknown[]): Args {
+  const out: Args = {};
+  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : Array.isArray(a) ? list[i] : { [a.name.replace('?', '')]: list[i] }); });
+  return out;
+}

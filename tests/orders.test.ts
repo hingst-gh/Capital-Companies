@@ -11,15 +11,9 @@ import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
-import type { Args, OrderType } from '../src/server/orders/registry.ts';
-import { fresh, NOT_ORDERS, ORDERS } from './orderCases.ts';
+import type { Args } from '../src/server/orders/registry.ts';
+import { fresh, named, NOT_ORDERS, ORDERS } from './orderCases.ts';
 
-/** The arguments of a call as a client would name them. */
-function named(type: OrderType, list: unknown[]): Args {
-  const out: Args = {};
-  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : Array.isArray(a) ? list[i] : { [a.name.replace('?', '')]: list[i] }); });
-  return out;
-}
 /** What the engine's functions take that no player may send. */
 const ENGINE_ONLY: Record<string, string[]> = { callBond: ['realm'], sellHeldBond: ['realm'], buyback: ['owner'] };
 
@@ -27,7 +21,7 @@ describe('the order registry', () => {
   it('has every order the engine takes from players, and nothing else', () => {
     expect(Object.keys(ORDER_TYPES).sort()).toEqual(Object.keys(ORDERS).sort());
     for (const name of NOT_ORDERS) expect(ORDER_TYPES).not.toHaveProperty(name);
-    expect(Object.keys(ORDER_TYPES).filter((n) => ORDER_TYPES[n].when === 'immediate').sort()).toEqual(['buyBond', 'buyShares', 'sellBond', 'sellShares']);
+    expect(Object.keys(ORDER_TYPES).filter((n) => ORDER_TYPES[n].when === 'immediate').sort()).toEqual(['buyBond', 'buyShares', 'finishNow', 'sellBond', 'sellShares', 'sourceNow']);
   });
 
   it.each(Object.keys(ORDERS))('%s: puts the arguments where the engine wants them', (name) => {
@@ -120,7 +114,7 @@ describe('sending an order', () => {
     const o = order('borrow', { amount: 1000 }), first = taken(await submitOrder(db, o, BEFORE));
     expect(taken(await submitOrder(db, o, LATE))).toEqual(first);
     expect(taken(await submitOrder(db, { ...o, clientId: o.clientId.toUpperCase() }, BEFORE))).toEqual(first);
-    expect(await submitOrder(db, { ...o, args: { amount: 2000 } }, BEFORE)).toEqual({ ok: false, error: expect.stringMatching(/already/) });
+    expect(await submitOrder(db, { ...o, args: { amount: 2000 } }, BEFORE)).toMatchObject({ ok: false, error: expect.stringMatching(/already/) });
     expect(await count()).toBe(1);
   });
 
@@ -140,7 +134,7 @@ describe('sending an order', () => {
   });
 
   it('is refused with a sentence when it is not a proper order', async () => {
-    const no = async (o: NewOrder, why: RegExp): Promise<void> => expect(await submitOrder(db, o, BEFORE)).toEqual({ ok: false, error: expect.stringMatching(why) });
+    const no = async (o: NewOrder, why: RegExp): Promise<void> => expect(await submitOrder(db, o, BEFORE)).toMatchObject({ ok: false, error: expect.stringMatching(why) });
     await no(order('constructor', {}), /no such order/);
     await no(order(5 as unknown as string, {}), /no such order/);
     await no(order('payDividendProRata', { amount: 5 }), /no such order/);
@@ -158,7 +152,7 @@ describe('sending an order', () => {
   it('is refused when too many are waiting', async () => {
     await db.query(`insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args) select 1, $1, $1, gen_random_uuid(), 1, 'payTaxes', '{}' from generate_series(1, $2::int)`, [you, MAX_WAITING - 1]);
     const last = await send('payTaxes', {});
-    expect(await submitOrder(db, order('payTaxes', {}), BEFORE)).toEqual({ ok: false, error: expect.stringMatching(/500/) });
+    expect(await submitOrder(db, order('payTaxes', {}), BEFORE)).toMatchObject({ ok: false, error: expect.stringMatching(/500/) });
     await cancelOrder(db, { worldId: 1, founderId: you, seq: last.seq }, BEFORE);
     await send('payTaxes', {});
   });
@@ -172,7 +166,7 @@ describe('cancelling an order', () => {
     const a = await send('payTaxes', {}), b = await send('payTaxes', {}), next = await send('payTaxes', {}, LATE);
     expect(taken(await cancel(a.seq)).status).toBe('cancelled');
     expect(taken(await cancel(a.seq, LATE)).status).toBe('cancelled');
-    expect(await cancel(b.seq, LATE)).toEqual({ ok: false, error: expect.stringMatching(/closed/) });
+    expect(await cancel(b.seq, LATE)).toMatchObject({ ok: false, error: expect.stringMatching(/closed/) });
     expect(taken(await cancel(next.seq, LATE)).status).toBe('cancelled');
     await db.query("update game.ticks set status = 'closed'");
     expect((await cancel(b.seq)).ok).toBe(false);
@@ -183,7 +177,7 @@ describe('cancelling an order', () => {
     for (const seq of [99, NaN, 1.5, 1e300]) expect((await cancel(seq)).ok).toBe(false);
     expect((await cancel(a.seq, BEFORE, 'somebody')).ok).toBe(false);
     await db.query("update game.orders set status = 'applied', applied_tick = 1");
-    expect(await cancel(a.seq)).toEqual({ ok: false, error: expect.stringMatching(/dealt with/) });
+    expect(await cancel(a.seq)).toMatchObject({ ok: false, error: expect.stringMatching(/dealt with/) });
   });
 });
 

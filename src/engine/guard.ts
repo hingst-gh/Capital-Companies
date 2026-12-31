@@ -6,6 +6,14 @@ import type { GameState } from './state.ts';
 import { advanceTick } from './tick.ts';
 import { findBadNumbers } from './validate.ts';
 
+/** Throws when a world holds a number that is none, or when its books do not balance. */
+export function assertSound(w: GameState): void {
+  const bad = findBadNumbers(w);
+  if (bad.length) throw new Error(`Week ${w.tick}: ${bad.slice(0, 5).join('; ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}`);
+  for (const c of companiesOf(w)) assertBalanced(c.ledger);
+  assertCapitalConserved(w);
+}
+
 export type TickResult = { ok: true; state: GameState } | { ok: false; error: string };
 
 /**
@@ -19,10 +27,7 @@ export function tryAdvanceTick(s: GameState): TickResult {
   try {
     const state = cloneWorld(s);
     advanceTick(state);
-    const bad = findBadNumbers(state);
-    if (bad.length) return { ok: false, error: `Week ${state.tick}: ${bad.slice(0, 5).join('; ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}` };
-    for (const c of companiesOf(state)) assertBalanced(c.ledger);
-    assertCapitalConserved(state);
+    assertSound(state);
     return { ok: true, state };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }

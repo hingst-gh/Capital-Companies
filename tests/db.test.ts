@@ -39,7 +39,7 @@ describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);
 
   it('run once, and a second run does nothing', async () => {
-    expect(await tables()).toEqual(['companies', 'founders', 'orders', 'snapshots', 'ticks', 'worlds']);
+    expect(await tables()).toEqual(['accounts', 'companies', 'founders', 'orders', 'snapshots', 'ticks', 'worlds']);
     await createWorld(db, 1, E.newGame(1));
     expect(await migrate(db)).toEqual([]);
     expect((await loadWorld(db, 1)).state.tick).toBe(0);
@@ -108,6 +108,27 @@ describe('a world as rows', () => {
     expect(person.surveyLimit).toBe(5);
     expect(mine).not.toHaveProperty('surveyLimit');
     E.advance(s, 10); E.advance(back, 10);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
+  it('keeps what was sourced and made between two weeks with the company, and the first days and the record of wipes with the founder', () => {
+    const s = E.newGame(1);
+    E.advance(s, 3);
+    expect(E.build(s, 'M4', 0)).toBeNull();
+    expect(E.finishNow(s, { kind: 'building', id: s.facilities[0].id })).toBeNull();
+    expect(E.setMachineWant(s, s.facilities[0].id, 3)).toBeNull();
+    expect(E.sourceNow(s)).toBeNull();
+    s.account = { wipes: 1, lastWipeTick: 2 };
+    expect(s.early).toBeDefined();
+    expect(s.ahead!.length).toBeGreaterThan(0);
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    for (const k of ['early', 'ahead']) { expect(mine[k]).toBeDefined(); expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    expect(person.account).toEqual({ wipes: 1, lastWipeTick: 2 });
+    expect((person.founder as { welcomeUntil: number }).welcomeUntil).toBe(s.founder!.welcomeUntil);
+    expect(mine).not.toHaveProperty('account');
+    E.advance(s, 3); E.advance(back, 3);
     expect(packed(back) === packed(s)).toBe(true);
   });
 
@@ -305,6 +326,6 @@ describe('the browser game', () => {
     const src = new URL('../src/', import.meta.url).pathname;
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    expect(files.filter((f) => /from '(pg|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    expect(files.filter((f) => /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
   });
 });

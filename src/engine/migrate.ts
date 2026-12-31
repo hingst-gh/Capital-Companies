@@ -14,6 +14,7 @@ import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureGround } from './survey.ts';
 import { linkWorld } from './realm.ts';
+import { founderOf } from './skills.ts';
 import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -127,8 +128,14 @@ function upgradeCapital(s: GameState): void {
   if (!book.takeovers) delete book.takeovers;
 }
 
+/** Shape 5 to 6: the end of the founder's first days, which a game past them has had, and the account's record of wipes. */
+function upgradeWelcome(s: GameState): void {
+  founderOf(s).welcomeUntil ??= K.welcomeTicks;
+  s.account ??= { wipes: 0 };
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

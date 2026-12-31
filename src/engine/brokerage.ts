@@ -189,6 +189,25 @@ export function sellShares(s: GameState, key: string, n: number): string | null 
   return null;
 }
 
+/**
+ * Clears out the founder's portfolio, as when their account is wiped: everything is sold to the investors, and what they cannot or
+ * will not buy today is left to them for nothing, so that no share or bond is ever without a holder.
+ */
+export function releasePortfolio(s: GameState): void {
+  const p = portfolioOf(s), book = s.capital;
+  if (!book) return;
+  for (const [key, mine] of Object.entries(p.shares)) if (sellShares(s, key, mine.n) !== null) {
+    const x = listingOf(s, key)!;
+    x.held.pool += mine.n; x.held.personal -= mine.n; p.gains -= mine.cost;
+    delete p.shares[key];
+  }
+  for (const [id, mine] of Object.entries(p.bonds)) if (sellBond(s, Number(id), mine.face) !== null) {
+    const b = book.bonds.find((x) => x.id === Number(id))!;
+    b.held.pool += mine.face; b.held.personal -= mine.face; p.gains -= mine.cost;
+    delete p.bonds[Number(id)];
+  }
+}
+
 export interface ShareView {
   key: string; name: string; public: boolean; gradeName: string;
   shares: number;

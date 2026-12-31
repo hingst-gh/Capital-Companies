@@ -449,6 +449,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
 - [ ] 8. Server with scheduled tick and announced order cutoff
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
+  - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory
 - [ ] 9. Cloud setup
 
 

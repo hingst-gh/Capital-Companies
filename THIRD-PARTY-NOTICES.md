@@ -76,6 +76,12 @@ pg-connection-string, pg-pool, pg-protocol, pg-types, pgpass, postgres-array, po
 xtend (MIT), pg-int8 and split2 (ISC). Their license texts are in `node_modules/` after `npm install`, except that pg-types and pgpass
 name MIT in their `package.json` without a separate text; a copy of the server given to anyone must keep these notices.
 
+### Hono: hono 5.0.7 (MIT) and @hono/node-server 2.2.0 (MIT)
+
+hono: Copyright (c) 2021 - present, Yusuke Wada and Hono contributors. @hono/node-server: Copyright (c) 2022 - present, Yusuke Wada and
+Hono contributors. The HTTP server in `src/server/http`; neither brings other packages along. Their license texts are in
+`node_modules/` after `npm install`; a copy of the server given to anyone must keep these notices.
+
 ## Build and test tools, not shipped
 
 Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0),

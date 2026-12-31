@@ -19,6 +19,18 @@ export async function currentTick(q: Queryable, worldId: number): Promise<TickRo
     `select number, status, cutoff_at as "cutoffAt", resolves_at as "resolvesAt" from game.ticks where world_id = $1 and status <> 'published' order by number limit 1`, [worldId]))[0];
 }
 
+/** The first week that is not published, the time, and whether the week still takes orders. `now` stands in for the database's clock, in tests. */
+export async function currentWeek(q: Queryable, worldId: number, now?: Date): Promise<(TickRow & { now: Date; open: boolean }) | undefined> {
+  return (await q.query<TickRow & { now: Date; open: boolean }>(
+    `select number, status, cutoff_at as "cutoffAt", resolves_at as "resolvesAt", t.now, status = 'open' and (cutoff_at is null or t.now < cutoff_at) as open
+     from game.ticks, (select coalesce($2::timestamptz, clock_timestamp()) as now) t
+     where world_id = $1 and status <> 'published' order by number limit 1`, [worldId, now ?? null]))[0];
+}
+/** Keeps a week from being closed until the transaction ends. */
+export async function keepWeek(q: Queryable, worldId: number, number: number): Promise<void> {
+  await q.query('select 1 from game.ticks where world_id = $1 and number = $2 for share', [worldId, number]);
+}
+
 /** Starts the timetable of a world: opens its first week. */
 export async function openFirstTick(q: Queryable, worldId: number, times: { cutoffAt: Date; resolvesAt: Date }): Promise<void> {
   await q.query('insert into game.ticks (world_id, number, cutoff_at, resolves_at) select id, tick + 1, $2, $3 from game.worlds where id = $1', [worldId, times.cutoffAt, times.resolvesAt]);

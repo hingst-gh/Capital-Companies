@@ -151,7 +151,7 @@ function Invest({ s, openOrder, openCompany }: { s: GameState; openOrder: (o: Or
     </Screen>
   );
 }
-const Grade = ({ name }: { name: string }) => <span className={'mono ' + gradeTone(name)} style={{ fontSize: 11 }}>{name}</span>;
+export const Grade = ({ name }: { name: string }) => <span className={'mono ' + gradeTone(name)} style={{ fontSize: 11 }}>{name}</span>;
 function CompanyPanel({ s, c, onClose, openOrder, openCompany }: { s: GameState; c: E.CompanyRow; onClose: () => void; openOrder: (o: Order) => void; openCompany: OpenCompany }) {
   const v = E.shareView(s, c.key), mine = E.portfolioView(s).shares.find((x) => x.key === c.key);
   return (

@@ -15,7 +15,7 @@ import * as E from '../engine/index.ts';
 import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 import { SAVE_KEY } from './device.ts';
-import { CompanyButton, CompanyPage } from './Company.tsx';
+import { CompanyPage } from './Company.tsx';
 import type { CompanyLink, OpenCompany } from './Company.tsx';
 import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
@@ -23,6 +23,7 @@ import { MeScreens } from './MeScreens.tsx';
 import { GearIcon, Settings } from './Settings.tsx';
 import { Badge, Chev, ExecRead, gradeTone, setExact } from './kit.tsx';
 import { Freight } from './Freight.tsx';
+import { Rivals } from './Rivals.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { homeDistrict } from '../data/land.ts';
@@ -1142,11 +1143,8 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'>('PRICES');
-  const [rivalOpen, setRivalOpen] = useState<number | null>(null);
   const rivals = E.computersOf(s);
   const staff = (c: GameState, city?: number) => c.facilities.reduce((a, f) => a + (city === undefined || (f.city ?? 0) === city ? E.headcount(f) : 0), 0);
-  const sitesOf = (c: GameState) => c.facilities.reduce((a, f) => a + E.countOf(f), 0);
-  const or = rivalOpen !== null ? rivals[rivalOpen] : undefined;
   const [cityOpen, setCityOpen] = useState<number | null>(null);
   const T = tunedRecipes();
   const econ = E.economyOf(s);
@@ -1183,37 +1181,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           </div>
         </>
       )}
-      {view === 'RIVALS' && (
-        <>
-          <Sec title="Computer-run companies" right="last 12 months" />
-          <div className="tw"><table className="t">
-            <thead><tr><th scope="col">Company</th><th scope="col">Sites</th><th scope="col">Staff</th><th scope="col">Sales</th><th scope="col">Profit</th></tr></thead>
-            <tbody>{rivals.map((c, i) => {
-              const inc = E.trailing(c, 48).income;
-              return (
-                <tr key={c.id} className="tap" onClick={() => setRivalOpen(i)}>
-                  <th scope="row"><span style={{ fontWeight: 600 }}>{E.nameOf(c)}</span></th>
-                  <td>{sitesOf(c).toLocaleString()}</td><td>{Math.round(staff(c)).toLocaleString()}</td><td>{k(inc.revenue)}</td><td className={inc.netIncome >= 0 ? 'good' : 'bad'}>{k(inc.netIncome)}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-          <p className="sub pad">These companies follow the same rules as yours: they build, hire, pay wages and tax, and sell to the same households. They add buildings where sales are strong and close them where output sits idle. For now they make only what households buy and get their inputs from the exchange.</p>
-        </>
-      )}
-      {or && (
-        <Sheet title={E.nameOf(or)} onClose={() => setRivalOpen(null)}>
-          <CompanyButton onClick={() => openCompany({ key: E.keyOf(or), from: 'RIVALS', start: 'total' })} />
-          {(() => { const st = E.trailing(or, 48); return <>
-            <div className="kv"><span>Sales, 12 months</span><span>{k(st.income.revenue)}</span></div>
-            <div className="kv"><span>Profit after tax, 12 months</span><span>{k(st.income.netIncome)}</span></div>
-            <div className="kv"><span>Cash</span><span>{k(or.ledger.cash)}</span></div>
-            <div className="kv"><span>Buildings at cost</span><span>{k(or.ledger.ppe)}</span></div>
-          </>; })()}
-          <div className="lbl" style={{ marginTop: 10 }}>What it makes · sites · ask vs market</div>
-          {or.facilities.map((f) => <div className="kv" key={f.id}><span>{RECIPES[f.recipe].name}, {cityName(s, f.city)}</span><span>{E.countOf(f).toLocaleString()} · {pct(f.lastUtil)} busy · {dpct(E.policyOf(or, f.recipe).askOffset) || '0.0%'}</span></div>)}
-        </Sheet>
-      )}
+      {view === 'RIVALS' && <Rivals s={s} openCompany={openCompany} />}
       {oc && oe && (
         <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
           <div className="lbl">Jobs · weekly pay</div>

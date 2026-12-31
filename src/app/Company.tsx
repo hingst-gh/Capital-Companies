@@ -15,7 +15,7 @@ export type OpenCompany = (link: CompanyLink) => void;
 type Tab = 'SUMMARY' | 'INCOME' | 'BALANCE' | 'CASH FLOW';
 const TABS: Tab[] = ['SUMMARY', 'INCOME', 'BALANCE', 'CASH FLOW'];
 /** Names that fit a strip cell. */
-const SHORT_INDUSTRY: Partial<Record<IndustryDomain, string>> = { MANUFACTURING_LOGISTICS: 'Mfg', MEDIA_CREATIVE_RETAIL: 'Retail' };
+export const SHORT_INDUSTRY: Partial<Record<IndustryDomain, string>> = { MANUFACTURING_LOGISTICS: 'Mfg', MEDIA_CREATIVE_RETAIL: 'Retail' };
 
 /** The way in, for a panel or a sheet about a company. */
 export function CompanyButton({ onClick }: { onClick: () => void }) {

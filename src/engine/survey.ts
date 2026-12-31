@@ -25,7 +25,7 @@ import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
 import type { GameState, Plot, Survey, Tenure } from './state.ts';
-import { badCity, badProduct } from './validate.ts';
+import { badCity, badList, badNumber, badProduct, badTenure } from './validate.ts';
 
 // --- What there is to find -----------------------------------------------------------------
 
@@ -142,11 +142,11 @@ export function surveyBlock(s: GameState): string | null {
 export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1): string | null {
   const wrong = badCity(s, city) ?? badProduct(id);
   if (wrong) return wrong;
-  if (!s.cities?.[city]) return 'No such city';
   if (!canSurvey(id)) return 'Only farmland and deposits can be surveyed';
   if (!Number.isInteger(plots) || plots < 1) return 'Enter how many plots to survey';
-  const limit = surveyLimitOf(s), busy = surveyBlock(s), cost = surveyCost(id, plots);
+  const limit = surveyLimitOf(s), busy = surveyBlock(s);
   if (plots > limit) return `A round can hold ${limit} plot${limit > 1 ? 's' : ''} at most`;
+  const cost = surveyCost(id, plots); // adds up plot by plot, so only once the number is known to be small
   if (busy) return busy;
   if (!pay(s, cost)) return shortOf(cost);
   post(s.ledger, { surveys: cost, cash: -cost }, s.cf, 'investing');
@@ -183,7 +183,8 @@ export function reviewCost(s: GameState, takes: { id: number; tenure: Tenure }[]
  * money does not reach, the round stays open.
  */
 export function reviewSurvey(s: GameState, takes: { id: number; tenure: Tenure }[] = []): string | null {
-  const finds = surveyFinds(s);
+  const wrong = badList(takes, { id: badNumber, tenure: badTenure }), finds = surveyFinds(s);
+  if (wrong) return wrong;
   if (!finds.length) return s.surveys?.length ? surveyBlock(s) : 'No survey to review';
   if (new Set(takes.map((t) => t.id)).size !== takes.length || takes.some((t) => !finds.some((x) => x.id === t.id))) return 'No such find';
   for (const t of takes) { const x = finds.find((y) => y.id === t.id)!, bad = landError(s, x.city, homeDistrict(x.recipe), t.tenure); if (bad) return bad; }

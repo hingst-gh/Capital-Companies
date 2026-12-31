@@ -116,7 +116,12 @@ const ORDERS: Record<string, Order | Order[]> = {
   payTaxes: { args: () => [], prepare: (s) => { E.post(s.ledger, { incomeTax: 1000_00, taxesDuePriorYear: -1000_00 }); } },
   renameCompany: { args: () => ['Some Name'], text: true },
   buyPlot: [plain(0, 'downtown', 5, 'buy'), plain(0, 'downtown', 5, 'rent')], sellPlot: { args: (s) => [s.plots![0].id] },
-  surveyLand: plain(0, 'M1'), claimSurvey: { args: (s) => [s.surveys![0].id, 'rent'] }, dropSurvey: { args: (s) => [s.surveys![0].id] },
+  // The world has a round that waits for its review, which has to be closed before the next.
+  surveyLand: { args: () => [0, 'M1', 2], prepare: (s) => { E.reviewSurvey(s); } },
+  reviewSurvey: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.surveys!.map((x) => ({ id: x.id, tenure }))] })),
+  takeListed: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.listed![0].id, tenure], prepare: (s) => { E.reviewSurvey(s); } })),
+  askForPlot: { args: (s) => [s.plots![0].id, 50_000_00] },
+  buyOffer: { args: (s) => [1, s.rivals![0].plots![0].id], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
   openTerminal: [plain('airport', 1, { levels: 2, tenure: 'rent' }), plain('airport', 1, { levels: 2, tenure: 'buy' })],
   expandTerminal: { args: (s) => [E.terminalsOf(s)[0].id, 2, 'rent'] }, closeTerminal: { args: (s) => [E.terminalsOf(s)[0].id] },
   openLane: plain('air', 0, 2), closeLane: { args: (s) => [E.lanesOf(s)[0].id] },
@@ -130,7 +135,8 @@ const ORDERS: Record<string, Order | Order[]> = {
 };
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
 const NOT_ORDERS = [
-  'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal',
+  'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'offerRefusal', 'surveyBlock',
+  'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the seller by number in `buyOffer`
   'injectForShares', 'payDividendProRata', // steps of `inject` and `payDividend`, which check the amount
   'sellToBidder', // off (`F.aiTakeovers`); tested by itself below
 ];
@@ -143,14 +149,14 @@ function variants(args: unknown[]): { args: unknown[]; good: unknown; bad: unkno
   const out: { args: unknown[]; good: unknown; bad: unknown }[] = [];
   const spots = (x: unknown, rebuild: (v: unknown) => unknown[]): void => {
     for (const bad of HOSTILE) out.push({ args: rebuild(bad), good: x, bad });
-    if (typeof x === 'object' && x !== null) for (const [k, v] of Object.entries(x)) spots(v, (y) => rebuild({ ...x, [k]: y }));
+    if (typeof x === 'object' && x !== null) for (const [k, v] of Object.entries(x)) spots(v, (y) => rebuild(Array.isArray(x) ? x.map((z, i) => (String(i) === k ? y : z)) : { ...x, [k]: y }));
   };
   args.forEach((x, i) => spots(x, (v) => args.map((a, j) => (j === i ? v : a))));
   return out;
 }
-/** A value no order may take here: the wrong type, or a number that is none. Leaving something out, and null, may be fine. */
+/** A value no order may take here: the wrong type, or a number that is none. Leaving something out, null, and an empty list in place of a list may be fine. */
 const mustRefuse = (good: unknown, bad: unknown, text?: boolean): boolean => bad !== undefined && bad !== null
-  && (typeof bad !== typeof good || Array.isArray(bad) || (typeof bad === 'number' && !Number.isFinite(bad)) || (typeof bad === 'string' && !text));
+  && (typeof bad !== typeof good || (Array.isArray(bad) && !(Array.isArray(good) && !bad.length)) || (typeof bad === 'number' && !Number.isFinite(bad)) || (typeof bad === 'string' && !text));
 
 let world: GameState | null = null, listed: GameState | null = null;
 const fresh = (o: Order): GameState => {

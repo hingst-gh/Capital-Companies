@@ -280,7 +280,7 @@ describe('the public list', () => {
     E.advance(seller, 10); E.advance(buyer, 10);
     const p = seller.plots![0], paid = p.cost, fee = p.find!.fee!, find = { recipe: p.find!.recipe, grade: p.find!.grade, reserve: p.find!.reserve };
     expect(E.buyFromCompany(buyer, seller, p.id)).toMatch(/No longer/);
-    for (const bad of [0, -5, NaN, 1.5]) expect(E.askForPlot(seller, p.id, bad)).toMatch(/price/);
+    for (const bad of [0, -5, NaN, 1.5]) expect(E.askForPlot(seller, p.id, bad)).toMatch(/^Enter a (price|number)$/);
     const ask = paid + fee + 12_345_67;
     expect(E.askForPlot(seller, p.id, ask)).toBeNull();
     expect(E.plotsForSale([buyer, seller])).toEqual([{ seller, plot: p }]);

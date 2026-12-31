@@ -12,7 +12,7 @@ import { post } from './ledger.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
-import { badCents, badCity, badNumber } from './validate.ts';
+import { badCents, badCity, badNumber, badTenure } from './validate.ts';
 
 /** Makes sure an amount is in cash, drawing on the credit line for what is missing. False when there is not enough of either. */
 export function pay(s: GameState, amount: number): boolean {
@@ -28,9 +28,10 @@ export function shortOf(cost: number): string { return `Not enough cash or credi
 
 /** Why land cannot be taken this way here, or null when it can. */
 export function landError(s: GameState, city: number, district: DistrictId, tenure: Tenure): string | null {
-  if (!s.cities?.[city]) return 'No such city';
+  const wrong = badCity(s, city) ?? badTenure(tenure);
+  if (wrong) return wrong;
   if (!DISTRICT_IDS.includes(district) || !districtOf(s, city, district)) return 'This city has no such district';
-  if (tenure === 'buy' ? !LAND.allowBuy : tenure === 'rent' ? !LAND.allowRent : true) return tenure === 'buy' ? 'Land can only be rented' : 'Land can only be bought';
+  if (tenure === 'buy' ? !LAND.allowBuy : !LAND.allowRent) return tenure === 'buy' ? 'Land can only be rented' : 'Land can only be bought';
   return null;
 }
 
@@ -149,6 +150,8 @@ export function askForPlot(s: GameState, id: number, price: number | null): stri
   const p = s.plots?.find((x) => x.id === id);
   if (!p) return 'No such plot';
   if (price === null) { delete p.ask; return null; }
+  const wrong = badCents(price);
+  if (wrong) return wrong;
   if (p.owned <= 0 || p.rented > 0) return 'Rented land cannot be sold on';
   if (!Number.isSafeInteger(price) || price <= 0) return 'Enter a price';
   p.ask = price;

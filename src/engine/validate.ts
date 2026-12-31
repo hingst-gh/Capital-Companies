@@ -21,6 +21,8 @@ export const badCents = upTo(MAX_ORDER_CENTS);
 export const badUnitPrice = upTo(MAX_UNIT_CENTS);
 export const badSwitch: Check = (x) => (typeof x === 'boolean' ? null : 'Choose on or off');
 export const badChoice = (among: readonly unknown[]): Check => (x) => (among.includes(x) ? null : 'No such choice');
+/** How land is taken. */
+export const badTenure = badChoice(['buy', 'rent']);
 /** Null clears the setting. */
 export const orNull = (check: Check): Check => (x) => (x === null ? null : check(x));
 export const badProduct: Check = (x) => (typeof x === 'string' && Object.hasOwn(RECIPES, x) ? null : 'No such product');
@@ -31,6 +33,16 @@ export function badFields(x: unknown, checks: Record<string, Check>): string | n
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return 'These settings cannot be read';
   for (const [key, check] of Object.entries(checks)) {
     const v = (x as Record<string, unknown>)[key], bad = v === undefined ? null : check(v);
+    if (bad) return bad;
+  }
+  return null;
+}
+
+/** Checks a list: every entry has to be an object whose fields, all of them, pass. */
+export function badList(x: unknown, checks: Record<string, Check>): string | null {
+  if (!Array.isArray(x)) return 'This list cannot be read';
+  for (const one of x) {
+    const bad = badFields(one, checks) ?? (Object.keys(checks).some((k) => one[k] === undefined) ? 'This list has a gap' : null);
     if (bad) return bad;
   }
   return null;

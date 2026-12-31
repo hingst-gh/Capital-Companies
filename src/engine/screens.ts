@@ -725,14 +725,16 @@ export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure 
 }
 /** Why the company cannot take a find from the public list now, or null. */
 export const listedRefusal = (s: GameState, id: number, tenure: Tenure): string | null => takeListed(landTrial(s), id, tenure);
+/** The company with this number in the realm, if there is one. Text or a list that reads like a number is none. */
+const sellerIn = (s: GameState, n: unknown): GameState | undefined => (Number.isInteger(n) ? companiesOf(s)[n as number] : undefined);
 /** Why the company cannot buy this land of another company now, or null. `seller` counts the companies of the realm as `landView` does. */
 export function offerRefusal(s: GameState, seller: number, id: number): string | null {
-  const from = companiesOf(s)[seller];
+  const from = sellerIn(s, seller);
   return from ? buyFromCompany(landTrial(s), from === s ? from : landTrial(from), id) : 'No longer for sale';
 }
 /** Buys land another company offers in the public list. */
 export function buyOffer(s: GameState, seller: number, id: number): string | null {
-  const from = companiesOf(s)[seller];
+  const from = sellerIn(s, seller);
   return from ? buyFromCompany(s, from, id) : 'No longer for sale';
 }
 /** What asking a price for empty land would mean: the gain or loss before tax if another company pays it, and what the city would pay instead is in `saleProceeds`. */

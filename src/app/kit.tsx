@@ -11,7 +11,7 @@ import type { ExecRole } from '../engine/index.ts';
 
 export type Act = (r: string | null) => void;
 /** The settings these screens read and write. */
-export interface KitPrefs { notes: boolean; fin: string; ops: string; me?: string; /** Whole dollars instead of $396.6k. */ exact?: boolean; /** Game date of the last saved copy. */ copySaved?: string }
+export interface KitPrefs { notes: boolean; fin: string; ops: string; me?: string; /** Whole dollars instead of $396.6k. */ exact?: boolean; /** Game date of the last saved copy. */ copySaved?: string; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share' }
 export type SetUi = (p: Partial<KitPrefs>) => void;
 
 // --- numbers ------------------------------------------------------------------------------------------------

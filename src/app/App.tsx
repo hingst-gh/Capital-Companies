@@ -15,6 +15,8 @@ import * as E from '../engine/index.ts';
 import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 import { SAVE_KEY } from './device.ts';
+import { CompanyButton, CompanyPage } from './Company.tsx';
+import type { CompanyLink, OpenCompany } from './Company.tsx';
 import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
@@ -49,7 +51,7 @@ function dpct(x: number): string {
 }
 
 // --- persistence ------------------------------------------------------------------------
-interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product'; /** ME sub-tab, exact numbers, and the game date of the last saved copy. */ me?: string; exact?: boolean; copySaved?: string }
+interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product'; /** ME sub-tab, exact numbers, and the game date of the last saved copy. */ me?: string; exact?: boolean; copySaved?: string; figures?: 'total' | 'share' }
 const DEFAULT_UI: UiPrefs = { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] };
 function loadJson<T>(key: string): T | null {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
@@ -123,6 +125,8 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const [auto, setAuto] = useState(0);
   const [tuning, setTuning] = useState(false);
   const [settings, setSettings] = useState(false);
+  /** The company looked up. Its page covers the screen the player came from, which stays as it was. */
+  const [company, setCompany] = useState<CompanyLink | null>(null);
   setExact(!!ui.exact);
 
   const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
@@ -133,7 +137,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
     commit();
   };
   /** Puts another game in place of this one. */
-  const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setTab('brief'); setUi({ copySaved: undefined }); commit(); };
+  const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setCompany(null); setTab('brief'); setUi({ copySaved: undefined }); commit(); };
   useEffect(() => { window.claude?.hot?.snapshot(() => ({ game: game.current })); }, []);
   useEffect(() => { if (!auto) return; const t = setInterval(() => step(1), auto); return () => clearInterval(t); });
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
@@ -157,16 +161,19 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
         <button className={'cbtn' + (auto ? ' on' : '')} onClick={() => setAuto(auto === 0 ? 800 : auto === 800 ? 200 : 0)}>{auto === 0 ? 'AUTO' : auto === 800 ? '1×' : '4×'}</button>
         <button className="cbtn" onClick={() => setTuning(true)}>TUNE</button>
       </div>
+      {company && <CompanyPage key={company.key} s={s} link={company} ui={ui} setUi={setUi} act={act} back={() => setCompany(null)} />}
+      <div style={{ display: company ? 'none' : 'contents' }}>
       {tab === 'brief' && <Brief s={s} ui={ui} setUi={setUi} open={openException} go={setTab} />}
       {tab === 'ops' && (site !== null && s.facilities.some((f) => f.id === site)
         ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
         : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
-      {tab === 'mkts' && <Markets s={s} act={act} />}
+      {tab === 'mkts' && <Markets s={s} act={act} openCompany={setCompany} />}
       {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} />}
-      {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} />}
+      {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} openCompany={setCompany} />}
+      </div>
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
-        {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => { setTab(key); if (key === 'ops') setSite(null); }}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
+        {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => { setTab(key); setCompany(null); if (key === 'ops') setSite(null); }}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
       {settings && <Settings s={s} ui={ui} setUi={setUi} act={act} load={swap} newGame={() => swap(fresh())} onClose={() => setSettings(false)} />}
       {tuning && <Tuning onClose={() => { setTuning(false); commit(); }} />}
@@ -506,6 +513,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           {e.rent > 0 && <div className="kv"><span>Land rent</span><span>{k(-e.rent)}</span></div>}
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
           <div className="kv"><span>Return on what it costs, a year</span><span>{pct(e.roic, 1)}</span></div>
+          {e.earlyPremium ? <p className="sub" style={{ margin: '6px 0 0' }}>Nobody else in the realm makes this yet. Until a competitor opens, usually about two years after the first sale, you can ask about {pct(e.earlyPremium)} more than this preview assumes.</p> : null}
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
           <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
@@ -1130,7 +1138,7 @@ function Spark({ data }: { data: number[] }) {
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * 48},${15 - ((v - lo) / span) * 14}`).join(' ');
   return <svg width="48" height="16" aria-hidden="true"><polyline points={pts} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
 }
-function Markets({ s, act }: { s: GameState; act: Act }) {
+function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany: OpenCompany }) {
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'>('PRICES');
@@ -1195,6 +1203,7 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
       )}
       {or && (
         <Sheet title={or.ai!.name} onClose={() => setRivalOpen(null)}>
+          <CompanyButton onClick={() => openCompany({ key: E.keyOf(or), from: 'RIVALS', start: 'total' })} />
           {(() => { const st = E.trailing(or, 48); return <>
             <div className="kv"><span>Sales, 12 months</span><span>{k(st.income.revenue)}</span></div>
             <div className="kv"><span>Profit after tax, 12 months</span><span>{k(st.income.netIncome)}</span></div>

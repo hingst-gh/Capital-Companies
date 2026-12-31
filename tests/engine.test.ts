@@ -216,18 +216,25 @@ describe('balance', () => {
     const capex = RECIPES.M25.baseFacilityCapexCents, opts = { personalCash: capex * 3, injection: capex * 2, spans: 1000 };
     const base = strategies.standalone('M25');
     const ratios: number[] = [];
-    let before = 0;
+    let before = 0, contested = 0, early: number | undefined;
     const calm = runBot('calm', (s) => {
-      if (s.tick === 0) before = estimateOf(s, 'M25', 1, 100, true, 0, 0).weeklyRevenue;
+      if (s.tick === 0) {
+        const e = estimateOf(s, 'M25', 1, 100, true, 0, 0);
+        before = e.weeklyRevenue; early = e.earlyPremium;
+        const rival = estimateOf({ ...s, realmMakers: { ...s.realmMakers, M25: true } }, 'M25', 1, 100, true, 0, 0);
+        contested = rival.weeklyRevenue; expect(rival.earlyPremium).toBeUndefined();
+      }
       base(s);
       if (s.tick >= 6) ratios.push(priceOf(s, 'M25') / fundamental('M25', s.tick + 1));
     }, 30, opts).state;
     // Its own sales are not read as a shortage: the going price stays at the catalog price, where it used to climb a fifth.
     for (const r of ratios) { expect(r).toBeGreaterThan(0.95); expect(r).toBeLessThan(1.02); }
     expect(calm.facilities[0].lastUtil).toBeGreaterThan(0.95);
-    // And the preview before building already counts what a maker gets over that price.
+    // The preview before building counts only that price, the same as when a rival makes the good, and names the passing premium apart.
+    expect(early).toBeCloseTo(K.importParityPremium, 9);
+    expect(before).toBe(contested);
     const made = (tunedRecipes().M25.capacityMilli / 1000) * priceOf(calm, 'M25');
-    expect(before / made).toBeGreaterThan(1.15);
+    expect(before / made).toBeGreaterThan(0.95); expect(before / made).toBeLessThan(1.1);
     // Asking half as much again used to sell everything; now it sells nothing.
     let sold = 0;
     runBot('greedy', (s) => { base(s); if (s.tick === 10) setAskOffset(s, 'M25', 0.5); if (s.tick >= 14) sold += s.flows.M25?.sold ?? 0; }, 24, opts);

@@ -213,7 +213,7 @@ export interface ProductPolicy {
   pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Part of `sold` that the government bought. It moves no market price. */ gov?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }

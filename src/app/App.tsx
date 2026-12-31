@@ -1212,6 +1212,7 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
           <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
           <div className="kv"><span>Other employers · government</span><span>{Math.round(oe.otherJobs[0] + oe.otherJobs[1] + oe.otherJobs[2]).toLocaleString()} · {Math.round(oe.governmentJobs[0] + oe.governmentJobs[1] + oe.governmentJobs[2]).toLocaleString()}</span></div>
           <div className="kv"><span>Jobless benefit, a week</span><span>{k(oe.benefit)}</span></div>
+          <div className="kv"><span>Government bought here this week{Object.keys(oe.govBought ?? {}).length ? `: ${(Object.entries(oe.govBought!) as [ProductId, number][]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => RECIPES[id].name).join(', ')}` : ''}</span><span>{k(Object.values(oe.govBought ?? {}).reduce((a, b) => a + b, 0))}</span></div>
           <div className="kv"><span>Company owners · their income a week</span><span>{Math.round((oe.groups ?? []).reduce((a, g) => a + (OWNER_CLASSES.has(g.cls ?? '') ? g.people : 0), 0)).toLocaleString()} · {k(oe.ownerIncome ?? 0)}</span></div>
           <CityLand s={s} city={oc.id} />
           <div className="lbl" style={{ marginTop: 10 }}>Where households spend · share of spending</div>

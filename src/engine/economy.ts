@@ -52,6 +52,8 @@ export interface CityEconomy {
   demand: Partial<Record<ProductId, number>>;
   /** Units the player sold into this city this week (products that cannot be shipped). */
   sold: Partial<Record<ProductId, number>>;
+  /** What the government spent on goods here this week, by product, freight included, in cents. */
+  govBought?: Partial<Record<ProductId, number>>;
   /** The city's households by income group, richest first: how many, how well off, and what each will spend on every product. */
   groups?: HouseholdGroup[];
 }
@@ -70,7 +72,7 @@ export function shelfRef(good: ProductId): number {
   return RECIPES[good].referenceUnitPriceCents * (1 + K.retailMarkupRef);
 }
 
-export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number; /** capital-markets: restart grants to founders whose company failed, less what came back. */ grantsPaid?: number }
+export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number; /** capital-markets: restart grants to founders whose company failed, less what came back. */ grantsPaid?: number; /** Goods bought from companies, and the freight on them, in cents to date. */ purchases?: number; purchaseFreight?: number; /** This week's buying over all cities: milli-units, and cents paid to sellers and carriers. */ week?: Partial<Record<ProductId, { qty: number; paid: number; freight: number }>> }
 
 export function newCities(seed: number, count = K.startingCities): City[] {
   return generateCities(seed, count, K.cities);

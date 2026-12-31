@@ -334,6 +334,12 @@ export const K = {
   /** The number of owner households moves by at most this share of itself a week, or by this share of the city's people where that is more. */
   ownerMaxWeeklyChange: 0.01,
   ownerMinStepShare: 0.0003,
+  // --- government buying (same plan; the basket is in government.ts) ---
+  /** Share of the household saving that leaves the game which the government spends on goods, city by city. What it does not spend lapses. */
+  govBuyShare: 0.05,
+  /** The most it pays, against the going price and against the catalog price, both for the quality. The price of an import is a limit too. */
+  govCeilingOverGoing: 1.1,
+  govCeilingOverRef: 1.5,
   /** Share of every city's people who work for the government. */
   governmentShare: 0.15,
   /**

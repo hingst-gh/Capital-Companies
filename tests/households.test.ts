@@ -2,8 +2,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { F } from '../src/data/finance.ts';
-import { HOUSEHOLD_CLASSES, setHouseholdClasses } from '../src/data/households.ts';
+import { GOVERNMENT_BASKET } from '../src/data/government.ts';
+import { HOUSEHOLD_CLASSES, isConsumerProduct, setHouseholdClasses } from '../src/data/households.ts';
 import type { HouseholdClass } from '../src/data/households.ts';
+import { RECIPES } from '../src/data/recipes.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -137,21 +140,121 @@ describe('company owners', () => {
   });
 });
 
+describe('government buying', () => {
+  const basket = Object.keys(GOVERNMENT_BASKET) as ProductId[];
+  /** A founder with one building of a product, run by the plain scripted player. */
+  const maker = (id: ProductId, ticks: number, each: (s: GameState) => void = () => {}): GameState => {
+    const capex = RECIPES[id].baseFacilityCapexCents, base = E.strategies.standalone(id);
+    return E.runBot(id, (s) => { base(s); each(s); }, ticks, { personalCash: capex * 3, injection: capex * 2, spans: 1000 }).state;
+  };
+  const bought = (s: GameState, id: ProductId): number => s.gov!.week?.[id]?.qty ?? 0;
+
+  it('buys only storable goods that households do not', () => {
+    for (const id of basket) { expect(RECIPES[id].storable).toBe(true); expect(isConsumerProduct(id)).toBe(false); }
+  });
+
+  it('spends no more than its budget, all of it with sellers and carriers, and stays a small customer', () => {
+    const s = E.newGame(1), made: Partial<Record<ProductId, number>> = {}, got: Partial<Record<ProductId, number>> = {};
+    // In the first months makers have nothing to spare and the government goes without.
+    E.advance(s, 72);
+    let paid = 0, freight = 0;
+    const was = { ...s.gov! };
+    for (let i = 0; i < 24; i++) {
+      E.advanceTick(s);
+      let here = 0;
+      for (const e of s.econ!) {
+        const spent = sum(Object.values(e.govBought!), (n) => n);
+        // The budget is worked out from the week's saving, which the week does not change afterwards.
+        expect(spent).toBeLessThanOrEqual(K.govBuyShare * (1 - F.poolSavingsShare) * e.spending.saved);
+        here += spent;
+      }
+      const week = Object.values(s.gov!.week!);
+      expect(sum(week, (w) => w.paid + w.freight)).toBe(here);
+      paid += sum(week, (w) => w.paid); freight += sum(week, (w) => w.freight);
+      for (const id of basket) {
+        // Every unit it took is a unit some company sold it.
+        expect(sum(E.companiesOf(s), (c) => c.flows[id]?.gov ?? 0)).toBe(bought(s, id));
+        got[id] = (got[id] ?? 0) + bought(s, id); made[id] = (made[id] ?? 0) + sum(s.rivals!, (c) => c.flows[id]?.produced ?? 0);
+      }
+    }
+    expect(s.gov!.purchases! - was.purchases!).toBe(paid);
+    expect(s.gov!.purchaseFreight! - was.purchaseFreight!).toBe(freight);
+    for (const id of ['E5', 'M4', 'M15'] as const) {
+      expect(got[id]! / made[id]!, id).toBeGreaterThan(0.02);
+      expect(got[id]! / made[id]!, id).toBeLessThan(0.12);
+    }
+    checkBooks(s);
+  }, 60_000);
+
+  it('pays sellers in cash exactly what it spends', () => {
+    // Steel is bought by the government alone (its makers use the rest themselves), so its sales are the whole of the flow.
+    const s = E.newGame(1);
+    E.advance(s, 60);
+    const sellers = s.rivals!.filter((c) => c.flows.M4?.gov);
+    expect(sellers.length).toBeGreaterThan(0);
+    for (const c of sellers) expect(c.flows.M4!.gov).toBe(c.flows.M4!.sold);
+    expect(sum(sellers, (c) => c.flows.M4!.revenue)).toBe(s.gov!.week!.M4!.paid);
+  });
+
+  it('gives the same result every time', () => {
+    const run = () => { const s = E.newGame(3); E.payOwners(s, 10_000_000_000); E.advance(s, 30); return JSON.stringify(E.packState(s)); };
+    expect(run()).toBe(run());
+  }, 60_000);
+
+  it('buys from the only maker of a good, but never above what an import costs', () => {
+    let sold = 0;
+    const s = maker('M25', 24, (x) => { sold += bought(x, 'M25'); });
+    expect(sold).toBeGreaterThan(0);
+    const q = s.inv.M25?.quality ?? 50, going = E.priceOf(s, 'M25'), ref = RECIPES.M25.referenceUnitPriceCents;
+    expect(E.governmentCeiling(s, 'M25', q)).toBeLessThanOrEqual(K.importMarkup * Math.min(going, ref) * E.qualityMult('M25', q));
+    // Half as much again used to be the exploit: nobody buys at that price, the government included.
+    let greedy = 0;
+    maker('M25', 24, (x) => { if (x.tick === 10) E.setAskOffset(x, 'M25', 0.5); if (x.tick >= 14) greedy += (x.flows.M25?.sold ?? 0) + bought(x, 'M25'); });
+    expect(greedy).toBe(0);
+  }, 60_000);
+
+  it('cannot be led up in price: a seller who asks more every week drops out, and the going price does not follow', () => {
+    for (const id of ['M4', 'M25'] as const) {
+      const start = 12, prices: number[] = [], over: boolean[] = [];
+      let took = 0, early = 0;
+      const calm: number[] = [];
+      maker(id, 50, (x) => { if (x.tick >= start) calm.push(E.priceOf(x, id)); });
+      maker(id, 50, (x) => {
+        if (x.tick < start) return;
+        const h = x.inv[id], unit = x.flows[id]?.avgPrice ?? 0;
+        if (over.at(-1)) took += x.flows[id]?.gov ?? 0; else early += x.flows[id]?.gov ?? 0;
+        E.setAskPrice(x, id, Math.round(RECIPES[id].referenceUnitPriceCents * (0.95 + 0.03 * (x.tick - start))));
+        prices.push(E.priceOf(x, id));
+        // What it will ask from next week on, against the ceiling with a little to spare for a week's drift.
+        const ask = x.policy[id]!.askPrice ?? unit;
+        over.push(ask > 1.05 * E.governmentCeiling(x, id, h?.quality ?? 50));
+      });
+      expect(over.at(-1)).toBe(true);
+      // Companies take all the steel a small maker has while it is cheap; the trucks have no such customers.
+      if (id === 'M25') expect(early).toBeGreaterThan(0);
+      expect(took, id).toBe(0);
+      expect(prices.at(-1)! / calm.at(-1)!, id).toBeLessThan(1.02);
+    }
+  }, 60_000);
+});
+
 describe('older saves', () => {
   it('load without the new records and run on', () => {
     const s = E.newGame(1);
     E.advance(s, 3);
     const old = JSON.parse(JSON.stringify(E.packState(s))) as GameState;
     delete old.owners;
-    for (const e of old.econ!) { delete e.ownerIncome; for (const g of e.groups!) delete g.cls; }
+    for (const k of ['purchases', 'purchaseFreight', 'week'] as const) delete old.gov![k];
+    for (const e of old.econ!) { delete e.ownerIncome; delete e.govBought; for (const g of e.groups!) delete g.cls; }
     E.upgradeSave(old);
     expect(old.owners!.length).toBe(old.cities!.length);
     const again = JSON.stringify(old);
     expect(JSON.stringify(E.upgradeSave(old))).toBe(again);
     E.ensureHouseholds(old);
     expect(JSON.stringify(old)).toBe(again);
-    E.advance(old, 3);
+    E.advance(old, 40);
     checkBooks(old);
+    expect(old.gov!.purchases).toBeGreaterThan(0);
     // The records are saved once, not with every company.
     expect(E.packState(old).rivals!.every((r) => r.owners === undefined)).toBe(true);
   });

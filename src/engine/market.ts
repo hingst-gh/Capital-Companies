@@ -69,13 +69,13 @@ export function refreshPrices(s: GameState): void {
   for (const id of ALL_PRODUCT_IDS) {
     let sold = 0, bought = 0;
     // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
-    for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold; bought += fl.bought; } }
+    for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
     const joint = !!s.rivals?.length && !!s.offered;
     if (joint && s.realmMakers?.[id]) {
       // Someone in the realm makes this: the price is what it really sold for, restated at standard quality.
       let qty = 0, norm = 0;
-      for (const c of companies) { const fl = c.flows[id]; if (fl) { qty += fl.sold; norm += fl.norm ?? 0; } }
+      for (const c of companies) { const fl = c.flows[id]; if (fl) { qty += fl.sold - (fl.gov ?? 0); norm += fl.norm ?? 0; } }
       // What a maker used itself changed hands too, inside the company, at the price it asks. Without it a good that is mostly
       // used by its own makers would be priced by a handful of outside sales alone.
       for (const c of companies) {

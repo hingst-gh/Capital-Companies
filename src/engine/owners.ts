@@ -23,6 +23,7 @@ export interface OwnerCity {
 export function ensureHouseholds(s: GameState): void {
   const rows = (s.owners ??= []), cities = s.cities?.length ?? 0;
   while (rows.length < cities) rows.push({ people: 0, income: 0, purse: 0, received: 0, paid: 0, drawn: 0 });
+  if (s.gov) { s.gov.purchases ??= 0; s.gov.purchaseFreight ??= 0; s.gov.week ??= {}; }
 }
 
 const total = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);

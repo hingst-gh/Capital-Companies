@@ -48,7 +48,37 @@ Any list has to give out each source exactly once: for every source the `people`
 - **Freight.** The government pays it on top, to the carriers.
 - **Market price.** Government sales are left out of the average that moves it, and out of the pressure on goods nobody else makes.
 
-## 3. Proposed, not built
+- **Resale.** Only a company that makes the good can sell it to the government, so buying at the going price and selling at the ceiling is not a trade.
+- **Saves.** `ensureHouseholds(s)` adds the counters too.
+
+## 3. Measured
+
+Ten years without a player, before and after both pieces, seeds 1, 2 and 3. Prices and capacity are averages of the last year.
+
+| | Change |
+|---|---|
+| Owner households after ten years | 2.7% of the people (seed 1), at 17 to 18 times the cost of survival |
+| Household income, saving | +12% to +16%, +33% to +45% |
+| Jobs with computer-run companies | +11% to +14% |
+| Price of consumer goods | -0.8% to +3.9%, most by 0% to 2% |
+| Capacity for luxury fashion, jewelry, streaming | +19% to +24%, +24% to +37%, +22% to +27% |
+| Government share of capacity for steel and motors | 7% after ten years; 5% to 6% at year five, fuel 5% |
+| Government budget spent | about half: the goods nobody in the realm makes take the rest of the weights, and that part lapses |
+| A tick | 17.8 ms before, 18.4 ms after |
+
+Return of one building run alone (method of `scripts/gen-returns.ts`), before and after: fuel 9.9% and 10.0%, steel 10.3% and 10.0%, motors 11.3% and 10.0%, office consumables 9.3% and 9.2%, trucks 9.1% and 10.1%, heavy gear 10.3% and 10.4%, servers 8.0% and 8.1%, workstations 9.3% and 9.6%, cement 8.2% and 8.3%, framing 9.1% and 9.2%, building systems 10.7% and 10.7%, luxury fashion 10.1% and 10.0%, jewelry 11.1% and 11.0%, electric vehicles 10.8% and 10.3%, streaming 11.9% and 12.1%, telecom 10.5% and 7.3%, restaurants 8.5% and 8.7%, smartphones 10.8% and 10.7%, department store 11.7% and 10.5%.
+Telecom is not a trend: with owners off and the government's share anywhere from 0 to 10% its result jumps between 7.4% and 13.3% without order. Its sales over the run are about 30 times its building's cost, so the smallest change in prices moves its return by points.
+
+## 4. Open
+
+- Returns were not calibrated again. `npm run gen:returns` should run once more with this demand in.
+- Owners appear only when the pool first pays out, about week 190. A world that should have them from the start needs opening money in the purses, which would be new money.
+- Capital calls take all that is in the purses of a company's cities if they need it. None has happened in a measured run, so this is tested but not seen in play.
+- Office consumables have so little to spare that the government gets almost none.
+- Freight Capacity (M28), Fleet Maintenance (M29), Building Contractors (R10), Cloud Compute (T11) and building shells (R7 to R9) are left out: they cannot be stored and are matched to buyers inside the week they are made.
+- The founder's own dividends never become owner income.
+
+## 5. Proposed, not built
 
 New goods for government orders, all from inputs already in the catalog:
 

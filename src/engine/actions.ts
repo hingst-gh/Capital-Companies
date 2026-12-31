@@ -6,6 +6,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
+import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, startProspect, POWER } from './physical.ts';
 import { bestCityFor, automationCost, automationOf, creditAvailable, normalMachines, shellCost, upgradeCost } from './company.ts';
 
 type Result = string | null;
@@ -38,6 +39,8 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
+  // The prospecting roll also sets how much the deposit holds.
+  openDeposit(s, f);
   s.facilities.push(f);
   policyOf(s, recipe).sell = true;
   return null;
@@ -101,7 +104,54 @@ export function divest(s: GameState, id: number): Result {
   const net = f.book - f.accumDep;
   const proceeds = Math.round(net * K.divestRecovery);
   post(s.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: net - proceeds, ppe: -f.book }, s.cf, 'investing');
+  // Crops still in the ground go with the land.
+  dropCrop(s, f);
   s.facilities.splice(i, 1);
+  return null;
+}
+
+/**
+ * Farm settings: the soil level to hold with chemicals (0 = none), the most to spend on them in a week (null = no cap),
+ * and whether the fields rest in winter. Internal settings: they apply from the upcoming tick.
+ */
+export function setSoilCare(s: GameState, id: number, set: { floor?: number; cap?: number | null; winterFallow?: boolean }): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!isCrop(f.recipe)) return 'Only farms have soil to care for';
+  if (set.floor !== undefined) f.soilFloor = Math.min(1, Math.max(0, set.floor));
+  if (set.cap !== undefined) { if (set.cap === null) delete f.chemCap; else f.chemCap = Math.max(0, Math.round(set.cap)); }
+  if (set.winterFallow !== undefined) f.winterFallow = set.winterFallow;
+  return null;
+}
+
+/**
+ * Orders a search for a new deposit under a mine, well or quarry. It costs a share of the building's price, takes a few
+ * weeks, and replaces the old deposit with whatever is found: this is the game's one dice roll. `auto` only sets whether
+ * the building orders the search itself when the deposit runs low.
+ */
+export function prospect(s: GameState, id: number, auto?: boolean): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!isExtraction(f.recipe)) return 'This building has no deposit';
+  if (isRenewable(f.recipe)) return 'This stock grows back by itself: take less and it recovers';
+  if (auto !== undefined) { f.autoProspect = auto; return null; }
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.prospect) return 'A search is already under way';
+  const cost = prospectCost(f);
+  if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
+  startProspect(s, f);
+  return null;
+}
+
+/**
+ * A power plant's peaker reserve: extra output at a higher fuel cost, switched in only while the city's going price is at
+ * or above `minPrice` (cents per MWh). Internal setting: applies from the upcoming tick.
+ */
+export function setPeaker(s: GameState, id: number, on: boolean, minPrice?: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (f.recipe !== POWER) return 'Only power plants have a peaker reserve';
+  f.peaker = { on, minPrice: Math.max(0, Math.round(minPrice ?? f.peaker?.minPrice ?? RECIPES[POWER].referenceUnitPriceCents)) };
   return null;
 }
 

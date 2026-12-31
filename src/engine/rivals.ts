@@ -14,11 +14,12 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
+import { baseCapex, capacityOf, capexFor, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
+import { CHEMICALS, dropCrop, physicalUpkeep, sowGoingConcern, soilUpkeepShare } from './physical.ts';
 
 const DOMAIN_NAME: Record<string, string> = {
   ENERGY_UTILITIES: 'Energy', FOOD_BEV_HOSPITALITY: 'Foods', MANUFACTURING_LOGISTICS: 'Industries', TECH_SOFTWARE: 'Tech',
@@ -52,6 +53,8 @@ export function seedRivals(s: GameState): void {
   for (let pass = 0; pass < 12; pass++) {
     for (const id of ALL_PRODUCT_IDS) use[id] = 0;
     for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) if (!i.optional) use[i.productId] = (use[i.productId] ?? 0) + (sites[id] ?? 0) * T[id].capacityMilli * i.qty;
+    // Farms also buy chemicals to hold their soil.
+    for (const id of ALL_PRODUCT_IDS) { const soil = soilUpkeepShare(id) / (1 + K.soilRestoreLaborShare); if (soil > 0) use[CHEMICALS] = (use[CHEMICALS] ?? 0) + ((sites[id] ?? 0) * T[id].capacityMilli * soil * RECIPES[id].referenceUnitPriceCents) / RECIPES[CHEMICALS].referenceUnitPriceCents; }
     for (const id of ALL_PRODUCT_IDS) sites[id] = (K.aiCoverage * (households(id) + (use[id] ?? 0))) / T[id].capacityMilli;
   }
   for (const id of ALL_PRODUCT_IDS) {
@@ -125,6 +128,11 @@ export function seedRivals(s: GameState): void {
     refreshEconomy(s, false);
     for (const c of rivals) c.econ = s.econ;
   }
+  // Their fields are already sown: the harvests of the coming weeks are in the ground.
+  for (const c of rivals) {
+    for (const f of c.facilities) sowGoingConcern(c, f, Math.max(0, naturalQuality(f.recipe) - K.aiQualityGap));
+    c.history[0] = { tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } };
+  }
   for (const c of rivals) priceFromCost(c);
 }
 
@@ -193,7 +201,7 @@ export function rivalStep(c: GameState): void {
           let g = f;
           if (to >= 0 && to !== (f.city ?? 0) && unitSiteCost(c, f.recipe, to) < unitSiteCost(c, f.recipe, f.city ?? 0)) {
             g = c.facilities.find((x) => x.recipe === f.recipe && (x.city ?? 0) === to) ?? f;
-            if (g === f) { g = { ...f, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined }; added.push(g); }
+            if (g === f) { g = { ...f, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined }; added.push(g); }
           }
           g.book += cost; g.count = countOf(g) + step;
         }
@@ -201,6 +209,7 @@ export function rivalStep(c: GameState): void {
         // A lone building with next to no custom is sold; the company's other sites carry the product.
         const proceeds = Math.round((f.book - f.accumDep) * K.divestRecovery);
         post(l, { cash: proceeds, accumDep: f.accumDep, disposal: f.book - f.accumDep - proceeds, ppe: -f.book }, c.cf, 'investing');
+        dropCrop(c, f);
         closed.push(f);
       } else if (idle && n > 1) {
         // The emptier it sits, the more of it they close, up to a quarter a month.
@@ -283,13 +292,16 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
     const cost = atSeed ? book : capexFor(id, 1, 1) * step;
     if (!atSeed && cost - proceeds > c.ledger.cash * 0.5) continue;
     if (!atSeed) post(c.ledger, { cash: proceeds, accumDep: dep, disposal: book - dep - proceeds, ppe: -book }, c.cf, 'investing');
+    // A block that leaves for good takes no crop with it.
+    if (step >= n) dropCrop(c, from);
     if (step >= n) c.facilities = c.facilities.filter((f) => f !== from);
     else { from.book -= book; from.accumDep -= atSeed ? 0 : dep; from.count = n - step; }
     let there = c.facilities.find((f) => f.recipe === id && (f.city ?? 0) === to);
     if (!there) {
-      there = { ...from, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined };
+      there = { ...from, id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined };
       c.facilities.push(there);
     }
+
     if (!atSeed) post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
     there.book += cost; there.count = countOf(there) + step;
     moved = true;
@@ -329,12 +341,14 @@ export function priceFromCost(c: GameState): void {
       }
       materials += units * i.qty * unit;
     }
-    const variable = materials + e.freight * scale;
+    // What the land takes follows output too: soil wears with each harvest and a deposit is used up as it is dug.
+    const base = baseCapex(id, 1);
+    const variable = materials + e.freight * scale + physicalUpkeep(id, e.weeklyRevenue * scale, base);
     // Stores never run quite as full as a factory: shelf space only counts when it sells.
     // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
     // full its buildings really run, so that the price pays for the idle weeks too.
     const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
-    const fixed = (e.wages * (1 + admin) + e.maintenance + e.depreciation + e.propertyTax) / plan;
+    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue, base) + e.depreciation + e.propertyTax) / plan;
     const ret = ((K.aiTargetReturn / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
     const share = K.sgaRevenueShare * (1 + admin);
     return Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));

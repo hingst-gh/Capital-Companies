@@ -8,6 +8,7 @@
  *      unit. The catalog gives neither, so the table was first generated from tier ratios
  *      (`npm run gen:labor` regenerates it); after that the numbers are edited by hand.
  *   2b. Farms and mines burn Refined Fuel, and a power plant must burn gas (constants.ts).
+ *   2c. Farms pay to keep their soil and mines to find their next deposit (physical rules); both count as costs here.
  *   3. All of a recipe's input quantities are scaled by one factor so that a single Level-1
  *      facility earns the target return for its complexity at reference prices. Recipes with
  *      no required inputs get their capacity solved instead.
@@ -61,6 +62,22 @@ function refPrice(id: ProductId): number {
   return RECIPES[id].referenceUnitPriceCents;
 }
 
+/** True for deposits that grow back (forests, fishing grounds). */
+export function isRenewable(id: ProductId): boolean {
+  return K.regrowthShare[id] !== undefined;
+}
+/** What a farm spends to hold its soil steady, as a share of its revenue: chemicals for the wear of each harvest, and the labor to spread them. */
+export function soilUpkeepShare(id: ProductId): number {
+  const ag = RECIPES[id].agriculture;
+  if (!ag) return 0;
+  return (ag.fertilityDepletionPerHarvest / ag.growthCycleTicks) * K.soilRestoreWeeksOfRevenue * (1 + K.soilRestoreLaborShare);
+}
+/** What a mine spends a year on finding its next deposit, as a share of its build cost. Living stocks cost nothing at a normal take. */
+export function depletionCapexShare(id: ProductId): number {
+  if (RECIPES[id].qualityModel !== 'DEPLETING_EXTRACTION' || isRenewable(id)) return 0;
+  return K.prospectCostShare / K.reserveYears;
+}
+
 /** Shared pieces of the return calculation for one recipe. */
 function economics(id: ProductId) {
   const def = RECIPES[id];
@@ -95,7 +112,7 @@ function economics(id: ProductId) {
   const capexCosts = K.wearPerShiftTick * K.ticksPerYear * K.restoreCostShareOfCapex
     + K.ticksPerYear / K.depreciationTicks + K.propertyTaxRate;
   const spread = 1 + K.defaultBidPremium / 2;
-  return { def, tier, t, ov, revenue, catalogCost, material, share, qm, targetRoic, capexCosts, spread };
+  return { def, tier, t, ov, revenue, catalogCost, material, share, qm, targetRoic, capexCosts: capexCosts + depletionCapexShare(id), spread, soilShare: soilUpkeepShare(id) };
 }
 
 /**
@@ -108,7 +125,7 @@ export function seedLabor(id: ProductId): { hoursPerUnit: number; sizeHours: num
   const laborShare = e.ov.laborShare ?? e.t.laborShare;
   let turnover = e.ov.assetTurnover ?? e.t.assetTurnover;
   const marginNeeded = (e.targetRoic / (1 - K.corpTaxRate) + e.capexCosts) / turnover;
-  const target = (e.qm - laborShare - K.sgaRevenueShare - marginNeeded) / e.spread;
+  const target = (e.qm - laborShare - K.sgaRevenueShare - marginNeeded - e.soilShare) / e.spread;
   if (e.share === 0 || target < K.minMaterialShare || target > K.maxMaterialShare) {
     const clamped = e.share === 0 ? 0 : Math.min(K.maxMaterialShare, Math.max(K.minMaterialShare, target));
     turnover = (e.targetRoic / (1 - K.corpTaxRate) + e.capexCosts) / (e.qm - clamped * e.spread - laborShare - K.sgaRevenueShare);
@@ -135,7 +152,7 @@ export function tunedRecipes(): Record<ProductId, TunedRecipe> {
     const turnover = (weeklyRevenue * K.ticksPerYear) / def.baseFacilityCapexCents;
     const laborShare = (fte * K.weeklyWage[t.wageTier]) / weeklyRevenue;
     const marginNeeded = (e.targetRoic / (1 - K.corpTaxRate) + e.capexCosts) / turnover;
-    const solved = (e.qm - laborShare - K.sgaRevenueShare - marginNeeded) / e.spread;
+    const solved = (e.qm - laborShare - K.sgaRevenueShare - marginNeeded - e.soilShare) / e.spread;
     const target = e.share === 0 ? 0 : Math.min(K.maxMaterialShare, Math.max(K.minMaterialShare, solved));
     const inputScale = e.ov.inputScale ?? (e.share > 0 ? target / e.share : 1);
     const inputs: TunedInput[] = e.material.map((i) => ({

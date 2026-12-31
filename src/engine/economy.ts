@@ -7,6 +7,7 @@
  * survival, comfort, then discretionary money whose mix shifts with how well off they are.
  * Everything here is a pure function of the state, so a tick stays deterministic.
  */
+import { POWER, seasonalDemand } from './physical.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
@@ -169,7 +170,7 @@ function addDemand(dollars: Partial<Record<ProductId, number>>, one: Spending, p
 
 function wantedJobs(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.paused || f.resting ? 0.3 : 1);
 }
 
 /**
@@ -247,6 +248,8 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       addSpending(spending, one, people);
       const mine: Partial<Record<ProductId, number>> = {};
       addDemand(mine, one, people, pay / costs.survival, s.adLift);
+      // Heating and cooling: households want more power in summer and winter and less in between.
+      if (mine[POWER]) mine[POWER] *= seasonalDemand(POWER, s.tick + 1);
       for (const id of Object.keys(mine) as ProductId[]) { mine[id] = Math.floor(mine[id]!); dollars[id] = (dollars[id] ?? 0) + mine[id]!; }
       groups.push({ people, wealth: pay / costs.survival, budget: mine });
       income += pay * people;

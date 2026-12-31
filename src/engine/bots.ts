@@ -13,6 +13,7 @@ import { isStore } from '../data/retail.ts';
 import { shelfStockCost } from './economy.ts';
 import { bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
+import { isCrop, isExtraction } from './physical.ts';
 
 export type Strategy = (s: GameState) => void;
 
@@ -196,6 +197,8 @@ export function runBot(name: string, strategy: Strategy, ticks: number, opts: { 
     strategy(s);
     // A bot keeps every building at its normal machine set, bought within whatever is on offer.
     for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
+    // And looks after the land: soil is held where it was found, and a mine orders its next deposit in good time.
+    for (const f of s.facilities) { if (isCrop(f.recipe)) f.soilFloor ??= f.site; if (isExtraction(f.recipe)) f.autoProspect ??= true; }
     advanceTick(s);
     maxOverdraft = Math.max(maxOverdraft, -s.ledger.overdraft);
     if (s.tick % K.ticksPerYear === 0) {

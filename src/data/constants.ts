@@ -369,6 +369,45 @@ export const K = {
     farm: ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'],
     mine: ['E1', 'E2', 'M1', 'M2', 'M3', 'T1', 'T2', 'R1'],
   } as Record<'farm' | 'mine', string[]>,
+  // --- physical rules: crops, soil, deposits and power (supply web piece 5) -----
+  /** Soil never falls below this, however long it is farmed without care. */
+  soilMin: 0.2,
+  /**
+   * What it costs in farm chemicals to lift soil by a whole point (0 to 1), in weeks of the farm's normal revenue at
+   * reference prices. With the catalog's wear per harvest this makes holding soil steady cost about 1.5% of revenue.
+   */
+  soilRestoreWeeksOfRevenue: 12,
+  /** The most soil a farm can win back in one week with chemicals. */
+  soilMaxRestorePerWeek: 0.01,
+  /** Farm labor to spread the chemicals, as a share of their value. Paid as wages. */
+  soilRestoreLaborShare: 0.25,
+  /** Soil a resting field wins back each winter week, up to the grade it was prospected at. */
+  fallowRecoveryPerWeek: 0.0025,
+  /** Computer-run farms hold their soil at this level. */
+  aiSoilFloor: 0.65,
+  /** Years of normal output in an average deposit. Each find is between the two spread factors times this. */
+  reserveYears: 12,
+  reserveSizeSpread: [0.6, 1.4] as [number, number],
+  /** Forests and fishing grounds grow back: each week this share of a normal week's take returns, up to the full stock. */
+  regrowthShare: { R2: 1, F9: 1 } as Record<string, number>,
+  /** A living stock starts with this many years of normal take in it. */
+  renewableYears: 4,
+  /** Below this share of the deposit left, output falls in step with what remains. */
+  reserveTailShare: 0.15,
+  /** The best of a deposit is dug first: its grade has lost this share by the time it is empty, slowly at first. */
+  gradeFade: 0.3,
+  /** Finding and opening a new deposit costs this share of the building's price, and takes this many weeks. */
+  prospectCostShare: 0.25,
+  prospectTicks: 4,
+  /** A building set to prospect by itself orders the search when this share of the deposit is left. */
+  autoProspectAt: 0.2,
+  /** How much power households want by season [Spring, Summer, Autumn, Winter]; averages 1 over the year. */
+  powerSeasonDemand: [0.92, 1.1, 0.9, 1.08] as [number, number, number, number],
+  /** A plant's peaker reserve adds this share to its output while switched in, burning this multiple of the usual fuel on the extra. */
+  peakerExtra: 0.3,
+  peakerFuelMult: 1.6,
+  /** Computer-run plants switch their reserve in once the city's going price is this far above their own ask. */
+  aiPeakerTrigger: 1.03,
   /** Catalog inputs marked optional that the game treats as required (a power plant must burn gas). */
   requiredOptionalInputs: { E3: ['E2'] } as Record<string, string[]>,
   recipeOverrides: {} as Record<string, { assetTurnover?: number; laborShare?: number; targetRoic?: number; /** Hand-set multiplier on the catalog's input quantities, replacing the solved one. */ inputScale?: number }>,

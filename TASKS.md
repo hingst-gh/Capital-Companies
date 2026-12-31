@@ -134,6 +134,20 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [ ] Purchases for a building type land in its main city only; stores in other cities pay freight to bring stock over
 - [ ] Freight carriers as companies, land/air/sea legs, land and nodes
 ### Piece 5: physical rules
+All of it lives in `src/engine/physical.ts`, with numbers in `constants.ts` under "physical rules" and tests under "physical rules: ..." in `tests/engine.test.ts`.
+- [x] Crops take their growth time: a farm tends every week, the crop sits in the ground (its cost stays in inventory) and reaches stock as one harvest (`growCrop`, `Facility.crop`). Computer-run blocks stand for many farms sown in turn, so they harvest every week, each lot one growth time after it was sown, and open the game already sown
+- [x] A farm sows against its unsold stock plus what is already in the ground (`cropRoom`), so a strong season is not read as a glut
+- [x] Soil: each harvest wears it by the catalog's figure, it is the fertility share of crop quality, chemicals and farm labor hold it at a level the farm sets under a weekly spend cap (`setSoilCare`, `tendSoil`), and fields rested in winter recover a little (`winterFallow`)
+- [x] Deposits: mines, wells and quarries hold a finite reserve rolled at prospecting; grade fades as it empties, the last 15% comes out slowly, an empty mine makes nothing; a new deposit is prospected for 25% of the building's price over 4 weeks (`prospect`, by hand or by itself); the deposit's cost is written down as it is dug
+- [x] Forests and fishing grounds grow back a normal week's take each week: a bigger crew runs the stock down
+- [x] Power: households want more in summer and winter (`K.powerSeasonDemand`); a plant's peaker reserve adds 30% output above a price the owner sets, at 1.6x the fuel on the extra (`setPeaker`); unsold power is never carried over (a plant only burns gas for power that sells)
+- [x] Computer-run companies live under the same rules: they hold their soil with bought chemicals, prospect in good time and run peakers when the city price passes their ask; the realm is seeded with makers of farm chemicals
+- [x] Balance: soil upkeep (about 1.5% of a farm's revenue) and the next deposit (about 2% of a mine's build cost a year) are counted in the solver and in the build estimate; lone farms earn 9 to 12%, lone mines 10 to 11%, a lone power plant 9%
+- [ ] Fertility changes crop quality only, as the PRD says; whether poor soil should also cut yield is a question for Drenin
+- [ ] Climate regions per crop (`suitableClimates`), prospecting land before building, and depletion shrinking a city all wait for land and districts
+- [ ] Regional grid clearing between cities, fixed capacity contracts and a solar/wind plant variant are not built; power still sells only in the plant's own city to households and to any company
+- [ ] The realm opens just after winter, so crop prices start a few percent high until the first spring harvests arrive
+- [ ] An upgraded mine keeps its old deposit and simply empties it faster; a worked-out deposit's remaining book value is not written off
 
 ### Machines as products (Drenin, 2026-12-30)
 - [x] Machines and repair parts are units of the recipe's equipment product, bought from real offers with freight (`buyEquipment`, `machineQuote`); extra machines are capitalized, parts are expensed

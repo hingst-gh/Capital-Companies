@@ -8,6 +8,7 @@ import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
 import { freightForKm } from './economy.ts';
+import { physicalFactor, physicalUpkeep } from './physical.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -208,18 +209,19 @@ export function normalCrew(recipe: ProductId, level: number): number {
 export function capacityOf(f: Facility, tick: number): number {
   if (f.buildTicksLeft > 0 || f.paused) return 0;
   const t = tunedRecipes()[f.recipe];
-  return Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick));
+  // Physical rules: resting fields make nothing, a thinning deposit gives less and never more than is left, a peaker reserve adds.
+  return Math.min(f.reserve ?? Infinity, Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick) * physicalFactor(f)));
 }
 
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
   const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.stance];
-  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused ? 0.3 : 1));
+  return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1));
 }
 export function headcount(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
-  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused ? 0.3 : 1);
+  return crewOf(f) * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * (f.paused || f.resting ? 0.3 : 1);
 }
 
 /** Admin overhead as a share of payroll and base overhead, by load against the Complexity cap. */
@@ -327,7 +329,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
-  const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
+  // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
+  const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base + physicalUpkeep(recipe, weeklyRevenue, base);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai ? null : equipQuote?.(s, recipe, level, city) ?? null;

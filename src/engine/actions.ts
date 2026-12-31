@@ -5,42 +5,50 @@ import { K } from '../data/constants.ts';
 import { FEATURES, FEATURE_RULES } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isConsumerProduct } from '../data/households.ts';
+import type { DistrictId } from '../data/cities.ts';
+import { LAND, homeDistrict, landUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
+import { defaultTenure, quoteLand } from './districts.ts';
+import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
 import { disposeMachines } from './tick.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
-import type { Facility, GameState, Stance } from './state.ts';
+import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, startProspect, POWER } from './physical.ts';
 import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
 
-function pay(s: GameState, amount: number): boolean {
-  if (amount > s.ledger.cash + creditAvailable(s)) return false;
-  if (amount > s.ledger.cash) {
-    const draw = amount - s.ledger.cash;
-    post(s.ledger, { cash: draw, revolver: -draw }, s.cf, 'financing');
-  }
-  return true;
+/** Where a building stands and how it holds its land. Left out: its home district, bought if buying is allowed. */
+export interface Site { district?: DistrictId; tenure?: Tenure }
+/** What a new building costs before it can go up: its shell, and its land if that is bought. It goes up without machines: those are bought once it stands. */
+export function nextBuildCost(s: GameState, recipe: ProductId, city = bestCityFor(s, recipe), site: Site = {}): number {
+  const district = site.district ?? homeDistrict(recipe);
+  const land = (site.tenure ?? defaultTenure()) === 'buy' ? quoteLand(s, city, district, landUnits(recipe, 1)).cost : 0;
+  return shellCost(recipe, 1, s.facilities.length + 1, district) + land;
 }
 
-/** What the building itself costs. It goes up without machines: those are bought once it stands. */
-export function nextBuildCost(s: GameState, recipe: ProductId): number {
-  return shellCost(recipe, 1, s.facilities.length + 1);
-}
-
-export function build(s: GameState, recipe: ProductId, city?: number): Result {
+/** Puts up a building. With a `plotId` it goes on that plot: what the plot lacks is bought or rented, what is left over goes back to the city. */
+export function build(s: GameState, recipe: ProductId, city?: number, opts: Site & { plotId?: number } = {}): Result {
   const def = RECIPES[recipe];
-  const where = city ?? bestCityFor(s, recipe);
+  const plot = opts.plotId === undefined ? undefined : s.plots?.find((p) => p.id === opts.plotId);
+  if (opts.plotId !== undefined && !plot) return 'No such plot';
+  const where = plot?.city ?? city ?? bestCityFor(s, recipe);
   if (!s.cities?.some((c) => c.id === where)) return 'No such city';
-  const cost = nextBuildCost(s, recipe);
-  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  const district = plot?.district ?? opts.district ?? homeDistrict(recipe), tenure = opts.tenure ?? defaultTenure();
+  const bad = landError(s, where, district, tenure);
+  if (bad) return bad;
+  const need = landUnits(recipe, 1);
+  const cost = shellCost(recipe, 1, s.facilities.length + 1, district);
+  const total = cost + (plot ? plotShortfall(s, plot, need, tenure) : tenure === 'buy' ? quoteLand(s, where, district, need).cost : 0);
+  if (!pay(s, total)) return shortOf(total);
+  const land = plot ? settlePlot(s, plot, need, tenure) : takeLand(s, where, district, need, tenure);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   const w = def.qualityWeights;
-  const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
+  const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
-    // Only land is prospected. A lender's capital fit is not a roll of the dice.
-    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
+    // Only land is prospected. A lender's capital fit is not a roll of the dice, and a location is chosen: its district sets how good it is.
+    site: def.qualityModel === 'FINANCIAL_SOLVENCY' ? K.financeCapitalFit : prospected ? 0.3 + 0.7 * nextRandom(s) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
     features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   // The prospecting roll also sets how much the deposit holds.
@@ -54,8 +62,9 @@ export function upgrade(s: GameState, id: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
-  const cost = upgradeCost(s, f);
-  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  const cost = upgradeCost(s, f), total = cost + upgradeLandCost(s, f);
+  if (!pay(s, total)) return shortOf(total);
+  growLand(s, f);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   // The part of the cost that grew the upgrades is theirs, so taking one out later writes off the right amount.
   const held = (f.features ?? []).filter((x) => !x.leaving);
@@ -83,7 +92,7 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   if (replace && !out) return 'Nothing to replace';
   if (!out && f.features.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
   const cost = featureCost(s, f, feature);
-  if (!pay(s, cost)) return `Not enough cash or credit: needs $${Math.round(cost / 100).toLocaleString()}`;
+  if (!pay(s, cost)) return shortOf(cost);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   f.book += cost;
   if (out) dropFeature(s, f, out);
@@ -172,7 +181,7 @@ export function replaceMachines(s: GameState, id: number, count: number): Result
   return null;
 }
 
-/** Sells the shell at a discount to net book value. */
+/** Sells a building: the shell at a discount to its market value, the machines at resale value, and its land back to the city. A lease just ends. */
 export function divest(s: GameState, id: number): Result {
   const i = s.facilities.findIndex((x) => x.id === id);
   if (i < 0) return 'No such facility';
@@ -182,6 +191,7 @@ export function divest(s: GameState, id: number): Result {
   const mv = marketValue(s, f);
   const proceeds = Math.round(mv.shell * K.divestRecovery) + mv.machines;
   post(s.ledger, { cash: proceeds, accumDep: f.accumDep, disposal: net - proceeds, ppe: -f.book }, s.cf, 'investing');
+  releaseLand(s, f.city ?? 0, f.land);
   // Crops still in the ground go with the land.
   dropCrop(s, f);
   s.facilities.splice(i, 1);

@@ -16,6 +16,8 @@ import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { newLedger, post } from './ledger.ts';
 import type { GameState } from './state.ts';
+import { lanesOf, laneWorth } from './carriers.ts';
+import { landValue, recountLand, saleProceeds } from './districts.ts';
 import { complexity, headcount, marketValue } from './company.ts';
 import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
 import type { Spans } from './skills.ts';
@@ -96,8 +98,8 @@ export function spreadOf(weights: Partial<Spans>): Spans {
 }
 
 export interface ResetPreview {
-  /** Winding up: what the buildings and stock fetch, what is owed, and debt the lenders lose if it falls short. */
-  assets: number; stock: number; cash: number; debts: number; shortfall: number;
+  /** Winding up: what the buildings, land, freight lanes and stock fetch, what is owed, and debt the lenders lose if it falls short. */
+  assets: number; /** The part of `assets` that is land, sold back to the cities. */ land: number; stock: number; cash: number; debts: number; shortfall: number;
   /** Left for the founder before the choice of how much to give up. */
   proceeds: number;
   given: number; tax: number;
@@ -113,7 +115,9 @@ export interface ResetPreview {
 export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetPreview {
   const fo = founderOf(s);
   const l = s.ledger;
-  const assets = Math.round(s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) * K.resetAssetFloor);
+  let land = (s.plots ?? []).reduce((a, p) => a + saleProceeds(landValue(s, p.city, p)), 0), built = 0;
+  for (const f of s.facilities) { const v = marketValue(s, f); built += v.shell + v.machines; land += saleProceeds(v.land); }
+  const assets = Math.round(built * K.resetAssetFloor) + land + laneWorth(s);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
   const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable);
@@ -131,7 +135,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const points = eligible ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained };
+  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained };
 }
 
 /**
@@ -143,9 +147,12 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const fo = founderOf(s);
   const p = resetPreview(s, opts.give ?? 0, opts.weights ?? {});
   const l = s.ledger;
-  // 1. Buildings and stock clear at the audited floor.
-  const net = l.ppe + l.accumDep;
-  if (l.ppe) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe }, s.cf, 'investing');
+  // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes are closed.
+  const net = l.ppe + l.accumDep + l.land;
+  if (l.ppe || l.land) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land }, s.cf, 'investing');
+  if (s.gov) s.gov.landBuybacks = (s.gov.landBuybacks ?? 0) + p.land;
+  const mine = lanesOf(s);
+  if (s.haul && mine.length) { s.haul.lanes = s.haul.lanes.filter((x) => !mine.includes(x)); s.haul.net++; }
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
   // 2. Debts in order: the credit line and overdraft, the tax loan, then taxes. What cannot be paid is written off.
   for (const a of ['revolver', 'overdraft', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
@@ -169,6 +176,9 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.ledger = newLedger();
   s.cf = { operating: 0, investing: 0, financing: 0 };
   s.facilities = [];
+  s.plots = [];
+  delete s.laneFees; delete s.hauled; delete s.haulPlan;
+  recountLand(s);
   s.inv = {}; s.invAt = {}; s.wip = {};
   s.policy = {}; s.flows = {};
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };

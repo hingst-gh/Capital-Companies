@@ -21,6 +21,8 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
+import { chargeLand, idleLandStep } from './land.ts';
+import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -1114,7 +1116,8 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
       for (const city of cities) {
         const able = group.filter((oi) => offers[oi].left > 0 && reaches(oi, city));
         if (!able.length || budget[city] <= 0) continue;
-        const weight = able.map((oi) => offers[oi].left / (1 + (20 * freight(oi, city)) / offers[oi].unit));
+        // More shoppers pass a shop in a busier district.
+        const weight = able.map((oi) => (offers[oi].left * trafficOf(runs[offers[oi].r].c, id, city)) / (1 + (20 * freight(oi, city)) / offers[oi].unit));
         const total = weight.reduce((x, y) => x + y, 0);
         const pot = budget[city];
         able.forEach((oi, i) => sellTo(oi, city, Math.floor(((pot * weight[i]) / total) * 1000 / offers[oi].unit), freight(oi, city)));
@@ -1168,7 +1171,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         const f = c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === Number(city) && x.buildTicksLeft === 0);
         const sq = f?.lastQuality || K.marketQuality;
         offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: priceRelief(c, f), reach: 1,
-          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1), cap, basis: wholesale });
+          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1) * trafficOf(c, store, Number(city)), cap, basis: wholesale });
       }
       if (maker && policyOf(c, id).sell && directOn(c, id))
         offers.push({ r, home: originsOf(c, id)[0] ?? 0, everywhere: true, unit: directUnitPrice(c, id, h.quality, originsOf(c, id)[0] ?? 0), quality: h.quality, relief: 0, reach: K.directReach, weight: 0, basis: wholesale });
@@ -1533,13 +1536,14 @@ function close(run: Run, tick: number): void {
     d = Math.min(f.book - f.accumDep, d + takeDepletion(f));
     f.accumDep += d;
     dep += d;
-    const pt = Math.round((f.book * K.propertyTaxRate) / K.ticksPerYear);
+    const pt = Math.round(((f.book + (f.land?.cost ?? 0)) * K.propertyTaxRate) / K.ticksPerYear);
     propertyTax += pt;
     sitePnlOf(f).depreciation += d;
     sitePnlOf(f).propertyTax += pt;
   }
   if (dep) post(l, { depreciation: dep, accumDep: -dep });
   if (propertyTax) post(l, { propertyTax, taxesPayable: -propertyTax });
+  chargeLand(s);
 
   const interest = Math.round((-l.revolver * (K.baseRate + K.revolverSpread)) / K.ticksPerYear)
     + Math.round((-l.overdraft * (K.baseRate + K.overdraftSpread)) / K.ticksPerYear);
@@ -1590,7 +1594,7 @@ function close(run: Run, tick: number): void {
   const weekCost = new Map<ProductId, number>();
   if (!s.ai) for (const f of s.facilities) {
     const now = sitePnlOf(f), was = f.pnlPrev ?? zeroSitePnl();
-    weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax));
+    weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax) + ((now.rent ?? 0) - (was.rent ?? 0)));
     f.pnlPrev = { ...now };
   }
   if (!s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
@@ -1654,6 +1658,10 @@ export function advanceTick(s: GameState): void {
     }
   }
   for (const run of runs) close(run, tick);
+  // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
+  idleLandStep(s);
+  recountLand(s);
+  publishLand(s);
   refreshPrices(s);
 }
 

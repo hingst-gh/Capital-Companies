@@ -11,7 +11,8 @@ import type { GameState } from './state.ts';
 import { addFeature, automate, build, configure, nextBuildCost, payTaxes, setAskOffset, upgrade } from './actions.ts';
 import { isStore } from '../data/retail.ts';
 import { shelfStockCost } from './economy.ts';
-import { featureFits, featureSlots, bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, upgradeCost } from './company.ts';
+import { upgradeLandCost } from './land.ts';
+import { featureFits, featureSlots, bestCityFor, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, shellCost, upgradeCost } from './company.ts';
 import { advanceTick } from './tick.ts';
 import { isCrop, isExtraction } from './physical.ts';
 
@@ -34,9 +35,11 @@ export interface BotResult {
 
 /** Cash the bot treats as untouchable: taxes owed plus a month of running costs. */
 /** Money a bot wants on hand before building: the building, plus stock for the shelves if it is a store. */
-function buildNeed(s: GameState, recipe: ProductId): number {
-  return Math.round(nextBuildCost(s, recipe) / (1 - K.restoreCostShareOfCapex)) + (isStore(recipe) ? Math.round(shelfStockCost(recipe) * 1.5) : 0);
+function buildNeed(s: GameState, recipe: ProductId, city?: number): number {
+  return Math.round(nextBuildCost(s, recipe, city) / (1 - K.restoreCostShareOfCapex)) + (isStore(recipe) ? Math.round(shelfStockCost(recipe) * 1.5) : 0);
 }
+/** What one more level costs with the land it needs. */
+function growCost(s: GameState, f: GameState['facilities'][number]): number { return upgradeCost(s, f) + upgradeLandCost(s, f); }
 function freeCash(s: GameState, useCredit: boolean): number {
   const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear);
   return s.ledger.cash - owed - 25_000_00 + (useCredit ? creditAvailable(s) * 0.8 : 0);
@@ -103,8 +106,11 @@ export const strategies = {
       let best: ProductId | null = null;
       let bestRoic = 0.04;
       for (const id of ALL_PRODUCT_IDS) {
-        if (!allow(id) || buildNeed(s, id) > cash) continue;
-        const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
+        // The shell alone rules out most of them, before the slower look for the best city.
+        if (!allow(id) || shellCost(id, 1, s.facilities.length + 1) > cash) continue;
+        const city = bestCityFor(s, id);
+        if (buildNeed(s, id, city) > cash) continue;
+        const e = estimate(s, id, 1, 100, true, 0, city);
         if (e.roic > bestRoic) { bestRoic = e.roic; best = id; }
       }
       if (best) build(s, best);
@@ -121,7 +127,7 @@ export const strategies = {
       const e = estimate(s, recipe, f.level, f.staffPct, false, 0, f.city);
       if (e.roic < HURDLE) return;
       if (f.staffPct < 130 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { staffPct: f.staffPct + 10 });
-      else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= upgradeCost(s, f)) upgrade(s, f.id);
+      else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= growCost(s, f)) upgrade(s, f.id);
     };
   },
   /**
@@ -145,13 +151,16 @@ export const strategies = {
       let bestRoic = K.roicAtSimplest * 0.5; // hurdle: half the target return
       let act: (() => void) | null = null;
       for (const id of ALL_PRODUCT_IDS) {
-        if (!allow(id) || buildNeed(s, id) > cash) continue;
-        const e = estimate(s, id, 1, 100, true, 0, bestCityFor(s, id));
+        // The shell alone rules out most of them, before the slower look for the best city.
+        if (!allow(id) || shellCost(id, 1, s.facilities.length + 1) > cash) continue;
+        const city = bestCityFor(s, id);
+        if (buildNeed(s, id, city) > cash) continue;
+        const e = estimate(s, id, 1, 100, true, 0, city);
         if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id); }
       }
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0 || f.lastUtil < 0.95) continue;
-        const cost = upgradeCost(s, f);
+        const cost = growCost(s, f);
         if (cost > cash) continue;
         const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false, 0, f.city).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, 0, f.city).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
@@ -206,8 +215,8 @@ export function rideCap(inner: Strategy): Strategy {
     }
     // With every crew full and still short of the edge, grow the cheapest building one level if the money is there.
     if (live.length && complexity(s).ratio < K.resetGateRatio && complexity(s).ratio >= 0.6) {
-      const f = [...live].sort((a, b) => upgradeCost(s, a) - upgradeCost(s, b))[0];
-      if (freeCash(s, true) >= upgradeCost(s, f)) upgrade(s, f.id);
+      const f = [...live].sort((a, b) => growCost(s, a) - growCost(s, b))[0];
+      if (freeCash(s, true) >= growCost(s, f)) upgrade(s, f.id);
     }
   };
 }

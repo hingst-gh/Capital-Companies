@@ -4,7 +4,12 @@
  */
 import type { GameState } from './state.ts';
 import type { Ledger } from './ledger.ts';
+import { K } from '../data/constants.ts';
+import { homeDistrict, landRef, landUnits } from '../data/land.ts';
+import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
+import { post } from './ledger.ts';
+import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { linkRealm } from './tick.ts';
 
@@ -16,8 +21,24 @@ export function upgradeSave(s: GameState): GameState {
   // Saves from before the city map: redraw the cities.
   if (s.cities && s.cities.some((c) => c.x === undefined)) { s.cities = undefined; s.econ = undefined; }
   economyOf(s);
+  const landless = !!s.cities?.some((c) => !c.districts);
+  ensureDistricts(s);
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
   linkRealm(s);
+  for (const f of s.facilities) {
+    if (f.land) continue;
+    // A building from before land: part of what it cost was always its plot. That part moves from the shell to land, never more
+    // than the shell still carries, so the company is worth the same.
+    let cost = 0, charged = 0;
+    if (f.machines) for (const m of f.machines) { cost += Math.round((m.v ?? machineUnitCost(s, f)) * m.n); charged += m.d ?? 0; }
+    // An older building's machines are not on record one by one: their usual share of the book is left alone.
+    else { cost = Math.round(f.book * K.restoreCostShareOfCapex); charged = Math.round(f.accumDep * K.restoreCostShareOfCapex); }
+    const left = Math.max(0, f.book - cost) - Math.max(0, f.accumDep - charged);
+    const x = Math.max(0, Math.min(landRef(f.recipe) * f.level, left, f.book - f.accumDep));
+    f.land = { district: homeDistrict(f.recipe), owned: landUnits(f.recipe, f.level), cost: x, rented: 0, rent: 0 };
+    if (x > 0) { post(s.ledger, { land: x, ppe: -x }); f.book -= x; }
+  }
+  if (landless) { recountLand(s); publishLand(s, { settle: true }); }
   return s;
 }

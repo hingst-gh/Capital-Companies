@@ -3,7 +3,8 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { newLedger, post } from './ledger.ts';
 import type { Ledger, CashFlows } from './ledger.ts';
-import type { City } from '../data/cities.ts';
+import type { City, DistrictId } from '../data/cities.ts';
+import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import type { HaulBook } from './routes.ts';
@@ -13,6 +14,25 @@ import { SPANS, newFounder } from './skills.ts';
 import { RECIPES } from '../data/recipes.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
+
+export type Tenure = 'buy' | 'rent';
+/** A company's land in one place. Part of it can be bought and part rented. */
+export interface LandHolding {
+  district: DistrictId;
+  /** Units bought, and what they cost in cents. The costs of all holdings add up to the ledger's `land`. */
+  owned: number;
+  cost: number;
+  /** Units rented, and the rent for one of them for a year, in cents. It is repriced every week. */
+  rented: number;
+  rent: number;
+}
+/** Land with no building on it. */
+export interface Plot extends LandHolding {
+  id: number;
+  city: number;
+  /** The week it became idle. */
+  since: number;
+}
 
 export interface Facility {
   id: number;
@@ -77,6 +97,8 @@ export interface Facility {
   /** Gross book value in cents. */
   book: number;
   accumDep: number;
+  /** The land it stands on, for a player's building. A computer-run block's land is worked out from the block (see `blockUnits`). */
+  land?: LandHolding;
   maintFloor: number;
   /** Use optional inputs (farm chemicals). */
   useOptional: boolean;
@@ -126,8 +148,8 @@ export interface Facility {
  * made or used, so a site that feeds another of your sites is judged as if it sold at market.
  * Admin overhead, interest and income tax stay at company level and are never allocated.
  */
-export interface SitePnl { output: number; materials: number; wages: number; maintenance: number; depreciation: number; propertyTax: number }
-export const zeroSitePnl = (): SitePnl => ({ output: 0, materials: 0, wages: 0, maintenance: 0, depreciation: 0, propertyTax: 0 });
+export interface SitePnl { output: number; materials: number; wages: number; maintenance: number; depreciation: number; propertyTax: number; /** Rent on its land. Missing on saves from before land. */ rent?: number }
+export const zeroSitePnl = (): SitePnl => ({ output: 0, materials: 0, wages: 0, maintenance: 0, depreciation: 0, propertyTax: 0, rent: 0 });
 /** Site results, tolerating saves made before they were tracked. */
 export function sitePnlOf(f: Facility): SitePnl { return (f.pnl ??= zeroSitePnl()); }
 
@@ -204,6 +226,9 @@ export interface GameState {
   founder?: Founder;
   facilities: Facility[];
   nextFacilityId: number;
+  /** Land held with no building on it. */
+  plots?: Plot[];
+  nextPlotId?: number;
   /** Total sites ever built, used for the k-th site capex step. */
   inv: Partial<Record<ProductId, Holding>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
@@ -305,6 +330,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     parTicks: K.parTicks,
     lastAdminRate: 0,
   };
+  ensureDistricts(s);
   s.founder = newFounder();
   if (opts.spans) { for (const k of SPANS) s.founder.skills[k] = opts.spans; s.founder.run.startSkills = { ...s.founder.skills }; }
   if (opts.expertise) for (const d of new Set(Object.values(RECIPES).map((r) => r.domain))) s.founder.expertise[d] = opts.expertise;
@@ -315,6 +341,8 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
   refreshEconomy(s, false);
   if (opts.rivals !== false) seedRivals(s);
+  recountLand(s);
+  publishLand(s, { settle: true });
   return s;
 }
 

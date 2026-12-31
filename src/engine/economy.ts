@@ -69,7 +69,7 @@ export function shelfRef(good: ProductId): number {
   return RECIPES[good].referenceUnitPriceCents * (1 + K.retailMarkupRef);
 }
 
-export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number }
+export interface Government { wagesPaid: number; benefitsPaid: number; taxesReceived: number; /** Land sold to companies, bought back from them, and rent they paid, in cents to date. */ landSales?: number; landBuybacks?: number; landRent?: number }
 
 export function newCities(seed: number, count = K.startingCities): City[] {
   return generateCities(seed, count, K.cities);

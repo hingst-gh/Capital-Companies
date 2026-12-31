@@ -4,6 +4,18 @@
  */
 export type CityKind = 'service' | 'industrial' | 'farm';
 
+/** The parts of a city, each with its own land price. Only a city on the coast has a harbor. */
+export type DistrictId = 'downtown' | 'commercial' | 'industrial' | 'outskirts' | 'harbor' | 'airfield';
+export interface District {
+  /** Land units at the opening population. */
+  area: number;
+  /** Cents per unit with nothing in use, and this week's published price. */
+  base: number;
+  price: number;
+  /** Units held by companies, recounted every week. */
+  used: number;
+}
+
 export interface City {
   id: number;
   name: string;
@@ -15,6 +27,8 @@ export interface City {
   /** Position on the realm map, in km. */
   x: number;
   y: number;
+  /** Worked out from the city itself when the realm opens or an old save is loaded (see districts.ts). */
+  districts?: Partial<Record<DistrictId, District>>;
 }
 
 export interface CityTuning {

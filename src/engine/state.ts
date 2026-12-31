@@ -16,6 +16,7 @@ import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureOre } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
+import { linkCompany, worldOf } from './realm.ts';
 import { RECIPES } from '../data/recipes.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
@@ -434,11 +435,13 @@ export function holdingOf(s: GameState, id: ProductId): Holding {
 
 /** An empty company with no money and no buildings, for computer-run companies. */
 export function blankCompany(realm: GameState, name: string, domain: string): GameState {
-  return {
+  const c: GameState = {
     tick: realm.tick, rng: 1, ledger: newLedger(), cf: { operating: 0, investing: 0, financing: 0 },
     personal: { cash: 0, invested: 0, dividends: 0 }, facilities: [], nextFacilityId: 1, inv: {}, policy: {},
     market: realm.market, flows: {}, tax: { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }, taxLoan: { ticksLeft: 0, rate: 0 },
     cities: realm.cities, econ: realm.econ, gov: realm.gov, ai: { name, domain },
     history: [], exceptions: [], parTicks: K.parTicks, lastAdminRate: 0,
   };
+  linkCompany(c, worldOf(realm));
+  return c;
 }

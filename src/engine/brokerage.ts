@@ -8,6 +8,7 @@ import type { BondView } from './bonds.ts';
 import { debtOf, keyOf, ratingOf } from './credit.ts';
 import type { Grade } from '../data/finance.ts';
 import { complexity, countOf, laborValueAt, weeklyWages } from './company.ts';
+import { cloneWorld } from './realm.ts';
 import type { Listing } from './capital.ts';
 import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, listingOf, reprice } from './shares.ts';
 import { takeOver, takeoverRefusal } from './takeover.ts';
@@ -142,7 +143,7 @@ export function takeoverPreview(s: GameState, key: string, n: number): TakeoverP
   const grade = s.credit?.grade ?? 3, load = complexity(s).ratio, q = shareTradeQuote(s, key, n, 'buy');
   const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : 'This order does not take you past half'), order: q.cash, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0 };
   if (out.error) return out;
-  const c = structuredClone(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
+  const c = cloneWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
   out.error = buyShares(c, key, n, { confirmTakeover: true });
   if (out.error) return out;
   const deal = c.capital!.takeovers!.at(-1)!, { ratio: after, adminRate } = complexity(c);

@@ -2,10 +2,13 @@
  * Seeded city generator. It runs once, when a realm is created, and gives the same cities for the
  * same seed and count. Nothing here is rolled during ticks.
  */
+import type { CropAgricultureConfig } from './recipes.ts';
+
 export type CityKind = 'service' | 'industrial' | 'farm';
 
 /** The parts of a city, each with its own land price. Only a city on the coast has a harbor. */
 export type DistrictId = 'downtown' | 'commercial' | 'industrial' | 'outskirts' | 'harbor' | 'airfield';
+export type Climate = CropAgricultureConfig['suitableClimates'][number];
 export interface District {
   /** Land units at the opening population. */
   area: number;
@@ -29,6 +32,8 @@ export interface City {
   y: number;
   /** Worked out from the city itself when the realm opens or an old save is loaded (see districts.ts). */
   districts?: Partial<Record<DistrictId, District>>;
+  /** What grows here at full yield (see `climateYield`). */
+  climate?: Climate;
 }
 
 export interface CityTuning {

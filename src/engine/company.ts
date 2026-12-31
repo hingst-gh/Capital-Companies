@@ -11,7 +11,7 @@ import { dateOf } from './ledger.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
-import { blockRent, defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
+import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, trafficIn } from './districts.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
@@ -487,6 +487,9 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
   let units = (t.capacityMilli * levelScale(level) * out) / 1000;
+  // A crop in the wrong climate brings in less for the same land, crew and care.
+  const harvest = climateYield(s, recipe, city);
+  units *= harvest;
   const local = s.econ?.[city];
   let demandLimited = false;
   if (local && isConsumerProduct(recipe) && !t.def.storable) {
@@ -520,7 +523,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue, base);
+  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;

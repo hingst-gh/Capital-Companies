@@ -4,7 +4,8 @@
  * Everything here is worked out from the city itself and the state; nothing is rolled.
  */
 import { K } from '../data/constants.ts';
-import type { City, District, DistrictId } from '../data/cities.ts';
+import type { City, Climate, District, DistrictId } from '../data/cities.ts';
+import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, roundUnits, useFactor } from '../data/land.ts';
 import { isCoastal } from './routes.ts';
@@ -20,8 +21,50 @@ export function cityHash(c: City, salt: string): number {
 }
 const sum = (p: readonly number[]): number => p.reduce((a, b) => a + b, 0);
 
-/** Gives every city its districts if it has none yet. */
+// --- Climate --------------------------------------------------------------------------------
+
+/** A city's climate from how far south it lies, with some dry and some mild exceptions. */
+export function climateFor(c: City): Climate {
+  const t = c.y / K.cities.mapKm, d = cityHash(c, 'climate');
+  if (t < 0.2) return 'CONTINENTAL';
+  if (t < 0.55) return d > 0.75 ? 'MEDITERRANEAN' : 'TEMPERATE';
+  if (t < 0.88) return d > 0.8 ? 'ARID_IRRIGATED' : 'SUBTROPICAL';
+  return 'TROPICAL';
+}
+const CROPS = ALL_PRODUCT_IDS.filter((id) => RECIPES[id].agriculture);
+const grows = (id: ProductId, climate: Climate): boolean => RECIPES[id].agriculture!.suitableClimates.includes(climate);
+/**
+ * Sets every city's climate, then makes sure each crop can grow somewhere: while one cannot, the city nearest the middle of the
+ * missing band takes that climate instead. A realm of one city keeps the climate it has.
+ */
+function setClimates(cities: City[]): void {
+  for (const c of cities) c.climate = climateFor(c);
+  const changed = new Set<number>();
+  while (cities.length > 1 && changed.size < cities.length) {
+    const missing = CROPS.filter((id) => !cities.some((c) => grows(id, c.climate!)));
+    if (!missing.length) return;
+    const to: Climate = missing.some((id) => !grows(id, 'TEMPERATE')) ? 'SUBTROPICAL' : 'TEMPERATE';
+    const mid = to === 'SUBTROPICAL' ? 0.715 : 0.375, off = (c: City): number => Math.abs(c.y / K.cities.mapKm - mid);
+    const pick = cities.filter((c) => !changed.has(c.id)).sort((a, b) => off(a) - off(b) || a.id - b.id)[0];
+    pick.climate = to;
+    changed.add(pick.id);
+  }
+}
+/** Share of a normal harvest a recipe brings in here: all of it in a climate that suits the crop, and for anything that is not a crop. */
+export function climateYield(s: GameState, id: ProductId, city: number): number {
+  const climate = s.cities?.[city]?.climate;
+  return !RECIPES[id].agriculture || !climate || grows(id, climate) ? 1 : LAND.climatePenalty;
+}
+/** True where a recipe loses nothing to the climate. */
+export function climateSuits(s: GameState, id: ProductId, city: number): boolean { return climateYield(s, id, city) === 1; }
+/** The same for a building, which keeps full harvests if it stood there before climates counted. */
+export function fitOf(s: GameState, f: Facility): number { return f.legacyClimate ? 1 : climateYield(s, f.recipe, f.city ?? 0); }
+
+// --- Districts ------------------------------------------------------------------------------
+
+/** Gives every city its districts and climate if it has none yet. */
 export function ensureDistricts(s: GameState): void {
+  if (s.cities?.some((c) => !c.climate)) setClimates(s.cities);
   s.cities?.forEach((c, i) => {
     if (c.districts) return;
     const people = sum(s.popBase?.[i] ?? c.people);

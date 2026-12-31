@@ -99,6 +99,9 @@ export interface Facility {
   accumDep: number;
   /** The land it stands on, for a player's building. A computer-run block's land is worked out from the block (see `blockUnits`). */
   land?: LandHolding;
+  /** A farm's harvest against a normal one in this climate, set each week, and the mark of a farm from before climates counted. */
+  climateFit?: number;
+  legacyClimate?: boolean;
   maintFloor: number;
   /** Use optional inputs (farm chemicals). */
   useOptional: boolean;

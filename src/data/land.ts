@@ -89,6 +89,8 @@ export const LAND = {
   holdingTax: 0.002,
   idleWeeks: 48,
   idleRefund: 0.7,
+  /** Harvest of a crop in a climate that does not suit it, for the same cost. */
+  climatePenalty: 0.5,
   /** The smallest piece of land, in units. */
   minUnits: 0.1,
 };

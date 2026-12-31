@@ -9,6 +9,7 @@ import { homeDistrict, landRef, landUnits } from '../data/land.ts';
 import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
 import { post } from './ledger.ts';
+import { isCrop } from './physical.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { linkRealm } from './tick.ts';
@@ -23,6 +24,8 @@ export function upgradeSave(s: GameState): GameState {
   economyOf(s);
   const landless = !!s.cities?.some((c) => !c.districts);
   ensureDistricts(s);
+  // Farms already standing keep their full harvests, whatever the climate turns out to be.
+  if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
   if (!s.rivals) seedRivals(s);
   linkRealm(s);

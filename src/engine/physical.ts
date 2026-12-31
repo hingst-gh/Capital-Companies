@@ -21,6 +21,7 @@ import { dateOf, post } from './ledger.ts';
 import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
+import { fitOf } from './districts.ts';
 
 export { isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek };
 
@@ -117,7 +118,7 @@ export function sowGoingConcern(c: GameState, f: Facility, quality: number, from
   let total = 0;
   for (let k = ag.growthCycleTicks - 1; k >= 1; k--) {
     const season = dateOf((((c.tick - k) % K.ticksPerYear) + K.ticksPerYear) % K.ticksPerYear).season;
-    const qty = Math.floor(normalOutput(f) * ag.seasonalYieldMultiplier[season]);
+    const qty = Math.floor(normalOutput(f) * ag.seasonalYieldMultiplier[season] * fitOf(c, f));
     const cost = Math.round((qty * unitCost) / 1000);
     f.crop.push({ qty, cost, quality });
     total += cost;
@@ -270,10 +271,10 @@ export function peakerUnits(f: Facility, made: number, capacity: number): number
 
 // --- The week -------------------------------------------------------------------------------
 
-/** Output this week as a share of what the building would otherwise make: resting fields, worn soil, a thinning deposit, a peaker switched in. */
+/** Output this week as a share of what the building would otherwise make: resting fields, worn soil, a thinning deposit, a peaker switched in, a climate that does not suit the crop. */
 export function physicalFactor(f: Facility): number {
   if (f.resting) return 0;
-  return reserveFactor(f) * peakerFactor(f) * soilYield(f);
+  return reserveFactor(f) * peakerFactor(f) * soilYield(f) * (f.climateFit ?? 1);
 }
 /** The site's part of product quality: live soil for a farm, the fading grade for a mine, the prospected grade otherwise. */
 export function siteGrade(f: Facility): number {
@@ -291,6 +292,7 @@ export function beginPhysical(c: GameState): void {
   const tick = c.tick + 1;
   const season = dateOf(tick).season;
   for (const f of c.facilities) {
+    if (isCrop(f.recipe)) f.climateFit = fitOf(c, f);
     f.resting = isCrop(f.recipe) && !!f.winterFallow && season === WINTER;
     // A farm from before farms ran without machines: the machines go, and what was paid for them stays in the building's book value.
     if (!usesMachines(f.recipe) && (f.machines || f.condition !== 1)) { f.machines = undefined; f.condition = 1; }

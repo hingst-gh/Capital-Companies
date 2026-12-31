@@ -1648,7 +1648,7 @@ export function advanceTick(s: GameState): void {
     const T = tunedRecipes(), full: Partial<Record<ProductId, number>> = {}, made: Partial<Record<ProductId, number>> = {};
     for (const c of s.rivals ?? []) {
       const seen = new Set<ProductId>();
-      for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level); seen.add(f.recipe); }
+      for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused && RECIPES[f.recipe].storable) { full[f.recipe] = (full[f.recipe] ?? 0) + T[f.recipe].capacityMilli * countOf(f) * levelScale(f.level) * (f.climateFit ?? 1); seen.add(f.recipe); }
       for (const id of seen) made[id] = (made[id] ?? 0) + (c.flows[id]?.produced ?? 0);
     }
     const rate = (s.market.runRate ??= {});

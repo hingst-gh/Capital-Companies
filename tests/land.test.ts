@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PRODUCT_IDS } from '../src/data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { K } from '../src/data/constants.ts';
 import { DISTRICT_IDS, LAND, footprint, groupOf, homeDistrict, landRef, landUnits } from '../src/data/land.ts';
@@ -46,7 +46,7 @@ describe('districts', () => {
       const a = rich(seed), b = rich(seed);
       expect(a.cities).toEqual(b.cities);
       const plain = E.newCities(seed);
-      plain.forEach((c, i) => { const { districts, climate, ...rest } = a.cities![i] as typeof c & { climate?: string }; void climate; expect(rest).toEqual(c); expect(Object.keys(districts!).length).toBe(E.isCoastal(c) ? 6 : 5); });
+      plain.forEach((c, i) => { const { districts, climate, ...rest } = a.cities![i]; expect(climate).toBeDefined(); expect(rest).toEqual(c); expect(Object.keys(districts!).length).toBe(E.isCoastal(c) ? 6 : 5); });
     }
   });
   it('charge about the published price for a first small plot, and more as the district fills, without ever refusing', () => {
@@ -202,6 +202,74 @@ describe('holding land', () => {
   });
 });
 
+const CROPS = ALL_PRODUCT_IDS.filter((id) => RECIPES[id].agriculture);
+describe('climate', () => {
+  it('leaves every crop a city to grow in, in realms of three cities and more', () => {
+    for (const n of [3, 6, 12]) for (let seed = 1; seed <= 200; seed++) {
+      const s = { cities: E.newCities(seed, n) } as GameState;
+      E.ensureDistricts(s);
+      for (const id of CROPS) if (!s.cities!.some((c) => RECIPES[id].agriculture!.suitableClimates.includes(c.climate!))) throw new Error(`${id} grows nowhere, seed ${seed} of ${n} cities`);
+    }
+  });
+  it('halves the harvest where a crop does not belong, and the estimate says so', () => {
+    const s = rich(1);
+    const good = s.cities!.find((c) => E.climateSuits(s, 'F1', c.id))!.id, bad = s.cities!.find((c) => !E.climateSuits(s, 'F1', c.id))!.id;
+    const a = E.estimate(s, 'F1', 1, 100, false, 0, good), b = E.estimate(s, 'F1', 1, 100, false, 0, bad);
+    expect(b.weeklyRevenue).toBeCloseTo(a.weeklyRevenue * LAND.climatePenalty, 6);
+    expect(b.maintenance).toBeCloseTo(a.maintenance, 6);
+    expect(E.climateSuits(s, 'F1', E.bestCityFor(s, 'F1'))).toBe(true);
+    E.build(s, 'F1', good); E.build(s, 'F1', bad);
+    for (const f of s.facilities) f.machineWant = E.normalMachines('F1', 1);
+    E.advance(s, K.buildTicks + 6);
+    const [x, y] = s.facilities;
+    expect(y.climateFit).toBe(LAND.climatePenalty);
+    const lots = (f: typeof x) => f.crop!.reduce((q, l) => q + l.qty, 0);
+    expect(lots(y) / lots(x)).toBeGreaterThan(0.4);
+    expect(lots(y) / lots(x)).toBeLessThan(0.6);
+    sound(s);
+  });
+  it('has computer-run companies farm only where the crop grows', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = E.newGame(seed);
+      E.advance(s, 48);
+      for (const r of s.rivals!) for (const f of r.facilities) if (RECIPES[f.recipe].agriculture) expect(E.climateSuits(s, f.recipe, f.city)).toBe(true);
+    }
+  });
+});
+
+describe('the realm with land', () => {
+  it('stays balanced for ten years, with land prices finite and in reach', () => {
+    const s = E.newGame(1);
+    let top = 0;
+    for (let i = 0; i < 480; i++) {
+      E.advance(s, 1);
+      for (const c of s.cities!) for (const d of Object.values(c.districts!)) { if (!(d.used >= 0) || !Number.isSafeInteger(d.price) || d.price <= 0) throw new Error(`bad district ${JSON.stringify(d)}`); top = Math.max(top, d.price / d.base); }
+    }
+    expect(top).toBeLessThan(10);
+    for (const c of E.companiesOf(s)) { E.assertBalanced(c.ledger); for (const v of Object.values(c.ledger)) expect(Number.isFinite(v)).toBe(true); }
+    expect(s.gov!.landRent).toBeGreaterThan(0);
+    expect(s.gov!.landRent).toBe(s.rivals!.reduce((a, r) => a + r.ledger.rent, 0));
+    // The same ten years took no refinancing before land existed (seeds 1 to 3), and must not now.
+    expect(s.rivals!.reduce((a, r) => a + (r.ai!.rescues ?? 0), 0)).toBe(0);
+  }, 180_000);
+  it('makes a Downtown supermarket about as good a business as one on a commercial street', () => {
+    let gap = 0;
+    for (const seed of [1, 2, 3]) {
+      const ret = (['downtown', 'commercial'] as const).map((district) => {
+        const stock = E.shelfStockCost('C3'), capex = RECIPES.C3.baseFacilityCapexCents;
+        let first = 0;
+        const r = E.runBot('C3', (s) => {
+          if (s.tick === 0) { const city = E.bestCityFor(s, 'C3'); first = E.estimate(s, 'C3', 1, 100, true, 0, city, undefined, { district }).capex; E.build(s, 'C3', city, { district }); }
+          else E.strategies.standalone('C3')(s);
+        }, 240, { seed, personalCash: capex * 3 + stock, injection: Math.round(capex * 1.8) + stock, spans: 1000 });
+        return r.yearlyIncome.slice(2, 5).reduce((a, b) => a + b, 0) / 3 / (first + stock);
+      });
+      gap += (ret[0] - ret[1]) / 3;
+    }
+    expect(Math.abs(gap)).toBeLessThan(0.04);
+  }, 180_000);
+});
+
 describe('old saves', () => {
   it('get land without changing what the company is worth, and play on', () => {
     const s = E.newGame(5, { personalCash: 5_000_000_00, injection: 4_000_000_00 });
@@ -213,7 +281,7 @@ describe('old saves', () => {
     for (const c of [old, ...old.rivals!]) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) { delete (l as Partial<typeof l>).land; delete (l as Partial<typeof l>).rent; }
     // Computer-run companies' rent so far has to stay in their equity, or the stripped books would not balance.
     old.rivals!.forEach((r, i) => { r.ledger.sga += s.rivals![i].ledger.rent; });
-    for (const c of old.cities!) { delete c.districts; delete (c as { climate?: string }).climate; }
+    for (const c of old.cities!) { delete c.districts; delete c.climate; }
     const worth = s.personal.cash + old.ledger.cash + old.ledger.inventory + old.ledger.ppe + old.ledger.accumDep + old.ledger.revolver + old.ledger.overdraft + old.ledger.taxLoan + old.ledger.taxesPayable + old.ledger.taxesDuePriorYear;
     E.upgradeSave(old);
     expect(E.founderNetWorth(old)).toBe(worth);

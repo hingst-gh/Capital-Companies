@@ -271,3 +271,21 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] Computer-run companies pay nothing for upgrades
 - [x] Control station, computerization, AI integration, special menu (measured with and without; none is always right); 122 tests
 - [ ] More upgrades: private label, cold storage, loading dock, signage for local services
+
+## Land and districts (docs/land-districts-plan.md)
+### Stage A: land, districts, climate
+- [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date
+- [x] Six districts per city (`src/data/land.ts`, `src/engine/districts.ts`): area and base price from the city itself, one weekly price per land unit that rises with use
+- [x] The land part of a building's price is a fixed amount per level taken out of its shell, so at the usual land price it costs what it did
+- [x] Buy or rent, on by default; expansion takes one more footprint the same way; rent rises at most 0.5% a week
+- [x] Empty plots (`buyPlot`, `sellPlot`, `build` with a `plotId`); own-holdings surcharge and use-it rule, each with a switch
+- [x] Location quality is set by the district, not rolled; shops see more or fewer shoppers by district
+- [x] Computer-run companies rent the land under their blocks and price it in
+- [x] Climate per city, every crop suitable somewhere in realms of three cities or more; half the harvest elsewhere; rivals farm only where the crop grows; farms in old saves keep full harvests
+- [x] A company reset sells the land and closes the player's freight lanes
+- [x] `tests/land.test.ts`; 147 tests
+### Later stages
+- [ ] B: surveys, ore endowment, migration
+- [ ] C1: port and airport handling split and public terminals
+- [ ] C2: company terminals
+- [ ] D: district picker, land on the building and finance pages, then recalibrate returns (`npm run gen:returns`)

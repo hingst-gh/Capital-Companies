@@ -805,6 +805,8 @@ describe('cities, jobs and household demand', () => {
     for (let i = 0; i < 16; i++) build(s, 'F15', 2);
     for (const i of tunedRecipes().F15.inputs) setAllowImport(s, i.productId, true);
     setDirect(s, 'F15', { markup: 0.25 });
+    advance(s, K.buildTicks);
+    for (const f of s.facilities) expect(addFeature(s, f.id, 'shipHome')).toBeNull();
     advance(s, 24);
     expect(s.ledger.freight).toBeGreaterThan(0);
     expect(s.econ![2].sold.F15 ?? 0).toBeGreaterThan(0);
@@ -1021,6 +1023,8 @@ describe('computer-run companies', () => {
     expect(hours).toBeGreaterThan(0);
     const goods = newGame(6, { rivals: false });
     build(goods, 'F15');
+    advance(goods, K.buildTicks);
+    expect(addFeature(goods, goods.facilities[0].id, 'shipHome')).toBeNull();
     advance(goods, 30);
     expect(goods.flows.F15?.sold ?? 0).toBeGreaterThan(0);
     expect(goods.ledger.freight).toBeGreaterThan(0);
@@ -1785,4 +1789,74 @@ describe('physical rules: returns', () => {
       checkInvariants(r.state);
     }
   }, 120_000);
+});
+
+import { addFeature, removeFeature, featureSlots, featureCost, featureLive, machineRoom, shipsHome, upgradeCost as growCost, upgrade as grow } from '../src/engine/index.ts';
+import { FEATURE_RULES, FEATURES } from '../src/data/features.ts';
+describe('building upgrades', () => {
+  const rich = (): GameState => newGame(3, { personalCash: 50_000_000_00, injection: 50_000_000_00, rivals: false });
+  it('gives slots with expansion up to a fixed most, while levels have no ceiling', () => {
+    expect(featureSlots(1)).toBe(FEATURE_RULES.slotsBase);
+    expect(featureSlots(1 + FEATURE_RULES.levelsPerSlot)).toBe(FEATURE_RULES.slotsBase + 1);
+    expect(featureSlots(50)).toBe(FEATURE_RULES.slotsMax);
+  });
+  it('takes weeks to put an upgrade in, charges its share of the shell, and keeps the books balanced', () => {
+    const s = rich();
+    buildEmpty(s, 'F15');
+    const f = s.facilities[0];
+    expect(addFeature(s, f.id, 'shipHome')).toMatch(/construction/);
+    advance(s, K.buildTicks);
+    const cost = featureCost(s, f, 'shipHome'), book = f.book;
+    expect(shipsHome(s, 'F15')).toBe(false);
+    expect(addFeature(s, f.id, 'shipHome')).toBeNull();
+    expect(f.book).toBe(book + cost);
+    assertBalanced(s.ledger);
+    expect(featureLive(f, 'shipHome')).toBe(false);
+    advance(s, FEATURE_RULES.buildTicks);
+    expect(featureLive(f, 'shipHome')).toBe(true);
+    expect(shipsHome(s, 'F15')).toBe(true);
+    // One slot at level 1: a second upgrade needs a swap or an expansion.
+    expect(addFeature(s, f.id, 'machineRoom')).toMatch(/slot/);
+    expect(addFeature(s, f.id, 'signage')).toMatch(/cannot use/);
+    assertBalanced(s.ledger);
+  });
+  it('swaps an upgrade with neither working meanwhile, and writes the old one off', () => {
+    const s = rich();
+    buildEmpty(s, 'F15');
+    const f = s.facilities[0];
+    advance(s, K.buildTicks);
+    addFeature(s, f.id, 'shipHome');
+    advance(s, FEATURE_RULES.buildTicks);
+    const before = machineRoom(f), book = f.book, paid = f.features![0].v;
+    expect(addFeature(s, f.id, 'machineRoom', 'shipHome')).toBeNull();
+    expect(featureLive(f, 'shipHome')).toBe(false);
+    expect(machineRoom(f)).toBe(before);
+    expect(f.book).toBe(book - paid + featureCost(s, f, 'machineRoom'));
+    assertBalanced(s.ledger);
+    advance(s, FEATURE_RULES.buildTicks);
+    expect(machineRoom(f)).toBe(before * (K.machineMaxMultiple / FEATURE_RULES.machineBaseMultiple));
+    expect(setMachineWant(s, f.id, machineRoom(f))).toBeNull();
+    expect(setMachineWant(s, f.id, machineRoom(f) + 1)).toMatch(/room/);
+    // Taking it out holds the slot until the work is done.
+    expect(removeFeature(s, f.id, 'machineRoom')).toBeNull();
+    expect(machineRoom(f)).toBe(before);
+    expect(addFeature(s, f.id, 'shipHome')).toMatch(/slot/);
+    advance(s, FEATURE_RULES.buildTicks);
+    expect(addFeature(s, f.id, 'shipHome')).toBeNull();
+    assertBalanced(s.ledger);
+  });
+  it('makes expansion cost more for each upgrade the building holds', () => {
+    const s = rich();
+    buildEmpty(s, 'F15');
+    const f = s.facilities[0];
+    advance(s, K.buildTicks);
+    const plain = growCost(s, f);
+    addFeature(s, f.id, 'shipHome');
+    expect(growCost(s, f)).toBe(Math.round(plain * (1 + FEATURES.shipHome.costShare)));
+    const paid = f.features![0].v;
+    advance(s, FEATURE_RULES.buildTicks);
+    expect(grow(s, f.id)).toBeNull();
+    expect(f.features![0].v).toBeGreaterThan(paid);
+    assertBalanced(s.ledger);
+  });
 });

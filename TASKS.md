@@ -252,3 +252,11 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Market value counts a mine's remaining deposit, a farm's soil (`landFactor`) and freight lanes (`laneWorth`)
 - [ ] A new realm opens at reference prices and climbs to the settled level over about eight weeks; seed it settled
 - [ ] Car dealerships and two tech services still earn well over target; two store formats lose money for the standalone bot
+
+## Building upgrades (2026-12-31)
+- [x] Slots that come with expansion (1, +1 per 2 levels, at most 4); install, swap and removal take 4 weeks (src/data/features.ts)
+- [x] Ship to home (needed to sell direct), extra machine room (1.5x without, 3x with), store signage (+25% foot traffic)
+- [x] Upgrades scale with the building: cost is a share of the shell, and each expansion costs that share more
+- [x] Upgrades panel on the building page; 119 tests
+- [ ] Computer-run companies pay nothing for upgrades
+- [ ] More upgrades: private label, cold storage, loading dock, signage for local services

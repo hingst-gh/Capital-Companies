@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K, touchTuning } from '../data/constants.ts';
+import { FEATURES, FEATURE_IDS, FEATURE_RULES } from '../data/features.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
@@ -653,10 +654,39 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
     </div>
   );
 }
+/** A building's upgrade slots: what is installed, what is being built or taken out, and what could go in a free slot. */
+function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][number]; act: Act }) {
+  if (!f.features) return null;
+  const slots = E.featureSlots(f.level), held = f.features;
+  const can = FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !held.some((x) => x.id === id && !x.leaving));
+  if (!held.length && !can.length) return null;
+  const free = slots - held.length;
+  const nextAt = slots < FEATURE_RULES.slotsMax ? 1 + (slots - FEATURE_RULES.slotsBase + 1) * FEATURE_RULES.levelsPerSlot : null;
+  return (
+    <>
+      <Sec title="Upgrades" right={`${held.length} of ${slots} slot${slots === 1 ? '' : 's'} used`} />
+      <div className="rows">
+        {held.map((x) => (
+          <div className="ctl" key={x.id + (x.leaving ? 'x' : '')}>
+            <span><span className="t1">{FEATURES[x.id].name}</span><span className="t2">{x.leaving ? `Being taken out, slot free in ${x.ticksLeft} wk` : x.ticksLeft > 0 ? `Being built, works in ${x.ticksLeft} wk` : FEATURES[x.id].blurb}</span></span>
+            {!x.leaving && <button className="lnk" onClick={() => act(E.removeFeature(s, f.id, x.id))}>remove</button>}
+          </div>
+        ))}
+        {can.map((id) => (
+          <div className="ctl" key={id}>
+            <span><span className="t1">{FEATURES[id].name} · {k(E.featureCost(s, f, id))}</span><span className="t2">{FEATURES[id].blurb} Takes {FEATURE_RULES.buildTicks} wk and adds {Math.round(FEATURES[id].costShare * 100)}% to each expansion.</span></span>
+            <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0} onClick={() => act(E.addFeature(s, f.id, id))}>{free > 0 ? 'add' : 'no slot'}</button>
+          </div>
+        ))}
+      </div>
+      <div className="lbl pad">{nextAt ? `The next slot comes at level ${nextAt}.` : `A building holds at most ${FEATURE_RULES.slotsMax} upgrades.`} Removing one takes {FEATURE_RULES.buildTicks} wk and what it cost is written off.</div>
+    </>
+  );
+}
 /** A good we make, sold straight to households at a markup on our wholesale price. Tap the value to turn it on or off. */
 function DirectRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const p = E.policyOf(s, id), pend = p.pendingRetail;
-  const on = (pend?.direct ?? p.direct) !== false;
+  const on = (pend?.direct ?? p.direct) !== false && E.shipsHome(s, id);
   const markup = pend?.directMarkup ?? p.directMarkup ?? K.directMarkupDefault;
   const q = s.inv[id]?.quality ?? K.marketQuality;
   const unit = E.directUnitPrice(s, id, q, s.facilities.find((f) => f.recipe === id)?.city ?? 0);
@@ -922,7 +952,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             <div className="rows">
               <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">holds {Math.round(E.machineCount(f) * 10) / 10} · {norm} carry a normal crew</span>{quote ? <span className="cost">each costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within this building's target quality and max price, set below</span>}</span>
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= 0} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
-                <button className="step" aria-label="Hold more machines" disabled={want >= norm * K.machineMaxMultiple} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
+                <button className="step" aria-label="Hold more machines" disabled={want >= E.machineRoom(f)} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
             </div>
           </>
@@ -974,12 +1004,12 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             <>
               <div className="ctl"><span><span className="t1">Machines · {RECIPES[oem].name}</span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)}, set to hold {want} · {norm} carry a normal crew · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= Math.ceil(all - 0.01)} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
-                <button className="step" aria-label="Hold more machines" disabled={want >= norm * K.machineMaxMultiple} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
+                <button className="step" aria-label="Hold more machines" disabled={want >= E.machineRoom(f)} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
               {(() => {
                 // Basic or worn machines carry fewer hours each, so a full crew can need more of them than the normal count.
                 const each = all >= 0.01 ? working / all : quote ? E.machineHours(quote.quality) : 1;
-                const full = Math.min(norm * K.machineMaxMultiple, Math.ceil((norm * Math.max(1, staff / 100)) / Math.max(0.2, each) - 0.01));
+                const full = Math.min(E.machineRoom(f), Math.ceil((norm * Math.max(1, staff / 100)) / Math.max(0.2, each) - 0.01));
                 return want >= norm && full > want ? <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, full))}>hold {full} so the whole crew has a machine</button></div> : null;
               })()}
               {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>Q{mq.toFixed(0)} on average · carry {pct(E.machineHoursFactor(f))} of rated hours</span></div>}
@@ -1044,10 +1074,11 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         </Sheet>
       )}
       <SalesByPrice s={s} id={f.recipe} />
+      <Upgrades s={s} f={f} act={act} />
       <div className="acts">
-        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>UPGRADE L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>
+        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
-        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST · {k(Math.round((f.book - f.accumDep) * K.divestRecovery))}</button>
+        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST · {k(Math.round(E.marketValue(s, f).shell * K.divestRecovery) + E.marketValue(s, f).machines)}</button>
       </div>
     </div>
   );

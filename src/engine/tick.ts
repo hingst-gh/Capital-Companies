@@ -6,6 +6,7 @@
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
+import { FEATURE_RULES } from '../data/features.ts';
 import { tunedRecipes, TIER_ORDER } from '../data/balance.ts';
 import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
@@ -23,7 +24,7 @@ import { noteHaul } from './routes.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -239,8 +240,12 @@ function takeFrom(h: Holding, qty: number): Holding {
  * Stock a maker keeps back from stores for its own direct customers: a little more than it sold
  * direct last week, plus a slice of a week's output, so a direct trade can start and grow.
  */
+/** A company sells a good direct when it has switched that on and a building that makes it ships to homes. */
+export function directOn(c: GameState, id: ProductId): boolean {
+  return policyOf(c, id).direct !== false && shipsHome(c, id);
+}
 function directReserve(c: GameState, id: ProductId): number {
-  if (!isConsumerProduct(id) || policyOf(c, id).direct === false || !makes(c, id)) return 0;
+  if (!isConsumerProduct(id) || !directOn(c, id) || !makes(c, id)) return 0;
   let cap = 0;
   for (const f of c.facilities) if (f.recipe === id && f.buildTicksLeft === 0 && !f.paused) cap += capacityOf(f, c.tick);
   return Math.floor((c.lastLocal?.[`d:${id}`] ?? 0) * K.customGrowth + cap * K.customStart);
@@ -666,7 +671,7 @@ function equip(s: GameState, f: Facility): void {
     f.machines!.push({ n: got.qty / unit, q: got.quality, v: (got.cost * unit) / got.qty, d: 0 });
     return got.qty / unit;
   };
-  const short = Math.min(f.machineWant ?? 0, normalMachines(f.recipe, f.level) * K.machineMaxMultiple) - machineCount(f);
+  const short = Math.min(f.machineWant ?? 0, machineRoom(f)) - machineCount(f);
   if (short >= 0.01) { const got = buyEquipment(s, f, Math.round(short * unit)); if (got.qty > 0) install(got); }
   // Replacement: the weakest machines are traded in for new ones, on the player's word or once they fall under the
   // building's set quality. Nothing is given up unless a better machine was bought within the building's limits.
@@ -875,7 +880,11 @@ function begin(c: GameState): Run {
     }
   }
   for (const id of Object.keys(c.brand ?? {}) as ProductId[]) { c.brand![id] = Math.floor(c.brand![id]! * (1 - K.brandDecay)); if (c.brand![id]! <= 0) delete c.brand![id]; }
-  for (const f of c.facilities) if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+  for (const f of c.facilities) {
+    if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+    // Upgrades going in get nearer to working; ones coming out free their slot when the work ends.
+    if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
+  }
   beginPhysical(c);
   // Over the Complexity cap, managers are stretched and each Employee's work counts for less.
   const cu = complexity(c);
@@ -1132,9 +1141,9 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         const f = c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === Number(city) && x.buildTicksLeft === 0);
         const sq = f?.lastQuality || K.marketQuality;
         offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: priceRelief(c, f), reach: 1,
-          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100), cap, basis: wholesale });
+          weight: (run.local.get(`${city}:${store}`) ?? 0) * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1), cap, basis: wholesale });
       }
-      if (maker && policyOf(c, id).sell && policyOf(c, id).direct !== false)
+      if (maker && policyOf(c, id).sell && directOn(c, id))
         offers.push({ r, home: originsOf(c, id)[0] ?? 0, everywhere: true, unit: directUnitPrice(c, id, h.quality, originsOf(c, id)[0] ?? 0), quality: h.quality, relief: 0, reach: K.directReach, weight: 0, basis: wholesale });
     });
     const lift = runs.map((run) => brandLiftOf(run.c, id));
@@ -1399,7 +1408,7 @@ export function brandLiftOf(c: GameState, id: ProductId): number {
   if (brand <= 0) return 0;
   let reach = 0;
   for (const f of c.facilities) if (isStore(f.recipe) && merchOf(f.recipe).includes(id)) reach += (capacityOf(f, c.tick + 1) / 1000) * storeThroughput(f.recipe) / merchOf(f.recipe).length;
-  if (makes(c, id) && policyOf(c, id).direct !== false) reach += K.directReach * (c.econ ?? []).reduce((a, e) => a + (e.budget[id] ?? 0), 0);
+  if (makes(c, id) && directOn(c, id)) reach += K.directReach * (c.econ ?? []).reduce((a, e) => a + (e.budget[id] ?? 0), 0);
   return reach > 0 ? (K.brandSellerLift * brand) / (brand + K.brandOwnScale * reach) : 0;
 }
 /**

@@ -13,7 +13,12 @@ import {
 } from '../src/engine/index.ts';
 import { blockedGrowth, cashUse, forSale, reserveOf, rivalPayouts, sharesForMoney, splitPayment } from '../src/engine/index.ts';
 import { heldBondQuote, heldBondsOf, heldBondsWorth, lendsTo, offersOf, quarterCoupon, sellHeldBond, setBondOrder, settleOffers, shareOut, withdrawOffer } from '../src/engine/index.ts';
-import type { BondOrder, BondStandingOrder, GameState } from '../src/engine/index.ts';
+import * as E from '../src/engine/index.ts';
+import type { BondOrder, BondStandingOrder, Facility, GameState, LandHolding, Plot, World } from '../src/engine/index.ts';
+import { LAND, homeDistrict } from '../src/data/land.ts';
+import type { DistrictId } from '../src/data/cities.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import { fromRows, toRows } from '../src/db/worldRows.ts';
 
 function checkBooks(s: GameState): void {
   for (const c of companiesOf(s)) {
@@ -1932,6 +1937,353 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(c.takeoverLoan).toBeUndefined();
     expect(totalAssets(c.ledger)).toBeLessThan(assets - 2_000_002);
   });
+});
+
+describe('stage P: taking over a company a player really built', () => {
+  const NAME = 'Old Harbor Co', WEEKS = 132;
+  const ok = (r: string | null) => expect(r).toBeNull();
+  /**
+   * A founder's company after nearly three years in a full realm: bought and rented land, machines of every age, a mine, farms, a
+   * store, a port or airfield, lanes, surveys, debts, bonds and settings. Everything it does is an ordinary command.
+   */
+  const estate = (() => {
+    let made: string | null = null;
+    return (): GameState => {
+      if (made) { const c = JSON.parse(made) as GameState; linkRealm(c); E.linkWorld(c); return c; }
+      const s = newGame(1, { personalCash: 160_000_000_00, injection: 150_000_000_00, spans: 600 });
+      ok(E.surveyLand(s, 1, 'M1', 2));
+      advance(s, LAND.surveyWeeks);
+      const finds = E.surveyFinds(s);
+      ok(E.reviewSurvey(s, finds.map((x, i) => ({ id: x.id, tenure: i ? 'rent' : 'buy' }))));
+      for (const p of [...s.plots!]) ok(build(s, 'M1', 1, { plotId: p.id, tenure: p.owned ? 'buy' : 'rent' }));
+      const put = (id: ProductId, city: number, tenure: 'buy' | 'rent') => ok(build(s, id, city, { tenure }));
+      for (const id of ['F18', 'F15', 'F1', 'T13', 'M28'] as const) { put(id, 0, 'buy'); put(id, 1, 'rent'); }
+      put('E3', 0, 'buy'); put('C3', 0, 'buy');
+      const all = (f: (x: Facility) => void) => s.facilities.forEach(f);
+      advance(s, K.buildTicks + 1);
+      all((f) => { if (f.machines) ok(E.setMachineWant(s, f.id, E.normalMachines(f.recipe, f.level))); });
+      ok(setBondOrder(s, { minCouponBp: 0, worstGrade: idx('B'), minFace: 0, maxFace: 100_000_000_00, maxTerm: 480, limit: 900_000_00, perIssuer: 300_000_00 }));
+      ok(E.setMarketing(s, 'F15', 20_000_00));
+      ok(E.configure(s, s.facilities.find((f) => f.recipe === 'E3')!.id, { maintFloor: 0 })); // run down
+      const of = (id: ProductId) => s.facilities.find((f) => f.recipe === id)!;
+      advance(s, 30);
+      ok(upgrade(s, of('F18').id)); ok(upgrade(s, of('F15').id));
+      advance(s, K.upgradeTicks + 1);
+      ok(E.automate(s, of('F15').id));
+      // Machines bought later stand beside the old ones.
+      advance(s, K.automationTicks + 20);
+      all((f) => { if (f.machines) { ok(E.setMachineWant(s, f.id, Math.min(Math.floor(E.machineRoom(f)), Math.round((f.machineWant ?? 0) * 1.3) + 1))); ok(E.setReplaceBelow(s, f.id, 0)); } });
+      ok(borrow(s, 1_000_000_00));
+      ok(E.openTerminal(s, 'airport', 0, { tenure: 'buy' })); ok(E.openTerminal(s, 'airport', 1, { tenure: 'rent' }));
+      ok(E.openLane(s, 'air', 0, 1));
+      while (s.tick < WEEKS - 6) advanceTick(s);
+      // The settings, each different from the default.
+      ok(E.configure(s, of('F18').id, { staffPct: 90, stance: 'elite', maintFloor: 0.6 }));
+      ok(E.setSoilCare(s, of('F1').id, { floor: 0.4, cap: 5_000_00, winterFallow: true }));
+      ok(E.setPeaker(s, of('E3').id, true, 9_000));
+      ok(E.setSaas(s, of('T13').id, 20));
+      ok(E.setMachineLimits(s, of('F15').id, { minQ: 31, maxPrice: 90_000_00 }));
+      ok(E.prospect(s, of('M1').id, true));
+      ok(E.setParWeeks(s, 'F15', 5)); ok(E.setParWeeks(s, 'F18', 6)); ok(E.setBuyLimit(s, 'F15', 'M10', { minQ: 12 })); ok(E.setBuyLimit(s, 'F18', 'F10', { minQ: 13 }));
+      ok(E.setAskOffset(s, 'F15', 0.04)); ok(E.setAskOffset(s, 'F18', 0.07)); ok(E.setStockWeeks(s, 'F1', 7)); ok(E.setAllowImport(s, 'M10', false));
+      advance(s, 2);
+      ok(E.surveyLand(s, 0, 'F1', 2)); // comes back
+      const bond = (face: number, extra: number) => offerBond(s, { face, couponBp: bondQuote(s, order(0, 0)).floorBp + extra, mode: 'partial', termTicks: 240 });
+      ok(bond(1_000_000_00, 50));
+      advance(s, LAND.surveyWeeks);
+      ok(E.reviewSurvey(s, E.surveyFinds(s).map((x, i) => ({ id: x.id, tenure: i ? 'rent' : 'buy' }))));
+      ok(buyPlot(s, 1, 'industrial', 3)); ok(buyPlot(s, 0, 'industrial', 2, 'rent'));
+      ok(E.askForPlot(s, s.plots!.find((p) => p.owned > 0 && !p.find)!.id, 77_000_00));
+      ok(E.surveyLand(s, 1, 'M1', 2)); // still under way
+      put('F19', 0, 'buy'); // still being built
+      ok(E.addFeature(s, of('F15').id, 'controlStation'));
+      ok(E.prospect(s, of('M1').id));
+      ok(E.setAskOffset(s, 'F1', 0.03)); // not published yet
+      ok(bond(500_000_00, 0));
+      post(s.ledger, { cash: 40_000_00, overdraft: -40_000_00 }, s.cf, 'financing');
+      checkBooks(s);
+      made = JSON.stringify(packState(s));
+      return estate();
+    };
+  })();
+  const SHARED = ['schema', 'tick', 'cities', 'econ', 'gov', 'market', 'capital', 'haul', 'shelf', 'adLift', 'wanted', 'offered', 'realmNeeds', 'realmMakers', 'realmSites', 'firstSale', 'orphaned',
+    'owners', 'ground', 'listed', 'nextListedId', 'usualIdle', 'otherJobs', 'basketGap', 'popBase', 'popExtra', 'standIns'] as const satisfies readonly (keyof World)[];
+  /** The same realm with somebody else as its host, and the company above as another player's in it. */
+  function meet(): { s: GameState; c: GameState } {
+    const c = estate(), s = newGame(1, { rivals: false, personalCash: 90_000_000_00, injection: 60_000_000_00, spans: 600 });
+    for (const k of SHARED) { (s as unknown as Record<string, unknown>)[k] = c[k]; delete (c as unknown as Record<string, unknown>)[k]; }
+    c.tick = s.tick;
+    s.history = [{ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } }];
+    s.rivals = [...c.rivals!, c];
+    delete c.rivals;
+    c.ai = { name: NAME, domain: 'FOOD_BEV_HOSPITALITY', player: true };
+    const book = s.capital!, move = (o: Record<string, unknown> | undefined) => { if (o && 'you' in o) { o[NAME] = o.you; delete o.you; } };
+    for (const x of book.listings) { if (x.key === 'you') x.key = NAME; move(x.bought?.by); }
+    for (const b of [...book.bonds, ...book.offers!, ...book.closed]) if (b.issuer === 'you') b.issuer = NAME;
+    for (const b of book.bonds) move(b.held.companies);
+    for (const d of [...s.haul!.lanes, ...s.haul!.terminals!]) if (d.owner === 'you') d.owner = NAME;
+    linkRealm(s); E.linkWorld(s);
+    // Investors hold 40% of it.
+    const x = listingOf(s, NAME)!, pool = Math.floor(x.shares * 0.4);
+    x.public = true; x.held = { founder: x.shares - pool, pool, personal: 0 };
+    // The buyer is a going concern too, with some things of the same kinds.
+    ok(build(s, 'F18', 0, { tenure: 'buy' })); ok(build(s, 'F1', 1, { tenure: 'rent' }));
+    ok(E.setParWeeks(s, 'F18', 3)); ok(E.setAskOffset(s, 'F18', -0.02)); ok(E.setBuyLimit(s, 'F18', 'F8', { minQ: 40 }));
+    ok(buyPlot(s, 0, 'industrial', 2)); ok(E.surveyLand(s, 0, 'M1', 1)); ok(borrow(s, 10_000_00));
+    s.capital!.pool.weekLeft = 0;
+    E.holdingOf(s, 'F10').qty = 2_000; E.holdingOf(s, 'F10').cost = 500_00; s.invAt = { F10: s.cities!.map((_, i) => (i === 1 ? 2_000 : 0)) };
+    post(s.ledger, { inventory: 500_00, cash: -500_00 }, s.cf, 'operating');
+    s.brand = { F15: 1_000_00 };
+    E.recountLand(s);
+    checkBooks(s);
+    return { s, c };
+  }
+  /** Sets what the bought company costs: far above what it holds, or far below. */
+  const priced = (s: GameState, dear: boolean) => { const x = listingOf(s, NAME)!; x.history = dear ? [{ tick: s.tick, mid: (300_000_000_00 / x.shares) * SH, fair: 0 }] : []; };
+  /** Every place in a state where a company's name still stands, as a key or inside a text. The record of takeovers is history and may keep it. */
+  function mentions(root: unknown, name: string): string[] {
+    const out: string[] = [], seen = new Set<unknown>(), walk = (x: unknown, at: string): void => {
+      if (typeof x === 'string') { if (x.includes(name)) out.push(at); return; }
+      if (typeof x !== 'object' || x === null || seen.has(x)) return;
+      seen.add(x);
+      for (const [k, v] of Object.entries(x)) { if (k.includes(name)) out.push(`${at}.${k}`); if (k !== 'takeovers') walk(v, `${at}.${k}`); }
+    };
+    walk(root, 'state');
+    return out;
+  }
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  /** Every asset on a company's books is the sum of the things themselves. */
+  function addsUp(s: GameState, c = s): void {
+    const own = [...c.facilities, ...[...s.haul!.lanes, ...s.haul!.terminals!].filter((d) => d.owner === keyOf(c))], l = c.ledger;
+    expect(l.ppe).toBe(sum(own.map((d) => d.book)));
+    expect(l.accumDep + sum(own.map((d) => d.accumDep))).toBe(0);
+    expect(l.land).toBe(sum(E.holdingsOf(c).map((h) => h.land.cost)));
+    expect(l.surveys).toBe(sum([...(c.surveys ?? []), ...(c.plots ?? []).flatMap((p) => p.find ?? [])].map((x) => x.fee ?? 0)));
+    expect(l.inventory).toBe(sum([...Object.values(c.inv), ...Object.values(c.wip ?? {}), ...c.facilities.flatMap((f) => f.crop ?? [])].map((h) => h!.cost)));
+  }
+  /** A building without what the merge or the week gives it anew: its number and its results so far. */
+  const plain = ({ id: _i, pnl: _p, pnlPrev: _q, ...f }: Facility) => f;
+  const used = (s: GameState) => s.cities!.map((c) => Object.fromEntries(Object.entries(c.districts!).map(([k, d]) => [k, d.used])));
+
+  it('P1 has everything there is to carry over', () => {
+    const { s, c } = meet();
+    addsUp(s); addsUp(s, c);
+    const f = c.facilities;
+    expect(f.some((x) => x.land!.owned > 0) && f.some((x) => x.land!.rented > 0)).toBe(true);
+    expect(Math.max(...f.map((x) => x.machines?.length ?? 0))).toBeGreaterThan(1);
+    expect(f.some((x) => x.machines?.some((m) => m.q < 40)) && f.some((x) => x.machines?.some((m) => m.d! > 0))).toBe(true);
+    for (const a of ['ppe', 'accumDep', 'land', 'surveys', 'inventory', 'bondsHeld', 'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'bonds', 'bondInterest'] as const) expect(c.ledger[a], a).not.toBe(0);
+    expect([f.some((x) => x.crop?.length), f.some((x) => x.prospect), f.some((x) => x.features?.length), f.some((x) => x.level > 1), f.some((x) => x.automation), f.some((x) => x.buildTicksLeft > 0), f.some((x) => x.reserve)]).not.toContain(false);
+    expect([c.surveys!.length, c.plots!.length, E.terminalsOf(c).length, E.lanesOf(c).length, s.capital!.offers!.filter((o) => o.issuer === NAME).length]).toEqual([2, 4, 2, 1, 1]);
+    for (const x of [c.bondOrder, c.brand!.F15, c.salesLog!.F15, c.lastLocal, c.policy.F15, c.parByType!.F15, c.buyLimits!['F15:M10'], c.credit]) expect(x).toBeTruthy();
+    expect(mentions(s, NAME).length).toBeGreaterThan(5);
+  }, 240_000);
+
+  it('P2 keeps the land a bought company owns and rents, on the books and on the map', () => {
+    const { s, c } = meet(), was = { ...s.ledger }, theirs = { ...c.ledger }, mine = s.facilities.length, plots = s.plots!.length, had = structuredClone(c), before = used(s);
+    priced(s, true);
+    takeOver(s, s, c);
+    checkBooks(s);
+    expect(s.ledger.land).toBe(was.land + theirs.land);
+    expect(s.facilities.slice(mine).map((f) => f.land)).toEqual(had.facilities.map((f) => f.land));
+    const bare = ({ id: _i, ask: _a, ...p }: Plot) => p;
+    expect(s.plots!.slice(plots).map(bare)).toEqual(had.plots!.map(bare));
+    expect(new Set(s.plots!.map((p) => p.id)).size).toBe(s.plots!.length);
+    addsUp(s);
+    // Each district is as full as the buyer's own holdings and everyone else's say.
+    for (const [i, d] of used(s).entries()) for (const id of Object.keys(d) as DistrictId[]) {
+      const units = (list: { city: number; land: LandHolding }[]) => sum(list.filter((h) => h.city === i && h.land.district === id).map((h) => h.land.owned + h.land.rented));
+      const blocks = sum(had.facilities.filter((f) => f.city === i && homeDistrict(f.recipe) === id).map((f) => E.blockUnits(f)));
+      // Before the deal a stand-in's buildings were counted as blocks; now its land itself is.
+      expect(d[id]! - before[i][id]!).toBeCloseTo(units([...had.facilities.map((f) => ({ city: f.city, land: f.land! })), ...had.plots!.map((p) => ({ city: p.city, land: p })), ...E.terminalsOf(s).map((t) => ({ city: t.city, land: t.land! }))]) - blocks, 3);
+    }
+    // Rent and property tax go on, and what was bought can be sold.
+    advanceTick(s); checkBooks(s); addsUp(s);
+    const f = s.facilities.slice(mine).find((x) => x.land!.owned > 0)!, cost = f.land!.cost, land = s.ledger.land;
+    expect(divest(s, f.id)).toBeNull();
+    expect(land - s.ledger.land).toBe(cost);
+    checkBooks(s); addsUp(s);
+  }, 240_000);
+
+  it('P3 brings every machine over once, as worn and as far written down as it was', () => {
+    const alone = estate(), { s, c } = meet(), mine = s.facilities.length, had = structuredClone(c.facilities), worth = c.facilities.map((f) => { const v = marketValue(s, f); return [v.shell, v.machines]; });
+    priced(s, true);
+    const was = { ...s.ledger }, theirs = { ...c.ledger };
+    takeOver(s, s, c);
+    checkBooks(s);
+    const got = s.facilities.slice(mine);
+    expect(got.map(plain)).toEqual(had.map(plain));
+    expect([s.ledger.ppe, s.ledger.accumDep]).toEqual([was.ppe + theirs.ppe, was.accumDep + theirs.accumDep]);
+    expect(got.map((f) => { const v = marketValue(s, f); return [v.shell, v.machines]; })).toEqual(worth);
+    // The same week of work wears them as it would have.
+    for (const [i, f] of got.entries()) if (f.machines) {
+      const a = structuredClone(f), b = structuredClone(had[i]);
+      E.wearMachines(a, 0.8); E.wearMachines(b, 0.8);
+      expect(a.machines).toEqual(b.machines);
+    }
+    // And the week's write-down is what the bought company would have booked, but for ore, which follows what is dug.
+    const dep = (list: { accumDep: number }[]) => list.map((x) => x.accumDep), kept = got.map((f) => f.id), hauls = (w: GameState) => [...E.lanesOf(w), ...E.terminalsOf(w)];
+    const start = [dep(got), dep(alone.facilities), dep(hauls(s)), dep(hauls(alone))], ids = alone.facilities.map((f) => f.id);
+    for (const f of [...got, ...alone.facilities]) if (f.machines) { f.machineWant = 0; f.replaceBelowQ = 0; delete f.replaceNow; }
+    advanceTick(s); advanceTick(alone);
+    checkBooks(s);
+    const after = [kept.map((id) => s.facilities.find((f) => f.id === id)!), ids.map((id) => alone.facilities.find((f) => f.id === id)!), hauls(s), hauls(alone)].map(dep);
+    const rise = (k: number) => after[k].map((n, i) => n - start[k][i]);
+    const dry = (xs: number[]) => xs.filter((_, i) => i >= had.length || had[i].reserve === undefined);
+    expect(dry(rise(0))).toEqual(dry(rise(1)));
+    expect(sum(rise(0))).toBeGreaterThan(0);
+    expect(rise(2)).toEqual(rise(3));
+  }, 240_000);
+
+  it('P4 adds the two companies together, whether the price is above what was bought or below it', () => {
+    for (const dear of [true, false]) {
+      const { s, c } = meet();
+      if (!dear) { // its cash is paid out, and investors ask so much of what is left that it is worth less than it owns
+        const spare = c.ledger.cash - 500_000_00;
+        post(c.ledger, { dividends: spare, cash: -spare }, c.cf, 'financing');
+        c.credit!.grade = idx('CCC'); delete c.credit!.target;
+      }
+      const was = { ...s.ledger }, t = { ...c.ledger }, ytd = [s.tax.ytdAccrued + c.tax.ytdAccrued, c.taxLoan.ticksLeft], sites = c.facilities.map((f) => ({ net: f.book - f.accumDep, q: f.machines?.map((m) => [m.n, m.q]) })), mine = s.facilities.length;
+      priced(s, dear);
+      const before = money(s), others = s.capital!.others ?? 0, hers = c.personal.cash, deal = takeOver(s, s, c), l = s.ledger;
+      checkBooks(s); addsUp(s);
+      expect(l.cash).toBe(was.cash + t.cash - deal.cash);
+      expect(l.bondsHeld).toBe(was.bondsHeld + t.bondsHeld);
+      for (const a of ['overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest'] as const) expect(l[a], a).toBe(was[a] + t[a]);
+      expect(l.revolver).toBe(was.revolver + t.revolver - deal.credit);
+      expect(l.acquisitionLoan).toBe(was.acquisitionLoan + t.acquisitionLoan - deal.loan);
+      expect([s.tax.ytdAccrued, s.taxLoan.ticksLeft]).toEqual(ytd);
+      // What was paid for them, no more and no less, is what the assets now stand at.
+      const held = (x: typeof l) => x.ppe + x.accumDep + x.land + x.surveys + x.inventory, paid = deal.toFounder + deal.exchanged + deal.assumed - t.cash - t.bondsHeld;
+      expect(held(l) + l.goodwill + l.disposal - held(was) - was.goodwill - was.disposal).toBe(paid);
+      if (dear) {
+        for (const a of ['ppe', 'accumDep', 'land', 'surveys', 'inventory'] as const) expect(l[a], a).toBe(was[a] + t[a]);
+        expect(l.goodwill).toBe(deal.goodwill);
+        expect(deal.goodwill).toBe(paid - held(t));
+      } else {
+        // Everything is written down by the same part, land and surveys too; wear is not touched.
+        const part = paid / held(t);
+        expect(part).toBeLessThan(1); expect(part).toBeGreaterThan(0);
+        expect(deal.goodwill).toBe(0);
+        expect((l.land - was.land) / t.land).toBeCloseTo(part, 4);
+        expect((l.ppe - was.ppe) / t.ppe).toBeCloseTo(part, 4);
+        for (const [i, f] of s.facilities.slice(mine).entries()) {
+          if (i) expect(Math.abs(f.book - f.accumDep - sites[i].net * part)).toBeLessThan(3);
+          expect(f.machines?.map((m) => [m.n, m.q])).toEqual(sites[i].q);
+          expect(sum((f.machines ?? []).map((m) => m.d ?? 0))).toBeLessThanOrEqual(f.accumDep);
+        }
+      }
+      // Its founder has the price and their own money.
+      expect((s.capital!.others ?? 0) - others).toBe(deal.toFounder + hers);
+      expect(money(s) - before).toBe(deal.credit + deal.loan);
+      for (let i = 0; i < 30; i++) { advanceTick(s); checkBooks(s); addsUp(s); }
+    }
+  }, 240_000);
+
+  it('P5 carries over stock, freight, surveys, settings, debts and memory, each once, and leaves no trace of the old company', () => {
+    const { s, c } = meet(), had = structuredClone(c), own = structuredClone(packState(s)), mine = s.facilities.length;
+    const lanes = structuredClone(E.lanesOf(c)), docks = structuredClone(E.terminalsOf(c)), issued = bondsOf(s, NAME).map((b) => b.id), gone = structuredClone(s.capital!.takeovers ?? []);
+    // Another company has bought land from it before, and may sell that back only to a buyer who pays as much.
+    s.plots![0].from = NAME; s.plots![0].paid = 5_00;
+    c.plots![0].from = 'Vantage Property';
+    priced(s, true);
+    takeOver(s, s, c);
+    checkBooks(s); addsUp(s);
+    // Buildings: no number twice.
+    const got = s.facilities.slice(mine);
+    expect(new Set(s.facilities.map((f) => f.id)).size).toBe(mine + had.facilities.length);
+    expect(Math.max(...s.facilities.map((f) => f.id))).toBeLessThan(s.nextFacilityId);
+    for (const [i, f] of got.entries()) for (const k of ['level', 'automation', 'features', 'staffPct', 'stance', 'maintFloor', 'saasPct', 'machineMinQ', 'machineMaxPrice', 'replaceBelowQ', 'machineWant', 'peaker', 'soil', 'soilFloor', 'chemCap', 'winterFallow', 'crop', 'cropSites',
+      'reserve', 'reserve0', 'reserveSites', 'depositCost', 'depletionDue', 'prospect', 'autoProspect', 'unsurveyed', 'site', 'paused', 'buildTicksLeft', 'count'] as const) expect(f[k], `${f.recipe} ${k}`).toEqual(had.facilities[i][k]);
+    // Stock where it lies, and work in progress.
+    for (const id of new Set([...Object.keys(had.inv), ...Object.keys(own.inv)]) as Set<ProductId>) {
+      expect(s.inv[id]!.qty).toBe((had.inv[id]?.qty ?? 0) + (own.inv[id]?.qty ?? 0));
+      expect(s.inv[id]!.cost).toBe((had.inv[id]?.cost ?? 0) + (own.inv[id]?.cost ?? 0));
+      expect(sum(s.invAt![id]!)).toBe(s.inv[id]!.qty);
+      if (had.invAt![id]) expect(s.invAt![id]).toEqual(had.invAt![id]!.map((n, i) => n + (own.invAt![id]?.[i] ?? 0)));
+    }
+    expect(s.wip ?? {}).toEqual(had.wip ?? {});
+    // Freight.
+    expect(E.lanesOf(s)).toEqual(lanes.map((x) => ({ ...x, owner: 'you' })));
+    expect(E.terminalsOf(s)).toEqual(docks.map((x) => ({ ...x, owner: 'you' })));
+    expect(s.laneFees ?? {}).toEqual(had.laneFees ?? {});
+    // Surveys: both rounds, with their fees, reviewed together.
+    expect(s.surveys!.map(({ id: _i, ...x }) => x)).toEqual([...own.surveys!, ...had.surveys!].map(({ id: _i, ...x }) => x));
+    expect(new Set(s.surveys!.map((x) => x.id)).size).toBe(3);
+    // Settings: the buyer's where it ran that kind of building, the others' for the rest.
+    expect(s.policy.F18).toEqual(own.policy.F18);
+    expect(s.policy.F15).toEqual(had.policy.F15); expect(s.policy.M10).toEqual(had.policy.M10);
+    expect(s.policy.F1).toEqual(own.policy.F1);
+    expect([s.parByType!.F18, s.parByType!.F15]).toEqual([3, 5]);
+    expect(s.buyLimits).toEqual({ 'F18:F8': { minQ: 40 }, 'F15:M10': { minQ: 12 } });
+    expect(s.salesLog!.F15).toEqual(had.salesLog!.F15); expect(s.salesLog!.F18).toBeUndefined();
+    // Customers and marketing.
+    expect(s.brand!.F15).toBe(had.brand!.F15! + 1_000_00);
+    expect(s.lastLocal).toEqual(had.lastLocal);
+    // Bonds: issued ones and held ones stay, what was on offer or on order does not, and no price is asked for its land any more.
+    expect(bondsOf(s).map((b) => b.id)).toEqual(issued);
+    expect(Object.keys(s.bondsOwned!)).toEqual(Object.keys(had.bondsOwned!));
+    expect([s.capital!.offers!.filter((o) => o.issuer === 'you'), s.bondOrder, s.plots!.some((p) => p.ask !== undefined)]).toEqual([[], undefined, false]);
+    expect(s.plots![0]).toMatchObject({ paid: 5_00 }); expect(s.plots![0].from).toBeUndefined();
+    expect(s.plots!.some((p) => p.from === 'Vantage Property')).toBe(true);
+    // Nothing of it is left, on file either.
+    expect(s.capital!.takeovers!.length).toBe(gone.length + 1);
+    expect(mentions(s, NAME)).toEqual([]);
+    expect(Object.values(c.ledger).every((n) => n === 0)).toBe(true);
+    expect([c.facilities, c.plots, c.surveys, c.inv, c.policy, c.brand, c.bondOrder, c.bondsOwned]).toEqual([[], [], [], {}, {}, {}, undefined, undefined]);
+    const rows = toRows(s);
+    expect(rows.companies.some((r) => r.id === NAME)).toBe(false);
+    const back = fromRows(rows);
+    expect(JSON.stringify(packState(back))).toBe(JSON.stringify(packState(s)));
+    // The rounds come back and can be reviewed, and both copies play on alike.
+    advance(s, LAND.surveyWeeks); advance(back, LAND.surveyWeeks);
+    checkBooks(s); addsUp(s);
+    expect(JSON.stringify(packState(back))).toBe(JSON.stringify(packState(s)));
+    expect(E.surveyFinds(s).length).toBe(3);
+    expect(E.reviewSurvey(s, [{ id: E.surveyFinds(s)[2].id, tenure: 'buy' }])).toBeNull();
+    checkBooks(s); addsUp(s);
+  }, 240_000);
+
+  it('P6 pays a founder who owned land and machines once, and starts them again by the ordinary rules', () => {
+    F.aiTakeovers = true;
+    try {
+      const s = estate(), r = blankCompany(s, 'Bidder Co', 'MANUFACTURING_LOGISTICS'), x = listingOf(s)!;
+      post(r.ledger, { cash: 900_000_000_00, paidIn: -900_000_000_00 }, r.cf, 'financing');
+      r.history.push({ tick: s.tick, ledger: { ...r.ledger }, cf: { ...r.cf } });
+      s.rivals!.push(r);
+      ensureCapital(s); E.linkWorld(s);
+      const pool = Math.floor(x.shares * 0.6);
+      x.public = true; x.held = { founder: x.shares - pool, pool, personal: 0 };
+      checkBooks(s);
+      s.founder!.run.grant = 50_000_00; s.gov!.grantsPaid = 50_000_00;
+      const cash = s.personal.cash, count = s.facilities.length, sold = s.gov!.landBuybacks ?? 0;
+      expect(sellToBidder(s, 'Bidder Co')).toBeNull();
+      checkBooks(s); addsUp(s, r);
+      const deal = s.capital!.takeovers!.at(-1)!, reset = s.founder!.resets.at(-1)!, tax = exitTax(cash + deal.toFounder - 50_000_00, restartAllowance(s.founder!.run.startSkills));
+      const plainPrice = Math.round((deal.price * (x.shares - pool)) / SH);
+      expect(deal).toMatchObject({ premium: Math.round(plainPrice * F.controlPremium), toFounder: plainPrice + Math.round(plainPrice * F.controlPremium) });
+      expect(reset).toMatchObject({ soldTo: 'Bidder Co', tax });
+      expect(reset.forced).toBeUndefined();
+      // The money of the sale passed the exit tax, so what starts the new company pays no entry tax; more than that does.
+      expect(s.personal.cash + s.ledger.cash).toBe(cash + deal.toFounder - 50_000_00 - tax);
+      expect(s.founder!.run).toMatchObject({ putIn: K.startingInjection, freeIn: s.founder!.taxedCash });
+      expect(s.founder!.run.entryTaxPaid ?? 0).toBe(0);
+      expect(E.entryTax(s, s.personal.cash)).toBe(0);
+      s.personal.cash += 5_000_000_00;
+      expect(E.entryTax(s, s.personal.cash)).toBeGreaterThan(0);
+      s.personal.cash -= 5_000_000_00;
+      expect(s.founder!.run.grant).toBeUndefined();
+      expect(s.gov!.grantsPaid).toBe(0);
+      // Its land went back to the cities once, before the deal; nothing of the old company is with the founder or the bidder twice.
+      expect(s.gov!.landBuybacks! - sold).toBeGreaterThan(0);
+      expect([s.facilities, s.plots, s.surveys, E.terminalsOf(s), E.lanesOf(s), s.ledger.land]).toEqual([[], [], [], [], [], 0]);
+      expect(r.facilities.length).toBe(count);
+      expect([r.ledger.land, r.ledger.surveys]).toEqual([0, 0]);
+      expect(r.facilities.every((f) => f.land === undefined && f.machines === undefined && f.condition <= 1)).toBe(true);
+      advance(s, 30);
+      checkBooks(s);
+    } finally { F.aiTakeovers = false; }
+  }, 240_000);
 });
 
 describe('stage M: parts of a share', () => {

@@ -603,7 +603,7 @@ The buyer's own shares go into their company at the same price (paid-in capital)
 | Purchase and merge | Dr ppe, Dr inventory, Dr goodwill, Dr cash (target's cash less the price paid); Cr each debt and tax balance taken over, Cr paidIn (own shares put in), Cr disposal (bargain gain, if any) |
 | Each week | Dr interest, Dr acquisitionLoan, Cr cash; Dr depreciation, Cr goodwill (over 480 weeks) |
 
-`worth = paid + contributed + debts taken over - target cash`. Buildings and stock come in at their old book value, scaled down by one factor if `worth` is less; if it is more, the rest is goodwill. If `worth` is negative, the gain goes to `disposal`.
+`worth = paid + contributed + debts taken over - target cash`. (Changed for companies players built: see 17.9.) Buildings and stock come in at their old book value, scaled down by one factor if `worth` is less; if it is more, the rest is goodwill. If `worth` is negative, the gain goes to `disposal`.
 
 Buildings, land, plots, terminals, lanes, stock, brand, bonds and tax balances move over; bonds keep their terms with a new issuer. A computer-run block becomes one entry with a `count`. The player can sell part of it (`divest(s, id, count)`), but cannot upgrade or automate it. The bought company leaves `s.rivals` and the listings. If a product loses its last computer-run maker, `entryStep` lets a rival enter after the usual wait, sized for the whole realm.
 
@@ -835,4 +835,30 @@ Two companies grown for four years by the manager bot (food makers, equity about
 
 Limits: two seeds, one kind of company; the founder's spare cash earns nothing in (c); the target is absent from the realm in (b) and (c).
 
-**Before real players can buy each other:** `convert` was written for stand-ins that rent their land. For a company in a player's own form it would drop land it owns and count the wear of its machines twice. The study avoids both; the engine still has to be changed.
+The numbers were measured before 17.9. The study's target rents its land and had its machines set so that their wear counted once, so the changes there should move them little; it was not run again.
+
+### 17.9 Merging a company that a player really built
+
+Until now the merge had only met stand-ins, whose buildings are blocks on rented land. Two things went wrong with a real company: `convert` gave every building a new lease in place of its own land, and the ledger's `land` was never carried over; and it multiplied the machines' quality by `condition`, which for machines on record one by one is that same quality again, and folded their costs into one new group. This section replaces what 16.3 says about book values.
+
+Everything moves once:
+
+| What | Rule |
+|---|---|
+| Buildings a player put up | Unchanged (level, automation, upgrades, crew, crops, soil, deposit, searches, own limits) under a new id. Site results start from zero, as the buyer's |
+| Machines, buildings, ports and airfields, lanes | Cost and write-off so far both carry over, so next week's wear and depreciation are what they would have been. Blocks of a stand-in still start anew at net value |
+| Land, plots, finds, survey fees | At cost (`land`, `surveys`), under new plot and survey ids. Two rounds of surveys become one, reviewed when both are back |
+| Bargain | If less is paid than the assets stand at, all of them, land and survey fees too, are written down by one factor. Quality of machines is never touched |
+| Settings (prices, stock, par, buying limits, sales log) | The buyer's win for every kind of building it already runs, and wherever it has set something. For the rest the bought company's carry on |
+| Stock by city, work in progress, brand, custom by city, lane fees | Added together |
+| Debts, tax balances, bonds issued and held | As before. Losses of the running tax year are not carried over |
+| Bond offers, the standing bond order, prices asked for plots | Withdrawn: the new owner did not agree to them |
+| Records | Closed bonds, and `from` on plots the bought company once sold, name the buyer. Only `CapitalBook.takeovers` keeps the old name |
+
+A computer-run buyer (`F.aiTakeovers`, off) still sells the land to the cities and ends surveys. It now also sells the bonds the company held to investors, because computer-run companies may hold none.
+
+The founder of a bought company who is a person of their own (no `ai`) is paid into their own cash. A stand-in's founder is still paid into `CapitalBook.others`. The shape of saves did not change.
+
+**Still open before two real players share a realm:** every company without `ai` has the key `you`, so two of them cannot stand in one capital book; `recountLand` and `publishLand` count only the host's own land; and there is one portfolio of shares per realm.
+
+Tests (`tests/capital.test.ts`, stage P): P1 the company used has all of it, after 132 weeks of ordinary play. P2 land. P3 machines, wear and next week's write-down against the same company left alone. P4 the two balance sheets added up, for a dear and a cheap deal, and 30 weeks after. P5 everything else, no trace of the old name, and a round trip through the database rows. P6 the founder's side: premium, grant, exit and entry tax.

@@ -2,8 +2,9 @@
  * Takeovers (docs/plans/capital-markets.md, sections 16 and 17.3). A holder who passes half of a company takes it over in the
  * same operation. Its founder is paid cash by the holder's own company, `F.controlPremium` above the takeover price: from its cash, then its credit line, then a loan over
  * `F.acquisitionTicks` weeks. Everyone else, the holder too, gets new shares of the holder's company of the same value.
- * The bought company's buildings, stock, lanes, debts and taxes move into the buyer's books at what was paid for them, and it
- * stops existing. Only companies run by players can be bought: see `F.aiOwnershipCap`.
+ * Everything the bought company holds and owes moves into the buyer's books once, at what it stood at there or, if less was paid,
+ * at an equal part of that. Then the company stops existing. Its settings come along where the buyer has none of its own; what it
+ * had on offer or on order (bonds, land) is withdrawn. Only companies run by players can be bought: see `F.aiOwnershipCap`.
  *
  * This module must not import `tick.ts`, `carriers.ts` or `progression.ts`: `state.ts` loads it through `capital.ts`.
  */
@@ -15,17 +16,18 @@ import { TRANSPORT } from '../data/transport.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { bondsIssuedBy, companyOf, portfolioOf } from './bonds.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, levelScale, machineCount, usesMachines } from './company.ts';
-import { computerRun, keyOf, rerate, weeklyCosts, yearEbit } from './credit.ts';
-import { blockUnits, landPrice, recountLand } from './districts.ts';
+import { computerRun, keyOf, mergedPart, rerate, weeklyCosts, yearEbit } from './credit.ts';
+import { blockUnits, holdingsOf, landPrice, recountLand } from './districts.ts';
 import { releaseLand, writeOffFee } from './land.ts';
 import { ACCOUNTS, LIABILITY_ACCOUNTS, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
 import { originsOf } from './economy.ts';
 import { terminalLevels, terminalUnits } from './routes.ts';
-import { dropOffers, markBonds, mergeHeldBonds } from './offers.ts';
+import { clearHeldBonds, dropOffers, markBonds, mergeHeldBonds } from './offers.ts';
+import { companiesOf } from './realm.ts';
 import { averageMid, fairValue, listingOf, perShare, reprice } from './shares.ts';
 import { holdingOf, policyOf, zeroSitePnl } from './state.ts';
-import type { Facility, GameState, Holding, LandHolding } from './state.ts';
+import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
 import { trailing } from './statements.ts';
 import { badNumber } from './validate.ts';
 
@@ -100,7 +102,34 @@ function blend(a: { ticksLeft: number; rate: number } | undefined, owedA: number
 const leased = (s: GameState, city: number, district: LandHolding['district'], units: number): LandHolding =>
   ({ district, owned: 0, cost: 0, rented: roundUnits(units), rent: Math.round(landPrice(s, city, district) * LAND.rentYield) });
 
-/** Makes a bought building one the buyer can run. A player gets the block as one entry with its lease and its machines; a computer-run company gets a plain block. */
+/** Whether a person has run this company: only then are its settings a person's, and not those a computer-run company works out for itself. */
+const byPerson = (c: GameState): boolean => !c.ai || !!c.founder;
+/** A policy nobody has touched: `policyOf` makes one for every product a company so much as looks at. */
+const untouched = (p: ProductPolicy): boolean =>
+  !p.sell && p.askOffset === 0 && p.pendingAskOffset === null && p.allowImport && Object.entries(p).every(([k, v]) => ['sell', 'askOffset', 'allowImport'].includes(k) || v === null || v === undefined);
+/**
+ * Settings by product and by kind of building. The buyer's stand wherever it already ran that kind of building or had set
+ * something; for the rest the bought company's carry on, so that its buildings work as they did. `had` is what the buyer ran.
+ */
+function mergeSettings(buyer: GameState, target: GameState, had: Set<ProductId>): void {
+  if (!byPerson(target) || buyer.ai) {
+    for (const f of target.facilities) if (!had.has(f.recipe)) policyOf(buyer, f.recipe).sell = true;
+    return;
+  }
+  for (const [id, theirs] of Object.entries(target.policy) as [ProductId, ProductPolicy][]) {
+    const mine = buyer.policy[id];
+    if (had.has(id)) continue;
+    if (!mine || untouched(mine)) buyer.policy[id] = theirs; else mine.sell ||= theirs.sell;
+  }
+  for (const [id, weeks] of Object.entries(target.parByType ?? {}) as [ProductId, number][]) if (!had.has(id)) (buyer.parByType ??= {})[id] ??= weeks;
+  for (const [key, limit] of Object.entries(target.buyLimits ?? {})) if (!had.has(key.split(':')[0] as ProductId)) (buyer.buyLimits ??= {})[key] ??= limit;
+  for (const [id, log] of Object.entries(target.salesLog ?? {}) as [ProductId, NonNullable<NonNullable<GameState['salesLog']>[ProductId]>][]) if (!had.has(id)) (buyer.salesLog ??= {})[id] ??= log;
+}
+
+/**
+ * Makes a bought building one the buyer can run. A building a player put up stays as it is, with its land and machines. A
+ * player gets a block as one entry with its lease and its machines; a computer-run company gets a plain block.
+ */
 function convert(s: GameState, buyer: GameState, f: Facility): void {
   f.id = buyer.nextFacilityId++;
   f.pnl = zeroSitePnl(); delete f.pnlPrev;
@@ -114,10 +143,12 @@ function convert(s: GameState, buyer: GameState, f: Facility): void {
     if (f.reserve !== undefined) f.reserveSites = f.count;
     return;
   }
+  if (f.land) return;
   f.land = leased(s, f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
   f.autoProspect = true;
   f.soilFloor ??= K.aiSoilFloor;
-  if (usesMachines(f.recipe)) {
+  // With machines on record one by one, `condition` is only their quality said another way: it must not be counted again.
+  if (usesMachines(f.recipe) && !f.machines) {
     const n = machineCount(f);
     f.machines = [{ n, q: (f.machineQ ?? K.marketQuality) * f.condition, v: Math.round((f.book * K.restoreCostShareOfCapex) / Math.max(1, n)), d: 0 }];
     f.machineWant = n;
@@ -135,7 +166,7 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   const swap = exchangeOf(s, buyer, target), l = buyer.ledger, t = target.ledger, p = portfolioOf(s), { price, fresh } = swap;
   if (swap.error) throw new Error(swap.error);
   const gradeBefore = buyer.credit!.grade, last = trailing(target, F.scoreWeeks), weeks = Math.max(1, last.toTick - last.fromTick);
-  const year: MergedYear = { tick: s.tick, ebit: yearEbit(target, last), costs: weeklyCosts(target, last), interest: (last.income.interest * F.scoreWeeks) / weeks };
+  const year: MergedYear = { tick: s.tick, ebit: yearEbit(target, last), costs: weeklyCosts(target, last), interest: (last.income.interest * F.scoreWeeks) / weeks + mergedPart(target, 'interest') };
   // 1. The bill: the founder is paid cash with a premium for giving up control, and everyone else's shares come in at the plain price for new ones.
   const plain = Math.round((price * x.held.founder) / SHARE), premium = Math.round(plain * F.controlPremium), paid = plain + premium;
   const exchanged = Math.round((price * (x.shares - x.held.founder)) / SHARE);
@@ -149,12 +180,12 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
     post(l, { cash: loan, acquisitionLoan: -loan }, buyer.cf, 'financing');
   }
   year.interest += (credit + loan) * rate;
-  // Surveys under way and finds not built on end with the company, before its plots go back: nothing is paid for them.
-  for (const x of target.surveys ?? []) writeOffFee(target, x);
-  for (const p of target.plots ?? []) writeOffFee(target, p.find);
-  target.surveys = [];
-  // 3. Land a player's company held goes back to the cities: computer-run companies rent theirs.
+  // 3. A computer-run buyer rents its land and orders no surveys: land goes back to the cities, and surveys and finds not built on end, with nothing paid for them.
   if (buyer.ai) {
+    for (const x of target.surveys ?? []) writeOffFee(target, x);
+    for (const p of target.plots ?? []) writeOffFee(target, p.find);
+    target.surveys = [];
+    if (computerRun(buyer)) clearHeldBonds(target); // the computer's companies hold no bonds: investors buy them
     for (const f of target.facilities) { releaseLand(target, f.city ?? 0, f.land); delete f.land; }
     for (const d of (s.haul?.terminals ?? []).filter((d) => d.owner === old)) { releaseLand(target, d.city, d.land); delete d.land; }
     for (const d of target.plots ?? []) releaseLand(target, d.city, d);
@@ -162,18 +193,27 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   }
   const cashGained = t.cash;
   // 4. What was bought, at what was paid for it. Assets that cost less than they stood at are written down in step; anything paid beyond them is goodwill.
+  // What a player built keeps its cost and write-off so far, both, so that it is written down on the same clock as before. A block starts anew at its net value.
   const hauls = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((d) => d.owner === old), things = [...target.facilities, ...hauls];
   const lots: { cost: number }[] = [...Object.values(target.inv), ...Object.values(target.wip ?? {}), ...target.facilities.flatMap((f) => f.crop ?? [])];
   const assumed = -LIABILITY_ACCOUNTS.reduce((a, k) => a + t[k], 0), worth = paid + exchanged + assumed - t.cash - t.bondsHeld;
-  const stood = things.reduce((a, d) => a + d.book - d.accumDep, 0) + lots.reduce((a, h) => a + h.cost, 0);
-  const scale = stood > 0 ? Math.min(1, Math.max(0, worth) / stood) : 0;
-  let plant = 0, stock = 0;
+  const plots = holdingsOf(target).map((h) => h.land), finds: { fee?: number }[] = [...(target.surveys ?? []), ...(target.plots ?? []).flatMap((p) => p.find ?? [])];
+  const stood = things.reduce((a, d) => a + d.book - d.accumDep, 0) + [...lots, ...plots].reduce((a, h) => a + h.cost, 0) + finds.reduce((a, x) => a + (x.fee ?? 0), 0);
+  const scale = stood > 0 ? Math.min(1, Math.max(0, worth) / stood) : 0, cut = (n: number): number => (scale < 1 ? Math.floor(n * scale) : n);
+  let plant = 0, off = 0, stock = 0, land = 0, fees = 0;
   for (const d of things) {
-    d.book = Math.floor((d.book - d.accumDep) * scale); d.accumDep = 0; plant += d.book;
-    if ('recipe' in d) for (const k of ['depositCost', 'depletionDue'] as const) if (d[k] !== undefined) d[k] = Math.floor(d[k]! * scale);
+    if (!buyer.ai && (!('recipe' in d) || d.land)) { d.book = cut(d.book); d.accumDep = cut(d.accumDep); } else { d.book = cut(d.book - d.accumDep); d.accumDep = 0; }
+    plant += d.book; off += d.accumDep;
+    if (!('recipe' in d) || scale === 1) continue;
+    for (const k of ['depositCost', 'depletionDue'] as const) if (d[k] !== undefined) d[k] = cut(d[k]!);
+    if (d.prospect?.cost) d.prospect.cost = cut(d.prospect.cost);
+    for (const x of d.features ?? []) x.v = cut(x.v);
+    for (const m of d.machines ?? []) { if (m.v !== undefined) m.v *= scale; if (m.d !== undefined) m.d = cut(m.d); }
   }
-  for (const h of lots) { h.cost = Math.floor(h.cost * scale); stock += h.cost; }
-  let rest = worth - plant - stock;
+  for (const h of lots) { h.cost = cut(h.cost); stock += h.cost; }
+  for (const h of plots) { h.cost = cut(h.cost); land += h.cost; }
+  for (const x of finds) if (x.fee) { x.fee = cut(x.fee); fees += x.fee; }
+  let rest = worth - (plant - off) - stock - land - fees;
   if (rest > 0 && scale < 1 && things.length) { things[0].book += rest; plant += rest; rest = 0; } // the cents that rounding left
   const goodwill = Math.max(0, rest), gain = Math.max(0, -rest), debts: Partial<Record<Account, number>> = {};
   for (const k of LIABILITY_ACCOUNTS) if (t[k]) debts[k] = t[k];
@@ -181,13 +221,13 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   buyer.taxLoan = blend(buyer.taxLoan, -l.taxLoan, target.taxLoan, -t.taxLoan);
   buyer.takeoverLoan = blend(buyer.takeoverLoan, -l.acquisitionLoan, target.takeoverLoan, -t.acquisitionLoan);
   if (l.acquisitionLoan + t.acquisitionLoan === 0) delete buyer.takeoverLoan;
-  post(l, { ppe: plant, inventory: stock, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
+  post(l, { ppe: plant, accumDep: -off, inventory: stock, land, surveys: fees, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
   buyer.goodwillWeekly = Math.ceil(l.goodwill / F.goodwillTicks);
   buyer.tax.ytdPretax += Math.max(0, target.tax.ytdPretax);
   buyer.tax.ytdAccrued += target.tax.ytdAccrued;
   buyer.tax.graceTicksLeft = Math.max(buyer.tax.graceTicksLeft, target.tax.graceTicksLeft);
   // 5. The holders.
-  if (target === s) { s.personal.cash += paid; p.ownSales += paid; }
+  if (!target.ai) { target.personal.cash += paid; portfolioOf(target).ownSales += paid; }
   else if (paid + target.personal.cash) { book.others = (book.others ?? 0) + paid + target.personal.cash; target.personal.cash = 0; }
   if (swap.lists) { y.shares = swap.base; y.held = { founder: swap.base, pool: 0, personal: 0 }; y.public = true; y.pressure = 0; y.history = []; }
   y.held.founder += fresh.founder; y.held.pool += fresh.pool; y.held.personal += fresh.personal;
@@ -203,13 +243,20 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
     else p.gains -= mine.cost; // too few to make a thousandth of a new share
   }
   // 6. The bonds stay out and are now the buyer's.
-  for (const b of bondsIssuedBy(book, old)) b.issuer = key;
+  for (const b of [...bondsIssuedBy(book, old), ...book.closed.filter((b) => b.issuer === old)]) b.issuer = key;
   if (target.credit?.missed) buyer.credit!.missed ??= target.credit.missed;
   dropOffers(book, target);
   mergeHeldBonds(book, buyer, target);
   markBonds(s);
-  // 7. Buildings, freight, stock and customers.
-  for (const f of target.facilities) { convert(s, buyer, f); buyer.facilities.push(f); policyOf(buyer, f.recipe).sell = true; }
+  // 7. Buildings, land, surveys, freight, stock and customers.
+  mergeSettings(buyer, target, new Set(buyer.facilities.map((f) => f.recipe)));
+  for (const f of target.facilities) { convert(s, buyer, f); buyer.facilities.push(f); }
+  for (const x of target.plots ?? []) { buyer.nextPlotId ??= 1; delete x.ask; (buyer.plots ??= []).push({ ...x, id: buyer.nextPlotId++ }); }
+  // Two rounds under way become one, reviewed when both are back.
+  for (const x of target.surveys ?? []) { buyer.nextSurveyId ??= 1; (buyer.surveys ??= []).push({ ...x, id: buyer.nextSurveyId++ }); }
+  // Land the bought company once sold: now the buyer is who may not have it back for less.
+  for (const x of companiesOf(s).flatMap((c) => c.plots ?? [])) if (x.from === old) x.from = key;
+  for (const x of buyer.plots ?? []) if (x.from === key) delete x.from;
   for (const d of hauls) {
     d.owner = key;
     if ('kind' in d && !buyer.ai) d.land ??= leased(s, d.city, TRANSPORT.terminals[d.kind].district, terminalUnits(d.kind, terminalLevels(d)));
@@ -232,11 +279,13 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   if (target.laneFees) Object.assign((buyer.laneFees ??= {}), target.laneFees);
   // 8. The bought company is gone.
   for (const a of ACCOUNTS) t[a] = 0;
-  target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {};
+  target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = [];
+  target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.goodwillWeekly; delete target.merged;
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);
+    for (const y of book.listings) delete y.bought?.by[old];
     s.rivals = s.rivals!.filter((c) => c !== target);
     // A product that no computer-run company makes any more is open to a new maker, after the usual wait.
     const made = new Set(s.rivals.flatMap((c) => c.facilities.map((f) => f.recipe)));

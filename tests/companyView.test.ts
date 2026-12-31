@@ -152,4 +152,28 @@ describe('company summary and statements', () => {
     expect(v.books!.priorYear).not.toBeNull();
     expect(E.companyStatements(s, 'you')!.month.balance.cash).toBe(s.history.find((h) => h.tick === 72)!.ledger.cash);
   });
+
+  it('lists the other companies with closed-month figures only, and no figure at all for a private one', () => {
+    const s = copy(old), hidden = s.rivals![2];
+    E.listingOf(s, E.keyOf(hidden))!.public = false; hidden.ai!.player = true;
+    const before = packed(s), rows = E.rivalRows(s);
+    expect(packed(s)).toBe(before);
+    expect(rows.map((r) => r.key)).toEqual(keys(s));
+    for (const [i, r] of rows.entries()) {
+      sound(r);
+      // Nothing else may join a row without a look at who may see it.
+      expect(Object.keys(r).sort()).toEqual(['books', 'industry', 'industryName', 'key', 'listed', 'name', 'price', 'rating', 'runBy']);
+      if (i === 2) { expect(r).toMatchObject({ listed: false, runBy: 'player', rating: null, price: null, books: null }); expect(Object.values(r).filter((x) => typeof x === 'number')).toEqual([]); continue; }
+      const c = s.rivals![i], at = (tick: number) => c.history.find((h) => h.tick === tick)!, year = E.statementsBetween(at(24), at(72)).income;
+      expect(r).toMatchObject({ listed: true, runBy: 'computer', rating: E.ratingOf(s, r.key)!.name, price: E.companySummary(s, r.key)!.market!.price.now });
+      expect(r.books).toEqual({ toTick: 72, monthsCovered: 12, revenue: year.revenue, netIncome: year.netIncome });
+    }
+    // What happens in the running month shows in nobody's books.
+    for (const c of s.rivals!) { E.post(c.ledger, { cash: 5_000_000_00, revenue: -5_000_000_00 }, c.cf, 'operating'); for (const f of c.facilities) f.lastUtil = 0.123; }
+    const after = E.rivalRows(s);
+    expect(after.map((r) => r.books)).toEqual(rows.map((r) => r.books));
+    expect(after[2]).toEqual(rows[2]);
+    // Before the first month has closed there are no books.
+    for (const r of E.rivalRows(E.newGame(3))) expect(r).toMatchObject({ listed: true, books: null });
+  });
 });

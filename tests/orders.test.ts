@@ -11,15 +11,9 @@ import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
-import type { Args, OrderType } from '../src/server/orders/registry.ts';
-import { fresh, NOT_ORDERS, ORDERS } from './orderCases.ts';
+import type { Args } from '../src/server/orders/registry.ts';
+import { fresh, named, NOT_ORDERS, ORDERS } from './orderCases.ts';
 
-/** The arguments of a call as a client would name them. */
-function named(type: OrderType, list: unknown[]): Args {
-  const out: Args = {};
-  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : Array.isArray(a) ? list[i] : { [a.name.replace('?', '')]: list[i] }); });
-  return out;
-}
 /** What the engine's functions take that no player may send. */
 const ENGINE_ONLY: Record<string, string[]> = { callBond: ['realm'], sellHeldBond: ['realm'], buyback: ['owner'] };
 

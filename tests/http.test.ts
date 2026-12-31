@@ -9,6 +9,7 @@ import { accountById, accountsForFounders } from '../src/db/accounts.ts';
 import { openPg, pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
+import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
@@ -22,7 +23,7 @@ import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { fresh } from './orderCases.ts';
+import { fresh, named, ORDERS } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -261,6 +262,42 @@ describe('the founder\'s own trades', () => {
     }
     expect(faults).toHaveLength(2);
     expect(await everything()).toEqual(before);
+  });
+});
+
+describe('every order there is', () => {
+  const cases = Object.entries(ORDERS).flatMap(([name, o]) => [o].flat().map((x, i) => [`${name} ${i + 1}`, name, x] as const));
+  it('has a case here', () => { expect([...new Set(cases.map(([, name]) => name))].sort()).toEqual(Object.keys(ORDER_TYPES).sort()); });
+
+  it.each(cases)('%s: sent over HTTP does what the engine does, and shows no more than the views', async (_, name, o) => {
+    const s = fresh(o), twin = E.cloneWorld(s), type = ORDER_TYPES[name], good = o.args(s), args = plain(named(type, good)) as Args, now = type.when === 'immediate';
+    await start(s);
+    expect((type.act as (...a: unknown[]) => unknown)(twin, ...good)).toBeNull();
+    const sent = await send(name, args);
+    expect(sent.status, sent.text).toBe(200);
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false });
+    const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: rowIdOf(published) });
+    expect(packed(published) === packed(now ? twin : s)).toBe(true);
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company)), refused: [] });
+
+    expect((await tick()).applied).toEqual(now ? [] : [1]);
+    E.advanceTick(twin);
+    expect(packed(await world()) === packed(twin)).toBe(true);
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(twin)), refused: [] });
+    expect(faults).toEqual([]);
+  });
+
+  it('what a survey will find is in no answer until the survey is over', async () => {
+    const s = fresh([ORDERS.surveyLand].flat()[0]);
+    await start(s);
+    const sent = await send('surveyLand', { city: 0, id: 'M1', plots: 2 });
+    const { company } = await stagedView(raw, await world(), { worldId: 1, companyId: rowIdOf(s) }), secret = company.surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String);
+    expect(secret).toHaveLength(4);
+    const texts = [sent.text, (await ask('GET', '/me')).text, (await ask('GET', '/orders')).text];
+    await tick();
+    expect((await world()).surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String)).toEqual(secret);
+    texts.push((await ask('GET', '/me')).text, (await ask('GET', '/orders')).text);
+    for (const t of texts) for (const x of secret) expect(t.includes(x)).toBe(false);
   });
 });
 

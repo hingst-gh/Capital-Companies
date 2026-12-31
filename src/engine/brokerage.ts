@@ -2,7 +2,6 @@
  * The founder's own investing (docs/plans/capital-markets.md, sections 4.4 and 6). Orders trade at once
  * against the investor pool and touch only personal cash, the portfolio and the pool, never a company ledger.
  */
-import { K } from '../data/constants.ts';
 import { F } from '../data/finance.ts';
 import { bondBoard, companyOf, fairPrice, portfolioOf } from './bonds.ts';
 import type { BondView } from './bonds.ts';
@@ -10,7 +9,7 @@ import { debtOf, keyOf, ratingOf } from './credit.ts';
 import type { Grade } from '../data/finance.ts';
 import { complexity, countOf, laborValueAt, weeklyWages } from './company.ts';
 import type { Listing } from './capital.ts';
-import { costPart, equityValue, fairValue, fillOrder, listingOf, reprice } from './shares.ts';
+import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, listingOf, reprice } from './shares.ts';
 import { takeOver, takeoverRefusal } from './takeover.ts';
 import type { TakeoverRecord } from './takeover.ts';
 import type { GameState } from './state.ts';
@@ -178,11 +177,11 @@ export function shareView(s: GameState, key: string): ShareView | null {
   const x = listingOf(s, key), c = companyOf(s, key);
   if (!x || !c) return null;
   const fair = fairValue(c), mid = (fair / x.shares) * (1 + x.pressure), was = x.history.find((h) => h.tick >= s.tick - 48 && h.tick < s.tick)?.mid;
-  const mine = c === s ? x.held.founder : x.held.personal, yearAgo = c.history.filter((h) => h.tick <= s.tick - K.ticksPerYear).at(-1) ?? c.history[0];
+  const mine = c === s ? x.held.founder : x.held.personal;
   return {
     key, name: key === 'you' ? 'Your company' : key, public: x.public, gradeName: ratingOf(s, key)!.name, shares: x.shares, fair, mid,
     bid: mid * (1 - F.shareHalfSpread), ask: mid * (1 + F.shareHalfSpread), mine, pool: x.held.pool,
-    roomToBuy: c === s ? 0 : Math.min(x.held.pool, roomThisWeek(s, x)), yearChange: was ? mid / was - 1 : null, dividendYield: fair > 0 ? (c.ledger.dividends - (yearAgo?.ledger.dividends ?? 0)) / fair : null, worthless: equityValue(c) <= 0,
+    roomToBuy: c === s ? 0 : Math.min(x.held.pool, roomThisWeek(s, x)), yearChange: was ? mid / was - 1 : null, dividendYield: fair > 0 ? dividendsOfYear(c) / fair : null, worthless: equityValue(c) <= 0,
   };
 }
 /** Every public company, in realm order. */

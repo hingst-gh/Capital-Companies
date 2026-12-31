@@ -1,8 +1,7 @@
 /**
- * Land on screen: the Land block of the build sheet and of a building, land surveys and their finds, empty land, and what
+ * Land on other screens: the Land block of the build sheet and of a building, empty land under the balance sheet, and what
  * a city has of districts, minerals, ports and airfields.
  */
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
@@ -159,66 +158,6 @@ export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (
         );
       })}
       <p className="sub pad" style={{ margin: 0 }}>{emptyRule()}{LAND.useIt ? ` The city then pays ${pct(LAND.idleRefund)} of what bought land cost or is worth, whichever is less.` : ''}</p>
-    </>
-  );
-}
-
-const SURVEYABLE = ALL_PRODUCT_IDS.filter((id) => E.canSurvey(id));
-/** OPS > LAND: order a survey, follow the ones under way, claim what they find, and look after empty land. */
-export function LandScreen({ s, act, build }: { s: GameState; act: Act; build: (p: Plot) => void }) {
-  const [city, setCity] = useState(0);
-  const [id, setId] = useState<ProductId>(SURVEYABLE.find((x) => E.isCrop(x)) ?? SURVEYABLE[0]);
-  const q = E.surveyQuote(s, city, id), offers = E.surveyOffers(s), going = (s.surveys ?? []).filter((x) => x.ticksLeft > 0);
-  const crop = E.isCrop(id), average = E.averageReserve(id, 1);
-  return (
-    <>
-      {offers.length > 0 && <>
-        <div className="sec"><h2>Finds</h2><span>claim or let go</span></div>
-        {offers.map((x) => {
-          const d = homeDistrict(x.recipe), lot = E.quoteLand(s, x.city, d, landUnits(x.recipe, 1));
-          return (
-            <div className="pad" key={x.id} style={{ borderBottom: '1px solid var(--line)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{RECIPES[x.recipe].name}, {cityOf(s, x.city)}</b><span className="mono amber" style={{ fontSize: 12 }}>{Math.max(0, (x.expires ?? s.tick) - s.tick)} wk to decide</span></div>
-              <div className="mono" style={{ fontSize: 12, margin: '3px 0 6px' }}>grade <span className="good">{pct(x.grade)}</span>{x.reserve !== undefined && <> · deposit {pct(x.reserve / E.averageReserve(x.recipe, 1))} of average</>} <span className="muted">· {units(lot.units)} units of {DISTRICT_NAME[d]}</span></div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {LAND.allowBuy && <button className="btn sm pri" onClick={() => act(E.claimSurvey(s, x.id, 'buy'))}>BUY LAND · {cash(lot.cost)}</button>}
-                {LAND.allowRent && <button className="btn sm pri" onClick={() => act(E.claimSurvey(s, x.id, 'rent'))}>RENT · {cash(lot.weekly)}/WK</button>}
-                <button className="btn sm" onClick={() => act(E.dropSurvey(s, x.id))}>DROP</button>
-              </div>
-            </div>
-          );
-        })}
-        <p className="sub pad" style={{ margin: 0 }}>Claimed land waits empty until you build on it. The building then gets exactly this grade{offers.some((x) => x.reserve !== undefined) ? ' and deposit' : ''}. {emptyRule()}</p>
-      </>}
-      {going.length > 0 && <>
-        <div className="sec"><h2>Surveys under way</h2><span>{going.length}</span></div>
-        <div className="pad" style={{ paddingTop: 0 }}>{going.map((x) => <div className="kv" key={x.id}><span>{RECIPES[x.recipe].name}, {cityOf(s, x.city)}</span><span>{x.ticksLeft} wk left</span></div>)}</div>
-      </>}
-      <EmptyLand s={s} act={act} build={build} />
-      <div className="sec"><h2>Order a survey</h2><span>{q.weeks} weeks</span></div>
-      <div className="pad" style={{ paddingTop: 0 }}>
-        <p className="sub" style={{ margin: '0 0 8px' }}>A survey looks for good farmland or a deposit and shows what is there before you pay for land. A building put up without one takes its chances.</p>
-        <label className="lbl" htmlFor="survey-for">Look for</label>
-        <select id="survey-for" className="inp" style={{ margin: '4px 0 8px' }} value={id} onChange={(e) => setId(e.target.value as ProductId)}>
-          <optgroup label="Farmland">{SURVEYABLE.filter((x) => E.isCrop(x)).map((x) => <option key={x} value={x}>{RECIPES[x].name}</option>)}</optgroup>
-          <optgroup label="Deposits, forests, fishing grounds">{SURVEYABLE.filter((x) => !E.isCrop(x)).map((x) => <option key={x} value={x}>{RECIPES[x].name}</option>)}</optgroup>
-        </select>
-        <div className="lbl">Where</div>
-        <div className="tw" style={{ padding: 0 }}><table className="t">
-          <thead><tr><th scope="col">City</th><th scope="col">{crop ? 'Harvest' : 'Left'}</th><th scope="col">{crop ? 'Climate' : 'Finds'}</th><th scope="col">Best grade</th></tr></thead>
-          <tbody>{(s.cities ?? []).map((c) => { const x = E.surveyQuote(s, c.id, id); return (
-            <tr key={c.id} className={'tap' + (c.id === city ? ' sel' : '')} onClick={() => setCity(c.id)} aria-label={`Survey in ${c.name}`}>
-              <th scope="row">{c.name}</th><td className={crop && x.climate < 1 ? 'bad' : ''}>{pct(crop ? x.climate : x.left)}</td>
-              <td>{crop ? (c.climate ? CLIMATE_NAME[c.climate] : '') : pct(x.outlook)}</td><td>{pct(x.grade[1])}</td>
-            </tr>
-          ); })}</tbody>
-        </table></div>
-        <p className="muted" style={{ margin: '4px 0 6px', fontSize: 11.5 }}>{crop ? 'Harvest: share of a full harvest in this climate.' : 'Left: share of the mineral not dug yet. Finds: their size against those when the realm opened. Both fall as mines work.'}</p>
-        <div className="kv"><span>Grade it can find</span><span>{pct(q.grade[0])} to {pct(q.grade[1])}</span></div>
-        {q.reserve && <div className="kv"><span>Deposit it can find, against an average one</span><span>{pct(q.reserve[0] / average)} to {pct(q.reserve[1] / average)}</span></div>}
-        <div className="kv"><span>Land a find takes, {units(q.land.units)} units</span><span>{cash(q.land.cost)} or {cash(q.land.weekly)}/wk</span></div>
-        <div className="acts" style={{ padding: '10px 0 0' }}><button className="btn pri" onClick={() => act(E.surveyLand(s, city, id))}>SURVEY {cityOf(s, city).toUpperCase()} · {cash(q.cost)} · {q.weeks} WK</button></div>
-      </div>
     </>
   );
 }

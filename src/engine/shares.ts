@@ -450,6 +450,12 @@ export function rivalPayouts(s: GameState, tick: number): void {
   }
 }
 
+/** Dividends a company declared over the last year, or since its books began. */
+export function dividendsOfYear(c: GameState): number {
+  const from = c.history.filter((h) => h.tick <= c.tick - K.ticksPerYear).at(-1) ?? c.history[0];
+  return c.ledger.dividends - (from?.ledger.dividends ?? 0);
+}
+
 // --- views ---------------------------------------------------------------------------------------------------
 export interface Holders { shares: number; founder: number; pool: number; personal: number; public: boolean }
 /** Who holds a company. */

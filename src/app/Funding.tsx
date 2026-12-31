@@ -1,0 +1,226 @@
+/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it, with borrowing, bonds, shares and dividends. */
+import { useState } from 'react';
+import { K } from '../data/constants.ts';
+import { D, F } from '../data/finance.ts';
+import * as E from '../engine/index.ts';
+import type { GameState } from '../engine/index.ts';
+import { Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, To, Window, count, gradeTone, many, money, monthYear, niceStep, one, pct, price, rate, short, timeLeft, usd } from './kit.tsx';
+import type { Act, KitPrefs } from './kit.tsx';
+
+const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
+const dollars = (n: number): string => '$' + count(n);
+type Win = 'bond' | 'sell' | 'buyback' | 'dividend' | null;
+
+export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; act: Act; openTax: () => void }) {
+  const v = E.fundingView(s), [sel, setSel] = useState<string | null>(null), [win, setWin] = useState<Win>(null);
+  const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: E.BorrowedRow) => r.kind + (r.id ?? '');
+  const row = v.borrowed.find((r) => idOf(r) === sel), holder = v.shares.holders.find((h) => h.id === sel);
+  const names: Record<E.BorrowedRow['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
+  const nameOf = (r: E.BorrowedRow): string => (r.kind === 'bond' ? `Bond, ${one((r.term ?? 0) / K.ticksPerYear).replace('.0', '')} years` : names[r.kind]);
+  const subOf = (r: E.BorrowedRow): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(E.dateOf(r.issued ?? 0))}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
+  const value = (d: E.RatingDriver): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value)}x` : d.value > 96 ? 'over 2 yr' : `${one(d.value)} wk`;
+  const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
+  const weakest = [...v.drivers].sort((a, b) => a.points - b.points)[0], pool = E.poolView(s);
+  const read = `${v.debt > 0 ? `The company owes ${money(v.debt)}, ${pct(v.debt / Math.max(1, v.debtCap), 0)} of the most a ${v.gradeName} rating allows.` : 'The company owes nothing.'} ${v.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `What holds the rating back most: ${weakest.name.toLowerCase()}.${v.down ? ` It falls to ${v.down.gradeName} under ${v.down.score} points.` : ''} The best a company this size can have is ${v.sizeCap}.`} You can draw up to half of what the buildings, machines and land would fetch plus 40% of the stock.${pool ? ` The savings fund has ${money(pool.weekLeft)} left for new bonds and shares this week.` : ''}`;
+  return (
+    <>
+      <Screen chosen={sel} strip={<Strip cells={[
+        ['Rating', v.gradeName, v.provisional ? 'new company' : `${Math.round(v.ratedScore)} of 100`, '', gradeTone(v.gradeName)], ['Line rate', pct(v.rate), `base + ${one(v.spread * 100)}`],
+        ['Unused', money(v.unused), `of ${short(v.limit)}`], ['Debt', money(v.debt), `cap ${short(v.debtCap)}`, v.debt > v.debtCap ? 'bad' : ''],
+      ]} />} dock={
+        row ? (row.kind === 'creditLine' ? <CreditPanel key="line" s={s} act={act} onClose={close} start="borrow" />
+          : row.kind === 'bond' ? <BondPanel s={s} act={act} row={row} title={nameOf(row)} onClose={close} />
+          : row.kind === 'takeoverLoan' ? <LoanPanel s={s} act={act} row={row} onClose={close} />
+          : <Panel title={names[row.kind]} cue={`${pct(row.rate)} a year`} onClose={close} foot={row.kind === 'taxLoan' ? <button className="btn" onClick={openTax}>OPEN TAX</button> : <button className="btn" onClick={() => setSel('repay')}>REPAY THE CREDIT LINE</button>}>
+            <Ln label="Owed">{usd(row.owed)}</Ln>{row.next && <Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>}
+            <p className="sub" style={{ margin: '8px 0 0' }}>{row.kind === 'overdraft' ? 'Cash and the credit line ran out. New cash pays this back first.' : `Last year's tax that was not paid in time. It pays itself back over ${row.weeksLeft} more weeks.`}</p>
+          </Panel>)
+          : sel === 'borrow' || sel === 'repay' ? <CreditPanel key={sel} s={s} act={act} onClose={close} start={sel} />
+          : holder ? <Panel title={holder.id === 'founder' ? 'Your shares' : 'Outside investors'} cue={`${pct(holder.part)} of the company`} onClose={close} foot={holder.id === 'founder' ? <button className="btn" onClick={() => setWin('sell')}>SELL SHARES</button> : <button className="btn" onClick={() => setWin('buyback')}>BUY BACK</button>}>
+            <Ln label="Shares">{v.shares.listed || holder.shares === 0 ? count(holder.shares) : 'all, not listed'}</Ln><Ln label="Worth">{usd(holder.worth)}</Ln><Ln label="Dividends, last year">{usd(holder.paidYear)}</Ln>
+            <p className="sub" style={{ margin: '8px 0 0' }}>{holder.id === 'founder' ? 'While you hold more than half, nobody can take the company from you.' : 'Household savings, invested through a fund. It gets its part of every dividend.'}</p></Panel>
+          : <div className="six">{([['BORROW', () => setSel('borrow')], ['REPAY', () => setSel('repay')], ['ISSUE BOND', () => setWin('bond')], [v.shares.listed ? 'SELL SHARES' : 'GO PUBLIC', () => setWin('sell')], ['BUY BACK', () => setWin('buyback')], ['PAY DIVIDEND', () => setWin('dividend')]] as [string, () => void][]).map(([t, go]) => <button key={t} className="btn" onClick={go}>{t}</button>)}</div>
+      }>
+        <Standing s={s} />
+        <Sec title="Money borrowed" right={v.allDebt > v.debt ? `${money(v.allDebt)} in all` : undefined} />
+        <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
+          {v.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
+            cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+        </Table>
+        {v.shares.listed ? <>
+          <Sec title={`Shares, ${price(v.shares.price ?? 0)} each`} right={v.shares.change === null ? undefined : `${pct(v.shares.change, 1, true)} ${v.shares.sinceListing ? 'since listing' : `in ${timeLeft(v.shares.changeWeeks)}`}`} />
+          <Table cols={[['Holder', 27], ['Shares', 20], ['Part', 14], ['Worth', 21], ['Paid / yr', 18]]}>
+            {v.shares.holders.map((h) => <Row key={h.id} sel={sel === h.id} tap={() => pick(h.id)} head={h.id === 'founder' ? { text: 'You', sub: 'the founder' } : { text: 'Outside', sub: 'investors' }} cells={[count(h.shares), pct(h.part), money(h.worth), money(h.paidYear)]} />)}
+          </Table>
+        </> : <>
+          <Sec title="Shares, not on the market" right={`${v.shares.gates.length - v.shares.unmet.length} of ${v.shares.gates.length} met`} />
+          <Table low cols={[['To go public', 82], ['', 18]]}>
+            {v.shares.gates.map((g) => <Row key={g.id} head={g.text} cells={[g.ok ? { text: 'MET', tone: 'good' } : { text: 'NOT YET', tone: 'amber' }]} />)}
+          </Table>
+        </>}
+        <Sec title="Rating, looked at monthly" right={v.up && !v.provisional ? `${v.up.gradeName} from ${v.up.score} points` : undefined} />
+        <Table low cols={[['Driver', 44], ['Now', 20], ['Points', 18], ['Counts', 18]]}>
+          {v.drivers.map((d) => <Row key={d.id} head={d.name} cells={[value(d), { text: String(Math.round(d.points)), tone: points(d.points) }, pct(d.weight, 0)]} />)}
+          {v.notches.map((n) => <Row key={n.id} head={n.why} cells={['', { text: `−${n.count} grade${n.count > 1 ? 's' : ''}`, tone: 'bad' }, '']} />)}
+        </Table>
+        {ui.notes && <div style={{ paddingTop: 6 }}><ExecRead role="CFO" text={read} /></div>}
+      </Screen>
+      {win === 'bond' && <BondWindow s={s} ui={ui} act={act} onClose={() => setWin(null)} />}
+      {win === 'sell' && <SellSharesWindow s={s} act={act} start="new" onClose={() => setWin(null)} />}
+      {win === 'buyback' && <BuybackWindow s={s} act={act} onClose={() => setWin(null)} />}
+      {win === 'dividend' && <DividendWindow s={s} act={act} onClose={() => setWin(null)} />}
+    </>
+  );
+}
+/** A default, or one that is near, above everything else. */
+function Standing({ s }: { s: GameState }) {
+  const v = E.creditView(s), file = s.credit, left = F.windUpWeeks - (file?.defaultWeeks ?? 0), curing = (file?.cureWeeks ?? 0) > 0;
+  if (v.grade === D) return <div className="pad" style={{ paddingTop: 0 }}><Note bad head={curing ? 'Recovering from default.' : F.insolvency.player === 'windUp' ? `Company closes in ${many(left, 'week')}.` : 'In default.'}>
+    {curing ? `${file!.cureWeeks} of ${F.cureWeeks} good weeks. After that the company is rated CCC again.` : `${v.missed ? 'Bond money was not paid on its day.' : 'The overdraft was too large for too long.'} Put in cash or raise some, or lenders are paid from a sale of everything and you start over without a bonus.`}</Note></div>;
+  return v.overdraftWeeks > 0 ? <div className="pad" style={{ paddingTop: 0 }}><Note bad head={`Default in ${many(F.defaultWeeks - v.overdraftWeeks, 'week')}.`}>The overdraft is over {pct(F.defaultOverdraftShare, 0)} of what the company owns. Shrink it to stop the count.</Note></div> : null;
+}
+
+// --- panels -------------------------------------------------------------------------------------------------------------
+function CreditPanel({ s, act, start, onClose }: { s: GameState; act: Act; start: 'borrow' | 'repay'; onClose: () => void }) {
+  const [kind, setKind] = useState(start), [typed, setTyped] = useState<number | null>(null), most = Math.floor(E.debtMovePreview(s, kind, 0).most / 100), n = typed ?? Math.min(50_000, most);
+  // Paying off everything pays the cents, too.
+  const amount = kind === 'repay' && n === most ? E.debtMovePreview(s, kind, 0).most : n * 100, p = E.debtMovePreview(s, kind, amount), refusal = n <= 0 && most > 0 ? 'Enter an amount' : p.refusal && kind === 'borrow' && most <= 0 ? 'Nothing is left to draw' : p.refusal;
+  return (
+    <Panel title="Credit line" cue={`${usd(p.owed)} owed`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(kind === 'borrow' ? E.borrow(s, amount) : E.repay(s, amount))}>{kind.toUpperCase()} {usd(amount)}</button>}>
+      <Choice label="What to do" value={kind} set={(k) => { setKind(k); setTyped(null); }} options={[['borrow', 'BORROW'], ['repay', 'REPAY']]} />
+      <Stepper label="Amount" note={`at most ${dollars(most)}`} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
+      <Ln label="Owed afterwards">{usd(p.owedAfter)}</Ln><Ln label="Interest a week"><To from={usd(p.weekly)} to={usd(p.weeklyAfter)} /></Ln>
+      <Ln label="Left to draw">{usd(p.unusedAfter)}</Ln><Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>
+      {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}
+    </Panel>
+  );
+}
+function LoanPanel({ s, act, row, onClose }: { s: GameState; act: Act; row: E.BorrowedRow; onClose: () => void }) {
+  const base = E.debtMovePreview(s, 'repayTakeoverLoan', 0), most = Math.floor(base.most / 100), [typed, setTyped] = useState<number | null>(null), n = typed ?? Math.min(100_000, most), amount = n === most ? base.most : n * 100, p = E.debtMovePreview(s, 'repayTakeoverLoan', amount);
+  const refusal = n <= 0 && most > 0 ? 'Enter an amount' : p.refusal;
+  return (
+    <Panel title="Takeover loan" cue={`${pct(row.rate)} · ${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E.repayTakeoverLoan(s, amount))}>PAY {usd(amount)} EARLY</button>}>
+      <Stepper label="Pay some of it early" note={`at most ${dollars(most)}`} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
+      {row.next && <Ln label="Next weekly payment">{usd(row.next.amount)}</Ln>}<Ln label="Owed"><To from={usd(p.owed)} to={usd(p.owedAfter)} /></Ln><Ln label="Interest a week"><To from={usd(p.weekly)} to={usd(p.weeklyAfter)} /></Ln><Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>
+      {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}
+    </Panel>
+  );
+}
+function BondPanel({ s, act, row, title, onClose }: { s: GameState; act: Act; row: E.BorrowedRow; title: string; onClose: () => void }) {
+  const q = E.bondCallPreview(s, row.id!), b = E.bondsOf(s).find((x) => x.id === row.id);
+  if (!q || !b) return null;
+  return (
+    <Panel title={`${title} · ${rate(row.rate)}`} cue={`${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn" disabled={!!q.refusal} onClick={() => doing(act, onClose)(E.callBond(s, row.id!))}>PAY BACK NOW FOR {usd(q.total)}</button>}>
+      {row.next && <Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>}
+      {b.overdue > 0 && <Ln label="Overdue interest" tone="bad">{usd(b.overdue)}</Ln>}
+      <Ln label="Paid back in full, early">{usd(q.principal)}</Ln><Ln kind="s" label="interest so far">{usd(q.interest)}</Ln><Ln kind="s" label="extra charge for paying early">{usd(q.premium)}</Ln>
+      {q.fromCredit > 0 && <Ln label="Drawn on the credit line for it" tone="amber">{usd(q.fromCredit)}</Ln>}
+      <Ln label="Company cash afterwards">{usd(q.companyCashAfter)}</Ln>
+      {q.refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{q.refusal}.</p>}
+    </Panel>
+  );
+}
+
+// --- windows ------------------------------------------------------------------------------------------------------------
+function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: Act; onClose: () => void }) {
+  const lot = F.bondLot / 100, least = F.bondMin / 100, [typed, setTyped] = useState<number | null>(null), [years, setYears] = useState(F.bondTerms[0] / K.ticksPerYear), [extra, setExtra] = useState(0), [mode, setMode] = useState<'all' | 'partial'>('partial');
+  // The coupon is kept as what is offered over the least investors take, because that least differs by term and moves with the rating.
+  const probe = E.bondIssuePreview(s, F.bondMin, years, 0, mode), floor = probe.leastCoupon ?? 0, top = Math.max(least, Math.floor(probe.canTake / F.bondLot) * lot);
+  const n = typed ?? Math.min(200_000, top), p = E.bondIssuePreview(s, n * 100, years, floor + extra / 10_000, mode), sells = mode === 'partial' ? p.buys : n * 100, v = E.fundingView(s);
+  const keeps = p.nextWith === p.grade, advice = `The credit line costs ${pct(v.rate)} and can be repaid any week, but its rate moves with the rating. This bond costs ${rate(p.order.couponBp / 10_000)} for ${years} years, plus the selling fee, and leaves the line free for a bad month.`;
+  return (
+    <Window title="Issue a bond" cue={`rated ${p.grade}`} onClose={onClose} strip={<Strip cells={[
+      ['Raises', money(p.cash), 'after fee'], ['Coupon', p.leastCoupon === null ? 'n/a' : rate(p.order.couponBp / 10_000), 'a year'], ['Costs', money(p.perYear), 'a year'], ['Rating', p.nextWith, v.provisional ? 'new company' : `score ${Math.round(p.scoreAfter)}`, '', gradeTone(p.nextWith)],
+    ]} />} confirm={{ label: `ISSUE ${usd(sells)} BOND`, refusal: p.refusal, run: () => doing(act, onClose)(E.issueBond(s, p.order)) }}>
+      <Stepper label="Amount" note={`steps of ${dollars(lot)}, from ${dollars(least)}`} value={n} set={setTyped} step={n >= 1_000_000 ? 100_000 : 10_000} min={0} show={dollars} width={90} />
+      <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={F.bondTerms.map((t) => [t / K.ticksPerYear, `${t / K.ticksPerYear} YEARS`])} /></Setting>
+      <Stepper label="Coupon" note={p.leastCoupon === null ? 'no bonds at this rating' : `${p.grade} pays ${rate(floor)} or more`} value={extra} set={setExtra} step={25} max={p.mostCoupon === null ? 0 : Math.round((p.mostCoupon - floor) * 10_000)} typed={false} width={90} show={(x) => (p.leastCoupon === null ? 'n/a' : rate(floor + x / 10_000))} />
+      <Setting label="If it does not all sell"><Choice label="If it does not all sell" value={mode} set={setMode} options={[['partial', 'SELL PART'], ['all', 'SELL NONE']]} /></Setting>
+      <Ln label="Savings fund can take, at most">{usd(p.canTake)}</Ln>
+      <Ln kind="b" label="Savings fund buys" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>
+      {!p.soldInFull && p.why && <p className="sub" style={{ margin: '4px 0', fontSize: 12.5 }}>{p.why}</p>}
+      <Ln label={`Selling fee, ${pct(F.bondFee)}`}>{usd(-p.fee)}</Ln><Ln kind="b" label="Cash the company gets">{usd(p.cash)}</Ln>
+      <Ln label={`Interest, every ${p.paymentWeeks} weeks`}>{usd(p.perPayment)}</Ln><Ln label="Paid back in full">{usd(p.buys)} in {monthYear(p.repaidOn)}</Ln>
+      <Ln label="Debt afterwards" tone={p.debtAfter > p.debtCapAfter ? 'bad' : ''}>{usd(p.debtAfter)} of {usd(p.debtCapAfter)} allowed</Ln>
+      <Ln label="Credit line left to draw"><To from={usd(p.creditBefore)} to={usd(p.creditAfter)} tone={p.creditAfter < p.creditBefore ? 'amber' : 'good'} /></Ln>
+      <Ln label="Rating score">{v.provisional ? `${p.grade} while the company is new` : <>{Math.round(p.scoreBefore)} → {Math.round(p.scoreAfter)} · {keeps ? `stays ${p.grade}, floor ${p.gradeFloor}` : p.nextWithout === p.nextWith ? `${p.nextWith} next month either way` : <span className="amber">{p.nextWith} next month</span>}</>}</Ln>
+      {ui.notes && <ExecRead role="CFO" ask="Bond or credit line?" text={advice} />}
+    </Window>
+  );
+}
+/** New shares raise cash for the company, the founder's own raise cash for the founder. A company that is not listed yet goes public here. */
+export function SellSharesWindow({ s, act, start, onClose }: { s: GameState; act: Act; start: 'new' | 'own'; onClose: () => void }) {
+  return E.isPublic(s) ? <MoreShares s={s} act={act} start={start} onClose={onClose} /> : <GoPublic s={s} act={act} onClose={onClose} />;
+}
+function MoreShares({ s, act, start, onClose }: { s: GameState; act: Act; start: 'new' | 'own'; onClose: () => void }) {
+  const [who, setWho] = useState(start), [typed, setTyped] = useState<number | null>(null), fresh = who === 'new', own = E.ownStake(s), v = E.fundingView(s).shares;
+  const most = fresh ? E.newSharesPreview(s, 1).most : E.wealthView(s).moves.find((m) => m.id === 'sell')!.most, top = fresh ? most : own.held, step = niceStep(most || top), n = typed ?? Math.min(most, step * 10);
+  const q = fresh ? E.newSharesPreview(s, n) : E.founderSaleQuote(s, n), error = n <= 0 && most > 0 ? 'Enter a number of shares' : n <= 0 ? (fresh ? E.newSharesPreview(s, 1) : E.founderSaleQuote(s, 1)).error ?? q.error : q.error;
+  return (
+    <Window title="Sell shares" cue={`${pct(own.part)} is yours`} onClose={onClose} strip={<Strip cells={[
+      ['Price', price(v.price ?? 0), 'today'], ['Buyers pay', q.price ? price(q.price) : '–', 'a share'], ['Raises', money(q.cash), fresh ? 'to company' : 'to you'], ['You hold', pct(q.founderAfter), q.controlAtRisk ? 'half or less' : 'afterwards', q.controlAtRisk ? 'bad' : '', q.controlAtRisk ? 'bad' : ''],
+    ]} />} confirm={{ label: `SELL ${many(n, 'SHARE').toUpperCase()}`, refusal: error, run: () => doing(act, onClose)(fresh ? E.followOn(s, n) : E.sellFounderShares(s, n)) }}>
+      <div style={{ padding: '7px 0 2px' }}><Choice label="Whose shares" value={who} set={(x) => { setWho(x); setTyped(null); }} options={[['new', 'NEW, FOR THE COMPANY'], ['own', 'YOUR OWN']]} /></div>
+      <Stepper label={fresh ? 'New shares' : 'Your shares'} note={fresh ? `at most ${count(most)} in one sale` : `up to ${count(most)} is safe`} value={n} set={setTyped} step={step} max={top} most={most} />
+      <Ln label="Average price per share">{q.price ? price(q.price) : '–'}</Ln>{fresh && <Ln label="Selling fee">{usd(-q.fee)}</Ln>}
+      <Ln kind="b" label={fresh ? 'Cash the company gets' : 'Cash you get'}>{usd(q.cash)}</Ln>
+      <Ln label={fresh ? 'Company cash afterwards' : 'Your own cash afterwards'}>{usd((fresh ? s.ledger.cash : s.personal.cash) + q.cash)}</Ln>
+      <Ln label="Your part of the company"><To from={pct(own.part, 2)} to={pct(q.founderAfter, 2)} tone={q.controlAtRisk ? 'bad' : 'amber'} /></Ln>
+      <Ln label="All shares"><To from={count(own.shares)} to={count(own.shares + (fresh ? n : 0))} /></Ln>
+      <p className="sub" style={{ margin: '8px 0' }}>{fresh ? "The cash goes to the company. Everyone's part, yours too, gets smaller." : 'The cash goes to you, not to the company.'}</p>
+      {q.warning && <Note bad head="You could lose the company.">{q.warning}</Note>}
+    </Window>
+  );
+}
+function GoPublic({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
+  const [typed, setTyped] = useState<number | null>(null), [own, setOwn] = useState(0), least = E.ipoPreview(s, { newShares: 0, founderShares: own }).leastNew, fresh = typed ?? least;
+  const plan = { newShares: fresh, founderShares: own }, q = E.ipoPreview(s, plan), step = niceStep(Math.max(q.mostNew, 1));
+  return (
+    <Window title="Go public" cue={`${q.gates.filter((g) => g.ok).length} of ${q.gates.length} conditions met`} onClose={onClose} strip={<Strip cells={[
+      ['Buyers pay', price(q.price), 'a share'], ['Part sold', pct(q.float), 'to investors'], ['Raises', money(q.companyNet), 'to company'], ['You keep', pct(q.founderAfter), q.controlAtRisk ? 'half or less' : 'of it', q.controlAtRisk ? 'bad' : ''],
+    ]} />} confirm={{ label: 'GO PUBLIC', refusal: q.error, run: () => doing(act, onClose)(E.goPublic(s, plan)) }}>
+      <div className="grp">Conditions</div>
+      {q.gates.map((g) => <Ln key={g.id} label={g.text} tone={g.ok ? 'good' : 'amber'}>{g.ok ? 'MET' : 'NOT YET'}</Ln>)}
+      <Ln label="Profit of the last quarters">{q.quarters.length ? q.quarters.map((x) => money(x)).join(' · ') : 'none closed yet'}</Ln>
+      <div className="grp">The sale</div>
+      <Stepper label="New shares to sell" note={`${count(least)} to ${count(q.mostNew)} · up to ${count(q.keepNew)} keeps control`} value={fresh} set={setTyped} step={step} max={Math.max(least, q.mostNew)} />
+      <Stepper label="Your own shares to sell" note="the cash goes to you" value={own} set={setOwn} step={step} max={q.shares} />
+      <Ln label="The company is worth">{usd(q.fair)}</Ln><Ln label="It is split into">{many(q.shares, 'share')}, all yours</Ln>
+      <Ln label="Investors pay, per share">{price(q.price)}</Ln><Ln label="Discount they ask for a new company">{pct(q.discount)}</Ln><Ln label="Selling fee">{usd(-q.fee)}</Ln>
+      <Ln kind="b" label="Cash the company gets">{usd(q.companyNet)}</Ln><Ln label="Cash you get">{usd(q.founderNet)}</Ln>
+      <Ln label="Your part of the company"><To from="100.0%" to={pct(q.founderAfter)} tone={q.controlAtRisk ? 'bad' : 'amber'} /></Ln>
+      {q.warning && <Note bad head="You could lose the company.">{q.warning}</Note>}
+    </Window>
+  );
+}
+function BuybackWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
+  const own = E.ownStake(s), outside = own.shares - own.held, [typed, setTyped] = useState<number | null>(null), [premium, setPremium] = useState(20), n = typed ?? Math.min(outside, 10_000), q = E.tenderPreview(s, n, premium / 100);
+  return (
+    <Window title="Buy back shares" cue="an offer to all holders" onClose={onClose} strip={<Strip cells={[
+      ['Market', q.market ? price(q.market) : '–', 'a share'], ['Your offer', q.price ? price(q.price) : '–', `${pct(premium / 100, 0, true)}`], ['Costs', money(q.cash), 'the company'], ['You hold', pct(own.listed ? q.founderAfter : 1), 'afterwards'],
+    ]} />} confirm={{ label: `OFFER FOR ${many(n, 'SHARE').toUpperCase()}`, refusal: q.refusal, run: () => doing(act, onClose)(E.buyback(s, n, premium / 100)) }}>
+      <Stepper label="Shares wanted" note={`outside holders have ${count(outside)}`} value={n} set={setTyped} step={niceStep(Math.max(1, outside))} max={outside} />
+      <Stepper label="Over the market price" note={`from 0% to ${pct(F.tenderMaxPremium, 0)}`} value={premium} set={setPremium} step={5} max={F.tenderMaxPremium * 100} typed={false} show={(x) => `${x}%`} />
+      <Ln label="Holders would hand in">{many(q.offered, 'share')}</Ln><Ln kind="b" label="The company buys">{count(q.taken)} of {count(n)}</Ln>
+      <Ln kind="b" label="Costs the company">{usd(q.cash)}</Ln><Ln label="Company cash afterwards" tone={q.companyCashAfter < 0 ? 'bad' : ''}>{usd(q.companyCashAfter)}</Ln>
+      <Ln label="All shares"><To from={count(own.shares)} to={count(own.shares - q.taken)} /></Ln>
+      {own.listed && <Ln label="Your part of the company"><To from={pct(own.part, 2)} to={pct(q.founderAfter, 2)} tone="good" /></Ln>}
+      <p className="sub" style={{ margin: '8px 0' }}>The shares handed in are cancelled, so everyone else owns a larger part. The more you offer, the more they hand in.</p>
+    </Window>
+  );
+}
+export function DividendWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
+  const base = E.dividendPreview(s, 0), most = Math.floor(base.most / 100), [typed, setTyped] = useState<number | null>(null), n = typed ?? Math.min(10_000, most), p = E.dividendPreview(s, n * 100), listed = E.isPublic(s);
+  const refusal = n <= 0 ? (most > 0 ? 'Enter an amount' : p.limit ?? p.refusal) : p.refusal;
+  return (
+    <Window title="Pay a dividend" cue={`company cash ${usd(s.ledger.cash)}`} onClose={onClose} strip={<Strip cells={[
+      ['Pays out', money(n * 100), 'to everyone'], ['Per share', listed ? price(p.perShare) : '–', listed ? 'same for all' : 'not listed'], ['You get', money(p.toFounder), 'to own cash', 'good'], ['Outside', money(p.outside), 'investors'],
+    ]} />} confirm={{ label: `PAY ${usd(n * 100)}`, refusal, run: () => doing(act, onClose)(E.payDividend(s, n * 100)) }}>
+      <Stepper label="Amount" note={`at most ${dollars(most)} now`} value={n} set={setTyped} step={Math.max(100, niceStep(most))} max={Math.max(0, Math.floor(s.ledger.cash / 100))} most={most} show={dollars} />
+      {p.limit && most > 0 && n <= most && <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>What stops more: {p.limit.replace(/^./, (c) => c.toLowerCase())}.</p>}
+      <Ln kind="b" label="You get">{usd(p.toFounder)}</Ln><Ln label="Outside holders get">{usd(p.outside)}</Ln>
+      <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln><Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
+      <p className="sub" style={{ margin: '8px 0' }}>Every share gets the same. You pay no tax on it until you close the company.</p>
+    </Window>
+  );
+}

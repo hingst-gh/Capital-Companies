@@ -23,7 +23,7 @@ import type { GameState } from './state.ts';
 import type { TakeoverRecord } from './takeover.ts';
 
 export interface Bond {
-  id: number; issuer: string;
+  id: number; /** Companies are named by id throughout the capital book. */ issuer: string;
   /** Outstanding face value, cents. */
   face: number;
   couponBp: number; issued: number; matures: number; gradeAtIssue: Grade;

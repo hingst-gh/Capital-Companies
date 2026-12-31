@@ -11,6 +11,7 @@ import { K } from '../data/constants.ts';
 import { TERMINAL_OF, TRANSPORT } from '../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import { distanceKm } from '../data/cities.ts';
+import { keyOf } from './credit.ts';
 import type { City } from '../data/cities.ts';
 import { roundUnits } from '../data/land.ts';
 import type { GameState, LandHolding } from './state.ts';
@@ -22,7 +23,7 @@ export interface Lane {
   /** The two cities it links, lower id first. */
   a: number;
   b: number;
-  /** 'you' for the player, a computer-run company's name otherwise. */
+  /** The company's id. */
   owner: string;
   level: number;
   /** Gross book value and write-off so far, in cents. */
@@ -38,7 +39,7 @@ export interface Terminal {
   id: number;
   kind: TerminalKind;
   city: number;
-  /** 'you' for the player, a computer-run company's name otherwise. */
+  /** The company's id. */
   owner: string;
   /** Levels open for work, and levels being built. */
   level: number;
@@ -111,8 +112,8 @@ export function newHaulBook(): HaulBook {
   return { index: 1, lanes: [], nextLaneId: 1, net: 0, fill: {}, paid: 0, linkCents: {}, linkWant: {}, pair: {}, publicRoom: {}, terminals: [], nextTerminalId: 1 };
 }
 
-/** The name a company's lanes and terminals are listed under. */
-export const ownerKey = (c: GameState): string => c.ai?.name ?? 'you';
+/** The id a company's lanes and terminals are listed under. */
+export { keyOf as ownerKey } from './credit.ts';
 export const linkKey = (mode: LaneMode, a: number, b: number): string => `${mode}:${Math.min(a, b)}:${Math.max(a, b)}`;
 export const terminalKey = (kind: TerminalKind, city: number): string => `${kind}:${city}`;
 export const pairKey = (a: number, b: number): string => `${Math.min(a, b)}:${Math.max(a, b)}`;
@@ -238,7 +239,7 @@ export function publicTerminalRoom(s: GameState, kind: TerminalKind, city: numbe
 }
 /** The ports and airfields a company runs. */
 export function terminalsOf(c: GameState): Terminal[] {
-  return (c.haul?.terminals ?? []).filter((t) => t.owner === ownerKey(c));
+  return (c.haul?.terminals ?? []).filter((t) => t.owner === keyOf(c));
 }
 /** Every level of a terminal, open or being built. */
 export const terminalLevels = (t: Terminal): number => t.level + (t.adding?.levels ?? 0);

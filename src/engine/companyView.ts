@@ -21,7 +21,7 @@ import { dateOf } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { INDUSTRY_NAMES } from './screens.ts';
 import { equityValue, fairValue, listingOf, perShare } from './shares.ts';
-import { companyNameOf } from './state.ts';
+import { nameOf } from './realm.ts';
 import type { GameState, Snapshot } from './state.ts';
 import { statementsBetween } from './statements.ts';
 import type { Statements } from './statements.ts';
@@ -133,7 +133,7 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
   if (!c) return null;
   const industry = mostOf(c, (f) => RECIPES[f.recipe].domain as IndustryDomain) ?? (c.ai?.domain as IndustryDomain | undefined) ?? null, city = mostOf(c, (f) => f.city ?? 0), listed = !!x?.public;
   const who: CompanySummary = {
-    key: companyId, name: c.ai?.name ?? companyNameOf(c), runBy: c === s ? 'you' : computerRun(c) ? 'computer' : 'player', listed,
+    key: companyId, name: nameOf(c), runBy: c === s ? 'you' : computerRun(c) ? 'computer' : 'player', listed,
     industry, industryName: industry && INDUSTRY_NAMES[industry], city: city === null ? null : s.cities?.[city]?.name ?? null,
     ageWeeks: weeksOnBooks(c), founded: dateOf((c.history[0]?.tick ?? c.tick) + 1), products: productsOf(c).length, shares: null, market: null, books: null, holding: null,
   };

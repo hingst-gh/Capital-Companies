@@ -8,6 +8,7 @@ import { K } from '../data/constants.ts';
 import { F } from '../data/finance.ts'; // capital-markets:
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
+import { takeFounderId, worldOf } from './realm.ts';
 import type { Facility, GameState, Stance } from './state.ts';
 import { badChoice } from './validate.ts';
 
@@ -30,11 +31,13 @@ export interface ResetRecord {
   payout: number; given: number; tax: number;
   /** capital-markets: the company failed and was wound up. */
   forced?: boolean;
-  /** capital-markets: the company that took this one over. */
+  /** capital-markets: the id of the company that took this one over. */
   soldTo?: string;
 }
 
 export interface Founder {
+  /** Given by the world when the founder first appears, and kept through every reset. */
+  id: string;
   /** Level of each management span. */
   skills: Spans;
   /** Learning speed of each span (1 = normal). Raised only by reset bonuses. */
@@ -77,8 +80,8 @@ export interface Founder {
 
 const each = (v: number): Spans => ({ workforce: v, footprint: v, vertical: v });
 
-export function newFounder(): Founder {
-  return { skills: each(K.skillStart), speed: each(1), expertise: {}, resets: [], run: newRun(each(K.skillStart)) };
+export function newFounder(id: string): Founder {
+  return { id, skills: each(K.skillStart), speed: each(1), expertise: {}, resets: [], run: newRun(each(K.skillStart)) };
 }
 /** A fresh run. A founder's first run starts from nothing put in or taken out; later runs pass the totals so far. */
 export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number; securities?: number; rest?: Spans }): Founder['run'] {
@@ -90,7 +93,7 @@ export function newRun(skills: Spans, at?: { tick: number; invested: number; div
 }
 /** The player's founder, created on first use so older saves keep working. Computer-run companies have none. */
 export function founderOf(s: GameState): Founder {
-  return (s.founder ??= newFounder());
+  return (s.founder ??= newFounder(takeFounderId(worldOf(s))));
 }
 
 /** How far each span has grown from the starting level: 1 for a new founder, 2 at twice the level. */

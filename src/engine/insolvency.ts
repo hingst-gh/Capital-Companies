@@ -12,6 +12,7 @@ import { keyOf, newCreditFile, weeklyCosts } from './credit.ts';
 import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts';
 import { clearHeldBonds, dropOffers } from './offers.ts';
 import { callOwners } from './owners.ts';
+import { nameOf, renewIds } from './realm.ts';
 import { listingOf, newListing, splitPayment } from './shares.ts';
 import type { GameState } from './state.ts';
 
@@ -24,7 +25,7 @@ export function successorName(name: string): string {
 
 /** Winds up a computer-run company and puts its successor in the same place. */
 export function windUpRival(s: GameState, c: GameState, tick: number): void {
-  const book = s.capital!, l = c.ledger, old = keyOf(c), x = listingOf(s, old)!, p = s.personal.portfolio!;
+  const book = s.capital!, l = c.ledger, old = keyOf(c), name = nameOf(c), x = listingOf(s, old)!, p = s.personal.portfolio!;
   const w = waterfallOf(c), costs = Math.ceil(weeklyCosts(c));
   // 1. The buildings, lanes and terminals go at a distressed price, the stock at cost.
   if (l.ppe || l.accumDep) post(l, { cash: w.buildings, accumDep: -l.accumDep, disposal: l.ppe + l.accumDep - w.buildings, ppe: -l.ppe }, c.cf, 'investing');
@@ -51,10 +52,12 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
     s.personal.cash += mine; p.sold += mine; p.gains += mine - p.shares[old].cost;
     delete p.shares[old];
   }
-  for (const a of [...ASSET_ACCOUNTS, ...LIABILITY_ACCOUNTS]) if (l[a] !== 0) throw new Error(`${old} was wound up with ${l[a]} left in ${a}`);
+  for (const a of [...ASSET_ACCOUNTS, ...LIABILITY_ACCOUNTS]) if (l[a] !== 0) throw new Error(`${name} was wound up with ${l[a]} left in ${a}`);
 
   // The successor: funded by a capital call on the investors, it buys what the old company sold.
-  c.ai = { ...c.ai!, name: successorName(old), rescues: 0 };
+  renewIds(s, c);
+  c.name = successorName(name);
+  c.ai = { ...c.ai!, rescues: 0 };
   const n = (c.ledger = newLedger()), stock = w.stock, funds = w.buildings + stock + F.successorWeeks * costs;
   c.cf = { operating: 0, investing: 0, financing: 0 };
   post(n, { cash: funds, paidIn: -funds }, c.cf, 'financing');
@@ -69,7 +72,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
     if ('recipe' in f) for (const k of ['depositCost', 'depletionDue'] as const) if (f[k] !== undefined) f[k] = Math.floor(f[k]! * scale);
     f.book = books[i]; f.accumDep = 0;
   });
-  for (const y of hauls) y.owner = c.ai.name;
+  for (const y of hauls) y.owner = keyOf(c);
   c.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   c.taxLoan = { ticksLeft: 0, rate: 0 };
   delete c.takeoverLoan; delete c.goodwillWeekly; delete c.merged;
@@ -78,5 +81,5 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   book.pool.contributed += funds;
   callOwners(s, funds, c);
   book.listings[book.listings.indexOf(x)] = newListing(c, funds);
-  s.exceptions.push({ level: 'info', role: 'CFO', text: `${old} failed`, note: `Its lenders and shareholders shared what was left. ${c.ai.name} took over its buildings and stock.` });
+  s.exceptions.push({ level: 'info', role: 'CFO', text: `${name} failed`, note: `Its lenders and shareholders shared what was left. ${nameOf(c)} took over its buildings and stock.` });
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { KINDS, NOT_ORDERS, ORDERS, at, engine, fresh, trouble } from './orderCases.ts';
+import { QUIET, KINDS, NOT_ORDERS, ORDERS, at, engine, fresh, trouble } from './orderCases.ts';
 
 const NUMBERS = [NaN, Infinity, -Infinity, -1, 0, 1e308, -1e308, 1.5, Number.MAX_SAFE_INTEGER, 1e13, 1e11];
 const HOSTILE: unknown[] = [...NUMBERS, '5', '0', '', 'zzz', 'constructor', '__proto__', 'length', null, undefined, {}, [], [1], true];
@@ -73,7 +73,7 @@ describe('hostile orders', () => {
 
   it('refuses a sale to a bidder with bad terms before anything changes hands', () => {
     const s = fresh({ args: () => [], listed: true }), before = E.cloneWorld(s);
-    for (const opts of [null, 5, { injection: NaN }, { weights: { vertical: 'x' } }]) expect(engine.sellToBidder(s, 'Quiet Co', opts)).toEqual(expect.any(String));
+    for (const opts of [null, 5, { injection: NaN }, { weights: { vertical: 'x' } }]) expect(engine.sellToBidder(s, QUIET, opts)).toEqual(expect.any(String));
     expect(s).toEqual(before);
   });
 

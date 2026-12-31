@@ -37,7 +37,7 @@ import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, computersOf, linkWorld, worldOf } from './realm.ts';
+import { companiesOf, computersOf, linkWorld, nameOf, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -80,7 +80,7 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
   return s.buyLimits?.[`${recipe}:${input}`] ?? {};
 }
 /** One source a company can buy an input from this week. */
-export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
+export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run }
 const EQUIPMENT = new Set<ProductId>(Object.values(RECIPES).map((r) => r.maintenanceOemId));
 /** Quality the exchange sells. Machines get better each year, so the ones a company already runs fall behind what is on sale. */
 export function exchangeQuality(s: GameState, id: ProductId): number {
@@ -128,7 +128,7 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number):
   const out: InputOffer[] = [];
   if (RECIPES[id].storable) for (const [k, x] of sellers.entries()) if (x.c !== s) for (const { city, left, unit, quality } of lotsOf(x, id, k)) {
     const freight = to === undefined ? 0 : freightPerUnit(x.c, id, city, to);
-    out.push({ from: x.c.ai?.name ?? 'Another company', kind: 'company', city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality) });
+    out.push({ from: nameOf(x.c), kind: 'company', seller: keyOf(x.c), city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality) });
   }
   return [...out, ...outsideOffers(s, id, to)].sort(byValue);
 }
@@ -149,7 +149,7 @@ function walkOffers(s: GameState, id: ProductId, lim: BuyLimit, to?: number): { 
       if (lim.maxValue !== undefined && score > lim.maxValue) i = listed.length;
       else if (run.c !== s && offerPasses(id, { unit: lot.unit, quality: lot.quality, freight }, lim)) {
         if (j < outside.length && outside[j].score < score) break;
-        return at = { from: run.c.ai?.name ?? 'Another company', kind: 'company', city: lot.city, left: lot.left, unit: lot.unit, freight, quality: lot.quality, score, run };
+        return at = { from: nameOf(run.c), kind: 'company', seller: keyOf(run.c), city: lot.city, left: lot.left, unit: lot.unit, freight, quality: lot.quality, score, run };
       }
     }
     return at = outside[j];

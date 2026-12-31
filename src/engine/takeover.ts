@@ -251,7 +251,7 @@ export function takeOver(s: GameState, buyer: GameState, target: GameState): Tak
   // 7. Buildings, land, surveys, freight, stock and customers.
   mergeSettings(buyer, target, new Set(buyer.facilities.map((f) => f.recipe)));
   for (const f of target.facilities) { convert(s, buyer, f); buyer.facilities.push(f); }
-  for (const x of target.plots ?? []) { buyer.nextPlotId ??= 1; delete x.ask; (buyer.plots ??= []).push({ ...x, id: buyer.nextPlotId++ }); }
+  for (const x of target.plots ?? []) { buyer.nextPlotId ??= 1; delete x.ask; delete x.offerId; (buyer.plots ??= []).push({ ...x, id: buyer.nextPlotId++ }); }
   // Two rounds under way become one, reviewed when both are back.
   for (const x of target.surveys ?? []) { buyer.nextSurveyId ??= 1; (buyer.surveys ??= []).push({ ...x, id: buyer.nextSurveyId++ }); }
   // Land the bought company once sold: now the buyer is who may not have it back for less.

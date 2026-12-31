@@ -125,7 +125,7 @@ describe('holding land', () => {
   });
   it('closes the freight lanes in a reset and pays what they would fetch', () => {
     const s = rich(1);
-    E.haulBook(s).lanes.push({ id: 1, mode: 'air', a: 0, b: 1, owner: 'you', level: 1, book: 100_000_00, accumDep: 0, opened: 0 }, { id: 2, mode: 'air', a: 0, b: 1, owner: 'Someone', level: 1, book: 5, accumDep: 0, opened: 0 });
+    E.haulBook(s).lanes.push({ id: 1, mode: 'air', a: 0, b: 1, owner: E.keyOf(s), level: 1, book: 100_000_00, accumDep: 0, opened: 0 }, { id: 2, mode: 'air', a: 0, b: 1, owner: 'Someone', level: 1, book: 5, accumDep: 0, opened: 0 });
     E.post(s.ledger, { ppe: 100_000_00, cash: -100_000_00 }, s.cf, 'investing');
     const worth = E.laneWorth(s), net = s.haul!.net;
     expect(worth).toBeGreaterThan(0);

@@ -7,7 +7,7 @@ import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { cancelOrder, MAX_ARGS, MAX_WAITING, stagedView, submitOrder } from '../src/db/orders.ts';
 import type { NewOrder, Order, Taken } from '../src/db/orders.ts';
-import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
+import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
@@ -84,18 +84,18 @@ describe('the order registry', () => {
 });
 
 const CUTOFF = new Date('2030-01-01T06:00:00Z'), BEFORE = new Date(+CUTOFF - 1000), LATE = CUTOFF;
-let lite: PGlite, db: Db, game: GameState, you: string;
+let lite: PGlite, db: Db, game: GameState, you: string, founder: string;
 beforeAll(async () => { lite = await PGlite.create(); db = pgliteDb(lite); });
 afterAll(async () => { await lite.close(); });
 const newWorld = async (): Promise<void> => {
   await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations');
   await migrate(db);
   game = E.newGame(1);
-  you = rowIdOf(game);
+  you = E.keyOf(game); founder = game.founder!.id;
   await createWorld(db, 1, game);
   await db.query('insert into game.ticks (world_id, number, cutoff_at, resolves_at) values (1, 1, $1, $2)', [CUTOFF, new Date(+CUTOFF + 30_000)]);
 };
-const order = (type: string, args: unknown, rest: Partial<NewOrder> = {}): NewOrder => ({ worldId: 1, founderId: you, companyId: you, clientId: randomUUID(), type, args, ...rest });
+const order = (type: string, args: unknown, rest: Partial<NewOrder> = {}): NewOrder => ({ worldId: 1, founderId: founder, companyId: you, clientId: randomUUID(), type, args, ...rest });
 const taken = (r: Taken): Order => { if (!r.ok) throw new Error(r.error); return r.order; };
 const send = async (type: string, args: unknown, now = BEFORE): Promise<Order> => taken(await submitOrder(db, order(type, args), now));
 const count = async (): Promise<number> => (await db.query<{ n: number }>('select count(*)::int as n from game.orders'))[0].n;
@@ -105,7 +105,7 @@ describe('sending an order', () => {
   it('stores it for the open week with only the arguments it takes', async () => {
     const o = order('build', { recipe: 'F18', city: 0, tenure: 'rent', forced: true });
     expect(taken(await submitOrder(db, o, BEFORE))).toEqual({
-      seq: 1, worldId: 1, founderId: you, companyId: you, clientId: o.clientId, forTick: 1, type: 'build', args: { recipe: 'F18', city: 0, tenure: 'rent' },
+      seq: 1, worldId: 1, founderId: founder, companyId: you, clientId: o.clientId, forTick: 1, type: 'build', args: { recipe: 'F18', city: 0, tenure: 'rent' },
       source: 'player', status: 'queued', reason: null, receivedAt: BEFORE, appliedTick: null,
     });
   });
@@ -142,7 +142,7 @@ describe('sending an order', () => {
     await no(order('borrow', [5]), /object/);
     await no(order('borrow', { amount: 5 }, { clientId: 'x' }), /id/);
     await no(order('renameCompany', { name: 'x'.repeat(MAX_ARGS) }), /too long/);
-    await no(order('borrow', { amount: 5 }, { companyId: rowIdOf(game.rivals![0]) }), /not your company/);
+    await no(order('borrow', { amount: 5 }, { companyId: E.keyOf(game.rivals![0]) }), /not your company/);
     await no(order('borrow', { amount: 5 }, { founderId: 'somebody' }), /not your company/);
     expect(await count()).toBe(0);
     await db.query('delete from game.ticks');
@@ -150,17 +150,17 @@ describe('sending an order', () => {
   });
 
   it('is refused when too many are waiting', async () => {
-    await db.query(`insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args) select 1, $1, $1, gen_random_uuid(), 1, 'payTaxes', '{}' from generate_series(1, $2::int)`, [you, MAX_WAITING - 1]);
+    await db.query(`insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args) select 1, $3, $1, gen_random_uuid(), 1, 'payTaxes', '{}' from generate_series(1, $2::int)`, [you, MAX_WAITING - 1, founder]);
     const last = await send('payTaxes', {});
     expect(await submitOrder(db, order('payTaxes', {}), BEFORE)).toMatchObject({ ok: false, error: expect.stringMatching(/500/) });
-    await cancelOrder(db, { worldId: 1, founderId: you, seq: last.seq }, BEFORE);
+    await cancelOrder(db, { worldId: 1, founderId: founder, seq: last.seq }, BEFORE);
     await send('payTaxes', {});
   });
 });
 
 describe('cancelling an order', () => {
   beforeEach(newWorld);
-  const cancel = (seq: number, now = BEFORE, founderId = you): Promise<Taken> => cancelOrder(db, { worldId: 1, founderId, seq }, now);
+  const cancel = (seq: number, now = BEFORE, founderId = founder): Promise<Taken> => cancelOrder(db, { worldId: 1, founderId, seq }, now);
 
   it('works until the cutoff of its week', async () => {
     const a = await send('payTaxes', {}), b = await send('payTaxes', {}), next = await send('payTaxes', {}, LATE);
@@ -188,7 +188,7 @@ describe('the staged view', () => {
     const no = await send('borrow', { amount: 1e13 });
     await send('renameCompany', { name: 'Later Name' }, LATE);
     const dropped = await send('renameCompany', { name: 'Never' });
-    await cancelOrder(db, { worldId: 1, founderId: you, seq: dropped.seq }, BEFORE);
+    await cancelOrder(db, { worldId: 1, founderId: founder, seq: dropped.seq }, BEFORE);
     const { state } = await loadWorld(db, 1), before = structuredClone(state), direct = E.cloneWorld(state);
     expect(E.build(direct, 'F18', 0)).toBeNull();
     const why = E.borrow(direct, 1e13);
@@ -208,6 +208,6 @@ describe('the staged view', () => {
     const { company, refused } = await stagedView(db, (await loadWorld(db, 1)).state, { worldId: 1, companyId: you }, registry);
     expect(refused).toEqual([{ seq: bad.seq, type: 'spoil', error: 'This order could not be carried out' }]);
     E.assertBalanced(company.ledger);
-    expect([company.companyName, company.facilities.length]).toEqual(['First', 1]);
+    expect([company.name, company.facilities.length]).toEqual(['First', 1]);
   });
 });

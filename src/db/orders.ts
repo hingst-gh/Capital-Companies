@@ -1,10 +1,9 @@
 /** The order queue: what players want done when the next week is resolved. */
 import type { GameState } from '../engine/index.ts';
-import { cloneWorld } from '../engine/realm.ts';
+import { cloneWorld, companyById } from '../engine/realm.ts';
 import { applyOrder, orderType, ORDER_TYPES, readArgs } from '../server/orders/registry.ts';
 import type { Args, OrderType, Registry } from '../server/orders/registry.ts';
 import type { Db, Queryable } from './client.ts';
-import { companyById } from './worldRows.ts';
 
 /** How many orders a company can have waiting. */
 export const MAX_WAITING = 500;

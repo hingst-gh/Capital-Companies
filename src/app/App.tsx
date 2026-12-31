@@ -1191,8 +1191,8 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
             <tbody>{rivals.map((c, i) => {
               const inc = E.trailing(c, 48).income;
               return (
-                <tr key={c.ai!.name} className="tap" onClick={() => setRivalOpen(i)}>
-                  <th scope="row"><span style={{ fontWeight: 600 }}>{c.ai!.name}</span></th>
+                <tr key={c.id} className="tap" onClick={() => setRivalOpen(i)}>
+                  <th scope="row"><span style={{ fontWeight: 600 }}>{E.nameOf(c)}</span></th>
                   <td>{sitesOf(c).toLocaleString()}</td><td>{Math.round(staff(c)).toLocaleString()}</td><td>{k(inc.revenue)}</td><td className={inc.netIncome >= 0 ? 'good' : 'bad'}>{k(inc.netIncome)}</td>
                 </tr>
               );
@@ -1202,7 +1202,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
         </>
       )}
       {or && (
-        <Sheet title={or.ai!.name} onClose={() => setRivalOpen(null)}>
+        <Sheet title={E.nameOf(or)} onClose={() => setRivalOpen(null)}>
           <CompanyButton onClick={() => openCompany({ key: E.keyOf(or), from: 'RIVALS', start: 'total' })} />
           {(() => { const st = E.trailing(or, 48); return <>
             <div className="kv"><span>Sales, 12 months</span><span>{k(st.income.revenue)}</span></div>
@@ -1253,11 +1253,11 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
           {isConsumerProduct(sel) && (() => {
-            const all = E.companiesOf(s).map((c) => ({ name: c.ai?.name ?? 'Us', sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
+            const all = E.companiesOf(s).map((c) => ({ id: c.id, name: c === s ? 'Us' : E.nameOf(c), sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
             const total = all.reduce((a, x) => a + x.sold, 0);
             return total > 0 && <>
               <div className="lbl" style={{ marginTop: 10 }}>Who sold to households last week</div>
-              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.name}><span>{x.name}</span><span>{pct(x.sold / total)} · at {px(x.at)}</span></div>)}
+              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.id}><span>{x.name}</span><span>{pct(x.sold / total)} · at {px(x.at)}</span></div>)}
               <div className="lbl" style={{ marginTop: 10 }}>About</div>
             </>;
           })()}

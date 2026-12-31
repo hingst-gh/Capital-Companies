@@ -4,7 +4,6 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder } from '../src/server/orders/registry.ts';
 import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
-import { rowIdOf } from '../src/db/worldRows.ts';
 import { byProduct, pick } from '../src/server/views/plain.ts';
 import { OTHER_BOOKS } from '../src/server/views/rules.ts';
 import { at, fresh } from './orderCases.ts';
@@ -19,7 +18,7 @@ const world = (): GameState => E.cloneWorld(played);
 /** Two weeks into a month. */
 const midMonth = (): GameState => { const s = world(); E.advanceTick(s); E.advanceTick(s); return s; };
 /** What a player gets on opening a company's statements. */
-const opened = (s: GameState, c: GameState) => companyStatements(E.worldOf(s), s, rowIdOf(c));
+const opened = (s: GameState, c: GameState) => companyStatements(E.worldOf(s), s, E.keyOf(c));
 const statementsOf = (s: GameState, c: GameState) => { const r = opened(s, c); if (!r.statements) throw new Error(r.refusal); return r.statements; };
 const listing = (c: GameState) => E.listingOf(c)!;
 
@@ -40,7 +39,7 @@ function plant(o: unknown, keep: (path: string) => boolean, done: Planted, path 
 }
 /** What all companies share. The compiler asks for every field of `World`. */
 const SHARED: Record<keyof E.World, true> = {
-  schema: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true, wanted: true, offered: true, realmNeeds: true,
+  schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true, wanted: true, offered: true, realmNeeds: true,
   realmMakers: true, realmSites: true, firstSale: true, orphaned: true, trades: true, otherJobs: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
   owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true,
 };
@@ -49,13 +48,13 @@ const SHARED: Record<keyof E.World, true> = {
  * a new field gets a mark by itself.
  */
 const PUBLIC = [
-  /^companyName$/, /^ai\.name$/, // its name
+  /^(id|name|kind)$/, // its id and name, and who runs it
   /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // products and cities, once a building is finished
   /^credit\.grade$/, // an index, shown as the rating
   /^history\.0\.tick$/, // when its books began: its age
   /^policy\.\w+\.(askPrice|askOffset|cityAsk\.\d+|cityOffset\.\d+)$/, /^inv\.\w+\.quality$/, // the offers it makes this week
   /^flows\.\w+\.avgPrice$/, // what its goods went for last week
-  /^plots\.0\.(city|district|owned|since|ask|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
+  /^plots\.0\.(city|district|owned|since|ask|offerId|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
 ];
 const isShared = (path: string): boolean => Object.hasOwn(SHARED, path.split('.')[0]) || path === 'rivals';
 /** The month-end closes of a listed company. Its running books (`ledger`, `cf`) are not among them, nor what its closes say of each building. */
@@ -68,7 +67,7 @@ function privateDealings(c: GameState): void {
   c.bondOrder = { minCouponBp: 1, worstGrade: 6, minFace: 0, maxFace: 1, maxTerm: 1, limit: 1, perIssuer: 1, spent: 0 };
   c.surveys = [{ id: 1, city: 0, recipe: 'M1', fee: 1, ticksLeft: 1, grade: 0.5, reserve: 1 }]; c.surveyLimit = 2; c.nextSurveyId = 2;
   const find = { recipe: 'M1' as const, grade: 0.5, reserve: 1000, fee: 1 };
-  c.plots = [{ ...land, id: 1, ask: 1000_00, from: 'x', paid: 1, find }, { ...land, id: 2, from: 'x', paid: 1, find: { ...find } }]; c.nextPlotId = 3;
+  c.plots = [{ ...land, id: 1, ask: 1000_00, offerId: E.takeLandOfferId(w), from: 'x', paid: 1, find }, { ...land, id: 2, from: 'x', paid: 1, find: { ...find } }]; c.nextPlotId = 3;
   (w.capital!.offers ??= []).push({ id: 999, issuer: key, size: 1, face: 1, couponBp: 1, termTicks: 1, mode: 'all', posted: 1 });
   for (const b of w.capital!.bonds) if (b.issuer === key) b.held.companies = { somebody: 1 };
   listing(c).held.others = 1;
@@ -147,7 +146,7 @@ describe('what is private about another company', () => {
       p!.pendingAskOffset = 0.5; p!.pendingAskPrice = 777; p!.pendingCityOffset = { 0: 0.5 }; p!.pendingRetail = { shelfPrice: 777, direct: false }; p!.adBudget = 777;
     }
     expect(text(playerView(s)) === base).toBe(true);
-    const food = s.rivals!.find((c) => c.ai!.name === 'Ironvale Foods')!;
+    const food = s.rivals!.find((c) => c.name === 'Ironvale Foods')!;
     food.facilities.push({ ...structuredClone(food.facilities[0]), id: 9999, recipe: 'M1', city: 0, buildTicksLeft: 3 });
     expect(companyView(food).products).not.toContain('M1');
   });
@@ -187,14 +186,14 @@ describe('what is private about another company', () => {
     for (const k of ['revenue', 'ebitda', 'netIncome', 'dividends'] as const) expect(sum.months.reduce((a, r) => a + r[k]!, 0)).toBe(sum.current![k]);
     const at104 = world();
     expect(sum.current!.debt).toBe(E.debtOf(at104.rivals![0]));
-    const board = playerView(s).securities.shares.find((r) => r.company!.id === rowIdOf(c))!;
+    const board = playerView(s).securities.shares.find((r) => r.company!.id === E.keyOf(c))!;
     expect([sum.sharesNow, sum.priceNow, sum.worthless]).toEqual([board.shares, board.price, board.worthless]);
   });
 
   it('nothing of the running month is in them, and nothing of a private company\'s books is', () => {
     const s = midMonth();
     for (const c of s.rivals!) for (const listed of [true, false]) {
-      const w = E.cloneWorld(s), x = E.companyByKey(E.worldOf(w), E.keyOf(c))!, done = { count: 0 };
+      const w = E.cloneWorld(s), x = E.companyById(E.worldOf(w), E.keyOf(c))!, done = { count: 0 };
       listing(x).public = listed;
       // Today's price of its shares does follow its running books. It is public.
       const seen = () => { const { summary, ...rest } = companyView(x); return text([rest, summary && { ...summary, priceNow: 0, worthless: false }, opened(w, x)]); };
@@ -226,11 +225,11 @@ describe('what is private about another company', () => {
   it('a private company shows who it is and no figures', () => {
     const s = midMonth(), c = s.rivals![0], domain = c.ai!.domain;
     listing(c).public = false;
-    expect(companyView(c)).toMatchObject({ listed: false, name: c.ai!.name, kind: 'computer', rating: { grade: expect.any(String) }, industry: domain, mainCity: expect.any(Number), ageWeeks: 106, summary: null });
+    expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: { grade: expect.any(String) }, industry: domain, mainCity: expect.any(Number), ageWeeks: 106, summary: null });
     expect(companyView(s)).toMatchObject({ kind: 'human', summary: null });
     expect(opened(s, s)).toHaveProperty('refusal');
     expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company' });
-    expect(() => companyStatements(E.worldOf(s), c, rowIdOf(s))).toThrow(/Only a person/);
+    expect(() => companyStatements(E.worldOf(s), c, E.keyOf(s))).toThrow(/Only a person/);
   });
 
   it('its market share is in the view, listed or not, but not known: the engine keeps no sales by product of a closed month', () => {
@@ -261,7 +260,7 @@ describe('what is private about another company', () => {
     const s = fresh({ args: () => [] }), other = s.rivals![0];
     const couponBp = E.bondQuote(s, { face: 200_000_00, termTicks: 240, couponBp: 0, mode: 'partial' }).floorBp + 25;
     expect(E.issueBond(s, { face: 1_000_000_000_00, termTicks: 240, couponBp, mode: 'partial' })).toBeNull();
-    other.ai!.player = true;
+    other.kind = 'human';
     const base = playerView(s), likely = E.offersOf(s)[0].likely;
     expect(base.me.funding.offers).toEqual([expect.objectContaining({ couponBp, fundBuys: likely })]);
     // The quiet company's own bond is partly held by the asker's company, so that link has to go before it may lend.
@@ -279,13 +278,15 @@ describe('what is private about another company', () => {
     for (const o of theirs) expect(o).toMatchObject({ left: null, seller: { name: expect.any(String) }, unit: expect.any(Number), quality: expect.any(Number) });
   });
 
-  it('is refused when two companies answer to one name, since the books could not tell them apart', () => {
-    const s = world();
-    s.rivals![1].ai!.name = E.nameOf(s.rivals![0]);
-    expect(() => playerView(s)).not.toThrow();
-    delete s.rivals![0].ai; // a second person: until ids are stable, both are 'you'
-    if (E.keyOf(s.rivals![0]) === E.keyOf(s)) expect(() => playerView(s)).toThrow(/does not belong to one company/);
-    expect(() => meView(s.rivals![1])).toThrow(/Only a person/);
+  it('tells two companies of the same name apart by their ids, and is refused only when two have the same id', () => {
+    const s = world(), [a, b] = s.rivals!;
+    a.name = b.name = E.nameOf(s);
+    const v = playerView(s), same = v.companies.filter((c) => c.name === E.nameOf(s));
+    expect(same.map((c) => c.id)).toEqual([s.id, a.id, b.id]);
+    expect(v.me.company.id).toBe(s.id);
+    expect(() => meView(b)).toThrow(/Only a person/);
+    b.id = s.id;
+    expect(() => playerView(s)).toThrow(/does not belong to one company/);
   });
 });
 

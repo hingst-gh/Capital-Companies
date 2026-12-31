@@ -1,9 +1,9 @@
 /** Resolves one week with the orders given for it, leaving out the orders that would stop it. */
 import type { Order } from '../../db/orders.ts';
 import { THREW } from '../../db/orders.ts';
-import { companyById } from '../../db/worldRows.ts';
 import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
+import { companyById } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { applyOrder } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';

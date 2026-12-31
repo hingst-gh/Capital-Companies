@@ -9,6 +9,7 @@ import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: th
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
+import { keyOf } from './credit.ts';
 import { companiesOf, worldOf } from './realm.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
@@ -514,7 +515,7 @@ export function founderNetWorth(s: GameState): number {
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
     + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan + s.ledger.bondsHeld; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
-  const own = s.capital?.listings.find((x) => x.key === 'you');
+  const own = s.capital?.listings.find((x) => x.key === keyOf(s));
   return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);
 }
 

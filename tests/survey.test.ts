@@ -322,10 +322,10 @@ describe('the public list', () => {
     const h = saved(), run = twin(h, c);
     run.surveys = [{ id: 1, city: 0, recipe: 'M1', ticksLeft: 0, fee: 0, grade: 0.8, reserve: 1_000_000 }];
     expect(E.reviewPreview(run, [{ id: 1, tenure: 'buy' }]).refusal).toBeNull();
-    expect(E.offerRefusal(g, o.seller, o.id)).toMatch(/cannot buy it back for less/);
-    expect(E.buyFromCompany(twin(g, d), twin(g, b), o.id)).toBeNull();
+    expect(E.offerRefusal(g, o.id)).toMatch(/cannot buy it back for less/);
+    expect(E.buyOffer(twin(g, d), o.id)).toBeNull();
     // At the price it was sold for, or more, it can go back.
-    for (const price of [P, P + 1]) { const h = saved(); E.askForPlot(twin(h, b), o.id, price); expect(E.offerRefusal(h, o.seller, o.id)).toBeNull(); expect(E.buyOffer(h, o.seller, o.id)).toBeNull(); }
+    for (const price of [P, P + 1]) { const h = saved(), theirs = twin(h, b).plots!.at(-1)!; E.askForPlot(twin(h, b), theirs.id, price); expect(E.offerRefusal(h, theirs.offerId!)).toBeNull(); expect(E.buyOffer(h, theirs.offerId!)).toBeNull(); }
     // Only the seller right before the present owner is held to it.
     expect(sell(b, c, 95_000_00)).toBeNull();
     expect(sell(c, b, 94_000_00)).toMatch(/cannot buy it back for less/);

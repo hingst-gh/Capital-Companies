@@ -23,8 +23,7 @@ describe('the companies of a world', () => {
   });
 
   it('puts every person before every computer-run company, wherever they stand in the state', () => {
-    const s = E.newGame(1), other = E.blankCompany(s, 'Second', 'FOOD_BEV_HOSPITALITY'), rivals = s.rivals!;
-    delete other.ai;
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second'), rivals = s.rivals!;
     s.rivals = [rivals[0], other, ...rivals.slice(1)];
     const order = [s, other, ...rivals];
     expect(E.companiesOf(s).map((c) => order.indexOf(c))).toEqual(order.map((_, i) => i));
@@ -40,8 +39,7 @@ describe('the companies of a world', () => {
   });
 
   it('shows a second person the same machines on offer as the first', () => {
-    const s = E.newGame(1), other = E.blankCompany(s, 'Second', 'FOOD_BEV_HOSPITALITY');
-    delete other.ai;
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second');
     E.advance(s, 3);
     const maker = s.rivals![0], machine = RECIPES.F18.maintenanceOemId;
     E.policyOf(maker, machine).sell = true;
@@ -55,14 +53,102 @@ describe('the companies of a world', () => {
     expect(E.machineQuote(other, other.facilities[0])).toEqual(E.machineQuote(s, other.facilities[0]));
   });
 
-  it('finds a company by its key and gives its name', () => {
+  it('finds a company by its id and gives its name', () => {
     const s = E.newGame(1), r = s.rivals![2];
-    s.companyName = 'Hill & Sons';
-    expect(E.companyByKey(s, E.keyOf(r))).toBe(r);
-    expect(E.companyByKey(s, E.keyOf(s))).toBe(s);
-    expect(E.companyByKey(s, 'nobody')).toBeUndefined();
+    s.name = 'Hill & Sons';
+    expect(E.companyById(s, E.keyOf(r))).toBe(r);
+    expect(E.companyById(s, E.keyOf(s))).toBe(s);
+    expect(E.companyById(s, 'nobody')).toBeUndefined();
     expect(E.nameOf(s)).toBe('Hill & Sons');
-    expect(E.nameOf(r)).toBe(r.ai!.name);
+    expect(E.nameOf(r)).toBe(r.name);
+  });
+});
+
+describe('ids', () => {
+  it('have one form for every company, and say who runs it', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second');
+    s.rivals!.push(other);
+    E.assertIds(s);
+    expect(s.id).toBe('c1');
+    expect(E.companiesOf(s).every((c) => c.kind === (c.ai ? 'computer' : 'human'))).toBe(true);
+    expect([s.founder!.id, other.founder!.id]).toEqual(['f1', 'f2']);
+  });
+  it('are never given twice, also when a company goes and its place is taken', () => {
+    const s = E.newGame(1), first = s.rivals![0], old = first.id, last = s.nextCompanyId!;
+    E.windUpRival(s, first, s.tick);
+    expect(first.id).toBe(`c${last}`);
+    expect(E.companyById(s, old)).toBeUndefined();
+    expect(E.nameOfId(s, old)).not.toBe(E.nameOf(first));
+    const gone = s.rivals!.pop()!;
+    E.removeCompany(s, gone);
+    expect(E.blankCompany(s, 'New').id).toBe(`c${last + 1}`);
+    E.resetCompany(s);
+    expect([s.id, s.founder!.id]).toEqual(['c1', 'f1']);
+  });
+  it('change for a founder who starts over as somebody new, and the old ones stay with what ended', () => {
+    const s = E.newGame(1);
+    s.name = 'Hill & Sons';
+    E.renewIds(s, s);
+    const first = [s.id, s.founder!.id];
+    expect(first).toEqual([`c${s.nextCompanyId! - 1}`, 'f2']);
+    expect(E.nameOfId(s, 'c1')).toBe('Hill & Sons');
+    E.assertIds(s);
+    E.renewIds(s, s);
+    expect(first).not.toContain(s.id); expect(first).not.toContain(s.founder!.id);
+    E.assertIds(s);
+  });
+  it('keep two companies of one name apart', () => {
+    const play = (same: boolean): GameState => {
+      const s = E.newGame(1, { personalCash: 5_000_000_00 }), [a, b] = s.rivals!;
+      if (same) s.name = b.name = a.name;
+      for (let t = 0; t < 30; t++) {
+        E.advanceTick(s);
+        if (t === 3) expect(E.buyShares(s, b.id, 100)).toBeNull();
+      }
+      expect(Object.keys(s.personal.portfolio!.shares)).toEqual([b.id]);
+      expect(E.listingOf(s, a.id)!.held.personal).toBe(0);
+      for (const c of [s, a, b]) { expect(E.companyById(s, c.id)).toBe(c); E.assertBalanced(c.ledger); }
+      E.assertCapitalConserved(s);
+      return s;
+    };
+    const [x, y] = [play(true), play(false)];
+    expect(E.nameOf(x.rivals![0])).toBe(E.nameOf(x.rivals![1]));
+    expect(E.companiesOf(x).map((c) => c.ledger)).toEqual(E.companiesOf(y).map((c) => c.ledger));
+    expect(x.market).toEqual(y.market);
+  });
+});
+
+describe('the name of a person\'s company', () => {
+  const world = (): { s: GameState; other: GameState } => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second Street');
+    s.rivals!.push(other);
+    expect(E.renameCompany(s, 'Hill & Sons')).toBeNull();
+    return { s, other };
+  };
+  it('cannot be one another person\'s company has, capitals or not', () => {
+    const { s, other } = world(), before = E.cloneWorld(s);
+    for (const name of ['Hill & Sons', 'HILL & SONS', ' hill & sons ']) expect(E.renameCompany(other, name)).toMatch(/already has this name/);
+    expect(E.renameCompany(s, 'second street')).toMatch(/already/);
+    expect(s).toEqual(before);
+    // Letters whose capital the database and JavaScript may see differently.
+    for (const [a, b] of [['ΟΔΟΣ Αθήνα', 'οδος αθήνα'], ['Große Straße', 'GROẞE STRAẞE'], ['İzmir Co', 'izmir co'], ['\u00c5ngström', 'A\u030angström']]) {
+      expect(E.renameCompany(s, a), a).toBeNull();
+      expect(E.renameCompany(other, b), b).toMatch(/already/);
+    }
+  });
+  it('can be one\'s own again in other capitals, one that has come free, or that of a computer-run company', () => {
+    const { s, other } = world();
+    expect(E.renameCompany(s, 'HILL & SONS')).toBeNull();
+    expect(E.renameCompany(s, 'Third Avenue')).toBeNull();
+    expect(E.renameCompany(other, 'Hill & Sons')).toBeNull();
+    expect(E.renameCompany(other, E.nameOf(s.rivals![0]))).toBeNull();
+  });
+  it('is refused for a new company too', () => {
+    const { s } = world(), next = s.nextCompanyId;
+    expect(E.humanNameRefusal(s, 'hill & sons')).toMatch(/already/);
+    expect(() => E.blankCompany(s, 'hill & sons')).toThrow(/already/);
+    expect(s.nextCompanyId).toBe(next);
+    expect(E.humanNameRefusal(s, 'Fresh Name')).toBeNull();
   });
 });
 
@@ -94,7 +180,7 @@ describe('the link to the world', () => {
   it('gives back the copy of the company that was asked for', () => {
     const s = E.newGame(1), copy = E.cloneWorld(s.rivals![1]);
     expect(copy).not.toBe(s.rivals![1]);
-    expect(copy.ai!.name).toBe(s.rivals![1].ai!.name);
+    expect(copy.id).toBe(s.rivals![1].id);
     expect(E.companiesOf(E.worldOf(copy))[2]).toBe(copy);
   });
 

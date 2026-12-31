@@ -6,7 +6,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
-import { bestCityFor, automationCost, automationOf, creditAvailable, normalMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
+import { bestCityFor, automationCost, automationOf, creditAvailable, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
 
 type Result = string | null;
 
@@ -114,6 +114,34 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   if (patch.paused !== undefined) f.paused = patch.paused;
   if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));
   if (patch.useOptional !== undefined) f.useOptional = patch.useOptional;
+  return null;
+}
+
+/** What selling the most worn machine would bring in today, or null with none to sell. */
+export function machineResaleValue(s: GameState, f: Facility): number | null {
+  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.c - b.c)[0];
+  if (!m) return null;
+  return Math.round(K.machineResale * (m.v ?? machineUnitCost(s, f)) * Math.min(1, m.n) * m.c);
+}
+/**
+ * Sells one machine, the most worn first, to a dealer outside the realm for less than it is worth to keep. Its cost and
+ * its share of the building's depreciation leave the books, the shortfall is a loss on disposal, and the building is set
+ * to hold one machine fewer so that it is not bought again.
+ */
+export function sellMachine(s: GameState, id: number): Result {
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.c - b.c)[0];
+  if (!f.machines || !m) return 'No machine to sell';
+  const qty = Math.min(1, m.n);
+  const proceeds = machineResaleValue(s, f) ?? 0;
+  const gross = Math.min(f.book, Math.round((m.v ?? machineUnitCost(s, f)) * qty));
+  const dep = f.book > 0 ? Math.round((f.accumDep * gross) / f.book) : 0;
+  post(s.ledger, { cash: proceeds, accumDep: dep, disposal: gross - dep - proceeds, ppe: -gross }, s.cf, 'investing');
+  f.book -= gross; f.accumDep -= dep;
+  m.n -= qty;
+  poolMachines(f);
+  f.machineWant = Math.max(0, Math.min(f.machineWant ?? 0, Math.round(machineCount(f))));
   return null;
 }
 

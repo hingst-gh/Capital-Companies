@@ -157,6 +157,7 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Player buildings go up without machines: the build price is the shell (`shellCost`), and `Facility.machineWant` says how many to hold (`setMachineWant`); bought at the week's close within the building's target quality and max price
 - [x] Build estimate shows machines as an expected cost at the cheapest machine on offer (`equipmentQuote`)
 - [x] Exception and in-place control when a building holds fewer machines than a normal crew needs
-- [ ] An empty building still pays its crew
-- [ ] No way to scrap or sell a machine; rivals still come with pooled machines and pay upkeep in cash
+- [x] A building with no machines hires and pays nobody (`staffPctOf`)
+- [x] `sellMachine`: most worn first, for K.machineResale 50% of cost times condition; the shortfall is a loss on disposal
+- [ ] Rivals still come with pooled machines and pay upkeep in cash
 - [x] Enterprise SaaS as a top-up for buildings that run on computers (T9/T10): `setSaas` percent, at most K.saasMaxTopUp 50% more hours than the working computers carry; seats (T13) rented weekly only for hours the computers cannot carry, expensed as upkeep

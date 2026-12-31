@@ -95,6 +95,8 @@ export const K = {
   machineQualityExponent: 2,
   /** Each point of machine quality above or below standard moves the machines' share of product quality by this much. */
   machineGradePerPoint: 0.01,
+  /** A machine sold on fetches this share of what it cost, times its condition: always less than it is worth to keep, so trading machines never pays. */
+  machineResale: 0.5,
   /** Enterprise SaaS tops up an office's computers: at most this share more worked hours than the working computers carry. */
   saasMaxTopUp: 0.5,
   /** Most extra machines a building has room for, as a multiple of its normal set. */

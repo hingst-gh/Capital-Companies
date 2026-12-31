@@ -619,7 +619,7 @@ setEquipQuote(equipmentQuote);
 function equip(s: GameState, f: Facility): void {
   if (s.ai) return;
   // A building from before machines were tracked one by one: its set becomes one group in the state it was in.
-  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition }]; f.machineWant = n; }
+  if (!f.machines) { const n = machineCount(f); f.machines = [{ n, q: f.machineQ ?? K.marketQuality, c: f.condition, v: machineUnitCost(s, f) }]; f.machineWant = n; }
   if (f.buildTicksLeft > 0) return;
   const short = Math.min(f.machineWant ?? 0, normalMachines(f.recipe, f.level) * K.machineMaxMultiple) - machineCount(f);
   if (short < 0.01) return;
@@ -630,7 +630,7 @@ function equip(s: GameState, f: Facility): void {
   // The cash left as a purchase of goods; it is really money invested in the building.
   s.cf.operating += got.cost; s.cf.investing -= got.cost;
   f.book += got.cost;
-  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1 });
+  f.machines.push({ n: got.qty / unit, q: got.quality, c: 1, v: (got.cost * unit) / got.qty });
   poolMachines(f);
 }
 /** Rents this week's SaaS seats: only for crew hours the working computers cannot carry, and no more than the building's setting. */

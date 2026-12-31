@@ -9,7 +9,8 @@ const next: Record<string, number> = { ...RIVAL_RETURN_ADJ };
 const seen: number[] = [];
 for (const r of rows) {
   // A product the bot could not build or run alone tells us nothing; stores are priced by another rule.
-  if (r.ret === undefined || !r.built || isStore(r.id) || !Number.isFinite(r.ret)) continue;
+  // Freight capacity (M28) is priced against the public carrier's fixed rate, so its carriers are left alone.
+  if (r.ret === undefined || !r.built || isStore(r.id) || r.id === 'M28' || !Number.isFinite(r.ret)) { delete next[r.id]; continue; }
   seen.push(r.ret);
   const move = Math.max(-0.04, Math.min(0.04, step * (K.playerTargetReturn - r.ret)));
   const v = Math.max(K.aiTargetReturnRange[0] - K.aiTargetReturn, Math.min(K.aiTargetReturnRange[1] - K.aiTargetReturn, (next[r.id] ?? 0) + move));

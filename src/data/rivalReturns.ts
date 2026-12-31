@@ -55,7 +55,6 @@ export const RIVAL_RETURN_ADJ: Record<string, number> = {
   M25: 0.023,
   M26: 0.045,
   M27: 0.026,
-  M28: 0.048,
   M29: -0.062,
   M3: 0.027,
   M4: -0.006,

@@ -10,7 +10,7 @@ import { K } from '../data/constants.ts';
 import { BBB, CCC, D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import type { Bond, CapitalBook, Portfolio } from './capital.ts';
-import { capexFor, countOf, creditAssets, creditLimit, debtRoom, siteWorth } from './company.ts';
+import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom } from './company.ts';
 import { keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
@@ -65,7 +65,7 @@ export const midPrice = (s: GameState, b: Bond): number => fairPrice(s, b) * (1 
 export interface Waterfall { buildings: number; stock: number; pot: number; paid: Partial<Record<Account, number>>; left: number }
 /** Who would get what if the company were wound up today. Changes nothing. */
 export function waterfallOf(c: GameState): Waterfall {
-  const buildings = Math.max(0, Math.round(F.distressFactor * K.resetAssetFloor * siteWorth(c)));
+  const buildings = clearance(c, true).total;
   const stock = c.ai ? c.ledger.inventory : Math.round(c.ledger.inventory * K.resetInventoryFloor), pot = Math.max(0, buildings + stock + c.ledger.cash);
   const paid: Waterfall['paid'] = {};
   let left = pot;
@@ -305,7 +305,7 @@ export function blockedGrowth(c: GameState): number {
   let sum = 0;
   for (const f of c.facilities) {
     if (f.lastUtil <= 0.97) continue; // the same test and step as `rivalStep`
-    const cost = capexFor(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep));
+    const cost = blockCost(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep));
     if (cost >= c.ledger.cash * 0.5) sum += cost;
   }
   return sum;

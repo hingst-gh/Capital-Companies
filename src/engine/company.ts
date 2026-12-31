@@ -5,11 +5,16 @@ import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt, machineCostRate } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
-import { ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
+import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
-import type { Facility, GameState } from './state.ts';
+import type { Facility, GameState, Tenure } from './state.ts';
+import type { DistrictId } from '../data/cities.ts';
+import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
+import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
+import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
+import type { Terminal } from './routes.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
@@ -17,6 +22,7 @@ import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
+import { outlook } from './survey.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -26,12 +32,14 @@ export function baseCapex(recipe: ProductId, level: number): number {
 export function capexFor(recipe: ProductId, level: number, k: number): number {
   return Math.round(baseCapex(recipe, level) * (1 + K.capexBeta * (k - 1)));
 }
+/** Cents of building work for one more level. The land it needs is on top (see `upgradeLandCost`). */
 export function upgradeCost(s: GameState, f: Facility): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
   // A building that buys its own machines pays for the shell only; the bigger shell then has room for more machines.
   const share = f.machines && usesMachines(f.recipe) ? 1 - K.restoreCostShareOfCapex : 1;
   // Upgrades are the size of their building, so each one adds its share to the cost of growing it.
-  return Math.round((capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share * (1 + featureShare(f)));
+  const work = (capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share - landRef(f.recipe);
+  return Math.round(Math.round(work * misfitFactor(f.recipe, f.land?.district)) * (1 + featureShare(f)));
 }
 
 /** Upgrade slots a building of this level has. They come with expansion, up to a fixed most. */
@@ -57,10 +65,10 @@ export function featureFits(recipe: ProductId, id: FeatureId): boolean {
 export function featureShare(f: Facility): number {
   return (f.features ?? []).reduce((a, x) => a + (x.leaving ? 0 : FEATURES[x.id].costShare), 0);
 }
-/** What an upgrade costs this building today: its share of the shell at the building's level. */
+/** What an upgrade costs this building today: its share of the shell at the building's level, counted with its land so that land prices do not move it. */
 export function featureCost(s: GameState, f: Facility, id: FeatureId): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
-  return Math.round(shellCost(f.recipe, f.level, k) * FEATURES[id].costShare);
+  return Math.round((shellCost(f.recipe, f.level, k) + landRef(f.recipe) * f.level) * FEATURES[id].costShare);
 }
 /** Machines a building has room for. */
 export function machineRoom(f: Facility): number {
@@ -170,10 +178,21 @@ export function tradeInValue(s: GameState, f: Facility, q: number): number {
 }
 /** The quality under which this building trades its machines in. */
 export function replaceBelowOf(f: Facility): number { return f.replaceBelowQ ?? K.machineReplaceBelow; }
-/** What the building costs to put up without its machines. */
-export function shellCost(recipe: ProductId, level: number, k: number): number {
-  if (!usesMachines(recipe)) return capexFor(recipe, level, k);
-  return Math.round(capexFor(recipe, level, k) * (1 - K.restoreCostShareOfCapex));
+/**
+ * What the building costs to put up without its machines and its land. The land part of the catalog price is a fixed amount for
+ * every level, so at the usual land price the three add up to the catalog price at any level. A district that does not suit it costs more.
+ */
+export function shellCost(recipe: ProductId, level: number, k: number, district?: DistrictId): number {
+  const all = capexFor(recipe, level, k);
+  return Math.round((all - machinePart(recipe, all) - landRef(recipe) * level) * misfitFactor(recipe, district));
+}
+/** What one computer-run building costs without its land. Their blocks rent the land they stand on. */
+export function blockCost(recipe: ProductId, level: number, k: number): number {
+  return capexFor(recipe, level, k) - landRef(recipe) * level;
+}
+/** The part of a catalog price that is machines. */
+function machinePart(recipe: ProductId, capex: number): number {
+  return usesMachines(recipe) ? capex - Math.round(capex * (1 - K.restoreCostShareOfCapex)) : 0;
 }
 /** Set by the tick module: what a normal machine set costs a new building in a city from the cheapest offer, or null with none on offer. */
 let equipQuote: ((s: GameState, recipe: ProductId, level: number, city: number) => { cost: number; quality: number } | null) | null = null;
@@ -346,6 +365,8 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   const built: { recipe: ProductId; level: number; crew: number; features?: number }[] = s.facilities.map((f) => ({
     recipe: f.recipe, level: f.level, crew: headcount(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
   }));
+  // A port or airfield is one more site of the freight trade, with its crew.
+  for (const t of terminalsOf(s)) built.push({ recipe: 'M28', level: Math.max(1, t.level), crew: terminalStaff(t) });
   // What the load would be with one more building.
   if (extra) built.push(extra);
   const schooled = industryRelief(s);
@@ -385,8 +406,9 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
  * and each machine at what a dealer pays for its quality today. Neither can exceed what was paid, so building or
  * buying to resell never pays, and values cannot feed more borrowing than was spent.
  */
-export function marketValue(s: GameState, f: Facility): { shell: number; machines: number; total: number } {
-  if (!f.machines) { const net = f.book - f.accumDep; return { shell: net, machines: 0, total: net }; }
+export function marketValue(s: GameState, f: Facility): { shell: number; machines: number; /** The land it owns, before the cost of selling it. */ land: number; total: number } {
+  const land = landValue(s, f.city ?? 0, f.land);
+  if (!f.machines) { const net = f.book - f.accumDep; return { shell: net, machines: 0, land, total: net + land }; }
   let cost = 0, charged = 0, machines = 0;
   for (const m of f.machines) {
     const v = m.v ?? machineUnitCost(s, f);
@@ -396,7 +418,13 @@ export function marketValue(s: GameState, f: Facility): { shell: number; machine
   }
   const shellCost = Math.max(0, f.book - cost), shellDep = Math.max(0, f.accumDep - charged);
   const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)) * landFactor(f));
-  return { shell, machines: Math.round(machines), total: shell + Math.round(machines) };
+  return { shell, machines: Math.round(machines), land, total: shell + Math.round(machines) + land };
+}
+/** The same for a port or airfield: its works at their cost less age, never under the residual share, and the land it owns. */
+export function terminalValue(s: GameState, t: Terminal): { works: number; land: number; total: number } {
+  const works = Math.round(t.book * Math.max(K.shellResidual, 1 - (t.book > 0 ? t.accumDep / t.book : 0)));
+  const land = landValue(s, t.city, t.land);
+  return { works, land, total: works + land };
 }
 /** What the land under a building does to its worth: a mine with half its deposit dug, or a farm on worn soil, fetches less. 1 for other buildings. */
 export function landFactor(f: Facility): number {
@@ -410,9 +438,25 @@ export function setLaneWorth(fn: typeof laneWorth): void { laneWorth = fn; }
 export function netPpe(s: GameState): number {
   return s.ledger.ppe + s.ledger.accumDep;
 }
-/** capital-markets: what a lender counts for the buildings, machines and lanes: what they would fetch today, not what the books still carry. */
+/**
+ * capital-markets: what a lender counts for the buildings, machines, land, terminals and lanes: what they would fetch today,
+ * not what the books still carry. Computer-run companies rent their land, and their terminals are in their books.
+ */
 export function siteWorth(s: GameState): number {
-  return s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (laneWorth?.(s) ?? 0);
+  return s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (s.plots ?? []).reduce((a, p) => a + landValue(s, p.city, p), 0)
+    + terminalsOf(s).reduce((a, t) => a + terminalValue(s, t).total, 0) + (laneWorth?.(s) ?? 0);
+}
+/**
+ * capital-markets: what winding the company up brings in for all of that. The cities buy land back at its worth less the selling
+ * fee, whatever the reason. Buildings, terminal works and lanes go at the audited floor, and for less after a failure.
+ */
+export function clearance(s: GameState, failed = false): { land: number; total: number } {
+  const factor = failed ? F.distressFactor : 1;
+  if (s.ai) return { land: 0, total: Math.max(0, Math.round(factor * K.resetAssetFloor * netPpe(s))) };
+  let land = (s.plots ?? []).reduce((a, p) => a + saleProceeds(landValue(s, p.city, p)), 0), built = 0;
+  for (const f of s.facilities) { const v = marketValue(s, f); built += v.shell + v.machines; land += saleProceeds(v.land); }
+  for (const t of terminalsOf(s)) { const v = terminalValue(s, t); built += v.works; land += saleProceeds(v.land); }
+  return { land, total: Math.max(0, Math.round(factor * K.resetAssetFloor * built) + Math.round(factor * (laneWorth?.(s) ?? 0))) + land };
 }
 /** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
 export function borrowingBase(s: GameState): number {
@@ -437,7 +481,7 @@ export function debtRoom(s: GameState): number {
 let portfolioWorth: ((s: GameState) => number) | null = null;
 export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWorth = fn; }
 export function founderNetWorth(s: GameState): number {
-  const company = s.ledger.cash + s.ledger.inventory + netPpe(s)
+  const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
     + s.ledger.bonds + s.ledger.bondInterest; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
@@ -449,6 +493,8 @@ export interface Estimate {
   capex: number;
   /** For a player's new building: the part of `capex` that is machines, bought after it is built, and the quality that price buys. */
   machines: number; machineQ: number;
+  /** Land it needs, in units, where, and how it is taken: the price to buy it (part of `capex`), or a week's rent. */
+  landUnits: number; district: DistrictId; tenure: Tenure; land: number; rent: number;
   weeklyRevenue: number; materials: number; wages: number; maintenance: number;
   depreciation: number; overhead: number; propertyTax: number; pretax: number; afterTax: number;
   /** Expected weekly freight to reach households in other cities. */
@@ -460,7 +506,7 @@ export interface Estimate {
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
-function trailingRevenue(s: GameState): number {
+export function trailingRevenue(s: GameState): number {
   let r = 0;
   for (const fl of Object.values(s.flows)) r += fl?.revenue ?? 0;
   return r;
@@ -479,7 +525,10 @@ export function naturalQuality(recipe: ProductId): number {
   return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
 }
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure } = {}): Estimate {
+  const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
+  // Shoppers passing by. It only counts where trade, not the building, is the limit.
+  const traffic = s.ai ? 1 : trafficIn(recipe, district);
   const t = tunedRecipes()[recipe];
   const w = qualityWeightsOf(recipe);
   // A player's workforce is as skilled as the founder's expertise in the industry makes it.
@@ -488,13 +537,16 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
   let units = (t.capacityMilli * levelScale(level) * out) / 1000;
+  // A crop in the wrong climate brings in less for the same land, crew and care.
+  const harvest = climateYield(s, recipe, city);
+  units *= harvest;
   const local = s.econ?.[city];
   let demandLimited = false;
   if (local && isConsumerProduct(recipe) && !t.def.storable) {
     // It cannot be shipped, so it sells only to this city's households, less what our sites there already make.
     let mine = 0;
     if (extraSite) for (const f of s.facilities) if (f.recipe === recipe && (f.city ?? 0) === city) mine += capacityOf(f, s.tick + 1) / 1000;
-    const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.baseSellShare) / 1000 - mine);
+    const reach = Math.max(0, ((local.demand[recipe] ?? 0) * K.baseSellShare * traffic) / 1000 - mine);
     if (reach < units) { units = reach; demandLimited = true; }
   }
   if (extraSite && !t.def.storable) {
@@ -513,7 +565,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
       const k = (capacityOf(f, s.tick + 1) * countOf(f)) / 1000;
       space += k; sold += k * (s.tick >= 4 ? Math.min(1, f.lastUtil ?? 0) : 0.95);
     }
-    if (space > 0 && sold < space * 0.97) { units = Math.min(units, (units * sold) / (space + (extraSite ? units : 0))); demandLimited = true; }
+    if (space > 0 && sold < space * 0.97) { units = Math.min(units, (units * sold * traffic) / (space + (extraSite ? units : 0))); demandLimited = true; }
   }
   const weeklyRevenue = units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(recipe, quality));
   let materials = 0;
@@ -521,14 +573,18 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue, base);
+  const maintenance = (usesMachines(recipe) ? (s.ai ? wearRateAt(K.defaultMaintFloor) : machineCostRate()) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, outlook(s, recipe, city));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;
-  const machines = s.ai ? 0 : mq ? mq.cost : capexFor(recipe, level, kth) - shellCost(recipe, level, kth);
-  const capex = (s.ai ? capexFor(recipe, level, kth) : shellCost(recipe, level, kth) + machines) + automation * automationCost(recipe, level);
-  // The shell is written down over twenty years, the machines on their own five-year clock.
-  const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines) / K.depreciationTicks + machines / K.machineDepreciationTicks;
+  const machines = s.ai ? 0 : mq ? mq.cost : machinePart(recipe, capexFor(recipe, level, kth));
+  // The land is bought at today's price or rented by the week. A building we already run holds its land, so nothing is added to our share.
+  const need = landUnits(recipe, level);
+  const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need : 0);
+  const land = lot && tenure === 'buy' ? lot.cost : 0, rent = !lot ? blockRent(s, recipe, level, city) : tenure === 'rent' ? lot.weekly : 0;
+  const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level);
+  // The shell is written down over twenty years, the machines on their own five-year clock. Land is not written down.
+  const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines - land) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const now = complexity(s).adminRate;
   const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }).adminRate : now;
@@ -537,6 +593,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   if (admin > now) {
     let payroll = 0;
     for (const f of s.facilities) payroll += weeklyWages(f);
+    for (const t of terminalsOf(s)) payroll += terminalWages(t);
     const last = trailingRevenue(s);
     overhead += (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
@@ -555,13 +612,24 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const vol = t.def.freightWeightPer100 / 100;
     freight += units * vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
   }
-  const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - freight;
+  const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
-  return { capex, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
+  return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
     roic: (afterTax * K.ticksPerYear) / capex, quality, demandLimited };
 }
 
-/** The city where one more building of this recipe would earn the best return today. */
+/** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */
+export function bestDistrictFor(s: GameState, recipe: ProductId, city: number, tenure?: Tenure): DistrictId {
+  let best = homeDistrict(recipe), bestRoic = -Infinity;
+  for (const district of suitedDistricts(recipe)) {
+    if (!districtOf(s, city, district)) continue;
+    const r = estimate(s, recipe, 1, 100, true, 0, city, undefined, { district, tenure }).roic;
+    if (r > bestRoic + 1e-12) { bestRoic = r; best = district; }
+  }
+  return best;
+}
+
+/** The city where one more building of this recipe would earn the best return today, in its home district. */
 export function bestCityFor(s: GameState, recipe: ProductId): number {
   let best = 0, bestRoic = -Infinity;
   for (const c of s.cities ?? []) {

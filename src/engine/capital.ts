@@ -69,7 +69,7 @@ export function ensureCapital(s: GameState): void {
   setPortfolioWorth(portfolioWorth);
   for (const c of [s, ...(s.rivals ?? [])]) {
     c.credit ??= newCreditFile(c.tick);
-    if (c.ledger.bonds === undefined || c.ledger.bondInterest === undefined)
+    if (ACCOUNTS.some((a) => c.ledger[a] === undefined))
       for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const a of ACCOUNTS) l[a] ??= 0;
   }
   portfolioOf(s);

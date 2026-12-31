@@ -134,8 +134,8 @@ export const F = {
   // --- bonds of computer-run companies --------------------------------------------------
   /** 'grow' borrows for growth it cannot pay from cash; 'refinanceOnly' only replaces issues that fall due. */
   rivalBonds: 'grow' as 'grow' | 'refinanceOnly' | 'off',
-  /** Most a computer-run company borrows by bond for growth, as a share of its assets. */
-  rivalBondCap: 0.1,
+  /** Most a computer-run company borrows by bond for growth, as a share of its assets. Low, because product returns are calibrated without this extra growth. */
+  rivalBondCap: 0.03,
   /** What they pay above the coupon floor. */
   rivalPremiumBp: 25,
   /** They replace an issue 12 weeks before it falls due when cash would leave fewer than this many weeks of costs. */
@@ -162,13 +162,13 @@ export const F = {
   earningsWeight: 0.5,
   /**
    * What operating assets ordinarily earn in a year after tax: about what computer-run companies make. Against the 10%
-   * investors ask of a BBB company, an asset with no record of its own is worth 60 cents on the dollar.
+   * investors ask of a BBB company, an asset with no record of its own is worth 50 cents on the dollar. Measured with land rents: 4.6% to 5.6%.
    */
-  assetReturn: 0.06,
+  assetReturn: 0.05,
   /** Months of results a computer-run company is priced on: one business cycle. */
   valueMonths: K.macroPeriodTicks / K.ticksPerMonth,
-  /** Before it has those, the missing months count at this share of what its prices are planned to earn. Measured: they reach about 0.7. */
-  openingPlanShare: 0.7,
+  /** Before it has those, the missing months count at this share of what its prices are planned to earn. Measured with land rents: they reach 0.63 to 0.78. */
+  openingPlanShare: 0.6,
   /** Weeks of books before earnings count at all, for a company that started from nothing. */
   earningsFromWeeks: 12,
   /** Shares of a private company, all the founder's, and the opening book value per share of a computer-run one. */

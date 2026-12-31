@@ -9,7 +9,7 @@ import {
   marketValue, netPpe, newCreditFile, newGame, newLedger, notchesOf, packState, payTaxes, post, ratingOf, rerate, resetCompany, scoreOf,
   SECURITIES, bookRights, buyShares, buyback, buybackQuote, coursesOpen, enroll, equity, equityValue, exitTax, fairValue, followOn, followOnQuote, founderSaleQuote, goPublic, holdersOf, inject,
   ipoGates, ipoPreview, listingOf, ownersWillFund, plannedEbit, realmSitesOf, realizedOf, rivalStep, runBot, sellFounderShares, sellShares, shareBoard, shareQuote,
-  shareTradeQuote, siteWorth, strategies, studyStep, successorName, windUpRival,
+  shareTradeQuote, saleProceeds, siteWorth, buyPlot, isCoastal, openTerminal, strategies, studyStep, successorName, windUpRival,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -998,8 +998,8 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     // The successor: same plants, new books, and the checks every company has to pass.
     expect(JSON.stringify(realmSitesOf([c], 3))).toBe(sites);
     expect(c.facilities.map((f) => f.count)).toEqual(counts);
-    const lanes = s.haul?.lanes.filter((l) => l.owner === keyOf(c)) ?? [];
-    expect(s.haul?.lanes.some((l) => l.owner === key) ?? false).toBe(false);
+    const hauls = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])], lanes = hauls.filter((l) => l.owner === keyOf(c));
+    expect(hauls.some((l) => l.owner === key)).toBe(false);
     expect(c.ledger.ppe).toBe([...c.facilities, ...lanes].reduce((a, f) => a + f.book, 0));
     expect(c.ledger.ppe).toBe(w.buildings);
     const stock = Object.values(c.inv).reduce((a, h) => a + h!.cost, 0) + Object.values(c.wip ?? {}).reduce((a, h) => a + h!.cost, 0)
@@ -1076,17 +1076,45 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     checkBooks(s);
   });
 
+  it('C10d counts land and terminals: in the credit base, in a wind-up, and in what a successor takes over', () => {
+    const s = rich(true);
+    advance(s, 1);
+    const base = siteWorth(s), port = s.cities!.findIndex((_, i) => isCoastal(s.cities![i]));
+    expect(buyPlot(s, 0, 'industrial', 30)).toBeNull();
+    expect(siteWorth(s)).toBeGreaterThan(base);
+    const plot = siteWorth(s);
+    expect(openTerminal(s, port >= 0 ? 'port' : 'airport', Math.max(0, port), { tenure: 'buy' })).toBeNull();
+    expect(siteWorth(s)).toBeGreaterThan(plot);
+    const p = resetPreview(s, 0, {}, true);
+    expect(p.land).toBeGreaterThan(0);
+    expect(waterfallOf(s).buildings).toBe(p.assets);
+    expect(p.assets).toBeLessThan(resetPreview(s).assets);
+    expect(p.land).toBe(resetPreview(s).land);
+    // A computer-run carrier's port goes to its successor.
+    const c = s.rivals![0], old = keyOf(c), cost = 1_000_000_00;
+    post(c.ledger, { ppe: cost, paidIn: -cost }, c.cf, 'financing');
+    s.haul!.terminals = [...(s.haul!.terminals ?? []), { id: 999, kind: 'airport', city: 0, owner: old, level: 1, book: cost, accumDep: 0, opened: s.tick }];
+    windUpRival(s, c, s.tick);
+    const t = s.haul!.terminals.find((x) => x.id === 999)!;
+    expect(t.owner).toBe(keyOf(c));
+    expect(t.owner).not.toBe(old);
+    expect(t.book).toBeLessThan(cost);
+    advance(s, 2);
+    checkBooks(s);
+  });
+
   it('C11 leaves a private company without bonds, lanes or securities exactly as it was', () => {
     runBot('private', (s) => {
       strategies.horizontal('F18', true)(s);
       if (s.tick % 6) return;
       const l = s.ledger, fo = s.founder!;
-      const net = s.personal.cash + l.cash + l.inventory + netPpe(s) + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear;
+      const net = s.personal.cash + l.cash + l.inventory + netPpe(s) + l.land + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear;
       expect(founderNetWorth(s)).toBe(net);
-      const assets = Math.round(s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) * K.resetAssetFloor), stock = Math.round(l.inventory * K.resetInventoryFloor);
+      const values = s.facilities.map((f) => marketValue(s, f)), land = values.reduce((a, v) => a + saleProceeds(v.land), 0);
+      const assets = Math.round(values.reduce((a, v) => a + v.shell + v.machines, 0) * K.resetAssetFloor) + land, stock = Math.round(l.inventory * K.resetInventoryFloor);
       const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable), proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
       const tax = Math.min(proceeds - given, exitTax(Math.max(0, proceeds - given + s.personal.dividends - fo.run.startDividends - (s.personal.invested - fo.run.startInvested))));
-      expect(resetPreview(s, 0.3)).toMatchObject({ assets, stock, cash: l.cash, debts, proceeds, given, tax, payout: proceeds - given - tax, outside: 0, founderPart: proceeds, grantBack: 0 });
+      expect(resetPreview(s, 0.3)).toMatchObject({ assets, land, stock, cash: l.cash, debts, proceeds, given, tax, payout: proceeds - given - tax, outside: 0, founderPart: proceeds, grantBack: 0 });
       const c = copy(s);
       if (c.ledger.cash > 200_00) {
         expect(payDividend(c, 100_00)).toBeNull();
@@ -1235,15 +1263,16 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(equityValue(s.rivals![0])).toBe(listingOf(s, key)!.fair);
   });
 
-  it('C17 returns 8% to 11% a year on a typical rival share held for five or ten years, above every bond, and asks more of weak companies', () => {
+  it('C17 returns 6% to 11% a year on a typical rival share held for five or ten years, and asks more of shares than of bonds and of weak companies than of strong', () => {
     const all = histories(), hold = (weeks: number) => {
       const xs: number[] = [];
       for (const { rivals } of all) for (const r of rivals) for (let from = 0; from + weeks <= WEEKS; from += 48) xs.push(yearly(r.slice(from, from + weeks).reduce((a, g) => a * g, 1) * (1 - ROUND_TRIP), weeks));
       return xs.sort((a, b) => a - b)[xs.length >> 1];
     };
-    for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.08); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
+    // Before rivals paid rent for their land these floors were 8%. Their assets now earn about 5% a year, not 7%.
+    for (const weeks of [240, 480]) { expect(hold(weeks), `${weeks} weeks`).toBeGreaterThan(0.06); expect(hold(weeks), `${weeks} weeks`).toBeLessThan(0.11); }
     // The same for all rivals together, each at its size.
-    for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.08); expect(y).toBeLessThan(0.11); }
+    for (const { market } of all) { const y = yearly(market.reduce((a, g) => a * g, 1), WEEKS); expect(y).toBeGreaterThan(0.04); expect(y).toBeLessThan(0.11); }
     F.grades.slice(0, 6).forEach((g, i) => { for (const term of F.bondTerms) expect(requiredBp(i as Grade, term)).toBeLessThan(g.returnBp); });
     for (const term of F.bondTerms) { expect(requiredBp(0, term)).toBeGreaterThanOrEqual(500); expect(requiredBp(idx('BB'), term)).toBeLessThanOrEqual(850); }
     // The same company costs less with a weaker rating, so what it earns is a higher return.

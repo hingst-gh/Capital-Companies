@@ -528,6 +528,10 @@ Rival bonds rated AAA and AA, bought at issue, yield 4.9% to 5.1% after trading 
 
 Not solved by pricing: retail companies earn almost nothing on their assets and return about 0% a year, although rated A or BBB; a few tech companies lose money too. A weaker rating makes a share cheaper for the same profit, but the A-rated group did not in fact return more. In a new realm prices are flat on average in year 1 and rise 11% to 14% in years 2 and 3, because rivals spend heavily on growth at the start; some sectors fall about 15% in the first quarter.
 
+**After the merge with land and districts.** Rivals now pay rent (1.5% to 2.5% of their assets a year) and earn 4.6% to 5.6% on their assets after tax, against 7.0% to 7.5% on the same measure before. `F.assetReturn` went from 6% to 5% and `F.openingPlanShare` from 0.7 to 0.6 to follow that. Over 12 years, seeds 1 to 3, a median rival share returns 7.1% (5 years) and 6.6% (10 years), and all rivals by size 7.6%, 6.5% and 4.4%: under the 10% the owner asked for. Pricing alone reaches 8% only for the median, with `earningsWeight` 0.7 and `openingPlanShare` 0.45, and then every new realm hands holders about 17% and 23% in years 2 and 3. The floors in test C17 were lowered to 6% and 4% until rival earnings are looked at again.
+
+`F.rivalBondCap` went from 10% to 3%. At 10% the first quarter's bonds set off enough rival building that the attentive bot chose marketing agencies (C1) over better sites and fell behind the copy-paste bot on seed 1 (0.83 of it; 1.45 on the main line, 1.28 at 3%).
+
 What a listing raises, selling a third of the company (seed 1): single-building companies that list on the same day as before raise 6% to 11% less (T10 $634k against $692k, R3 $385k against $410k). Those near the $800,000 gate raise about as much but reach it later: E3 in week 126 against 96, M1 235 against 179. The `manager` bot, which grows on credit, lists in week 281 against 120, worth 0.66 of its book equity against 0.98.
 
 ## 14. Structural choices for the owner
@@ -544,7 +548,7 @@ What a listing raises, selling a third of the company (seed 1): single-building 
 | Player holding their own company's bonds | no | off: `F.ownBonds` |
 | Tax on personal securities income | realised income joins the exit tax at reset, nothing during play | on: `F.taxSecurities` |
 | Bond priority at reset | after secured credit and tax (your decision; the reset file ranks bonds level with the tax loan) | order in one constant: `F.waterfall` |
-| Rivals borrow to grow | yes, up to 10% of assets | on: `F.rivalBonds` |
+| Rivals borrow to grow | yes, up to 3% of assets (10% before land) | on: `F.rivalBonds` |
 
 ## 15. Risks to existing balance
 

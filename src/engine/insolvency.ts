@@ -24,7 +24,7 @@ export function successorName(name: string): string {
 export function windUpRival(s: GameState, c: GameState, tick: number): void {
   const book = s.capital!, l = c.ledger, old = keyOf(c), x = listingOf(s, old)!, p = s.personal.portfolio!;
   const w = waterfallOf(c), costs = Math.ceil(weeklyCosts(c));
-  // 1. The buildings and lanes go at a distressed price, the stock at cost.
+  // 1. The buildings, lanes and terminals go at a distressed price, the stock at cost.
   if (l.ppe || l.accumDep) post(l, { cash: w.buildings, accumDep: -l.accumDep, disposal: l.ppe + l.accumDep - w.buildings, ppe: -l.ppe }, c.cf, 'investing');
   if (l.inventory) post(l, { cash: l.inventory, inventory: -l.inventory }, c.cf, 'operating');
   // 2. Secured lenders, then tax. What cannot be paid is written off.
@@ -54,7 +54,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   post(n, { cash: funds, paidIn: -funds }, c.cf, 'financing');
   if (w.buildings) post(n, { ppe: w.buildings, cash: -w.buildings }, c.cf, 'investing');
   if (stock) post(n, { inventory: stock, cash: -stock }, c.cf, 'operating');
-  const lanes = (s.haul?.lanes ?? []).filter((y) => y.owner === old), things = [...c.facilities, ...lanes];
+  const hauls = [...(s.haul?.lanes ?? []).filter((y) => y.owner === old), ...(s.haul?.terminals ?? []).filter((y) => y.owner === old)], things = [...c.facilities, ...hauls];
   const worth = things.map((f) => f.book - f.accumDep), total = worth.reduce((a, b) => a + b, 0);
   const books = worth.map((v) => shareOf(w.buildings, v, total));
   if (books.length) books[0] += w.buildings - books.reduce((a, b) => a + b, 0);
@@ -63,7 +63,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
     if ('recipe' in f) for (const k of ['depositCost', 'depletionDue'] as const) if (f[k] !== undefined) f[k] = Math.floor(f[k]! * scale);
     f.book = books[i]; f.accumDep = 0;
   });
-  for (const y of lanes) y.owner = c.ai.name;
+  for (const y of hauls) y.owner = c.ai.name;
   c.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   c.taxLoan = { ticksLeft: 0, rate: 0 };
   c.credit = newCreditFile(tick);

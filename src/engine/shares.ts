@@ -9,7 +9,7 @@ import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import { bondsIssuedBy, dividendRefusal, quarterCoupon, shareOf } from './bonds.ts';
 import type { CapitalBook, Listing } from './capital.ts';
-import { capexFor, countOf, siteWorth } from './company.ts';
+import { blockCost, countOf, siteWorth } from './company.ts';
 import { keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
 import { equity, netIncome, post } from './ledger.ts';
 import { hasClearance } from './skills.ts';
@@ -384,7 +384,7 @@ export function reserveOf(c: GameState): number {
   const taxes = taxOwedOf(c);
   let busy = 0, dearest = 0;
   for (const f of c.facilities) {
-    const step = capexFor(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep)); // the step `rivalStep` takes
+    const step = blockCost(f.recipe, 1, 1) * Math.max(1, Math.round(countOf(f) * K.aiGrowStep)); // the step `rivalStep` takes
     if (f.lastUtil > 0.97) busy += step;
     dearest = Math.max(dearest, step);
   }

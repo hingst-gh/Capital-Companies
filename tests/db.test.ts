@@ -33,7 +33,7 @@ function played(seed: number, weeks: number): GameState {
 let lite: PGlite, db: Db;
 beforeAll(async () => { lite = await PGlite.create(); db = pgliteDb(lite); });
 afterAll(async () => { await lite.close(); });
-beforeEach(async () => { await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations'); await migrate(db); });
+beforeEach(async () => { await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations'); await migrate(db); });
 
 describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);

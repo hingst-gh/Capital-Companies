@@ -52,7 +52,7 @@ const tick = async (n: number): Promise<Record<string, unknown>> => (await rows(
 beforeAll(async () => { lite = await PGlite.create(); db = pgliteDb(lite); });
 afterAll(async () => { await lite.close(); });
 beforeEach(async () => {
-  await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations');
+  await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations');
   await migrate(db);
   dir = mkdtempSync(join(tmpdir(), 'tick-'));
   await createWorld(db, 1, E.newGame(1));

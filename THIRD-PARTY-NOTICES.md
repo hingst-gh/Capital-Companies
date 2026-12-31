@@ -82,6 +82,19 @@ hono: Copyright (c) 2021 - present, Yusuke Wada and Hono contributors. @hono/nod
 Hono contributors. The HTTP server in `src/server/http`; neither brings other packages along. Their license texts are in
 `node_modules/` after `npm install`; a copy of the server given to anyone must keep these notices.
 
+### Better Auth: better-auth 1.7.32 (MIT)
+
+Copyright (c) 2024 - present, Bereket Engida. The emailed codes and the sessions behind `src/server/http/signIn.ts`, with the packages it
+brings along, all MIT: @better-auth/core, drizzle-adapter, kysely-adapter, memory-adapter, mongo-adapter, prisma-adapter and telemetry
+1.7.32 (telemetry is switched off), @better-auth/utils, @better-fetch/fetch, better-call, @noble/ciphers, @noble/hashes,
+@standard-schema/spec, defu, jose, nanostores, rou3, set-cookie-parser and zod. Their license texts are in `node_modules/` after
+`npm install`; a copy of the server given to anyone must keep these notices.
+
+### Kysely: kysely 0.29.10 (MIT)
+
+Copyright (c) 2022 Sami Koskimäki. Connects Better Auth to the database in `src/db/client.ts`. Its license text is in `node_modules/`
+after `npm install`; a copy of the server given to anyone must keep these notices.
+
 ## Build and test tools, not shipped
 
 Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0),

@@ -49,6 +49,8 @@ export const K = {
   buildTicks: 4,
   upgradeTicks: 2,
   depreciationTicks: 960,
+  /** A machine is written down on its own clock: to nothing over five years, whatever state it is kept in. */
+  machineDepreciationTicks: 240,
   divestRecovery: 0.7,
 
   // --- labor -----------------------------------------------------------------
@@ -84,8 +86,15 @@ export const K = {
   staffCurves: {} as Record<string, { peak?: number; width?: number }>,
 
   // --- machinery -------------------------------------------------------------
-  /** Machine wear per week at normal output. */
+  /** Average machine wear per week at normal hours: a machine left without upkeep goes from new to nothing in 1 / this weeks (250). */
   wearPerShiftTick: 0.004,
+  /**
+   * Wear speeds up as a machine runs down: a machine at condition c wears (1 + wearAccel x (1 - c)) times as fast as a new one,
+   * so three times as fast at the end with 2. The neglected life stays 1 / wearPerShiftTick weeks whatever this is; 0 is even wear.
+   */
+  wearAccel: 2,
+  /** A machine this close to worn out raises a warning. At zero it expires and leaves the building. */
+  machineExpiryWarn: 0.15,
   /** Machines are worth this share of a building's base build cost, priced at the OEM product. */
   restoreCostShareOfCapex: 0.25,
   /**
@@ -379,6 +388,12 @@ export const K = {
 };
 
 export type Tuning = typeof K;
+/** Weekly wear of a machine at a condition, at normal hours. Scaled so that the life from new to nothing is 1 / wearPerShiftTick weeks. */
+export function wearRateAt(condition: number): number {
+  const a = K.wearAccel;
+  const base = a > 1e-9 ? (K.wearPerShiftTick * Math.log(1 + a)) / a : K.wearPerShiftTick;
+  return base * (1 + a * (1 - Math.min(1, Math.max(0, condition))));
+}
 /** Bumped whenever K is edited at runtime so derived tables rebuild. */
 export const tuningVersion = { n: 0 };
 export function touchTuning(): void {

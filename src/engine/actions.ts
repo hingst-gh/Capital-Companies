@@ -135,9 +135,10 @@ export function sellMachine(s: GameState, id: number): Result {
   const qty = Math.min(1, m.n);
   const proceeds = machineResaleValue(s, f) ?? 0;
   const gross = Math.min(f.book, Math.round((m.v ?? machineUnitCost(s, f)) * qty));
-  const dep = f.book > 0 ? Math.round((f.accumDep * gross) / f.book) : 0;
+  // The machine's own write-down leaves the books with it.
+  const dep = Math.min(gross, f.accumDep, Math.round(((m.d ?? 0) * qty) / m.n));
   post(s.ledger, { cash: proceeds, accumDep: dep, disposal: gross - dep - proceeds, ppe: -gross }, s.cf, 'investing');
-  f.book -= gross; f.accumDep -= dep;
+  f.book -= gross; f.accumDep -= dep; m.d = Math.max(0, (m.d ?? 0) - dep);
   m.n -= qty;
   poolMachines(f);
   f.machineWant = Math.max(0, Math.min(f.machineWant ?? 0, Math.round(machineCount(f))));

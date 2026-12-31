@@ -1,6 +1,6 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { K } from '../data/constants.ts';
+import { K, wearRateAt } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { dateOf } from './ledger.ts';
 import type { Facility, GameState } from './state.ts';
@@ -28,9 +28,9 @@ export function levelScale(level: number): number {
   return Math.pow(level, K.capacityGamma);
 }
 export function conditionFactor(condition: number): number {
-  return Math.min(1, 0.4 + 0.75 * condition);
+  return condition > 0.001 ? 1 : 0;
 }
-/** Machines still working. Worn machines break: all run down to 80% condition, then a growing share stops. */
+/** Machines still working. A machine carries its full hours however worn, until it reaches nothing and breaks for good. */
 export function workingMachines(f: Facility): number {
   if (f.machines) return f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c), 0);
   return machineCount(f) * conditionFactor(f.condition);
@@ -88,6 +88,7 @@ export function poolMachines(f: Facility): void {
     const last = out[out.length - 1];
     if (last && Math.abs(last.c - m.c) < 0.002) {
       const n = last.n + m.n;
+      if (last.d !== undefined || m.d !== undefined) last.d = (last.d ?? 0) + (m.d ?? 0);
       if (last.v !== undefined || m.v !== undefined) last.v = ((last.v ?? m.v ?? 0) * last.n + (m.v ?? last.v ?? 0) * m.n) / n;
       last.q = (last.q * last.n + m.q * m.n) / n; last.c = (last.c * last.n + m.c * m.n) / n; last.n = n;
     } else out.push({ ...m });
@@ -99,9 +100,9 @@ export function poolMachines(f: Facility): void {
 }
 /** A week of use. The hours are shared by the machines that work, so each wears from where it stands. */
 export function wearMachines(f: Facility, util: number): void {
-  const w = weeklyWear(f, util);
-  if (!f.machines) { f.condition = Math.max(0, f.condition - w); return; }
-  for (const m of f.machines) m.c = Math.max(0, m.c - w * conditionFactor(m.c));
+  if (!f.machines) { f.condition = Math.max(0, f.condition - weeklyWear(f, util)); return; }
+  // The lower a machine has run, the faster it goes.
+  for (const m of f.machines) m.c = Math.max(0, m.c - weeklyWear(f, util, m.c));
   poolMachines(f);
 }
 /** What the building costs to put up without its machines. */
@@ -146,9 +147,12 @@ export function machineLifeHours(recipe: ProductId, level: number): number {
   return (normalCrew(recipe, level) * K.hoursPerEmployeeWeek) / (normalMachines(recipe, level) * K.wearPerShiftTick);
 }
 /** Share of machine life used in a week: hours of operation / number of machines / life hours. */
-export function weeklyWear(f: Facility, util: number): number {
+export function weeklyWear(f: Facility, util: number, condition = f.condition): number {
   const n = f.machines ? workingMachines(f) : machineCount(f);
-  return n > 0 ? (machineHoursPerWeek(f) * util) / n / machineLifeHours(f.recipe, f.level) : 0;
+  if (n <= 0) return 0;
+  // Machines' worth of hours the crew actually works, shared by the machines that run.
+  const carried = (staffedPct(f) / 100) * normalMachines(f.recipe, f.level) * countOf(f);
+  return (wearRateAt(condition) * util * carried) / n;
 }
 /** Quality contribution of the machines, 0 to 1, falling on a curve as life is used up. */
 export function machineQuality(condition: number): number {
@@ -345,13 +349,14 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
-  const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base;
+  const maintenance = wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base;
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai ? null : equipQuote?.(s, recipe, level, city) ?? null;
   const machines = s.ai ? 0 : mq ? mq.cost : capexFor(recipe, level, kth) - shellCost(recipe, level, kth);
   const capex = (s.ai ? capexFor(recipe, level, kth) : shellCost(recipe, level, kth) + machines) + automation * automationCost(recipe, level);
-  const depreciation = capex / K.depreciationTicks;
+  // The shell is written down over twenty years, the machines on their own five-year clock.
+  const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const now = complexity(s).adminRate;
   const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }).adminRate : now;

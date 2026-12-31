@@ -370,7 +370,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Panels for offers, automatic buying, bonds held and the new takeover preview
 - [x] The founder of a bought company is paid 15% over the takeover price for their own shares (`F.controlPremium`), on its own line in the preview
 - [x] Study of whether takeovers pay (`scripts/takeover-study.ts`, plan 17.8): yes with room under the Complexity cap, no for a buyer already at it
-- [ ] Before real players can buy each other: the merge drops land the bought company owns and counts its machines' wear twice (stand-ins rent, so today nothing is affected)
+- [x] The merge carries over everything a company built by a player holds, once: land, machines with their wear and write-off, surveys, settings, freight, debts (plan 17.9; tests P1 to P6)
+- [ ] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
 - [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
 
 ## Land and districts (docs/land-districts-plan.md)
@@ -430,6 +431,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
+- [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server

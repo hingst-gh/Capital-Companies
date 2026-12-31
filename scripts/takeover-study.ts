@@ -76,8 +76,6 @@ function moveIn(s: GameState, from: GameState, k: number): GameState {
   Object.assign(c, { ledger: t.ledger, cf: t.cf, facilities: t.facilities, nextFacilityId: t.nextFacilityId, inv: t.inv, invAt: t.invAt, policy: t.policy, flows: t.flows, tax: t.tax, taxLoan: t.taxLoan, history: t.history, credit: t.credit, brand: t.brand, wip: t.wip, lastLocal: t.lastLocal });
   if (t.ledger.land || t.haul?.lanes.some((d) => d.owner === 'you')) throw new Error('the target must rent its land and own no lanes');
   c.ai!.player = true;
-  // A player's machines carry their wear in their quality; a stand-in's carry it in the condition, and the merge multiplies the two.
-  for (const f of c.facilities) if (f.machines) f.condition = 1;
   s.rivals!.push(c);
   ensureCapital(s);
   // Its price follows its earnings on record, so a record is written that gives the price wanted.

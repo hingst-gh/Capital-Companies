@@ -46,6 +46,8 @@ export const one = (n: number): string => fixed(n, 1);
 export const many = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 /** Share counts come from the engine in thousandths: whole shares, with up to three decimals. */
 export const shares = sharesText;
+/** The same for a table on a base screen: one decimal at most, none from a million up, and short from ten million up. */
+export const fewShares = (n: number): string => { const x = n / SHARE; return x > 0 && x < 0.1 ? '<0.1' : x < 9_999_950 ? x.toLocaleString('en-US', { maximumFractionDigits: x < 999_950 ? 1 : 0 }) : x < 9.9995e8 ? fixed(x / 1e6, 1) + 'M' : fixed(x / 1e9, 1) + 'B'; };
 export const manyShares = (n: number): string => `${shares(n)} share${n === SHARE ? '' : 's'}`;
 export const timeLeft = (weeks: number): string => (weeks >= 48 ? `${one(weeks / 48)} yr` : `${weeks} wk`);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

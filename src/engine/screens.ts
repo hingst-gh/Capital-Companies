@@ -33,7 +33,7 @@ import type { IpoGate, ShareDeal, TenderQuote } from './shares.ts';
 import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName, coursesOpen, enroll, industryRelief, newFounder, skillAt } from './skills.ts';
 import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
-import type { GameState, LandHolding, Tenure } from './state.ts';
+import type { GameState, LandHolding, Plot, Tenure } from './state.ts';
 import { askForPlot, buyFromCompany, idleTax } from './land.ts';
 import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
 import type { SurveyQuote } from './survey.ts';
@@ -106,6 +106,16 @@ export function ownStake(s: GameState): OwnStake {
   return { listed, shares, held, part: held / shares, price: listed ? Math.round(mid) : null, worth: market ?? book, market, book };
 }
 
+/** The tax on the founder's own cash going into this company, counted over the company's life. */
+export interface EntryTaxView {
+  /** All put in so far, what of it was tax, what may go in untaxed in all, and what is left of that. */
+  putIn: number; paid: number; free: number; left: number;
+}
+export function entryTaxView(s: GameState): EntryTaxView {
+  const g = withFounder(s), run = g.founder!.run, putIn = run.putIn ?? 0, free = entryFree(g);
+  return { putIn, paid: run.entryTaxPaid ?? 0, free, left: Math.max(0, free - putIn) };
+}
+
 // --- moving money between the founder and the company ----------------------------------------------------
 export interface DividendPreview {
   amount: number; refusal: string | null;
@@ -131,15 +141,17 @@ export interface InjectPreview {
   /** New shares a listed company gives for it. */
   newShares: number;
   partBefore: number; partAfter: number; companyCashAfter: number; ownCashAfter: number;
-  /** Entry tax on this deposit, what may still go in untaxed before it, and what has gone in so far. */
-  tax: number; freeLeft: number; putIn: number;
+  /** Entry tax on this deposit and what then reaches the company. */
+  tax: number; reaches: number;
+  /** Before this deposit: what may still go in untaxed, what has gone in, and the entry tax already paid on that. */
+  freeLeft: number; putIn: number; taxPaid: number;
 }
 /** What putting the founder's own cash into the company would do. */
 export function injectPreview(s: GameState, amount: number): InjectPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
-  const t = trial(s), tax = entryTax(t, amount), putIn = t.founder?.run.putIn ?? 0, freeLeft = Math.max(0, entryFree(t) - putIn);
+  const t = trial(s), tax = entryTax(t, amount), { putIn, left: freeLeft, paid: taxPaid } = entryTaxView(s);
   const refusal = inject(t, amount), was = ownStake(s), now = ownStake(t);
-  return { amount, refusal, newShares: now.shares - was.shares, partBefore: was.part, partAfter: now.part, companyCashAfter: t.ledger.cash, ownCashAfter: t.personal.cash, tax, freeLeft, putIn };
+  return { amount, refusal, newShares: now.shares - was.shares, partBefore: was.part, partAfter: now.part, companyCashAfter: t.ledger.cash, ownCashAfter: t.personal.cash, tax, reaches: Math.max(0, amount) - tax, freeLeft, putIn, taxPaid };
 }
 /** What selling new shares, or making a tender offer at a premium, would do: the engine's own quotes, with the cash each side is left with. */
 export function newSharesPreview(s: GameState, shares: number): ShareDeal & { refusal: string | null; companyCashAfter: number } {
@@ -178,6 +190,8 @@ export interface MoneyMove {
   ownCash: number; companyCash: number; partAfter: number;
   /** Part of a dividend that goes to outside holders. */
   outsidePart: number;
+  /** Entry tax inside the founder's cash put in. 0 for the others. */
+  tax: number;
   /** Why nothing can be moved this way now. */
   refusal: string | null;
 }
@@ -192,6 +206,8 @@ export interface WealthView {
   gain: number; gainPct: number | null;
   /** Part of the government's restart grant that goes back when the company closes. It is still inside the company's worth. */
   grantOwed: number;
+  /** The founder's cash in this company, and the dividends it paid them since it began. */
+  entry: EntryTaxView; dividendsHere: number;
   moves: MoneyMove[];
 }
 /** Everything the founder owns. Holdings count at what they would sell for now, like everywhere else in the game. */
@@ -208,7 +224,8 @@ export function wealthView(s: GameState): WealthView {
   for (const r of rows) { r.share = ratio(r.worth, total); r.yield = r.kind === 'cash' || r.worth <= 0 ? null : r.income / r.worth; }
   return {
     ownStakeAt: own.listed ? 'market' : 'book', rows, total, income: sum(rows, (r) => r.income), ownCash: s.personal.cash, cashShare: rows[0].share, companyCash: s.ledger.cash,
-    gain: p.worth - p.cost, gainPct: p.cost > 0 ? p.worth / p.cost - 1 : null, grantOwed: founderIn(s).run.grant ?? 0, moves: movesOf(s, own),
+    gain: p.worth - p.cost, gainPct: p.cost > 0 ? p.worth / p.cost - 1 : null, grantOwed: founderIn(s).run.grant ?? 0,
+    entry: entryTaxView(s), dividendsHere: s.personal.dividends - founderIn(s).run.startDividends, moves: movesOf(s, own),
   };
 }
 function movesOf(s: GameState, own: OwnStake): MoneyMove[] {
@@ -218,9 +235,9 @@ function movesOf(s: GameState, own: OwnStake): MoneyMove[] {
   const spare = own.held - Math.floor(F.controlShare * own.shares) - 1;
   const n = largest(Math.min(spare, founderSaleQuote(s, 1).most), (k) => founderSaleQuote(s, k).error === null), one = founderSaleQuote(s, 1), sale = n > 0 ? founderSaleQuote(s, n) : null;
   return [
-    { id: 'inject', most, ownCash: -most || 0, companyCash: most - (most ? put.tax : 0), partAfter: put.partAfter, outsidePart: 0, refusal: put.refusal },
-    { id: 'dividend', most: paid, ownCash: paid ? paying.toFounder : 0, companyCash: -paid || 0, partAfter: own.part, outsidePart: 1 - own.part, refusal: paying.refusal },
-    { id: 'sell', most: n, ownCash: sale?.cash ?? 0, companyCash: 0, partAfter: sale?.founderAfter ?? own.part, outsidePart: 0, refusal: n > 0 ? null : one.error ?? 'Selling any shares would leave you with half of the company or less' },
+    { id: 'inject', most, ownCash: -most || 0, companyCash: most - (most ? put.tax : 0), partAfter: put.partAfter, outsidePart: 0, tax: most ? put.tax : 0, refusal: put.refusal },
+    { id: 'dividend', most: paid, ownCash: paid ? paying.toFounder : 0, companyCash: -paid || 0, partAfter: own.part, outsidePart: 1 - own.part, tax: 0, refusal: paying.refusal },
+    { id: 'sell', most: n, ownCash: sale?.cash ?? 0, companyCash: 0, partAfter: sale?.founderAfter ?? own.part, outsidePart: 0, tax: 0, refusal: n > 0 ? null : one.error ?? 'Selling any shares would leave you with half of the company or less' },
   ];
 }
 
@@ -302,8 +319,8 @@ export interface ShareOrderPreview {
   cash: number; average: number; ownCashAfter: number;
   /** What trading costs, inside `cash`: how far it is from the middle price. And how far the order moves that price (0.01 = 1% up). */
   tradingCost: number; priceMove: number;
-  /** The largest order of this kind that would go through now, whatever it sets off. */
-  most: number;
+  /** The largest order of this kind that would go through now, whatever it sets off, and the cents it costs or brings in. */
+  most: number; mostCash: number;
   /** What one buyer may buy of this company in a week, and how much of that is left. */
   weekLimit: number; weekLeft: number;
   held: number; heldAfter: number; partBefore: number; partAfter: number;
@@ -321,11 +338,12 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   // A quote that cannot be made carries no cash; the holding then stays as it is.
   const filled = q.cash > 0 || q.error === null, heldAfter = filled ? held + (side === 'buy' ? shares : -shares) : held;
   const plan = q.takeover && !q.error ? takeoverPreview(s, companyId, shares) : null, own = companyId === 'you', c = companyOf(s, companyId);
+  const most = largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null);
   const out: ShareOrderPreview = {
     key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, refusal: q.error ?? plan?.error ?? null,
     cash: q.cash, average: Math.round(q.average), ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash : q.cash),
     tradingCost: q.cash > 0 && v ? Math.abs(q.cash - Math.round((shares / SHARE) * v.mid)) : 0, priceMove: q.after - q.pressure,
-    most: largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null),
+    most, mostCash: most > 0 ? shareTradeQuote(s, companyId, most, side).cash : 0,
     weekLimit: own ? 0 : Math.floor(F.buyPerTick * total), weekLeft: x && !own ? roomThisWeek(s, x) : 0,
     held, heldAfter, partBefore: ratio(held, total), partAfter: ratio(heldAfter, total + (filled ? q.fresh : 0)), capRoom: q.capRoom, fresh: q.fresh,
     toControl: own || !x || !c || computerRun(c) ? 0 : Math.max(0, Math.floor(F.controlShare * total) + 1 - held),
@@ -488,6 +506,8 @@ export interface ResetView extends ResetPreview {
   /** Founder cash the next company starts with, and what stays with the founder. */
   nextInjection: number; ownCashAfter: number;
   investments: number;
+  /** Tax already paid on cash put into this company, which closing does not give back. */
+  entry: EntryTaxView;
 }
 /** The settlement of closing the company today, for the reset screens. */
 export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetView {
@@ -499,7 +519,7 @@ export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}):
     ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: -(l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
     buildingsAt: K.resetAssetFloor, stockAt: K.resetInventoryFloor, part: ownStake(s).part, allowance, taxedBefore, taxFree: Math.max(allowance, taxedBefore), weeksNeeded: K.resetGateWeeks, weeksShort: Math.max(0, K.resetGateWeeks - p.weeksAtCap),
     rest: { workforce: restOf(fo, 'workforce'), footprint: restOf(fo, 'footprint'), vertical: restOf(fo, 'vertical') },
-    pointsWhenReady: then.points, gainedWhenReady: then.gained, giveLift: plain.points > 0 ? then.points / plain.points - 1 : 0, nextInjection, ownCashAfter: cash - nextInjection, investments: portfolioView(s).worth,
+    pointsWhenReady: then.points, gainedWhenReady: then.gained, giveLift: plain.points > 0 ? then.points / plain.points - 1 : 0, nextInjection, ownCashAfter: cash - nextInjection, investments: portfolioView(s).worth, entry: entryTaxView(s),
   };
 }
 
@@ -666,15 +686,17 @@ export interface LandRow {
   /** Rent for a week, and the land's part of the property tax with, on empty land, the tax on leaving it idle. */
   rent: number; tax: number; weekly: number;
   use: { kind: 'building' | 'terminal' | 'empty'; id: number; name: string; /** Still being built: bought land is not taxed until it is done. */ building: boolean };
-  /** Weeks until empty land goes back to the city; null for land in use. */
-  weeksLeft: number | null;
+  /** Weeks until empty land goes back to the city, and what the city would pay for it then at today's worth; null for land in use. */
+  weeksLeft: number | null; refund: number | null;
+  /** Survey fee still held with a find on empty land: an expense once the land goes to the city. */
+  fee: number;
   find?: { product: ProductId; name: string; grade: number };
   /** What other companies are asked for it, when it is up for sale. */
   ask?: number;
 }
-export interface FindRow { id: number; product: ProductId; name: string; city: number; cityName: string; grade: number; /** Deposit against an average one; null for farmland. */ deposit: number | null; units: number; /** Cents to buy the land, or to rent it for a week. */ claimCost: number; claimRent: number; /** Weeks it stays on the public list; null for a find that waits for our review. */ weeksLeft: number | null }
+export interface FindRow { id: number; product: ProductId; name: string; city: number; cityName: string; grade: number; /** Deposit against an average one; null for farmland. */ deposit: number | null; units: number; /** Cents to buy the land, or to rent it for a week. */ claimCost: number; claimRent: number; /** Tax a week while it is bought and nothing stands on it. */ idleTax: number; /** Weeks it stays on the public list; null for a find that waits for our review. */ weeksLeft: number | null }
 /** Land another company sells at its own price. */
-export interface OfferRow { seller: number; id: number; city: number; cityName: string; districtName: string; units: number; worth: number; ask: number; find: string; grade: number | null; deposit: number | null; /** Weeks left to build on it: the year does not start over. */ weeksLeft: number | null }
+export interface OfferRow { seller: number; id: number; city: number; cityName: string; districtName: string; units: number; worth: number; ask: number; /** Tax a week for the buyer until something is built on it. */ idleTax: number; find: string; grade: number | null; deposit: number | null; /** Weeks left to build on it: the year does not start over. */ weeksLeft: number | null }
 export interface SearchRow { id: number; product: ProductId; name: string; city: number; cityName: string; weeksLeft: number; paid: number }
 export interface DistrictRow { id: DistrictId; name: string; /** Cents for a unit this week, before the surcharge for land already held there, and a year's rent for it. */ price: number; rentYear: number; /** Part in use, homes and the city itself included. It can pass 1. */ full: number; /** Shoppers against a commercial street. */ shoppers: number }
 export interface LandView {
@@ -688,12 +710,14 @@ export interface LandView {
   survey: { weeks: number; from: number; /** The most plots in one round. */ limit: number; /** Why none can be ordered now. */ blocked: string | null; options: { product: ProductId; name: string; cost: number }[] };
   city: number; cityName: string; climate: Climate | null; climateName: string; districts: DistrictRow[];
 }
+/** The week's tax on land with nothing on it, as `chargeLand` takes it. */
+const plotTax = (s: GameState, p: Plot): number => Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear) + idleTax(s, p);
 /** Land held, land searched for and what land costs in one city. */
 export function landView(s: GameState, city: number): LandView {
   const nameOf = (i: number): string => s.cities?.[i]?.name ?? '', taxOn = (cents: number): number => Math.round((cents * K.propertyTaxRate) / K.ticksPerYear);
   const row = (at: number, h: LandHolding, tax: number, use: LandRow['use'], weeksLeft: number | null = null): LandRow => {
     const rent = weeklyRent(h.rented, h.rent);
-    return { city: at, cityName: nameOf(at), district: h.district, districtName: DISTRICT_NAMES[h.district], units: roundUnits(h.owned + h.rented), bought: h.owned, rented: h.rented, worth: landValue(s, at, h), rent, tax, weekly: rent + tax, use, weeksLeft };
+    return { city: at, cityName: nameOf(at), district: h.district, districtName: DISTRICT_NAMES[h.district], units: roundUnits(h.owned + h.rented), bought: h.owned, rented: h.rented, worth: landValue(s, at, h), rent, tax, weekly: rent + tax, use, weeksLeft, refund: null, fee: 0 };
   };
   const holdings: LandRow[] = [];
   // A building's property tax falls on its book and its land together: the land's part is what the tax would be less without it.
@@ -703,16 +727,21 @@ export function landView(s: GameState, city: number): LandView {
     holdings.push(row(t.city, t.land, taxOn(cost + t.land.cost * open) - taxOn(cost), { kind: 'terminal', id: t.id, name: TERMINAL_NAME[t.kind], building: t.level === 0 }));
   }
   for (const p of s.plots ?? []) holdings.push({
-    ...row(p.city, p, taxOn(p.cost) + idleTax(s, p), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
+    ...row(p.city, p, plotTax(s, p), { kind: 'empty', id: p.id, name: '', building: false }, LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null),
+    refund: LAND.useIt ? Math.round(LAND.idleRefund * Math.min(p.cost, landValue(s, p.city, p))) : null, fee: p.find?.fee ?? 0,
     ...(p.find ? { find: { product: p.find.recipe, name: RECIPES[p.find.recipe].name, grade: p.find.grade } } : {}),
     ...(p.ask === undefined ? {} : { ask: p.ask }),
   });
   holdings.sort((a, b) => a.city - b.city || DISTRICT_IDS.indexOf(a.district) - DISTRICT_IDS.indexOf(b.district));
   const idle = holdings.filter((r) => r.use.kind === 'empty'), waits = idle.flatMap((r) => (r.weeksLeft === null ? [] : [r.weeksLeft]));
   const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null, companies = companiesOf(s);
+  const emptyTax = (at: number, district: DistrictId, units: number, cost: number, paid?: number): number => {
+    const land = { district, owned: units, cost, rented: 0, rent: 0 };
+    return plotTax(s, { ...land, id: 0, city: at, since: s.tick, ...(paid === undefined ? {} : { paid }) });
+  };
   const findRow = (x: { id: number; recipe: ProductId; city: number; grade: number; reserve?: number }, weeksLeft: number | null): FindRow => {
     const lot = quoteLand(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1));
-    return { id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), grade: x.grade, deposit: x.reserve === undefined ? null : x.reserve / averageReserve(x.recipe, 1), units: lot.units, claimCost: lot.cost, claimRent: lot.weekly, weeksLeft };
+    return { id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), grade: x.grade, deposit: x.reserve === undefined ? null : x.reserve / averageReserve(x.recipe, 1), units: lot.units, claimCost: lot.cost, claimRent: lot.weekly, idleTax: emptyTax(x.city, homeDistrict(x.recipe), lot.units, lot.cost), weeksLeft };
   };
   return {
     units: roundUnits(sum(holdings, (r) => r.units)), cities: new Set(holdings.map((r) => r.city)).size, worth: sum(holdings, (r) => r.worth), weekly: sum(holdings, (r) => r.weekly),
@@ -721,7 +750,7 @@ export function landView(s: GameState, city: number): LandView {
     searching: (s.surveys ?? []).filter((x) => x.ticksLeft > 0).map((x) => ({ id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), weeksLeft: x.ticksLeft, paid: x.fee ?? 0 })),
     listed: (s.listed ?? []).map((x) => findRow(x, Math.max(0, x.until - s.tick))),
     offers: plotsForSale(companies.filter((c) => c !== s)).map(({ seller, plot: p }) => ({
-      seller: companies.indexOf(seller), id: p.id, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!,
+      seller: companies.indexOf(seller), id: p.id, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!, idleTax: emptyTax(p.city, p.district, p.owned, p.ask!, p.ask!),
       find: p.find ? RECIPES[p.find.recipe].name : '', grade: p.find?.grade ?? null, deposit: p.find?.reserve === undefined ? null : p.find.reserve / averageReserve(p.find.recipe, 1), weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null,
     })),
     survey: { weeks: LAND.surveyWeeks, from: Math.min(...options.map((o) => o.cost)), limit: surveyLimitOf(s), blocked: surveyBlock(s), options },
@@ -741,11 +770,11 @@ export function surveyPreview(s: GameState, city: number, product: ProductId, pl
   const t = landTrial(s), refusal = surveyLand(t, city, product, plots);
   return { ...surveyQuote(s, city, product, plots), refusal, companyCashAfter: t.ledger.cash };
 }
-/** What closing the round this way would do. `cost` is the land bought, `weekly` the rent of the land rented, `lost` the part of the fee that becomes an expense with the finds passed on. When it is refused the round stays as it is. */
-export interface ReviewPreview { refusal: string | null; cost: number; weekly: number; kept: number; lost: number; passed: number; companyCashAfter: number }
+/** What closing the round this way would do. `cost` is the land bought, `weekly` the rent of the land rented, `tax` the week's tax on the land bought while it is empty, `lost` the part of the fee that becomes an expense with the finds passed on. When it is refused the round stays as it is. */
+export interface ReviewPreview { refusal: string | null; cost: number; weekly: number; tax: number; kept: number; lost: number; passed: number; companyCashAfter: number }
 export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure }[]): ReviewPreview {
   const t = landTrial(s), before = t.plots?.length ?? 0, refusal = reviewSurvey(t, takes), fees = sum(s.surveys ?? [], (x) => x.fee ?? 0), taken = refusal ? [] : (t.plots ?? []).slice(before), kept = sum(taken, (p) => p.find?.fee ?? 0);
-  return { refusal, cost: sum(taken, (p) => p.cost), weekly: sum(taken, (p) => weeklyRent(p.rented, p.rent)), kept, lost: fees - kept, passed: surveyFinds(s).length - takes.length, companyCashAfter: t.ledger.cash };
+  return { refusal, cost: sum(taken, (p) => p.cost), weekly: sum(taken, (p) => weeklyRent(p.rented, p.rent)), tax: sum(taken, (p) => plotTax(t, p)), kept, lost: fees - kept, passed: surveyFinds(s).length - takes.length, companyCashAfter: t.ledger.cash };
 }
 /** Why the company cannot take a find from the public list now, or null. */
 export const listedRefusal = (s: GameState, id: number, tenure: Tenure): string | null => takeListed(landTrial(s), id, tenure);

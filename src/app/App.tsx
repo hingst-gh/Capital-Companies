@@ -13,10 +13,13 @@ import { isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
-import type { ExecRole, Exception, Facility, GameState, Snapshot, Statements } from '../engine/index.ts';
+import type { ExecRole, Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 import { FounderPanel } from './Founder.tsx';
 import { Freight } from './Freight.tsx';
+import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, LandScreen, payNow, salePrice } from './Land.tsx';
+import type { SitePick } from './Land.tsx';
+import { homeDistrict } from '../data/land.ts';
 
 const SAVE_KEY = 'capital-companies-sandbox-v1';
 const UI_KEY = 'capital-companies-ui-v1';
@@ -139,7 +142,8 @@ export function App({ restored }: { restored: GameState | null }) {
   const openException = (e: Exception) => {
     if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
     else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'CREDIT' }); setTab('fin'); }
-    else { setSite(null); setUi({ ops: 'PRICES' }); setTab('ops'); }
+    // Surveys, offers and empty land are looked after on the land screen.
+    else { setSite(null); setUi({ ops: /^(Survey found|The offer on|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
   };
   const nav: [Tab, string, number][] = [['brief', 'BRIEF', s.exceptions.length], ['ops', 'OPS', opsCount], ['mkts', 'MKTS', 0], ['fin', 'FIN', finCount], ['me', 'ME', 0]];
   return (
@@ -236,6 +240,7 @@ const IS_LINES: Line[] = [
   { label: 'Maintenance', get: (x) => -x.income.maintenance, costUp: true, sub: true },
   { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
   { label: 'Freight', get: (x) => -x.income.freight, costUp: true, sub: true, hideZero: true },
+  { label: 'Land rent', get: (x) => -x.income.rent, costUp: true, sub: true, hideZero: true },
   { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
@@ -246,7 +251,7 @@ const IS_LINES: Line[] = [
 ];
 const BS_LINES: Line[] = [
   { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
-  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
   { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
@@ -260,7 +265,7 @@ const CF_LINES: Line[] = [
 ];
 const BRIEF_LINES: Line[] = [
   IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
-  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.depreciation + x.income.propertyTax), costUp: true },
+  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.rent + x.income.depreciation + x.income.propertyTax), costUp: true },
   { label: 'Operating profit', get: (x) => x.income.ebit, bold: true },
   { label: 'Interest and other', get: (x) => -(x.income.interest + x.income.disposal), costUp: true, hideZero: true },
   { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
@@ -336,7 +341,9 @@ function siteTag(s: GameState, f: Facility): { text: string; tone: string } | nu
   return null;
 }
 function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
-  const tabs = ['SITES', 'COMPARE', 'BUILD', 'PRICES', 'STOCK'];
+  const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'];
+  // Empty land the player chose to build on, handed to the build sheet.
+  const [onPlot, setOnPlot] = useState<Plot | null>(null);
   const per = sitePeriod(s, 4);
   const cur = tabs.includes(ui.ops) ? ui.ops : 'SITES';
   const cu = E.complexity(s);
@@ -376,11 +383,12 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
           </>
         )}
         {cur === 'COMPARE' && <Compare s={s} ui={ui} setUi={setUi} openSite={openSite} />}
-        {cur === 'BUILD' && <Build s={s} act={act} done={() => setUi({ ops: 'SITES' })} />}
+        {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
+        {cur === 'LAND' && <LandScreen s={s} act={act} build={(p) => { setOnPlot(p); setUi({ ops: 'BUILD' }); }} />}
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
       </div>
-      <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => setUi({ ops: t })}>{t}</button>)}</div>
+      <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setOnPlot(null); setUi({ ops: t }); }}>{t}</button>)}</div>
     </>
   );
 }
@@ -401,7 +409,7 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
   const rows: [string, (r: E.SiteResult, f: Facility) => string, ((r: E.SiteResult) => string)?, boolean?][] = [
     ['Output value', (r) => k(r.output)],
     ['Materials', (r) => k(-r.materials)], ['Wages', (r) => k(-r.wages)], ['Upkeep', (r) => k(-r.maintenance)],
-    ['Depreciation', (r) => k(-r.depreciation)], ['Property tax', (r) => k(-r.propertyTax)],
+    ['Depreciation', (r) => k(-r.depreciation)], ['Property tax', (r) => k(-r.propertyTax)], ['Land rent', (r) => k(-r.rent)],
     ['Contribution', (r) => k(r.contribution), (r) => (r.contribution < 0 ? 'bad' : 'good'), true],
     ['Margin', (r) => pct(r.margin, 1), (r) => (r.margin < 0 ? 'bad' : '')],
     ['Return on book', (r) => pct(r.returnOnBook, 1), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
@@ -433,10 +441,11 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
     </>
   );
 }
-function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
+function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | null; done: () => void }) {
   const [domain, setDomain] = useState('');
-  const [sel, setSel] = useState<ProductId | null>(null);
-  const [cityPick, setCityPick] = useState<number | null>(null);
+  const [sel, setSel] = useState<ProductId | null>(start?.find?.recipe ?? null);
+  const [cityPick, setCityPick] = useState<number | null>(start?.city ?? null);
+  const [site, setSite] = useState<SitePick | null>(start ? { district: start.district, tenure: start.owned > 0 ? 'buy' : 'rent', plot: start } : null);
   // The list ranks every product in its best city, or in one city the player wants to look at.
   const [where, setWhere] = useState<number | null>(null);
   const T = tunedRecipes();
@@ -450,7 +459,12 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
   const city = cityPick ?? where ?? (sel ? E.bestCityFor(s, sel) : 0);
   const brief = sel ? E.buildBrief(s, sel) : null;
   const roomText = (r: number) => (r > 0.005 ? `${pct(r)} short` : r < -0.005 ? `${pct(-r)} over` : 'in balance');
-  const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city) : null;
+  // The district and lease chosen carry over from city to city, unless the city has no such district. A plot stands in one city.
+  const plot = site?.plot && s.plots?.includes(site.plot) && site.plot.city === city ? site.plot : undefined;
+  const spot: SitePick = plot ? { ...site!, plot } : { district: sel ? (site && !site.plot && E.districtOf(s, city, site.district) ? site.district : homeDistrict(sel)) : 'industrial', tenure: site?.tenure ?? E.defaultTenure() };
+  const roiIn = (c: number) => (sel ? E.estimate(s, sel, 1, 100, true, 0, c, undefined, { district: E.districtOf(s, c, spot.district) ? spot.district : homeDistrict(sel), tenure: spot.tenure }).roic : NaN);
+  const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city, undefined, spot) : null;
+  const now = sel ? payNow(s, sel, city, spot) : 0;
   const local = sel ? E.sellsLocally(sel) : false;
   return (
     <>
@@ -467,7 +481,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Supply</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
         <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, best, e: x, room }) => (
-          <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); setCityPick(null); }}>
+          <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); if (site?.plot) setCityPick(site.plot.city); else { setCityPick(null); setSite(null); } }}>
             <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name} · {where === null ? 'best in' : 'in'} {cityName(s, best)}</span></th>
             <td className={room > 0.05 ? 'good' : room < -0.25 ? 'bad' : ''} style={{ fontSize: 11 }}>{isStore(id) ? '–' : roomText(room)}</td>
             <td>{k(x.capex)}</td><td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>
@@ -484,7 +498,7 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
               <tr key={c.city} className={'tap' + (c.city === city ? ' sel' : '')} onClick={() => setCityPick(c.city)} aria-label={`Build in ${cityName(s, c.city)}`}>
                 <th scope="row">{cityName(s, c.city)}{brief.local && <span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>@ {px(c.price)}</span>}</th>
                 <td>{isStore(sel) ? '–' : qty(c.demand)}</td><td>{qty(c.capacity)}</td><td>{k(c.wage)}</td><td>{Math.round(c.free).toLocaleString()}</td>
-                <td className={c.roic > 0.15 ? 'good' : c.roic < 0 ? 'bad' : ''}>{pct(c.roic)}</td>
+                {(() => { const roi = roiIn(c.city); return <td className={roi > 0.15 ? 'good' : roi < 0 ? 'bad' : ''}>{pct(roi)}</td>; })()}
               </tr>
             ))}</tbody>
           </table></div>}
@@ -493,7 +507,8 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
             : `Across the realm homes want ${qty(brief.households)} a week and companies use ${qty(brief.business)} as an input. All makers together can make ${qty(brief.capacity)}: ${roomText(brief.room)}.`} Wage and free people are for the {TIER_NAMES[brief.tier].toLowerCase()} labor this building hires. Quantities are a week, at a normal crew and today's prices.</p>}
           <p className="sub" style={{ margin: '0 0 8px' }}>{local ? `This cannot be shipped, so it sells only to households in ${cityName(s, city)}.` : `Goods sell to every city, nearest first. Freight is $${px(K.freightFeePerM3KmCents)} per m³ per km, capped at ${pct(K.bulkFreightSharePer100Km)} of value per 100 km for bulky goods, which makes ${px(E.freightRatePerKm(sel) * 100)} per 100 km for a unit of this. Here that is about ${px(E.inboundFreight(s, sel, city))} a unit to bring inputs in${E.distanceDiscount(s, sel, city) > 0 ? ` and ${px(E.distanceDiscount(s, sel, city))} a unit we must take off the price to match makers nearer the buyers` : ''}.`} Pay here is {k(s.econ?.[city]?.wage[T[sel].wageTier - 1] ?? 0)} a week per Employee.{(() => { const kk = T[sel].wageTier - 1, oe = s.econ?.[city], oc = cities.find((c) => c.id === city); if (!oe || !oc) return ''; const free = Math.round(oe.unemployed[kk]); return ` ${free.toLocaleString()} of its ${oc.people[kk].toLocaleString()} ${TIER_NAMES[kk].toLowerCase()} people are free to hire (${pct(free / Math.max(1, oc.people[kk]))}). Pay climbs as a city fills, steeply near the end, and a full city cannot staff new buildings.`; })()}{e.demandLimited ? ` Households in ${cityName(s, city)} would not buy a full building's output at the market price.` : ''}</p>
           {isStore(sel) && <p className="sub" style={{ margin: '0 0 8px' }}>A store sells no product of its own. It resells {merchOf(sel).map((g) => RECIPES[g].name).join(', ')}, bought from any maker. The revenue below is the margin it keeps on about {k(Math.round((T[sel].capacityMilli / 1000) * E.storeThroughput(sel)))} of goods a week. Allow about {k(E.shelfStockCost(sel))} more to fill the shelves.</p>}
-          <div className="lbl">Inputs per {RECIPES[sel].unitLabel}</div>
+          <LandBlock s={s} id={sel} city={city} pick={spot} set={(p) => { setSite(p); setCityPick(city); }} />
+          <div className="lbl" style={{ marginTop: 10 }}>Inputs per {RECIPES[sel].unitLabel}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
           {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{i.qty.toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
           <div className="lbl" style={{ marginTop: 10 }}>Weekly estimate · today's prices · normal crew</div>
@@ -502,16 +517,18 @@ function Build({ s, act, done }: { s: GameState; act: Act; done: () => void }) {
           <div className="kv"><span>Wages</span><span>{k(-e.wages)}</span></div>
           {e.freight > 0 && <div className="kv"><span>Freight to other cities</span><span>{k(-e.freight)}</span></div>}
           <div className="kv"><span>Upkeep, depreciation, overhead, property tax</span><span>{k(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))}</span></div>
+          {e.rent > 0 && <div className="kv"><span>Land rent</span><span>{k(-e.rent)}</span></div>}
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
-          <div className="kv"><span>Return on building and machines, a year</span><span>{pct(e.roic, 1)}</span></div>
+          <div className="kv"><span>Return on what it costs, a year</span><span>{pct(e.roic, 1)}</span></div>
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
-          <div className="kv"><span>Building, paid now</span><span>{k(e.capex - e.machines)}</span></div>
+          <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
+          <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           {E.usesMachines(sel) ? <>
           <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the cheapest on offer</span><span>{k(e.machines)}</span></div>
           <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
           <div className="acts" style={{ padding: '12px 0 0' }}>
-            <button className="btn pri" disabled={e.capex - e.machines > funds} onClick={() => { const r = E.build(s, sel, city); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(e.capex - e.machines)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={now > funds} onClick={() => { const r = E.build(s, sel, city, { district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id }); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(now)} · {K.buildTicks} WK</button>
           </div>
         </Sheet>
       )}
@@ -1065,11 +1082,12 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         </Sheet>
       )}
       <SalesByPrice s={s} id={f.recipe} />
+      <FacilityLand s={s} f={f} />
       <Upgrades s={s} f={f} act={act} />
       <div className="acts">
-        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f))}</button>
+        <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
-        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST · {k(Math.round(E.marketValue(s, f).shell * K.divestRecovery) + E.marketValue(s, f).machines)}</button>
+        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
     </div>
   );
@@ -1111,7 +1129,7 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
             <thead><tr><th scope="col">City</th><th scope="col">People</th><th scope="col">Jobless</th><th scope="col">Income/wk</th></tr></thead>
             <tbody>{(s.cities ?? []).map((c, i) => (
               <tr key={c.id} className="tap" onClick={() => setCityOpen(c.id)}>
-                <th scope="row"><span style={{ fontWeight: 600 }}>{c.name}</span><br /><span className="tag muted">{c.kind} · {s.facilities.filter((f) => (f.city ?? 0) === c.id).length} of our sites</span></th>
+                <th scope="row"><span style={{ fontWeight: 600 }}>{c.name}</span><br /><span className="tag muted">{c.kind}{c.climate ? ` · ${CLIMATE_NAME[c.climate]}` : ''} · our sites {s.facilities.filter((f) => (f.city ?? 0) === c.id).length}</span></th>
                 <td>{people(c).toLocaleString()}</td><td>{pct(E.unemploymentRate(econ[i], c))}</td><td>{k(econ[i].income)}</td>
               </tr>
             ))}</tbody>
@@ -1165,6 +1183,7 @@ function Markets({ s, act }: { s: GameState; act: Act }) {
           <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
           <div className="kv"><span>Other employers · government</span><span>{Math.round(oe.otherJobs[0] + oe.otherJobs[1] + oe.otherJobs[2]).toLocaleString()} · {Math.round(oe.governmentJobs[0] + oe.governmentJobs[1] + oe.governmentJobs[2]).toLocaleString()}</span></div>
           <div className="kv"><span>Jobless benefit, a week</span><span>{k(oe.benefit)}</span></div>
+          <CityLand s={s} city={oc.id} />
           <div className="lbl" style={{ marginTop: 10 }}>Where households spend · share of spending</div>
           {([['Groceries', oe.spending.groceries], ['Eating out', oe.spending.eatingOut], ['Rent', oe.spending.rent], ['Utilities', oe.spending.utilities], ['Transport', oe.spending.transport], ['Goods', oe.spending.goods], ['Services', oe.spending.services]] as [string, number][]).map(([l, v]) => <div className="kv" key={l}><span>{l}</span><span>{k(v)} · {pct(v / spent)}</span></div>)}
           <div className="kv"><span>Saved</span><span>{k(oe.spending.saved)} · {pct(oe.spending.saved / oe.income)} of income</span></div>
@@ -1245,9 +1264,11 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     case 'Wages': return bySite((x) => -x.r.wages, per.label);
     case 'Maintenance': return bySite((x) => -x.r.maintenance, per.label);
     case 'Depreciation': return bySite((x) => -x.r.depreciation, per.label);
+    case 'Land rent': return bySite((x) => -x.r.rent, per.label);
+    case 'Land': return bySite((x) => x.f.land?.cost ?? 0, 'what the land under each building cost');
     case 'Property tax': return bySite((x) => -x.r.propertyTax, per.label);
     case 'Operating profit (EBIT)': case 'Net income': return bySite((x) => x.r.contribution, `building contribution, before company costs · ${per.label}`);
-    case 'Cash from operations': return bySite((x) => x.r.output - x.r.materials - x.r.wages - x.r.maintenance - x.r.propertyTax, `output less cash costs, at market price · ${per.label}`);
+    case 'Cash from operations': return bySite((x) => x.r.output - x.r.materials - x.r.wages - x.r.maintenance - x.r.propertyTax - x.r.rent, `output less cash costs, at market price · ${per.label}`);
     case 'Cash from investing': {
       const a = snapAt(s, per.from), b = snapAt(s, per.to);
       // The opening snapshot has no buildings; older saves lack this record and show nothing.
@@ -1314,6 +1335,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
             <Sec title={`${names[cur]} · ${c.closed ? 'current' : 'to date'}`} right={<NotesToggle ui={ui} setUi={setUi} />} />
             <StatementTable lines={cur === 'IS' ? IS_LINES : cur === 'BS' ? BS_LINES : CF_LINES} c={c} help={setHelp} selected={help} />
             {!c.cmp && <div className="pad muted" style={{ fontSize: 11.5 }}>No comparison period yet for this choice.</div>}
+            {cur === 'BS' && <EmptyLand s={s} act={act} />}
             {cur === 'IS' && ui.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
           </>
         )}
@@ -1326,7 +1348,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
             </div>
             <div className="acts" style={{ alignItems: 'center' }}><span className="mono">$</span><MoneyInput id="credit-amount" value={amount} set={setAmount} />
               <button className="btn pri" onClick={() => act(E.borrow(s, cents))}>BORROW</button><button className="btn" onClick={() => act(E.repay(s, cents))}>REPAY</button></div>
-            {ui.notes && <div className="pad sub">You can borrow up to half the book value of your sites plus 40% of inventory, and repay at any time.</div>}
+            {ui.notes && <div className="pad sub">You can borrow up to half of what your buildings, machines and land would fetch today plus 40% of inventory, and repay at any time.</div>}
           </>
         )}
         {cur === 'TAX' && (

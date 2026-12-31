@@ -171,7 +171,7 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
     const known = new Set(prev.events.map((e) => (e.kind === 'takeover' ? `${e.tick}|${e.buyer}|${e.target}` : '')));
     for (const t of s.capital?.takeovers ?? []) {
       if (t.tick < prev.tick || known.has(`${t.tick}|${t.buyer}|${t.target}`)) continue;
-      rec.events.push({ kind: 'takeover', tick: t.tick, buyer: t.buyer, target: t.target, paid: t.toPool + t.toFounder + t.toOther });
+      rec.events.push({ kind: 'takeover', tick: t.tick, buyer: t.buyer, target: t.target, paid: t.toFounder + (t.toOthers ?? 0) });
     }
   }
 

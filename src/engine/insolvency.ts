@@ -10,8 +10,9 @@ import { F } from '../data/finance.ts';
 import { settleBonds, shareOf, waterfallOf } from './bonds.ts';
 import { keyOf, newCreditFile, weeklyCosts } from './credit.ts';
 import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts';
+import { clearHeldBonds, dropOffers } from './offers.ts';
 import { callOwners } from './owners.ts';
-import { listingOf, newListing } from './shares.ts';
+import { listingOf, newListing, splitPayment } from './shares.ts';
 import type { GameState } from './state.ts';
 
 const NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -28,6 +29,7 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   // 1. The buildings, lanes and terminals go at a distressed price, the stock at cost.
   if (l.ppe || l.accumDep) post(l, { cash: w.buildings, accumDep: -l.accumDep, disposal: l.ppe + l.accumDep - w.buildings, ppe: -l.ppe }, c.cf, 'investing');
   if (l.inventory) post(l, { cash: l.inventory, inventory: -l.inventory }, c.cf, 'operating');
+  clearHeldBonds(c); dropOffers(book, c);
   if (l.goodwill) post(l, { disposal: l.goodwill, goodwill: -l.goodwill }); // nobody buys goodwill
   // 2. Secured lenders, then tax. What cannot be paid is written off.
   for (const group of F.waterfall.slice(0, 2)) for (const a of group) {
@@ -39,10 +41,12 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   }
   // 3. Bondholders. 4. Shareholders.
   settleBonds(c, s);
-  const left = l.cash, mine = shareOf(left, x.held.personal, x.shares);
+  const left = l.cash, { pool: toPool, personal: mine, others, founder } = splitPayment(x, left);
   if (left) post(l, { dividends: left, cash: -left }, c.cf, 'financing');
-  book.pool.cash += left - mine;
-  book.pool.income += left - mine - x.poolCost;
+  book.pool.cash += toPool;
+  book.pool.income += toPool - x.poolCost;
+  if (others) book.others = (book.others ?? 0) + others;
+  c.personal.cash += founder;
   if (p.shares[old]) {
     s.personal.cash += mine; p.sold += mine; p.gains += mine - p.shares[old].cost;
     delete p.shares[old];

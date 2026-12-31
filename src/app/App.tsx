@@ -226,13 +226,14 @@ const IS_LINES: Line[] = [
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
   { label: 'Interest', get: (x) => -x.income.interest, costUp: true },
+  { label: 'Income from bonds held', get: (x) => x.income.bondIncome, hideZero: true }, // capital-markets:
   { label: 'Loss on disposals', get: (x) => -x.income.disposal, costUp: true, hideZero: true },
   { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
   { label: 'Net income', get: (x) => x.income.netIncome, bold: true },
 ];
 const BS_LINES: Line[] = [
   { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
-  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
   { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true }, // capital-markets:

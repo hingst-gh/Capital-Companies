@@ -1,5 +1,7 @@
 /** The one way the server talks to its database: Postgres when it runs, PGlite (Postgres inside the process) in tests. */
 import type { PGlite, Transaction } from '@electric-sql/pglite';
+import { PGliteDialect, PostgresDialect } from 'kysely';
+import type { Dialect } from 'kysely';
 import pg from 'pg';
 
 export interface Queryable {
@@ -9,6 +11,8 @@ export interface Queryable {
 export interface Db extends Queryable {
   /** Runs the work in one transaction. If it throws, nothing it did is kept and the error is passed on. */
   tx<T>(work: (q: Queryable) => Promise<T>): Promise<T>;
+  /** The same database, as the sign-in library wants it. Nothing else uses it. */
+  dialect?: Dialect;
 }
 
 /** A real Postgres. Close it when done, or the process stays alive. */
@@ -24,6 +28,7 @@ export function openPg(url: string, opts: { max?: number } = {}): Db & { close()
   });
   return {
     ...on(pool),
+    dialect: new PostgresDialect({ pool }),
     async tx(work) {
       const client = await pool.connect();
       let broken: Error | undefined;
@@ -48,7 +53,7 @@ export function pgliteDb(lite: PGlite): Db {
       return (params ? (await c.query(sql, params)).rows : ((await c.exec(sql)).at(-1)?.rows ?? [])) as R[];
     },
   });
-  return { ...on(lite), tx: (work) => lite.transaction((t) => work(on(t))) };
+  return { ...on(lite), dialect: new PGliteDialect({ pglite: lite }), tx: (work) => lite.transaction((t) => work(on(t))) };
 }
 
 /** Opens the database a DATABASE_URL names: a Postgres, or for playing on one's own machine `pglite:<folder>`, which needs no server. */

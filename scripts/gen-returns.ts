@@ -10,7 +10,7 @@ import { runBot, strategies } from '../src/engine/index.ts';
 for (const id of process.argv.slice(3) as ProductId[]) {
   const capex = RECIPES[id].baseFacilityCapexCents;
   try {
-    const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
+    const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3), spans: 1000 });
     const y = r.yearlyIncome.slice(2, 5).map((x: number) => x / capex);
     console.log(JSON.stringify({ id, ret: y.reduce((a: number, b: number) => a + b, 0) / y.length, built: r.state.facilities.length }));
   } catch (e) { console.log(JSON.stringify({ id, error: String(e).slice(0, 80) })); }

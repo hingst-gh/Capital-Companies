@@ -186,7 +186,33 @@ export const strategies = {
   },
 };
 
-export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number } = {}): BotResult {
+/**
+ * Wraps a strategy so the company sits at the edge of its Complexity cap, as a player chasing the reset bonus would:
+ * once it is close, it adds or sheds Employees a step at a time to stay between the gate and the cap.
+ */
+export function rideCap(inner: Strategy): Strategy {
+  return (s) => {
+    inner(s);
+    const live = s.facilities.filter((f) => f.buildTicksLeft === 0 && !f.paused);
+    for (let i = 0; i < 40 && live.length; i++) {
+      const r = complexity(s).ratio;
+      if (r < 0.6 || (r >= K.resetGateRatio + 0.01 && r <= 1)) break;
+      const up = r < 1;
+      // Staff up where staffing is leanest, and cut where it is fullest.
+      const f = [...live].sort((a, b) => (up ? a.staffPct - b.staffPct : b.staffPct - a.staffPct))[0];
+      const next = f.staffPct + (up ? 5 : -5);
+      if (next > K.staffPeakRatio * 100 || next < 60) break;
+      configure(s, f.id, { staffPct: next });
+    }
+    // With every crew full and still short of the edge, grow the cheapest building one level if the money is there.
+    if (live.length && complexity(s).ratio < K.resetGateRatio && complexity(s).ratio >= 0.6) {
+      const f = [...live].sort((a, b) => upgradeCost(s, a) - upgradeCost(s, b))[0];
+      if (freeCash(s, true) >= upgradeCost(s, f)) upgrade(s, f.id);
+    }
+  };
+}
+
+export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number; spans?: number } = {}): BotResult {
   const s = newGame(opts.seed ?? 1, opts);
   const start = founderNetWorth(s);
   const netWorth = [start];

@@ -8,7 +8,7 @@ import type { CityEconomy, Government } from './economy.ts';
 import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
 import type { Founder } from './skills.ts';
-import { newFounder } from './skills.ts';
+import { SPANS, newFounder } from './skills.ts';
 import { RECIPES } from '../data/recipes.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
@@ -273,7 +273,7 @@ export interface GameState {
   lastAdminRate: number;
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number } = {}): GameState {
   const s: GameState = {
     tick: 0,
     rng: seed >>> 0 || 1,
@@ -296,6 +296,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     lastAdminRate: 0,
   };
   s.founder = newFounder();
+  if (opts.spans) { for (const k of SPANS) s.founder.skills[k] = opts.spans; s.founder.run.startSkills = { ...s.founder.skills }; }
   if (opts.expertise) for (const d of new Set(Object.values(RECIPES).map((r) => r.domain))) s.founder.expertise[d] = opts.expertise;
   const inj = Math.min(opts.injection ?? K.startingInjection, s.personal.cash);
   s.personal.cash -= inj;

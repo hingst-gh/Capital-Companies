@@ -3,7 +3,8 @@
  *
  * Learning (monthly): a founder's spans and industry expertise grow with how hard the company runs against its
  * Complexity cap. Coasting earns a trickle, running at the cap earns the full rate, and each span grows in
- * proportion to the kind of load the company actually carries. Higher levels come slower.
+ * proportion to the kind of load the company actually carries. Within one company a span learns slower the more
+ * it has already grown there, so a founder who sits at the cap gains little and a reset opens growth up again.
  *
  * Reset (any time): the company is wound up at audited floor values, debts are paid in order, and what is left goes
  * to the founder after the exit tax. Skills and expertise are kept. A bonus to learning speed is paid only if the
@@ -15,7 +16,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { newLedger, post } from './ledger.ts';
 import type { GameState } from './state.ts';
-import { complexity, headcount } from './company.ts';
+import { complexity, headcount, marketValue } from './company.ts';
 import { SPANS, baseCap, founderOf, newRun } from './skills.ts';
 import type { Spans } from './skills.ts';
 
@@ -29,6 +30,10 @@ export function strainAt(ratio: number): number {
 export function resistanceAt(level: number): number {
   return Math.pow(K.skillStart / Math.max(K.skillStart, level), K.skillResistPower);
 }
+/** How much slower a span learns once it has grown this share within one run. */
+export function fatigueAt(runGrowth: number): number {
+  return Math.pow(1 + Math.max(0, runGrowth) / K.runFatigueHalf, -K.runFatiguePower);
+}
 
 /** Called at the end of each week for the player's company; applies the month's learning at month end. */
 export function learningStep(s: GameState, tick: number): void {
@@ -39,6 +44,7 @@ export function learningStep(s: GameState, tick: number): void {
     const phi = strainAt(c.ratio);
     run.weeks++;
     run.loadSum += c.ratio;
+    if (c.ratio >= K.resetGateRatio) run.weeksAtCap++;
     for (const k of SPANS) run.strain[k] += phi * (c.parts[k] / c.total);
     // Expertise grows in the industries the company works in, by their share of its buildings and people.
     const by: Partial<Record<IndustryDomain, number>> = {};
@@ -54,7 +60,7 @@ export function learningStep(s: GameState, tick: number): void {
   const weeks = K.ticksPerMonth;
   let speed = 0;
   for (const k of SPANS) {
-    fo.skills[k] += K.skillBaseMonthly * fo.speed[k] * (run.strain[k] / weeks) * resistanceAt(fo.skills[k]);
+    fo.skills[k] += K.skillBaseMonthly * fo.speed[k] * (run.strain[k] / weeks) * resistanceAt(fo.skills[k]) * fatigueAt(fo.skills[k] / run.startSkills[k] - 1);
     speed += fo.speed[k] / SPANS.length;
   }
   for (const d of Object.keys(run.strainBy) as IndustryDomain[]) {
@@ -63,7 +69,6 @@ export function learningStep(s: GameState, tick: number): void {
   }
   run.lastLoad = run.weeks > 0 ? run.loadSum / run.weeks : 0;
   run.lastStrain = (run.strain.workforce + run.strain.footprint + run.strain.vertical) / weeks;
-  if (run.weeks === weeks && run.lastLoad >= K.resetGateRatio) run.monthsAtCap++;
   run.weeks = 0; run.loadSum = 0; run.strain = { workforce: 0, footprint: 0, vertical: 0 }; run.strainBy = {};
 }
 
@@ -99,7 +104,7 @@ export interface ResetPreview {
   /** What reaches the founder's own cash. */
   payout: number;
   /** Relative skill growth over the run, and whether the company reached its cap. */
-  growth: number; eligible: boolean; monthsAtCap: number;
+  growth: number; eligible: boolean; weeksAtCap: number;
   /** Learning speed earned: the base bonus for an even spread, and what each span would gain with these weights. */
   points: number; gained: Spans;
 }
@@ -108,7 +113,7 @@ export interface ResetPreview {
 export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}): ResetPreview {
   const fo = founderOf(s);
   const l = s.ledger;
-  const assets = Math.round((l.ppe + l.accumDep) * K.resetAssetFloor);
+  const assets = Math.round(s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) * K.resetAssetFloor);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
   const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable);
@@ -121,12 +126,12 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const out = proceeds - given + (s.personal.dividends - fo.run.startDividends);
   const tax = Math.min(proceeds - given, exitTax(Math.max(0, out - (s.personal.invested - fo.run.startInvested))));
   const growth = baseCap(fo.skills) / baseCap(fo.run.startSkills) - 1;
-  const eligible = fo.run.monthsAtCap >= K.resetGateMonths;
+  const eligible = fo.run.weeksAtCap >= K.resetGateWeeks;
   const taper = 1 / (1 + K.resetTaper * fo.resets.length);
   const points = eligible ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, monthsAtCap: fo.run.monthsAtCap, points, gained };
+  return { assets, stock, cash, debts, shortfall, proceeds, given, tax, payout: proceeds - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained };
 }
 
 /**

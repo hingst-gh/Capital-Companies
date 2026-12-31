@@ -20,9 +20,9 @@ export function standaloneTable(): { id: ProductId; roic: number; r: BotResult }
   const rows = [];
   for (const id of ALL_PRODUCT_IDS) {
     const capex = buildCostCents(id);
-    // A store also needs money for the goods on its shelves.
+    // A store also needs money for the goods on its shelves. The founder is far under the cap, so the table shows the recipe and not the Complexity penalty.
     const stock = isStore(id) ? shelfStockCost(id) : 0;
-    const r = runBot(id, strategies.standalone(id), ticks, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });
+    const r = runBot(id, strategies.standalone(id), ticks, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock, spans: 1000 });
     const steady = r.yearlyIncome.slice(1);
     const avg = steady.reduce((a, b) => a + b, 0) / Math.max(1, steady.length);
     rows.push({ id, roic: avg / capex, r });

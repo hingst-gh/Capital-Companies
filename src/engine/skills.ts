@@ -40,8 +40,8 @@ export interface Founder {
     startSkills: Spans;
     /** Founder money put in and taken out when the run began, to work out what this run earned. */
     startInvested: number; startDividends: number;
-    /** Months that closed at or above the cap. */
-    monthsAtCap: number;
+    /** Weeks spent at or above the cap. */
+    weeksAtCap: number;
     /** This month so far: weeks counted, load summed, and strain earned by span and by industry. */
     weeks: number; loadSum: number; strain: Spans; strainBy: Partial<Record<IndustryDomain, number>>;
     /** Last closed month: average load and the strain factor it earned. */
@@ -58,7 +58,7 @@ export function newFounder(): Founder {
 export function newRun(skills: Spans, at?: { tick: number; invested: number; dividends: number }): Founder['run'] {
   return {
     startTick: at?.tick ?? 0, startSkills: { ...skills }, startInvested: at?.invested ?? 0, startDividends: at?.dividends ?? 0,
-    monthsAtCap: 0, weeks: 0, loadSum: 0, strain: each(0), strainBy: {}, lastLoad: 0, lastStrain: 0,
+    weeksAtCap: 0, weeks: 0, loadSum: 0, strain: each(0), strainBy: {}, lastLoad: 0, lastStrain: 0,
   };
 }
 /** The player's founder, created on first use so older saves keep working. Computer-run companies have none. */

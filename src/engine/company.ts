@@ -272,7 +272,7 @@ export function headcount(f: Facility): number {
 /** Admin overhead as a share of payroll and base overhead, by load against the Complexity cap. */
 export function adminRateAt(ratio: number): number {
   const under = K.adminFloorRate + (K.adminBaseRate - K.adminFloorRate) * Math.pow(Math.min(1, Math.max(0, ratio)), K.adminUnderPower);
-  return under + K.adminOverScale * (Math.exp(K.adminOverK * Math.max(0, ratio - 1)) - 1);
+  return under + K.adminOverScale * (Math.exp(K.adminOverK * Math.min(K.adminOverMaxShare, Math.max(0, ratio - 1))) - 1);
 }
 export interface Complexity {
   /** Load and cap in Complexity units. The cap is what this founder can run of a company shaped like this one. */

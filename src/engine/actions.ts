@@ -11,7 +11,7 @@ import { post } from './ledger.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost } from './land.ts';
 import { disposeMachines } from './tick.ts';
-import { policyOf, zeroSitePnl } from './state.ts';
+import { companyNameRefusal, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
@@ -437,5 +437,12 @@ export function payDividend(s: GameState, amount: number): Result {
   post(s.ledger, { dividends: amount, cash: -amount }, s.cf, 'financing');
   s.personal.cash += amount;
   s.personal.dividends += amount;
+  return null;
+}
+/** Gives the company another name. It is only a label: no book or market goes by it. */
+export function renameCompany(s: GameState, name: string): Result {
+  const next = name.normalize('NFC').trim(), refused = companyNameRefusal(next);
+  if (refused) return refused;
+  s.companyName = next;
   return null;
 }

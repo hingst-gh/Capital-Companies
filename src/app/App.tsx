@@ -1003,7 +1003,14 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           const cheapest = offers.length ? Math.min(...offers.map((o) => o.unit + o.freight)) : RECIPES[oem].referenceUnitPriceCents;
           return (
             <>
-              <div className="ctl"><span><span className="t1">Machines · {RECIPES[oem].name}</span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)}, set to hold {want} · {norm} carry a normal crew · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
+              <div className="ctl" role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label="Manage machines" onClick={() => setMach(true)} onKeyDown={(e) => { if (e.key === 'Enter') setMach(true); }}>
+                <span><span className="t1">Machines · {RECIPES[oem].name} <span className="amber">›</span></span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)} of {want}{all >= 0.01 ? ` · Q${mq.toFixed(0)} on average` : ''} · carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}{weakest && weakest.q < below ? <span className="amber"> · {fmtN(groups.filter((m) => m.q < below).reduce((a, m) => a + m.n, 0))} due for replacement</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the buying limits</span>) : null}</span>
+                <span /><span className="v">{fmtN(all)} of {want}</span><span /></div>
+              {mach && (
+                <Sheet title={`Machines · ${RECIPES[oem].name}`} onClose={() => setMach(false)}>
+                  <div className="lbl" style={{ padding: '10px 0 4px' }}>Holding</div>
+                  <div className="rows">
+              <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">{norm} carry a normal crew · room for {E.machineRoom(f)} · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= Math.ceil(all - 0.01)} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
                 <button className="step" aria-label="Hold more machines" disabled={want >= E.machineRoom(f)} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
@@ -1015,20 +1022,22 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
               })()}
               {all >= 0.01 && <div className="kv pad" style={{ fontSize: 11.5 }}><span>All machines together</span><span>Q{mq.toFixed(0)} on average · carry {pct(E.machineHoursFactor(f))} of rated hours</span></div>}
               {groups.length > 1 && groups.map((m, gi) => <div className="kv pad muted" key={gi} style={{ fontSize: 11 }}><span>{fmtN(m.n)} at Q{m.q.toFixed(0)}{m.q < below ? <span className="amber"> · due for replacement</span> : ''}</span><span>{pct(E.machineHours(m.q))} of rated hours · trade-in ${k(E.tradeInValue(s, f, m.q))} each</span></div>)}
+                  </div>
+                  {all >= 0.01 && <>
+                  <div className="lbl" style={{ padding: '10px 0 4px' }}>Replacing</div>
+                  <div className="rows">
               {all >= 0.01 && weakest && <div className="pad" style={{ paddingTop: 0 }}>
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} at the week's close · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : quote && quote.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{quote.quality.toFixed(0)} for about ${k(quote.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
-                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the limits below</span>}
+                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}
                 {' · '}<button className="lnk" onClick={() => act(E.sellMachine(s, f.id))}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
-              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades a machine in for a new one once it falls under this quality, if a better one is on offer within the limits · a machine breaks for good at nothing</span></span>
+              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
               {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
-              <div className="ctl" role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label="Machines on offer and buying limits" onClick={() => setMach(true)} onKeyDown={(e) => { if (e.key === 'Enter') setMach(true); }}>
-                <span><span className="t1">Machine buying <span className="amber">›</span></span><span className="t2">{ok.length} of {offers.length} offers in reach · cheapest {price2(cheapest)} a unit · target {f.machineMinQ ? `Q${f.machineMinQ}` : 'any Q'} · max {f.machineMaxPrice === undefined ? 'any price' : price2(f.machineMaxPrice)}</span></span>
-                <span /><span className="v">{quote ? `Q${quote.quality.toFixed(0)}` : '–'}</span><span /></div>
-              {mach && (
-                <Sheet title={`Machines · ${RECIPES[oem].name}`} onClose={() => setMach(false)}>
+                  </div>
+                  </>}
+                  <div className="lbl" style={{ padding: '10px 0 4px' }}>Buying</div>
               {(() => {
                 // What is on offer today, best value first, so the limits below can be set against real machines.
                 const per = E.unitsPerMachine(f.recipe, f.level), lim = E.machineLimits(f);

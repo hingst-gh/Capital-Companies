@@ -16,7 +16,7 @@ import { distanceKm } from '../data/cities.ts';
 import { post } from './ledger.ts';
 import type { GameState, Holding } from './state.ts';
 import { qualityMult } from './market.ts';
-import { capacityOf, capexFor, creditAvailable } from './company.ts';
+import { capacityOf, capexFor, creditAvailable, setLaneWorth } from './company.ts';
 import { sellUnitPrice } from './tick.ts';
 import { addBlock } from './rivals.ts';
 import { isCoastal, linkCapacity, linkKey, newHaulBook, pairKey } from './routes.ts';
@@ -253,6 +253,11 @@ export function openLane(s: GameState, mode: LaneMode, a: number, b: number): st
   return null;
 }
 
+/** What our lanes would fetch if closed today: the same value closing them pays. Lenders count it. */
+export function laneWorth(s: GameState): number {
+  return lanesOf(s).reduce((a, l) => a + Math.round((l.book - l.accumDep) * TRANSPORT.laneRecovery), 0);
+}
+setLaneWorth(laneWorth);
 /** Closes one of our lanes and sells what can be sold. */
 export function closeLane(s: GameState, id: number): string | null {
   const book = s.haul;

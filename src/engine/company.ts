@@ -331,15 +331,24 @@ export function marketValue(s: GameState, f: Facility): { shell: number; machine
     machines += m.n * Math.min(v, tradeInValue(s, f, m.q));
   }
   const shellCost = Math.max(0, f.book - cost), shellDep = Math.max(0, f.accumDep - charged);
-  const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)));
+  const shell = Math.round(shellCost * Math.max(K.shellResidual, 1 - (shellCost > 0 ? shellDep / shellCost : 0)) * landFactor(f));
   return { shell, machines: Math.round(machines), total: shell + Math.round(machines) };
 }
+/** What the land under a building does to its worth: a mine with half its deposit dug, or a farm on worn soil, fetches less. 1 for other buildings. */
+export function landFactor(f: Facility): number {
+  if (f.reserve !== undefined && f.reserve0) return 1 - K.depositShareOfValue * (1 - Math.min(1, Math.max(0, f.reserve / f.reserve0)));
+  if (RECIPES[f.recipe].agriculture && f.soil !== undefined && f.site > 0) return 1 - K.soilShareOfValue * (1 - Math.min(1, Math.max(0, f.soil / f.site)));
+  return 1;
+}
+/** Set by the carriers module: what a company's freight lanes would fetch if closed today. */
+let laneWorth: ((s: GameState) => number) | null = null;
+export function setLaneWorth(fn: typeof laneWorth): void { laneWorth = fn; }
 export function netPpe(s: GameState): number {
   return s.ledger.ppe + s.ledger.accumDep;
 }
 export function creditLimit(s: GameState): number {
   // A lender looks at what the buildings and machines would fetch today, not at what the books still carry.
-  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0);
+  const sites = s.ai ? netPpe(s) : s.facilities.reduce((a, f) => a + marketValue(s, f).total, 0) + (laneWorth?.(s) ?? 0);
   return Math.max(0, Math.round(K.ltvPpe * sites + K.ltvInventory * s.ledger.inventory));
 }
 export function creditAvailable(s: GameState): number {

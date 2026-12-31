@@ -1023,6 +1023,30 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
               {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
+              {(() => {
+                // What is on offer today, best value first, so the limits below can be set against real machines.
+                const per = E.unitsPerMachine(f.recipe, f.level), lim = E.machineLimits(f);
+                const first = offers.find((o) => E.offerPasses(oem, o, lim));
+                return (
+                  <div className="pad" style={{ paddingTop: 2 }}>
+                    <div className="t2" style={{ fontSize: 11.5, marginBottom: 3 }}>Machines on offer, delivered to {cityName(s, f.city ?? 0)} · best value first · a better machine carries more hours and lasts longer</div>
+                    <div className="tw"><table className="t">
+                      <thead><tr><th scope="col">Offer</th><th scope="col">Avail</th><th scope="col">Q</th><th scope="col">Hours</th><th scope="col">Each</th></tr></thead>
+                      <tbody>
+                        {offers.length === 0 && <tr><th scope="row" className="muted" style={{ fontWeight: 400 }}>nothing on offer this week</th><td /><td /><td /><td /></tr>}
+                        {offers.map((o, n) => {
+                          const each = Math.round((o.unit + o.freight) * per), avail = o.left / 1000 / Math.max(1e-9, per);
+                          const out = lim.maxPrice !== undefined && o.unit + o.freight > lim.maxPrice ? 'over max price' : !E.offerPasses(oem, o, lim) ? 'under target Q' : '';
+                          return <tr key={n} className={o === first ? 'sel' : ''} style={out ? { opacity: 0.5 } : undefined}>
+                            <th scope="row">{o.from}{o.city !== undefined && <span className="muted" style={{ fontWeight: 400 }}> · {cityName(s, o.city)}</span>}{o === first && <span className="good" style={{ fontWeight: 400 }}> · buys this first</span>}{out && <span className="bad" style={{ fontWeight: 400 }}> · {out}</span>}</th>
+                            <td>{o.kind === 'import' || avail > 999 ? 'open' : avail < 1 ? avail.toFixed(1) : Math.floor(avail)}</td><td>{o.quality.toFixed(0)}</td><td>{pct(E.machineHours(o.quality))}</td>
+                            <td>${k(each)}<span className="muted" style={{ display: 'block', fontSize: 10 }}>{price2(o.unit + o.freight)} a unit</span></td></tr>;
+                        })}
+                      </tbody>
+                    </table></div>
+                  </div>
+                );
+              })()}
               <div className="ctl"><span><span className="t1">Machine target Q</span><span className="t2">lowest quality of machine or part this building buys · {ok.length} of {offers.length} offers in reach · installed Q{mq.toFixed(0)}, standard is Q{K.marketQuality}</span></span>
                 <button className="step" aria-label="Lower machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) - 5 }))}>−</button><span className="v">{f.machineMinQ ? `Q${f.machineMinQ}` : 'any'}</span>
                 <button className="step" aria-label="Raise machine target quality" onClick={() => act(E.setMachineLimits(s, f.id, { minQ: (f.machineMinQ ?? 0) + 5 }))}>+</button></div>

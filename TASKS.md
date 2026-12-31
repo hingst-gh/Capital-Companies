@@ -416,6 +416,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
   - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
 - [ ] 7. Server with scheduled tick and announced order cutoff
+  - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
 - [ ] 8. Cloud setup
 
 

@@ -32,6 +32,14 @@ async function select(q: Queryable, where: string, params: unknown[]): Promise<O
 }
 /** The orders waiting for a week. */
 export const ordersFor = (q: Queryable, worldId: number, tick: number): Promise<Order[]> => select(q, `world_id = $1 and for_tick = $2 and status = 'queued'`, [worldId, tick]);
+/** Writes down what became of a week's orders. */
+export async function settleOrders(q: Queryable, tick: number, applied: number[], rejected: { seq: number; reason: string }[]): Promise<void> {
+  if (applied.length) await q.query(`update game.orders set status = 'applied', applied_tick = $1 where seq = any($2::bigint[])`, [tick, applied]);
+  if (rejected.length) {
+    await q.query(`update game.orders o set status = 'rejected', reason = r.reason from unnest($1::bigint[], $2::text[]) as r (seq, reason) where o.seq = r.seq`,
+      [rejected.map((r) => r.seq), rejected.map((r) => r.reason)]);
+  }
+}
 
 /**
  * The week that an order given now is for: the open one, or the one after it once its cutoff has passed. The week's row stays locked

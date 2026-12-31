@@ -472,3 +472,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
+- [x] Calibration with the five government goods (median 10.0%, 95 of 95 within 2 points); build preview shows the lasting return for a good nobody makes yet and names the early premium apart

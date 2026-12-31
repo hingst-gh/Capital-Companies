@@ -434,11 +434,13 @@ describe('machines', () => {
     const s = newGame(4);
     const e = estimateOf(s, 'F18', 1, 100, true, 0, 0);
     const quote = equipmentQuote(s, 'F18', 1, 0)!;
-    // The expected machine cost is the cheapest machine on offer today.
+    // The expected machine cost is the machine the building would buy first today: the best value on offer.
     expect(e.machines).toBe(quote.cost);
     expect(e.machineQ).toBe(quote.quality);
     const per = quote.cost / normalMachines('F18', 1);
-    expect(inputOffers(s, RECIPES.F18.maintenanceOemId, 0).every((o) => valueOf(Math.round(unitsPerMachine('F18', 1) * 1000), o.unit + o.freight) >= per - 1)).toBe(true);
+    const first = inputOffers(s, RECIPES.F18.maintenanceOemId, 0).find((o) => o.left > 0)!;
+    expect(valueOf(Math.round(unitsPerMachine('F18', 1) * 1000), first.unit + first.freight)).toBeCloseTo(per, 0);
+    expect(quote.quality).toBeGreaterThan(K.machineReplaceBelow);
     expect(e.capex).toBe(shellPrice(s, 'F18', 0) + quote.cost);
     const cash = s.ledger.cash;
     expect(buildEmpty(s, 'F18', 0)).toBeNull();

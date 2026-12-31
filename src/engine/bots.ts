@@ -79,9 +79,10 @@ const repriceOutputs: Strategy = (s) => {
 
 export const strategies = {
   /** One facility, never expands. Measures the stand-alone economics of a recipe. */
-  standalone(recipe: ProductId): Strategy {
+  standalone(recipe: ProductId, at = 0): Strategy {
     return (s) => {
-      if (s.tick === 0) build(s, recipe);
+      // `at` lets the building go up in a world that has already run for some years.
+      if (s.tick === at) build(s, recipe);
       settleTaxes(s);
       repriceOutputs(s);
     };

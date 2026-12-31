@@ -237,8 +237,9 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   const was = fo.run.restSkills ?? fo.run.startSkills, rest = {} as Spans;
   for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
   fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s), rest });
-  // capital-markets: after a failure the government tops the founder up to the money everyone starts with.
-  const grant = opts.forced ? restartGrant(s) : 0;
+  // After any reset, chosen or forced, the government tops the founder up to the money everyone starts with. Money given
+  // up for a larger bonus counts as money they still have, so the grant never pays for the bonus.
+  const grant = Math.max(0, restartGrant(s) - p.given);
   const inj = Math.min(Math.max(0, Math.round(opts.injection ?? K.startingInjection)), s.personal.cash);
   s.personal.cash -= inj;
   s.personal.invested += inj;
@@ -253,7 +254,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
 }
 
 /**
- * capital-markets: what a founder who starts again after a failure gets: the money everyone starts with, less cash, securities at what
+ * capital-markets: what a founder who starts again gets, after a failure or a reset of their own choosing: the money everyone starts with, less cash, securities at what
  * they would fetch, and all tuition ever paid. Tuition counts as money they still have, so failing never pays for study.
  */
 export function restartGrant(s: GameState): number {

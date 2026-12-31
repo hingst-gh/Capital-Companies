@@ -363,4 +363,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Missing screens (wealth, investing, skills, reset, funding, land, settings)
 - [x] Engine: read-only views and order previews in `src/engine/screens.ts` (`tests/screens.test.ts`), checked against the real actions; company name (`renameCompany`), and `exportSave` / `importSave` for a copy of the game
-- [ ] UI: build the eleven designed screens on them and retire the plain test panels
+- [x] UI: the eleven designed screens built on them (`kit.tsx`, `MeScreens.tsx`, `Funding.tsx`, `LandOps.tsx`, `Settings.tsx`); the plain test panels are gone

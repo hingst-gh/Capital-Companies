@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEY, SAVE_KEY, openGame } from '../src/app/device.ts';
+import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -46,6 +47,24 @@ describe('numbered saves', () => {
     E.advance(s, 3); E.advance(again, 3);
     expect(packed(again)).toBe(packed(s));
   }, 120_000);
+
+  it('gives an old save a founder whose first days ended at the usual tick, and an account that never wiped', () => {
+    for (const file of FILES) {
+      const s = E.upgradeSave(read(file));
+      expect(s.founder!.welcomeUntil).toBe(K.welcomeTicks);
+      expect(s.account).toEqual({ wipes: 0 });
+      expect(E.welcomeLeft(s)).toBe(Math.max(0, K.welcomeTicks - s.tick));
+    }
+    expect(E.welcomeLeft(E.upgradeSave(read('v0-fresh.json.gz')))).toBeGreaterThan(0);
+    expect(E.welcomeLeft(E.upgradeSave(read('v0-week-60.json.gz')))).toBe(0);
+    // A save of the shape before, with a founder who has none of it.
+    const last = E.newGame(1);
+    last.schema = 3; delete last.founder!.welcomeUntil; delete last.account;
+    E.upgradeSave(last);
+    expect(last.schema).toBe(E.SAVE_SCHEMA);
+    expect(last.founder!.welcomeUntil).toBe(K.welcomeTicks);
+    expect(last.account).toEqual({ wipes: 0 });
+  });
 
   it('gives a new game the current number', () => {
     expect(E.newGame(1).schema).toBe(E.SAVE_SCHEMA);

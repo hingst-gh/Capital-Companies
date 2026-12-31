@@ -437,3 +437,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
+
+## New player quick start (`src/engine/quickstart.ts`, `tests/quickstart.test.ts`)
+- [x] First days: twelve ticks from joining, kept by the founder (`welcomeUntil`), not renewed by a reset
+- [x] Finish now: buildings, upgrades and terminals under construction done at once in the first days
+- [x] Source Now: buys what the coming tick would, with rules for scarce goods and one company's share, a premium after the first days, and cash only unless the player allows an amount of credit
+- [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
+- [x] Complete wipe of the account, once in 120 ticks; saves of version 4
+- [ ] Screens for all of it
+- [ ] Other purchases between ticks still use the credit line without asking

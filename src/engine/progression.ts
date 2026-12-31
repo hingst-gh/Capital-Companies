@@ -14,7 +14,7 @@
  * that fails is reset by force: buildings at a distressed price, no bonus, and a grant if the founder is left with too little.
  */
 import { companyOf, settleBonds, shareOf } from './bonds.ts'; // capital-markets:
-import { portfolioWorth, realizedOf } from './brokerage.ts'; // capital-markets:
+import { portfolioWorth, realizedOf, releasePortfolio } from './brokerage.ts'; // capital-markets:
 import { closeListing, fairValue, isPublic, keepsControl, listingOf } from './shares.ts'; // capital-markets:
 import { takeOver, takeoverPrice, takeoverRefusal } from './takeover.ts'; // capital-markets:
 import { F } from '../data/finance.ts'; // capital-markets:
@@ -22,7 +22,9 @@ import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { newLedger, post } from './ledger.ts';
+import { DEFAULT_COMPANY_NAME, startFounder } from './state.ts';
 import type { GameState } from './state.ts';
+import { ensureCapital } from './capital.ts';
 import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
 import { clearance, complexity, countOf, headcount } from './company.ts';
@@ -202,17 +204,9 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
 function badReset(opts: unknown): string | null {
   return badFields(opts, { give: badNumber, injection: badNumber, forced: badSwitch, weights: (w) => badFields(w, { workforce: badNumber, footprint: badNumber, vertical: badNumber }) });
 }
-/**
- * Winds the company up and starts a new one. `give` is the share of the proceeds given up for a larger bonus,
- * `weights` spreads the bonus over the spans, and `injection` is the founder cash put into the new company.
- */
-export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number; /** capital-markets: the company failed. */ forced?: boolean } = {}): string | null {
-  if (s.ai) return 'Only a player can reset';
-  const bad = badReset(opts);
-  if (bad) return bad;
-  const fo = founderOf(s);
-  const p = resetPreview(s, opts.forced ? 0 : opts.give ?? 0, opts.weights ?? {}, opts.forced);
-  const l = s.ledger;
+/** The first half of every wind-up: sells all the company has, pays everyone in order and gives the founder what `p` leaves them. */
+function payOut(s: GameState, p: ResetPreview): void {
+  const fo = founderOf(s), l = s.ledger;
   // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
   const net = l.ppe + l.accumDep + l.land;
   if (l.ppe || l.land) post(l, { cash: p.assets, disposal: net - p.assets, accumDep: -l.accumDep, ppe: -l.ppe, land: -l.land }, s.cf, 'investing');
@@ -242,10 +236,9 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   fo.taxedCash = Math.max(0, s.personal.cash);
   s.personal.dividends += mine;
   if (s.gov) s.gov.taxesReceived += p.tax;
-  // 4. The bonus.
-  for (const k of SPANS) fo.speed[k] += p.gained[k];
-  fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax, ...(opts.forced ? { forced: true } : {}) });
-  // 5. A new company in the same realm. Skills, expertise and personal money carry over; nothing of the old company does.
+}
+/** Clears the wound-up company off the books, so that a new one can start in the same realm. */
+function emptyCompany(s: GameState): void {
   s.ledger = newLedger();
   s.cf = { operating: 0, investing: 0, financing: 0 };
   s.facilities = [];
@@ -265,6 +258,26 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   s.exceptions = [];
   s.lastAdminRate = 0;
   s.frozen = false;
+  delete s.ahead;
+  // Purchases since the last tick stay on the week's list of sales, and still count toward what one company may take of a product.
+  if (s.early) s.early = { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: s.early.trades, took: s.early.took };
+}
+/**
+ * Winds the company up and starts a new one. `give` is the share of the proceeds given up for a larger bonus,
+ * `weights` spreads the bonus over the spans, and `injection` is the founder cash put into the new company.
+ */
+export function resetCompany(s: GameState, opts: { give?: number; weights?: Partial<Spans>; injection?: number; /** capital-markets: the company failed. */ forced?: boolean } = {}): string | null {
+  if (s.ai) return 'Only a player can reset';
+  const bad = badReset(opts);
+  if (bad) return bad;
+  const fo = founderOf(s);
+  const p = resetPreview(s, opts.forced ? 0 : opts.give ?? 0, opts.weights ?? {}, opts.forced);
+  payOut(s, p);
+  // 4. The bonus.
+  for (const k of SPANS) fo.speed[k] += p.gained[k];
+  fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax, ...(opts.forced ? { forced: true } : {}) });
+  // 5. A new company in the same realm. Skills, expertise and personal money carry over; nothing of the old company does.
+  emptyCompany(s);
   // A span rests only as far as it has grown since it last did, so a quick reset clears little of its slowdown.
   const was = fo.run.restSkills ?? fo.run.startSkills, rest = {} as Spans;
   for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
@@ -333,4 +346,23 @@ export function windUpPlayer(s: GameState): void {
     level: 'bad', role: 'CFO', amount: p.shortfall || undefined, text: 'The company failed and was wound up',
     note: `${p.shortfall ? 'What it owned did not cover its debts.' : 'Its debts were paid in full.'} A new company is ready, started with ${grant ? 'your own cash and a government grant that has to stay in it' : 'your own cash'}. You keep your skills.`,
   });
+}
+
+/**
+ * Ends a founder's whole account and starts a new one in the same realm: the company is wound up as a failed one is, the founder's
+ * investments go back to the investors, and what personal money is left goes out of the game, on the government's record. Then a new
+ * founder joins, as in a new game. Returns the money that left. Whether the player may do this is for the caller to check.
+ */
+export function startAgain(s: GameState): number {
+  payOut(s, resetPreview(s, 0, {}, true));
+  emptyCompany(s);
+  releasePortfolio(s);
+  const left = s.personal.cash;
+  if (s.gov) { s.gov.wipedOut = (s.gov.wipedOut ?? 0) + left; s.gov.wipeStarts = (s.gov.wipeStarts ?? 0) + K.startingPersonalCash; }
+  s.personal = { cash: K.startingPersonalCash, invested: 0, dividends: 0 };
+  s.companyName = DEFAULT_COMPANY_NAME;
+  s.history = [];
+  startFounder(s);
+  ensureCapital(s);
+  return left;
 }

@@ -5,7 +5,7 @@
 import type { ProductId } from '../data/recipes.ts';
 
 /** What one company has to spare of a product in one city, in milli-units, at its price per unit in cents. `seller` is its place in the week's list of companies. */
-export interface Lot { seller: number; city: number; left: number; unit: number; quality: number }
+export interface Lot { seller: number; city: number; left: number; unit: number; quality: number; /** The part of `unit` that is a speed premium, when buying between ticks. */ premium?: number }
 /** A lot as it reaches one city: the freight per unit, and the delivered price for the quality it is ranked on. */
 export interface Listed { lot: Lot; freight: number; score: number }
 

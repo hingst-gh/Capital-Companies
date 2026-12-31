@@ -37,3 +37,4 @@ export * from './screens.ts';
 export { findBadNumbers } from './validate.ts';
 export * from './guard.ts';
 export * from './purchasing.ts';
+export * from './quickstart.ts';

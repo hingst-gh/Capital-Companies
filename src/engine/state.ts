@@ -262,11 +262,34 @@ export interface Trade {
   /** The going price that week for standard quality, in whole cents per unit. */
   market: number;
 }
+/**
+ * What a company bought and sold between two ticks (Source Now). The tick that follows starts from it, so an early trade shows once
+ * in that week's figures and is charged admin overhead and income tax like any other. Gone once that tick has begun.
+ */
+export interface EarlyWeek {
+  flows: Partial<Record<ProductId, Flow>>;
+  /** Revenue that admin overhead is charged on, and the profit or loss already in the ledger, in cents. */
+  revenue: number; pretax: number;
+  /** Units sold, as in `lastLocal`. */
+  soldLocal: Record<string, number>;
+  /** What this company bought from others. */
+  trades: Trade[];
+  /** By product: what other companies had to spare before this company's first early purchase, and how much of it it has taken, in milli-units. */
+  took: Partial<Record<ProductId, { spare: number; units: number }>>;
+}
+/** What one building made before its week, after Source Now (see quickstart.ts). The tick puts the inputs back and makes the goods in the ordinary way. */
+export interface AheadBatch {
+  facility: number; product: ProductId; city: number;
+  /** The goods as they went into stock, and what there was of the product before: null for nothing at all. */
+  goods: Holding; was: { qty: number; quality: number } | null;
+  /** The stock used up, with what came out of each city. */
+  used: { id: ProductId; lot: Holding; at: number[] }[];
+}
 /** What the player's company is called. The capital books keep calling it 'you' (see `keyOf`), so a new name changes nothing there. */
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 3;
+export const SAVE_SCHEMA = 4;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -284,6 +307,15 @@ export interface GameState {
   capital?: CapitalBook;
   /** The player's skills, learning speeds and reset record. They belong to the person, not the company. */
   founder?: Founder;
+  /**
+   * What belongs to the player's account and outlives a complete wipe. The multiplayer server keeps this in its own account table;
+   * a game on one device has no server, so it stands here.
+   */
+  account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number };
+  /** Trades made since the last tick, which the coming tick counts. */
+  early?: EarlyWeek;
+  /** Goods made since the last tick, at most one week's at each building, which the coming tick takes back. */
+  ahead?: AheadBatch[];
   facilities: Facility[];
   nextFacilityId: number;
   /** Land held with no building on it. */
@@ -406,7 +438,25 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     lastAdminRate: 0,
   };
   ensureDistricts(s);
+  startFounder(s, opts);
+  refreshEconomy(s, false);
+  ensureOre(s);
+  if (opts.rivals !== false) seedRivals(s);
+  recountLand(s);
+  publishLand(s, { settle: true });
+  ensureCapital(s); // capital-markets:
+  ensureHouseholds(s);
+  return s;
+}
+/**
+ * Puts a new founder behind an empty company: beginner's skills, the starting money in their own pocket (`personal.cash`), the founding
+ * deposit out of it, and the first days' boost. A new game and a complete wipe both start here.
+ */
+export function startFounder(s: GameState, opts: { injection?: number; expertise?: number; spans?: number } = {}): void {
   s.founder = newFounder();
+  s.founder.welcomeUntil = s.tick + K.welcomeTicks;
+  s.founder.run.startTick = s.tick;
+  s.account ??= { wipes: 0 };
   if (opts.spans) { for (const k of SPANS) s.founder.skills[k] = opts.spans; s.founder.run.startSkills = { ...s.founder.skills }; }
   if (opts.expertise) for (const d of new Set(Object.values(RECIPES).map((r) => r.domain))) s.founder.expertise[d] = opts.expertise;
   const inj = Math.min(opts.injection ?? K.startingInjection, s.personal.cash);
@@ -416,15 +466,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   // The founding deposit counts toward what may go in untaxed; a realm set up with more than that starts with it cleared.
   s.founder.run.putIn = inj;
   if (opts.injection !== undefined) s.founder.run.freeIn = inj;
-  s.history.push({ tick: 0, ledger: { ...s.ledger }, cf: { ...s.cf } });
-  refreshEconomy(s, false);
-  ensureOre(s);
-  if (opts.rivals !== false) seedRivals(s);
-  recountLand(s);
-  publishLand(s, { settle: true });
-  ensureCapital(s); // capital-markets:
-  ensureHouseholds(s);
-  return s;
+  s.history.push({ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } });
 }
 
 /** Deterministic generator (mulberry32). Used only for prospecting rolls. */
@@ -452,6 +494,26 @@ export function holdingOf(s: GameState, id: ProductId): Holding {
     s.inv[id] = h;
   }
   return h;
+}
+
+/** Undoes batches made ahead of the week, the last one first: the goods leave stock and the inputs are back as they were. */
+export function takeBackBatches(c: GameState): void {
+  for (const b of [...(c.ahead ?? [])].reverse()) {
+    const h = c.inv[b.product]!, at = c.invAt;
+    const rest = h.qty - b.goods.qty;
+    if (rest <= 0 || rest === b.was?.qty) h.quality = b.was?.quality ?? K.marketQuality;
+    else h.quality = Math.min(100, Math.max(0, (h.quality * h.qty - b.goods.quality * b.goods.qty) / rest));
+    h.qty = rest; h.cost -= b.goods.cost;
+    if (at?.[b.product]) at[b.product]![b.city] -= b.goods.qty;
+    if (!b.was && h.qty === 0 && h.cost === 0) { delete c.inv[b.product]; delete at?.[b.product]; }
+    for (const { id, lot, at: from } of b.used) {
+      const x = holdingOf(c, id), row = c.invAt?.[id];
+      if (x.quality !== lot.quality) x.quality = (x.quality * x.qty + lot.quality * lot.qty) / (x.qty + lot.qty);
+      x.qty += lot.qty; x.cost += lot.cost;
+      if (row) from.forEach((n, i) => { row[i] = (row[i] ?? 0) + n; });
+    }
+  }
+  delete c.ahead;
 }
 
 /** An empty company with no money and no buildings, for computer-run companies. */

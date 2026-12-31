@@ -22,7 +22,7 @@ import type { Account } from './ledger.ts';
 import { originsOf } from './economy.ts';
 import { terminalLevels, terminalUnits } from './routes.ts';
 import { averageMid, fairValue, listingOf, reprice, sharesFor } from './shares.ts';
-import { holdingOf, policyOf, zeroSitePnl } from './state.ts';
+import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding } from './state.ts';
 import { trailing } from './statements.ts';
 import { badNumber } from './validate.ts';
@@ -102,6 +102,13 @@ function convert(s: GameState, buyer: GameState, f: Facility): void {
  * the player's own company. A bought player company is left empty, for the caller to reset.
  */
 export function takeOver(s: GameState, buyer: GameState, target: GameState): TakeoverRecord {
+  takeBackBatches(target);
+  // What the target sold since the last tick is not taxed or charged overhead yet: that passes to the buyer.
+  if (target.early) {
+    const e = target.early, mine = (buyer.early ??= { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: [], took: {} });
+    mine.revenue += e.revenue; mine.pretax += e.pretax; mine.trades.push(...e.trades);
+    delete target.early;
+  }
   const book = s.capital!, key = keyOf(buyer), old = keyOf(target), x = listingOf(s, old)!, y = listingOf(s, key)!;
   const l = buyer.ledger, t = target.ledger, p = portfolioOf(s), price = takeoverPrice(s, old), buyerFair = fairValue(buyer, y);
   const gradeBefore = buyer.credit!.grade, last = trailing(target, F.scoreWeeks), weeks = Math.max(1, last.toTick - last.fromTick);

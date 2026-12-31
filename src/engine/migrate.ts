@@ -13,6 +13,7 @@ import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureOre } from './survey.ts';
 import { linkWorld } from './realm.ts';
+import { founderOf } from './skills.ts';
 import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -78,7 +79,12 @@ function upgradeEntryTax(s: GameState): void {
 function upgradeHouseholds(s: GameState): void {
   ensureHouseholds(s);
 }
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+/** Shape 3 to 4: the end of the founder's first days, which a game past them has had, and the account's record of wipes. */
+function upgradeWelcome(s: GameState): void {
+  founderOf(s).welcomeUntil ??= K.welcomeTicks;
+  s.account ??= { wipes: 0 };
+}
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeWelcome] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -23,7 +23,7 @@ function usersOf(id: ProductId): [ProductId, number][] {
 function carry(c: GameState, p: ProductId, weights: number[] | undefined, city: number, inbound: boolean): number {
   if (!RECIPES[p].storable) return 0;
   const total = weights?.reduce((a, b) => a + b, 0) ?? 0;
-  if (!weights || total <= 0) return freightForKm(p, K.exchangeFreightKm);
+  if (!weights || total <= 0) return freightForKm(p, K.exchangeFreightKm, c);
   let sum = 0;
   weights.forEach((w, other) => { if (w > 0) sum += w * (inbound ? freightPerUnit(c, p, other, city) : freightPerUnit(c, p, city, other)); });
   return sum / total;

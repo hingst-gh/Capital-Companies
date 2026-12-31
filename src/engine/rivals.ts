@@ -26,7 +26,7 @@ const DOMAIN_NAME: Record<string, string> = {
 };
 const HOUSES = ['Northgate', 'Meridian', 'Halcyon', 'Ironvale', 'Crestline', 'Bluewater', 'Summit', 'Arden', 'Kestrel', 'Lumen', 'Vantage', 'Pinecrest', 'Orchard', 'Redfern'];
 
-function addBlock(c: GameState, recipe: ProductId, city: number, count: number, fromCash = false): void {
+export function addBlock(c: GameState, recipe: ProductId, city: number, count: number, fromCash = false): void {
   const cost = capexFor(recipe, 1, 1) * count;
   const f: Facility = {
     id: c.nextFacilityId++, recipe, city, count, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false,

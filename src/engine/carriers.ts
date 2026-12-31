@@ -1,0 +1,267 @@
+/**
+ * Freight carriers. A carrier is any company that runs Logistics Depots (M28). Each week the realm's shippers pay
+ * freight into the realm's freight book at a published price level; at the end of the week that money is handed out:
+ *  - land haul to the depots that had capacity, cheapest value first, each paid in proportion to what it asked;
+ *  - sea and air legs to the owners of those lanes, up to the lanes' room;
+ *  - whatever no company carrier could take to the public carrier, which sits outside the realm.
+ * Shippers' cash out always equals carriers' cash in plus the public carrier's take.
+ */
+import type { ProductId } from '../data/recipes.ts';
+import { RECIPES } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
+import { TRANSPORT } from '../data/transport.ts';
+import type { LaneMode } from '../data/transport.ts';
+import { tunedRecipes } from '../data/balance.ts';
+import { distanceKm } from '../data/cities.ts';
+import { post } from './ledger.ts';
+import type { GameState, Holding } from './state.ts';
+import { qualityMult } from './market.ts';
+import { capacityOf, capexFor, creditAvailable } from './company.ts';
+import { sellUnitPrice } from './tick.ts';
+import { addBlock } from './rivals.ts';
+import { isCoastal, linkCapacity, linkKey, newHaulBook, pairKey } from './routes.ts';
+import type { HaulBook, Lane } from './routes.ts';
+
+export const FREIGHT: ProductId = 'M28';
+/** What the public carrier charges for one unit of Freight Capacity, in cents. */
+export const publicRate = (): number => Math.round(TRANSPORT.unitBaseCents * TRANSPORT.publicPremium);
+export const ownerKey = (c: GameState): string => c.ai?.name ?? 'you';
+
+export function haulBook(s: GameState): HaulBook {
+  return (s.haul ??= newHaulBook());
+}
+
+const depots = (c: GameState) => c.facilities.filter((f) => f.recipe === FREIGHT && f.buildTicksLeft === 0 && !f.paused);
+/** What a carrier asks for a unit of capacity, and that price for the quality (lower wins the work). */
+export function carrierAsk(c: GameState, quality?: number): { ask: number; score: number } {
+  const d = depots(c);
+  const q = quality ?? (d.length ? d.reduce((a, f) => a + (f.lastQuality || K.marketQuality), 0) / d.length : K.marketQuality);
+  const ask = sellUnitPrice(c, FREIGHT, q);
+  return { ask, score: ask / qualityMult(FREIGHT, q) };
+}
+
+/** Shares `want` among bidders cheapest first; bidders within the tie band split by what they have. Returns what each gets. */
+function allot(bids: { score: number; has: number }[], want: number): number[] {
+  const got = bids.map(() => 0);
+  const order = bids.map((_, i) => i).sort((x, y) => bids[x].score - bids[y].score || x - y);
+  let rest = want;
+  for (let a = 0; a < order.length && rest > 0;) {
+    let b = a + 1;
+    while (b < order.length && bids[order[b]].score - bids[order[a]].score <= K.priceTieBand * bids[order[a]].score) b++;
+    const group = order.slice(a, b);
+    const total = group.reduce((x, i) => x + bids[i].has, 0), pot = rest;
+    if (total > 0) for (const i of group) { const q = Math.min(bids[i].has, Math.floor((pot * bids[i].has) / total)); got[i] += q; rest -= q; }
+    for (const i of group) { const q = Math.min(bids[i].has - got[i], rest); if (q > 0) { got[i] += q; rest -= q; } }
+    a = b;
+  }
+  return got;
+}
+
+/**
+ * Start of the week: clears the week's freight tallies and tells each carrier how much land freight it can expect,
+ * from last week's traffic and everyone's asking price. A carrier asking more than the public carrier gets none.
+ */
+export function planHaul(s: GameState, companies: GameState[], tick: number): void {
+  const book = haulBook(s);
+  book.paid = 0; book.linkCents = {}; book.linkWant = {}; book.pair = {};
+  const want = Math.floor((book.last?.landUnits ?? 0) * TRANSPORT.demandHeadroom);
+  const bids = companies.map((c) => {
+    let has = 0;
+    for (const f of depots(c)) has += capacityOf(f, tick);
+    const score = has > 0 ? carrierAsk(c).score : Infinity;
+    return { score, has: score <= publicRate() ? has : 0 };
+  });
+  const got = allot(bids, want);
+  companies.forEach((c, i) => { if (got[i] > 0) c.haulPlan = got[i]; else delete c.haulPlan; });
+}
+
+interface CarrierRun { c: GameState; pool: Map<ProductId, Holding>; revenue: number }
+
+/** End of the week: pays out the freight book and publishes next week's price level and lane room. */
+export function settleHaul(s: GameState, runs: CarrierRun[]): void {
+  const book = haulBook(s);
+  const week = { paid: book.paid, carriers: 0, lanes: 0, public: 0, landUnits: 0, hauledUnits: 0 };
+  const caps = linkCapacity(book);
+  const byOwner = new Map<string, CarrierRun>();
+  for (const r of runs) byOwner.set(ownerKey(r.c), r);
+  let left = book.paid;
+  // Sea and air legs: each link's fees go to its lanes by size, up to the room they have.
+  for (const key of Object.keys(book.linkCents).sort()) {
+    const pot = Math.min(left, Math.floor(book.linkCents[key]), Math.floor((caps[key] ?? 0) * book.index));
+    if (pot <= 0) continue;
+    const lanes = book.lanes.filter((l) => linkKey(l.mode, l.a, l.b) === key);
+    const levels = lanes.reduce((a, l) => a + l.level, 0);
+    for (const l of lanes) {
+      const run = byOwner.get(l.owner);
+      const fee = Math.floor((pot * l.level) / levels);
+      if (!run || fee <= 0) continue;
+      const c = run.c, running = Math.round(fee * TRANSPORT.lanes[l.mode].runningShare);
+      post(c.ledger, { cash: fee, revenue: -fee }, c.cf, 'operating');
+      if (running > 0) post(c.ledger, { maintenance: running, cash: -running }, c.cf, 'operating');
+      run.revenue += fee; left -= fee; week.lanes += fee;
+      const lf = (c.laneFees ??= {}); lf[l.id] = fee;
+    }
+  }
+  // Lanes are written off over their life.
+  for (const l of book.lanes) {
+    const run = byOwner.get(l.owner);
+    const d = Math.min(l.book - l.accumDep, Math.ceil(l.book / TRANSPORT.laneLifeTicks));
+    if (run && d > 0) { l.accumDep += d; post(run.c.ledger, { depreciation: d, accumDep: -d }); }
+  }
+  // Land haul: the rest of what shippers paid, in units of Freight Capacity at this week's price level.
+  const unitCents = TRANSPORT.unitBaseCents * book.index;
+  const work = Math.floor((left * 1000) / unitCents);
+  week.landUnits = work;
+  const offers = runs.map((r) => {
+    const h = r.pool.get(FREIGHT);
+    if (!h || h.qty <= 0) return { score: Infinity, has: 0, ask: 0 };
+    const a = carrierAsk(r.c, h.quality);
+    return { score: a.score, ask: a.ask, has: a.score <= publicRate() ? h.qty : 0 };
+  });
+  const got = allot(offers, work);
+  const hauled = got.reduce((a, b) => a + b, 0);
+  // Each is paid in proportion to what it asked for what it carried; the public carrier asks its own rate for the rest.
+  let asked = (work - hauled) * publicRate();
+  got.forEach((q, i) => { if (q > 0) asked += q * offers[i].ask; });
+  const pot = left;
+  runs.forEach((r, i) => {
+    const q = got[i];
+    if (q <= 0) return;
+    const c = r.c, h = r.pool.get(FREIGHT)!;
+    const fee = Math.min(left, Math.floor((pot * q * offers[i].ask) / asked));
+    const cost = q >= h.qty ? h.cost : Math.round((h.cost * q) / h.qty);
+    h.qty -= q; h.cost -= cost;
+    if (fee > 0) post(c.ledger, { cash: fee, revenue: -fee }, c.cf, 'operating');
+    if (cost > 0) post(c.ledger, { cogs: cost, inventory: -cost });
+    const fl = (c.flows[FREIGHT] ??= { produced: 0, sold: 0, bought: 0, imported: 0, revenue: 0, avgPrice: 0 });
+    fl.sold += q; fl.revenue += fee; fl.avgPrice = Math.round((fee * 1000) / q);
+    fl.norm = (fl.norm ?? 0) + fee / qualityMult(FREIGHT, h.quality);
+    r.revenue += fee; left -= fee; week.carriers += fee;
+    c.hauled = q;
+  });
+  for (const r of runs) if (!(got[runs.indexOf(r)] > 0)) delete r.c.hauled;
+  week.hauledUnits = hauled;
+  // The public carrier keeps the rest. It is outside the realm, so this money leaves.
+  week.public = left;
+  if (s.wanted) s.wanted[FREIGHT] = (s.wanted[FREIGHT] ?? 0) + work;
+  // Next week's price level: what a unit of land haul really cost this week, public carrier included.
+  if (work > 0) {
+    const target = asked / work / TRANSPORT.unitBaseCents;
+    book.index = Math.min(TRANSPORT.publicPremium, Math.max(TRANSPORT.indexFloor, book.index + TRANSPORT.indexBlend * (target - book.index)));
+  }
+  // Next week's lane room: the share of each link's traffic its lanes can carry.
+  book.fill = {};
+  for (const key of Object.keys(caps)) { const want = book.linkWant[key] ?? 0; book.fill[key] = want > 0 ? Math.min(1, caps[key] / want) : 1; }
+  book.lastWant = book.linkWant; book.lastPair = book.pair;
+  book.last = week;
+}
+
+/**
+ * Computer-run carriers follow the freight. Monthly, while the public carrier hauls more than its share and their depots
+ * are busy, the richest adds depots for part of the gap. Quarterly, one opens or extends the sea or air lane with the most
+ * traffic waiting for room.
+ */
+export function carrierStep(s: GameState): void {
+  const book = s.haul, last = book?.last;
+  if (!book || !last || !s.rivals?.length || (s.tick + 1) % K.ticksPerMonth !== 0) return;
+  const carriers = s.rivals.filter((r) => depots(r).length > 0).sort((a, b) => b.ledger.cash - a.ledger.cash);
+  if (!carriers.length) return;
+  const gap = last.landUnits * TRANSPORT.aiCoverage - last.hauledUnits;
+  if (gap > 0 && carriers.every((c) => depots(c).every((f) => f.lastUtil > 0.9)) && carrierAsk(carriers[0]).score <= publicRate()) {
+    const c = carriers[0], per = tunedRecipes()[FREIGHT].capacityMilli;
+    const afford = Math.floor((c.ledger.cash * 0.5) / capexFor(FREIGHT, 1, 1));
+    const count = Math.min(afford, Math.max(1, Math.round((gap * TRANSPORT.aiGapStep) / per)));
+    const home = depots(c).reduce((a, b) => ((b.count ?? 1) > (a.count ?? 1) ? b : a)).city ?? 0;
+    if (count > 0) addBlock(c, FREIGHT, home, count, true);
+  }
+  if ((s.tick + 1) % K.ticksPerQuarter !== 0) return;
+  let best: { mode: LaneMode; a: number; b: number; unmet: number } | null = null;
+  const caps = linkCapacity(book);
+  const n = s.cities?.length ?? 0;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (const mode of ['sea', 'air'] as LaneMode[]) {
+    const q = laneQuote(s, mode, a, b);
+    if (q.error) continue;
+    const unmet = q.traffic - (caps[linkKey(mode, a, b)] ?? 0);
+    if (unmet >= TRANSPORT.lanes[mode].capacityCents && (!best || unmet > best.unmet)) best = { mode, a, b, unmet };
+  }
+  if (!best) return;
+  const t = TRANSPORT.lanes[best.mode];
+  const c = carriers[0];
+  const levels = Math.min(TRANSPORT.laneMaxLevel, Math.floor((c.ledger.cash * 0.5) / t.capexCents), Math.max(1, Math.floor((best.unmet * TRANSPORT.aiLaneStep) / t.capacityCents)));
+  if (levels > 0) addLane(s, c, best.mode, best.a, best.b, levels);
+}
+
+function addLane(s: GameState, c: GameState, mode: LaneMode, a: number, b: number, levels: number): Lane {
+  const book = haulBook(s);
+  const cost = TRANSPORT.lanes[mode].capexCents * levels;
+  post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
+  let lane = book.lanes.find((l) => l.owner === ownerKey(c) && l.mode === mode && l.a === Math.min(a, b) && l.b === Math.max(a, b));
+  if (lane) { lane.level += levels; lane.book += cost; }
+  else { lane = { id: book.nextLaneId++, mode, a: Math.min(a, b), b: Math.max(a, b), owner: ownerKey(c), level: levels, book: cost, accumDep: 0, opened: s.tick }; book.lanes.push(lane); }
+  book.net++;
+  return lane;
+}
+
+export interface LaneQuote {
+  error?: string;
+  km: number;
+  /** Cents for one more level, and the freight it carries a week at the base rate. */
+  cost: number;
+  capacity: number;
+  /** Lane fees a week, in cents at the base rate, that last week's traffic between the two cities would have paid with room for all. */
+  traffic: number;
+  /** Room every carrier already has on this link. */
+  room: number;
+  /** The lane leg's price against trucking the same distance (0.6 = 40% cheaper), for goods charged by size. */
+  priceRatio: number;
+}
+
+/** What a sea or air lane between two cities would cost and carry, judged on last week's direct traffic between them. */
+export function laneQuote(s: GameState, mode: LaneMode, a: number, b: number): LaneQuote {
+  const t = TRANSPORT.lanes[mode];
+  const A = s.cities?.[a], B = s.cities?.[b];
+  const q: LaneQuote = { km: 0, cost: t.capexCents, capacity: t.capacityCents, traffic: 0, room: 0, priceRatio: 1 };
+  if (!A || !B || a === b) return { ...q, error: 'Pick two different cities.' };
+  q.km = distanceKm(A, B);
+  if (mode === 'sea' && !(isCoastal(A) && isCoastal(B))) return { ...q, error: 'A sea lane needs a coastal city at both ends.' };
+  q.priceRatio = (t.perKm * q.km + t.terminalKm) / q.km;
+  if (q.priceRatio >= 1) return { ...q, error: `Too short: over ${Math.round(q.km)} km a truck is cheaper.` };
+  const book = s.haul;
+  const key = linkKey(mode, a, b);
+  q.room = book ? linkCapacity(book)[key] ?? 0 : 0;
+  // An open link knows its traffic, feeder legs included. A new one is judged on what moved directly between the two cities.
+  const pair = book?.lastPair?.[pairKey(a, b)];
+  q.traffic = Math.round(book?.lastWant?.[key] ?? (pair ? (mode === 'air' ? pair[1] : pair[0]) * q.priceRatio : 0));
+  return q;
+}
+
+/** The player's lanes. */
+export function lanesOf(s: GameState): Lane[] {
+  return (s.haul?.lanes ?? []).filter((l) => l.owner === ownerKey(s));
+}
+
+/** Opens a sea or air lane between two cities, or adds a level to one we already run. Needs a working depot at one end. */
+export function openLane(s: GameState, mode: LaneMode, a: number, b: number): string | null {
+  const q = laneQuote(s, mode, a, b);
+  if (q.error) return q.error;
+  if (!depots(s).some((f) => (f.city ?? 0) === a || (f.city ?? 0) === b)) return `Needs a working ${RECIPES[FREIGHT].facilityName} in one of the two cities.`;
+  const mine = lanesOf(s).find((l) => l.mode === mode && l.a === Math.min(a, b) && l.b === Math.max(a, b));
+  if (mine && mine.level >= TRANSPORT.laneMaxLevel) return 'This lane is at its largest size.';
+  if (q.cost > s.ledger.cash + creditAvailable(s)) return 'Not enough cash or credit.';
+  if (q.cost > s.ledger.cash) { const draw = q.cost - s.ledger.cash; post(s.ledger, { cash: draw, revolver: -draw }, s.cf, 'financing'); }
+  addLane(s, s, mode, a, b, 1);
+  return null;
+}
+
+/** Closes one of our lanes and sells what can be sold. */
+export function closeLane(s: GameState, id: number): string | null {
+  const book = s.haul;
+  const l = book?.lanes.find((x) => x.id === id && x.owner === ownerKey(s));
+  if (!book || !l) return 'No such lane.';
+  const net = l.book - l.accumDep, proceeds = Math.round(net * TRANSPORT.laneRecovery);
+  post(s.ledger, { cash: proceeds, accumDep: l.accumDep, disposal: net - proceeds, ppe: -l.book }, s.cf, 'investing');
+  book.lanes = book.lanes.filter((x) => x !== l);
+  book.net++;
+  delete s.laneFees?.[id];
+  return null;
+}

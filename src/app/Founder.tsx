@@ -24,7 +24,7 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
   const c = E.complexity(s);
   const p = E.resetPreview(s, give / 100, w);
   const startCash = Math.min(K.startingInjection, s.personal.cash + p.payout);
-  const relief = E.educationRelief(s);
+  const relief = E.industryRelief(s);
   return (
     <>
       <div className="sec"><h2>Founder skills</h2><span>test panel · kept across companies</span></div>
@@ -36,29 +36,29 @@ export function FounderPanel({ s, onReset }: { s: GameState; onReset: (r: string
             <span>level {fo.skills[k].toFixed(2)} · speed {fo.speed[k].toFixed(2)}x</span></div>
         ))}
         {Object.entries(fo.expertise).map(([d, v]) => (
-          <div className="kv" key={d}><span>{DOMAIN_NAMES[d] ?? d} expertise</span><span>level {v!.toFixed(1)} · workforce skill {pct(E.skillAt(v!))}</span></div>
+          <div className="kv" key={d}><span>{DOMAIN_NAMES[d] ?? d} experience</span><span>level {v!.toFixed(1)} · workforce skill {pct(E.skillAt(v!))} · {pct(relief[d as IndustryDomain] ?? 0, 1)} less load</span></div>
         ))}
         <div className="sub" style={{ paddingTop: 6 }}>A seasoned computer-run company works at {pct(K.stanceSkill.standard)} workforce skill. A new founder starts at {pct(K.skillNovice)}.</div>
       </div>
       <div className="sec"><h2>Education</h2><span>test panel · paid from your own cash · kept across companies</span></div>
       <div className="pad">
         <div className="kv"><span>Your own cash</span><span>{usd(s.personal.cash)}</span></div>
-        <div className="kv"><span>Studying now</span><span>{fo.study ? `${K.courses[fo.study.level - 1].name} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
+        <div className="kv"><span>Studying now</span><span>{fo.study ? `${fo.study.level === E.CONTINUING ? K.continuing.name : K.courses[fo.study.level - 1].name} in ${DOMAIN_NAMES[fo.study.domain]} · ${fo.study.ticksLeft} weeks left` : 'nothing'}</span></div>
         {(Object.keys(DOMAIN_NAMES) as IndustryDomain[]).map((d) => {
-          const held = fo.education?.[d];
-          const next = E.nextCourse(s, d);
+          const e = fo.education?.[d];
+          const open = E.coursesOpen(s, d);
+          const have = [...(e?.held ?? []).map((l) => K.courses[l - 1].name), ...(e?.continuing ? [`continuing education x${e.continuing}`] : [])];
           return (
             <div className="ctl" style={{ padding: '4px 0' }} key={d}>
-              <span><span className="t1">{DOMAIN_NAMES[d]}</span>
-                <span className="t2">{held ? `${K.courses[held.level - 1].name} · ${pct(relief[d] ?? 0, 1)} less load from its Employees and buildings` : 'no course yet'}
-                  {next ? ` · ${E.coursesOpen(s, d).map((c) => `${c.name} ${usd(c.tuition)}, ${c.ticks} weeks, ${pct(c.relief)} in all`).join(' · ')}` : ''}</span></span>
-              {E.coursesOpen(s, d).map((c) => (
-                <button className="btn" key={c.level} title={`${c.name}: ${usd(c.tuition)}, ${c.ticks} weeks`} disabled={!!fo.study || c.tuition > s.personal.cash} onClick={() => onReset(E.enroll(s, d, c.level))}>{c.name.split(' ')[0].toUpperCase()}</button>
+              <span><span className="t1">{DOMAIN_NAMES[d]} <span className="muted">· level {(fo.expertise[d] ?? 0).toFixed(1)} · {pct(relief[d] ?? 0, 1)} less load</span></span>
+                <span className="t2">{have.length ? have.join(', ') : 'no course yet'} · open: {open.map((c) => `${c.name} ${usd(c.tuition)}, ${c.ticks} weeks, +${c.xp} levels`).join(' · ')}</span></span>
+              {open.map((c) => (
+                <button className="btn" key={c.level} title={`${c.name}: ${usd(c.tuition)}, ${c.ticks} weeks, +${c.xp} levels`} disabled={!!fo.study || c.tuition > s.personal.cash} onClick={() => onReset(E.enroll(s, d, c.level))}>{c.name.split(' ')[0].toUpperCase()}</button>
               ))}
             </div>
           );
         })}
-        <div className="sub" style={{ paddingTop: 6 }}>One course at a time. Your strongest field counts in full and each further field {pct(K.educationFocus)} of the one before. A course also starts you at a set expertise in its industry if you are below it.</div>
+        <div className="sub" style={{ paddingTop: 6 }}>Experience in an industry comes from running a company there and from study, and takes up to {pct(K.expertiseReliefMax)} off the load of its Employees and buildings. One course at a time. The industry you know best counts in full and each further one {pct(K.educationFocus)} of the one before. Continuing education opens after the advanced degree and costs {pct(K.continuing.growth - 1)} more each time you take it, in any industry.</div>
       </div>
       <div className="sec"><h2>Reset the company</h2><span>{fo.resets.length} so far</span></div>
       <div className="pad">

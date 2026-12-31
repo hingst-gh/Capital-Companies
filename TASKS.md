@@ -236,14 +236,14 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
-### Education by industry (Drenin, 2026-12-31): paid courses that take time, one at a time, kept after a reset
-- [x] $60k kept back at the start ($510k, $450k into the company; Drenin): four certificates or a bachelor's, which needs no certificate first
-- [x] The figures are the total for the highest course held in an industry, not additions (Drenin preferred this over separate additions); any number of industries can be studied
-- [x] Three courses per industry (`K.courses`): Certificate $15k / 12 weeks / 10% less load, Bachelor's $60k / 48 weeks / 20%, Advanced $150k / 96 weeks / 30%
-- [x] `enroll` takes tuition from the founder's own cash; `studyStep` runs each week whatever happens to the company; a reset keeps courses and a course under way
-- [x] A course takes its share off the Employee and building load of its industry (`educationRelief` in `complexity`); production steps are not discounted
-- [x] Strongest field counts in full, each further field 60% of the one before (K.educationFocus), so all seven fields at the top course give 30%, 18%, 11%, 6%, 4%, 2%, 1%
-- [x] A course starts the graduate at expertise 5 / 10 / 16 if below it; experience past that is kept
+### Experience and study by industry (Drenin, 2026-12-31): one level per industry, earned by running and bought by study
+- [x] One number per industry (`founder.expertise`): earned by running a company there, slower at each level, and added to in set chunks by study
+- [x] It sets workforce skill as before and now takes load off that industry's Employees and buildings: 40% x level / (level + 20) (`reliefAt`); production steps are not discounted
+- [x] The industry known best counts in full, each further one 60% of the one before (K.educationFocus); whoever is ahead in levels ranks first
+- [x] Degrees, once per industry, paid from the founder's own cash, one course at a time (`K.courses`): Certificate $15k / 12 weeks / +3 levels, Bachelor's $60k / 48 weeks / +9 (no certificate needed), Advanced $150k / 96 weeks / +15 (needs the bachelor's)
+- [x] Continuing education after the advanced degree, repeatable (`K.continuing`): 12 weeks, +4 levels, $100k rising 25% with every one taken in any industry
+- [x] $60k kept back at the start ($510k, $450k into the company; Drenin): four certificates or a bachelor's
+- [x] `enroll` takes tuition at once; `studyStep` runs each week whatever happens to the company; a reset keeps courses and a course under way
 - [x] All recipes stay open; no recipe study
 - [ ] Not built: a little from related fields, employer-paid tuition, city education, bank / IPO / REIT clearances, finance explainers
 

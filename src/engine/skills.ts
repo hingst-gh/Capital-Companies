@@ -34,9 +34,9 @@ export interface Founder {
   /** Industry expertise levels by industry. */
   expertise: Partial<Record<IndustryDomain, number>>;
   resets: ResetRecord[];
-  /** Courses finished, by industry: the highest level held and the week it was finished. Kept across companies. */
-  education?: Partial<Record<IndustryDomain, { level: number; at: number }>>;
-  /** The course being taken now, if any. One at a time. */
+  /** Courses finished, by industry: which ones (1 certificate, 2 bachelor's, 3 advanced) and how many rounds of continuing education. Kept across companies. */
+  education?: Partial<Record<IndustryDomain, { held: number[]; continuing: number }>>;
+  /** The course being taken now, if any. One at a time. Level 4 is continuing education. */
   study?: { domain: IndustryDomain; level: number; ticksLeft: number };
   /** The company being run now. */
   run: {
@@ -97,51 +97,69 @@ export function priceRelief(s: GameState, f: Facility | undefined): number {
   return Math.min(K.reliefMax, Math.max(0, K.reliefPerSkill * (skill - K.reliefSkillZero)));
 }
 
+/** Share of an industry's Employee and building load that this much experience takes off, before ranking. */
+export function reliefAt(expertise: number): number {
+  return K.expertiseReliefMax * (expertise / (expertise + K.expertiseReliefHalf));
+}
 /**
- * Education: how much of each industry's Employee and building load a founder's courses take off. The strongest
- * field counts in full and each further field less, so no founder is schooled for everything at once.
+ * How much of each industry's Employee and building load a founder's experience takes off. The industry the founder
+ * knows best counts in full and each further one less, so no founder runs everything with ease at once.
  */
-export function educationRelief(s: GameState): Partial<Record<IndustryDomain, number>> {
+export function industryRelief(s: GameState): Partial<Record<IndustryDomain, number>> {
   const out: Partial<Record<IndustryDomain, number>> = {};
-  const held = Object.entries(s.ai ? {} : s.founder?.education ?? {}) as [IndustryDomain, { level: number; at: number }][];
-  held.sort((a, b) => b[1].level - a[1].level || a[1].at - b[1].at || a[0].localeCompare(b[0]));
-  held.forEach(([d, e], rank) => { out[d] = K.courses[e.level - 1].relief * Math.pow(K.educationFocus, rank); });
+  const known = (Object.entries(s.ai ? {} : s.founder?.expertise ?? {}) as [IndustryDomain, number][]).filter(([, e]) => e > 0);
+  known.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  known.forEach(([d, e], rank) => { out[d] = reliefAt(e) * Math.pow(K.educationFocus, rank); });
   return out;
 }
-type Course = { level: number; name: string; tuition: number; ticks: number; relief: number; expertise: number };
-/** The courses a founder can still take in an industry: every level above the one held. A higher one needs no lower one first. */
+export const CONTINUING = K.courses.length + 1;
+export interface Course { level: number; name: string; tuition: number; ticks: number; xp: number }
+/** How many rounds of continuing education a founder has taken, over all industries. */
+export function continuingTaken(s: GameState): number {
+  return Object.values(founderOf(s).education ?? {}).reduce((a, e) => a + (e?.continuing ?? 0), 0);
+}
+/** The courses a founder can take now in an industry: degrees not yet held, and continuing education once the last degree is. */
 export function coursesOpen(s: GameState, domain: IndustryDomain): Course[] {
-  const held = founderOf(s).education?.[domain]?.level ?? 0;
-  return K.courses.map((c, i) => ({ level: i + 1, ...c })).filter((c) => c.level > held);
+  const held = founderOf(s).education?.[domain]?.held ?? [];
+  const out: Course[] = [];
+  K.courses.forEach((c, i) => { if (!held.includes(i + 1) && (!c.needs || held.includes(c.needs))) out.push({ level: i + 1, name: c.name, tuition: c.tuition, ticks: c.ticks, xp: c.xp }); });
+  if (held.includes(K.courses.length)) {
+    const c = K.continuing;
+    out.push({ level: CONTINUING, name: c.name, tuition: Math.round(c.tuition * Math.pow(c.growth, continuingTaken(s))), ticks: c.ticks, xp: c.xp });
+  }
+  return out;
 }
-/** The lowest course a founder can still take in an industry, or null once the highest is held. */
-export function nextCourse(s: GameState, domain: IndustryDomain): Course | null {
-  return coursesOpen(s, domain)[0] ?? null;
-}
-/** Starts a course in an industry, the lowest one open unless a level is named. Tuition leaves the founder's own cash at once; the company is not involved. */
-export function enroll(s: GameState, domain: IndustryDomain, level?: number): string | null {
+/** Starts a course in an industry. Tuition leaves the founder's own cash at once; the company is not involved. */
+export function enroll(s: GameState, domain: IndustryDomain, level = 1): string | null {
   if (s.ai) return 'Computer-run companies do not study';
   const fo = founderOf(s);
   if (fo.study) return 'Already taking a course';
-  const open = coursesOpen(s, domain);
-  if (!open.length) return 'Highest course already finished';
-  const c = level === undefined ? open[0] : open.find((x) => x.level === level);
-  if (!c) return 'That course is already held';
+  const c = coursesOpen(s, domain).find((x) => x.level === level);
+  if (!c) {
+    const held = fo.education?.[domain]?.held ?? [];
+    if (held.includes(level)) return 'That course is already held';
+    const needs = level === CONTINUING ? K.courses.length : K.courses[level - 1]?.needs;
+    return needs ? `Needs the ${K.courses[needs - 1].name.toLowerCase()} in this industry first` : 'No such course';
+  }
   if (c.tuition > s.personal.cash) return 'Not enough personal cash';
   s.personal.cash -= c.tuition;
   // Tuition goes to the public school system, so the money is accounted for.
   if (s.gov) s.gov.taxesReceived += c.tuition;
-  fo.study = { domain, level: c.level, ticksLeft: c.ticks };
+  // Continuing education is counted when paid for, so the next one is priced higher at once.
+  const e = ((fo.education ??= {})[domain] ??= { held: [], continuing: 0 });
+  if (level === CONTINUING) e.continuing++;
+  fo.study = { domain, level, ticksLeft: c.ticks };
   return null;
 }
 /** One week of study. Runs on the founder's own clock, whatever happens to the company. */
-export function studyStep(s: GameState, tick: number): void {
+export function studyStep(s: GameState): void {
   const fo = s.founder;
   if (!fo?.study) return;
   if (--fo.study.ticksLeft > 0) return;
   const { domain, level } = fo.study;
-  (fo.education ??= {})[domain] = { level, at: tick };
-  // A head start, never a ceiling: experience already past this level is kept.
-  fo.expertise[domain] = Math.max(fo.expertise[domain] ?? 0, K.courses[level - 1].expertise);
+  const e = ((fo.education ??= {})[domain] ??= { held: [], continuing: 0 });
+  if (level !== CONTINUING) e.held.push(level);
+  // A set amount of experience, on top of whatever running companies has taught.
+  fo.expertise[domain] = (fo.expertise[domain] ?? 0) + (level === CONTINUING ? K.continuing.xp : K.courses[level - 1].xp);
   fo.study = undefined;
 }

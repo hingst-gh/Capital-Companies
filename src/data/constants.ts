@@ -219,16 +219,29 @@ export const K = {
   /** A trade is learned by doing it: expertise earns at least this share of its full rate however lightly the company runs. */
   expertiseStrainFloor: 0.5,
   /**
-   * Courses by industry, one at a time and any level above the one held, paid from the founder's own cash and kept across companies.
-   * Each takes `relief` off the Employee and building load of that industry and starts the graduate at `expertise` or better.
+   * Experience in an industry (its expertise level) is one number, earned by running a company there and bought in
+   * set chunks by study. It takes this much off the Employee and building load of that industry, rising toward
+   * `expertiseReliefMax` and halfway there at `expertiseReliefHalf` levels.
+   */
+  expertiseReliefMax: 0.4,
+  expertiseReliefHalf: 20,
+  /** The industry a founder knows best counts its relief in full; each further industry counts this share of the one before it. */
+  educationFocus: 0.6,
+  /**
+   * Courses by industry, one at a time, paid from the founder's own cash and kept across companies. Each is taken once
+   * per industry and adds `xp` levels of experience there. `needs` names the course that must be held first (0: none).
    */
   courses: [
-    { name: 'Certificate', tuition: 15_000_00, ticks: 12, relief: 0.1, expertise: 5 },
-    { name: "Bachelor's degree", tuition: 60_000_00, ticks: 48, relief: 0.2, expertise: 10 },
-    { name: 'Advanced degree', tuition: 150_000_00, ticks: 96, relief: 0.3, expertise: 16 },
+    { name: 'Certificate', tuition: 15_000_00, ticks: 12, xp: 3, needs: 0 },
+    { name: "Bachelor's degree", tuition: 60_000_00, ticks: 48, xp: 9, needs: 0 },
+    { name: 'Advanced degree', tuition: 150_000_00, ticks: 96, xp: 15, needs: 2 },
   ],
-  /** A founder's strongest field counts in full; each further field counts this share of the one before it. */
-  educationFocus: 0.6,
+  /**
+   * Continuing education: open after the advanced degree of an industry and repeatable without end. Each one adds
+   * `xp` levels; the price rises by `growth` with every one taken, in any industry, so going wide and going deep draw
+   * on the same purse.
+   */
+  continuing: { name: 'Continuing education', tuition: 100_000_00, growth: 1.25, ticks: 12, xp: 4 },
   /** Workforce skill (the labor part of quality) runs from skillNovice toward skillMaster; halfway at expertiseHalf levels. */
   skillNovice: 0.45,
   skillMaster: 0.75,

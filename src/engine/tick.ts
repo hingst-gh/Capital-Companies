@@ -1145,9 +1145,9 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
  */
 function clearGoods(s: GameState, runs: Run[], tick: number): void {
   const econ = economyOf(s);
-  interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number }; basis: number }
+  interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
   // Shelf space each company opened this week, by city and store format. All its goods share it.
-  const shelves = new Map<string, { left: number }>();
+  const shelves = new Map<string, { left: number; part?: number }>();
   runs.forEach((run, r) => { for (const [key, made] of run.local) { const [city, rid] = key.split(':'); if (isStore(rid) && made > 0) shelves.set(`${r}:${city}:${rid}`, { left: made }); } });
   s.shelf ??= {};
   linkRealm(s);
@@ -1189,7 +1189,11 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
       const fl = flowOf(c, id);
       if (o.store) {
-        const used = Math.ceil((q * ref) / storeThroughput(o.store));
+        // Shelf space is counted in whole thousandths, with the part-thousandths carried to the next sale. Rounding
+        // each small sale up used to cost a store that sells in many small lots a third of its shelves.
+        const exact = (q * ref) / storeThroughput(o.store) + (o.cap!.part ?? 0);
+        const used = Math.floor(exact);
+        o.cap!.part = exact - used;
         o.cap!.left = Math.max(0, o.cap!.left - used);
         const margin = revenue - valueOf(q, o.basis);
         fl.retail = (fl.retail ?? 0) + q; fl.retailRevenue = (fl.retailRevenue ?? 0) + revenue;

@@ -375,7 +375,7 @@ export const K = {
   } as Record<'farm' | 'mine', string[]>,
   // --- physical rules: crops, soil, deposits and power (supply web piece 5) -----
   /** Soil never falls below this, however long it is farmed without care. */
-  soilMin: 0.2,
+  soilMin: 0,
   /**
    * What it costs in farm chemicals to lift soil by a whole point (0 to 1), in weeks of the farm's normal revenue at
    * reference prices. With the catalog's wear per harvest this makes holding soil steady cost about 1.5% of revenue.
@@ -389,6 +389,26 @@ export const K = {
   fallowRecoveryPerWeek: 0.0025,
   /** Computer-run farms hold their soil at this level. */
   aiSoilFloor: 0.65,
+  /**
+   * Farms run on their land, not on machinery that wears (Drenin, 2026-12-30): a crop farm has no machines to buy or repair,
+   * its build price leaves the machine set out, and the machinery share of crop quality is spread over the other parts.
+   * False puts farms back on machines like every other building.
+   */
+  farmsHaveNoMachines: true,
+  /**
+   * Years of full work that take completely neglected soil from the grade the land was found at down to nothing.
+   * 0 uses the catalog's wear per harvest instead.
+   */
+  soilLifeYears: 10,
+  /**
+   * Share of a normal crop a field still grows once its soil is truly at nothing. Above nothing the harvest is full and only
+   * quality falls (the PRD's rule); 1 switches the cut off.
+   */
+  deadSoilYield: 0.6,
+  /** Share of a crop's selling price that is spent while it grows and so sits in the field until harvest. Used by the balance solver. */
+  cropCarryCostShare: 0.85,
+  /** Land grade the balance solver and computer-run farms take as typical. */
+  typicalSoil: 0.65,
   /** Years of normal output in an average deposit. Each find is between the two spread factors times this. */
   reserveYears: 12,
   reserveSizeSpread: [0.6, 1.4] as [number, number],

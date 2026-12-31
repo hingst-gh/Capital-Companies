@@ -7,7 +7,7 @@ import { post } from './ledger.ts';
 import { nextRandom, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, startProspect, POWER } from './physical.ts';
-import { bestCityFor, automationCost, automationOf, creditAvailable, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
+import { usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers } from './company.ts';
 
 type Result = string | null;
 
@@ -35,7 +35,7 @@ export function build(s: GameState, recipe: ProductId, city?: number): Result {
   const w = def.qualityWeights;
   const prospected = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0) > 0;
   const f: Facility = {
-    id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: [], machineWant: 0, stance: 'standard', paused: false, condition: 1,
+    id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
     site: prospected ? 0.3 + 0.7 * nextRandom(s) : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0,
     maintFloor: K.defaultMaintFloor, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
@@ -81,6 +81,7 @@ export function automate(s: GameState, id: number): Result {
 export function setMachineWant(s: GameState, id: number, want: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
+  if (!usesMachines(f.recipe)) return 'A farm runs on its land and has no machines';
   if (!f.machines) return 'This building came with its machines';
   const room = normalMachines(f.recipe, f.level) * K.machineMaxMultiple;
   if (want > room) return 'No room for more machines';

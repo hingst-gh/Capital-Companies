@@ -56,7 +56,7 @@ function machinesAt(f: GameState['facilities'][number], c: number, q = K.marketQ
   f.machines = [{ n, q, c }];
   poolMachines(f);
 }
-import { peakerUnits, setSoilCare, prospect, setPeaker, growthTicks, soilOf, cropInGround, reserveLeft, depositGrade, reserveFactor, prospectCost, seasonalDemand, soilUpkeepShare, depletionCapexShare, averageReserve, capacityOf as capacityNow, weeklyWages as wagesNow } from '../src/engine/index.ts';
+import { wearSoil, qualityWeightsOf, buildCostCents, usesMachines, soilYield, peakerUnits, setSoilCare, prospect, setPeaker, growthTicks, soilOf, cropInGround, reserveLeft, depositGrade, reserveFactor, prospectCost, seasonalDemand, soilUpkeepShare, depletionCapexShare, averageReserve, capacityOf as capacityNow, weeklyWages as wagesNow } from '../src/engine/index.ts';
 describe('catalog and tuning', () => {
   it('the designer catalog validates', () => {
     expect(validateRecipeCatalog()).toEqual({ valid: true, errors: [] });
@@ -206,7 +206,7 @@ describe('balance', () => {
     const all: number[] = [];
     // Every third recipe: a full realm of rivals makes each five-year run slow.
     for (const id of ALL_PRODUCT_IDS.filter((_, i) => i % 3 === 0)) {
-      const capex = RECIPES[id].baseFacilityCapexCents;
+      const capex = buildCostCents(id);
       // A store also needs money for the goods on its shelves.
       const stock = isStore(id) ? shelfStockCost(id) : 0;
       const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock });
@@ -1343,6 +1343,80 @@ describe('physical rules: soil', () => {
     expect(soilUpkeepShare('F5')).toBeLessThan(0.04);
     expect(b.pnl.materials).toBeGreaterThan(a.pnl.materials);
   });
+  it('wears neglected soil from the grade it was found at to nothing in ten years of full work, whatever the grade', () => {
+    for (const grade of [0.9, 0.3]) {
+      const s = newGame(12, { rivals: false });
+      build(s, 'F1');
+      const f = s.facilities[0];
+      f.buildTicksLeft = 0; f.site = grade; f.soil = grade;
+      for (let t = 0; t < 5 * K.ticksPerYear; t++) wearSoil(f, 1, t);
+      expect(soilOf(f)).toBeCloseTo(grade / 2, 6);
+      for (let t = 0; t < 5 * K.ticksPerYear - 1; t++) wearSoil(f, 1, t);
+      expect(soilOf(f)).toBeGreaterThan(0);
+      wearSoil(f, 1, 0); wearSoil(f, 1, 0);
+      expect(soilOf(f)).toBe(0);
+    }
+  });
+  it('keeps a full harvest while any soil is left, and cuts it, without stopping it, once the soil is at nothing', () => {
+    const s = newGame(12, { rivals: false });
+    build(s, 'F5');
+    const f = s.facilities[0];
+    advance(s, K.buildTicks + 1);
+    f.site = 0.6; f.soil = 0.6;
+    const full = capacityNow(f, s.tick);
+    // Worn soil costs quality, not volume: even the last sliver grows the whole crop.
+    f.soil = 0.001;
+    expect(soilYield(f)).toBe(1);
+    expect(capacityNow(f, s.tick)).toBe(full);
+    // At true nothing the field still produces, at a penalty.
+    f.soil = 0;
+    expect(soilYield(f)).toBe(K.deadSoilYield);
+    expect(capacityNow(f, s.tick) / full).toBeCloseTo(K.deadSoilYield, 3);
+    expect(K.deadSoilYield).toBeGreaterThan(0);
+    // The spec's rule, soil never touches volume, is the same setting at 1.
+    const tune = K as unknown as { deadSoilYield: number };
+    const was = tune.deadSoilYield;
+    tune.deadSoilYield = 1;
+    try { expect(capacityNow(f, s.tick)).toBe(full); } finally { tune.deadSoilYield = was; }
+    // Dead soil still farms, at the lowest quality the farm can make: nothing left of the soil's share.
+    advance(s, growthTicks('F5') + 2);
+    expect(f.lastUtil).toBeGreaterThan(0);
+    const dead = f.lastQuality;
+    f.soil = 0.6;
+    advance(s, 2);
+    expect(f.lastQuality).toBeGreaterThan(dead + 100 * (qualityWeightsOf('F5').fertility ?? 0) * 0.5);
+    checkInvariants(s);
+  });
+  it('runs farms without machines: nothing to buy, set or repair, a build price without them, and quality from the other parts', () => {
+    const s = newGame(12, { rivals: false });
+    const before = s.ledger.cash;
+    build(s, 'F1');
+    const f = s.facilities[0];
+    // The price leaves the machine set out, and the building is complete as built.
+    expect(buildCostCents('F1')).toBe(Math.round(RECIPES.F1.baseFacilityCapexCents * (1 - K.restoreCostShareOfCapex)));
+    expect(before - s.ledger.cash).toBe(buildCostCents('F1'));
+    expect(usesMachines('F1')).toBe(false);
+    expect(usesMachines('M4')).toBe(true);
+    expect(f.machines).toBeUndefined();
+    expect(setMachineWant(s, f.id, 3)).not.toBeNull();
+    const w = qualityWeightsOf('F1');
+    expect(w.machinery).toBeUndefined();
+    expect(Object.values(w).reduce((a: number, v) => a + (v as number), 0)).toBeCloseTo(1, 9);
+    expect(estimateOf(s, 'F1').machines).toBe(0);
+    // It works with a full crew from the first week, and a year on nothing has worn but the soil.
+    advance(s, K.ticksPerYear);
+    expect(f.lastUtil).toBeGreaterThan(0.5);
+    expect(f.condition).toBe(1);
+    expect(f.machines).toBeUndefined();
+    expect(soilOf(f)).toBeLessThan(f.site);
+    expect(s.exceptions.some((e) => /machine|cond\./.test(e.text))).toBe(false);
+    checkInvariants(s);
+    // Switched off, a farm is a building like any other again.
+    const tune = K as unknown as { farmsHaveNoMachines: boolean };
+    tune.farmsHaveNoMachines = false;
+    try { expect(usesMachines('F1')).toBe(true); expect(buildCostCents('F1')).toBe(RECIPES.F1.baseFacilityCapexCents); expect(qualityWeightsOf('F1').machinery).toBeGreaterThan(0); }
+    finally { tune.farmsHaveNoMachines = true; }
+  });
   it('respects the weekly spend cap on chemicals', () => {
     const s = newGame(12, { rivals: false });
     build(s, 'F5');
@@ -1521,7 +1595,7 @@ describe('physical rules: power', () => {
 describe('physical rules: returns', () => {
   it('keeps a lone farm, a lone mine and a lone power plant near the target return', () => {
     for (const id of ['F1', 'M1', 'E3'] as ProductId[]) {
-      const capex = RECIPES[id].baseFacilityCapexCents;
+      const capex = buildCostCents(id);
       const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2, injection: Math.round(capex * 1.3) });
       const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
       expect(avg, id).toBeGreaterThan(0.06);

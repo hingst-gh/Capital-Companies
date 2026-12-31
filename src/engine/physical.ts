@@ -16,13 +16,13 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { tunedRecipes, isRenewable, soilUpkeepShare, depletionCapexShare } from '../data/balance.ts';
+import { tunedRecipes, isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek, usesMachines } from '../data/balance.ts';
 import { dateOf, post } from './ledger.ts';
 import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
 
-export { isRenewable, soilUpkeepShare, depletionCapexShare };
+export { isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek };
 
 export const POWER: ProductId = 'E3';
 export const CHEMICALS: ProductId = 'M9';
@@ -151,9 +151,14 @@ export function wearSoil(f: Facility, util: number, tick: number): void {
   const ag = RECIPES[f.recipe].agriculture;
   if (!ag || f.buildTicksLeft > 0) return;
   let soil = soilOf(f);
-  if (util > 0) soil = Math.max(K.soilMin, soil - (ag.fertilityDepletionPerHarvest / ag.growthCycleTicks) * util);
+  if (util > 0) { soil = Math.max(K.soilMin, soil - soilWearPerWeek(f.recipe, f.site) * util); if (soil < 1e-9) soil = 0; }
   else if (dateOf(tick).season === WINTER) soil = Math.min(Math.max(soil, f.site), soil + K.fallowRecoveryPerWeek);
   f.soil = soil;
+}
+/** Share of a normal crop the soil grows: all of it while any soil is left, and a cut once it is truly at nothing. */
+export function soilYield(f: Facility): number {
+  if (!isCrop(f.recipe)) return 1;
+  return soilOf(f) <= 1e-9 ? K.deadSoilYield : 1;
 }
 /** Chemicals, in milli-units, that lift this farm's soil by one whole point. */
 export function chemPerSoilPoint(f: Facility): number {
@@ -265,10 +270,10 @@ export function peakerUnits(f: Facility, made: number, capacity: number): number
 
 // --- The week -------------------------------------------------------------------------------
 
-/** Output this week as a share of what the building would otherwise make: resting fields, a thinning deposit, a peaker switched in. */
+/** Output this week as a share of what the building would otherwise make: resting fields, worn soil, a thinning deposit, a peaker switched in. */
 export function physicalFactor(f: Facility): number {
   if (f.resting) return 0;
-  return reserveFactor(f) * peakerFactor(f);
+  return reserveFactor(f) * peakerFactor(f) * soilYield(f);
 }
 /** The site's part of product quality: live soil for a farm, the fading grade for a mine, the prospected grade otherwise. */
 export function siteGrade(f: Facility): number {
@@ -287,6 +292,8 @@ export function beginPhysical(c: GameState): void {
   const season = dateOf(tick).season;
   for (const f of c.facilities) {
     f.resting = isCrop(f.recipe) && !!f.winterFallow && season === WINTER;
+    // A farm from before farms ran without machines: the machines go, and what was paid for them stays in the building's book value.
+    if (!usesMachines(f.recipe) && (f.machines || f.condition !== 1)) { f.machines = undefined; f.condition = 1; }
     syncFields(c, f);
     if (f.recipe === POWER) {
       const going = priceIn(c, POWER, f.city ?? 0);

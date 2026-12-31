@@ -62,6 +62,40 @@ function refPrice(id: ProductId): number {
   return RECIPES[id].referenceUnitPriceCents;
 }
 
+/** False for a building that runs without machines: a crop farm, whose wearing asset is its soil. */
+export function usesMachines(id: ProductId): boolean {
+  return !(K.farmsHaveNoMachines && RECIPES[id].agriculture);
+}
+/** What a Level-1 building of this recipe costs with its normal machines. A farm's price leaves the machine set out. */
+export function buildCostCents(id: ProductId): number {
+  const full = RECIPES[id].baseFacilityCapexCents;
+  return usesMachines(id) ? full : Math.round(full * (1 - K.restoreCostShareOfCapex));
+}
+/** The recipe's quality weights. Without machines, the machinery share is spread over the other parts in proportion. */
+export function qualityWeightsOf(id: ProductId): RecipeDefinition['qualityWeights'] {
+  const w = RECIPES[id].qualityWeights;
+  const m = w.machinery ?? 0;
+  if (usesMachines(id) || m <= 0 || m >= 1) return w;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(w)) if (k !== 'machinery' && typeof v === 'number') out[k] = v / (1 - m);
+  return out as RecipeDefinition['qualityWeights'];
+}
+/**
+ * What a crop in the ground costs a farm, as a share of revenue: the money spent on tending sits in the field for the
+ * growth weeks before it sells, and that money has to earn the target return like the building does.
+ */
+export function cropCarryShare(id: ProductId, targetRoic: number): number {
+  const ag = RECIPES[id].agriculture;
+  if (!ag) return 0;
+  return (targetRoic / (1 - K.corpTaxRate)) * (ag.growthCycleTicks / K.ticksPerYear) * K.cropCarryCostShare;
+}
+/** Soil points a week of full work takes from land of a grade. */
+export function soilWearPerWeek(id: ProductId, grade: number): number {
+  const ag = RECIPES[id].agriculture;
+  if (!ag) return 0;
+  if (K.soilLifeYears > 0) return grade / (K.soilLifeYears * K.ticksPerYear);
+  return ag.fertilityDepletionPerHarvest / ag.growthCycleTicks;
+}
 /** True for deposits that grow back (forests, fishing grounds). */
 export function isRenewable(id: ProductId): boolean {
   return K.regrowthShare[id] !== undefined;
@@ -70,7 +104,7 @@ export function isRenewable(id: ProductId): boolean {
 export function soilUpkeepShare(id: ProductId): number {
   const ag = RECIPES[id].agriculture;
   if (!ag) return 0;
-  return (ag.fertilityDepletionPerHarvest / ag.growthCycleTicks) * K.soilRestoreWeeksOfRevenue * (1 + K.soilRestoreLaborShare);
+  return soilWearPerWeek(id, K.typicalSoil) * K.soilRestoreWeeksOfRevenue * (1 + K.soilRestoreLaborShare);
 }
 /** What a mine spends a year on finding its next deposit, as a share of its build cost. Living stocks cost nothing at a normal take. */
 export function depletionCapexShare(id: ProductId): number {
@@ -101,7 +135,7 @@ function economics(id: ProductId) {
     .filter((i) => !i.optional)
     .reduce((s, i) => s + i.quantity * refPrice(i.productId), 0);
   const share = requiredCost / revenue;
-  const w = def.qualityWeights;
+  const w = qualityWeightsOf(id);
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const qm = def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1
@@ -109,10 +143,10 @@ function economics(id: ProductId) {
   const complexityT = Math.min(1, Math.max(0, (def.baseStudyTicks - 4) / 44));
   const targetRoic = ov.targetRoic ?? K.roicAtSimplest + (K.roicAtHardest - K.roicAtSimplest) * complexityT;
   // Yearly costs that scale with capex rather than revenue.
-  const capexCosts = K.wearPerShiftTick * K.ticksPerYear * K.restoreCostShareOfCapex
+  const capexCosts = (usesMachines(id) ? K.wearPerShiftTick * K.ticksPerYear * K.restoreCostShareOfCapex : 0)
     + K.ticksPerYear / K.depreciationTicks + K.propertyTaxRate;
   const spread = 1 + K.defaultBidPremium / 2;
-  return { def, tier, t, ov, revenue, catalogCost, material, share, qm, targetRoic, capexCosts: capexCosts + depletionCapexShare(id), spread, soilShare: soilUpkeepShare(id) };
+  return { def, tier, t, ov, revenue, catalogCost, material, share, qm, targetRoic, capexCosts: capexCosts + depletionCapexShare(id), spread, soilShare: soilUpkeepShare(id) + cropCarryShare(id, targetRoic) };
 }
 
 /**
@@ -130,7 +164,7 @@ export function seedLabor(id: ProductId): { hoursPerUnit: number; sizeHours: num
     const clamped = e.share === 0 ? 0 : Math.min(K.maxMaterialShare, Math.max(K.minMaterialShare, target));
     turnover = (e.targetRoic / (1 - K.corpTaxRate) + e.capexCosts) / (e.qm - clamped * e.spread - laborShare - K.sgaRevenueShare);
   }
-  const weeklyRevenue = (e.def.baseFacilityCapexCents * turnover) / K.ticksPerYear;
+  const weeklyRevenue = (buildCostCents(id) * turnover) / K.ticksPerYear;
   const units = Math.max(0.001, weeklyRevenue / e.def.referenceUnitPriceCents);
   const fteTenths = Math.max(1, Math.round((weeklyRevenue * laborShare * 10) / K.weeklyWage[e.t.wageTier]));
   const sizeHours = (fteTenths / 10) * K.hoursPerEmployeeWeek;
@@ -149,7 +183,7 @@ export function tunedRecipes(): Record<ProductId, TunedRecipe> {
     const capacityMilli = Math.max(1, Math.round((labor.sizeHours / labor.hoursPerUnit) * 1000));
     const fte = labor.sizeHours / K.hoursPerEmployeeWeek;
     const weeklyRevenue = (capacityMilli / 1000) * def.referenceUnitPriceCents;
-    const turnover = (weeklyRevenue * K.ticksPerYear) / def.baseFacilityCapexCents;
+    const turnover = (weeklyRevenue * K.ticksPerYear) / buildCostCents(id);
     const laborShare = (fte * K.weeklyWage[t.wageTier]) / weeklyRevenue;
     const marginNeeded = (e.targetRoic / (1 - K.corpTaxRate) + e.capexCosts) / turnover;
     const solved = (e.qm - laborShare - K.sgaRevenueShare - marginNeeded - e.soilShare) / e.spread;

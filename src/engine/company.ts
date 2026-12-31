@@ -1,7 +1,9 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { tunedRecipes } from '../data/balance.ts';
+import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '../data/balance.ts';
+
+export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
 import type { Facility, GameState } from './state.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
@@ -12,7 +14,7 @@ import { physicalFactor, physicalUpkeep } from './physical.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
-  return Math.round(RECIPES[recipe].baseFacilityCapexCents * Math.pow(level, K.capexGamma));
+  return Math.round(buildCostCents(recipe) * Math.pow(level, K.capexGamma));
 }
 /** Capex(b) = B_0 * (1 + beta * (k - 1)) * L^gamma, with k the player's k-th site. */
 export function capexFor(recipe: ProductId, level: number, k: number): number {
@@ -21,7 +23,7 @@ export function capexFor(recipe: ProductId, level: number, k: number): number {
 export function upgradeCost(s: GameState, f: Facility): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
   // A building that buys its own machines pays for the shell only; the bigger shell then has room for more machines.
-  const share = f.machines ? 1 - K.restoreCostShareOfCapex : 1;
+  const share = f.machines && usesMachines(f.recipe) ? 1 - K.restoreCostShareOfCapex : 1;
   return Math.round((capexFor(f.recipe, f.level + 1, k) - capexFor(f.recipe, f.level, k)) * share);
 }
 
@@ -33,6 +35,8 @@ export function conditionFactor(condition: number): number {
 }
 /** Machines still working. Worn machines break: all run down to 80% condition, then a growing share stops. */
 export function workingMachines(f: Facility): number {
+  // A farm has no machines to break: the building carries its normal crew.
+  if (!usesMachines(f.recipe)) return normalMachines(f.recipe, f.level) * countOf(f);
   if (f.machines) return f.machines.reduce((a, m) => a + m.n * conditionFactor(m.c), 0);
   return machineCount(f) * conditionFactor(f.condition);
 }
@@ -100,6 +104,7 @@ export function poolMachines(f: Facility): void {
 }
 /** A week of use. The hours are shared by the machines that work, so each wears from where it stands. */
 export function wearMachines(f: Facility, util: number): void {
+  if (!usesMachines(f.recipe)) return;
   const w = weeklyWear(f, util);
   if (!f.machines) { f.condition = Math.max(0, f.condition - w); return; }
   for (const m of f.machines) m.c = Math.max(0, m.c - w * conditionFactor(m.c));
@@ -107,6 +112,7 @@ export function wearMachines(f: Facility, util: number): void {
 }
 /** What the building costs to put up without its machines. */
 export function shellCost(recipe: ProductId, level: number, k: number): number {
+  if (!usesMachines(recipe)) return capexFor(recipe, level, k);
   return Math.round(capexFor(recipe, level, k) * (1 - K.restoreCostShareOfCapex));
 }
 /** Set by the tick module: what a normal machine set costs a new building in a city from the cheapest offer, or null with none on offer. */
@@ -315,13 +321,13 @@ function trailingRevenue(s: GameState): number {
 }
 /** The quality a well-kept building on standard pay makes from ordinary inputs. */
 export function naturalQuality(recipe: ProductId): number {
-  const w = tunedRecipes()[recipe].def.qualityWeights;
+  const w = qualityWeightsOf(recipe);
   return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * (1 - Math.pow(0.1, K.machineQualityExponent)) + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
 }
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number): Estimate {
   const t = tunedRecipes()[recipe];
-  const w = t.def.qualityWeights;
+  const w = qualityWeightsOf(recipe);
   const quality = naturalQuality(recipe);
   const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
@@ -348,10 +354,10 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  const maintenance = K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base + physicalUpkeep(recipe, weeklyRevenue, base);
+  const maintenance = (usesMachines(recipe) ? K.wearPerShiftTick * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue, base);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
-  const mq = s.ai ? null : equipQuote?.(s, recipe, level, city) ?? null;
+  const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;
   const machines = s.ai ? 0 : mq ? mq.cost : capexFor(recipe, level, kth) - shellCost(recipe, level, kth);
   const capex = (s.ai ? capexFor(recipe, level, kth) : shellCost(recipe, level, kth) + machines) + automation * automationCost(recipe, level);
   const depreciation = capex / K.depreciationTicks;

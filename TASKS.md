@@ -432,6 +432,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build estimate matches the books: prices the machine a building buys first, upkeep is parts only, a store's margin comes from shelf prices and goods on offer, shelf stock counts as money tied up; prices recalibrated on real cost (267 tests)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
+- [x] Company page (`src/engine/companyView.ts`, `Company.tsx`, `tests/companyView.test.ts`): main figures in total or per share and the three statements of any listed company as of the last closed month, opened from INVEST, WEALTH and RIVALS; a private company shows only who it is (market share is left out: sales by product are not kept per month)
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
@@ -443,6 +444,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
+  - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither; market share by product waits for month-end closes that record sales by product
 - [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
@@ -451,6 +453,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
 - [ ] 8. Server with scheduled tick and announced order cutoff
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
+  - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
 - [ ] 9. Cloud setup
 
 

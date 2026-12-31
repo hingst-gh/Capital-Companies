@@ -160,10 +160,13 @@ export function argList(type: OrderType, args: Args): unknown[] {
   });
 }
 
+/** Does what an order of this type says. The company's world may be half changed when it throws. */
+export const carryOut = (type: OrderType, c: GameState, args: Args): string | null => (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+
 /** Carries out a queued order on its company: null, or a sentence on why it was refused. If it throws, the company's world may be half changed and must be thrown away. */
 export function applyOrder(c: GameState | undefined, order: { type: string; args: Args }, registry: Registry = ORDER_TYPES): string | null {
   const type = orderType(order.type, registry);
   if (type?.when !== 'queued') return 'There is no such order';
   if (!c) return 'The company is no longer there';
-  return (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, order.args));
+  return carryOut(type, c, order.args);
 }

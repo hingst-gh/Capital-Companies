@@ -1,0 +1,50 @@
+/** The orders the registry marks `immediate`, which happen at once: the founder's own trades, Source Now and Finish now. */
+import type { Db, Queryable } from '../../db/client.ts';
+import { admitOrder, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
+import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';
+import { currentWeek, keepWeek, lockWorld } from '../../db/ticks.ts';
+import { companyById, readWorld, writeWorld } from '../../db/worldRows.ts';
+import { assertSound } from '../../engine/guard.ts';
+import { carryOut, ORDER_TYPES } from './registry.ts';
+import type { Registry } from './registry.ts';
+
+/** The week trades belong to, or the refusal: from the cutoff until the week is published the world is being computed and must not change. */
+async function trading(q: Queryable, worldId: number, now?: () => Date): Promise<number | Refusal> {
+  const week = await currentWeek(q, worldId, now?.());
+  if (!week) throw new Error(`World ${worldId} has no week open`);
+  return week.open ? week.number : refuse('market_paused', 'The market is closed while the week is resolved', { reopensAt: week.status === 'held' ? null : week.resolvesAt });
+}
+
+/**
+ * Carries out a trade on the published world and saves it. It is written down with the orders, so sent again with the same `clientId` it is
+ * not done twice. A trade that is refused leaves nothing behind.
+ */
+export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Registry = ORDER_TYPES): Promise<Taken> {
+  const read = readOrder(o, 'immediate', registry);
+  if (!read.ok) return Promise.resolve(read);
+  return db.tx(async (q) => {
+    const answer = await admitOrder(q, o, read.text);
+    if (answer) return answer;
+    // The tick job closes the week before it takes the world's lock, and keeps that lock until it publishes. With the week held open here
+    // the job cannot have the lock, so the only wait is for other trades.
+    const first = await trading(q, o.worldId, now);
+    if (typeof first !== 'number') return first;
+    await keepWeek(q, o.worldId, first);
+    const held = await trading(q, o.worldId, now);
+    if (typeof held !== 'number') return held;
+    if (held !== first) return refuse('market_paused', 'A new week has just begun. Look at the new prices first');
+    await lockWorld(q, o.worldId);
+    const week = await trading(q, o.worldId, now); // the cutoff may have passed while waiting
+    if (typeof week !== 'number') return week;
+
+    const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);
+    if (!company || company.ai) return refuse('not_your_company', 'This is not your company');
+    try {
+      const error = carryOut(read.type, company, read.args);
+      if (error !== null) return refuse('order_refused', error);
+      assertSound(state);
+    } catch (cause) { return refuse('order_failed', THREW, { cause }); }
+    await writeWorld(q, state, saved);
+    return { ok: true, order: await storeOrder(q, o, read.text, week, 'applied', now?.()) };
+  });
+}

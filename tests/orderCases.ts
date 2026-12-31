@@ -4,6 +4,7 @@ import { F } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
+import type { Args, OrderType } from '../src/server/orders/registry.ts';
 
 type Act = (s: GameState, ...args: unknown[]) => unknown;
 export const engine = E as unknown as Record<string, Act>;
@@ -162,3 +163,9 @@ export const fresh = (o: Order): GameState => {
   o.prepare?.(s);
   return s;
 };
+/** The arguments of a call as a client would name them. */
+export function named(type: OrderType, list: unknown[]): Args {
+  const out: Args = {};
+  type.args.forEach((a, i) => { if (list[i] !== undefined) Object.assign(out, typeof a === 'string' ? { [a.replace('?', '')]: list[i] } : Array.isArray(a) ? list[i] : { [a.name.replace('?', '')]: list[i] }); });
+  return out;
+}

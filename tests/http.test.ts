@@ -1,0 +1,472 @@
+/** The server, asked in-process: no sockets, and time is a variable. */
+import { randomInt, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { accountById, accountsForFounders } from '../src/db/accounts.ts';
+import { openPg, pgliteDb } from '../src/db/client.ts';
+import type { Db } from '../src/db/client.ts';
+import { migrate } from '../src/db/migrate.ts';
+import { stagedView } from '../src/db/orders.ts';
+import { openFirstTick } from '../src/db/ticks.ts';
+import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import { createApp, MAX_BODY } from '../src/server/http/app.ts';
+import type { AppOptions } from '../src/server/http/app.ts';
+import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { readConfig } from '../src/server/http/config.ts';
+import { ORDER_TYPES } from '../src/server/orders/registry.ts';
+import type { Args, Registry } from '../src/server/orders/registry.ts';
+import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
+import type { TickRun } from '../src/server/tick/run.ts';
+import { playerView } from '../src/server/views/index.ts';
+import { fresh, named, ORDERS } from './orderCases.ts';
+
+const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
+const packed = (s: GameState): string => JSON.stringify(E.packState(s));
+const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
+
+let lite: PGlite, raw: Db, clock: number, dir: string, me: string, faults: unknown[], app: ReturnType<typeof createApp>;
+/** How many transactions there were: a view that is worked out takes one, a kept one none. */
+let txs = 0;
+const db: Db = { query: (sql, params) => raw.query(sql, params), tx: (work) => { txs++; return raw.tx(work); } };
+const now = (): Date => new Date(clock);
+const make = (rest: Partial<AppOptions> = {}) => createApp({ db, worldId: 1, allowedOrigin: ORIGIN, now, limits: { read: 1e6, order: 1e6, trade: 1e6 }, log: (_, e) => { faults.push(e); }, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(db, 1), ...rest });
+
+type Answer = { status: number; headers: Headers; text: string; body: any };
+async function ask(method: string, path: string, o: { as?: string | null; body?: unknown; headers?: Record<string, string>; of?: typeof app } = {}): Promise<Answer> {
+  const as = o.as === undefined ? me : o.as, body = o.body === undefined ? undefined : typeof o.body === 'string' ? o.body : JSON.stringify(o.body);
+  const r = await (o.of ?? app).request(path, { method, body, headers: { ...(as ? { [DEV_HEADER]: as } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...o.headers } });
+  const text = await r.text();
+  return { status: r.status, headers: r.headers, text, body: text ? JSON.parse(text) : null };
+}
+const send = (name: string, args: Args = {}, rest: Record<string, unknown> = {}): Promise<Answer> => ask('POST', '/orders', { body: { name, args, clientId: randomUUID(), ...rest } });
+const code = (a: Answer): [number, string] => { expect(Object.keys(a.body)).toEqual(['error']); expect(a.body.error.message).toEqual(expect.any(String)); return [a.status, a.body.error.code]; };
+const world = async (): Promise<GameState> => (await loadWorld(raw, 1)).state;
+const tick = async (): Promise<Extract<TickRun, { status: 'published' }>> => {
+  const r = await runTick(raw, now, { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: async (t) => { clock = Math.max(clock, +t); } });
+  if (r.status !== 'published') throw new Error(JSON.stringify(r));
+  return r;
+};
+/** Everything a request could change. */
+const everything = async (): Promise<unknown> => [await raw.query('select seq, status from game.orders order by seq'), await raw.query('select version, hash from game.worlds')];
+
+async function start(s: GameState): Promise<void> {
+  await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations');
+  await migrate(raw);
+  await createWorld(raw, 1, s);
+  clock = CUTOFF - 5 * 60_000;
+  await openFirstTick(raw, 1, { cutoffAt: new Date(CUTOFF), resolvesAt: new Date(T0) });
+  me = (await accountsForFounders(raw, 1))[0].id;
+  [faults, txs, app] = [[], 0, make()];
+}
+beforeAll(async () => { lite = await PGlite.create(); raw = pgliteDb(lite); dir = mkdtempSync(join(tmpdir(), 'http-')); });
+afterAll(async () => { await lite.close(); rmSync(dir, { recursive: true }); });
+beforeEach(() => start(E.newGame(1)));
+
+describe('the clock', () => {
+  it('tells the week, when orders close and when it ends', async () => {
+    const at = async () => (await ask('GET', '/clock')).body;
+    expect(await at()).toEqual({ week: 1, status: 'open', ordersCloseAt: new Date(CUTOFF).toISOString(), resolvesAt: new Date(T0).toISOString(), serverTime: new Date(clock).toISOString() });
+    clock = CUTOFF;
+    expect(await at()).toMatchObject({ week: 1, status: 'resolving', ordersCloseAt: null, resolvesAt: new Date(T0).toISOString() });
+    await tick();
+    expect(await at()).toMatchObject({ week: 2, status: 'open', ordersCloseAt: new Date(CUTOFF + WEEK_MS).toISOString(), resolvesAt: new Date(T0 + WEEK_MS).toISOString() });
+    await raw.query("update game.ticks set status = 'held' where number = 2");
+    expect(await at()).toMatchObject({ week: 2, status: 'held', ordersCloseAt: null, resolvesAt: null });
+    await raw.query('delete from game.ticks');
+    expect(code(await ask('GET', '/clock'))).toEqual([503, 'world_not_ready']);
+  });
+});
+
+describe('the player\'s own view', () => {
+  it('is the view, and costs neither body nor work when it has not changed', async () => {
+    const one = await ask('GET', '/me'), etag = one.headers.get('etag')!, worked = txs;
+    expect(one.status).toBe(200);
+    expect(one.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(one.headers.get('cache-control')).toBe('private, no-cache');
+    expect(one.body).toEqual({ view: plain(playerView(await world())), refused: [] });
+    for (const tag of [etag, `W/${etag}`, `"other", ${etag}`, '*']) {
+      const again = await ask('GET', '/me', { headers: { 'if-none-match': tag } });
+      expect([again.status, again.text, again.headers.get('etag')]).toEqual([304, '', etag]);
+    }
+    expect((await ask('GET', '/me', { headers: { 'if-none-match': '"other"' } })).text).toBe(one.text);
+    expect(txs).toBe(worked);
+    expect((await ask('GET', '/me', { of: make() })).headers.get('etag')).toBe(etag); // from another server too
+  });
+
+  it('shows a waiting order at once, and the company without it after cancelling', async () => {
+    const before = await ask('GET', '/me'), name = async () => (await ask('GET', '/me')).body.view.me.company.name;
+    const sent = await send('renameCompany', { name: 'Bakers & Co' });
+    expect(sent.status).toBe(200);
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false });
+    const staged = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
+    expect([staged.status, staged.body.view.me.company.name]).toEqual([200, 'Bakers & Co']);
+    expect((await world()).companyName).not.toBe('Bakers & Co');
+
+    expect((await ask('DELETE', '/orders/1')).body.order.status).toBe('cancelled');
+    const after = await ask('GET', '/me');
+    expect(after.text).toBe(before.text);
+    expect(after.headers.get('etag')).toBe(before.headers.get('etag'));
+    // One in, one out: as many waiting as before, but not the same.
+    await send('renameCompany', { name: 'Second' });
+    expect(await name()).toBe('Second');
+    await ask('DELETE', '/orders/2');
+    await send('renameCompany', { name: 'Third' });
+    expect(await name()).toBe('Third');
+  });
+
+  it('is new when a week is published, though the tick job is another program', async () => {
+    const before = await ask('GET', '/me');
+    await tick();
+    const after = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
+    expect(after.status).toBe(200);
+    expect(after.body.view).toEqual(plain(playerView(await world())));
+    expect(after.body.view.tick).toBe(1);
+  });
+
+  it('names the waiting orders that would be refused as things stand', async () => {
+    await send('borrow', { amount: 1e13 });
+    expect((await ask('GET', '/me')).body.refused).toEqual([{ id: 1, name: 'borrow', reason: expect.any(String) }]);
+  });
+
+  it('counts as being there, written down every few minutes at most', async () => {
+    const seen = async () => (await raw.query<{ at: Date | null }>('select last_seen_at as at from game.accounts'))[0].at;
+    await ask('GET', '/clock');
+    expect(await seen()).toBeNull();
+    const first = clock;
+    await ask('GET', '/me');
+    expect(await seen()).toEqual(new Date(first));
+    clock += 60_000;
+    await ask('GET', '/me');
+    await ask('GET', '/me', { of: make() }); // a server that has not seen them yet
+    expect(await seen()).toEqual(new Date(first));
+    clock += 4 * 60_000;
+    await ask('GET', '/me');
+    expect(await seen()).toEqual(new Date(clock));
+  });
+});
+
+describe('orders', () => {
+  it('are listed with what became of them', async () => {
+    await send('renameCompany', { name: 'Kept' });
+    await send('borrow', { amount: 1e13 });
+    await tick();
+    await send('payTaxes');
+    expect((await ask('GET', '/orders')).body.orders).toMatchObject([
+      { id: 1, name: 'renameCompany', week: 1, status: 'applied', reason: null }, { id: 2, week: 1, status: 'rejected', reason: expect.any(String) }, { id: 3, week: 2, status: 'queued' },
+    ]);
+  });
+
+  it('sent twice are one', async () => {
+    const body = { name: 'borrow', args: { amount: 5 }, clientId: randomUUID() }, one = await ask('POST', '/orders', { body });
+    expect((await ask('POST', '/orders', { body })).text).toBe(one.text);
+    expect(code(await ask('POST', '/orders', { body: { ...body, args: { amount: 6 } } }))).toEqual([409, 'client_id_taken']);
+    expect((await ask('GET', '/orders')).body.orders).toHaveLength(1);
+  });
+
+  it('after the cutoff miss the week: they apply next week and say so, or are refused when meant for this week only', async () => {
+    const early = await send('renameCompany', { name: 'Early' }, { week: 1 });
+    expect(early.body).toMatchObject({ order: { week: 1 }, appliesNextWeek: false });
+    clock = CUTOFF;
+    const before = await everything(), strict = await send('renameCompany', { name: 'Late' }, { week: 1 });
+    expect(code(strict)).toEqual([409, 'week_closed']);
+    expect(strict.body.error.message).toMatch(/applies in week 2/);
+    expect(code(await ask('DELETE', '/orders/1'))).toEqual([409, 'week_closed']);
+    expect(await everything()).toEqual(before);
+
+    const late = await send('renameCompany', { name: 'Late' });
+    expect(late.body).toMatchObject({ order: { week: 2, status: 'queued' }, appliesNextWeek: true, message: expect.stringMatching(/next week, in week 2/) });
+    const other = await send('payTaxes');
+    expect((await ask('DELETE', `/orders/${other.body.order.id}`)).body.order.status).toBe('cancelled');
+    expect((await tick()).applied).toEqual([1]);
+    expect((await world()).companyName).toBe('Early');
+    expect((await ask('GET', '/me')).body.view.me.company.name).toBe('Late');
+  });
+
+  it('that are no good are refused with a code that stays the same, and change nothing', async () => {
+    await send('renameCompany', { name: 'Kept' });
+    const before = await everything(), post = async (body: unknown, headers?: Record<string, string>) => code(await ask('POST', '/orders', { body, headers }));
+    const id = randomUUID(), ok = { name: 'borrow', args: { amount: 5 }, clientId: id };
+    expect(await post({ ...ok, name: 'constructor' })).toEqual([400, 'unknown_order']);
+    expect(await post({ ...ok, args: {} })).toEqual([400, 'bad_arguments']);
+    expect(await post({ ...ok, args: { amount: [1] } })).toEqual([400, 'bad_arguments']);
+    expect(await post({ ...ok, args: 5 })).toEqual([400, 'bad_arguments']);
+    expect(await post({ ...ok, clientId: "x' or 1=1" })).toEqual([400, 'bad_client_id']);
+    expect(await post({ ...ok, name: 'renameCompany', args: { name: 'x'.repeat(5000) } })).toEqual([400, 'order_too_long']);
+    for (const bad of [{ args: {}, clientId: id }, { name: 5, clientId: id }, { name: 'borrow' }, { ...ok, week: 'x' }, [], null]) expect(await post(bad)).toEqual([400, 'bad_request']);
+    expect(await post('{"name":')).toEqual([400, 'bad_json']);
+    expect(await post(ok, { 'content-type': 'text/plain' })).toEqual([415, 'not_json']);
+    expect(await post({ ...ok, more: 'x'.repeat(MAX_BODY) })).toEqual([413, 'body_too_large']);
+    expect(code(await send('buyShares', { key: 'Nobody', n: 5 }))).toEqual([422, 'order_refused']);
+    for (const path of ['99', 'x', '1.5', '-1', '9'.repeat(40)]) expect(code(await ask('DELETE', `/orders/${path}`))).toEqual([404, 'order_not_found']);
+    expect(await everything()).toEqual(before);
+    expect(faults).toEqual([]);
+  });
+});
+
+describe('the founder\'s own trades', () => {
+  beforeEach(() => start(fresh({ args: () => [] })));
+  const held = (s: GameState): number => s.personal.portfolio?.shares['Quiet Co']?.n ?? 0;
+
+  it('happen at once, once each, and make a new version of the world', async () => {
+    const twin = await world(), before = await ask('GET', '/me'), had = held(twin);
+    expect(E.buyShares(twin, 'Quiet Co', 100)).toBeNull();
+    const body = { name: 'buyShares', args: { key: 'Quiet Co', n: 100 }, clientId: randomUUID() }, one = await ask('POST', '/orders', { body });
+    expect(one.body).toMatchObject({ order: { name: 'buyShares', status: 'applied', week: twin.tick + 1 }, appliesNextWeek: false });
+    expect((await ask('POST', '/orders', { body })).text).toBe(one.text);
+    expect(held(await world())).toBe(had + 100);
+    expect(packed(await world()) === packed(twin)).toBe(true);
+    const after = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
+    expect([after.status, after.body.view]).toEqual([200, plain(playerView(twin))]);
+    await tick(); // and the week goes on from there
+    E.advanceTick(twin);
+    expect(packed(await world()) === packed(twin)).toBe(true);
+  });
+
+  it('wait from the cutoff until the week is published', async () => {
+    const trade = () => send('buyShares', { key: 'Quiet Co', n: 10 }), before = await everything();
+    clock = CUTOFF - 1;
+    const last = await trade();
+    expect(last.status).toBe(200);
+    clock = CUTOFF;
+    const paused = await trade();
+    expect(code(paused)).toEqual([409, 'market_paused']);
+    expect(paused.body.error.reopensAt).toBe(new Date(T0).toISOString());
+    await raw.query("update game.ticks set status = 'closed' where status = 'open'");
+    clock = CUTOFF - 1000; // closed is closed, whatever the clock says
+    expect(code(await trade())).toEqual([409, 'market_paused']);
+    await raw.query("update game.ticks set status = 'held' where status = 'closed'");
+    expect((await trade()).body.error).toMatchObject({ code: 'market_paused', reopensAt: null });
+    expect(await everything()).not.toEqual(before);
+    expect(await raw.query('select 1 from game.orders')).toHaveLength(1);
+    await tick();
+    expect((await trade()).status).toBe(200);
+  });
+
+  it('that go wrong halfway leave nothing behind, and tell only the owner why', async () => {
+    const registry: Registry = {
+      ...ORDER_TYPES,
+      crash: { when: 'immediate', args: [], act: (c) => { c.personal.cash += 5; throw new Error('secret'); } },
+      spoil: { when: 'immediate', args: [], act: (c) => { c.ledger.cash += 5; return null; } },
+    };
+    const before = await everything();
+    app = make({ registry });
+    for (const name of ['crash', 'spoil']) {
+      const r = await send(name);
+      expect(code(r)).toEqual([422, 'order_failed']);
+      expect(r.text).not.toMatch(/secret|ledger|balance/i);
+    }
+    expect(faults).toHaveLength(2);
+    expect(await everything()).toEqual(before);
+  });
+});
+
+describe('every order there is', () => {
+  const cases = Object.entries(ORDERS).flatMap(([name, o]) => [o].flat().map((x, i) => [`${name} ${i + 1}`, name, x] as const));
+  it('has a case here', () => { expect([...new Set(cases.map(([, name]) => name))].sort()).toEqual(Object.keys(ORDER_TYPES).sort()); });
+
+  it.each(cases)('%s: sent over HTTP does what the engine does, and shows no more than the views', async (_, name, o) => {
+    const s = fresh(o), twin = E.cloneWorld(s), type = ORDER_TYPES[name], good = o.args(s), args = plain(named(type, good)) as Args, now = type.when === 'immediate';
+    await start(s);
+    expect((type.act as (...a: unknown[]) => unknown)(twin, ...good)).toBeNull();
+    const sent = await send(name, args);
+    expect(sent.status, sent.text).toBe(200);
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false });
+    const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: rowIdOf(published) });
+    expect(packed(published) === packed(now ? twin : s)).toBe(true);
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company)), refused: [] });
+
+    expect((await tick()).applied).toEqual(now ? [] : [1]);
+    E.advanceTick(twin);
+    expect(packed(await world()) === packed(twin)).toBe(true);
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(twin)), refused: [] });
+    expect(faults).toEqual([]);
+  });
+
+  it('what a survey will find is in no answer until the survey is over', async () => {
+    const s = fresh([ORDERS.surveyLand].flat()[0]);
+    await start(s);
+    const sent = await send('surveyLand', { city: 0, id: 'M1', plots: 2 });
+    const { company } = await stagedView(raw, await world(), { worldId: 1, companyId: rowIdOf(s) }), secret = company.surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String);
+    expect(secret).toHaveLength(4);
+    const texts = [sent.text, (await ask('GET', '/me')).text, (await ask('GET', '/orders')).text];
+    await tick();
+    expect((await world()).surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String)).toEqual(secret);
+    texts.push((await ask('GET', '/me')).text, (await ask('GET', '/orders')).text);
+    for (const t of texts) for (const x of secret) expect(t.includes(x)).toBe(false);
+  });
+});
+
+describe('another account', () => {
+  it('cannot read or change a company that is not its own', async () => {
+    // The world itself still holds one person (`rowIdOf`), so the second one stands in the tables only.
+    await raw.query(`insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, 'other', 'other', 'human', 'Other', '{}', '${'44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'}')`);
+    await raw.query(`insert into game.founders (world_id, id, company_id, state, hash) values (1, 'other', 'other', '{}', '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a')`);
+    const other = (await accountsForFounders(raw, 1)).find((a) => a.companyId === 'other')!.id, you = rowIdOf(await world());
+    await send('renameCompany', { name: 'Mine' });
+    const mine = await ask('GET', '/me');
+
+    expect(code(await ask('GET', '/me', { as: other, headers: { 'if-none-match': '*' } }))).toEqual([409, 'no_company']);
+    expect((await ask('GET', '/orders', { as: other })).body).toEqual({ orders: [] });
+    expect(code(await ask('DELETE', '/orders/1', { as: other }))).toEqual([404, 'order_not_found']);
+    // Saying who one is in the order does nothing.
+    const smuggled = { companyId: you, founderId: you, accountId: me, worldId: 2, clientId: randomUUID() };
+    const sent = await ask('POST', '/orders', { as: other, body: { ...smuggled, name: 'renameCompany', args: { name: 'Stolen', ...smuggled } } });
+    expect(sent.body.order.args).toEqual({ name: 'Stolen' });
+    expect(await raw.query('select company_id, founder_id, world_id from game.orders where seq = $1', [sent.body.order.id])).toEqual([{ company_id: 'other', founder_id: 'other', world_id: 1 }]);
+    expect(code(await ask('POST', '/orders', { as: other, body: { ...smuggled, clientId: randomUUID(), name: 'buyShares', args: { key: 'x', n: 1 } } }))).toEqual([403, 'not_your_company']);
+    expect((await ask('GET', '/me')).text).toBe(mine.text);
+  });
+
+  it('that is unknown, or has no company, gets nothing', async () => {
+    const [{ id }] = await raw.query<{ id: string }>('insert into game.accounts default values returning id');
+    for (const [method, path] of [['GET', '/me'], ['GET', '/orders'], ['DELETE', '/orders/1'], ['GET', '/clock']]) {
+      for (const as of [null, 'x', randomUUID(), `${me}'`]) expect(code(await ask(method, path, { as }))).toEqual([401, 'not_signed_in']);
+      if (path !== '/clock') expect(code(await ask(method, path, { as: id }))).toEqual([409, 'no_company']);
+    }
+    expect(code(await ask('POST', '/orders', { as: id, body: { name: 'payTaxes', clientId: randomUUID() } }))).toEqual([409, 'no_company']);
+    // An account of another world has no company in this one.
+    expect(code(await ask('GET', '/me', { of: make({ worldId: 2, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(db, 2) }) }))).toEqual([409, 'no_company']);
+  });
+});
+
+describe('the accounts table', () => {
+  it('keeps the account when its founder changes or goes', async () => {
+    const row = async () => (await raw.query('select founder_id, wipe_count from game.accounts where id = $1', [me]))[0], you = rowIdOf(await world());
+    expect(await row()).toEqual({ founder_id: you, wipe_count: 0 });
+    await expect(raw.query('insert into game.accounts (world_id, founder_id) values (1, $1)', [you])).rejects.toThrow(/unique/);
+    await raw.query(`insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, 'next', $1, 'human', 'Next', '{}', '')`, [you]);
+    await raw.query("update game.founders set company_id = 'next'");
+    expect(await accountById(raw, me, 1)).toEqual({ accountId: me, companyId: 'next' }); // the account follows its founder
+    await raw.query('delete from game.founders');
+    expect(await row()).toEqual({ founder_id: null, wipe_count: 0 });
+    expect(await accountById(raw, me, 1)).toEqual({ accountId: me, companyId: null });
+  });
+});
+
+describe('the doors', () => {
+  it('development sign-in is refused in production, and without its switch', () => {
+    for (const NODE_ENV of ['production', ' Production ']) expect(() => signInFrom({ NODE_ENV, DEV_SIGN_IN: '1' })).toThrow(/No sign-in/);
+    for (const DEV_SIGN_IN of [undefined, '', '0', 'true']) expect(() => signInFrom({ NODE_ENV: 'development', DEV_SIGN_IN })).toThrow(/DEV_SIGN_IN=1/);
+    expect(signInFrom({ NODE_ENV: 'development', DEV_SIGN_IN: '1' }).development).toBe(true);
+  });
+
+  it('settings that are wrong stop the server, without telling the password', () => {
+    const DATABASE_URL = 'postgres://u:hunter2@h/d';
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, port: 8787, allowedOrigin: null });
+    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
+      expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
+    }
+  });
+
+  it('only the game\'s own page may call from a browser', async () => {
+    const from = (origin: string, method = 'GET', path = '/clock') => ask(method, path, { headers: { origin } });
+    expect((await from(ORIGIN)).headers.get('access-control-allow-origin')).toBe(ORIGIN);
+    for (const of of [app, make({ allowedOrigin: null })]) expect((await ask('GET', '/clock', { of, headers: { origin: 'https://evil.example' } })).headers.get('access-control-allow-origin')).toBeNull();
+    expect(code(await from('https://evil.example', 'DELETE', '/orders/1'))).toEqual([403, 'origin_not_allowed']);
+    const missing = await from(ORIGIN, 'DELETE', '/orders/1');
+    expect(code(missing)).toEqual([404, 'order_not_found']);
+    expect(missing.headers.get('access-control-allow-origin')).toBe(ORIGIN); // or the page could not read the error
+    const asked = await app.request('/orders', { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+    expect([asked.status, asked.headers.get('access-control-allow-origin'), asked.headers.get('access-control-allow-headers')]).toEqual([204, ORIGIN, 'content-type']);
+  });
+
+  it('there is nothing at other addresses', async () => {
+    for (const [method, path] of [['GET', '/'], ['GET', '/me/x'], ['PUT', '/orders'], ['GET', '/orders/1'], ['POST', '/me']]) expect(code(await ask(method, path, { as: null }))).toEqual([404, 'not_found']);
+  });
+
+  it('a fault of the server shows nothing of itself', async () => {
+    const r = await ask('GET', '/clock', { of: make({ db: { ...db, query: () => Promise.reject(new Error('select secret from game.worlds')) }, resolveAccount: () => Promise.resolve({ accountId: me, companyId: 'you' }) }) });
+    expect(code(r)).toEqual([500, 'internal']);
+    expect(r.text).not.toMatch(/select|secret|\.ts/);
+    expect(faults).toHaveLength(1);
+  });
+
+  it('an account that asks too often waits, and others do not', async () => {
+    const [{ id }] = await raw.query<{ id: string }>('insert into game.accounts default values returning id'), of = make({ limits: { read: 3, order: 1, trade: 1 } });
+    clock = Math.floor(clock / 60_000) * 60_000 + 45_000;
+    for (let i = 0; i < 3; i++) expect((await ask('GET', '/clock', { of })).status).toBe(200);
+    const no = await ask('GET', '/clock', { of });
+    expect(code(no)).toEqual([429, 'too_many_requests']);
+    expect(no.body.error.retryAfter).toBe(15);
+    expect(no.headers.get('retry-after')).toBe('15');
+    expect((await ask('GET', '/clock', { of, as: id })).status).toBe(200);
+    expect(code(await ask('DELETE', '/orders/9', { of }))).toEqual([404, 'order_not_found']); // counted apart from reading
+    expect(code(await ask('DELETE', '/orders/9', { of }))).toEqual([429, 'too_many_requests']);
+    clock += 15_000;
+    expect((await ask('GET', '/clock', { of })).status).toBe(200);
+  });
+});
+
+describe('twenty weeks', () => {
+  it('played over HTTP are the same as in memory, to the byte', async () => {
+    const twin = fresh({ args: () => [] }), first = twin.tick + 1;
+    await start(fresh({ args: () => [] }));
+    const mill = twin.facilities.find((f) => f.recipe === 'M17')!.id;
+    /** For each week: orders for the queue, then a trade. Trades happen before the week's orders. */
+    const plan: Record<number, [string, Args, (s: GameState) => string | null][]> = {
+      0: [['renameCompany', { name: 'Over The Wire' }, (s) => E.renameCompany(s, 'Over The Wire')], ['buyShares', { key: 'Quiet Co', n: 500 }, (s) => E.buyShares(s, 'Quiet Co', 500)]],
+      2: [['build', { recipe: 'F18', city: 1, tenure: 'rent' }, (s) => E.build(s, 'F18', 1, { tenure: 'rent' })], ['borrow', { amount: 1e13 }, (s) => E.borrow(s, 1e13)]],
+      5: [['setAskOffset', { product: 'M17', offset: 0.05 }, (s) => E.setAskOffset(s, 'M17', 0.05)], ['configure', { id: mill, staffPct: 90 }, (s) => E.configure(s, mill, { staffPct: 90 })]],
+      9: [['sellShares', { key: 'Quiet Co', n: 50 }, (s) => E.sellShares(s, 'Quiet Co', 50)], ['prospect', { id: twin.facilities.find((f) => f.recipe === 'M1')!.id }, (s) => E.prospect(s, s.facilities.find((f) => f.recipe === 'M1')!.id)]],
+      14: [['repay', { amount: 1000_00 }, (s) => E.repay(s, 1000_00)], ['payTaxes', {}, (s) => E.payTaxes(s)]],
+    };
+    let good = 0, trades = 0;
+    for (let n = 0; n < 20; n++) {
+      const orders = plan[n] ?? [], isTrade = (name: string): boolean => ORDER_TYPES[name].when === 'immediate';
+      for (const [name, args] of orders) { const r = await send(name, args); expect(r.status, `${name}: ${r.text}`).toBe(200); }
+      await ask('GET', '/me'); // looking changes nothing
+      for (const trade of [true, false]) for (const [name, , act] of orders) if (isTrade(name) === trade && act(twin) === null) { good++; if (trade) trades++; }
+      E.advanceTick(twin);
+      const r = await tick();
+      expect(r.tick).toBe(first + n);
+      clock = +r.next.cutoffAt - 60_000;
+    }
+    expect([trades, good >= 6]).toEqual([2, true]);
+    expect(await raw.query("select 1 from game.orders where status = 'applied'")).toHaveLength(good);
+    expect(packed(await world()) === packed(twin)).toBe(true);
+    expect(faults).toEqual([]);
+  }, 120_000);
+});
+
+/** Many connections at once. Against a real server: TEST_DATABASE_URL=... npx vitest run tests/http.test.ts. It must be a database for tests; the world is removed again. */
+describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
+  it('orders, trades and views get along with a week that is being resolved', async () => {
+    const pg = openPg(process.env.TEST_DATABASE_URL!, { max: 10 }), id = randomInt(1_000_000, 2_000_000_000), s = fresh({ args: () => [] }), had = s.personal.portfolio!.shares['Quiet Co'].n;
+    try {
+      await migrate(pg);
+      await createWorld(pg, id, s);
+      await openFirstTick(pg, id, { cutoffAt: new Date(Date.now() + 60_000), resolvesAt: new Date(Date.now() + 90_000) });
+      const [{ id: as }] = await accountsForFounders(pg, id), of = make({ db: pg, worldId: id, now: undefined, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(pg, id) });
+      const post = (name: string, args: Args) => ask('POST', '/orders', { of, as, body: { name, args, clientId: randomUUID() } });
+      let bought = 0;
+      for (let n = 0; n < 5; n++) {
+        const week = runTick(pg, () => new Date(), { worldId: id, snapshotDir: dir, engineSha: 'abc', waitUntil: null });
+        const all = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
+          await new Promise((r) => setTimeout(r, i * 8));
+          return Promise.all([post('setStockWeeks', { product: 'M17', weeks: 2 }), post('buyShares', { key: 'Quiet Co', n: 1 }), ask('GET', '/me', { of, as })]);
+        }));
+        expect((await week).status).toBe('published');
+        for (const [order, trade, view] of all) {
+          expect([order.status, view.status]).toEqual([200, 200]);
+          if (trade.status === 200) bought++; else expect(code(trade)).toEqual([409, 'market_paused']);
+        }
+      }
+      expect(bought).toBeGreaterThan(0);
+      expect((await post('buyShares', { key: 'Quiet Co', n: 1 })).status).toBe(200);
+      const { state } = await loadWorld(pg, id);
+      expect(state.personal.portfolio!.shares['Quiet Co'].n).toBe(had + bought + 1);
+      expect(state.tick).toBe(s.tick + 5);
+      expect(await pg.query("select 1 from game.orders where world_id = $1 and type = 'setStockWeeks'", [id])).toHaveLength(50);
+      expect(faults).toEqual([]);
+    } finally {
+      await pg.query('delete from game.worlds where id = $1', [id]);
+      await pg.query('delete from game.accounts where world_id = $1', [id]);
+      await pg.close();
+    }
+  }, 120_000);
+});

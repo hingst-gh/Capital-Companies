@@ -383,8 +383,11 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Mining towns keep their mines for good, since ground is the same everywhere: a town only shrinks when jobs go for another reason
 - [ ] Nothing sets `frozen` yet: it needs the week a founder last played, a check at 40 weeks, and a way back
 - [ ] Real second players for the list: several founders in one realm, a sale of land saved for both at once, offers gathered over a week with the highest winning
-- [ ] Store chains run out of cash over 15 to 25 years; when both are dry shelves empty and the realm can lose a third of its jobs (seen before and after the finds and migration change)
-- [ ] Mine and well prices need `npm run gen:returns` again: minerals are no longer scarce, so E1, M1, M3 and R1 return about 2 points less. Until then "keeps a lone farm, a lone mine and a lone power plant near the target return" in `tests/engine.test.ts` fails on M1 (5.5%, limit 6%)
+- [x] Store chains no longer run out of cash: seeds 4, 5 and 6 stay solvent for 40 years (`scripts/store-chains.ts`)
+- [x] Mine and well prices recalibrated with `npm run gen:returns` after minerals stopped running out
+- [x] Saves numbered 2 become 3: an old survey, paid for or returned, is one round that waits for its review, with no claim date (`upgradeFinds`)
+- [ ] Test C17 still fails: all rival shares together return 11.2% a year on seed 2 (limit 11%) with F.assetReturn at 0.083
+- [ ] `priceFromCost` in `src/engine/rivals.ts` divides freight on imports and purchases by purchases alone: a rival that imports nearly all of an input can ask thousands of times too much (seed 10, week 344, on the main line's prices)
 ### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
 - [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
 - [x] They count toward Complexity, expertise, the credit limit and a reset, and their crews are hired in the city

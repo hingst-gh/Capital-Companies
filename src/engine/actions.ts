@@ -8,10 +8,12 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
-import { badCents, badChoice, badCity, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
+import { badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
-import { growLand, landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
+import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
+import { badPaying, pay } from './paying.ts';
+import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
 import { companyNameRefusal, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
@@ -36,8 +38,8 @@ export function nextBuildCost(s: GameState, recipe: ProductId, city = bestCityFo
 }
 
 /** Puts up a building. With a `plotId` it goes on that plot: what the plot lacks is bought or rented, what is left over goes back to the city. */
-export function build(s: GameState, recipe: ProductId, city?: number, opts: Site & { plotId?: number } = {}): Result {
-  const wrong = badProduct(recipe) ?? (city === undefined ? null : badCity(s, city)) ?? badFields(opts, {});
+export function build(s: GameState, recipe: ProductId, city?: number, opts: Site & { plotId?: number } & Paying = {}): Result {
+  const wrong = badProduct(recipe) ?? (city === undefined ? null : badCity(s, city)) ?? badPaying(opts);
   if (wrong) return wrong;
   const def = RECIPES[recipe];
   const plot = opts.plotId === undefined ? undefined : s.plots?.find((p) => p.id === opts.plotId);
@@ -52,7 +54,8 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   const need = landUnits(recipe, 1);
   const cost = shellCost(recipe, 1, s.facilities.length + 1, district);
   const total = cost + (plot ? plotShortfall(s, plot, need, tenure) : tenure === 'buy' ? quoteLand(s, where, district, need).cost : 0);
-  if (!pay(s, total)) return shortOf(total);
+  const refused = pay(s, total, opts.credit);
+  if (refused) return refused;
   const land = plot ? settlePlot(s, plot, need, tenure) : takeLand(s, where, district, need, tenure);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   const w = def.qualityWeights;
@@ -78,13 +81,16 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
   return null;
 }
 
-export function upgrade(s: GameState, id: number): Result {
+export function upgrade(s: GameState, id: number, opts: Paying = {}): Result {
+  const bad = badPaying(opts);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   const cost = upgradeCost(s, f), total = cost + upgradeLandCost(s, f);
-  if (!pay(s, total)) return shortOf(total);
+  const refused = pay(s, total, opts.credit);
+  if (refused) return refused;
   growLand(s, f);
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   // The part of the cost that grew the upgrades is theirs, so taking one out later writes off the right amount.
@@ -101,20 +107,24 @@ export function upgrade(s: GameState, id: number): Result {
  * Puts an upgrade in one of a building's slots, optionally in place of one it holds. Either way it takes
  * FEATURE_RULES.buildTicks weeks, during which neither the new upgrade nor the one it replaces does anything.
  */
-export function addFeature(s: GameState, id: number, feature: FeatureId, replace?: FeatureId): Result {
+export function addFeature(s: GameState, id: number, feature: FeatureId, replace?: FeatureId, opts: Paying = {}): Result {
+  const bad = badPaying(opts);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (!Object.hasOwn(FEATURES, feature)) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
+  if (replace !== undefined && replace !== null && !Object.hasOwn(FEATURES, replace)) return 'No such upgrade to replace';
   const has = f.features ?? [];
   if (has.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
   const out = replace ? has.find((x) => x.id === replace && !x.leaving) : undefined;
   if (replace && !out) return 'Nothing to replace';
   if (!out && has.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
   const cost = featureCost(s, f, feature);
-  if (!pay(s, cost)) return shortOf(cost);
+  const refused = pay(s, cost, opts.credit);
+  if (refused) return refused;
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   f.book += cost;
   f.features ??= [];
@@ -148,14 +158,17 @@ function dropFeature(s: GameState, f: Facility, x: NonNullable<Facility['feature
 }
 
 /** Buys one automation level: fewer work hours per unit for a capital cost. */
-export function automate(s: GameState, id: number): Result {
+export function automate(s: GameState, id: number, opts: Paying = {}): Result {
+  const bad = badPaying(opts);
+  if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (automationOf(f) >= K.automationMaxLevel) return 'Already fully automated';
   const cost = automationCost(f.recipe, f.level);
-  if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
+  const refused = pay(s, cost, opts.credit);
+  if (refused) return refused;
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   f.book += cost;
   f.automation = automationOf(f) + 1;
@@ -274,7 +287,9 @@ export function setSoilCare(s: GameState, id: number, set: { floor?: number; cap
  * weeks, and replaces the old deposit with whatever is found: this is the game's one dice roll. `auto` only sets whether
  * the building orders the search itself when the deposit runs low.
  */
-export function prospect(s: GameState, id: number, auto?: boolean): Result {
+export function prospect(s: GameState, id: number, auto?: boolean, opts: Paying = {}): Result {
+  const wrong = badPaying(opts);
+  if (wrong) return wrong;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!isExtraction(f.recipe)) return 'This building has no deposit';
@@ -283,7 +298,8 @@ export function prospect(s: GameState, id: number, auto?: boolean): Result {
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (f.prospect) return 'A search is already under way';
   const cost = prospectCost(f);
-  if (!pay(s, cost)) return 'Not enough cash or credit: needs $' + Math.round(cost / 100).toLocaleString();
+  const refused = pay(s, cost, opts.credit);
+  if (refused) return refused;
   startProspect(s, f);
   return null;
 }
@@ -472,10 +488,21 @@ export function repay(s: GameState, amount: number): Result {
   post(s.ledger, { revolver: amount, cash: -amount }, s.cf, 'financing');
   return null;
 }
-export function payTaxes(s: GameState): Result {
+/**
+ * How far the credit line may be drawn before the tick's automatic buying stops using it, in whole cents: 0 for cash only, null for the
+ * whole line. Wages, taxes and whatever else has to be paid are not held back by it. Internal setting: applies from the upcoming tick.
+ */
+export function setAutoCredit(s: GameState, cents: number | null): Result {
+  const bad = orNull(badCredit)(cents);
+  if (bad) return bad;
+  if (cents === null) { delete s.autoCredit; delete s.creditWeek; } else s.autoCredit = cents;
+  return null;
+}
+export function payTaxes(s: GameState, opts: Paying = {}): Result {
   const due = -s.ledger.taxesDuePriorYear;
   if (due <= 0) return 'No prior-year taxes are due';
-  if (!pay(s, due)) return 'Not enough cash or credit';
+  const refused = badPaying(opts) ?? pay(s, due, opts.credit);
+  if (refused) return refused;
   post(s.ledger, { taxesDuePriorYear: due, cash: -due }, s.cf, 'operating');
   if (s.gov) s.gov.taxesReceived += due;
   return null;

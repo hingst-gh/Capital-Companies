@@ -54,6 +54,13 @@ function plenty(tick = 3): GameState {
   return s;
 }
 
+/** Gives one digger ore so that it has a tenth of the realm's week to spare: scarce, whatever it held before. */
+function littleOre(s: GameState): GameState {
+  const c = s.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'M1'))!;
+  give(c, 'M1', Math.floor(s.realmNeeds!.M1! / 10) + (E.parTargets(c, s.tick + 1).get('M1') ?? 0) - (c.inv.M1?.qty ?? 0), 9000, 50);
+  return c;
+}
+
 describe('the first days', () => {
   it('last twelve ticks from the start and belong to people only', () => {
     const s = E.newGame(1);
@@ -239,11 +246,10 @@ describe('source now', () => {
 
   it('takes no local stock of a scarce good, whatever else is on offer', () => {
     const s = mill(), calm = copy(s), week = s.realmNeeds!.M1!;
-    const c = s.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'M1'))!;
-    for (const w of [s, calm]) { const r = w.rivals!.find((x) => E.keyOf(x) === E.keyOf(c))!; give(r, 'M1', Math.floor(week / 10) + (E.parTargets(r, w.tick + 1).get('M1') ?? 0), 9000, 50); }
+    for (const w of [s, calm]) littleOre(w);
     const spare = spareOf(s, 'M1');
     expect(spare).toBeGreaterThan(0);
-    expect(spare).toBeLessThan(week);
+    expect(spare).toBeLessThan(week * K.sourceNowScarceWeeks);
     // Without imports it gets nothing at all of it, and no company's stock or money moves.
     const shut = copy(s);
     for (const id of ['M1', 'E4'] as const) E.setAllowImport(shut, id, false);
@@ -260,6 +266,40 @@ describe('source now', () => {
     const filled = (w: GameState): Record<string, number> => { const out: Record<string, number> = {}; for (const t of w.trades!) if (t.buyer !== 'you' && t.product === 'M1') out[t.buyer] = (out[t.buyer] ?? 0) + t.units; return out; };
     const a = filled(s), b = filled(calm);
     for (const k of Object.keys(b)) expect(a[k] ?? 0).toBeGreaterThanOrEqual(b[k]);
+  });
+
+  it('imports only the coming week\'s need where local stock is withheld, and leaves the rest to the tick', () => {
+    /** With its machines in already, so that what a week takes is known before the press. */
+    const ready = (s: GameState): GameState => { s.facilities[0].machines = [{ n: 3, q: 50, v: 0, d: 0 }]; return s; };
+    const need = (s: GameState): number => E.weeklyNeeds(s, s.tick + 1).get('M1')!;
+    // Little ore about, good and cheap: too scarce to take, and better value than an import.
+    const scarce = ready(mill());
+    littleOre(scarce);
+    // Plenty of it, but one company may take next to nothing before the tick.
+    const share = ready(plenty());
+    share.early = { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: [], took: { M1: { spare: 1000, units: 1000 } } };
+    for (const [s, why] of [[scarce, 'scarce'], [share, 'share']] as const) for (const held of [0, 100, need(s) + 100]) {
+      if (held) give(s, 'M1', held, 9000, 50);
+      const p = E.sourceNowPreview(s), line = p.lines.find((l) => l.product === 'M1')!, stock = E.holdingOf(s, 'M1').qty;
+      expect(line.wanted).toBeGreaterThan(need(s) - stock);
+      expect(line.got).toBe(Math.max(0, need(s) - stock));
+      expect(line.offers.every((o) => o.kind === 'import')).toBe(true);
+      expect(line.leftForTick).toBe(line.wanted - line.got);
+      expect(line.short.map((x) => x.reason)).toEqual([why]);
+      expect(line.short[0].text).toMatch(/left for the tick/);
+    }
+    // Pressed twice, the need is met and nothing more comes in. The tick then buys what was left, from the sellers here.
+    const s = ready(mill());
+    littleOre(s);
+    expect(E.sourceNow(s)).toBeNull();
+    expect(E.sourceNow(s)).toMatch(/left for the tick/);
+    E.advanceTick(s);
+    expect(s.trades!.some((t) => t.buyer === 'you' && t.product === 'M1')).toBe(true);
+    sound(s);
+    // An import that is better value than what companies ask fills the whole order as before, and so does one with nobody else to buy from.
+    const dear = ready(mill());
+    E.policyOf(littleOre(dear), 'M1').askPrice = 10_000_000;
+    for (const w of [dear, ready(mill())]) { const line = E.sourceNowPreview(w).lines.find((l) => l.product === 'M1')!; expect([line.got, line.leftForTick]).toEqual([line.wanted, 0]); }
   });
 
   it('takes at most a tenth of what is to spare in a tick, over all presses, and never past the line', () => {
@@ -290,7 +330,7 @@ describe('source now', () => {
     E.setAllowImport(near, 'M1', false);
     expect(E.sourceNow(near)).toBeNull();
     expect(near.early!.took.M1!.units).toBeGreaterThan(extra - 100);
-    expect(spareOf(near, 'M1')).toBeGreaterThanOrEqual(near.realmNeeds!.M1!);
+    expect(spareOf(near, 'M1')).toBeGreaterThanOrEqual(near.realmNeeds!.M1! * K.sourceNowScarceWeeks);
   });
 
   it('shares an order between sellers at equal value by what they have', () => {

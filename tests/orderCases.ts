@@ -109,37 +109,37 @@ const plain = (...args: unknown[]): Order => ({ args: () => args });
  * `buyback` and `forced` of `resetCompany`. A server must not pass those on.
  */
 export const ORDERS: Record<string, Order | Order[]> = {
-  build: [plain('F18', 0, { district: 'downtown', tenure: 'rent' }), { args: (s) => ['F18', 0, { plotId: s.plots![0].id }] }],
-  upgrade: on('F18'), automate: on('M17'), addFeature: [on('F18', 'computerization'), on('M17', 'machineRoom', 'shipHome')], removeFeature: on('M17', 'shipHome'),
+  build: [plain('F18', 0, { district: 'downtown', tenure: 'rent', credit: 1000_00 }), { args: (s) => ['F18', 0, { plotId: s.plots![0].id }] }],
+  upgrade: on('F18', { credit: 1000_00 }), automate: on('M17', { credit: 1000_00 }), addFeature: [on('F18', 'computerization', undefined, { credit: 1000_00 }), on('M17', 'machineRoom', 'shipHome')], removeFeature: on('M17', 'shipHome'),
   setMachineWant: on('M17', 1), setMachineLimits: on('M17', { minQ: 20, maxPrice: 5_000_000_00 }), setReplaceBelow: on('M17', 30), replaceMachines: on('M17', 1), sellMachine: on('M17'),
-  divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true)], setPeaker: on('E3', true, 5000),
+  divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true, { credit: 1000_00 })], setPeaker: on('E3', true, 5000),
   configure: ['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: true })),
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),
   setBuyLimit: [plain('M17', 'M4', { maxPrice: 1000, minQ: 20 }), plain('C5', 'M17', { maxPrice: 1000, minQ: 20 })], setStockWeeks: plain('M17', 3),
   setShelf: [plain('M17', { markup: 0.3 }), plain('M17', { price: 9000 })], setMarketing: plain('M17', 500_00), setDirect: plain('M17', { on: true, markup: 0.3 }),
   setSell: plain('M17', true), setAllowImport: plain('M17', true),
-  borrow: plain(1000_00), repay: plain(1000_00), inject: [plain(1000_00), { args: () => [100_000_00], listed: true }], payDividend: [plain(1000_00), { args: () => [1000_00], listed: true }],
-  payTaxes: { args: () => [], prepare: (s) => { E.post(s.ledger, { incomeTax: 1000_00, taxesDuePriorYear: -1000_00 }); } },
+  setAutoCredit: plain(1000_00), borrow: plain(1000_00), repay: plain(1000_00), inject: [plain(1000_00), { args: () => [100_000_00], listed: true }], payDividend: [plain(1000_00), { args: () => [1000_00], listed: true }],
+  payTaxes: { args: () => [{ credit: 1000_00 }], prepare: (s) => { E.post(s.ledger, { incomeTax: 1000_00, taxesDuePriorYear: -1000_00 }); } },
   renameCompany: { args: () => ['Some Name'], text: true },
-  buyPlot: [plain(0, 'downtown', 5, 'buy'), plain(0, 'downtown', 5, 'rent')], sellPlot: { args: (s) => [s.plots![0].id] },
+  buyPlot: [plain(0, 'downtown', 5, 'buy', { credit: 1000_00 }), plain(0, 'downtown', 5, 'rent')], sellPlot: { args: (s) => [s.plots![0].id] },
   // The world has a round that waits for its review, which has to be closed before the next.
-  surveyLand: { args: () => [0, 'M1', 2], prepare: (s) => { E.reviewSurvey(s); } },
-  reviewSurvey: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.surveys!.map((x) => ({ id: x.id, tenure }))] })),
-  takeListed: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.listed![0].id, tenure], prepare: (s) => { E.reviewSurvey(s); } })),
+  surveyLand: { args: () => [0, 'M1', 2, { credit: 1000_00 }], prepare: (s) => { E.reviewSurvey(s); } },
+  reviewSurvey: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.surveys!.map((x) => ({ id: x.id, tenure })), { credit: 1000_00 }] })),
+  takeListed: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.listed![0].id, tenure, { credit: 1000_00 }], prepare: (s) => { E.reviewSurvey(s); } })),
   askForPlot: { args: (s) => [s.plots![0].id, 50_000_00] },
-  buyOffer: { args: (s) => [1, s.rivals![0].plots![0].id], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
-  openTerminal: [plain('airport', 1, { levels: 2, tenure: 'rent' }), plain('airport', 1, { levels: 2, tenure: 'buy' })],
-  expandTerminal: { args: (s) => [E.terminalsOf(s)[0].id, 2, 'rent'] }, closeTerminal: { args: (s) => [E.terminalsOf(s)[0].id] },
-  openLane: plain('air', 0, 2), closeLane: { args: (s) => [E.lanesOf(s)[0].id] },
-  issueBond: { args: (s) => [bond(s)] }, callBond: { args: (s) => [s.capital!.bonds[1].id] },
+  buyOffer: { args: (s) => [1, s.rivals![0].plots![0].id, { credit: 1000_00 }], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
+  openTerminal: [plain('airport', 1, { levels: 2, tenure: 'rent' }), plain('airport', 1, { levels: 2, tenure: 'buy', credit: 1000_00 })],
+  expandTerminal: { args: (s) => [E.terminalsOf(s)[0].id, 2, 'rent', { credit: 1000_00 }] }, closeTerminal: { args: (s) => [E.terminalsOf(s)[0].id] },
+  openLane: plain('air', 0, 2, { credit: 1000_00 }), closeLane: { args: (s) => [E.lanesOf(s)[0].id] },
+  issueBond: { args: (s) => [bond(s)] }, callBond: { args: (s) => [s.capital!.bonds[1].id, { credit: 1000_00 }] },
   setBondOrder: { args: () => [{ minCouponBp: 100, worstGrade: 5, minFace: 0, maxFace: 1_000_000_00, maxTerm: F.bondTerms[1], limit: 500_000_00, perIssuer: 200_000_00 }] },
   withdrawOffer: { args: (s) => [s.capital!.offers![0].id], prepare: (s) => { expect(E.issueBond(s, bond(s))).toBeNull(); } },
   sellHeldBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
   buyBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] }, sellBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
-  buyShares: plain('Quiet Co', 100, { confirmTakeover: true }), sellShares: plain('Quiet Co', 50),
+  buyShares: plain('Quiet Co', 100, { confirmTakeover: true, credit: 1000_00 }), sellShares: plain('Quiet Co', 50),
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
-  followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2], listed: true },
+  followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2, { credit: 1000_00 }], listed: true },
   enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00),
   finishNow: [{ args: (s) => [{ kind: 'feature', id: at(s, 'M17').id, feature: 'shipHome' }], prepare: welcome }, { args: (s) => [{ kind: 'building', id: at(s, 'F18').id }], prepare: (s) => { welcome(s); at(s, 'F18').buildTicksLeft = 3; } }],
   sourceNow: [plain({ credit: 1000_00 }), { args: () => [], prepare: (s) => { welcome(s); at(s, 'M17').machineWant = 3; } }],
@@ -151,6 +151,7 @@ export const NOT_ORDERS = [
   'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'surveyBlock',
   'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the seller by number in `buyOffer`
   'injectForShares', 'payDividendProRata', // steps of `inject` and `payDividend`, which check the amount
+  'pay', // the step of every purchase that moves the money; the orders check the credit allowed
   'sellToBidder', // off (`F.aiTakeovers`); tested by itself below
 ];
 

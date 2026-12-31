@@ -28,6 +28,7 @@ import { isCrop, isExtraction } from '../src/engine/physical.ts';
 import { cloneWorld } from '../src/engine/realm.ts';
 import { averageMid, fairValue, listingOf } from '../src/engine/shares.ts';
 import { SPANS } from '../src/engine/skills.ts';
+import { wholeLine } from '../src/engine/paying.ts';
 import { blankCompany } from '../src/engine/state.ts';
 import type { GameState } from '../src/engine/state.ts';
 import { repayTakeoverLoan } from '../src/engine/takeover.ts';
@@ -96,7 +97,7 @@ function buyStake(s: GameState): void {
   const x = listingOf(s, NAME)!, half = Math.floor(x.shares / 2);
   while (x.held.personal <= half) {
     delete x.bought;
-    const n = Math.min(Math.floor(F.buyPerTick * x.shares), half - x.held.personal) || 1, wrong = buyShares(s, NAME, n, { confirmTakeover: true });
+    const n = Math.min(Math.floor(F.buyPerTick * x.shares), half - x.held.personal) || 1, wrong = buyShares(s, NAME, n, { confirmTakeover: true, ...wholeLine(s) });
     if (wrong) throw new Error(wrong);
     if (!s.rivals!.some((c) => c.ai!.name === NAME)) return;
     x.pressure *= 1 - F.pressureDecay;
@@ -111,13 +112,13 @@ function setLoad(s: GameState, want: number, load: () => number = () => complexi
 /** The bot's staffing, pricing and upkeep with no expansion: it cannot see the company's cash, so it finds nothing it can afford. */
 const hands = strategies.manager(false, () => false);
 function week(s: GameState, settle: boolean): void {
-  if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) payTaxes(s);
+  if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) payTaxes(s, wholeLine(s));
   const { cash } = s.ledger;
   s.ledger.cash = 0; hands(s); s.ledger.cash = cash;
   for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
   // As the bot's own runner does: ship to homes, hold the soil, find the next deposit in time.
   for (const f of s.facilities) {
-    if (f.features && f.buildTicksLeft === 0 && featureFits(f.recipe, 'shipHome') && !f.features.some((x) => x.id === 'shipHome') && f.features.length < featureSlots(f.level)) addFeature(s, f.id, 'shipHome');
+    if (f.features && f.buildTicksLeft === 0 && featureFits(f.recipe, 'shipHome') && !f.features.some((x) => x.id === 'shipHome') && f.features.length < featureSlots(f.level)) addFeature(s, f.id, 'shipHome', undefined, wholeLine(s));
     if (isCrop(f.recipe)) f.soilFloor ??= f.site;
     if (isExtraction(f.recipe)) f.autoProspect ??= true;
   }
@@ -167,7 +168,7 @@ function run(job: Job): Out {
     for (let i = 0, misses = 0; misses < kinds.length; i++) {
       const { recipe, city } = kinds[i % kinds.length], id = recipe as ProductId;
       const cost = Math.round(nextBuildCost(s, id, city, { tenure: 'rent' }) / (1 - K.restoreCostShareOfCapex)) + (isStore(id) ? shelfStockCost(id) : 0);
-      if (cost <= left && cost <= s.ledger.cash && build(s, id, city, { tenure: 'rent' }) === null) { left -= cost; spent += cost; misses = 0; } else misses++;
+      if (cost <= left && cost <= s.ledger.cash && build(s, id, city, { tenure: 'rent', ...wholeLine(s) }) === null) { left -= cost; spent += cost; misses = 0; } else misses++;
     }
   }
   if (job.arm !== 'c') interest(r);

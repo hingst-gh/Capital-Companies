@@ -264,7 +264,7 @@ function emptyCompany(s: GameState): void {
   s.exceptions = [];
   s.lastAdminRate = 0;
   s.frozen = false;
-  delete s.ahead;
+  delete s.ahead; delete s.creditWeek;
   // Purchases since the last tick stay on the week's list of sales, and still count toward what one company may take of a product.
   if (s.early) s.early = { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: s.early.trades, took: s.early.took };
 }
@@ -368,6 +368,7 @@ export function startAgain(s: GameState): number {
   s.personal = { cash: K.startingPersonalCash, invested: 0, dividends: 0 };
   s.companyName = DEFAULT_COMPANY_NAME;
   delete s.surveyLimit; // a founder's own, so a new one has the ordinary limit
+  s.autoCredit = K.autoCreditStart;
   s.history = [];
   startFounder(s);
   ensureCapital(s);

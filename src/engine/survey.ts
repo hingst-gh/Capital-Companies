@@ -20,7 +20,9 @@ import { buildCostCents, tunedRecipes } from '../data/balance.ts';
 import { LAND, homeDistrict, landUnits } from '../data/land.ts';
 import { climateYield, defaultTenure, quoteLand } from './districts.ts';
 import type { LandQuote } from './districts.ts';
-import { buyPlot, landError, pay, shortOf, writeOffFee } from './land.ts';
+import { buyPlot, landError, writeOffFee } from './land.ts';
+import { badPaying, pay } from './paying.ts';
+import type { Paying } from './paying.ts';
 import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
@@ -139,8 +141,8 @@ export function surveyBlock(s: GameState): string | null {
   return !s.surveys?.length ? null : wait > 0 ? `A survey is under way: ${wait} wk left` : 'Review the finds of your last survey first';
 }
 /** Orders a round of searches. The fee is paid now and is held as an asset, an equal part on each plot, until the round is reviewed. */
-export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1): string | null {
-  const wrong = badCity(s, city) ?? badProduct(id);
+export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1, opts: Paying = {}): string | null {
+  const wrong = badCity(s, city) ?? badProduct(id) ?? badPaying(opts);
   if (wrong) return wrong;
   if (!canSurvey(id)) return 'Only farmland and deposits can be surveyed';
   if (!Number.isInteger(plots) || plots < 1) return 'Enter how many plots to survey';
@@ -148,7 +150,8 @@ export function surveyLand(s: GameState, city: number, id: ProductId, plots = 1)
   if (plots > limit) return `A round can hold ${limit} plot${limit > 1 ? 's' : ''} at most`;
   const cost = surveyCost(id, plots); // adds up plot by plot, so only once the number is known to be small
   if (busy) return busy;
-  if (!pay(s, cost)) return shortOf(cost);
+  const refused = pay(s, cost, opts.credit);
+  if (refused) return refused;
   post(s.ledger, { surveys: cost, cash: -cost }, s.cf, 'investing');
   s.nextSurveyId ??= 1;
   s.surveys ??= [];
@@ -182,14 +185,14 @@ export function reviewCost(s: GameState, takes: { id: number; tenure: Tenure }[]
  * plot taken is like any other from then on: taxed while idle, and back to the city after a year. All or nothing: when the
  * money does not reach, the round stays open.
  */
-export function reviewSurvey(s: GameState, takes: { id: number; tenure: Tenure }[] = []): string | null {
-  const wrong = badList(takes, { id: badNumber, tenure: badTenure }), finds = surveyFinds(s);
+export function reviewSurvey(s: GameState, takes: { id: number; tenure: Tenure }[] = [], opts: Paying = {}): string | null {
+  const wrong = badList(takes, { id: badNumber, tenure: badTenure }) ?? badPaying(opts), finds = surveyFinds(s);
   if (wrong) return wrong;
   if (!finds.length) return s.surveys?.length ? surveyBlock(s) : 'No survey to review';
   if (new Set(takes.map((t) => t.id)).size !== takes.length || takes.some((t) => !finds.some((x) => x.id === t.id))) return 'No such find';
   for (const t of takes) { const x = finds.find((y) => y.id === t.id)!, bad = landError(s, x.city, homeDistrict(x.recipe), t.tenure); if (bad) return bad; }
-  const cost = reviewCost(s, takes);
-  if (!pay(s, cost)) return shortOf(cost);
+  const refused = pay(s, reviewCost(s, takes), opts.credit);
+  if (refused) return refused;
   for (const t of takes) {
     const x = finds.find((y) => y.id === t.id)!, bad = takeFind(s, x, t.tenure);
     if (bad) throw new Error(`Review went wrong after it was paid for: ${bad}`);
@@ -200,8 +203,8 @@ export function reviewSurvey(s: GameState, takes: { id: number; tenure: Tenure }
   return null;
 }
 /** Buys or rents the land of a find at today's price and notes on the plot what is there. */
-function takeFind(s: GameState, x: { city: number; recipe: ProductId; grade: number; reserve?: number }, tenure: Tenure): string | null {
-  const bad = buyPlot(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1), tenure);
+function takeFind(s: GameState, x: { city: number; recipe: ProductId; grade: number; reserve?: number }, tenure: Tenure, opts: Paying = {}): string | null {
+  const bad = buyPlot(s, x.city, homeDistrict(x.recipe), landUnits(x.recipe, 1), tenure, opts);
   if (bad) return bad;
   s.plots!.at(-1)!.find = { recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }) };
   return null;
@@ -239,10 +242,10 @@ export function listFind(s: GameState, x: { city: number; recipe: ProductId; gra
  * Takes a find from the list at the normal land price, bought or rented. The realm has one company that can ask for it, so it is
  * settled at once. With several, offers would be gathered for the week and handed here: the highest, and of equal ones the earliest.
  */
-export function takeListed(s: GameState, id: number, tenure: Tenure = defaultTenure()): string | null {
+export function takeListed(s: GameState, id: number, tenure: Tenure = defaultTenure(), opts: Paying = {}): string | null {
   const x = s.listed?.find((y) => y.id === id);
   if (!x) return 'No longer on the list';
-  const bad = takeFind(s, x, tenure);
+  const bad = takeFind(s, x, tenure, opts);
   if (bad) return bad;
   s.listed = s.listed!.filter((y) => y !== x);
   return null;

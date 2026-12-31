@@ -288,6 +288,15 @@ export interface EarlyWeek {
   /** By product: what other companies had to spare before this company's first early purchase, and how much of it it has taken, in milli-units. */
   took: Partial<Record<ProductId, { spare: number; units: number }>>;
 }
+/** One week of a company that limits what automations may borrow. All in cents. */
+export interface CreditWeek {
+  /** What automations would have bought and could not pay for within the limit. */
+  short: number;
+  /** Drawn on the credit line this week for what automations bought, and for what had to be paid: wages, power, freight, rent, overhead, interest. */
+  auto: number; fixed: number;
+  /** All that automations have drawn and that is still owed. */
+  owed: number;
+}
 /** What one building made before its week, after Source Now (see quickstart.ts). The tick puts the inputs back and makes the goods in the ordinary way. */
 export interface AheadBatch {
   facility: number; product: ProductId; city: number;
@@ -300,7 +309,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 6;
+export const SAVE_SCHEMA = 7;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -323,6 +332,13 @@ export interface GameState {
    * a game on one device has no server, so it stands here.
    */
   account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number };
+  /**
+   * How far the credit line may be drawn, in cents, before the tick's automatic buying (stock, machines, repairs, soil, software, ads) stops
+   * using it and spends cash only. Unset means the whole line. What has to be paid may always use all of it.
+   */
+  autoCredit?: number;
+  /** What the last week did under that limit. Only while one is set. */
+  creditWeek?: CreditWeek;
   /** Trades made since the last tick, which the coming tick counts. */
   early?: EarlyWeek;
   /** Goods made since the last tick, at most one week's at each building, which the coming tick takes back. */
@@ -439,7 +455,7 @@ export interface GameState {
   trades?: Trade[];
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number; /** What automations may draw on the credit line (`GameState.autoCredit`). `K.autoCreditStart` for a real player. */ autoCredit?: number } = {}): GameState {
   const s: GameState = {
     schema: SAVE_SCHEMA,
     tick: 0,
@@ -462,6 +478,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     exceptions: [],
     parTicks: K.parTicks,
     lastAdminRate: 0,
+    ...(opts.autoCredit === undefined ? {} : { autoCredit: opts.autoCredit }),
   };
   ensureDistricts(s);
   startFounder(s, opts);

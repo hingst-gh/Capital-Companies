@@ -486,4 +486,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
 - [x] Complete wipe of the account, once in 120 ticks; saves of version 6
 - [ ] Screens for all of it
-- [ ] Other purchases between ticks still use the credit line without asking
+- [x] Every purchase between ticks spends cash only unless the player allows an amount of credit (`src/engine/paying.ts`, `tests/paying.test.ts`)
+- [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 7
+- [x] Source Now holds back half a week of a scarce good, and imports in its place cover the coming week only
+- [ ] Screens: ask for credit on every purchase, and set the automations' limit on the Funding screen

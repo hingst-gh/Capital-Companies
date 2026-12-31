@@ -534,6 +534,8 @@ export interface Estimate {
   roic: number; quality: number;
   /** True when local household demand, not the building, limits what it can sell. */
   demandLimited: boolean;
+  /** For a player's good no computer-run company makes: the share over the going price it can ask until one does. Not in `weeklyRevenue`. */
+  earlyPremium?: number;
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
@@ -602,7 +604,11 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // what all its stores kept, computer-run ones on their thinner markup included, and a store's own quality draws shoppers
   // but adds nothing to the price of the goods, so neither is a guide to it.
   const kept = isStore(recipe) && !s.ai ? storeMargin?.(s, recipe, city) ?? null : null;
-  const weeklyRevenue = kept !== null ? units * kept : units * priceIn(s, recipe, city) * (s.ai ? 1 : makerPremium(s, recipe)) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' || isStore(recipe) ? 1 : qualityMult(recipe, quality));
+  // The premium a player can ask while no computer-run company makes the good ends when one enters, long before the building
+  // has paid for itself. So revenue here is at the going price, the lasting return, and the premium is only reported beside it.
+  // Before a realm's first week closes its list of makers is not drawn up yet, so the computer-run companies are looked through instead.
+  const early = s.ai || (!s.realmMakers && companiesOf(worldOf(s)).some((c) => c.ai && c.facilities.some((f) => f.recipe === recipe))) ? 0 : makerPremium(s, recipe) - 1;
+  const weeklyRevenue = kept !== null ? units * kept : units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' || isStore(recipe) ? 1 : qualityMult(recipe, quality));
   let materials = 0;
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
@@ -655,7 +661,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
   const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
   return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
-    stock, roic: (afterTax * K.ticksPerYear) / (capex + stock), quality, demandLimited };
+    stock, roic: (afterTax * K.ticksPerYear) / (capex + stock), quality, demandLimited, ...(early > 0 ? { earlyPremium: early } : {}) };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

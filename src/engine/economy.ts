@@ -19,6 +19,7 @@ import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, isConsumerPro
 import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewKept, crewOf, staffPctOf } from './company.ts';
+import { companiesOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 
 type Tier3 = [number, number, number];
@@ -185,7 +186,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
   const neutral = K.governmentShare + K.otherEmployersShare;
   s.econ = s.cities.map((city) => {
     const want: Tier3 = [0, 0, 0];
-    const all = [s, ...(s.rivals ?? [])];
+    const all = companiesOf(s);
     const mine = all.flatMap((c) => c.facilities.filter((f) => (f.city ?? 0) === city.id));
     const playerWant: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);

@@ -11,6 +11,7 @@ import { isCrop } from './physical.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureGround } from './survey.ts';
+import { linkWorld } from './realm.ts';
 import { companiesOf, linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -96,6 +97,7 @@ export function checkSchema(s: { schema?: unknown }): number {
 export function upgradeSave(s: GameState): GameState {
   for (let n = checkSchema(s); n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
   linkRealm(s); // a save leaves out what computer-run companies share with the player
+  linkWorld(s);
   return s;
 }
 

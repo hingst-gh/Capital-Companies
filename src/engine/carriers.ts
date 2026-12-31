@@ -16,6 +16,7 @@ import type { LaneMode } from '../data/transport.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { distanceKm } from '../data/cities.ts';
 import { post } from './ledger.ts';
+import { computersOf } from './realm.ts';
 import type { GameState, Holding } from './state.ts';
 import { qualityMult } from './market.ts';
 import { blockCost, capacityOf, creditAvailable, setLaneWorth } from './company.ts';
@@ -214,8 +215,8 @@ export function settleHaul(s: GameState, runs: CarrierRun[]): void {
  */
 export function carrierStep(s: GameState): void {
   const book = s.haul, last = book?.last;
-  if (!book || !last || !s.rivals?.length || (s.tick + 1) % K.ticksPerMonth !== 0) return;
-  const carriers = s.rivals.filter((r) => depots(r).length > 0).sort((a, b) => b.ledger.cash - a.ledger.cash);
+  if (!book || !last || (s.tick + 1) % K.ticksPerMonth !== 0) return;
+  const carriers = computersOf(s).filter((r) => depots(r).length > 0).sort((a, b) => b.ledger.cash - a.ledger.cash);
   if (!carriers.length) return;
   const gap = last.landUnits * TRANSPORT.aiCoverage - last.hauledUnits;
   if (gap > 0 && carriers.every((c) => depots(c).every((f) => f.lastUtil > 0.9)) && carrierAsk(carriers[0]).score <= publicRate()) {

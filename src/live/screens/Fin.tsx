@@ -1,6 +1,7 @@
 /** FIN: our own statements and taxes. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
 import { buildingName, productName, rules } from '../catalog.ts';
+import { useDesktop } from '../desktop.ts';
 import { MONTHS, bare, clean, count, many, one, pct, usd } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
@@ -69,6 +70,32 @@ export function periodOf(v: PlayerView, report: Report, versus: Versus): Period 
   if (!p.current) return { cur: toDate, cmp: null, label: 'to date', cmpLabel: '', closed: false, longer: false };
   const cmp = versus === 'prior' ? p.prior : versus === 'yoy' ? p.yearAgo : year.current, longer = versus === 't12m';
   return { cur: p.current, cmp, label: periodLabel(p.current.toTick, report), cmpLabel: !cmp ? '' : longer ? 'Last 12M' : periodLabel(cmp.toTick, report), closed: true, longer };
+}
+/** On a desktop every period the server sent stands beside the chosen one: the one before it, a year earlier and the last 12 months. A balance has no 12 months. */
+function besides(v: PlayerView, report: Report, tab: 'IS' | 'BS' | 'CF'): { label: string; st: Statement }[] {
+  const { [report]: p, year } = v.me.money.statements, more: { label: string; st: Statement }[] = [];
+  for (const st of [p.prior, p.yearAgo]) if (st && !more.some((x) => x.st.toTick === st.toTick)) more.push({ label: periodLabel(st.toTick, report), st });
+  if (report !== 'year' && tab !== 'BS' && year.current) more.push({ label: 'Last 12M', st: year.current });
+  return more;
+}
+const MARGINS: [string, (i: Statement['income']) => number][] = [['Gross margin', (i) => i.grossProfit], ['Operating margin', (i) => i.ebit], ['Net margin', (i) => i.netIncome]];
+/** The statement over several periods, for a desktop. The change is the one that VERSUS asks for. */
+function WideStatement({ tab, c, more, help, setHelp }: { tab: 'IS' | 'BS' | 'CF'; c: Period; more: { label: string; st: Statement }[]; help: string | null; setHelp: (line: string) => void }) {
+  const delta = c.cmp !== null && !c.longer, sales = c.cur.income.revenue, part = tab === 'IS' && sales > 0, n = 1 + more.length + (delta ? 1 : 0) + (part ? 1 : 0), w = 72 / n;
+  const cols: [string, number][] = [['Line', 28], [c.closed ? 'Current' : 'To date', w], ...(delta ? [[`vs ${c.cmpLabel}`, w] as [string, number]] : []), ...more.map((m): [string, number] => [m.label, w])];
+  const margin = (i: Statement['income'], of: (i: Statement['income']) => number): number | null => (i.revenue ? of(i) / i.revenue : null);
+  return (
+    <div className="stmt wide-stmt"><Table cols={part ? [...cols, ['% of sales', w]] : cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
+      const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = delta ? change(a, b) : null, rest = more.map((m) => get(m.st));
+      if (hideZero && a === 0 && rest.every((x) => x === 0)) return null;
+      return <Row key={label} bold={bold} sel={help === label} tap={GLOSSARY[label] ? () => setHelp(label) : undefined} head={sub ? { text: <span className="in">{label}</span> } : label}
+        cells={[bare(a), ...(delta ? [{ text: d === null ? '' : pct(d, 1, true), tone: d === null || Math.abs(d) < 0.0005 ? '' : (costUp ? Math.abs(a) > Math.abs(b) : a < b) ? 'bad' : 'good' }] : []), ...rest.map((x) => ({ text: bare(x), tone: 'sub' })), ...(part ? [{ text: pct(a / sales), tone: 'sub' }] : [])]} />;
+    })}</Table>
+    {part && <><Sec title="Margins" right="share of sales" /><Table cols={[...cols, ['', w]]}>{MARGINS.map(([label, of]) => {
+      const a = margin(c.cur.income, of), b = c.cmp && margin(c.cmp.income, of), d = a !== null && b !== null ? a - b : null;
+      return <Row key={label} head={label} cells={[pct(a), ...(delta ? [{ text: d === null ? '' : pct(d, 1, true).replace('%', ' pt'), tone: d === null || Math.abs(d) < 0.0005 ? '' : d < 0 ? 'bad' : 'good' }] : []), ...more.map((m) => ({ text: pct(margin(m.st.income, of)), tone: 'sub' })), '']} />;
+    })}</Table></>}</div>
+  );
 }
 function cfoRead({ cur, cmp, longer }: Period): string {
   const i = cur.income, p = cmp?.income;
@@ -167,10 +194,10 @@ function EmptyLand({ v }: { v: PlayerView }) {
 }
 function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerView; tab: 'IS' | 'BS' | 'CF'; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; help: string | null; setHelp: (line: string) => void; c: Period }) {
   const i = c.cur.income, p = c.cmp?.income, om = i.revenue ? i.ebit / i.revenue : null, before = p?.revenue ? p.ebit / p.revenue : null, names = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
-  const cols: [string, number][] = c.cmp ? [['Line', 35], ['Current', 23], [c.cmpLabel, 23], ['Δ', 19]] : [['Line', 60], [c.closed ? 'Current' : 'To date', 40]];
+  const wide = useDesktop(), cols: [string, number][] = c.cmp ? [['Line', 35], ['Current', 23], [c.cmpLabel, 23], ['Δ', 19]] : [['Line', 60], [c.closed ? 'Current' : 'To date', 40]];
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+      <div className="fin-pick" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
         <div><div className="lbl" style={{ marginBottom: 4 }}>Report</div><Choice label="Report" value={prefs.report ?? 'month'} set={(report) => setPrefs({ report })} options={[['month', 'MONTH'], ['quarter', 'QTR'], ['year', 'YEAR']]} /></div>
         <div><div className="lbl" style={{ marginBottom: 4 }}>Versus</div><Choice label="Versus" value={prefs.versus ?? 'prior'} set={(versus) => setPrefs({ versus })} options={[['prior', 'PRIOR'], ['t12m', 'T12M'], ['yoy', 'YR / YR']]} /></div>
       </div>
@@ -181,12 +208,12 @@ function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerVi
         <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax) : 'n/a'} sub="accrued" />
       </div>
       <Sec title={`${names[tab]} · ${c.closed ? 'current' : 'to date'}`} right={tab === 'IS' && <button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />
-      <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
+      {wide ? <WideStatement tab={tab} c={c} more={besides(v, prefs.report ?? 'month', tab)} help={help} setHelp={setHelp} /> : <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
         const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = c.cmp && !c.longer ? change(a, b) : null;
         if (hideZero && a === 0 && b === 0) return null;
         const delta: Cell = { text: d === null ? '' : pct(d, 1, true), tone: d === null || Math.abs(d) < 0.0005 ? '' : (costUp ? Math.abs(a) > Math.abs(b) : a < b) ? 'bad' : 'good' };
         return <Row key={label} bold={bold} sel={help === label} tap={GLOSSARY[label] ? () => setHelp(label) : undefined} head={sub ? { text: <span className="in">{label}</span> } : label} cells={c.cmp ? [bare(a), bare(b), delta] : [bare(a)]} />;
-      })}</Table></div>
+      })}</Table></div>}
       {!c.cmp && <div className="pad muted" style={{ fontSize: 11.5 }}>No comparison period yet for this choice.</div>}
       {tab === 'BS' && <EmptyLand v={v} />}
       {tab === 'IS' && prefs.notes && <ExecRead role="CFO" text={cfoRead(c)} />}

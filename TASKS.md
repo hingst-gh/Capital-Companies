@@ -575,6 +575,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
 
+### Desktop layout of the live app (2027-01-01)
+- [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
+- [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
+
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
 - [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)
 - [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players

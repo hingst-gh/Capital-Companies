@@ -44,7 +44,8 @@ Each page is a `HelpPage` in `pages/`. `brief.ts` is the pattern. The keys, titl
 - Inform, never direct: no "you should", no advice on what to buy.
 - No digits at all, and no rates, limits, prices or numbers of weeks in words either. The live app may not give away how the game is tuned.
 - No em-dashes. Names as the screens print them: BRIEF, OPS, MKTS, FIN, ME, The OpsX, EXEC NOTES.
-- Do not say where on the screen something is ("at the bottom", "the row below"). A layout for wide screens is coming, and the box shows it anyway.
+- Do not say where on the screen something is ("at the bottom", "the row below"). The live app has another layout on wide screens, and the box shows it anyway.
+- Write "tap". On a wide screen the live app shows it as "click".
 - Look the facts up in the code before writing them. The two apps differ in places: a list may open something in one and only be read in the other.
 
 `tests/help.test.ts` checks digits, dashes, empty texts and doubled keys and ids.

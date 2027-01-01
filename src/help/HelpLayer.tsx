@@ -28,6 +28,9 @@ const WHEN: Record<When, string> = { setup: 'To set up', visit: 'Each visit', so
 const unknownPage = (key: string): HelpPage => ({ key, title: key.replace('/', ' · ').toUpperCase(), intro: 'This page has no help yet.', steps: [] });
 const pageFor = (key: string): { key: string; title: string; intro: string; steps: (HelpStep & Partial<TourStep>)[] } => (helpMode() === 'tour' ? WELCOME : pageOf(key) ?? pageOf(key.split('/')[0]) ?? unknownPage(key));
 
+/** The texts say "tap". In the live app's layout for wide screens the same is done with a mouse. */
+const clicks = (text: string): string => text.replace(/\b([Tt])ap(s|ping|ped)?\b/g, (_, t: string, end: string = '') => (t === 'T' ? 'Click' : 'click') + end.replace('p', ''));
+
 /** The "?" beside the gear. It stays in reach while a window is open. */
 export function HelpButton() {
   const on = useHelpMode() !== 'off';
@@ -141,6 +144,7 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
   // An example can be pointed at once it is drawn.
   useLayoutEffect(() => { if (step && scene.example) show(step); }, [scene.example?.name]);
 
+  const say = app === 'live' && matchMedia('(min-width: 1024px)').matches ? clicks : (text: string) => text;
   // The page of a building has no tab, and is passed over while there is no building.
   const next = stepFrom(shown, step?.id ?? null, 1), after = tour || scene.window ? [] : pagesAfter(PAGES, page.key, app).filter((p) => p.key !== BUILDING || scene.building), ends = next === 'end';
   const forward = () => go(async () => {
@@ -154,7 +158,7 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
   const among = step?.chapter ? shown.filter((s) => s.chapter === step.chapter) : shown;
   return (
     <>
-      {scene.example && <Example key={scene.example.name} name={scene.example.name} style={{ left: scene.example.left, top: scene.example.top, width: scene.example.width, height: scene.example.height }} />}
+      {scene.example && <Example key={scene.example.name} name={scene.example.name} say={say} style={{ left: scene.example.left, top: scene.example.top, width: scene.example.width, height: scene.example.height }} />}
       {scene.boxes.map((b) => {
         const n = among.findIndex((s) => s.id === b.id), on = b.id === step?.id;
         // The places of the tour lie within each other, so only the one it speaks of is drawn.
@@ -165,12 +169,12 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
         <div className="help-text" aria-live="polite">
           {step ? <>
             <b>{step.title}{step.when && <span className={'tag ' + (step.when === 'visit' ? 'amber' : 'muted')}>{WHEN[step.when]}</span>}</b>
-            <p>{missed ? step.missing ?? step.what : step.what}</p>
-            <p><span className="lbl amber">Why</span> {step.why}</p>
+            <p>{say(missed ? step.missing ?? step.what : step.what)}</p>
+            <p><span className="lbl amber">Why</span> {say(step.why)}</p>
           </> : <>
-            <p>{page.intro}</p>
-            {waits && <p>{waits}</p>}
-            <p className="muted">{tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'CLOSE takes you back to it.'}</p>
+            <p>{say(page.intro)}</p>
+            {waits && <p>{say(waits)}</p>}
+            <p className="muted">{say(tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'CLOSE takes you back to it.')}</p>
           </>}
         </div>
         <div className="df">

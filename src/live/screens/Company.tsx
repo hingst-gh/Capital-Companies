@@ -25,7 +25,7 @@ export function WithCompany({ children, ...p }: PageProps & { children: (open: O
   return (
     <>
       {at && <CompanyPage key={at.id} {...p} id={at.id} from={at.from} back={() => setAt(null)} />}
-      <div style={{ display: at ? 'none' : 'contents' }}>{children((id, from) => setAt({ id, from }))}</div>
+      <div className={at ? 'under' : undefined} style={{ display: at ? 'none' : 'contents' }}>{children((id, from) => setAt({ id, from }))}</div>
     </>
   );
 }
@@ -102,7 +102,7 @@ export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start 
             : got.st ? <StatementTab tab={tab} st={got.st} s={s} b={b} line={line} explain={setLine} /> : <p className="pad sub">{got.said || 'Loading the statements…'}{got.retry && <button className="btn" style={{ display: 'block', marginTop: 10 }} onClick={got.retry}>TRY AGAIN</button>}</p>}
         </div>
         {line && tab !== 'SUMMARY' && got.st && <LineNote line={line} onClose={() => setLine(null)} />}
-        {!mine && !s.worthless && <div style={{ flex: 'none' }}>
+        {!mine && !s.worthless && <div className="over-nav" style={{ flex: 'none' }}>
           <div className="co-hold">
             <div>{held > 0 ? <><span>You hold <span className="mono">{fewShares(held)}</span> share{fewShares(held) === '1' ? '' : 's'}</span><small>{partText(over(held, s.sharesNow))} · {money(s.priceNow === null ? null : (s.priceNow * held) / 1000)}</small></> : <span>You hold none</span>}</div>
             <button className="btn" disabled={held <= 0} onClick={() => setOrder('sell')}>SELL</button><button className="btn go" onClick={() => setOrder('buy')}>BUY</button>

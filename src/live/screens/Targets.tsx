@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { unitOf } from '../catalog.ts';
 import { SettingsNote, Switch } from '../controls.tsx';
+import { useTap } from '../desktop.ts';
 import { money } from '../format.ts';
 import { preview } from '../preview.ts';
 import { SETTINGS, chosen } from '../setting.ts';
@@ -23,14 +24,14 @@ export const hasTargets = (v: PlayerView, only?: string): boolean => v.me.buying
 
 /** `only`: the part of one building type, for its own page. `first`: a store and its good, C3:F15, whose window is open. */
 export function StockTargets({ v, only, chosen: first }: { v: PlayerView; only?: string; chosen?: string }) {
-  const [open, setOpen] = useState(first ?? null), { stock } = v.me, auto = byItself(v), rows = only ? stock.rows.filter((r) => r.user === only) : stock.rows, row = rows.find((r) => `${r.user}:${r.good}` === open);
+  const tap = useTap(), [open, setOpen] = useState(first ?? null), { stock } = v.me, auto = byItself(v), rows = only ? stock.rows.filter((r) => r.user === only) : stock.rows, row = rows.find((r) => `${r.user}:${r.good}` === open);
   if (!hasTargets(v, only)) return null;
   return (
     <>
       <div id="stock-targets"><Sec title="Stock targets" right={auto ? 'set automatically' : only ? 'for all of this kind' : 'what stores and services hold'} /></div>
       {!only && <><SettingsNote /><div className="rows"><Switch v={v} of={SETTINGS.stockAuto()} name={WORDS.auto} idle={!stock.autoAllowed} get={(x) => x && stock.autoAllowed} notes={[stock.autoAllowed ? WORDS.does : WORDS.closed]} /></div></>}
       {rows.length === 0 ? <p className="sub pad">{WORDS.none}</p> : <TargetTable rows={rows} names={NAMES} to={(r) => targetOf(v, r)} auto={auto} open={(r) => setOpen(`${r.user}:${r.good}`)} alone={!!only} />}
-      {!only && rows.length > 0 && <p className="sub pad">{auto ? WORDS.on : WORDS.hint}</p>}
+      {!only && rows.length > 0 && <p className="sub pad">{auto ? WORDS.on : WORDS.hint.replace('Tap', tap)}</p>}
       {row && <TargetWindow key={open} v={v} row={row} auto={auto} onClose={() => setOpen(null)} />}
     </>
   );

@@ -43,32 +43,34 @@ const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n ==
 const sentence = (s: string): string => `${s[0].toUpperCase()}${s.slice(1)}.`;
 
 const return10 = goal(
-  { id: 'return-10', title: 'Return of one building', words: '10% a year for a single standalone building', said: UNDATED, target: 0.1, whose: 'owner', unit: 'share' },
+  { id: 'return-10', title: 'Return of one building', words: '10% should be before overhead, but willing to change based on balance and tuning', said: '2027-01-01', target: 0.1, whose: 'owner', unit: 'share' },
   (records, K) => {
     const rec = lastOf(records, (r) => r.buildings.length > 0);
     if (!rec) return nothing('No building results in these records.');
     const target = 0.1, by = new Map<string, number[]>();
     let n = 0;
-    // A building's own result leaves out company overhead, interest and income tax, and the 10% is meant after them. Each
-    // company's buildings are scaled by what the company kept of their combined result over the same year (1 where unknown).
-    const then = records.find((r) => r.tick >= rec.tick - YEAR && r.tick < rec.tick), kept = new Map<string, number>();
+    // The target is meant before company overhead (owner, 2027-01-01), so a building is judged on its own result: output less
+    // its materials, wages, upkeep, depreciation, property tax and rent, before admin overhead, interest and income tax.
+    // Beside it, as information, the same buildings after what their company kept of their combined result over the year.
+    const then = records.find((r) => r.tick >= rec.tick - YEAR && r.tick < rec.tick), kept = new Map<string, number>(), net = new Map<string, number[]>();
     if (then) for (const c of rec.companies) {
       const was = then.companies.find((x) => x.key === c.key), made = rec.buildings.filter((b) => b.companyKey === c.key).reduce((a, b) => a + b.contributionYear, 0);
       if (was && made > 0) kept.set(c.key, Math.max(-2, Math.min(1, ((c.netIncome - was.netIncome) * YEAR) / (rec.tick - then.tick) / made)));
     }
-    const after = rec.buildings.some((b) => kept.has(b.companyKey));
     for (const b of rec.buildings) {
       if (b.ageTicks < K.minBuildingAge || b.book <= 0 || b.ticksCovered <= 0) continue;
       n++;
-      const r = (b.contributionYear * (kept.get(b.companyKey) ?? 1)) / b.book, a = by.get(b.recipe);
+      const r = b.contributionYear / b.book, a = by.get(b.recipe), k = kept.get(b.companyKey);
       if (a) a.push(r); else by.set(b.recipe, [r]);
+      if (k !== undefined) { const m = net.get(b.recipe); if (m) m.push(r * k); else net.set(b.recipe, [r * k]); }
     }
     if (!n) return nothing(`No building is ${K.minBuildingAge} weeks old yet.`);
     const each = [...by].map(([id, rs]) => ({ label: productName(id), value: median(rs) }));
     const value = median(each.map((x) => x.value)), off = (v: number): number => Math.abs(v - target) - 1e-9;
     const inside = each.filter((x) => off(x.value) <= K.returnTolerance).length, far = each.filter((x) => off(x.value) > 2 * K.returnTolerance).length;
     const rest = { value, target, sample: n, ...worst(each.filter((x) => off(x.value) > K.returnTolerance), off) };
-    const seen = `${count(n, 'building')} of ${count(each.length, 'kind')} earned a middle ${pct(value)} a year ${after ? 'after its share of company overhead, interest and income tax' : 'before company overhead, interest and income tax'}`;
+    const afterAll = net.size ? `; after all of those the same buildings kept ${pct(median([...net.values()].map((rs) => median(rs))))}` : '';
+    const seen = `${count(n, 'building')} of ${count(each.length, 'kind')} earned a middle ${pct(value)} a year before all company overhead (selling and general costs and the admin charge), interest and income tax${afterAll}`;
     if (n < K.minReturnBuildings || each.length < K.minReturnRecipes) return { status: 'no-data', ...rest, detail: `Too few to judge: ${seen}.` };
     const drift = off(value) > K.returnTolerance || far / each.length > K.returnOutlierShare;
     return { status: drift ? 'drift' : 'ok', ...rest, detail: `${seen}; ${inside} of ${each.length} kinds are within ${pct(K.returnTolerance, 0)} of target.` };

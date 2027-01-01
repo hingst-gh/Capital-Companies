@@ -54,6 +54,11 @@ describe('the client', () => {
     expect(asked.map((a) => a.headers['x-dev-account'])).toEqual([undefined, undefined, undefined, undefined, undefined, 'somebody else']);
   });
 
+  it('asks for our earlier periods by report', async () => {
+    const answer = { report: 'quarter', past: [] }, { client, asked } = served(json(answer));
+    expect(await client.pastStatements('quarter')).toEqual(answer); expect(asked[0]).toMatchObject({ method: 'GET', path: 'http://game/me/statements?report=quarter' });
+  });
+
   it('sends an order once, under one id, even if the answer gets lost', async () => {
     const sent = { order: { id: 1 }, appliesNextWeek: false };
     const { client, asked } = served(json(sent), new Error('cut off'), json(sent), error(400, 'bad_arguments', 'The order does not say "amount"'));

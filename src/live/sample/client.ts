@@ -1,11 +1,11 @@
 /** The server's place in the preview with sample data: it answers from what was recorded, and nothing leaves the page. See `docs/live-app.md`. */
 import { LiveError } from '../client.ts';
 import type { Client } from '../client.ts';
-import type { Account, Catalog, Clock, CompanyStatements, Me, Order } from '../types.ts';
+import type { Account, Catalog, Clock, CompanyStatements, Me, Order, PastStatements } from '../types.ts';
 import { kept, keyOf, shifted } from './recording.ts';
 import type { Kept } from './recording.ts';
 
-export interface World { recordedAt: string; clock: Clock; me: Me; orders: Order[]; account: Account; info: Record<string, unknown>; catalog: Catalog }
+export interface World { recordedAt: string; clock: Clock; me: Me; orders: Order[]; account: Account; info: Record<string, unknown>; catalog: Catalog; /** Our earlier periods, by report. */ past: Record<PastStatements['report'], PastStatements> }
 export interface Recording { world: World; statements: Record<string, CompanyStatements>; previews: Record<string, Kept> }
 
 export const ONLY = 'This is a preview with sample data. Nothing is sent.', NO_FIGURES = 'This is a preview with sample data. It has no figures for this choice.';
@@ -28,6 +28,7 @@ export function sampleClient({ world, statements, previews }: Recording, now: ()
     account: () => own(() => account),
     catalog: async () => world.catalog,
     statements: (id) => own(() => { const found = Object.hasOwn(statements, id) ? statements[id] : null; if (!found) throw new LiveError('not_found', NO_FIGURES); return found; }),
+    pastStatements: (report) => own(() => world.past[report]),
     preview: (body) => own(() => { const result = kept(previews, keyOf(body)); if (result === undefined) throw new LiveError('preview_failed', NO_FIGURES); return { result }; }),
     send: only, cancel: only, startTestCompany: only, signInCode: only,
     signsInByEmail: async () => true,

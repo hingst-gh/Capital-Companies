@@ -218,7 +218,12 @@ export const K = {
   // --- Stock targets and the sales forecast behind them (stock.ts) ---
   /** The highest stock target, in weeks of what the buildings could sell at most. */
   stockMaxWeeks: 8,
-  /** A new café's first supplies last through the week its customers have had this many weeks to build up. For as long the forecast expects no less than a new building usually sells. */
+  /**
+   * A new store or café starts with stock for what it is expected to sell in this many of its first weeks, together. For a store that is half an even split
+   * of its shelf a week (`merchFloor`), so four weeks come to what the build window counts for shelf stock (`shelfStockCost`). A café's customers build up.
+   */
+  stockStartWeeks: 4,
+  /** For this many weeks the forecast expects no less than a new building usually sells. */
   stockOpeningWeeks: 4,
   /** Weeks of own sales kept, and weeks looked ahead: enough for a night. */
   stockLogWeeks: 12,
@@ -233,8 +238,8 @@ export const K = {
   stockCoverWeeks: 2,
   stockReorderWeeks: 1.5,
   stockMargin: 0.1,
-  /** The least that is suggested, as a share of what a new building starts with. */
-  stockLeast: 0.1,
+  /** The least that is suggested, as a share of the week's sales expected of a building at the end of those opening weeks. */
+  stockLeast: 0.2,
   /** A note comes when more than this many weeks of sales are in stock, worth at least this many cents, in a building with this many weeks on record. */
   stockOverWeeks: 6,
   stockOverCents: 1000_00,

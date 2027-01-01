@@ -121,7 +121,7 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
   app names an end or a number of payments. `graceWeeks` and `profitShare` are read if they are there; without them the notice says "part of your average weekly profit".
-- FUNDING says the same in its row (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+- FUNDING's table says "interest + profit share" and, under Left, "no end date". The opened row gives the terms in full (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
   `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
 - `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
   lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
@@ -260,6 +260,7 @@ freight and the quick start.
   the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
   (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Taking out an upgrade** pays nothing. The window says $0 and shows cash, debt and what is left of the credit line, which shrinks as the upgrade is written off.
 - **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
   borrow the amount shown. Nothing goes over to credit by itself.
 - **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` keeps the number under the build order's id in

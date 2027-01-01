@@ -4,7 +4,7 @@ import type { HelpPage } from '../types.ts';
 export const OPS: HelpPage[] = [
   { // both apps
     key: 'ops/SITES', title: 'OPS · SITES',
-    intro: 'All your buildings in one list, with how busy each is and what it brings in.',
+    intro: 'All your buildings in one list, with how busy each is and what it brings in. Once the first one stands, this is where a visit to OPS begins.',
     steps: [
       { id: 'figures', title: 'All buildings together', at: ['.kpis'],
         what: 'How many sites you have, how busy they are on average, and how many people work in them. Avg util is the share of what they could make that they really made.',
@@ -14,7 +14,6 @@ export const OPS: HelpPage[] = [
         why: 'Drag is the extra office cost this brings. It tells you what one more building does to the cost of running the company.' },
       { id: 'source', title: 'SOURCE NOW', at: ['.srcbar > div:first-child'],
         what: 'What your buildings are short of. They buy by themselves when the week ends, and this button does it ahead of time.',
-        missing: 'Once you have a building, a line here says what it is short of, with the button SOURCE NOW.',
         why: 'SOURCE NOW opens a list of everything that would be bought, and nothing is paid until you confirm there. It saves waiting when a building stands still for lack of goods.' },
       { id: 'machines', title: 'ORDER machines', at: ['.srcbar .ask'],
         what: 'A building that has no machines and has not been told to buy any. Without them it makes nothing.',
@@ -42,7 +41,7 @@ export const OPS: HelpPage[] = [
   },
   { // both apps
     key: 'ops/COMPARE', title: 'OPS · COMPARE',
-    intro: 'Puts a few of your buildings side by side, to see which one earns its keep.',
+    intro: 'Puts a few of your buildings side by side, to see which one earns its keep. It comes last in OPS: a look now and then, once there is more than one building.',
     steps: [
       { id: 'choose', title: 'Which buildings', at: ['.body > .pad:has(> select)'],
         what: 'Each of these boxes stands for one column of the comparison. Until you choose, the weakest buildings come first.',
@@ -64,7 +63,7 @@ export const OPS: HelpPage[] = [
   },
   { // both apps
     key: 'ops/BUILD', title: 'OPS · BUILD',
-    intro: 'Everything you could build, with what it costs and what it might earn.',
+    intro: 'Everything you could build, with what it costs and what it might earn. It follows LAND: a building goes on land you hold, or brings its own.',
     steps: [
       { id: 'funds', title: 'What you can spend', at: ['.body > .sec'],
         what: 'The cash of the company, and the credit that is still free. Credit is money the bank lends on your credit line.',
@@ -94,7 +93,7 @@ export const OPS: HelpPage[] = [
   },
   { // both apps
     key: 'ops/LAND', title: 'OPS · LAND',
-    intro: 'The land you hold, the searches for good ground, and land that is on offer.',
+    intro: 'Land comes first, as every building stands on some. Here are the land you hold, the searches for good ground, and land that is on offer.',
     steps: [
       { id: 'figures', title: 'Your land in figures', at: ['.kpis.strip'],
         what: 'How much land you hold, what the bought part is worth, and what all of it costs each week in rent and tax. Idle is land with nothing on it.',
@@ -131,7 +130,7 @@ export const OPS: HelpPage[] = [
   },
   { // both apps
     key: 'ops/PRICES', title: 'OPS · PRICES',
-    intro: 'What you charge for your products, against the going price.',
+    intro: 'What you charge for your products, against the going price. It follows your buildings in a round through OPS: once they make something, prices can be looked at every week of the game.',
     steps: [
       { id: 'ask', title: 'Your price against the market', at: ['.ctl:has(.step[aria-label$=" ask"])', '.ctl:has(.step[aria-label$=" ask against the market"])'],
         what: 'What you ask for a product, as a percentage over or under the going price (mkt). The small text shows your price, its quality (Q), how much was sold and what a unit cost to make.',
@@ -176,7 +175,7 @@ export const OPS: HelpPage[] = [
   },
   { // both apps
     key: 'ops/STOCK', title: 'OPS · STOCK',
-    intro: 'What lies in your warehouse, and the rules for buying what your buildings need.',
+    intro: 'What lies in your warehouse, and the rules for buying what your buildings need. A look on each visit shows whether anything runs short.',
     steps: [
       { id: 'warehouse', title: 'Warehouse', at: ['sec:Warehouse'],
         what: 'All goods the company holds, both what it bought and what it made, and in which city they lie. Q is the quality, and Cost is what you paid for them or what they cost to make.',

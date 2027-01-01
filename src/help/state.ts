@@ -1,7 +1,7 @@
 /** Whether help is on, and the offer of the tour. One of each on a page, so they stand in the module and not in either app. */
 import { useSyncExternalStore } from 'react';
 
-/** `page` explains the page that is open, `tour` walks through the whole game. */
+/** `page` explains what is on the page that is open, `tour` goes round the whole game and draws examples where there is nothing yet. */
 export type HelpMode = 'off' | 'page' | 'tour';
 let mode: HelpMode = 'off';
 const listeners = new Set<() => void>();

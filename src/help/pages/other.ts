@@ -42,7 +42,7 @@ const COMPANY_COLUMNS: HelpStep = { id: 'columns', title: 'The columns', at: ['.
 
 export const OTHER: HelpPage[] = [
   // --- full pages ---
-  page('building', 'A BUILDING', 'One of your buildings: how it is doing, and everything you can set for it.', { steps: [ // both
+  page('building', 'A BUILDING', 'One of your buildings: how it is doing, and everything you can set for it. After building comes this page, to add staff and machines. Later it shows on each visit how the building does.', { steps: [ // both
     { id: 'back', title: 'Back to the list', at: ['[aria-label="Back to sites"]'],
       what: 'The arrow leads back to the list you came from. The line with it names the product, the city, and the building with its level (L), which tells how large it is.',
       why: 'Tap the arrow to leave this page. What you have changed here is kept.' },

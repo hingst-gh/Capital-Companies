@@ -10,6 +10,7 @@ import { publicView } from './public.ts';
 
 export { meView, publicView };
 export { companyStatements, companyView } from './public.ts';
+export { PAST, pastStatements } from './statements.ts';
 
 /**
  * Everything one player sees of the published week. `staged` is their company with its waiting orders carried out (`stagedView`): only

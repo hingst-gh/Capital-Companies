@@ -515,7 +515,7 @@ describe('the shape of a view', () => {
       [v.me.founder.investing.held.bonds[0], 'id cost worth'],
       [v.me.funding.bondsHeld[0], 'id issuer gradeName couponBp weeksLeft face cost worth quarterly'],
       [big.market, 'phase baseRate finds products'],
-      [Object.values(big.market.products)[0], 'price reference history cityPrices volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
+      [Object.values(big.market.products)[0], 'price reference history cityPrices cityRange volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
       [sold, 'toTick units rows'],
       [sold!.rows[0], 'company units share was avgPrice'],
       [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],

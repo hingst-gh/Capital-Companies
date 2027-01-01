@@ -18,7 +18,7 @@ import { plainWords } from '../src/server/words.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import type { PreviewName, PreviewResults } from '../src/shared/api.ts';
-import { companyStatements, companyView, playerView, publicView } from '../src/server/views/index.ts';
+import { companyStatements, companyView, PAST, pastStatements, playerView, publicView } from '../src/server/views/index.ts';
 import { byName, pair, week } from './freezeWorld.ts';
 import { at, fresh, KINDS, QUIET } from './orderCases.ts';
 
@@ -31,6 +31,33 @@ const pct = (x: number, d = 0): string => (x * 100).toFixed(d);
 
 let s: GameState;
 beforeAll(() => { s = small(); });
+
+describe('FIN: our own earlier periods', () => {
+  it('are the closes of our books one after another, newest first, from the one before the current', () => {
+    const c = small();
+    while (c.tick < 251) E.advanceTick(c);
+    const end = 248, { statements } = own(c).money;
+    for (const [report, n, most] of [['month', 4, 12], ['quarter', 12, 8], ['year', 48, 4]] as const) {
+      const { past } = pastStatements(c, report);
+      expect([past.length, PAST[report]]).toEqual([most, most]);
+      expect(past[0]).toEqual(statements[report].prior);
+      past.forEach((p, i) => {
+        const to = end - n * (i + 1), a = c.history.find((h) => h.tick === to - n)!, b = c.history.find((h) => h.tick === to)!;
+        expect([p.fromTick, p.toTick, p.income.revenue, p.balance.cash]).toEqual([to - n, to, a.ledger.revenue - b.ledger.revenue, b.ledger.cash]);
+        expect(p.balance.totalAssets).toBe(p.balance.totalLiabilities + p.balance.equity);
+      });
+      expect(pastStatements(c, report, 2).past).toEqual(past.slice(0, 2));
+      expect(pastStatements(c, report, 999).past).toEqual(past);
+    }
+  });
+  it('are as many as there are while the books are young', () => {
+    const c = E.newGame(3, { rivals: false }), many = () => (['month', 'quarter', 'year'] as const).map((r) => pastStatements(c, r).past.length);
+    expect(many()).toEqual([0, 0, 0]);
+    E.advance(c, 7); expect(many()).toEqual([0, 0, 0]);
+    E.advance(c, 1); expect(many()).toEqual([1, 0, 0]);
+    E.advance(c, 16); expect(many()).toEqual([5, 1, 0]);
+  });
+});
 
 describe('FIN: what was spent on each building', () => {
   /** `driversOf`, 'Cash from investing', whose amounts are below zero. */
@@ -126,6 +153,19 @@ describe('MKTS', () => {
   it('has the reference price of every product, the same for all', () => {
     const { products } = publicView(E.worldOf(s)).market;
     for (const id of ALL_PRODUCT_IDS) expect(products[id].reference).toBe(RECIPES[id].referenceUnitPriceCents);
+  });
+  it('has the price in the cheapest and the dearest city, and no more than the prices by city beside it', () => {
+    const c = small(), w = E.worldOf(c);
+    E.advance(c, 4);
+    let some = 0;
+    for (const id of ALL_PRODUCT_IDS) {
+      const p = publicView(w).market.products[id], at = w.cities!.map((x) => E.priceIn(c, id, x.id)), low = Math.min(...at), high = Math.max(...at);
+      expect(p.cityRange, id).toEqual(low === high ? null : { low, high }); // what `priceIn` says on the sandbox's rows
+      if (p.cityRange) { some++; expect(p.cityPrices).toEqual(expect.arrayContaining([low, high])); } else expect(new Set(p.cityPrices ?? []).size).toBeLessThan(2);
+    }
+    expect(some).toBeGreaterThan(0); expect(some).toBeLessThan(ALL_PRODUCT_IDS.length);
+    w.market.cityPrice = { F18: w.cities!.map(() => 500) };
+    expect([publicView(w).market.products.F18.cityRange, publicView(w).market.products.M17.cityRange]).toEqual([null, null]);
   });
   it('has what a level of a port or airfield can do, as its quote gives it', () => {
     for (const t of catalogOf(E.worldOf(s)).rules.freight.terminals) { expect(t.levelRoom).toBe(E.terminalQuote(s, t.kind, 0, 1).capacity); expect(t.levelRoom).toBe(TRANSPORT.terminals[t.kind].capacityCents); }

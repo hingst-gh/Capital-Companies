@@ -334,6 +334,9 @@ Served for these screens. Used by them so far: `payTaxes`, `bondCall`, `heldBond
 Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts`).
 
 - **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
+- **FIN, earlier periods** (own): `GET /me/statements?report=month|quarter|year&back=n` answers `{ report, past }` (`PastStatements`). `past` has statements like those in `me.money.statements`, newest first, so
+  `past[0]` is that report's `prior`. `back` is how many: at most, and when left out, 12 months, 8 quarters or 4 years. There are fewer while the company is young; its books keep every month end since they began, and begin
+  again with a new company. They are not in `GET /me` because they would add about 20 KB to it. Only the asker's own; other companies' earlier periods are not served.
 - **FUNDING** (own): `funding.savingsLeft` (what household savings still have for new bonds and shares this week), `funding.borrowed[].overdue`,
   `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held,
   `payTaxes` (due, cash after, what is short); `newShares`, `ownShareSale` and `tender` have `sharesAfter`, all shares there are afterwards.
@@ -344,7 +347,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Terminals, lanes, surveys** (previews): `terminal.weeks`; the week its new levels should have is in `terminal.use` (a part of 1), `fee`, `wages`, `otherCosts` and `profit` (after tax) in cents, and `roic` a year,
   null where none can be built. With `plotId` (an empty plot of ours in the right district, for a new terminal only, and to be sent with `openTerminal` too) `cost` and `land` are what is still to be paid and `rent` is that of all its land;
   the expected week stays that of the quote, with all land at today's price, as for a building. Without `plotId` new land is taken, and priced; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
-- **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
+- **MKTS**: `market.products[].reference`; `market.products[].cityRange`, `{ low, high }` of the prices in `cityPrices`, null where there is one price everywhere; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
 - **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
   statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.
 - **Facility page** (own): `facilities[]` has `hoursPerUnit`, `space` (floor, largest crew and its hours), `staffHint`, `seatCost`, `climate`, `seasonDemand`, `nextSlotAt`;
@@ -358,6 +361,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 ## What is not served, and why
 
 - **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
+- **Our part of all that was bought of a product in a month** (`boughtShare`). Nothing keeps it: a close has the month's sales of each product (`Snapshot.sales`) but not the purchases, `flows` has the last week only,
+  and the week's trades are not saved. It would take a count of the units bought of each product over the month, kept at each close beside the sales.
 - **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
 - **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
 - **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on

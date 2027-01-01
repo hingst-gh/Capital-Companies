@@ -528,6 +528,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
 - [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
 - [x] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures (`weeksBetweenWipes` of the `wipe` preview)
+- [x] Server, for the desktop pages: `market.products[].cityRange` and `GET /me/statements` (earlier closed periods of our own books)
+- [ ] `boughtShare`: needs a count of units bought of each product a month, kept at each close
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)

@@ -25,7 +25,7 @@ import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { PREVIEWS } from '../src/server/previews.ts';
 import { runTick } from '../src/server/tick/run.ts';
-import { companyStatements } from '../src/server/views/index.ts';
+import { companyStatements, pastStatements } from '../src/server/views/index.ts';
 import type { Catalog, MePage, OrderAnswer, OrderRequest, OrderRow, PreviewRequest } from '../src/shared/api.ts';
 import { at, fresh, named, ORDERS, QUIET } from './orderCases.ts';
 
@@ -187,6 +187,22 @@ describe('the statements of a company', () => {
     E.listingOf(s.rivals![0])!.public = false;
     await start(s); await join_();
     for (const id of [QUIET, E.keyOf(s)]) expect(code(await ask('GET', `/companies/${id}/statements`))).toEqual([403, 'statements_private']);
+  });
+});
+
+describe('our own earlier statements', () => {
+  it('come on request, for the asker\'s company alone', async () => {
+    await start(small()); await join_();
+    const path = '/me/statements?report=month', one = await ask('GET', path), w = await world(), id = (await mine()).view.me.company.id, me = E.companyById(E.worldOf(w), id)!;
+    expect(one.status, one.text).toBe(200);
+    expect(one.body).toEqual(plain(pastStatements(me, 'month')));
+    expect(one.headers.get('cache-control')).toBe('private, no-cache');
+    expect((await ask('GET', path, { headers: { 'if-none-match': one.headers.get('etag')! } })).status).toBe(304);
+    for (const report of ['quarter', 'year'] as const) expect((await ask('GET', `/me/statements?report=${report}&back=2`)).body).toEqual(plain(pastStatements(me, report, 2)));
+    // Naming another company changes nothing.
+    expect((await ask('GET', `${path}&company=${QUIET}&id=${QUIET}&companyId=${QUIET}`)).text).toBe(one.text);
+    for (const q of ['', '?report=week', '?report=toString', '?report=__proto__', '?report=month&back=0', '?report=month&back=-1', '?report=month&back=1.5', '?report=month&back=x', '?report=month&back=']) expect(code(await ask('GET', `/me/statements${q}`)), q).toEqual([400, 'bad_request']);
+    expect(code(await ask('GET', path, { as: null }))).toEqual([401, 'not_signed_in']);
   });
 });
 

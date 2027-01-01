@@ -28,7 +28,7 @@ import type { Paying } from './paying.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
-import { cloneWorld, runningOf, worldOf } from './realm.ts';
+import { runningOf, trialWorld, worldOf } from './realm.ts';
 import { terminalsOf } from './routes.ts';
 import { founderOf, newFounder } from './skills.ts';
 import type { Founder } from './skills.ts';
@@ -196,7 +196,7 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
 /** Works out one building's coming week on a copy of the world, from the stock on hand. Null when it would make nothing that can be stored. */
 function planBatch(s: GameState, f: Facility): AheadBatch | null {
   if (f.buildTicksLeft > 0 || f.paused || isStore(f.recipe) || isCrop(f.recipe) || !RECIPES[f.recipe].storable || capacityOf(f, s.tick + 1) <= 0) return null;
-  const c = cloneWorld(s), stocked = Object.keys(s.inv) as ProductId[], places = new Map(stocked.map((id) => [id, [...placeOf(c, id)]]));
+  const c = trialWorld(s), stocked = Object.keys(s.inv) as ProductId[], places = new Map(stocked.map((id) => [id, [...placeOf(c, id)]]));
   const { made, quality } = workAhead(c, c.facilities.find((x) => x.id === f.id)!);
   if (made <= 0) return null;
   const had = s.inv[f.recipe], used: AheadBatch['used'] = [];
@@ -248,14 +248,14 @@ export function runSource(s: GameState, { credit = 0, start = true }: SourceOpti
 /** What Source Now would buy at this moment, from whom and for how much, what it could not, and what would be made at once. Changes nothing. */
 export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): SourcePreview {
   const wait = sourceWait(s), welcome = welcomeLeft(s), idle = s.ai || s.frozen, available = !idle && wait === 0;
-  const bad = badPaying(opts), credit = bad ? 0 : opts.credit ?? 0, after = cloneWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
+  const bad = badPaying(opts), credit = bad ? 0 : opts.credit ?? 0, after = trialWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
   const { lines, atTick, batches }: Sourced = idle ? { lines: [], atTick: [], batches: [] } : runSource(after, { credit });
   let premium = 0, freight = 0, total = 0;
   for (const l of lines) for (const o of l.offers) { total += o.cost; freight += o.freightCost; premium += o.premiumCost; }
   let fullCost = total;
   if (lines.some((l) => l.short.some((x) => x.reason === 'cash'))) {
     // The same order in a company with money to spare.
-    const flush = cloneWorld(s);
+    const flush = trialWorld(s);
     post(flush.ledger, { cash: 1e13, paidIn: -1e13 }, flush.cf, 'financing');
     fullCost = runSource(flush, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
   }
@@ -303,7 +303,7 @@ export function wipePreview(s: GameState): WipePreview {
   return {
     refusal: s.ai ? 'Only a player can wipe an account' : wait > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(wait)} left` : null,
     wait, company: companyNameOf(s), windUp, buildings: s.facilities.length,
-    cash: s.personal.cash, investments: portfolioWorth(s), discarded: s.ai ? 0 : startAgain(cloneWorld(s)),
+    cash: s.personal.cash, investments: portfolioWorth(s), discarded: s.ai ? 0 : startAgain(trialWorld(s)),
     skills: { ...fo.skills }, speed: { ...fo.speed }, expertise: { ...fo.expertise }, education: structuredClone(fo.education ?? {}), ...(fo.study ? { study: { ...fo.study } } : {}), clearances: [...(fo.clearances ?? [])],
     resets: fo.resets.length, history: s.history.length,
     start: { company: K.startingInjection, personal: K.startingPersonalCash - K.startingInjection, welcome: K.welcomeTicks },

@@ -241,7 +241,8 @@ export function offerPasses(id: ProductId, offer: { unit: number; quality: numbe
 export function inputOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const tick = s.tick + 1;
   // Computer-run companies plan with outside prices only.
-  const others = s.ai ? [] : runningOf(worldOf(s)).filter((c) => c !== s);
+  // Who has none of it offers none, and what the others keep back for themselves takes a while to work out.
+  const others = s.ai ? [] : runningOf(worldOf(s)).filter((c) => c !== s && (c.inv[id]?.qty ?? 0) > 0);
   return offersFor(s, id, others.map((c) => ({ c, par: parTargets(c, tick) })), to);
 }
 

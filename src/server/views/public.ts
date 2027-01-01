@@ -42,12 +42,26 @@ const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsL
  * what it sold is listed. Null when it has not closed that month. A company that has ended since is in nobody's sum. The same by units comes
  * from the engine (`companyShares`, `marketShares`), as on the sandbox's screens.
  */
-function marketShareOf(c: GameState, end: number): Partial<Record<ProductId, number>> | null {
-  const salesOf = (x: GameState) => x.history.find((h) => h.tick === end)?.sales, mine = salesOf(c);
+function marketShareOf(c: GameState, end: number, taken: Taken): Partial<Record<ProductId, number>> | null {
+  const mine = salesOf(c, end);
   if (!mine) return null;
-  const all = E.companiesOf(E.worldOf(c)).map(salesOf), out: Partial<Record<ProductId, number>> = {};
-  for (const id of ALL_PRODUCT_IDS) if (mine[id]?.revenue) out[id] = mine[id].revenue / all.reduce((a, x) => a + (x?.[id]?.revenue ?? 0), 0);
+  const all = taken(end), out: Partial<Record<ProductId, number>> = {};
+  for (const id of ALL_PRODUCT_IDS) if (mine[id]?.revenue) out[id] = mine[id].revenue / all[id]!;
   return out;
+}
+const salesOf = (c: GameState, end: number) => E.closeAt(c, end)?.sales;
+/** What all companies together took for each product in the month that closed at a week, added up once for all of them. */
+type Taken = (end: number) => Partial<Record<ProductId, number>>;
+function takenIn(w: World): Taken {
+  const kept = new Map<number, Partial<Record<ProductId, number>>>();
+  return (end) => {
+    let all = kept.get(end);
+    if (!all) {
+      kept.set(end, all = {});
+      for (const c of E.companiesOf(w)) for (const [id, x] of Object.entries(salesOf(c, end) ?? {}) as [ProductId, { revenue: number }][]) all[id] = (all[id] ?? 0) + (x.revenue ?? 0);
+    }
+    return all;
+  };
 }
 /** The engine gives units as of the last month end, so they wait with everything else when other companies' books are shown later. */
 export const unitsShown = (): boolean => OTHER_BOOKS.monthsLate === 0;
@@ -70,7 +84,7 @@ function summaryOf(c: GameState) {
   return { sharesNow: num(v?.shares), priceNow: v ? num(Math.round(v.mid)) : null, worthless: v?.worthless ?? null, current: year(end), prior: year(end - TICKS.month), /** The balance it began with, while `prior` has to wait for a second month. */ opening: openingLevels(c, end), months: closedMonths(c, end, OTHER_BOOKS.summaryMonths) };
 }
 /** A company as everybody sees it. `rules.ts` says which parts are given. */
-export function companyView(c: GameState) {
+export function companyView(c: GameState, taken: Taken = takenIn(E.worldOf(c))) {
   const listed = E.isPublic(c), show = <T>(rule: Parameters<typeof allowed>[0], get: () => T): T | null => (allowed(rule, listed) ? get() : null);
   return {
     id: E.keyOf(c), listed,
@@ -83,8 +97,8 @@ export function companyView(c: GameState) {
     mainCity: show('mainCity', () => mostOf(c, (f) => f.city ?? 0)),
     ageWeeks: show('age', () => num(E.weeksOnBooks(c))),
     /** By the money taken in the last closed month, and in the one before; then by units. */
-    marketShare: show('marketShare', () => marketShareOf(c, booksEnd(c))),
-    marketShareBefore: show('marketShare', () => marketShareOf(c, booksEnd(c) - TICKS.month)),
+    marketShare: show('marketShare', () => marketShareOf(c, booksEnd(c), taken)),
+    marketShareBefore: show('marketShare', () => marketShareOf(c, booksEnd(c) - TICKS.month, taken)),
     unitShare: show('marketShare', () => unitSharesOf(c)),
     summary: summaryShown(listed) ? summaryOf(c) : null,
   };
@@ -206,6 +220,9 @@ export function securitiesView(w: World) {
 
 export function publicView(world: World) {
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
-  const w = E.worldOf(E.trialWorld(host(world)));
-  return { market: marketView(w), cities: citiesView(w), companies: E.companiesOf(w).map(companyView), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
+  return E.tryOn(host(world), (c) => shownToAll(E.worldOf(c)));
+}
+function shownToAll(w: World) {
+  const taken = takenIn(w);
+  return { market: marketView(w), cities: citiesView(w), companies: E.companiesOf(w).map((c) => companyView(c, taken)), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
 }

@@ -2,6 +2,7 @@
  * Many players at once against the real server and the real tick job, on this machine. Never part of `npm test`.
  *   LOAD_DATABASE_URL=postgres://USER@127.0.0.1:5432/postgres npm run load:test -- [--players 100] [--weeks 8] [--out result.json]
  *   --seconds 120      how long a week is open for orders, instead of six hours
+ *   --arrive 180      players come back spread over this many seconds after a week is published, and play on at once. Without it all are waiting when it is
  *   --connections 20   the most the server may hold (DB_CONNECTIONS)
  *   --memory 512       the heap limit of the server and of the tick job, in MB; `none` leaves it to Node
  *   --mature 60        weeks that bots play every company before the test starts
@@ -41,11 +42,12 @@ import { DEV_HEADER } from '../src/server/http/auth.ts';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const { values: f } = parseArgs({ options: {
   players: { type: 'string', default: '100' }, weeks: { type: 'string', default: '8' }, seconds: { type: 'string', default: '120' }, connections: { type: 'string', default: '20' },
-  memory: { type: 'string', default: '512' }, mature: { type: 'string', default: '60' }, out: { type: 'string' }, server: { type: 'string' },
+  memory: { type: 'string', default: '512' }, mature: { type: 'string', default: '60' }, out: { type: 'string' }, server: { type: 'string' }, arrive: { type: 'string', default: '0' },
 } });
 const fail = (why: string): never => { console.error(why); process.exit(1); };
-const whole = (name: 'players' | 'weeks' | 'seconds' | 'connections' | 'mature', min: number, max: number): number => { const n = Number(f[name]); return Number.isInteger(n) && n >= min && n <= max ? n : fail(`--${name} takes a whole number from ${min} to ${max}`); };
-const players = whole('players', 1, 2000), weeks = whole('weeks', 1, 200), seconds = whole('seconds', 10, 3600), connections = whole('connections', 1, 100), mature = whole('mature', 0, 1000);
+const whole = (name: 'arrive' | 'players' | 'weeks' | 'seconds' | 'connections' | 'mature', min: number, max: number): number => { const n = Number(f[name]); return Number.isInteger(n) && n >= min && n <= max ? n : fail(`--${name} takes a whole number from ${min} to ${max}`); };
+const players = whole('players', 1, 2000), weeks = whole('weeks', 1, 200), seconds = whole('seconds', 10, 3600), connections = whole('connections', 1, 100), mature = whole('mature', 0, 1000), arrive = whole('arrive', 0, 3600);
+if (arrive && arrive > seconds * 0.7) fail('--seconds has to be well above --arrive: a visit takes a quarter of a week');
 const memory = f.memory === 'none' ? null : Number(f.memory);
 if (memory !== null && !(memory >= 64)) fail('--memory takes a number of MB, or none');
 const base = process.env.LOAD_DATABASE_URL ?? fail('Set LOAD_DATABASE_URL to a Postgres on this machine, whose user may make databases.');
@@ -78,6 +80,8 @@ function used(pid: number, withChildren = false): { cpu: number; peakMB: number 
 }
 interface Hit { route: string; ms: number; status: number; code: string; bytes: number; /** As it came over the line, when the server says. */ wire: number; at: number; phase: string }
 const hits: Hit[] = [];
+/** How long each player waited for the first page of a new week, from asking for the clock to having the page. Null is for one who gave up. */
+const firstPages: (number | null)[] = [];
 let phase = 'open';
 
 // --- the players -----------------------------------------------------------------------------------
@@ -102,6 +106,14 @@ class Player {
   }
   async clock(): Promise<boolean> { const r = await this.ask('GET', '/clock'); if (!r.body?.week || r.body.week === this.week) return false; this.week = r.body.week; return true; }
   async round(): Promise<void> { if (await this.clock() || !this.view) await this.look(); }
+  /** Coming back after a week was published, and how long the page took. */
+  async arrives(published: number): Promise<number | null> {
+    const at = performance.now();
+    await this.round();
+    const had = this.had.has(published);
+    firstPages.push(had ? performance.now() - at : null);
+    return had ? Date.now() : null;
+  }
   async order(name: string, args: Json): Promise<void> { await this.ask('POST', '/orders', { name, args, clientId: randomUUID() }); await this.clock(); await this.look(); }
   /** Something to set, another one each time and another value, so that it is a change. */
   async setting(): Promise<void> {
@@ -116,9 +128,9 @@ class Player {
     if (x) { await this.ask('POST', '/preview', { preview: 'shareOrder', args: { key: x.company.id, n: 5, side: 'buy' } }); await this.order('buyShares', { key: x.company.id, n: 5 }); }
   }
   /** One visit: what came of the week, a few windows, some settings, a building now and then, and a trade or two. It is cut short at `until`, when the server is too slow for all of it. */
-  async visit(think: number, until: number): Promise<void> {
+  async visit(think: number, until: number, here = false): Promise<void> {
     const late = async (): Promise<boolean> => { await sleep(think); return Date.now() > until; };
-    await this.round();
+    if (!here) await this.round();
     const names = await this.ask('GET', '/catalog', undefined, this.catalogTag);
     if (names.etag) this.catalogTag = names.etag;
     const recipe = ['F18', 'M17', 'T9', 'F7'][this.nr % 4], city = this.nr % 3;
@@ -195,18 +207,21 @@ try {
     phase = 'open';
     const job = tickJob(); // the real one starts a few minutes early too
     const playing = people.map(async (p, i) => {
-      const spread = seconds * 1000 * 0.5; // visits start over the first half of the week
+      const spread = (arrive || seconds * 0.5) * 1000, coming = arrive > 0 && w > 0; // visits start over the first half of the week
       await sleep(w === 0 ? (spread * i) / players : spread * Math.random());
-      await p.visit((seconds * 1000) / 40, cutoff - 3_500);
+      if (coming) { phase = 'arriving'; await p.arrives(week - 1); }
+      await p.visit((seconds * 1000) / 40, cutoff - 3_500, coming);
       while (Date.now() < cutoff - 3_500) { await sleep(Math.min(5_000, cutoff - 3_000 - Date.now())); if (Date.now() < cutoff - 3_500) await p.round(); }
       // The rush: one more change each in the last three seconds.
       await sleep(cutoff - 3_000 + Math.random() * 2_800 - Date.now());
       phase = 'rush';
       await p.setting();
       await sleep(cutoff + 300 + Math.random() * 1_000 - Date.now());
+      if (arrive) return;
       phase = 'new week';
       // Nobody waits longer than a minute.
-      while (!gone && Date.now() < cutoff + 60_000) { await p.clock(); if (p.week > week) { if (!p.had.has(week)) await p.look(); if (p.had.has(week)) seen.push(p.had.get(week)! - cutoff); return; } await sleep(2_000); }
+      while (!gone && Date.now() < cutoff + 60_000) { const at = performance.now(); await p.clock(); if (p.week > week) { if (!p.had.has(week)) await p.look(); firstPages.push(p.had.has(week) ? performance.now() - at : null); if (p.had.has(week)) seen.push(p.had.get(week)! - cutoff); return; } await sleep(2_000); }
+      firstPages.push(null);
     });
     const ran = await job.done;
     await Promise.all(playing);
@@ -234,8 +249,9 @@ try {
   const tables = Object.fromEntries((await db.query<{ t: string; n: string }>(`select relname as t, pg_total_relation_size(c.oid) as n from pg_class c join pg_namespace s on s.oid = c.relnamespace where relkind = 'r' and nspname = 'game' order by 2 desc`)).map((r) => [r.t, `${round(Number(r.n) / MB, 2)} MB`]));
   const me = hits.filter((h) => h.route === 'GET /me' && h.status === 200).map((h) => h.bytes).sort((a, b) => a - b);
   const wire = hits.filter((h) => h.route === 'GET /me' && h.status === 200).map((h) => h.wire).sort((a, b) => a - b);
+  const came = firstPages.filter((x) => x !== null).sort((a, b) => a - b), firstPage = { players: firstPages.length, gaveUp: firstPages.length - came.length, p50: round(part(came, 0.5)), p95: round(part(came, 0.95)), p99: round(part(came, 0.99)), slowest: round(came.at(-1) ?? 0) };
   const result = {
-    players, weeks: all.length, seconds, connections, memory, mature, node: process.version, cpu: `${cpus().length} x ${cpus()[0]?.model}`, commit: ((): string => { try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })(),
+    players, weeks: all.length, seconds, connections, memory, mature, arrive, firstPage, node: process.version, cpu: `${cpus().length} x ${cpus()[0]?.model}`, commit: ((): string => { try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })(),
     world: { companies, buildings: sites },
     requests: hits.length, perSecond: { mean: round(hits.length / took, 1), peak: Math.max(0, ...bySecond.values()) },
     meKB: { median: round(part(me, 0.5) / 1024), largest: round((me.at(-1) ?? 0) / 1024), packed: round(part(wire, 0.5) / 1024) },
@@ -246,6 +262,7 @@ try {
   log(`\n${result.requests} requests, ${result.perSecond.mean} a second on average, ${result.perSecond.peak} in the busiest. /me ${result.meKB.median} KB, at most ${result.meKB.largest}; ${result.meKB.packed} KB over the line`);
   console.table(result.byRoute); console.table(result.byPhase);
   log(`Connections at most ${peakConnections} (${peakBusy} at work), besides the one that counts them. Server memory at most ${result.serverPeakMB ?? '?'} MB, tick job ${Math.max(0, ...all.map((x) => x.tickPeakMB))} MB. Database ${round(sizes[0] / MB, 1)} to ${round(sizes.at(-1)! / MB, 1)} MB, ${result.databaseGrowthMBPerWeek} MB a week`);
+  log('First page of a new week, in ms:', firstPage);
   log('Largest tables:', tables);
   log('Refused or failed:', errors);
   if (faults.length) { log(`\n${faults.length} faults:\n${[...new Set(faults)].slice(0, 20).join('\n')}`); process.exitCode = 1; }

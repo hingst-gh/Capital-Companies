@@ -64,12 +64,12 @@ export function badList(x: unknown, checks: Record<string, Check>): string | nul
 /** Objects whose every number is whole cents, and fields that are whole cents wherever they stand but in the household economy, which is worked out in fractions. */
 const CENTS_IN = new Set(['ledger', 'cf', 'personal']);
 const CENTS = new Set(['cash', 'cost', 'book', 'accumDep', 'rent', 'd', 'poolCost', 'face', 'accrued', 'overdue', 'ytdPretax', 'ytdAccrued', 'adBudget', 'chemCap', 'machineMaxPrice', 'depositCost']);
-/** Every number in a state that would break its books: NaN, an infinity, or money that is not whole cents. Each is given as its path and value. */
-export function findBadNumbers(state: unknown): string[] {
+/** Every number in a state that would break its books: NaN, an infinity, or money that is not whole cents. Each is given as its path and value. Parts that `skip` says yes to are left out. */
+export function findBadNumbers(state: unknown, skip: (x: object) => boolean = () => false): string[] {
   const out: string[] = [], seen = new Set<object>();
   const walk = (x: unknown, path: string, key: string, cents: boolean, loose: boolean): void => {
     if (typeof x === 'number') { if (!Number.isFinite(x) || ((cents || (!loose && CENTS.has(key))) && !Number.isSafeInteger(x))) out.push(`${path} is ${x}`); return; }
-    if (typeof x !== 'object' || x === null || seen.has(x)) return;
+    if (typeof x !== 'object' || x === null || seen.has(x) || skip(x)) return;
     seen.add(x); // companies share the realm's cities, prices and books
     for (const [k, v] of Object.entries(x)) walk(v, path ? `${path}.${k}` : k, k, CENTS_IN.has(key), loose || key === 'econ');
   };

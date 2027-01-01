@@ -13,12 +13,12 @@ export interface Page { etag: string; body: string; /** The body packed, once so
 /** A player's page, and the last week it knows of. */
 export interface PlayerPage extends Page { tick: number }
 /** An answer as text, with a tag that is the same whenever the text is. */
-export function pageOf(content: unknown): Page {
-  const body = JSON.stringify(content);
+export const pageOf = (content: unknown): Page => tagged(JSON.stringify(content));
+function tagged(body: string): Page {
   return { body, etag: `"${createHash('sha256').update(body).digest('base64url')}"` };
 }
-/** The page for a browser that can unpack it: a player's is a quarter of the size then. */
-export const packedOf = (page: Page): Buffer<ArrayBuffer> => (page.packed ??= gzipSync(page.body));
+/** The page for a browser that can unpack it: a player's is a quarter of the size then. Packing harder takes twice as long and saves a twentieth. */
+export const packedOf = (page: Page): Buffer<ArrayBuffer> => (page.packed ??= gzipSync(page.body, { level: 3 }));
 /** How many players' views are kept. The one that was asked for longest ago goes first. */
 const MAX_PAGES = 200;
 
@@ -26,8 +26,8 @@ const MAX_PAGES = 200;
 export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: string) => Promise<PlayerPage | null> {
   const pages = new Map<string, PlayerPage & { mark: string }>();
   /** What everybody sees of a published world, worked out once for all who come for it. Nothing may change such a world, and it goes when the world does. */
-  const shared = new WeakMap<World, ReturnType<typeof publicView>>();
-  const publicOf = (w: World): ReturnType<typeof publicView> => { let v = shared.get(w); if (!v) shared.set(w, v = publicView(w)); return v; };
+  const shared = new WeakMap<World, { view: ReturnType<typeof publicView>; text: string }>();
+  const publicOf = (w: World) => { let v = shared.get(w); if (!v) { const view = publicView(w); shared.set(w, v = { view, text: JSON.stringify(view) }); } return v; };
   return async (companyId) => {
     const had = pages.get(companyId);
     if (had && had.mark === await reader.mark(companyId)) {
@@ -36,10 +36,15 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
     }
     const mine = await reader.mine(companyId);
     if (!mine) return null;
-    const content: MePage = { view: playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next, publicOf(worldOf(mine.published))), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
-    const page = { mark: mine.mark, tick: content.view.tick, ...pageOf(content) };
+    const all = publicOf(worldOf(mine.published)), view = playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next, all.view);
+    const page = { mark: mine.mark, tick: view.tick, ...tagged(pageText({ view, refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) }, all.text)) };
     pages.delete(companyId); pages.set(companyId, page);
     if (pages.size > maxPages) pages.delete(pages.keys().next().value!);
     return page;
   };
+}
+/** The same text as `JSON.stringify(page)`. What all players share is most of it and comes last in a view, and its text is there already. */
+export function pageText({ view, refused }: MePage, shared: string): string {
+  const { tick, date, me } = view;
+  return `{"view":${JSON.stringify({ tick, date, me }).slice(0, -1)},${shared.slice(1)},"refused":${JSON.stringify(refused)}}`;
 }

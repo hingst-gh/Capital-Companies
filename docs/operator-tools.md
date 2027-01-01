@@ -271,7 +271,7 @@ skills, debts, accounts and waiting orders.
 
 ## What still forces a full reset
 
-These lists are a guide for planning a change, not something the program checks. Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`; the save number, `SAVE_SCHEMA`, is now 14). That keeps a world loading. It does not make an old world look like a new one.
+These lists are a guide for planning a change, not something the program checks. Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`; the save number, `SAVE_SCHEMA`, is now 15). That keeps a world loading. It does not make an old world look like a new one.
 
 **A full reset, or a loss nobody would accept:**
 
@@ -283,7 +283,7 @@ These lists are a guide for planning a change, not something the program checks.
 
 **Never.** The numbers in brackets are the save numbers of an upgrade that did it:
 
-- New fields and ledger accounts: households (2 to 3), absence loans (8 to 9), stock targets (10 to 11).
+- New fields and ledger accounts: households (2 to 3), absence loans (8 to 9), stock targets (10 to 11), buildings closed to change their product (14 to 15).
 - Another unit: shares went from whole to thousandths (4 to 5).
 - New ids for companies and founders (6 to 7).
 - A new model for one part: finds (3 to 4). Even city maps and computer-run companies were once added to old saves (0 to 1), at the price of redrawing the cities.

@@ -22,7 +22,7 @@ export const BRIEF: HelpPage[] = [
         what: 'What the company owes on its credit line and other loans. The base beside it is how much the credit line lends against what the company owns.',
         why: 'The more of the base is used up, the less room there is for a bad week. Borrowing and paying back are under FIN, FUNDING.' },
       { id: 'load', title: 'CU load', at: ['.kpis .kpi:nth-child(8)'],
-        what: 'How much there is to manage, in Complexity Units, next to how much you can keep an eye on. Buildings, staff and machines all add to it.',
+        what: 'How much there is to manage, in Complexity Units, next to how much you can keep an eye on. Buildings, their upgrades, staff, and each further product or industry add to it.',
         why: 'Drag is the extra office cost this brings. Above your span, each new building makes the whole company a little dearer to run.' },
       { id: 'exceptions', title: 'Exceptions', at: ['sec:Exceptions'],
         what: 'Everything that is out of line, worst first, each with the officer who reports it. When all is well, the list is empty.',

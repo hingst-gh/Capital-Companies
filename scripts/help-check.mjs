@@ -13,7 +13,7 @@
  *                              needs a company first: see "Signing in by email" in docs/live-app.md. Without a real address `a@example.com` does
  * It ends with 1 when a page shows a step without its box, when a box or the page does not fit, when a tap got through to the game, or when the walk
  * takes another way than it should. In the tour it says which steps drew an example, and presses everything in it.
- *   node scripts/help-check.mjs --make-world pglite:<folder> [--state busy|short|away]   makes a live world whose company has five buildings, to start
+ *   node scripts/help-check.mjs --make-world pglite:<folder> [--state busy|short|away]   makes a live world whose company has three buildings, to start
  *     the server with. `busy` has what is rare instead: every kind of building, empty land, finds, land on the public list, a takeover loan, and works under
  *     way in a founder's first days. `short` has no cash and no finds, and a bond on offer that nobody takes. `away` was frozen for some weeks.
  */

@@ -82,7 +82,7 @@ export const OPS: HelpPage[] = [
         why: 'Tap a line to open a window with everything about that building. Nothing is bought until you confirm there.' },
       { id: 'type', title: 'Building types', at: ['.body .tw tr.grp-row'],
         what: 'The heading of a building type, with the number of products that are made in it. The type with the best return comes first, and so does the best product inside each type.',
-        why: 'There is nothing to tap. A building can later change to another product of its own type, but never to one of another type.' },
+        why: 'There is nothing to tap. A building can later change to another product of its own type, but never to one of another type. Mines, wells, forests and fisheries keep the product they were built for.' },
       { id: 'supply', title: 'Supply', at: ['.body .tw thead th:nth-child(2)'],
         what: 'Whether the product is scarce. Short means people want more of it than all makers together can make, and over means the opposite.',
         why: 'There is nothing to tap. What is short tends to sell easier and at better prices than what is over.' },
@@ -181,7 +181,7 @@ export const OPS: HelpPage[] = [
     intro: 'How much your stores hold, what lies in your warehouse, and the rules for buying what your buildings need. A look on each visit shows whether anything runs short.',
     steps: [
       { id: 'targets', title: 'Stock targets', at: ['sec:Stock targets'],
-        what: 'What your stores, cafés, restaurants and filling stations hold of each good and each supply, as numbers you set. They never follow sales by themselves.',
+        what: 'What your stores, cafés, restaurants and filling stations hold of each good and each supply, as numbers you set. They stay as you set them, unless you turn on automatic stocking.',
         missing: 'Once you have a store, a café or a filling station, this page shows how much it holds of each good, as numbers you set.',
         why: 'Compare each target with the forecast beside it, and change it when sales change. Too low means empty shelves, too high means money lying in the warehouse.' },
       { id: 'auto', title: 'Automatic stocking', at: ['.ctl:has([aria-label="Automatic stocking"])'],

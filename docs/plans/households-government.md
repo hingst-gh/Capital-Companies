@@ -1,5 +1,19 @@
 # Households in classes, and government buying: implementation plan
 
+## Status
+
+This is the plan for household classes, for households that live off company profits, for a government that buys goods, and for five goods made for it. Both pieces and the five goods have been built, much as written here. The measured tables are results from the time of the work. Prices have been calibrated again since, so today's figures will differ. They were not measured again for this document.
+
+| Part | State today | Where |
+|---|---|---|
+| Piece A: classes as a list | BUILT. | `src/data/households.ts`, `src/engine/economy.ts`; `tests/households.test.ts` |
+| Piece A: company owners, one purse a city | BUILT. Companies that stand still while their player is away are left out when the money is shared over the cities. | `src/engine/owners.ts`; `tests/households.test.ts` |
+| Piece B: government buying | BUILT. | `governmentBuys` in `src/engine/tick.ts`, `src/data/government.ts`; `tests/households.test.ts` |
+| Section 5: City Buses, Aircraft, Rail Cars & Locomotives, Satellites, Medical Equipment | BUILT. | `src/data/recipes.ts`; `tests/government-products.test.ts` |
+| Calibrating returns with this demand in | BUILT (done). All five goods have a line of their own. | `src/data/rivalReturns.ts` |
+| Other buyers for the five goods | NOT BUILT. | |
+| Owners from the first week of a new world | NOT BUILT. | |
+
 Scope: household classes that are no longer tied to job tiers, a fourth class that lives off company profits (piece A), and a government that buys goods with money households save (piece B). Engine first, then the smallest change to the screens.
 Households stay groups per city. No household has stored wealth of its own.
 All money is integer cents. Tuning lives in `K` (`src/data/constants.ts`), `F` (`src/data/finance.ts`), `src/data/households.ts` and `src/data/government.ts`.
@@ -18,6 +32,8 @@ Measured headless before the change (seed 1, three cities, no player).
 | Size of that | nothing until about week 180, then $15M to $31M a week |
 | Rights issues and successors of failed companies | paid by a capital call that is counted in `pool.contributed` and comes from nowhere; none happened in 240 weeks |
 | Storable business goods nobody in the realm makes | trucks, heavy gear, factory machinery, servers, workstations, cement, framing, HVAC |
+
+[As built: the table is the state before the change. What the pool gives back now goes to the owners, and refinancing draws on their purses first.]
 
 So the first idea, to pay owners the founder's part of rival dividends, would pay them nothing. The real money is what the pool gives back, and that is what this plan uses.
 
@@ -43,7 +59,7 @@ Any list has to give out each source exactly once: for every source the `people`
 - **Budget.** Each week and city: `K.govBuyShare` of the household saving that leaves the game. What is not spent lapses. Nothing is created.
 - **Basket.** `GOVERNMENT_BASKET` in `src/data/government.ts`: storable goods that households do not buy.
 - **Order.** After companies and stores have bought and households have shopped, before the outside book buys. Sellers keep back what their company customers usually take.
-- **Who sells.** Every company with the good on sale. Offers are ranked by delivered price for the quality. Within the tie band the player is served first, then the others share.
+- **Who sells.** Every company with the good on sale. Offers are ranked by delivered price for the quality. Within the tie band players are served first, sharing when there are several, then the others share.
 - **Ceiling.** At standard quality, the lowest of `K.govCeilingOverGoing` x the going price, `K.govCeilingOverRef` x the catalog price, `K.importMarkup` x the going price (all the outside book pays) and `K.importMarkup` x the catalog price (the import desk). For a good sold against imports, the going price in the first test includes the maker's premium, or no maker would ever qualify.
 - **Freight.** The government pays it on top, to the carriers.
 - **Market price.** Government sales are left out of the average that moves it, and out of the pressure on goods nobody else makes.
@@ -71,7 +87,7 @@ Telecom is not a trend: with owners off and the government's share anywhere from
 
 ## 4. Open
 
-- Returns were not calibrated again. `npm run gen:returns` should run once more with this demand in.
+- Returns were not calibrated again. `npm run gen:returns` should run once more with this demand in. [As built: done. `src/data/rivalReturns.ts` has lines for the five new goods too.]
 - Owners appear only when the pool first pays out, about week 190. A world that should have them from the start needs opening money in the purses, which would be new money.
 - Capital calls take all that is in the purses of a company's cities if they need it. None has happened in a measured run, so this is tested but not seen in play.
 - Office consumables have so little to spare that the government gets almost none.
@@ -100,7 +116,7 @@ Five goods made mainly for the government, all storable, all made by skilled lab
 - **Makers.** `GOVERNMENT_SUPPLIED` lists the goods computer-run companies make for the government when a realm opens. Only buses are on it: three plants in the whole realm, sized by the bus money. The government's money for each of the other four fills less than one plant. A rival there would take the custom a first player is meant to find, and satellites need Tech Blueprints that nobody in the realm makes. Adding a good is one id in that list.
 - **They do not export.** With the ordinary rules a maker of a good nobody in the realm uses sells the rest of its output to the outside book. Tried, that grew three bus plants to 93 in five years and the makers of chassis from 59 to 113. So their makers sell to the government alone, and open another plant only when all plants would still be nine tenths full.
 - **Price of a supplied good.** It follows the computer-run makers alone, and the outside book pays a player that price and no more. Without this a player who sold abroad and asked 2% over the going price was the whole of the price, walked it up every week, and earned several times the plant's cost a year.
-- **No saved field.** Products are looked up by id with a fallback, so saves keep their shape number.
+- **No saved field.** Products are looked up by id with a fallback, so saves keep their shape number. (The number has gone up since, for other changes.)
 
 Measured, seeds 1 to 3, five years without a player:
 
@@ -115,13 +131,15 @@ Measured, seeds 1 to 3, five years without a player:
 Return of one building run alone (method of `scripts/gen-returns.ts`, seed 1; in brackets the mean of seeds 1 to 4): buses 13.5% (13.7%), aircraft 10.2% (9.4%), rail 11.8% (12.7%), satellites 13.6% (13.5%), medical 13.2% (12.6%). Before and after for others: trucks 9.4% and 10.1%, chassis 9.8% and 9.9%, motors 11.0% and 10.7%, batteries 9.9% and 10.0%, chips 10.6% and 10.8%, wire 10.0% and 10.1%, steel 10.0% and 9.9%. Buses vary most by seed: 10.7% to 17.8%.
 
 ### Open
-- The five have no line in `rivalReturns.ts` yet. A missing one counts as no adjustment, so they return a little more than the 10% target until `npm run gen:returns` runs again.
+- The five had no line in `rivalReturns.ts` at first, and returned a little more than the 10% target. [As built: each has its own line now.]
 - Other buyers later: a transit operator for buses, air-freight carriers and an airline for aircraft, rail carriers, mines and farms for rail stock, telecom, cloud and streaming for satellites, private clinics for medical equipment. None is wired: carriers buy lanes and depots with money, not vehicles, and new inputs would move the cost of calibrated products.
 - Two years after a player first sells one of the four open goods a computer-run company enters it, and grows on sales to the outside book, as it already did for trucks and heavy gear.
 - Saves from before have no bus makers. One enters two years after a player first sells buses.
 - The 44% of the budget that still lapses is for the goods nobody makes.
 
 ### Bringing the four player-first goods to 10% (2026-12-31)
+
+[As built: the calibration this section asks for has been run. The adjustments in use are in `src/data/rivalReturns.ts`, not the ones tried below.]
 
 M31, M32, T15 and T16 measure 9.6%, 12.6%, 13.5% and 12.6% (mean of seeds 1 to 4, years 3 to 8). Raising the building cost does
 not move them: the recipe solver rescales the inputs to cancel it, and the computer-run company that enters about two years

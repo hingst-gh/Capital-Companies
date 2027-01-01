@@ -1,6 +1,24 @@
 # Land and city districts: implementation plan
 
-Status: plan only, no code written. Line references are to commit `52f5dc2`.
+## Status
+
+This is the design plan for land, city districts, climate, surveys, migration, and ports and airfields. It was written before any of it was built. All of its stages have since been built, some of them by other rules than the plan gives. The plan below keeps its original reasoning. Where it no longer matches the game, a note in brackets that starts with "As built" says so. The numbers in force are in `src/data/land.ts` and `src/data/transport.ts`, and `TASKS.md` lists what is still open.
+
+| Part | State today | Where |
+|---|---|---|
+| Stage A: districts, buying and renting, plots, both rules against hoarding, climate, land in the books | BUILT. | `src/engine/districts.ts`, `src/engine/land.ts`, `src/data/land.ts`; `tests/land.test.ts` |
+| Stage A: save upgrade and the fix to resets | BUILT. The upgrade is in a file of its own, and a reset sells the company's land, lanes and terminals. | `src/engine/migrate.ts`, `src/engine/progression.ts`; `tests/land.test.ts` |
+| Stage B: surveys | BUILT DIFFERENTLY. Surveys are ordered in rounds of several plots, reviewed together, and what is passed on goes to a public list. The fee is an asset until the review. | `src/engine/survey.ts`; `tests/survey.test.ts` |
+| Stage B: a stock of ore in each city | NOT BUILT. Minerals do not run out. The average find gets smaller and poorer as the whole realm digs and searches, and recovers. | `src/engine/survey.ts`; `tests/survey.test.ts` |
+| Stage B: migration | BUILT DIFFERENTLY. People move when a city has more out of work than is usual for that city, faster than planned, and with a much lower smallest size. | `src/engine/migration.ts`; `tests/migration.test.ts` |
+| Stage C1: terminal fees and city terminals | BUILT, with more public room than planned. | `src/engine/routes.ts`, `src/engine/carriers.ts`; `tests/terminals.test.ts`, `tests/transport.test.ts` |
+| Stage C2: company ports and airfields | BUILT, with cheaper works and less land a level. Computer-run carriers decide differently. | `src/engine/terminals.ts`, `src/data/transport.ts`; `tests/terminals.test.ts` |
+| Stage D: screens | BUILT, except that no screen takes empty land without a survey or builds a port on a plot. The engine allows both. | `src/app/Land.tsx`, `src/app/LandOps.tsx`, `src/app/Freight.tsx` |
+| Stage D: recalibration | BUILT (done). `TASKS.md` lists products that still return more or less than the target. | `src/data/rivalReturns.ts`, `scripts/gen-returns.ts` |
+| Added after the plan: one company sells a plot to another | BUILT. | `askForPlot` and `buyFromCompany` in `src/engine/land.ts`; `tests/survey.test.ts`, `tests/landOffers.test.ts` |
+| Stretch: sell and rent back | NOT BUILT. | |
+
+Line references are to commit `52f5dc2`, from before the work.
 Money is integer cents in code. Dollars below are for reading. "Ref" means the price at typical use of a district.
 
 ## 0. What the code forced me to change in the design
@@ -11,17 +29,19 @@ Money is integer cents in code. Dollars below are for reading. "Ref" means the p
 | 2 | Downtown store near today's total cost | Downtown land has to cost more or Downtown is a free win. | An office Downtown costs the same as today. A shop costs the same in Commercial and about 30% more Downtown when it buys, about 20% less cash up front when it rents. |
 | 3 | `shell = catalog x (1 - landShare)` | Cost grows with level^1.7 but land grows linearly, and 25% of the catalog price is machines. A percentage cut is neutral at level 1 only. | Subtract a fixed amount: `shell = today's shell - landRef x level`. Exactly neutral at every level at the ref price. |
 | 4 | Sell at today's district price | Buying raises use, which raises the price, so a large buyer could buy, wait and sell at a profit. | Market value uses the price the district would have without your own holding. |
-| 5 | Port and airport as facilities | A facility needs a `ProductId`. About every function in `company.ts` and `tick.ts` indexes `RECIPES[f.recipe]`, and the catalog validator, calibration and UI loop over the 91. | Terminals are records in the freight book, as sea and air lanes already are. No synthetic recipe. |
-| 6 | Jobless people drift away | Joblessness is structurally 25% to 41% in every city I ran (3, 6 and 12 cities). An absolute trigger would move people forever. | The trigger is the gap to the realm average, with outflow, inflow and minimum-size limits. |
+| 5 | Port and airport as facilities | A facility needs a `ProductId`. About every function in `company.ts` and `tick.ts` indexes `RECIPES[f.recipe]`, and the catalog validator, calibration and UI loop over the 91. [As built: the catalog now has 96 products.] | Terminals are records in the freight book, as sea and air lanes already are. No synthetic recipe. |
+| 6 | Jobless people drift away | Joblessness is structurally 25% to 41% in every city I ran (3, 6 and 12 cities). An absolute trigger would move people forever. | The trigger is the gap to the realm average, with outflow, inflow and minimum-size limits. [As built: the trigger is the gap to the city's own usual level, see `src/engine/migration.ts`.] |
 | 7 | Generate from the seed | The realm seed is not stored; `s.rng` moves on with each roll. Extra draws inside `generateCities` would also change every existing realm. | New city traits come from a hash of the city's own `id, name, x, y`. New games and old saves then use one path. |
-| 8 | Dice only for deposit and soil | `build` also rolls for shops, depots and telecoms (`nodeFit`) and for C1, C2 and T14 (`capitalOrAlignment`). | `nodeFit` becomes a fixed value per district, since location is now a real choice. The C1/C2/T14 roll is left alone and listed as an open question. |
+| 8 | Dice only for deposit and soil | `build` also rolls for shops, depots and telecoms (`nodeFit`) and for C1, C2 and T14 (`capitalOrAlignment`). | `nodeFit` becomes a fixed value per district, since location is now a real choice. The C1/C2/T14 roll is left alone and listed as an open question. [As built: that roll is gone too. Only land is prospected.] |
 
-Existing problems found on the way:
-- `resetCompany` does not wind up the player's sea and air lanes. They stay in `s.haul.lanes` with a cost that is no longer in the ledger. Stage A fixes this, because land has to go through the same code.
-- `migrate` in `App.tsx` adds the `freight` account to the player's ledger only, not to the rivals'.
-- Signage gives +25% traffic for 10% of the shell cost, so by the numbers in row 1 it is far too cheap. It is outside this slice, but it is larger than any district effect.
+Existing problems found on the way (the first two are fixed):
+- `resetCompany` does not wind up the player's sea and air lanes. They stay in `s.haul.lanes` with a cost that is no longer in the ledger. Stage A fixes this, because land has to go through the same code. [As built: fixed. A reset sells the lanes.]
+- `migrate` in `App.tsx` adds the `freight` account to the player's ledger only, not to the rivals'. [As built: fixed. Saves are upgraded in `src/engine/migrate.ts`, for every company.]
+- Signage gives +25% traffic for 10% of the shell cost, so by the numbers in row 1 it is far too cheap. It is outside this slice, but it is larger than any district effect. [As built: signage now lifts traffic by much less, see `signageLift` in `src/data/features.ts`.]
 
 ## 1. Data model
+
+The shapes below are the plan's. [As built: see `src/data/cities.ts`, `src/engine/state.ts` and `src/engine/routes.ts` for the ones in use. `City` has no `ore` and no `publicCap`. `Climate` comes from `src/data/recipes.ts`. `Survey` has a `fee` and no `expires`. `Plot` also has an asking price, the id of its offer, the company it came from and what was paid. `Terminal` keeps its last week in `last` in place of `lastFee`.]
 
 ### `src/data/cities.ts`
 ```ts
@@ -66,7 +86,7 @@ export interface Survey {                      // stage B
 - `SitePnl` gets `rent?: number`, read with `?? 0`.
 - `Government` (economy.ts) gets `landSales?`, `landBuybacks?`, `landRent?` as running totals.
 
-Rival blocks never get `land`. Their district, units and rent are derived from `recipe`, `level`, `count` and `city`, so state stays O(cities x 6) plus the player's own buildings.
+Rival blocks never get `land`. [As built: still so.] Their district, units and rent are derived from `recipe`, `level`, `count` and `city`, so state stays O(cities x 6) plus the player's own buildings.
 
 ### `src/engine/ledger.ts`
 Add `'land'` to `ACCOUNTS` and `ASSET_ACCOUNTS`. Add `'rent'` to `ACCOUNTS` and `PNL_ACCOUNTS`. Land has no depreciation account.
@@ -88,17 +108,17 @@ termCents?: Record<string, number>; termWant?: Record<string, number>; lastTermW
 ```
 
 ### Save compatibility: `src/engine/migrate.ts`, `upgradeSave(s)`
-Move the body of `migrate` in `App.tsx` here so tests can call it, then add these steps. Each step only runs when its field is missing.
+[As built: done. Saves now carry a number for their shape, and each later change has its own entry in that file.] Move the body of `migrate` in `App.tsx` here so tests can call it, then add these steps. Each step only runs when its field is missing.
 1. For the player and every rival, set `freight`, `land` and `rent` to `??= 0` in the ledger and in every `history[].ledger`. Without this `assertBalanced` throws.
 2. `ensureDistricts(s)` adds districts and climate to every city.
 3. Player buildings without `land`: units = footprint x level, `X = min(landRef x level, undepreciated shell)`, post `{ land: X, ppe: -X }`, `f.book -= X`. Undepreciated shell means shell cost less shell depreciation, using the split already in `marketValue`. If land buying is switched off, still record it as owned.
 4. Every existing crop building and block gets `legacyClimate = true`, so no farm loses half its harvest on load.
-5. Stage B: `ensureOre(s)`. Stage C: `publicCap` = the larger of the default and 1.1x the handling last week's traffic implies, so old lanes do not lose their room.
+5. Stage B: `ensureOre(s)`. Stage C: `publicCap` = the larger of the default and 1.1x the handling last week's traffic implies, so old lanes do not lose their room. [As built: `ensureGround` starts the realm-wide count of digging in place of `ensureOre`, and the room kept for old lanes is stored with the freight book, not on the city.]
 6. Rival blocks keep their old book value. Their prices come from `estimate`, not from book.
 
 ## 2. Numbers: `src/data/land.ts` (`LAND`)
 
-### Switches (owner undecided)
+### Switches (both ways to hold land and both rules are on)
 | Key | Start | Why |
 |---|---|---|
 | `allowBuy`, `allowRent` | true, true | Both built. At least one must be on; a unit test checks it. |
@@ -115,7 +135,7 @@ The default when the player does not choose is `buy` if allowed, else `rent`. Bu
 4. Tier D: yard if `REAL_ESTATE_CONSTRUCTION`, else factory.
 5. Tier E: shop if `LOCATION_RETAIL_SHELL`, else office.
 
-I ran this rule over the catalog and all 91 recipes land in a sensible group.
+I ran this rule over the catalog and all 91 recipes land in a sensible group. [As built: a test checks every product of today's catalog of 96.]
 
 | Group | Land share of today's cost | Home district | Also suits | Why this share |
 |---|---|---|---|---|
@@ -135,7 +155,7 @@ I ran this rule over the catalog and all 91 recipes land in a sensible group.
 ### Districts
 | District | Ref price per unit | Base (ref / 1.54) | Area per opening person | Kind multiplier (service, industrial, farm) | Traffic | Site fit |
 |---|---|---|---|---|---|---|
-| downtown | $20,000 | $12,987 | 0.035 | 1.2, 0.8, 0.6 | 1.08 | 0.65 |
+| downtown | $20,000 | $12,987 | 0.035 | 0.75, 0.9, 1.7 (the plan had 1.2, 0.8, 0.6) | 1.08 | 0.65 |
 | commercial | $8,000 | $5,195 | 0.13 | 1, 1, 1 | 1.00 | 0.65 |
 | industrial | $2,500 | $1,623 | 3.6 | 0.8, 1.4, 1.2 | 0.88 | 0.65 |
 | outskirts | $500 | $325 | 12 | 0.5, 1, 4 | 0.80 | 0.50 |
@@ -157,7 +177,7 @@ I ran this rule over the catalog and all 91 recipes land in a sensible group.
 | `rentYield` | 0.10 a year | See section 3. Below the cost of own capital (13.3% before tax at a 10% target), above borrowing at 7% plus 1.2% property tax. Cash-poor starters rent, established companies buy. |
 | `rentRiseCap` | 0.5% a week | At most about 27% a year. Falls are not capped. |
 | `sellFee` | 5% | Makes round trips lose money. |
-| `holdingTax` | 0.2% of market value a week | About 10% a year on idle land. |
+| `holdingTax` | 0.2% of market value a week | About 10% a year on idle land. [As built: of the market value, or of the price paid to another company for the plot if that is higher.] |
 | `idleWeeks`, `idleRefund` | 48, 0.7 | After a year the city takes it back for 70% of the lower of cost and market value. |
 
 Formulas:
@@ -195,35 +215,35 @@ Repair, in realms of 2+ cities, while some crop has no suitable city: set the ta
 `climatePenalty = 0.5`: half the harvest for the same cost, so shipping the crop in nearly always wins.
 
 ### Survey, endowment, migration (stage B)
-**Superseded.** The rules for ore stocks, claims and the migration trigger below (and wherever this plan names `oreFloor`, `gradeFloor`, `ensureOre`, `drawDown`, `outlook`, `claimSurvey`, `dropSurvey`, `offerWeeks`) were replaced: no city stock, finds drawn from one distribution whose average follows realm-wide digging and searching, survey rounds with a review and a public list, and migration by jobs with no 60% minimum. `src/data/land.ts` and "Stage B" in TASKS.md hold what is built.
+**Superseded.** [As built: see the rows marked below and the Status table.] The rules for ore stocks, claims and the migration trigger below (and wherever this plan names `oreFloor`, `gradeFloor`, `ensureOre`, `drawDown`, `outlook`, `claimSurvey`, `dropSurvey`, `offerWeeks`) were replaced: no city stock, finds drawn from one distribution whose average follows realm-wide digging and searching, survey rounds with a review and a public list, and migration by jobs with no 60% minimum. A round may have several plots, each dearer than the one before. What is passed on stays on the public list for a quarter. `src/data/land.ts` and "Stage B" in TASKS.md hold what is built.
 
 | Key | Value | Why |
 |---|---|---|
 | `surveyCostShare` | 0.10 of `buildCostCents` | A second roll lifts the expected best grade from 0.65 to about 0.77, worth roughly 2 points of return. At 10% one or two surveys pay and a fifth does not. |
 | `surveyWeeks`, `offerWeeks` | 4, 12 | Same as `K.prospectTicks`; then a quarter to decide. |
-| `oreYears` | 30 | Years of the realm's opening output, over all cities. A city holding every mine of one kind runs low in about 10 game years, which is around 17 real days. |
-| `oreSpread`, `oreKind` | 0.2 to 1.8; service 0.7, industrial 1, farm 1.3 | City weights per mineral, from the hash, normalised over cities. This makes cities differ. |
-| `oreFloor` | 0.35 | A worked-out city still gives small finds. Without a floor the realm would run out of ore for good in a shared world. |
-| `gradeFloor` | 0.7 | Rolled grade x (0.7 + 0.3 x left/size). |
-| `moveGap` | 8 points of joblessness above the realm average | Just above the normal spread I measured. |
-| `moveRate` | 0.1% of the city's people a week | About 5% a year at most. |
+| `oreYears` (not built) | 30 | Years of the realm's opening output, over all cities. A city holding every mine of one kind runs low in about 10 game years, which is around 17 real days. |
+| `oreSpread`, `oreKind` (not built) | 0.2 to 1.8; service 0.7, industrial 1, farm 1.3 | City weights per mineral, from the hash, normalised over cities. This makes cities differ. |
+| `oreFloor` (not built) | 0.35 | A worked-out city still gives small finds. Without a floor the realm would run out of ore for good in a shared world. |
+| `gradeFloor` (not built) | 0.7 | Rolled grade x (0.7 + 0.3 x left/size). |
+| `moveGap` | 8 points of joblessness above the realm average | Just above the normal spread I measured. [As built: no longer the trigger. It caps how much joblessness above the realm's may count as usual for a city.] |
+| `moveRate` | 0.4% of the city's people a week (the plan had 0.1%) | The most that can leave. [As built: each week only a small part of those out of work beyond the usual leave, `moveSpeed`.] |
 | `moveInCap` | 0.2% of the receiving city's people a week | Small towns are not flooded. |
-| `moveFloor` | 60% of opening size | No ghost towns. |
+| `moveFloor` | 10% of opening size (the plan had 60%) | Only a backstop. A town settles at what its remaining jobs support. |
 
-`outlook = oreFloor + (1 - oreFloor) x left / size` scales reserve size.
+`outlook = oreFloor + (1 - oreFloor) x left / size` scales reserve size. [As built: there is no `outlook`. `averageFind` and `averageGrade` in `src/engine/survey.ts` do this for the whole realm.]
 
 ### Terminals (stage C, in `src/data/transport.ts`)
 | Key | Port | Airport | Why |
 |---|---|---|---|
-| Works per level | $255,000 | $260,000 | With land, $300,000: within a starter's reach. |
-| Land per level | 9 units, $45,000 | 20 units, $40,000 | Harbor and Airfield ref prices. |
+| Works per level | $210,000 (the plan had $255,000) | $210,000 (the plan had $260,000) | With land, within a starter's reach. |
+| Land per level | 3 units (the plan had 9) | 7.5 units (the plan had 20) | Harbor and Airfield ref prices. |
 | Capacity per level, handling fees a week | $2,500 | $2,500 | Solved for the return below. |
 | Crew per level | 1 general Employee | 1 | $700 a week x local wage. |
 | Upkeep | 15% of fees | 15% | |
 | Build time | 4 weeks | 4 weeks | `K.buildTicks` |
-| Public capacity | max($10,000, $0.30 x people) | max($6,000, $0.12 x people) | Per week, in handling fees. Enough to start; see below. |
+| Public capacity | max($20,000, $0.60 x people) | max($12,000, $0.30 x people) | Per week, in handling fees. Enough to start; see below. The plan had half or less of this. |
 
-- Port return at 90% use: fees $108,000 a year - crew $33,600 - upkeep $16,200 - depreciation $12,750 - property tax $3,600 - overhead $3,240 = $38,610, after tax $28,960 on $300,000 = **9.7%**. At full use about 12%.
+- Port return at 90% use: fees $108,000 a year - crew $33,600 - upkeep $16,200 - depreciation $12,750 - property tax $3,600 - overhead $3,240 = $38,610, after tax $28,960 on $300,000 = **9.7%**. At full use about 12%. [As built: this sum uses the plan's costs. With today's costs the aim is the same, about 10% a year after tax at 90% use, and `tests/terminals.test.ts` checks it.]
 - Cost is linear in level, like lanes. Rising harbor land prices give the brake.
 - Real scale: on seed 1 the main sea link wants $374,000 a week at 257 km, and 34% of that is handling, so about $64,000 at each end. That is some 20 to 25 private levels on top of the public port. Seed 7 needs about $215,000 at each end.
 
@@ -233,7 +253,7 @@ What a dollar of land costs a rival per year before tax:
 - Today, inside the building: target return 12% (9% after tax), depreciation 5%, property tax 1.2%. Total 18.2%.
 - Rented at 10%: 10%.
 
-So rival prices fall by 8.2% of land value a year (6.2% after tax). A player who buys saves depreciation on land (3.75% after tax). Net effect on a buying player before recalibration, in points of return: factory -0.25, shop -0.5, farm -1.0. A renting farm lands at about 10.7%. All of that is inside what `RIVAL_RETURN_ADJ` can correct in stage D.
+So rival prices fall by 8.2% of land value a year (6.2% after tax). A player who buys saves depreciation on land (3.75% after tax). Net effect on a buying player before recalibration, in points of return: factory -0.25, shop -0.5, farm -1.0. A renting farm lands at about 10.7%. All of that is inside what `RIVAL_RETURN_ADJ` can correct in stage D. [As built: the recalibration was done, so these gaps are in the prices now.]
 
 Rules:
 - `baseCapex`, `capexFor` and `buildCostCents` stay as they are. Machine sets, automation, prospecting cost and quality all hang on them.
@@ -246,6 +266,8 @@ The larger shock is climate, not land. Rivals put most farms in the largest city
 ## 4. Modules and hook points
 
 ### New modules
+[As built: these files exist, but some functions sit elsewhere or have other names. `climateFit` is worked out by `fitOf` in `districts.ts`, and `landValue` is in `districts.ts`. `survey.ts` has `reviewSurvey`, `takeListed`, `ensureGround`, `countDug` and `groundStep` in place of the claim, drop, ore and outlook functions. `land.ts` also has the sale of plots between companies.]
+
 | File | Holds | Imports |
 |---|---|---|
 | `src/data/land.ts` | `LAND`, `groupOf`, `landRef`, `footprint` | data only |
@@ -287,9 +309,11 @@ Export all from `src/engine/index.ts`.
 | sites.ts, statements.ts | `siteResult`, `statementsBetween` | Add rent to direct cost and EBIT; add `land` to the balance and `rent` to the income statement. |
 | progression.ts | `resetPreview`, `resetCompany` | Include land at sale value and lanes at `laneWorth`; zero `ledger.land`; clear `plots`, `surveys` and the player's lanes (bump `haul.net`). |
 
-`recountLand` rebuilds `used` from every building, block, plot and terminal, so it cannot drift or go negative. Cost is O(blocks + cities x 6); there are 215 blocks at 3 cities and 583 at 12.
+`recountLand` rebuilds `used` from every building, block, plot and terminal, so it cannot drift or go negative. Cost is O(blocks + cities x 6); there were 215 blocks at 3 cities and 583 at 12 when this was written. [As built: it counts the land of every player's company and every computer-run one.]
 
 ### Stage B hooks
+[As built: the hooks that name `outlook`, `drawDown`, `claimSurvey` and `dropSurvey`, and the survey flow and the migration steps below, were replaced. See `src/engine/survey.ts` and `src/engine/migration.ts`. `build` on a plot with a find works as planned.]
+
 | File | Function | Change |
 |---|---|---|
 | actions.ts | `build` | With a `plotId`: use its land first, buy or rent any shortfall, sell any surplus. If `find.recipe` matches, use its grade and reserve and roll nothing. |
@@ -315,13 +339,13 @@ C1, public terminals and the fee split (needs nothing from stage A):
 - routes.ts `noteHaul`: `linkWant` and `linkCents` take only the haul part; half of `handle` goes to `termWant` / `termCents` for each end.
 - carriers.ts `settleHaul`: after lanes, pay terminals. Company terminals share the pot by open level up to capacity, then the public terminal up to its own. Take both out of `left` **before** computing `work`, or handling fees would be counted as truck freight. Add the public part to `week.public`. Anything over capacity stays in `left` and goes by truck.
 - carriers.ts, next week's room: `fill[link] = min(lane fill, terminal fill at a, terminal fill at b)`. Everything that reads `fill` works unchanged.
-- carriers.ts `laneQuote`: `traffic` for a new lane uses `perKm` only, because lanes no longer earn handling. Lane numbers stay; a full level still earns about 12%. Update the `runningShare` comment, which mentions port dues.
+- carriers.ts `laneQuote`: `traffic` for a new lane uses `perKm` only, because lanes no longer earn handling. Lane numbers stay; a full level still earns about 12%. [As built: a lane level was made cheaper later, see `src/data/transport.ts`.] Update the `runningShare` comment, which mentions port dues.
 
 C2, company terminals (needs stage A land):
 - terminals.ts `terminalQuote`, `openTerminal`, `expandTerminal`, `closeTerminal`. Ports need `isCoastal(city)`; this is the only ban.
 - company.ts: `setTerminalWorth`, added in `creditLimit` like `setLaneWorth`, and to `resetPreview`. `complexity` gets one site plus its crew per terminal through a setter, in the logistics domain.
 - economy.ts `refreshEconomy`: add terminal crews to `want[0]` and `playerWant[0]`, so every person is still counted once.
-- carriers.ts `carrierStep`, quarterly: the richest carrier adds levels at the end with the most unmet handling, for 25% of the gap, within half its cash. It opens a lane only where its terminals have room.
+- carriers.ts `carrierStep`, quarterly: the richest carrier adds levels at the end with the most unmet handling, for 25% of the gap, within half its cash. It opens a lane only where its terminals have room. [As built: carriers build what their lanes will need in the coming quarter, then part of what is missing to a set share of the work, and only where a level should pay. See `buildTerminals`.]
 - `recountLand` counts terminal land. Rival terminals pay derived rent.
 
 ## 5. Ledger entries
@@ -333,7 +357,7 @@ C2, company terminals (needs stage A land):
 | Weekly rent | `rent +R, cash -R` | operating |
 | Property tax and holding tax | `propertyTax +T, taxesPayable -T` (accrues, no cash, per CLAUDE.md) | none |
 | Return to city | `cash +refund, land -cost, disposal cost - refund` | investing |
-| Survey | `sga +C, cash -C` (an expense: no asset may exist outside a building's book) | operating |
+| Survey | `sga +C, cash -C` (an expense: no asset may exist outside a building's book). [As built: the fee is held in the asset account `surveys` until the review. What is built on carries its part, and what is passed on becomes an `sga` expense.] | see `src/engine/survey.ts` |
 | Terminal built | `ppe +works, cash -works` and buy land | investing |
 | Terminal fee | `cash +F, revenue -F` | operating |
 | Terminal crew, upkeep | `wages +W, cash -W`; `maintenance +U, cash -U` | operating |
@@ -345,6 +369,8 @@ C2, company terminals (needs stage A land):
 - Freight identity becomes `carriers + lanes + terminals + public === paid`.
 
 ## 6. Build order
+
+All stages are done. This is how the work was planned.
 
 | Stage | Contents | Main files |
 |---|---|---|
@@ -362,6 +388,7 @@ Two engineers in separate worktrees:
 Inside A, commit in this order: ledger accounts and save upgrade; districts, prices and land actions with rivals not yet paying; rivals paying rent and carved prices; climate.
 
 ### Stage D details
+[As built: these screens exist. The ore outlook is shown as how minerals stand in the realm, not as a stock of the city.]
 - Build sheet: a "Land" block with a district picker (price, units, traffic, suitability), a BUY / RENT toggle (hidden when one is off), land cost or weekly rent, climate note for crops, and the button amount from `nextBuildCost`.
 - Building page: district, units, bought or rented, cost, value today, rent. Fix the DIVEST label to include land.
 - MKTS > CITIES: a districts table for the open city (price, use %, our units), climate, ore outlook, terminals and their use.
@@ -370,6 +397,8 @@ Inside A, commit in this order: ledger accounts and save upgrade; districts, pri
 - F15, C2 and C6 already sit at the -0.08 end of the adjustment, so check them by hand.
 
 ## 7. Tests
+
+[As built: the tests exist, in `tests/land.test.ts`, `tests/survey.test.ts`, `tests/migration.test.ts`, `tests/terminals.test.ts` and `tests/transport.test.ts`. The points under stage B about the outlook, its floor and the 60% size were replaced along with those rules.]
 
 While working, run `npm run typecheck` and `npx vitest run tests/land.test.ts`. Before each commit add `tests/transport.test.ts tests/progression.test.ts` and, from the engine suite, `npx vitest run tests/engine.test.ts -t "ledger|actions|machines|physical rules|upgrades"`. Run the whole suite once at the end of each stage.
 
@@ -412,6 +441,8 @@ Existing tests that must change, with reasons:
 
 ## 8. Risks and open questions
 
+The risks are as they were seen before the work.
+
 Risks
 - Climate moves farms away from the largest city, so food prices will shift before recalibration.
 - Land prices and rival moves feed each other. Smoothing, monthly moves and the 4% step should damp it; the ten-year test is the check.
@@ -419,10 +450,10 @@ Risks
 - Terminal room starts below today's unlimited room, so freight costs more in the first year or two until carriers build.
 - Rent leaves the realm: roughly $2.7 million a week at ref prices, against roughly $1 to 2.5 million a week of freight. Watch rival cash.
 
-For the owner
-1. Buy, rent or both? The plan works with either, but calibration has to be rerun if the default changes.
-2. Keep both anti-hoarding rules? With buildings holding exactly the land they need, only empty plots can be hoarded, so the use-it rule alone may be enough.
-3. Should running out of ore be permanent? The plan keeps a 35% floor.
-4. Should the C1, C2 and T14 quality roll go too? CLAUDE.md allows dice only for prospecting.
+For the owner (each has an answer in the code now)
+1. Buy, rent or both? The plan works with either, but calibration has to be rerun if the default changes. [As built: both, and buying is the default.]
+2. Keep both anti-hoarding rules? With buildings holding exactly the land they need, only empty plots can be hoarded, so the use-it rule alone may be enough. [As built: both are on.]
+3. Should running out of ore be permanent? The plan keeps a 35% floor. [As built: ore never runs out.]
+4. Should the C1, C2 and T14 quality roll go too? CLAUDE.md allows dice only for prospecting. [As built: yes, it is gone.]
 
-Stretch, not in any stage: sell and rent back. `LandHolding` already allows part bought and part rented, so it is one action.
+Stretch, not in any stage: sell and rent back. `LandHolding` already allows part bought and part rented, so it is one action. [Not built.]

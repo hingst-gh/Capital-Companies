@@ -2,16 +2,16 @@
 
 Operating Capital is proprietary (see `LICENSE`). It uses the third-party components below, which
 stay under their own licenses. Ship this file with every copy of the game, because the built
-`dist/index.html` does not carry all of these notices on its own.
+pages (`dist/index.html`, `dist-live/live.html` and `dist-sample/sample.html`) do not carry these notices on their own.
 
-Regenerate the dependency list before each release: `npx license-checker --summary`. As of
-2026-12-31 every dependency is under a permissive license (MIT, Apache-2.0, ISC, BSD-3-Clause,
+Regenerate the dependency list before each release: `npx license-checker --summary`. Checked against
+`package-lock.json` on 2027-01-01: every dependency is under a permissive license (MIT, Apache-2.0, ISC, BSD-3-Clause,
 0BSD, BlueOak-1.0.0), except lightningcss (MPL-2.0), which is a build tool that is not modified
 and not shipped in the game. None of them require the game's own source to be published.
 
 ## Shipped inside the game
 
-### React, React DOM and Scheduler (MIT)
+### React 19.3.1, React DOM 19.3.1 and Scheduler 0.28.0 (MIT)
 
 MIT License
 
@@ -35,7 +35,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### Tailwind CSS (MIT)
+### Tailwind CSS 4.3.5 (MIT)
 
 MIT License
 
@@ -104,12 +104,18 @@ given to anyone must keep these notices.
 Copyright (c) 2022 Sami Koskimäki. Connects Better Auth to the database in `src/db/client.ts`. Its license text is in `node_modules/`
 after `npm install`; a copy of the server given to anyone must keep these notices.
 
+### Node.js 22.24.0 and Debian, in the server's image
+
+The `Dockerfile` builds on the official Node.js image for Debian 12 (bookworm, slim). An image given to anyone therefore also holds Node.js (MIT, with the
+licenses of the libraries inside it) and Debian packages under their own licenses, some of them under the GPL. Their license texts have to stay in the image.
+
 ## Build and test tools, not shipped
 
-Vite, vite-plugin-singlefile, @vitejs/plugin-react, Vitest, TypeScript (Apache-2.0),
-@electric-sql/pglite 0.6.4 (Apache-2.0, with PostgreSQL inside under the PostgreSQL License), @types/pg
-8.23.1 (MIT) and their dependencies are used only to build and test. Their license texts are in `node_modules/` after
-`npm install`.
+Vite 8.4.6, vite-plugin-singlefile 2.3.4, @vitejs/plugin-react 6.4.0, @tailwindcss/vite 4.3.5 and Vitest 5.1.2 (all MIT),
+TypeScript 7.1.2 (Apache-2.0), @electric-sql/pglite 0.6.4 (Apache-2.0, with PostgreSQL inside under the PostgreSQL License), and
+the type packages @types/node 26.6.12, @types/pg 8.23.1, @types/react 19.3.4 and @types/react-dom 19.3.0 (all MIT), with their
+dependencies. They are used to build and test, and PGlite also as the database when the server runs on one's own machine. None of
+them is in the game's pages or the server's image. Their license texts are in `node_modules/` after `npm install`.
 
 ## Data sources
 
@@ -120,6 +126,6 @@ endorsement. The specific numbers in the game are the author's own.
 
 ## Other games
 
-The design document names Capitalism Lab, Virtonomics and Sim Companies as inspirations. Those
+The design documents name Capitalism Lab, Virtonomics and Sim Companies as inspirations. Those
 names are trademarks of their owners. No code, text, art or data from those games is used here,
 and Operating Capital is not affiliated with or endorsed by them.

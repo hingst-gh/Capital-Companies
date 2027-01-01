@@ -1,19 +1,79 @@
 # Tasks
 
-Slices follow the PRD milestones, but each one ends with something playable in the sandbox.
+This is the build log of Operating Capital. The first section says where the project stands and the second how to read the rest, which is
+the record, in the order the work was written down.
 
-## Slice 1: playable single-company sandbox (this branch)
+## Where the project stands
+
+Checked against the code on 2027-01-01.
+
+**Built**
+- The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
+- What a player can do in a company: build, staff, equip, expand and upgrade buildings; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
+- What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
+- Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
+- The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
+- Saved games are in shape 14, and older ones are brought up to date when they are loaded.
+
+**In progress**
+- Product switching (building type, then specialization, then product) is being built on another branch. It is not merged, and nothing in this file describes it as built.
+
+**Not built yet**
+
+World and economy
+- Neighborhoods inside a district, and auctions for surveyed land.
+- A central bank and a price index. The base interest rate is fixed, and the business cycle is a fixed wave on prices.
+- City taxes, schools and public works that make a city grow or decline. People only follow jobs from city to city.
+- Power traded between cities, fixed supply contracts, and solar or wind plants.
+- Research and development. Tech Blueprints are an ordinary product.
+- Real machines for computer-run companies, which still pay for upkeep in cash.
+- Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
+
+Companies and careers
+- Salaried executives. The roles on the Brief are only labels on its notes.
+- Specialist careers (working for another company) and the study of single recipes.
+- Computer-run companies taking over players (the switch `F.aiTakeovers` is off and nothing triggers it).
+- A wind-up over several weeks in which other companies bid.
+
+Finance
+- Direct loans between companies (they can only buy each other's bonds), the government's loan conduit and the bundling of loans into securities.
+- Banks, real estate trusts and fund sponsors with rules of their own. Their products (K3 to K5) exist, but run like any other service building.
+- The antitrust ladder.
+
+Live game
+- Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
+- Google's own mark on the sign-in button.
+- Trade, loan and share events for the exploit report, so its detectors for deals between players have nothing to read yet.
+- Android and iOS apps, leaderboards and payments.
+
+The smaller open points are the unchecked boxes in the sections below.
+
+## How to read the record
+
+- `[x]` is done and `[ ]` is open. A checked box that describes a problem means the problem is gone. A line that begins with "Later:" says what replaced or finished the line or section above it.
+- Measured figures (returns, test counts, months to a reset) are those of the day they were written. They were not measured again for this check.
+- "M1" to "M6" are the milestones of the original specification, `docs/PRD-v1.3-original.md`. `docs/PRD.md` describes the game as it is built.
+- Two planning documents that the notes name, the supply web plan and the "Prestiging, Liquidation & Reset Arc" file, are not in this repository.
+
+Slices follow the milestones of the original specification, but each one ends with something playable in the sandbox.
+
+## Slice 1: playable single-company sandbox
 - [x] Integer-cent double-entry ledger, calendar, cash-flow tagging (M1)
 - [x] Accrued tax float, year-end lock, Q1 grace window, Government Tax Loan (M1)
 - [x] One-tick latency queue for public ask prices (M1)
 - [x] All 91 catalog recipes runnable, with a tuning layer in `src/data/balance.ts` (M2, partial)
+  - Later: 96 recipes, with the five products made for the government.
 - [x] Exchange with rest-of-world depth, price pressure, import desk fallback (M2, simplified)
+  - Later: companies trade with each other directly (Slice 2, pieces 2 to 4). The outside exchange is left for goods that companies in the realm do not both make and use, and the import desk stays as the last resort.
 - [x] Production, quality, machine wear and OEM-priced maintenance, shifts, levels (M2, simplified)
+  - Later: shifts were replaced by Employees (Slice 1c), and the machine rules by "Machines on one number".
 - [x] Complexity Units and the admin overhead multiplier (M3, partial)
 - [x] Revolving credit against a borrowing base, overdraft (M5, minimal)
+  - Later: the credit rating sets the rate and the size of the line ("Capital markets core").
 - [x] Playtest bots and `npm run playtest` balance report
 - [x] Invariant, determinism and balance tests
 - [x] Plain five-tab sandbox UI with the playtest clock bar and tuning drawer
+  - Later: replaced by the designed screens (Slice 1b and "Missing screens"). The clock bar and the tuning drawer are still there.
 
 ## Slice 1b: approved UI and per-building results
 - [x] Exceptions carry an executive role, a one-line note and an amount, sorted by severity
@@ -25,33 +85,43 @@ Slices follow the PRD milestones, but each one ends with something playable in t
 - [x] Recipes state labor as hours per unit; Employees supply 40 hours a week each
 - [x] Output follows a bell curve around peak staffing; normal crew is 75% of peak; per-recipe curve overrides in `K.staffCurves`
 - [x] Building size caps the hours a building can hold; automation levels cut hours per unit for a capital cost
-- [ ] City population caps the work hours a city can supply (with the cities slice)
+- [x] City population caps the work hours a city can supply (with the cities slice)
+  - Later: done in Slice 2, piece 1.
 
 ## Slice 1d: machines separate from building and labor (Drenin, 2026-12-30)
+
+Later: the wear and quality rules of this section were replaced, last by "Machines on one number".
+
 - [x] Each building has a machine count and each machine a life in workable hours
 - [x] Wear = hours of operation / number of machines / life hours; extra machines can be bought
 - [x] Machine quality falls on a curve with wear (`K.machineQualityExponent`)
-- [ ] Machines as traded goods bought from the OEM product's market, with their own quality grades
+- [x] Machines as traded goods bought from the OEM product's market, with their own quality grades
+  - Later: done in "Machines as products".
 
 ## Slice 1e: authored labor numbers and a 10% target (Drenin, 2026-12-30)
 - [x] Every recipe targets a 10% return; bot hurdle is half the target
 - [x] `src/data/labor.ts`: hours per unit and Level-1 size in weekly hours for all 91 recipes
 - [x] Output = size / hours per unit; the tier throughput ratio only seeds `npm run gen:labor`
 
-## Not yet built (next slices)
-- [ ] Cities, districts, nodes, prospecting auctions, freight (M2)
-- [ ] Grid power as use-it-or-lose-it capacity with peaker shifts; multi-week crops and soil fertility (M2)
+## Not yet built after Slice 1 (the list as it was then, with what became of it)
+- [x] Cities, districts, land surveys and freight (M2): Slice 2 and "Land and districts"
+- [ ] Neighborhood nodes and auctions for prospected land (M2)
+- [x] Grid power as use-it-or-lose-it capacity with a peaker reserve; multi-week crops and soil fertility (M2): Slice 2, piece 5
 - [x] Retail merchandise flow and B2C household demand (M2)
-- [ ] Chartered AI corporations with real balance sheets instead of the abstract exchange (M2)
-- [ ] Macro wave with CPI and a Taylor-rule central bank, labor tiers, city evolution, C-suite (M3)
-- [ ] Onboarding, specialist careers, process study and degrees (M4)
-- [ ] Credit ratings, direct loans, conduit, IPO, bonds, banks and REITs (M5)
-- [ ] Antitrust, M&A, hibernation, exit and reset (M6)
-- [ ] Database, accounts and a shared-realm tick scheduler (`/src/db`)
+- [x] Computer-run corporations with real balance sheets (M2): Slice 2, piece 2. An outside exchange and an import desk remain beside them
+- [x] A fixed business cycle on prices, and three labor tiers (M3)
+- [ ] A price index, a central bank that moves the base rate, city evolution through taxes and public works, C-suite (M3)
+- [x] Onboarding (quick start, help and tour) and degrees (M4)
+- [ ] Specialist careers and process study (M4)
+- [x] Credit ratings, IPO and bonds (M5): "Capital markets core"
+- [ ] Direct loans, conduit, banks and REITs with rules of their own (M5)
+- [x] Takeovers, exit and reset (M6). In place of hibernation a company freezes while its player is away
+- [ ] Antitrust (M6)
+- [x] Database, accounts and a shared-realm tick scheduler (`src/db`, `src/server`): "Multiplayer server"
 
 ## Slice 2: the supply web
 
-Plan and decisions: "Capital Companies: supply web plan" doc.
+Plan and decisions: the "Capital Companies: supply web plan" document, which is not in this repository.
 
 ### Piece 1: cities and household demand
 - [x] Seeded city generator (same seed and count give the same cities); the sandbox starts with three
@@ -63,8 +133,10 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Sandbox: city picker on the build sheet, city on every building, Cities view under MKTS
 - [x] Each city has its own size and mix of people; the realm total is fixed
 - [x] Test freight: flat fee per m3 per km on consumer goods sold in other cities and on own goods moved between cities
-- [ ] Government ledger with tax receipts against wages and benefits (only running totals so far)
-- [ ] Per-city prices for local services
+  - Later: freight carriers replaced the flat test fee (piece 4). The fee is still the base rate.
+- [ ] Government ledger with tax receipts against wages and benefits (still only running totals, which now also cover land, grants and what the government buys)
+- [x] Per-city prices for local services
+  - Later: done in piece 4.
 - [ ] Set labor tier per recipe (still assigned by product tier)
 
 ### Piece 2: AI corporations
@@ -80,19 +152,25 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] Ship-to-home cost on goods sold straight to households: parcel fee and pick-and-pack hours per m3
 - [x] Overstaffing loses output faster for cheaper labor; overhead surcharge and reduced labor value only above the Complexity cap
 - [x] Input par set per building type
+  - Later: stores, cafés, restaurants and filling stations hold stock targets instead ("Stock targets and automatic stocking").
 - [x] Stored non-household inputs are bought straight from other companies' spare stock (cash moves buyer to seller), best value first
 - [x] Max price and min Q per input for each building type, with an exception when the limits leave a building short
 - [x] No outside buyer or anonymous seller for a stored product that companies in the realm make and use; only real companies, then imports
 - [x] Market price is what a product really sold for, restated at standard quality (asks stand in when nothing changed hands)
 - [x] Rivals price each product from full cost plus a fixed return (6% after tax), make at most Q60, and grow or shrink monthly with their sales
+  - Later: the return was raised and is adjusted per product, and the Q60 cap gave way to a quality gap sized per product (piece 3 and "Combined game and balance").
 - [x] Rivals that make their own input buy it from a company offering better value (a player wins at equal value) and shrink their own stage
 - [x] A rival enters a product nobody else makes two game years after a player first sells it (25% of the player's capacity, then its usual growth)
 - [x] Every product a rival makes is priced from real sales; products nobody in the realm uses still sell to the outside book
-- [ ] Asset-light services give a large return on a quality edge once a rival sets the price (K2 34%); revisit with the progression slice
+- [x] Asset-light services give a large return on a quality edge once a rival sets the price (K2 34%); revisit with the progression slice
+  - Later: covered by the calibration of every product ("Live operations", last line).
 - [x] Household goods used as inputs are bought from their makers' real offers
 - [ ] The exchange and import desk are not limited by real supply
-- [ ] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
-- [ ] Rivals pay dividends or reinvest (they hoard cash today)
+  - The exchange sells only goods that companies in the realm do not both make and use. The import desk has no limit.
+- [x] Standalone returns now range widely by market; revisit once rivals price and expand more smoothly
+  - Later: covered by the same calibration.
+- [x] Rivals pay dividends or reinvest (they hoard cash today)
+  - Later: done. They pay down their credit line and pay dividends ("Capital markets core", stage C).
 ### Piece 3: retail merchandise, foot traffic and brand
 - [x] Stores (C3 to C7) are no longer household products: a store-batch is shelf space, and a store resells the household goods its format carries (`src/data/retail.ts`)
 - [x] Stores buy goods from their makers through real offers, under the same max price and min Q limits as any input; scarce stock is shared pro rata
@@ -106,17 +184,20 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A store that cannot pay for its stock raises a CFO warning; test companies budget 1.5x the shelf stock cost before building a store
 - [x] Rivals make goods 5 quality points below a player's building (K.aiQualityGap) instead of a flat Q60 cap, which had pushed rival prices 10 to 20% above reference
 - [x] City labor limit (Drenin, 2026-12-30): wages climb steeply as a city's tier runs out (`K.wageScarcity`); rival makers of shippable goods move and grow toward the cheapest city (`moveToCheaperLabor`, `cheapestCity`); the realm is seeded already settled. City wages stay within about 2% of each other (were 25% apart). Rival target return raised 6% to 9%: median standalone return 10.0%, range -3.5% to 26.6% over half the catalog
-- [x] Population arrives and leaves with each company's growth toward its Complexity cap; shrinks on freeze (Drenin, 2026-12-30). `src/engine/population.ts`: `K.popPerCu` 5 people per Complexity point in use, at most `K.popMaxWeeklyChange` 2% a week, every city and tier scaled alike, leavers taken from the jobless. `standIns` sizes the realm for other players' companies to test waves: 500 joining then leaving moves wages and prices under 1%
-- [ ] Stand-in companies add people and demand but do not hire or sell; a true wave test needs several player companies per realm
+- [x] Population arrives and leaves with each company's growth toward its Complexity cap; shrinks on freeze (Drenin, 2026-12-30). `src/engine/population.ts`: `K.popPerCu` people per Complexity point in use, at most `K.popMaxWeeklyChange` 2% a week, every city and tier scaled alike, leavers taken from the jobless. `standIns` sizes the realm for other players' companies to test waves: 500 joining then leaving moves wages and prices under 1%
+- [ ] Stand-in companies add people and demand but do not hire or sell. Since then a realm can hold many player companies ("Multiplayer server"), but the wave test was not repeated with them
 - [x] Wages react to what workers can buy locally, most for degreed workers (Drenin, 2026-12-30). Measured and wired: `basketGap` per city and tier is the smoothed share of a tier's shopping that went unmet (missing or priced out); `K.wageBasketSens` adds to wages above `K.basketGapNormal` 5%. Switched on at [0.25, 0.5, 0.8] (coordinator's call, Drenin can change it); median standalone return 9.6%, range -3.6% to 25.7%. Measured: normal cities run 0.1 to 3%, a town stripped of shops and services 59/64/67%. Proposed [0.25, 0.5, 0.8]
-- [ ] After that change services earn a median 20.7% a year alone (was 11.8%) and household goods makers 20 to 38%, against a 10% target; market prices rest 5 to 20% above reference. Needs a rebalance of rival pricing
+- [x] After that change services earn a median 20.7% a year alone (was 11.8%) and household goods makers 20 to 38%, against a 10% target; market prices rest 5 to 20% above reference. Needs a rebalance of rival pricing
+  - Later: done by the calibration to `K.playerTargetReturn` ("Combined game and balance", "Live operations").
 - [x] Build preview subtracts a service's idle capacity and unsold work before promising sales for another site
 - [x] A weak demand exception shows the price and Employees controls directly under it
 - [x] Services pay for inputs only on work that sells (Drenin's decision): the inputs of unsold work carry over to next week (`GameState.wip`), wages and upkeep are paid in full
 - [ ] Retail companies still run about 1% under break-even: their marketing and salon arms waste unsold capacity (older issue, not the stores)
 - [ ] Marketing covers stored household goods only; services and computer-run companies do not advertise yet
-- [ ] Skilled labor softening a high price uses the store's staffing stance as a stand-in until progression
-- [ ] The standalone bot picks a store's city by wages, not by local demand; small towns leave specialist stores half empty
+- [x] Skilled labor softening a high price uses the store's staffing stance as a stand-in until progression
+  - Later: done: it uses the workforce skill that industry experience sets (`priceRelief`).
+- [x] The standalone bot picks a store's city by wages, not by local demand; small towns leave specialist stores half empty
+  - Later: bots pick the city with the best estimated return (`bestCityFor`).
 ### Piece 4: land, nodes and freight carriers (land, air, sea legs; no delivery delay)
 - [x] Buyer pays freight by distance on every purchase (makers, stores), capitalized into stock cost; offers ranked and limited on delivered price (`src/engine/freight.ts`, `inputOffers(s, id, city)`)
 - [x] Freight fee $1 per m3 per km, capped at 8% of value per 100 km for bulky goods; exchange 60 km and import desk 120 km away
@@ -130,7 +211,8 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] A selling price can be a fixed dollar amount (`setAskPrice`)
 - [x] Going price counts what makers used themselves at their ask; rivals price on the realm's real run rate per good (`market.runRate`, floor 60%); a player within 1% of a rival's own value counts as equal (`playerTieEdge`)
 - [x] A computer-run buyer fills a player's offer first among offers within the tie band, instead of sharing the order by stock size (a one-building player got about 3%). Goods sold to businesses now earn a lone player 7 to 13%
-- [ ] Half-catalog median is 13.3%, above the 10% target: household goods 14 to 19%, stores and services 15 to 28%; K1 1.4%, F11 5.3%
+- [x] Half-catalog median is 13.3%, above the 10% target: household goods 14 to 19%, stores and services 15 to 28%; K1 1.4%, F11 5.3%
+  - Later: recalibrated since ("Combined game and balance", "Live operations").
 - [ ] Purchases for a building type land in its main city only; stores in other cities pay freight to bring stock over
 - [x] Freight carriers as companies (`src/engine/carriers.ts`, `src/data/transport.ts`): every freight payment goes into the realm's freight book and is paid out each week to the Logistics Depots (M28) that had capacity, cheapest for the quality first, each in proportion to its ask; the public carrier takes what is left at 5% over the base rate. Shippers' cash out equals carriers' cash in plus the public carrier's take
 - [x] Freight price level (`haul.index`): published each week from what carriers really charged the week before; bounded by the public carrier's rate
@@ -139,17 +221,20 @@ Plan and decisions: "Capital Companies: supply web plan" doc.
 - [x] While a link's lanes are too small for its traffic, shippers pay a price between truck and lane by the share the lanes can carry (published for the next week)
 - [x] Computer-run carriers add depots while the public carrier hauls too much, and open or extend the lane with the most traffic waiting (`carrierStep`)
 - [x] MKTS > FREIGHT screen: who carried last week's freight, our carrier's price against the public carrier, routes by city pair, lane quotes and our lanes
-- [ ] Port and airport buildings: today a lane's price includes its terminals; which cities are coastal comes from the map (within a quarter of its width from an edge)
-- [ ] Lanes add no Complexity and need no Employees or fuel; their running cost is a flat share of fees that leaves the realm
+- [x] Port and airport buildings: today a lane's price includes its terminals; which cities are coastal comes from the map (within a quarter of its width from an edge)
+  - Later: done in stage C2 of "Land and districts": a lane no longer includes its terminals.
+- [ ] Lanes still add no Complexity (company ports and airfields do) and need no Employees or fuel; their running cost is a flat share of fees that leaves the realm
 - [ ] Lane owners cannot set their own tariff; a lane's price is a fixed share of the truck rate
 - [ ] Carrier quality only decides who gets work first; it does not earn a higher fee
-- [ ] Land, districts and nodes inside a city (owned by nobody yet)
+- [x] Land, districts and nodes inside a city (owned by nobody yet)
+  - Later: done in "Land and districts". Neighborhood nodes are not built.
 ### Piece 5: physical rules
 All of it lives in `src/engine/physical.ts`, with numbers in `constants.ts` under "physical rules" and tests under "physical rules: ..." in `tests/engine.test.ts`.
 - [x] Crops take their growth time: a farm tends every week, the crop sits in the ground (its cost stays in inventory) and reaches stock as one harvest (`growCrop`, `Facility.crop`). Computer-run blocks stand for many farms sown in turn, so they harvest every week, each lot one growth time after it was sown, and open the game already sown
 - [x] A farm sows against its unsold stock plus what is already in the ground (`cropRoom`), so a strong season is not read as a glut
 - [x] Soil: work wears it (see the 10-year rule below), it is the fertility share of crop quality, chemicals and farm labor hold it at a level the farm sets under a weekly spend cap (`setSoilCare`, `tendSoil`), and fields rested in winter recover a little (`winterFallow`)
 - [x] Deposits: mines, wells and quarries hold a finite reserve rolled at prospecting; grade fades as it empties, the last 15% comes out slowly, an empty mine makes nothing; a new deposit is prospected for 25% of the building's price over 4 weeks (`prospect`, by hand or by itself); the deposit's cost is written down as it is dug
+  - Later: new mines start from land surveys, and the realm never runs out of minerals ("Land and districts", stage B). A mine that stands can still prospect under itself.
 - [x] Forests and fishing grounds grow back a normal week's take each week: a bigger crew runs the stock down
 - [x] Power: households want more in summer and winter (`K.powerSeasonDemand`); a plant's peaker reserve adds 30% output above a price the owner sets, at 1.6x the fuel on the extra (`setPeaker`); unsold power is never carried over (a plant only burns gas for power that sells)
 - [x] Computer-run companies live under the same rules: they hold their soil with bought chemicals, prospect in good time and run peakers when the city price passes their ask; the realm is seeded with makers of farm chemicals
@@ -157,7 +242,7 @@ All of it lives in `src/engine/physical.ts`, with numbers in `constants.ts` unde
 - [x] Farms keep their machines (Drenin, 2026-12-30, after trying farms without them: "can we add machines back in for farms so they have a form of depreciation as well"): crop farms run on the shared machine code like every building. The no-machinery variant stays as a switch, `K.farmsHaveNoMachines` (off): no machines to buy or repair, build price without the machine set, machinery share of quality spread over the rest (`usesMachines`, `buildCostCents`, `qualityWeightsOf`)
 - [x] Soil is the farm's wearing asset: completely neglected it goes from the grade the land was found at to nothing in 10 years of full work (`K.soilLifeYears`; 0 gives the catalog's wear per harvest), with no floor. Quality falls all the way; the harvest stays full until the soil is truly at nothing and then is cut to 60%, never stopped (`K.deadSoilYield`; 1 gives the PRD's quality-only rule). This replaces the machine-curve yield rule built earlier the same evening
 - [x] Balance for the above: the solver counts machine upkeep, soil upkeep and the money tied up in a growing crop (`cropCarryShare`), which lowers a farm's water, power and fuel. Lone farms earn 9 to 11% a year in years 2 to 5 (first year 5 to 8%), no overdraft
-- [ ] Climate regions per crop (`suitableClimates`), prospecting land before building, and depletion shrinking a city all wait for land and districts
+- [x] Climate regions per crop, prospecting land before building, and cities that shrink when their jobs go: done in "Land and districts"
 - [ ] Regional grid clearing between cities, fixed capacity contracts and a solar/wind plant variant are not built; power still sells only in the plant's own city to households and to any company
 - [ ] The realm opens just after winter, so crop prices start a few percent high until the first spring harvests arrive
 - [ ] An upgraded mine keeps its old deposit and simply empties it faster; a worked-out deposit's remaining book value is not written off
@@ -165,12 +250,16 @@ All of it lives in `src/engine/physical.ts`, with numbers in `constants.ts` unde
 ### Machines as products (Drenin, 2026-12-30)
 - [x] Machines and repair parts are units of the recipe's equipment product, bought from real offers with freight (`buyEquipment`, `machineQuote`); extra machines are capitalized, parts are expensed
 - [x] Each building keeps its installed machine quality (`machineQ`, standard Q50); machines' share of product quality = grade x wear curve (`machineContribution`, K.machineGradePerPoint 0.01)
+  - Later: machines are no part of product quality any more ("Machines, third pass"), and `machineContribution` is gone.
 - [x] Worn machines break below the upkeep level and working machines cap worked hours; a normal set carries the normal crew (`workingMachines`, `machineHoursCap`, `staffedPct`)
 - [x] Per-building machine target quality and max price (`setMachineLimits`), shown with broken machines and hours carried on the building screen
-- [ ] A new building still comes with standard Q50 machines inside the build price; they are not bought from offers
-- [ ] Computer-run companies still pay upkeep as cash and do not buy real machines, so a player who makes machinery has no rival customers yet
-- [ ] Enterprise SaaS as a weekly top-up to an office's computers (Drenin: a top-up, not a replacement)
-- [ ] "Where to build" view: demand, supply, gap, price, wage, free labor and return by city and by product
+- [x] A new building still comes with standard Q50 machines inside the build price; they are not bought from offers
+  - Later: done in "Machines, second pass": the building goes up without machines.
+- [ ] Computer-run companies still pay upkeep as cash and do not buy real machines, so a player who makes machinery has no customers among them yet. Other players' companies do buy them
+- [x] Enterprise SaaS as a weekly top-up to an office's computers (Drenin: a top-up, not a replacement)
+  - Later: done in "Machines, second pass" (`setSaas`).
+- [x] "Where to build" view: demand, supply, gap, price, wage, free labor and return by city and by product
+  - Later: done in the next section.
 
 
 ## Where to build
@@ -186,20 +275,24 @@ All of it lives in `src/engine/physical.ts`, with numbers in `constants.ts` unde
 - [x] Exception and in-place control when a building holds fewer machines than a normal crew needs
 - [x] A building with no machines hires and pays nobody (`staffPctOf`)
 - [x] `sellMachine`: most worn first, for K.machineResale 50% of cost times condition; the shortfall is a loss on disposal
+  - Later: a machine fetches its market price at its quality, less a dealer's fee (`tradeInValue`). `K.machineResale` is not used any more.
 - [ ] Rivals still come with pooled machines and pay upkeep in cash
 - [x] Enterprise SaaS as a top-up for buildings that run on computers (T9/T10): `setSaas` percent, at most K.saasMaxTopUp 50% more hours than the working computers carry; seats (T13) rented weekly only for hours the computers cannot carry, expensed as upkeep
 
 ## Machines, third pass (Drenin 2026-12-31)
+
+Later: "Machines on one number" folded condition into quality. `K.machineExpiryWarn` and `K.machineRatedCondition` of this section are not used any more.
+
 - [x] Life unchanged (K.wearPerShiftTick, 250 weeks neglected); wear speeds up as a machine runs down (`wearRateAt`, K.wearAccel 2); at nothing it expires, leaves the building and its remaining cost is written off; warning below K.machineExpiryWarn
 - [x] A machine's quality sets the hours it carries (`machineHours`: grade x condition / K.machineRatedCondition) and is no part of product quality (the recipes' machinery share counts as fixed K.machineQualityFixed; spreading it over inputs collapsed quality down the chain)
 - [x] The exchange's machines gain K.machineProgressPerYear 2% quality a year
 - [x] Own five-year write-down per machine group (K.machineDepreciationTicks), shell stays on twenty years
 - [x] Building sales and the borrowing limit use `marketValue` (shell at cost less age, floor K.shellResidual; machines at resale value)
-- [ ] Rivals keep pooled machines on the twenty-year clock; no hard end of life for a well-kept machine
+- [ ] Rivals keep pooled machines on the twenty-year clock. (The other half, that a well-kept machine never ended, is done: upkeep undoes only a part of the wear)
 
 ## Slice 3: progression (skills, learning, the growing cap, reset)
 
-Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the project chat on 2026-12-29 and 2026-12-30. Every number is a stand-in in `src/data/constants.ts`.
+Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repository) as amended on 2026-12-29 and 2026-12-30. Every number is a stand-in in `src/data/constants.ts`.
 
 - [x] Founder with three management spans (workforce, footprint, vertical), kept across companies (`src/engine/skills.ts`)
 - [x] Monthly learning by load against the cap: a trickle when coasting, full from 95%, slower at higher levels; each span grows with the load the company actually carries (`src/engine/progression.ts`)
@@ -210,21 +303,27 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Bonus only if the company reached its cap; sized by skill growth relative to the start of the run; cash given up lifts it by up to 20%; spread over the spans with diminishing returns; taper kept as a setting, off
 - [x] `npm run playtest:reset`: founders over decades with and without resets
 - [x] Plain test panel under ME (the real skills and reset screens are not designed)
+  - Later: replaced by the designed SKILLS and RESET screens ("Missing screens").
 - [ ] Wind-up over four weeks with other companies bidding (needs other players or bidding rivals)
-- [ ] Degrees, process study, salaried executives and Specialist careers
+- [x] Degrees: done in "Experience and study by industry"
+- [ ] Process study, salaried executives and Specialist careers
 - [ ] Learning that cuts hours per unit (parked on the idea board)
 - [x] Rebalance the three kinds of load: a building 2, an Employee 4, each further product 2, so load follows the size of the company and staffing gives fine control
+  - Later: the three loads were set again in "What each span carries".
 
 ### Pacing (Drenin, 2026-12-30): a month to the cap and a week held there, then reset; staying must earn less
 - [x] Within one company a span learns slower the more it has grown there (`fatigueAt`, K.runFatigueHalf 0.2, power 2); a reset clears it
 - [x] Gains are in levels (K.skillBaseMonthly 0.6), so they are a smaller share of a higher level; slowing by level kept as a setting, off
 - [x] Learning concentrates near the cap (K.strainPower 6, floor 2%)
 - [x] Bonus needs 28 weeks (one real week) at 95% of the cap or more (K.resetGateWeeks)
+  - Later: no time at the cap is needed any more (`K.resetGateWeeks` 0).
 - [x] Starting cap 12 (K.cuCap): about what the starting money can build in the first weeks; K.popPerCu 25 keeps 300 people per full company
+  - Later: both numbers changed in "What each span carries".
 - [x] Wind-up pays market value for buildings (K.resetAssetFloor 1)
 - [x] Admin surcharge stops growing at four times the cap, so no load can overflow the books
 - [x] `rideCap` bot wrapper and `npm run playtest:reset [realMonths]`: on the combined game the bot resets at months 2.3, 3.6 and 4.3; after five months its skills are at 174% of a new founder's against 144% for one who stays
-- [ ] The first company takes the cautious bot 2.3 months, not 1; later companies take 3 to 5 weeks each rather than two months
+- [ ] The first company takes the cautious bot 2.3 months, not 1; at that time later companies took 3 to 5 weeks each rather than two months
+  - Later: measured again with more starting money ("Experience and study by industry"). A full month is still not reached.
 
 ### What each span carries (Drenin, 2026-12-31): five buildings to start, wide is discounted, tall is costly
 - [x] Vertical: each further production step the company runs (the product's tier: farm or mine, utility, materials, finished goods, store or office) adds K.cuPerExtraKind 8; a further product inside a step adds K.cuPerExtraRecipe 1.5
@@ -233,6 +332,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Unrelated industries multiply the whole load by 5% each (K.cuSectorPenalty, was 15%), since a chain already pays for its steps
 - [x] Starting cap 28 (K.cuCap), K.popPerCu 11: five cafes 75%, five supermarkets 96%, food plant + supermarket 83%, farm + plant + supermarket 130%
 - [x] Starting money $500k with $450k put into the company (was $400k / $350k); a reset still puts in only the founder's own cash
+  - Later: $700k and $640k ("Experience and study by industry").
 - [x] `playtest:reset 5`: first bonus at month 2.3 with $500k (3.3 with $400k, 1.6 with $700k, 1.5 with $800k)
 - [ ] Make or buy by bot over ten years: buying wins for groceries, making wins for coffee into cafes; the bots stop at their return hurdle, not at the cap
 
@@ -242,16 +342,19 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Free: the allowance, the restart grant, and cash that has just passed an exit tax (`run.freeIn`); buying other companies' shares and bonds is untouched
 - [x] Money taken out as a dividend and put back counts again
 - [x] The put-cash-in window shows the tax and how much may still go in free
-- [ ] Not a route today: paying company debt from personal money. If one is added it must go through `takeEntryTax`
-- [ ] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
+- [x] Not a route today: paying company debt from personal money. If one is added it must go through `takeEntryTax`
+  - Later: it exists now, when an absent player's company freezes. By Drenin's decision it is not taxed and does not count (`foundersPart` in `src/engine/freeze.ts`, `K.freezeInjectionPaysEntryTax`).
+- [x] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
+  - Later: done (`src/app/MeScreens.tsx`).
 
 ### Restart grant on any reset (Drenin, 2026-12-31)
 - [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
 - [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
 - [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
-- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; needs a guard when players can trade with each other
-- [ ] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which still lacks the events it reads
+- [x] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
+  - Later: closed by the entry tax, which counts personal money wherever it came from.
 
 ### Reset pacing re-measured with a founder test player (2026-12-31)
 - [x] `strategies.founder`: builds only what fits under the cap, one project at a time, keeps a month of materials and wages in cash; with `rideCap(..., false)` it takes on extra crew only where that reaches the edge
@@ -261,6 +364,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Veteran with the restart allowance and no bonus speed: twice the cap ($1.31M) reaches it in 0.9 months, four times ($2.44M) in 1.9 months, neither wound up
 - [ ] First climb takes days, not three weeks: needs a larger starting cap or less starting money (Drenin's numbers), recommendation sent
 - [ ] Balance: a novice founder's build estimates are under 9% a year for all but one product; a store's estimate is far above what it earns (C4: $2,479 a week estimated, a small loss earned); first-year depreciation runs at twice the estimate
+  - Later: build estimates were matched to the books ("Missing screens") and prices were calibrated again. The novice case was not measured again.
 
 ### Reset at any time, and an exit tax back to a moderate start (Drenin, 2026-12-31)
 - [x] The bonus no longer needs time at the cap (K.resetGateWeeks 0, kept as a reserve setting): it follows skill growth, which is slow away from the cap
@@ -269,7 +373,8 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Cash that passed an exit is not taxed again (`founder.taxedCash`); a failure and a takeover are exits too
 - [x] ME > RESET, SKILLS and the closing window follow these rules: no weeks-held figures while K.resetGateWeeks is 0, the tax on all the cash held with the part kept free, and how much slowdown a reset clears per span (`resetView.rest`)
 - [x] Measured over six months: a new founder resetting every week ends at 112% of a new founder's skills, every month 124%, after a week held at the cap 148%; a founder with $50M who buys to the cap gained 251% by resetting weekly before, and is now taxed to about $1.3M at the first exit
-- [ ] Not closed: cash parked in other companies' shares and bonds is outside the tax; options are with Drenin
+- [x] Not closed: cash parked in other companies' shares and bonds is outside the tax; options are with Drenin
+  - Later: still outside the exit tax until they are sold, but the entry tax catches the money on its way into a company.
 - [ ] The manager bot fails with a veteran's cap and cash, so veteran climb times are not measured
 
 ### Experience and study by industry (Drenin, 2026-12-31): one level per industry, earned by running and bought by study
@@ -283,7 +388,8 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [ ] At $700k the manager bot ends ten years behind the cafe chain bot; the test that compares them is pinned to the old starting money
 - [x] `enroll` takes tuition at once; `studyStep` runs each week whatever happens to the company; a reset keeps courses and a course under way
 - [x] All recipes stay open; no recipe study
-- [ ] Not built: a little from related fields, employer-paid tuition, city education, bank / IPO / REIT clearances, finance explainers
+- [ ] Not built: a little from related fields, employer-paid tuition, city education, bank and REIT clearances
+- [x] The securities course that clears a founder to go public (`K.securitiesCourse`), and explanations of the statement lines (`src/help/pages/fin.ts`)
 
 ## Machines on one number (Drenin 2026-12-31)
 - [x] One quality per machine sets hours (`machineHoursAt`), wear (`wearRateAt`, slower above standard), worth and breaking at nothing; old saves fold grade x condition into it
@@ -297,13 +403,15 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file as amended in the
 - [x] Transport, progression and physical rules merged with the machine rules; 115 tests
 - [x] Rival quality gap sized per product (`rivalQualityGap`, K.aiQualityEdge)
 - [x] Per-product rival pricing calibrated to K.playerTargetReturn (`npm run gen:returns`, src/data/rivalReturns.ts): 88 products, median 9.9%, 76 within 2 points
+  - Later: 95 products, every one but Freight Capacity (M28).
 - [x] Market value counts a mine's remaining deposit, a farm's soil (`landFactor`) and freight lanes (`laneWorth`)
 - [ ] A new realm opens at reference prices and climbs to the settled level over about eight weeks; seed it settled
-- [ ] Car dealerships and two tech services still earn well over target; two store formats lose money for the standalone bot
+- [x] Car dealerships and two tech services still earn well over target; two store formats lose money for the standalone bot
+  - Later: covered by the calibration in "Live operations".
 
 ## Building upgrades (2026-12-31)
 - [x] Slots that come with expansion (1, +1 per 2 levels, at most 4); install, swap and removal take 4 weeks (src/data/features.ts)
-- [x] Ship to home (needed to sell direct), extra machine room (1.5x without, 3x with), store signage (+25% foot traffic)
+- [x] Ship to home (needed to sell direct), extra machine room (1.5x without, 3x with), store signage (more foot traffic, `FEATURE_RULES.signageLift`)
 - [x] Upgrades scale with the building: cost is a share of the shell, and each expansion costs that share more
 - [x] Upgrades panel on the building page; 119 tests
 - [ ] Computer-run companies pay nothing for upgrades
@@ -319,6 +427,7 @@ Stage A: credit rating and rating-driven borrowing
 - [x] Computer-run companies pay their yearly tax before it costs them a grade
 - [x] `creditView` and `ratingOf` for a later screen; the player's CFO reports each rating change with its main cause; 141 tests
 - [x] Rating on the Finance screen (test panel), and the App's three credit line rate labels show the rated rate
+  - Later: both are on the designed FUNDING screen.
 
 Stage B: bonds and the investor pool
 - [x] Investor pool: opens with six weeks of household saving, takes in 10% of saving each week, returns what is over twelve weeks' worth each quarter (`src/engine/capital.ts`)
@@ -331,33 +440,39 @@ Stage B: bonds and the investor pool
 - [x] A reset pays bondholders after secured debt and tax; holders lose what is missing
 - [x] Every week checks that bonds, pool, portfolio and ledgers agree to the cent (`assertCapitalConserved`)
 - [x] Bond and pool test panels; bonds have their own balance sheet row
+  - Later: replaced by the designed screens ("Missing screens").
 
 Stage C: shares, IPO, dividends, brokerage, reset settlement
 - [x] Every company has a listing and a live fair value: half what its operating assets ordinarily earn, half its own earnings, both at the return its rating asks, plus net cash (`src/engine/shares.ts`)
 - [x] Founders buy and sell shares of computer-run companies from personal cash, up to 10% of a company a week; every round trip and pump attempt loses
 - [x] Computer-run companies pay down their credit line and pay dividends quarterly; owner refinancing is a rights issue and is refused a third time in two years
-- [x] Going public: two years of books, BBB, $800,000 of value, four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares
+- [x] Going public: two years of books, BBB, a value of at least the money a founder puts in at the start (`F.ipoMinValue`), four profitable quarters, no tax loan, and the paid securities course (in Financial Services on the course list). Later issues, founder sales, buybacks, pro-rata dividends and injections for shares
 - [x] A company in default has four weeks to recover, then is wound up: rivals pass to a successor (`src/engine/insolvency.ts`), the player is reset without a bonus
 - [x] A government grant tops a failed founder up to the $700,000 everyone starts with, less cash, securities and all tuition paid; it cannot be paid out and goes back at the next exit
 - [x] Reset pays lenders, tax, bondholders, then every shareholder; income realised on own securities joins the exit tax; the player's freight lanes are sold too (they were left behind before)
 - [x] Computer-run companies are rated on their figures from the start, which closes the free gain on their early bonds
 - [x] Share prices retuned: a typical rival share held 5 to 10 years returns about 10% a year with dividends, above bonds, and no calendar strategy beats holding (tests C17, C18)
-- [x] Plain test panel `src/app/Capital.tsx`: rating, bonds, listing and share actions under FIN, CREDIT; course, portfolio, market and investor fund under ME
+- [x] Plain test panel: rating, bonds, listing and share actions under FIN, CREDIT; course, portfolio, market and investor fund under ME
+  - Later: the panel (`Capital.tsx`) is gone. FIN, FUNDING and the ME screens took its place ("Missing screens").
 - [ ] Retail and some tech rivals earn too little for any share price to give a fair return
-- [ ] Final design of the share, portfolio, listing and reset-settlement screens
+- [x] Final design of the share, portfolio, listing and reset-settlement screens
+  - Later: done in "Missing screens".
 - [x] Joined with land and districts: land, plots and terminals count for credit, share value and wind-ups; a failed carrier's terminals go to its successor
 - [ ] Rivals earn about 5% on their assets now that they pay rent, so their shares return 6% to 7% a year, not the 10% asked for
+  - Later: `F.assetReturn` was raised, and test C17 now checks for 8% to 11% a year (its title still says 6%).
 
 Stage T: takeovers and revised share rules (plan, section 16)
 - [x] At most 10% of a company bought per week, in place of the 20% limit; selling is not limited
 - [x] A founder can sell past half, after a warning
 - [x] Whoever passes half buys out everyone else (`src/engine/takeover.ts`): paid from cash, credit line, then a five-year loan; all assets, debts, bonds and taxes merge; preview and confirmation first
-- [x] A founder whose company is bought is paid and starts again by the ordinary reset (engine and tests only; nothing in the game triggers it)
+- [x] A founder whose company is bought is paid and starts again by the ordinary reset (at that time in the engine and tests only)
+  - Later: another player can trigger it by buying more than half of the shares (`closeSale`, "Multiplayer server").
 - [x] Buybacks are tender offers: a higher premium brings in more shares
 - [x] Share panels show the weekly allowance, control warning, takeover preview, takeover loan and tender offer
 - [x] One player may own at most 5% of a computer-run company (`F.aiOwnershipCap`); the buy form shows the limit and the room left; larger holdings are never sold by force
 - [x] Computer-run companies cannot be taken over; the merge code stays for takeovers between players, tested with a stand-in player company
 - [x] Test that only the investor pool and the player ever hold shares or bonds
+  - Later: players' companies may hold bonds too (stage 17), and the government holds what it takes over from frozen companies. Computer-run companies still hold neither.
 - [ ] Owner to decide: overhead above the Complexity cap ruins an ordinary founder who takes over a company as large as the computer-run ones (matters once players can buy each other)
 - [ ] Owner to decide: whether computer-run companies may take over players (`F.aiTakeovers`, off; trigger not built)
 
@@ -371,13 +486,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The founder of a bought company is paid 15% over the takeover price for their own shares (`F.controlPremium`), on its own line in the preview
 - [x] Study of whether takeovers pay (`scripts/takeover-study.ts`, plan 17.8): yes with room under the Complexity cap, no for a buyer already at it
 - [x] The merge carries over everything a company built by a player holds, once: land, machines with their wear and write-off, surveys, settings, freight, debts (plan 17.9; tests P1 to P6)
-- [ ] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
+- [x] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
+  - Later: done: see Ids and "Several people in one world" in "Multiplayer server".
 - [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
 - [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date
-- [x] Six districts per city (`src/data/land.ts`, `src/engine/districts.ts`): area and base price from the city itself, one weekly price per land unit that rises with use
+- [x] Up to six districts per city, as only a coastal city has a harbor (`src/data/land.ts`, `src/engine/districts.ts`): area and base price from the city itself, one weekly price per land unit that rises with use
 - [x] The land part of a building's price is a fixed amount per level taken out of its shell, so at the usual land price it costs what it did
 - [x] Buy or rent, on by default; expansion takes one more footprint the same way; rent rises at most 0.5% a week
 - [x] Empty plots (`buyPlot`, `sellPlot`, `build` with a `plotId`); own-holdings surcharge and use-it rule, each with a switch
@@ -398,11 +514,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] `tests/survey.test.ts`, `tests/migration.test.ts`
 - [ ] Mining towns keep their mines for good, since ground is the same everywhere: a town only shrinks when jobs go for another reason
 - [x] The server sets `frozen` after 40 weeks away and takes it back on return (`src/server/tick/absence.ts`)
-- [ ] Real second players for the list: several founders in one realm, a sale of land saved for both at once, offers gathered over a week with the highest winning
+- [x] Several founders in one realm who buy each other's land (`buyOffer`, `tests/landOffers.test.ts`)
+- [ ] Offers for a piece of land gathered over a week, with the highest winning
 - [x] Store chains no longer run out of cash: seeds 4, 5 and 6 stay solvent for 40 years (`scripts/store-chains.ts`)
 - [x] Mine and well prices recalibrated with `npm run gen:returns` after minerals stopped running out
 - [x] Saves numbered 3 become 4: an old survey, paid for or returned, is one round that waits for its review, with no claim date (`upgradeFinds`)
-- [ ] Test C17: `F.assetReturn` is now 0.095; confirm it passes with household classes and government buying in
+- [ ] Test C17: `F.assetReturn` is now 0.095; confirm it passes with household classes and government buying in (not run for this check)
 - [x] `priceFromCost` in `src/engine/rivals.ts` spreads freight over imports as well as purchases
 ### Stage C2: company ports and airfields (`src/engine/terminals.ts`, `tests/terminals.test.ts`)
 - [x] `openTerminal`, `expandTerminal`, `closeTerminal`, `terminalQuote`: built on harbor or airfield land, bought, rented or from a plot; 4 weeks to build, any number of levels, crew, upkeep, write-off, property tax
@@ -421,9 +538,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Finance: land on the balance sheet, rent on the income statement, empty land under the balance sheet
 - [x] Returns recalibrated in two passes, measured on what a building really costs in its city: median 12.8% before, 10.1% after; 19, then 74 of 89 products within 2 points of 10%
 - [x] The attentive bot weighs districts and renting, and no longer cuts a store's crew when shelves are partly idle (its trade follows its open shelf space); that habit was why it fell behind the copy-paste bot
-- [ ] C2, C6, K2 to K5, M29, T12 and T14 still return 14% to 26%: their adjustment is at the end of its range, so the range or their recipes need a look
-- [ ] The online store (C7) loses money run alone, as it did before land
-- [ ] No screen to take empty land without a survey (`buyPlot`), or to build a port on a plot
+- [x] C2, C6, K2 to K5, M29, T12 and T14 still return 14% to 26%: their adjustment is at the end of its range, so the range or their recipes need a look
+  - Later: the calibration in "Live operations" records every calibrated product within 2 points.
+- [x] The online store (C7) loses money run alone, as it did before land
+  - Later: covered by the same calibration.
+- [x] A screen to take empty land without a survey: in the live app (`TakeLandWindow`). The sandbox has none
+- [ ] No screen to build a port or airfield on a plot, though the engine and the server take one (`plotId`)
 - [ ] In a realm's first weeks the estimate has no store sales to go by, so it shows a store in a poor district earning as much as on a commercial street
 
 ## Missing screens (wealth, investing, skills, reset, funding, land, settings)
@@ -452,16 +572,16 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [ ] Top-level shape of the state: the first player's company is still the world's root
   - [x] `POST /join`: a signed-in person founds a company at once, between two weeks (`src/server/join.ts`, `tests/join.test.ts`); a complete wipe ties the account to the new founder, limited by the accounts table
   - [x] Joining never pauses: from the cutoff until the week is published, and while one is held, the request and its name wait on the account (`009_waiting_joins.sql`) and the tick job founds the company with the new week
-- [ ] 4. Per-player view that hides other companies' private data
-  - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
+- [x] 4. Per-player view that hides other companies' private data
+  - [x] The views (served by `/me`): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
   - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too
-- [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
-  - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
+- [x] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
+  - [x] Order queue (served by `/orders`): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [x] 6. Freeze a company after 40 ticks away, until its player rejoins
   - [x] Version 1: a company with no debt, outside shareholders, lanes or terminals stands still (`src/engine/freeze.ts`) until the week after its player is back
   - [x] Version 2, for every company (`src/engine/freeze.ts`, `absence.ts`): one government loan at matching rates pays all debts at once, without interest until the player is back; the founder's holdings in others and the bonds the company holds go to the government, which sells the shares on by a twentieth a week; lanes and terminals work on, paid from the company's cash and then the loan; nothing it owns counts in the realm, and wages follow its jobs over four weeks when it returns (`K.absencePhaseTicks`). `gov.absence` is the government's ledger, checked by `assertCapitalConserved`. `tests/freeze.test.ts`; `scripts/absence-study.ts` measures whether going away pays
-  - [x] The founder's own cash pays the debts first (`payFromPersonal` in `src/engine/freeze.ts`), after their holdings are sold and down to what is kept for courses (`K.freezeKeepsPersonal`), and the loan covers the rest: no new shares, and by Drenin's ruling no entry tax, nor does it count towards it (`K.freezeInjectionPaysEntryTax`). `/me` has `paidFromPersonal`, and `entryTaxPaid` if the tax is on. Save shape 10. `node scripts/absence-study.ts own` measures it
+  - [x] The founder's own cash pays the debts first (`foundersPart` in `src/engine/freeze.ts`), after their holdings are sold and down to what is kept for courses (`K.freezeKeepsPersonal`), and the loan covers the rest: no new shares, and by Drenin's ruling no entry tax, nor does it count towards it (`K.freezeInjectionPaysEntryTax`). `/me` has `paidFromPersonal`, and `entryTaxPaid` if the tax is on. Save shape 10. `node scripts/absence-study.ts own` measures it
   - [x] The company's own cash pays before its founder's (`payFromOwnCash` in `src/engine/freeze.ts`), the dearest debts first, after the bonds it holds are sold and down to twelve weeks of running costs (`K.freezeKeepsCompanyWeeks`, `weeklyRunningCosts`). What is kept stays there until the return: lanes, terminals and tax are paid from cash above it and then by the loan. `/me` has `paidFromCompany`. Save shape 12. `node scripts/absence-study.ts company moved` measures it
   - [x] After the live app's trial: the week of the return and of the first payment are right after the cutoff and while a week is held (`src/server/http/reader.ts`), that payment is exact (`loanAhead`), a rating loses what was taken off for debts the freeze paid (`endNotches`), and the preview `debt` tells what paying the absence loan early saves
   - [x] The loan is paid back at a pace the company can meet: after four weeks the interest each week and a quarter of last month's profit (`K.absenceLoanProfitShare`), without a last week. `node scripts/absence-study.ts terms` compares it with level payments and with the debts before
@@ -469,13 +589,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 7. World stored in Postgres as rows
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
   - [ ] Past closes (`history`) moved out of the company rows
-- [ ] 8. Server with scheduled tick and announced order cutoff
+- [x] 8. Server with scheduled tick and announced order cutoff
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
-  - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
-  - [x] Sign-in by emailed code (local; no email provider chosen, so production does not start yet): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
+  - [x] HTTP server (local, at first with development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
+  - [x] Sign-in by emailed code (local; emails go through Resend since "Hosting"): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
   - [x] More ways in (local; the owner has yet to make the OAuth client, `docs/live-app.md`): staying signed in or not, Google (`src/server/http/google.ts`), passkeys (`src/server/http/passkeys.ts`), tables in `008_google_and_passkeys.sql`, tested against stand-ins in `tests/signInWays.test.ts`
   - [x] Interface for the browser app (local): `/catalog` (only what the screens show), `/companies/:id/statements`, `/preview` (`src/server/previews.ts`), `wouldRefuse` on a waiting order, `/dev/claim` in development, and `src/shared/api.ts` with the types and no code; market shares by units and by money for two closed months; a setting given again replaces the one that waits, and what is only ordered has a stable id (`src/server/orders/handles.ts`); `tests/iface.test.ts`. Real joining is `joinAccount`
 - [ ] 9. Cloud setup
+  - The image, the instructions and the load test are ready ("Hosting"). Nothing in this repository records a cloud deployment.
 
 
 ## Live web app (`docs/live-app.md`)
@@ -544,7 +665,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Government buying: a twentieth of the household saving that leaves the game buys fuel, steel, motors, trucks, servers and building goods from whoever makes them, never above what an import costs, and moves no market price (`src/data/government.ts`)
 - [x] Five products made for the government: City Buses (M30), Aircraft (M31), Rail Cars & Locomotives (M32), Satellites (T15) and Medical Equipment (T16). Computer-run companies make the buses from the start; the rest is open to a player (`tests/government-products.test.ts`)
 - [ ] Other buyers for them: transit, airlines and air carriers, rail carriers, telecom and cloud, clinics
-- [ ] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
+- [x] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
+  - Later: done: last line of "Live operations".
 
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
@@ -553,8 +675,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
-- [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them, today's game does not keep them
-- [ ] Many human companies: the adapter and the engine know one; the goals that compare founders stay without enough data until then
+- [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them and does not yet. Resets, grants, takeovers and payments for absent players are recorded
+- [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)

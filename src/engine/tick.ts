@@ -24,7 +24,7 @@ import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, 
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { GOVERNMENT_BASKET, GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
-import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
+import { entrantPrice, entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
 import { chargeLand, idleLandStep } from './land.ts';
@@ -41,7 +41,7 @@ import { companiesOf, computersOf, linkWorld, nameOf, worldOf } from './realm.ts
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEquipQuote, setStoreMargin, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -857,6 +857,7 @@ export function storeMarginQuote(s: GameState, store: ProductId, city: number): 
   return kept;
 }
 setStoreMargin(storeMarginQuote);
+setEntrantQuote(entrantPrice);
 /** Machines a building is set to hold, has room for and does not have. */
 const machinesShort = (f: Facility): number => Math.min(f.machineWant ?? 0, machineRoom(f)) - machineCount(f);
 /** How much of an order for machines to place between ticks: all of it, or as many whole machines as can be had when something cuts it short. */

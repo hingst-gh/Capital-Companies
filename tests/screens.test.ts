@@ -493,7 +493,7 @@ describe('funding', () => {
       for (const kind of ['borrow', 'repay', 'repayTakeoverLoan', 'repayAbsenceLoan'] as const) {
         const { most } = E.debtMovePreview(s, kind, 0);
         for (const n of [0, 1, 40_000_00, most, most + 1]) {
-          const p = E.debtMovePreview(s, kind, n), r = on(s, (c) => acts[kind](c, n)), owed = (c: GameState) => -(kind === 'repayTakeoverLoan' ? c.ledger.acquisitionLoan : c.ledger.revolver) || 0;
+          const p = E.debtMovePreview(s, kind, n), r = on(s, (c) => acts[kind](c, n)), owed = (c: GameState) => -(kind === 'repayTakeoverLoan' ? c.ledger.acquisitionLoan : kind === 'repayAbsenceLoan' ? c.ledger.absenceLoan : c.ledger.revolver) || 0;
           expect(p.refusal, `${kind} ${n}`).toBe(r.said);
           expect([p.owedAfter, p.unusedAfter, p.companyCashAfter]).toEqual([owed(r.c), E.creditAvailable(r.c), r.c.ledger.cash]);
           if (n === most && most > 0) expect(r.said).toBeNull();

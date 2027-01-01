@@ -468,7 +468,7 @@ describe('the shape of a view', () => {
       [books.statements!.month!, 'current prior yearAgo'],
       [month, 'fromTick toTick income balance cashFlow'],
       [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
-      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan totalLiabilities paidIn retained equity'],
+      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan absenceLoan totalLiabilities paidIn retained equity'],
       [month.cashFlow, 'operating investing financing net'],
       [big.freight, 'index publicPrice lastWeek routes lanes'],
       [big.freight.lanes[0], 'id mode a b level owner room'],

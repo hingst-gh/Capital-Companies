@@ -151,6 +151,8 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
   control shows what it became and says so.
+- **Coming back:** a frozen company goes on only after `POST /rejoin` (no body; `{rejoining, resumesAt}`). Until then the server refuses orders with
+  `frozen`. `/me` has `company.frozen`, `company.rejoining` and, until the end of the first week back, `absence` with what happened meanwhile.
 - **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
   take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
 - `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.

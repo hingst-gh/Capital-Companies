@@ -233,6 +233,11 @@ export interface Flow { produced: number; sold: number; bought: number; imported
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
 
+/** The stock a building type holds of a good: once less than `min` is left it buys up to `max`. Milli-units. */
+export interface StockTarget { min: number; max: number }
+/** The last weeks of a good, oldest first: milli-units sold or used, and 1 where the stock ran out. */
+export interface StockWeeks { sold: number[]; out: number[] }
+
 /** One week of selling a product: what we asked, the market price, and how much of what we made sold. */
 export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number; /** Direct cost per unit made that week (inputs at market price, wages, upkeep, depreciation, property tax); 0 if nothing was made. */ cost?: number }
 
@@ -314,7 +319,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 10;
+export const SAVE_SCHEMA = 11;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -474,12 +479,20 @@ export interface GameState {
   parByType?: Partial<Record<ProductId, number>>;
   /** Buying limits by `buildingType:input`. */
   buyLimits?: Record<string, BuyLimit>;
+  /** Stock to hold in stores and other buildings that sell to households only, by `buildingType:good` (see stock.ts). The player sets it, and nothing else changes it while `stockAuto` is off. */
+  stockTargets?: Record<string, StockTarget>;
+  /** Set the targets to what the forecast suggests, every week. */
+  stockAuto?: boolean;
+  /** What those buildings sold and used, by the same keys. */
+  stockLog?: Record<string, StockWeeks>;
+  /** The engine's own, never a player's: stock follows last week's sales and full capacity, as it does in computer-run companies. For bots. */
+  stockBySales?: boolean;
   lastAdminRate: number;
   /** On the realm: this week's sales between companies. Emptied as each week starts, and not saved. */
   trades?: Trade[];
 }
 
-export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number; /** What automations may draw on the credit line (`GameState.autoCredit`). `K.autoCreditStart` for a real player. */ autoCredit?: number } = {}): GameState {
+export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number; /** What automations may draw on the credit line (`GameState.autoCredit`). `K.autoCreditStart` for a real player. */ autoCredit?: number; /** For bots: see `GameState.stockBySales`. */ stockBySales?: boolean } = {}): GameState {
   const s: GameState = {
     schema: SAVE_SCHEMA,
     tick: 0,
@@ -504,6 +517,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
     parTicks: K.parTicks,
     lastAdminRate: 0,
     ...(opts.autoCredit === undefined ? {} : { autoCredit: opts.autoCredit }),
+    ...(opts.stockBySales ? { stockBySales: true } : {}),
   };
   ensureDistricts(s);
   startFounder(s, opts);

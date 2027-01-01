@@ -15,7 +15,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { holdingsOf, keyOf, qualityMult } from '../src/engine/index.ts';
 import { LAND, landRef } from '../src/data/land.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, setStockAuto, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { setMachineLimits, setReplaceBelow, replaceMachines, tradeInValue, importUnitPrice, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -1259,8 +1259,9 @@ describe('retail stores', () => {
   });
 
   it('lets marketing pull shoppers to the seller, lift the good\'s share of the need, and cost money', () => {
-    const plain = withStore();
-    const pushed = withStore((x) => setMarketing(x, 'F15', 2_000_00));
+    // Shelves that are filled for what sells: more shoppers find nothing more where a fixed target has run out.
+    const plain = withStore((x) => setStockAuto(x, true));
+    const pushed = withStore((x) => { setStockAuto(x, true); setMarketing(x, 'F15', 2_000_00); });
     expect(pushed.brand!.F15!).toBeGreaterThan(0);
     expect(pushed.adLift!.F15!).toBeGreaterThan(0);
     expect(pushed.adLift!.F15!).toBeLessThanOrEqual(K.brandNeedLift);
@@ -1304,6 +1305,7 @@ describe('services with spare capacity', () => {
   };
   it('do not count the idle hours of a site still gaining customers against another one', () => {
     const { s, f, city, others, look } = cafe();
+    expect(setStockAuto(s, true)).toBeNull(); // its supplies keep up with its customers
     while (f.buildTicksLeft > 0) advanceTick(s); // it opens with no supplies in, and makes its first sales the week after
     const before = s.cities!.map((c) => look(c.id));
     for (let week = 1; week <= 6; week++) {

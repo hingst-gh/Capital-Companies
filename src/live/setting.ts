@@ -228,7 +228,9 @@ export interface Settings {
 export const PAUSE_MS = 600;
 
 interface Surroundings { now(): number; later(work: () => void, ms: number): () => void; storage: Pick<Storage, 'removeItem'> | null }
-const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, storage: typeof localStorage === 'undefined' ? null : localStorage };
+/** A page inside another one may be kept from it, and then even asking for it throws. */
+const browserStorage = (): Storage | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
+const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, storage: browserStorage() };
 /** Where older pages kept the values in force. The server tells them now. */
 export const OLD_KEY = 'capital-companies-live-in-force-v1';
 /** A change that the server does not have yet. */

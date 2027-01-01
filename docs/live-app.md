@@ -36,6 +36,19 @@ update game.accounts set world_id = null, founder_id = null where founder_id = '
 update game.accounts set world_id = 1, founder_id = 'f1' where id = (select id from auth."user" where email = 'you@example.com');
 ```
 
+## The preview with sample data
+
+`npm run build:sample` writes `dist-sample/sample.html`: the live app in one file, on a recording in place of the server (`sample.html`,
+`src/live/sample/`). It needs no network, no storage and no sign-in, so it also works inside a page that allows none of these. Every screen shows the
+recorded company, and the week always has hours left. Nothing is sent: an order, a setting and a cancellation are refused with "This is a preview with
+sample data. Nothing is sent." Windows have figures for what was recorded, which is how they open and a few steps of their buttons, and say so for
+anything else. Signing out leads to the landing page, and SIGN IN there straight back in. The live build holds none of this (`tests/liveBundle.test.ts`).
+
+To record again, for another company or after the server's answers have changed, run a development server with a company in it and
+`npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account, so the files in
+`src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes about a quarter of an hour, as a server lets one
+account ask 120 times a minute. When a window asks for something new, add the question to `scripts/record-sample.ts`.
+
 ## Joining the world
 
 `POST /join` with `{"name": "..."}` works at any time, for an account without a company.

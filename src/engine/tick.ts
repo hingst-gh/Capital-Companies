@@ -27,7 +27,8 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entrantPrice, entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
-import { frozenWeek } from './freeze.ts';
+import { absenceWeek, loanWeek } from './absence.ts';
+import { closeAbsence, frozenWeek, sellHoldingsOfFrozen, standStill } from './freeze.ts';
 import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
 import { chargeLand, idleLandStep } from './land.ts';
 import { countDug, groundStep, surveyStep } from './survey.ts';
@@ -2023,14 +2024,13 @@ function close(run: Run, tick: number): void {
     + Math.round((-l.overdraft * (K.baseRate + K.overdraftSpread)) / K.ticksPerYear);
   if (interest) post(l, { interest, cash: -interest }, s.cf, 'operating');
   if (s.taxLoan.ticksLeft > 0 && l.taxLoan < 0) {
-    const bal = -l.taxLoan;
-    const i = Math.round((bal * s.taxLoan.rate) / K.ticksPerYear);
-    const principal = s.taxLoan.ticksLeft === 1 ? bal : Math.round(bal / s.taxLoan.ticksLeft);
+    const { interest: i, principal } = loanWeek(-l.taxLoan, s.taxLoan);
     post(l, { interest: i, cash: -i }, s.cf, 'operating');
     post(l, { taxLoan: principal, cash: -principal }, s.cf, 'financing');
     s.taxLoan.ticksLeft--;
   }
 
+  absenceWeek(s);
   acquisitionWeek(s); // capital-markets: the loan and goodwill of a takeover
   bondWeek(s, tick); // capital-markets: bond interest, coupons and repayments
 
@@ -2061,6 +2061,7 @@ function close(run: Run, tick: number): void {
     x.units += sold; x.revenue += got;
   }
   closeMonth(s, tick);
+  closeAbsence(s, tick);
 
   if (l.taxesDuePriorYear < 0)
     s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', role: 'CFO', amount: -l.taxesDuePriorYear,
@@ -2097,10 +2098,11 @@ export function advanceTick(s: GameState): void {
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
   haulBook(s);
   linkRealm(s);
+  sellHoldingsOfFrozen(s);
   entryStep(s);
   carrierStep(s);
   for (const r of computersOf(s)) rivalStep(r);
-  const runs = runningOf(s).map(begin);
+  const runs = runningOf(s).map(begin), still = humansOf(s).filter((c) => c.frozen).map(standStill);
   populationStep(s);
   migrationStep(s);
   ownerWeek(s);
@@ -2129,7 +2131,7 @@ export function advanceTick(s: GameState): void {
   governmentBuys(s, runs, tick);
   if (runs.length > 1) clearExchange(s, runs);
   // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.
-  settleHaul(s, runs);
+  settleHaul(s, runs, still);
   for (const run of runs) run.c.lastLocal = run.soldLocal;
   // How full the realm's computer-run makers of each good really ran last week, against their best-case capacity,
   // smoothed over about a year. They price on it together, so one falling behind does not price itself out.
@@ -2146,7 +2148,7 @@ export function advanceTick(s: GameState): void {
       rate[id] = (rate[id] ?? K.aiPlanUtil) + (now - (rate[id] ?? K.aiPlanUtil)) / K.ticksPerYear;
     }
   }
-  for (const c of humansOf(s)) if (c.frozen) frozenWeek(c, tick);
+  for (const run of still) frozenWeek(run, tick);
   for (const run of runs) close(run, tick);
   // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
   for (const c of humansOf(s)) if (!c.frozen) idleLandStep(c);

@@ -170,7 +170,7 @@ export function seedRivals(s: GameState): void {
  * that trade (or the richest one, if the trade has none) opens a small block; its usual growth rule takes over from there.
  */
 export function entryStep(s: GameState): void {
-  const rivals = computersOf(s), people = humansOf(s);
+  const rivals = computersOf(s), people = humansOf(s).filter((c) => !c.frozen);
   if (!rivals.length) return;
   const T = tunedRecipes();
   const first = (s.firstSale ??= {});

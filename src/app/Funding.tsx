@@ -17,7 +17,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), auto = E.autoCreditView(s), idOf = (r: E.BorrowedRow) => r.kind + (r.id ?? '');
   const offers = E.offersOf(s), held = E.heldBondsOf(s), order = s.bondOrder, offer = offers.find((o) => 'offer' + o.id === sel), lent = held.find((h) => 'held' + h.id === sel);
   const row = v.borrowed.find((r) => idOf(r) === sel), holder = v.shares.holders.find((h) => h.id === sel);
-  const names: Record<E.BorrowedRow['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
+  const names: Record<E.BorrowedRow['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', absenceLoan: 'Government absence loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
   const nameOf = (r: E.BorrowedRow): string => (r.kind === 'bond' ? `Bond, ${one((r.term ?? 0) / K.ticksPerYear).replace('.0', '')} years` : names[r.kind]);
   const subOf = (r: E.BorrowedRow): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(E.dateOf(r.issued ?? 0))}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
   const value = (d: E.RatingDriver): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value)}x` : d.value > 96 ? 'over 2 yr' : `${one(d.value)} wk`;
@@ -32,7 +32,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
       ]} />} dock={
         row ? (row.kind === 'creditLine' ? <CreditPanel key="line" s={s} act={act} onClose={close} start="borrow" />
           : row.kind === 'bond' ? <BondPanel s={s} act={act} row={row} title={nameOf(row)} onClose={close} />
-          : row.kind === 'takeoverLoan' ? <LoanPanel s={s} act={act} row={row} onClose={close} />
+          : row.kind === 'takeoverLoan' || row.kind === 'absenceLoan' ? <LoanPanel title={names[row.kind]} s={s} act={act} row={row} onClose={close} />
           : <Panel title={names[row.kind]} cue={`${pct(row.rate)} a year`} onClose={close} foot={row.kind === 'taxLoan' ? <button className="btn" onClick={openTax}>OPEN TAX</button> : <button className="btn" onClick={() => setSel('repay')}>REPAY THE CREDIT LINE</button>}>
             <Ln label="Owed">{usd(row.owed)}</Ln>{row.next && <Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>}
             <p className="sub" style={{ margin: '8px 0 0' }}>{row.kind === 'overdraft' ? 'Cash and the credit line ran out. New cash pays this back first.' : `Last year's tax that was not paid in time. It pays itself back over ${row.weeksLeft} more weeks.`}</p>
@@ -118,11 +118,11 @@ function CreditPanel({ s, act, start, onClose }: { s: GameState; act: Act; start
     </Panel>
   );
 }
-function LoanPanel({ s, act, row, onClose }: { s: GameState; act: Act; row: E.BorrowedRow; onClose: () => void }) {
-  const base = E.debtMovePreview(s, 'repayTakeoverLoan', 0), most = Math.floor(base.most / 100), [typed, setTyped] = useState<number | null>(null), n = typed ?? Math.min(100_000, most), amount = n === most ? base.most : n * 100, p = E.debtMovePreview(s, 'repayTakeoverLoan', amount);
+function LoanPanel({ s, act, title, row, onClose }: { s: GameState; act: Act; title: string; row: E.BorrowedRow; onClose: () => void }) {
+  const kind = row.kind === 'absenceLoan' ? 'repayAbsenceLoan' : 'repayTakeoverLoan', base = E.debtMovePreview(s, kind, 0), most = Math.floor(base.most / 100), [typed, setTyped] = useState<number | null>(null), n = typed ?? Math.min(100_000, most), amount = n === most ? base.most : n * 100, p = E.debtMovePreview(s, kind, amount);
   const refusal = n <= 0 && most > 0 ? 'Enter an amount' : p.refusal;
   return (
-    <Panel title="Takeover loan" cue={`${pct(row.rate)} · ${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E.repayTakeoverLoan(s, amount))}>PAY {usd(amount)} EARLY</button>}>
+    <Panel title={title} cue={`${pct(row.rate)} · ${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E[kind](s, amount))}>PAY {usd(amount)} EARLY</button>}>
       <Stepper label="Pay some of it early" note={`at most ${dollars(most)}`} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
       {row.next && <Ln label="Next weekly payment">{usd(row.next.amount)}</Ln>}<Ln label="Owed"><To from={usd(p.owed)} to={usd(p.owedAfter)} /></Ln><Ln label="Interest a week"><To from={usd(p.weekly)} to={usd(p.weeklyAfter)} /></Ln><Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>
       {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}

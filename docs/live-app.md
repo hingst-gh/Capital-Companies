@@ -209,6 +209,8 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
   control shows what it became and says so.
+- **Coming back:** a frozen company goes on only after `POST /rejoin` (no body; `{rejoining, resumesAt}`). Until then the server refuses orders with
+  `frozen`. `company` in `/me` has `frozen`, `rejoining` and, until the end of the first week back, what happened meanwhile.
 - **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. During the first two
   the server would take orders; off is the page's choice there. For a frozen company the reason is "Your
   company is frozen. Rejoin the world to place orders.", also when the server refuses an order with the code `frozen`; in the `old` mode it is the line of the Brief.

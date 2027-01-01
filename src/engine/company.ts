@@ -10,7 +10,7 @@ import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: th
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, runningOf, worldOf } from './realm.ts';
+import { companiesOf, computersOf, runningOf, worldOf } from './realm.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
@@ -22,7 +22,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
-import { freightForKm, freightPerUnit, shelfStockCost } from './economy.ts';
+import { freightForKm, freightPerUnit, sellsLocally, shelfStockCost } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
 import { averageFind } from './survey.ts';
 
@@ -486,7 +486,7 @@ export function heldBondsWorth(s: GameState, how: 'price' | 'lenders'): number {
  */
 function ownHeldBonds(s: GameState): number {
   const l = s.ledger;
-  return s.bondsOwned ? heldBondsWorth(s, 'lenders') + l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan : 0;
+  return s.bondsOwned ? heldBondsWorth(s, 'lenders') + l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan : 0;
 }
 /** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
 export function borrowingBase(s: GameState): number {
@@ -500,15 +500,15 @@ export function creditAvailable(s: GameState): number {
   // capital-markets: drawing the line uses up what the bonds held add to it, so less is left than the limit shows.
   const held = ownHeldBonds(s), part = ltvMult(s.credit?.grade) * F.heldBondLtv;
   if (held > 0 && line > 0) line = Math.floor(line / (1 + part) <= held ? line / (1 + part) : line - part * held);
-  return Math.max(0, s.ledger.bonds + s.ledger.acquisitionLoan < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds and a takeover loan use up part of the debt cap
+  return Math.max(0, s.ledger.bonds + s.ledger.acquisitionLoan + s.ledger.absenceLoan < 0 ? Math.min(line, debtRoom(s)) : line); // capital-markets: bonds, a takeover loan and a government absence loan use up part of the debt cap
 }
 /** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
 export function creditAssets(s: GameState): number {
   return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash) + Math.max(0, ownHeldBonds(s));
 }
-/** capital-markets: how far the credit line, bonds and takeover loan together are below the most the rating allows. Negative when over it. */
+/** capital-markets: how far the credit line, bonds, takeover loan and absence loan together are below the most the rating allows. Negative when over it. */
 export function debtRoom(s: GameState): number {
-  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan;
+  return Math.floor(termsOf(s.credit?.grade).debtCap * creditAssets(s)) + s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan + s.ledger.absenceLoan;
 }
 /** capital-markets: set by `ensureCapital`: what the founder's own securities would sell for. */
 let portfolioWorth: ((s: GameState) => number) | null = null;
@@ -516,7 +516,7 @@ export function setPortfolioWorth(fn: typeof portfolioWorth): void { portfolioWo
 export function founderNetWorth(s: GameState): number {
   const company = s.ledger.cash + s.ledger.inventory + netPpe(s) + s.ledger.land + s.ledger.surveys
     + s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.taxesPayable + s.ledger.taxesDuePriorYear
-    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan + s.ledger.bondsHeld; // capital-markets:
+    + s.ledger.bonds + s.ledger.bondInterest + s.ledger.goodwill + s.ledger.acquisitionLoan + s.ledger.absenceLoan + s.ledger.bondsHeld; // capital-markets:
   // capital-markets: outside shareholders own their part of a public company; the founder's securities are the founder's.
   const own = s.capital?.listings.find((x) => x.key === keyOf(s));
   return s.personal.cash + (own?.public ? Math.floor(company * (own.held.founder / own.shares)) : company) + (portfolioWorth?.(s) ?? 0);
@@ -547,6 +547,44 @@ export interface Estimate {
    * return a year at that price. Neither is in the figures above.
    */
   early?: { premium: number; roic: number };
+  /**
+   * For a player's new site of a service whose customers build up from week to week: how many weeks that takes, from the first to a full
+   * building. The figures above are for the full building.
+   */
+  opening?: { weeks: number };
+}
+/** Weeks a new service takes to fill: it starts at K.customStart of capacity and adds that much, and K.customGrowth on last week, each week. */
+function weeksToFill(): number {
+  let share: number = K.customStart, weeks = 0;
+  while (share < 1 && weeks < K.ticksPerYear) { share = share * K.customGrowth + K.customStart; weeks++; }
+  return weeks;
+}
+/** True when a player's new site of this can only fill as fast as customers find it. The rule is in `customAllowance` and `exchangeAllowance` in the tick. */
+function fillsSlowly(s: GameState, id: ProductId): boolean {
+  // A store opens all its shelves at once.
+  if (s.ai || RECIPES[id].storable || isStore(id)) return false;
+  if (sellsLocally(id)) return true;
+  // Freight (M28) is also handed a share of the realm's traffic, and the outside book takes a service at once where no computer-run company makes it or nobody uses it.
+  const made = s.realmMakers ? !!s.realmMakers[id] : computersOf(worldOf(s)).some((c) => c.facilities.some((f) => f.recipe === id));
+  return id !== 'M28' && made && (!s.realmNeeds || (s.realmNeeds[id] ?? 0) > 0);
+}
+/**
+ * Milli-units a week our sites of a service could do and have no customers for: idle hours and unsold work. A service sold to households
+ * counts its sites in that city alone, any other counts them all. Sites that sold nearly all they made are held back by how fast
+ * customers find them, not by a lack of them, so their idle hours do not count.
+ */
+function idleService(s: GameState, id: ProductId, city: number): number {
+  const local = sellsLocally(id), all = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused);
+  const sites = local ? all.filter((f) => (f.city ?? 0) === city) : all;
+  const made = sites.reduce((a, f) => a + capacityOf(f, s.tick) * f.lastUtil, 0);
+  // Work left unsold at the week's close is kept for the company as a whole. With sites in other cities too, ours here is what they made less what sold.
+  let unsold = sites.length ? s.wip?.[id]?.qty ?? 0 : 0;
+  if (sites.length < all.length) unsold = Math.min(unsold, Math.max(0, made - (s.lastLocal?.[`${city}:${id}`] ?? 0)));
+  // Each week a service makes K.customGrowth times what it sold and K.customStart of its capacity more. So one that has stopped gaining
+  // customers leaves a tenth or more of its work unsold, and half of what the growth adds tells the two apart. A company alone in its
+  // world has no such allowance for what it sells to other companies.
+  const gaining = made > 0 && unsold < (made * (1 - 1 / K.customGrowth)) / 2 && (local || companiesOf(worldOf(s)).length > 1);
+  return gaining ? unsold : sites.reduce((a, f) => a + (f.lastNote.startsWith('Limited') ? capacityOf(f, s.tick + 1) * (1 - f.lastUtil) : 0), unsold);
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
@@ -599,8 +637,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   }
   if (extraSite && !t.def.storable) {
     // A service we already run with idle hours or unsold work has no customers waiting for another site.
-    let spare = s.wip?.[recipe]?.qty ?? 0;
-    for (const f of s.facilities) if (f.recipe === recipe && f.buildTicksLeft === 0 && !f.paused && f.lastNote.startsWith('Limited')) spare += capacityOf(f, s.tick + 1) * (1 - f.lastUtil);
+    const spare = idleService(s, recipe, city);
     if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
   }
   if (isStore(recipe) && !s.ai) {
@@ -689,7 +726,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     return { weeklyRevenue, maintenance, overhead, pretax, afterTax, roic: (afterTax * K.ticksPerYear) / (capex + stock) };
   };
   return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, materials, wages, depreciation, propertyTax, freight,
-    stock, quality, demandLimited, ...earn(revenueAt(lasting)), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}) };
+    stock, quality, demandLimited, ...earn(revenueAt(lasting)), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}),
+    ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: weeksToFill() } } : {}) };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

@@ -30,12 +30,15 @@ export async function founderOf(q: Queryable, worldId: number, companyId: string
 }
 /**
  * Writes down that a player was here and in which week, unless that was done a moment ago. The tick job can hold the row until the week is
- * published. Then nothing is written, as nobody should wait for that: the player's next look at the new week is.
+ * published. Then nothing is written, as nobody should wait for that: the player's next look at the new week is. Nor is a look at a company
+ * that stands still: only rejoining ends an absence (`server/rejoin.ts`).
  */
 export async function markSeen(q: Queryable, id: string, at: Date): Promise<void> {
   await q.query(
     `update game.accounts a set last_seen_at = $2, away = false, last_seen_tick = s.tick
-     from (select b.id, w.tick from game.accounts b left join game.worlds w on w.id = b.world_id where b.id = $1::uuid for update of b skip locked) s
+     from (select b.id, w.tick from game.accounts b left join game.worlds w on w.id = b.world_id
+       left join game.founders f on f.world_id = b.world_id and f.id = b.founder_id left join game.companies c on c.world_id = f.world_id and c.id = f.company_id
+       where b.id = $1::uuid and (c.state->>'frozen') is distinct from 'true' for update of b skip locked) s
      where a.id = s.id and (a.last_seen_at is null or a.last_seen_at <= $3 or a.last_seen_tick is distinct from s.tick)`, [id, at, new Date(+at - SEEN_EVERY_MS)]);
 }
 /** Somebody who has asked for a company that is not founded yet. */

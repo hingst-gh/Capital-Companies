@@ -185,7 +185,7 @@ const PREVIEW_LIST = {
   lane: checked({ mode: badChoice(['sea', 'air']), a: city, b: city }, staged(lane, 'mode', 'a', 'b', ['credit?'])),
   dividend: checked({ amount: badCents }, staged(dividend, 'amount')),
   inject: checked({ amount: badCents }, staged(inject, 'amount')),
-  debt: checked({ kind: badChoice(['borrow', 'repay', 'repayTakeoverLoan']), amount: badCents }, staged(debt, 'kind', 'amount')),
+  debt: checked({ kind: badChoice(['borrow', 'repay', 'repayTakeoverLoan', 'repayAbsenceLoan']), amount: badCents }, staged(debt, 'kind', 'amount')),
   bondIssue: checked({ amount: badCents, years: badNumber, coupon: badNumber, mode: badChoice(['all', 'partial']) }, staged(bondIssue, 'amount', 'years', 'coupon', 'mode')),
   bondCall: staged(bondCall, 'id', ['credit?']),
   heldBondSale: checked({ face: badCents }, staged(heldBondSale, 'id', 'face')),

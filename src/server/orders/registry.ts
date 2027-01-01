@@ -30,8 +30,8 @@ export interface OrderType {
    * the same thing. Orders that do something (build, buy, sell, pay) never have it: two of them are two.
    */
   sets?: readonly string[];
-  /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is. */
-  refers?: Readonly<Record<string, Kind | ((args: Args) => Kind)>>;
+  /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is; null for a kind that has no handles. */
+  refers?: Readonly<Record<string, Kind | ((args: Args) => Kind | null)>>;
 }
 export type Registry = Readonly<Record<string, OrderType>>;
 
@@ -107,6 +107,7 @@ const ORDERS = {
   sellFounderShares: queued(E.sellFounderShares, 'n'),
   buyback: queued(E.buyback, 'n', 'premium?', ['credit?']),
   repayTakeoverLoan: queued(E.repayTakeoverLoan, 'amount'),
+  repayAbsenceLoan: queued(E.repayAbsenceLoan, 'amount'),
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
@@ -114,7 +115,7 @@ const ORDERS = {
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
   wipeAccount: queued(E.wipeAccount, ['confirmName']),
   // Between two weeks
-  finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : 'building') } },
+  finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : args.kind === 'survey' ? null : 'building') } },
   sourceNow: immediate(E.sourceNow, ['credit?']),
   // The founder's own trades
   buyBond: immediate(E.buyBond, 'id', 'face'),

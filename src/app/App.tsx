@@ -15,7 +15,7 @@ import * as E from '../engine/index.ts';
 import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
 import { SAVE_KEY } from './device.ts';
-import { CompanyPage } from './Company.tsx';
+import { CompanyPage, WhoSold } from './Company.tsx';
 import type { CompanyLink, OpenCompany } from './Company.tsx';
 import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
@@ -1220,15 +1220,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
-          {isConsumerProduct(sel) && (() => {
-            const all = E.companiesOf(s).map((c) => ({ id: c.id, name: c === s ? 'Us' : E.nameOf(c), sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
-            const total = all.reduce((a, x) => a + x.sold, 0);
-            return total > 0 && <>
-              <div className="lbl" style={{ marginTop: 10 }}>Who sold to households last week</div>
-              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.id}><span>{x.name}</span><span>{pct(x.sold / total)} · at {px(x.at)}</span></div>)}
-              <div className="lbl" style={{ marginTop: 10 }}>About</div>
-            </>;
-          })()}
+          {isConsumerProduct(sel) && <WhoSold s={s} product={sel} openCompany={openCompany} />}
           {rivals.length > 0 && !rivals.some((c) => c.facilities.some((f) => f.recipe === sel)) && (() => {
             const first = s.firstSale?.[sel];
             const left = first === undefined ? K.aiEntryDelayTicks : Math.max(0, K.aiEntryDelayTicks - (s.tick - first));

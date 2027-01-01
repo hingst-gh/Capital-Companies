@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { SHARE } from '../src/data/finance.ts';
+import { ALL_PRODUCT_IDS } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { CompanyBooks, CompanyStatements, GameState } from '../src/engine/index.ts';
 
@@ -123,6 +124,24 @@ describe('company summary and statements', () => {
     expect(v.market!.onlyPrice).toBe(true);
   });
 
+  it('knows the year before of a computer-run company from the thirteenth month end on, for every yearly figure', () => {
+    const s = E.newGame(5);
+    E.advance(s, 48);
+    for (const key of keys(s)) expect(E.companySummary(s, key)).toMatchObject({ books: { monthsCovered: 12, sinceFounding: true, priorYear: null }, market: { onlyPrice: true } });
+    for (let end = 52; end <= 72; end += 4) {
+      E.advance(s, 4);
+      for (const key of keys(s)) {
+        const { books, market, shares } = E.companySummary(s, key)!, c = E.companyById(s, key)!, at = (tick: number) => c.history.find((h) => h.tick === tick)!, x = E.listingOf(s, key)!;
+        const was = E.statementsBetween(at(end - 52), at(end - 4)), prior = books!.priorYear!, ago = (x.history.find((h) => h.tick === s.tick - 4)!.mid * shares!) / SHARE;
+        expect(prior).toEqual({ revenue: was.income.revenue, ebitda: was.income.ebit + was.income.depreciation, netIncome: was.income.netIncome, dividends: at(end - 4).ledger.dividends - at(end - 52).ledger.dividends });
+        expect(market!.onlyPrice).toBe(false);
+        expect(market!.dividendYield.was!).toBeCloseTo(prior.dividends / ago, 10);
+        if (prior.netIncome > 0) expect(market!.priceToEarnings.was!).toBeCloseTo(ago / prior.netIncome, 6); else expect(market!.priceToEarnings.was).toBeNull();
+        if (prior.ebitda > 0) expect(books!.debtToEbitda.was!).toBeCloseTo(books!.priorBalance!.debt / prior.ebitda, 10);
+      }
+    }
+  }, 120_000);
+
   it('has no books before the first month has closed', () => {
     const s = E.newGame(3), key = keys(s)[0];
     expect(E.companySummary(s, key)).toMatchObject({ listed: true, books: null, market: { dividendYield: { now: null }, priceToEarnings: { now: null } } });
@@ -146,6 +165,7 @@ describe('company summary and statements', () => {
     const v = E.companySummary(s, key)!;
     expect([v.industryName, v.ageWeeks]).toEqual(['Food', 74]);
     expect(s.cities!.map((c) => c.name)).toContain(v.city);
+    expect(v.products).toBe(E.companyShares(s, key)!.rows.length);
     expect(v.products).toBeGreaterThan(0);
   });
 
@@ -181,5 +201,65 @@ describe('company summary and statements', () => {
     expect(after[2]).toEqual(rows[2]);
     // Before the first month has closed there are no books.
     for (const r of E.rivalRows(E.newGame(3))) expect(r).toMatchObject({ listed: true, books: null });
+  });
+});
+
+describe('market share', () => {
+  const sums = (rows: { share: number }[]): number => rows.reduce((a, x) => a + x.share, 0);
+
+  it('adds up to the whole of a product over all companies, now and the month before, and changes nothing', () => {
+    for (const s of [young, old]) {
+      const before = packed(s), end = Math.floor(s.tick / 4) * 4;
+      let products = 0;
+      for (const id of ALL_PRODUCT_IDS) {
+        const { toTick, rows } = E.marketShares(s, id)!, sales = (key: string, tick: number) => E.companyById(s, key)!.history.find((h) => h.tick === tick)?.sales?.[id];
+        expect(toTick).toBe(end); sound(rows);
+        const all = E.companiesOf(s), total = (tick: number) => all.reduce((a, c) => a + (sales(E.keyOf(c), tick)?.units ?? 0), 0);
+        if (!total(end)) { expect(rows).toEqual([]); continue; }
+        products++;
+        expect(sums(rows)).toBeCloseTo(1, 10);
+        expect(rows.map((r) => r.units)).toEqual(rows.map((r) => r.units).sort((a, b) => b - a));
+        for (const r of rows) {
+          const x = sales(r.key, end)!, was = total(end - 4);
+          expect(r).toMatchObject({ name: E.nameOf(E.companyById(s, r.key)!), units: x.units, avgPrice: Math.round((x.revenue * 1000) / x.units) });
+          if (was) expect(r.was!).toBeCloseTo((sales(r.key, end - 4)?.units ?? 0) / was, 12); else expect(r.was).toBeNull();
+          // The company's own page says the same.
+          expect(E.companyShares(s, r.key)!.rows.find((y) => y.product === id)).toEqual({ product: id, units: r.units, share: r.share, was: r.was });
+        }
+      }
+      expect(products).toBeGreaterThan(5);
+      for (const key of keys(s)) expect(E.companySummary(s, key)!.products).toBe(E.companyShares(s, key)!.rows.length);
+      expect(packed(s)).toBe(before);
+    }
+  });
+
+  it('comes from closed months only, never from the running one', () => {
+    const s = copy(old), all = () => JSON.stringify([ALL_PRODUCT_IDS.map((id) => E.marketShares(s, id)), E.companiesOf(s).map((c) => E.companyShares(s, E.keyOf(c)))]), before = all();
+    expect(s.tick % K.ticksPerMonth).not.toBe(0);
+    for (const c of E.companiesOf(s)) {
+      for (const id of ALL_PRODUCT_IDS) { c.flows[id] = { produced: 9e6, sold: 9e6, bought: 0, imported: 0, revenue: 9e8, avgPrice: 1 }; (c.monthSales ??= {})[id] = { units: 9e6, revenue: 9e8 }; }
+      c.facilities = [];
+    }
+    expect(all()).toBe(before);
+  });
+
+  it('gives no rows for what nobody sold, and nothing before a month with sales has closed', () => {
+    const s = copy(old), end = 72, id = ALL_PRODUCT_IDS.find((x) => E.marketShares(s, x)!.rows.length > 1)!, first = E.marketShares(s, id)!.rows[0].key;
+    // Nobody sold any the month before: the change is not known.
+    for (const c of E.companiesOf(s)) delete c.history.find((h) => h.tick === end - 4)!.sales![id];
+    expect(E.marketShares(s, id)!.rows.every((r) => r.was === null)).toBe(true);
+    // A company that only started selling it had none of the month before.
+    E.companiesOf(s).find((c) => E.keyOf(c) !== first && c.history.at(-1)!.sales![id])!.history.find((h) => h.tick === end - 4)!.sales![id] = { units: 1000, revenue: 1000 };
+    expect(E.marketShares(s, id)!.rows.find((r) => r.key === first)!.was).toBe(0);
+    for (const c of E.companiesOf(s)) delete c.history.find((h) => h.tick === end)!.sales![id];
+    expect(E.marketShares(s, id)).toEqual({ toTick: end, rows: [] });
+    // Closes from before sales were kept say nothing.
+    for (const c of E.companiesOf(s)) for (const h of c.history) delete h.sales;
+    for (const g of [s, E.newGame(3)]) {
+      expect(E.marketShares(g, id)).toBeNull();
+      expect(E.companyShares(g, keys(g)[0])).toBeNull();
+      expect(E.companySummary(g, keys(g)[0])!.products).toBeNull();
+    }
+    expect(E.companyShares(old, 'Nobody')).toBeNull();
   });
 });

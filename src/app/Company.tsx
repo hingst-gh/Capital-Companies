@@ -2,7 +2,8 @@
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { F } from '../data/finance.ts';
-import type { IndustryDomain } from '../data/recipes.ts';
+import { RECIPES } from '../data/recipes.ts';
+import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Statements } from '../engine/index.ts';
 import { ShareOrder } from './MeScreens.tsx';
@@ -56,11 +57,11 @@ export function CompanyPage({ s, link, ui, setUi, act, back }: { s: GameState; l
         <button aria-label={`Back to ${link.from}`} onClick={back}><Chev dir="l" />{link.from}</button>
         <div><h1>{v?.name ?? link.key}</h1><span>{about ?? 'no longer in business'}</span></div>
       </div>
-      {!v ? <div className="body"><p className="pad sub">This company no longer exists.</p></div> : !v.listed ? <Private v={v} /> : <>
+      {!v ? <div className="body"><p className="pad sub">This company no longer exists.</p></div> : !v.listed ? <Private s={s} v={v} /> : <>
         <Strip cells={marketCells(v)} />
         <div className="body">
           {!books ? <p className="pad sub">Its first month has not closed yet, so there are no figures to show.</p>
-            : tab === 'SUMMARY' ? <Summary v={v} books={books} per={(ui.figures ?? link.start) === 'share'} setPer={(x) => setUi({ figures: x })} open={setTab} />
+            : tab === 'SUMMARY' ? <Summary s={s} v={v} books={books} per={(ui.figures ?? link.start) === 'share'} setPer={(x) => setUi({ figures: x })} open={setTab} />
             : <StatementTab s={s} company={link.key} tab={tab} />}
         </div>
         {hold?.canTrade && <div className="co-hold">
@@ -89,7 +90,7 @@ function Head({ title, toTick, children }: { title: string; toTick: number; chil
 function Band({ text, right }: { text: string; right?: string }) { return <tr className="band"><th scope="rowgroup" colSpan={3}><span><span>{text}</span><span>{right}</span></span></th></tr>; }
 
 // --- summary -------------------------------------------------------------------------------------------------------
-function Summary({ v, books: b, per, setPer, open }: { v: E.CompanySummary; books: E.CompanyBooks; per: boolean; setPer: (x: 'total' | 'share') => void; open: (t: Tab) => void }) {
+function Summary({ s, v, books: b, per, setPer, open }: { s: GameState; v: E.CompanySummary; books: E.CompanyBooks; per: boolean; setPer: (x: 'total' | 'share') => void; open: (t: Tab) => void }) {
   type Key = keyof E.Flows | keyof E.Levels;
   const all = { ...b.year, ...b.balance }, young = b.monthsCovered < 12, m = v.market!;
   const amount = (k: Key): string => (!per ? money(all[k]) : b.perShare[k] === 0 && all[k] !== 0 ? 'under $0.01' : cents(b.perShare[k]));
@@ -115,7 +116,31 @@ function Summary({ v, books: b, per, setPer, open }: { v: E.CompanySummary; book
         {ratio('Return on assets', b.returnOnAssets, pct(b.returnOnAssets.now), ' pt', 'good')}
       </Table></div>
       {m.onlyPrice && !young && <p className="co-note">Its published books go back 12 months, so changes in the yearly amounts are {versus}, and those of yield and P/E come from the share price alone.</p>}
+      <Sec title="Market share" right={`in ${monthYear(E.dateOf(b.toTick))}`} />
+      <div className="figs ratios"><ShareTable s={s} company={v.key} low /></div>
     </>
+  );
+}
+
+// --- market share ----------------------------------------------------------------------------------------------------
+const points = (x: E.MonthShare): Cell => moved({ now: x.share, was: x.was }, ' pt', 'good') ?? { text: '–', tone: 'muted' };
+/** A company's share of each product it sold in the last closed month. */
+function ShareTable({ s, company, low }: { s: GameState; company: string; low?: boolean }) {
+  const rows = E.companyShares(s, company)?.rows;
+  if (!rows?.length) return <p className="pad sub" style={{ margin: 0 }}>{rows ? 'It sold nothing that month.' : notYet(s)}</p>;
+  return <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map((x) => <Row key={x.product} head={RECIPES[x.product].name} cells={[partText(x.share), points(x)]} />)}</Table>;
+}
+const notYet = (s: GameState): string => `Figures appear after ${s.tick < 4 ? 'the first' : 'this'} month closes.`;
+/** On a product's sheet: who sold it in the last closed month. A row opens the company's page. */
+export function WhoSold({ s, product, openCompany }: { s: GameState; product: ProductId; openCompany: OpenCompany }) {
+  const m = E.marketShares(s, product), at = m && monthYear(E.dateOf(m.toTick));
+  return (
+    <div className="who-sold">
+      <div className="lbl">Who sold to households{at && ` in ${at}`}</div>
+      {!m?.rows.length ? <p className="sub">{m ? `No company sold any in ${at}.` : notYet(s)}</p>
+        : <Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>{m.rows.map((x) => <Row key={x.key} tap={() => openCompany({ key: x.key, from: 'PRICES', start: 'total' })} head={x.key === E.keyOf(s) ? 'Us' : x.name} cells={[partText(x.share), points(x), x.avgPrice < 1000_00 ? price(x.avgPrice) : usd(x.avgPrice)]} />)}</Table>}
+      <div className="lbl">About</div>
+    </div>
   );
 }
 
@@ -186,13 +211,18 @@ function StatementTab({ s, company, tab }: { s: GameState; company: string; tab:
 }
 
 // --- a company that is not listed -----------------------------------------------------------------------------------------
-function Private({ v }: { v: E.CompanySummary }) {
+function Private({ s, v }: { s: GameState; v: E.CompanySummary }) {
+  const toTick = E.companyShares(s, v.key)?.toTick;
   return (
     <>
       <Strip cells={[
-        ['Industry', v.industry ? SHORT_INDUSTRY[v.industry] ?? v.industryName! : 'none yet', many(v.products, 'product')], ['Age', `${v.ageWeeks} wk`, `since ${monthYear(v.founded)}`], ['City', v.city ?? 'none yet', 'home city'], ['Shares', 'Private', 'not listed'],
+        ['Industry', v.industry ? SHORT_INDUSTRY[v.industry] ?? v.industryName! : 'none yet', v.products === null ? '' : many(v.products, 'product')], ['Age', `${v.ageWeeks} wk`, `since ${monthYear(v.founded)}`], ['City', v.city ?? 'none yet', 'home city'], ['Shares', 'Private', 'not listed'],
       ]} />
-      <div className="body"><p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them.</span></p></div>
+      <div className="body">
+        {toTick === undefined ? <Sec title="Market share" /> : <Head title="Market share" toTick={toTick} />}
+        <ShareTable s={s} company={v.key} />
+        <p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them.</span></p>
+      </div>
     </>
   );
 }

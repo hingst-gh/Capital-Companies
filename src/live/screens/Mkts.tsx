@@ -42,17 +42,21 @@ function Spark({ data }: { data: number[] }) {
   const lo = Math.min(...data), span = Math.max(...data) - lo || 1, points = data.map((y, i) => `${(i / (data.length - 1)) * 48},${15 - ((y - lo) / span) * 14}`).join(' ');
   return <svg width="48" height="16" aria-hidden="true"><polyline points={points} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
 }
+/** A part of the market. The server gives tenths where the exact part would tell what one private company sells. */
+const partOf = (share: number, rough: boolean): string => (!rough ? partText(share) : share === 0 ? 'under 5%' : `~${pct(share, 0)}`);
+/** How a part moved. Between tenths there is nothing to tell. */
+const movedPart = (x: { share: number; was: number | null }, rough: boolean): Cell => (rough ? { text: '–', tone: 'muted' } : sharePoints(x));
 /** What we ask for a product or bid for it, and our part of what was sold in the last closed month. */
 function ourPart(v: PlayerView, id: string): (Cell | string)[] {
-  const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.market.products[id].lastMonth?.rows.find((x) => x.company.id === v.me.company.id)?.share;
-  return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share ? `${partText(share)} sold` : { text: '–', tone: 'muted' }];
+  const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.me.about.unitShare?.[id]?.share;
+  return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share !== undefined ? `${partOf(share, v.me.about.rough.includes(id as never))} sold` : { text: '–', tone: 'muted' }];
 }
 /** The lowest and the highest price of a city. Nothing where there is one price everywhere. */
 const rangeText = (r: Product['cityRange']): string | null => (r ? `${unitPrice(r.low)}–${unitPrice(r.high)}` : null);
 /** What we bought of a product in the last closed month, as a part of all that changed hands of it, and how that moved. */
 const boughtOf = (v: PlayerView, id: string) => v.me.products[id]?.boughtShare ?? null;
 /** One buyer took all of it. What `partText` would round up to 100.0% counts as all. */
-const isAll = (share: number): boolean => share >= 0.9995, boughtText = (share: number): string => (isAll(share) ? 'only buyer' : partText(share));
+const isAll = (share: number): boolean => share >= 0.9995, boughtText = (x: { share: number; rough: boolean }): string => (!x.rough && isAll(x.share) ? 'only buyer' : partOf(x.share, x.rough));
 export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
   const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length)), wide = useDesktop(), roomy = useRoomy(), bought = useRoom() > 900 && Object.keys(v.me.products).some((id) => boughtOf(v, id));
   return (
@@ -65,7 +69,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
         {rows.map(([id, p]) => {
           const past = known(p), since = (old: number | undefined): number | null => (past.length > 1 && p.price !== null && old! > 0 ? p.price / old! - 1 : null);
           const moved = (by: number | null) => (by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' });
-          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? [...ourPart(v, id), ...(bought ? [boughtOf(v, id) ? boughtText(boughtOf(v, id)!.share) : { text: '–', tone: 'muted' }] : []), rangeText(p.cityRange) ?? { text: '–', tone: 'muted' }] : [])]} />;
+          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? [...ourPart(v, id), ...(bought ? [boughtOf(v, id) ? boughtText(boughtOf(v, id)!) : { text: '–', tone: 'muted' }] : []), rangeText(p.cityRange) ?? { text: '–', tone: 'muted' }] : [])]} />;
         })}
       </Table>
     </Screen>
@@ -80,7 +84,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       <Kv label={`Market price per ${unitOf(id)}`}>{unitPrice(p.price)}</Kv>
       {range && <Kv label="City low–high">{range}</Kv>}
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
-      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours.share)}{ours.was !== null && !(isAll(ours.share) && isAll(ours.was)) && <> · {sharePoints(ours).text}</>}</Kv>}
+      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours)}{!ours.rough && ours.was !== null && !(isAll(ours.share) && isAll(ours.was)) && <> · {sharePoints(ours).text}</>}</Kv>}
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}
@@ -92,12 +96,15 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
 }
 /** Who sold a product in the last closed month: their part of the units, how it moved, and the average price they got. A row opens the company's page. */
 function WhoSold({ v, id, open }: { v: PlayerView; id: string; open: OpenCompany }) {
-  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick);
+  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick), us = v.me.company.id, mine = v.me.about.unitShare?.[id], alone = !!mine && !m?.rows.some((x) => x.company?.id === us), rough = !!m?.rough;
   return (
     <div className="who-sold">
       <div className="lbl">Who sold it{at && ` in ${at}`}</div>
       {!m?.rows.length ? <p className="sub">{at ? `No company sold any in ${at}.` : notYet(v)}</p>
-        : <Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>{m.rows.map((x) => <Row key={x.company.id} tap={() => open(x.company.id, 'PRICES')} head={x.company.id === v.me.company.id ? 'Us' : x.company.name} cells={[partText(x.share), sharePoints(x), unitPrice(x.avgPrice)]} />)}</Table>}
+        : <><Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>
+          {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, v.me.about.rough.includes(id as never)), movedPart(mine, v.me.about.rough.includes(id as never)), NONE]} />}
+          {m.rows.map((x) => { const who = x.company; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(x.share, rough), movedPart(x, rough), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
+        </Table>{rough && <p className="sub">Parts are rounded, as few private companies sell this.</p>}</>}
       <div className="lbl">About</div>
     </div>
   );
@@ -190,7 +197,7 @@ function Rivals({ v, open }: { v: PlayerView; open: OpenCompany }) {
           const s = c.summary, b = s?.current, young = b && b.monthsCovered < 12 ? `in ${b.monthsCovered} mo` : undefined, now = s?.worthless ? null : s?.priceNow ?? null;
           const last: Cell = !c.listed ? { text: 'private', tone: 'muted' } : now === null ? { text: 'none' } : { text: fit(now < 1000_00 ? price(now) : money(now), 7) };
           return <Row key={c.id} tap={() => open(c.id, 'RIVALS')}
-            head={{ text: <>{c.name ?? c.id}{c.listed && c.rating && <> <Grade name={c.rating.grade} /></>}</>, sub: [c.industry && shortIndustry(c.industry), c.kind === 'computer' ? 'computer-run' : 'another player'].filter(Boolean).join(' · ') }}
+            head={{ text: <>{c.name ?? c.id}{c.rating && <> <Grade name={c.rating.grade} /></>}</>, sub: [c.industry && shortIndustry(c.industry), c.kind === 'computer' ? 'computer-run' : 'another player'].filter(Boolean).join(' · ') }}
             cells={[b ? { text: fit(money(b.revenue), 8), sub: young } : NONE, b ? { text: fit(money(b.netIncome), 9), sub: young, tone: (b.netIncome ?? 0) >= 0 ? 'good' : 'bad' } : NONE, last]} />;
         })}
       </Table>
@@ -267,8 +274,8 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
       <Sec title="Sea and air lanes" right={`${lanes.length} in the realm`} />
       {lanes.length ? <Table cols={[['Lane', 52], ['Room/wk', 22], ['Fees last wk', 26]]}>
         {lanes.map((l) => {
-          const mine = l.owner?.id === v.me.company.id, fees = ours.find((x) => x.id === l.id)?.fees ?? 0;
-          return <Row key={l.id} tap={mine ? () => setSel(key(l)) : l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'no owner'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
+          const own = ours.find((x) => x.id === l.id), mine = !!own, fees = own?.fees ?? 0;
+          return <Row key={l.id} tap={mine ? () => setSel(key(l)) : l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'privately owned'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
         })}
       </Table> : <p className="sub pad" style={{ margin: 0 }}>No carrier has opened a sea or air lane yet, so everything moves by truck.</p>}
     </Screen>

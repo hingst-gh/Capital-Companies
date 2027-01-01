@@ -4,27 +4,38 @@
 export type When = 'always' | 'listed' | 'never';
 
 /**
+ * A private company's books and what it owns are hidden from other players: that is what staying private is for. What the world needs to know
+ * of it, such as that a lane is open or that land is taken, shows without a name.
+ *
  * What a player sees of a company that is not their own, besides its books (below). What is on no statement stays hidden: its stock of each
  * good, how many buildings it has, staff, how full they run, orders, waiting prices, limits, surveys and settings have no entry, as no view
- * reads them. Nor has what the computer-run companies mean to do: no view, catalog or preview tells when one will start to make a product, or the rule for it. Nor have its bonds on offer, its standing order for bonds, or its empty land that is not for sale.
+ * reads them. Nor has what the computer-run companies mean to do: no view, catalog or preview tells when one will start to make a product, or the rule for it. Nor have its bonds on offer, its standing order for bonds, or its empty land that is not for sale. Who
+ * sells the goods and used machines on offer is always told, private or not: an offer to everybody is public, and people have to know whom they deal with.
  */
 export const OTHER_COMPANY = {
   name: 'always',
   /** Run by a person or by the computer. */
   kind: 'always',
-  products: 'always',
-  cities: 'always',
+  /** What its finished buildings sell, and the cities they stand in. */
+  products: 'listed',
+  cities: 'listed',
   /** The industry, and the city, that most of its buildings are in. */
   industry: 'always',
-  mainCity: 'always',
-  /** Weeks since its books began. */
+  mainCity: 'listed',
+  /** Calendar weeks since its books began. Weeks it stood still count, so the number does not tell that its player is away. */
   age: 'always',
-  rating: 'always',
-  /** Its share of the sales of each product, by money and by units, in the last closed month and the one before. Null until the month has closed. */
-  marketShare: 'always',
-  /** The average price its goods went for last week, on the product's page. */
-  householdPrice: 'always',
-  /** How much it has in stock of what it offers us. The price, quality and city of the offer are always shown. */
+  /** Its credit rating, and the same while it has bonds on offer or outstanding: whoever lends to it has to know. The second adds to the first. */
+  rating: 'listed',
+  ratingWithBonds: 'always',
+  /** Its share of the sales of each product, by money and by units, in the last closed month and the one before. Null until the month has closed. The
+   * companies this hides are one row without a name on the product's page, and `shares.ts` says when parts of the market are rounded for their sake. */
+  marketShare: 'listed',
+  /** The average price its goods went for last week, on the product's page. Never: it is of the running month, which no books show. */
+  householdPrice: 'never',
+  /** Who owns a sea or air lane. The lane itself is on the map for all. */
+  laneOwner: 'listed',
+  /** How much it has in stock of what it offers us. The price, quality, city and seller of the offer are always shown. Source Now gives
+   * limits instead of amounts wherever those would tell the stock (`boundedSource` in `previews.ts`). */
   offerStock: 'never',
 } satisfies Record<string, When>;
 

@@ -24,10 +24,10 @@ const capital = (x: string): string => x[0].toUpperCase() + x.slice(1);
 export const stepFor = (r: Row): number => 10 ** Math.max(1, Math.floor(Math.log10(Math.max(10, r.suggestion.max, r.forecast[0] ?? 0) * 1.0001)) - 1);
 
 export type State = 'out' | 'low' | 'high' | 'fine';
-/** How a target stands beside the forecast. Far above: more than the forecast of all the weeks shown, and than the suggestion. */
+/** How a good stands beside the forecast. Far above: the target, or what is on hand, is more than the forecast of all the weeks shown, and than the suggestion. */
 export function stateOf(r: Row, t: Target = r.target): State {
   const ahead = r.forecast.map((n) => n ?? 0);
-  return r.history.at(-1)?.ranOut ? 'out' : t.max < ahead[0] ? 'low' : t.max > Math.max(r.suggestion.max, ahead.reduce((a, n) => a + n, 0)) ? 'high' : 'fine';
+  return r.history.at(-1)?.ranOut ? 'out' : t.max < ahead[0] ? 'low' : Math.max(t.max, r.onHand) > Math.max(r.suggestion.max, ahead.reduce((a, n) => a + n, 0)) ? 'high' : 'fine';
 }
 const STATES: Record<State, [text: string, tone: string]> = { out: ['ran out last week', 'bad'], low: ['below forecast', 'amber'], high: ['far above forecast', 'amber'], fine: ['fine', 'muted'] };
 
@@ -75,19 +75,19 @@ export function SalesBars({ row: r }: { row: Row }) {
   );
 }
 /** Both risks of a target in plain words. */
-export function riskWords(risk: readonly Week[], money: (cents: number) => string): { missed: string; missing: boolean; tied: string } {
+export function riskWords(risk: readonly Week[], money: (cents: number) => string, verb: 'sales' | 'use' = 'sales'): { missed: string; missing: boolean; tied: string } {
   const all = risk.reduce((a, w) => a + w.missedValue, 0), worst = risk.reduce<Week | null>((a, w) => (w.missedValue > (a?.missedValue ?? 0) ? w : a), null), most = risk.reduce<Week | null>((a, w) => (w.tied > (a?.tied ?? 0) ? w : a), null);
   const short = risk.filter((w) => w.missedValue > 0).length;
   return {
     missing: worst !== null,
-    missed: worst === null ? 'If sales follow the forecast, none are missed for want of stock.' : `May miss about ${money(worst.missedValue)} of sales ${weekName(worst.week)}${short > 1 ? `, and ${money(all)} over the ${risk.length} weeks` : ''}.`,
-    tied: most === null ? 'No money sits in stock.' : `About ${money(most.tied)} sitting in stock ${weekName(most.week)}${most.cover === null ? ', with no sales expected' : `, ${weeksText(most.cover)} of sales`}.`,
+    missed: worst === null ? 'If the forecast comes true, no sales are missed.' : `May miss about ${money(worst.missedValue)} of sales ${weekName(worst.week)}${short > 1 ? `, and ${money(all)} over the ${risk.length} weeks` : ''}.`,
+    tied: most === null ? 'No money sits in stock.' : `About ${money(most.tied)} sitting in stock ${weekName(most.week)}${most.cover === null ? `, with no ${verb} expected` : `: enough for ${weeksText(most.cover)} of ${verb}`}.`,
   };
 }
 const weeksText = (n: number): string => { const x = n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 }); return `${x} week${x === '1' ? '' : 's'}`; };
 /** What a target leads to, week by week, if nobody changes it again and the forecast comes true. `dim`: it still answers the numbers before. */
 export function RiskTable({ risk, money, verb, dim }: { risk: readonly Week[]; money: (cents: number) => string; /** What the goods do: sell, or get used. */ verb: 'sales' | 'use'; dim?: boolean }) {
-  const say = riskWords(risk, money);
+  const say = riskWords(risk, money, verb);
   return (
     <div className={'risk' + (dim ? ' dim' : '')} aria-busy={dim || undefined}>
       <p className={say.missing ? 'amber' : 'sub'}>{say.missed}</p><p className="sub">{say.tied}</p>
@@ -111,7 +111,7 @@ export function Suggested({ row: r, value, use }: { row: Row; value: Target; use
 export const WORDS = {
   auto: 'Automatic stocking', does: 'sets every target to its suggestion each week · you can do the same by hand', closed: 'not open to this company · set the targets by hand',
   on: 'Targets are set automatically each week, so they cannot be changed by hand while this is on.',
-  hint: 'Below the first number the week buys up to the second. A target never follows sales by itself. Tap a line to change it and to see what it risks.',
+  hint: 'When stock falls below the first number, it is bought up to the second. A target never follows sales by itself. Tap a line to change it and to see what it risks.',
   by: 'Set automatically. To choose the numbers yourself, switch automatic stocking off.',
   min: 'Buy when below', max: 'Buy up to', none: 'The first targets are set when the building opens.',
 } as const;

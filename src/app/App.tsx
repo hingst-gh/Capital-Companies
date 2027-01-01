@@ -816,7 +816,7 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
     <div className="rows">
       <div className="ctl">
         <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{stored && byTarget ? 'supplies are held to stock targets' : stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used'}</span></span>
-        {stored && byTarget ? <><span /><button className="btn sm" aria-label={`Stock targets for ${RECIPES[id].name}`} onClick={toTargets}>TARGETS</button><span /></> : stored ? <>
+        {stored && byTarget ? <button className="btn sm" style={{ gridColumn: '2 / -1', justifySelf: 'end' }} aria-label={`Stock targets for ${RECIPES[id].name}`} onClick={toTargets}>TARGETS</button> : stored ? <>
           <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
           <span className="v">{weeks} wk</span>
           <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>

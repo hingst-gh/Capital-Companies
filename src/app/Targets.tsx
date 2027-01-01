@@ -35,7 +35,7 @@ function TargetWindow({ s, act, row: r, auto, onClose }: { s: GameState; act: Ac
   const refusal = auto ? null : E.setStockTarget({ ...s, stockTargets: { ...s.stockTargets } }, r.user, r.good, t);
   return (
     <Window title={`Stock target · ${def.name}`} onClose={onClose} confirm={auto ? undefined : { label: 'SET TARGET', refusal, run: () => { const no = E.setStockTarget(s, r.user, r.good, t); act(no); if (no === null) onClose(); } }}>
-      <p className="sub" style={{ fontSize: 12, margin: '8px 0 0' }}>{nameOf(r.user)} · counted by the {def.unitLabel} · on hand {exactly(r.onHand)}</p>
+      <p className="sub" style={{ fontSize: 12, margin: '8px 0 6px' }}>{nameOf(r.user)} · counted by the {def.unitLabel} · on hand {exactly(r.onHand)}</p>
       {auto ? <><Ln kind="b" label="Target">{targetText(t, exactly)}</Ln><p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{WORDS.by}</p></> : <>
         <ShareStepper label={WORDS.min} value={t.min} set={(min) => set({ min })} step={step} max={r.most} />
         <ShareStepper label={WORDS.max} note={mostText(r)} value={t.max} set={(max) => set({ max })} step={step} max={r.most} />

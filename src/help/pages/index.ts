@@ -1,4 +1,4 @@
-/** All pages. Their order is the order of the walk through the whole game. */
+/** All pages. The order of the walk through them is `WALK` in `walk.ts`; here it only matters for windows, where the first that fits wins. */
 import type { HelpPage } from '../types.ts';
 import { BRIEF } from './brief.ts';
 import { FIN } from './fin.ts';

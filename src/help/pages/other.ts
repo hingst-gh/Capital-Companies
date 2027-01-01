@@ -11,13 +11,13 @@ const LIVE = { only: 'live' } as const, SANDBOX = { only: 'sandbox' } as const;
 /** The windows that ask before something is sold or given up. */
 const GIVE_UP: HelpStep[] = [
   { id: 'money', title: 'What it changes', at: ['.wb'],
-    what: 'What you get for it, what it does to the cash, the debt and the credit line of the company, and what goes with it.',
+    what: 'What you get for it, and what else it changes, such as the cash or the debt of the company.',
     why: 'There is nothing to tap. It is there to read before you decide.' },
   { id: 'confirm', title: 'Confirm or cancel', at: ['.wf .two'], only: 'sandbox',
-    what: 'The button on the right does it at once. It cannot be taken back.',
+    what: 'The button that is not CANCEL does it at once. It cannot be taken back.',
     why: 'CANCEL closes the window and changes nothing.' },
   { id: 'confirm-live', title: 'Confirm or cancel', at: ['.wf .two'], only: 'live',
-    what: 'The button on the right gives the order, which counts from the end of the week.',
+    what: 'The button that is not CANCEL gives the order, which counts from the end of the week.',
     why: 'Until the week closes, the order waits in your orders and can be taken back there. CANCEL changes nothing.' },
 ];
 
@@ -42,7 +42,7 @@ const COMPANY_COLUMNS: HelpStep = { id: 'columns', title: 'The columns', at: ['.
 
 export const OTHER: HelpPage[] = [
   // --- full pages ---
-  page('building', 'A BUILDING', 'One of your buildings: how it is doing, and everything you can set for it.', { steps: [ // both
+  page('building', 'A BUILDING', 'One of your buildings: how it is doing, and everything you can set for it. After building comes this page, to add staff and machines. Later it shows on each visit how the building does.', { steps: [ // both
     { id: 'back', title: 'Back to the list', at: ['[aria-label="Back to sites"]'],
       what: 'The arrow leads back to the list you came from. The line with it names the product, the city, and the building with its level (L), which tells how large it is.',
       why: 'Tap the arrow to leave this page. What you have changed here is kept.' },
@@ -52,7 +52,7 @@ export const OTHER: HelpPage[] = [
     { id: 'timer', title: 'Construction', at: ['.timer'],
       what: 'How long the works at this building still take. It makes nothing until they are done.',
       why: 'In the first days of a new founder there is also a FINISH NOW button, which ends the wait at no cost.' },
-    { id: 'fix', title: 'Fix it here', at: ['sec:Fix it here'], only: 'sandbox',
+    { id: 'fix', title: 'Fix it here', at: ['.rows:has(+ .kpis)'], only: 'sandbox',
       what: 'The settings that have to do with the exception, put together in one place.',
       why: 'Minus and plus change them. This page has the same settings in their usual place too, so it does not matter where you change them.' },
     { id: 'figures', title: 'The state of it', at: ['.body > .kpis'],
@@ -236,16 +236,16 @@ export const OTHER: HelpPage[] = [
       why: 'There is nothing to tap. It tells an owner what the shares brought in, and whether there is cash for more.' },
     ...COMPANY_FOOT,
   ] }), // both
-  page('frozen', 'YOUR COMPANY IS FROZEN', 'Your company stood still while you were away. This page says what happened meanwhile, and how it goes on.', { ...LIVE, steps: [ // never seen in a browser
+  page('frozen', 'YOUR COMPANY IS FROZEN', 'Your company stood still while you were away. This page says what happened meanwhile, and how it goes on.', { ...LIVE, steps: [
     { id: 'told', title: 'How things stand', at: ['.frozen .told'],
       what: 'When a player stays away for long, the company is frozen: it makes nothing, sells nothing and builds up no interest.',
       why: 'There is nothing to tap. Once you have rejoined, this text says when the company goes on.' },
     { id: 'meanwhile', title: 'While you were away', at: ['sec:While you were away'],
-      what: 'What was done to keep things in order, such as debts paid off with one government loan, costs that were still paid, and investments sold for cash.',
+      what: 'What was done to keep things in order. Any investments were sold for cash, and your own cash paid the debts of the company. The government lent what was still missing, and it also lends for costs the company could not pay.',
       why: 'Lines with an arrow open a list, so that you can see which debts were paid off or which investments were sold. The others are there to read.' },
     { id: 'rejoin', title: 'REJOIN THE WORLD', at: ['text:REJOIN THE WORLD'],
       what: 'Ends the freeze. The company goes on when the current week is published.',
-      why: 'Tap it to play on. Interest and loan payments start again then. Until you rejoin, nothing can be ordered.' },
+      why: 'Tap it to play on. Until you rejoin, nothing can be ordered. Interest on a government loan starts again when the company goes on, and the payments follow some weeks later: the interest, and a part of the profit when there is one.' },
     { id: 'look', title: 'Look around first', at: ['text:Look around first'],
       what: 'Closes this page and leaves the company frozen.',
       why: 'Tap it to read your pages before you decide. BRIEF keeps a line with a REJOIN button that brings you back here.' },
@@ -268,7 +268,7 @@ export const OTHER: HelpPage[] = [
       why: 'Tap ADD to sign in on this device without waiting for an email. REMOVE takes a device off the list at once, for example one you no longer have.' },
     { id: 'stay', title: 'Stay signed in', at: ['[aria-label="Stay signed in on this device"]'],
       what: 'Whether this device remembers you when the browser is closed.',
-      why: 'Tap the switch to turn it on or off. Off is the safer choice on a device that others use.' },
+      why: 'Tap the switch to turn it on or off, which counts from your next sign-in. Off is the safer choice on a device that others use.' },
     { id: 'out', title: 'SIGN OUT', at: ['text:SIGN OUT'],
       what: 'Signs you out on this device only.',
       why: 'It happens as soon as you tap it. The company runs on while you are away, and is there when you sign in again.' },
@@ -396,7 +396,7 @@ export const OTHER: HelpPage[] = [
       why: 'Ordering is chosen already. NOT YET puts it up empty, and it makes nothing until you order machines on its page.' },
     { id: 'pay', title: 'Short of cash', at: ['.pay'],
       what: 'The company has less cash than this costs. Here you choose how to cover the rest, such as with the credit line, the loan that is always open.',
-      why: 'Tap a choice to agree to it, as nothing is borrowed without that. Borrowed money costs interest every week until it is paid back.' },
+      why: 'Tap the credit line to agree to borrow what is missing, as nothing is borrowed without that. It costs interest every week until it is paid back. Issue new debt instead leads to FIN, FUNDING, for a bond.' },
     { id: 'confirm', title: 'BUILD', at: ['text:BUILD IN'], only: 'sandbox',
       what: 'The button that orders the building, with the price, the city and the time it takes.',
       why: 'Tap it to pay and begin at once. Close this window instead and nothing is bought.' },
@@ -540,8 +540,8 @@ export const OTHER: HelpPage[] = [
   page('window/sell-machine', 'SELL A MACHINE', 'Takes the most worn machine out of the building and sells it. The building is then set to hold one fewer, so that it does not buy it again.', { window: ['Sell a machine'], steps: GIVE_UP }), // both
   page('window/expand', 'EXPAND A BUILDING', 'Makes a building larger, so that it can produce more. It closes while the work is done, and then needs more people and machines to fill it. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Expand '], ...LIVE }),
   page('window/automate', 'AUTOMATE A BUILDING', 'Pays for equipment that lets the same work be done in fewer hours. The building closes while the work is done. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Automate '], ...LIVE }),
-  page('window/take-out', 'TAKE OUT AN UPGRADE', 'Removes an upgrade from a building, to free its slot for another. It stops working at once and pays nothing back.', { window: ['Take out '], steps: GIVE_UP }), // both
-  page('window/deposit', 'SEARCH FOR A DEPOSIT', 'Looks for a new deposit for a mine. What it finds takes the place of the old one, whether it is better or worse. The cost is not paid back, and CANCEL changes nothing.', { window: ['Search for a new deposit'], ...LIVE }), // the sandbox asks only when cash is short
+  page('window/take-out', 'TAKE OUT AN UPGRADE', 'Removes an upgrade from a building, to make room for another. It stops working at once and pays nothing back, and its slot is free only some weeks later.', { window: ['Take out '], steps: GIVE_UP }), // both
+  page('window/deposit', 'SEARCH FOR A DEPOSIT', 'Looks for a new deposit for a mine. What it finds takes the place of the old one, whether it is better or worse. The cost is not paid back. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Search for a new deposit'], ...LIVE }), // the sandbox asks only when cash is short
   page('window/divest', 'SELL A BUILDING', 'Sells a building for good, and shows what you would get for it. Its machines go with it, and land it owns goes back to the city.', { window: ['cue:for good'], steps: GIVE_UP }), // both
 
   // --- land ---
@@ -566,7 +566,7 @@ export const OTHER: HelpPage[] = [
       why: 'Plus gives you more finds to choose from, and minus keeps the search cheap.' },
     { id: 'pay', title: 'Short of cash', at: ['.pay'],
       what: 'The company has less cash than this costs. Here you choose how to cover the rest, such as with the credit line, the loan that is always open.',
-      why: 'Tap a choice to agree to it, as nothing is borrowed without that. Borrowed money costs interest every week until it is paid back.' },
+      why: 'Tap the credit line to agree to borrow what is missing, as nothing is borrowed without that. It costs interest every week until it is paid back. Issue new debt instead leads to FIN, FUNDING, for a bond.' },
     { id: 'confirm', title: 'SURVEY and CANCEL', at: ['.wf .two'], only: 'sandbox',
       what: 'SURVEY pays for the search and starts it at once.',
       why: 'The cost is not paid back, whatever is found, and the land itself is paid for only if you take it. CANCEL changes nothing.' },
@@ -583,7 +583,7 @@ export const OTHER: HelpPage[] = [
       why: 'PASS leaves it, BUY pays for the land now, and RENT pays for it every week. A building you put up there gets exactly this ground.' },
     { id: 'pay', title: 'Short of cash', at: ['.pay'],
       what: 'The company has less cash than this costs. Here you choose how to cover the rest, such as with the credit line, the loan that is always open.',
-      why: 'Tap a choice to agree to it, as nothing is borrowed without that. Borrowed money costs interest every week until it is paid back.' },
+      why: 'Tap the credit line to agree to borrow what is missing, as nothing is borrowed without that. It costs interest every week until it is paid back. Issue new debt instead leads to FIN, FUNDING, for a bond.' },
     { id: 'confirm', title: 'TAKE or PASS ON', at: ['.wf .two'], only: 'sandbox',
       what: 'The button takes the finds you chose and passes on all the others. Those go on the public list, where any company can take them.',
       why: 'It happens at once. Land you take and leave empty goes back to the city after a while. CANCEL decides nothing, and the finds wait for you.' },
@@ -595,12 +595,12 @@ export const OTHER: HelpPage[] = [
     { id: 'tenure', title: 'BUY or RENT', at: ['[aria-label="Buy or rent the land"]'],
       what: 'Whether you buy the land or rent it from the city.',
       why: 'Bought land costs more now and is yours to sell later. Rented land is paid for every week and cannot be sold on.' },
-    { id: 'facts', title: 'What you get', at: ['.wb'],
+    { id: 'facts', title: 'What you get', at: ['.wb > div:last-child'],
       what: 'How good the ground is, how much land it takes, and what it does to your cash.',
       why: 'There is nothing to tap. Land that stays empty goes back to the city, so this also shows how long you have to build on it.' },
     { id: 'pay', title: 'Short of cash', at: ['.pay'],
       what: 'The company has less cash than this costs. Here you choose how to cover the rest, such as with the credit line, the loan that is always open.',
-      why: 'Tap a choice to agree to it, as nothing is borrowed without that. Borrowed money costs interest every week until it is paid back.' },
+      why: 'Tap the credit line to agree to borrow what is missing, as nothing is borrowed without that. It costs interest every week until it is paid back. Issue new debt instead leads to FIN, FUNDING, for a bond.' },
     { id: 'confirm', title: 'Confirm or CANCEL', at: ['.wf .two'],
       what: 'The button orders the land at the price on it.',
       why: 'It is settled when the week ends. If the order of another company is carried out first, yours is refused and costs nothing. CANCEL changes nothing.' },
@@ -621,7 +621,7 @@ export const OTHER: HelpPage[] = [
       why: 'Bought land costs more now and is yours to sell later. Rented land is paid for every week, and a lease can be ended at any time.' },
     { id: 'pay', title: 'Short of cash', at: ['.pay'],
       what: 'The company has less cash than this costs. Here you choose how to cover the rest, such as with the credit line, the loan that is always open.',
-      why: 'Tap a choice to agree to it, as nothing is borrowed without that. Borrowed money costs interest every week until it is paid back.' },
+      why: 'Tap the credit line to agree to borrow what is missing, as nothing is borrowed without that. It costs interest every week until it is paid back. Issue new debt instead leads to FIN, FUNDING, for a bond.' },
     { id: 'confirm', title: 'Confirm or CANCEL', at: ['.wf .two'],
       what: 'The button orders the land at the price on it. Nobody has looked at what is in the ground.',
       why: 'The order counts from the end of this week. Land left empty is taxed and goes back to the city after a while. CANCEL changes nothing.' },
@@ -630,7 +630,7 @@ export const OTHER: HelpPage[] = [
     { id: 'price', title: 'Price', at: ['.set:has([aria-label="Raise: Price"])'],
       what: 'What another company would have to pay you for this land.',
       why: 'Minus and plus change it, or tap the number and type. A lower price finds a buyer sooner.' },
-    { id: 'facts', title: 'What it would bring', at: ['.wb .ln.b'],
+    { id: 'facts', title: 'What it would bring', at: ['.wb > div:not(.set):not(.ln)', '.wb .ln.b'],
       what: 'What you would gain or lose against what you paid, before tax. That cost is listed too, and so is what the city would pay you now.',
       why: 'There is nothing to tap. It helps to compare waiting for a buyer with selling to the city.' },
     { id: 'confirm', title: 'ASK and CANCEL', at: ['.wf .two'], only: 'sandbox',
@@ -644,7 +644,7 @@ export const OTHER: HelpPage[] = [
 
   // --- freight ---
   page('window/close-lane', 'CLOSE A LANE', 'Gives up a sea or air lane of yours.', { window: ['Close sea lane', 'Close air lane'], steps: [ // both
-    { id: 'money', title: 'What it changes', at: ['.wb .ln'],
+    { id: 'money', title: 'What it changes', at: ['.wb'],
       what: 'The cash, the debt and the credit line of the company, as they are now and as they would be afterwards. A part of what the lane cost comes back.',
       why: 'There is nothing to tap. It shows what you would get before you decide.' },
     { id: 'note', title: 'What happens to the goods', at: ['.wb .ln ~ p'],
@@ -661,7 +661,7 @@ export const OTHER: HelpPage[] = [
     { id: 'pays', title: 'It pays', at: ['.wb .ln.b'],
       what: 'What you get for it. The building itself is sold for less than it is worth, and its land goes back to the city.',
       why: 'There is nothing to tap. It is the price of giving up, so you can weigh it against what the place earns.' },
-    { id: 'money', title: 'What it changes', at: ['.wb .ln.b ~ .ln'],
+    { id: 'money', title: 'What it changes', at: ['.wb'],
       what: 'The cash, the debt and the credit line of the company, as they are now and as they would be afterwards.',
       why: 'There is nothing to tap. Its crew leaves, and the company no longer earns fees for loading there.' },
     { id: 'confirm', title: 'CANCEL or CLOSE IT', at: ['.wf .two'], only: 'sandbox',

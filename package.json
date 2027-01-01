@@ -20,7 +20,8 @@
     "watch:report": "node scripts/watch.ts",
     "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.ts",
     "tick": "node --env-file-if-exists=.env src/server/tick/main.ts",
-    "server": "node --env-file-if-exists=.env src/server/http/main.ts"
+    "server": "node --env-file-if-exists=.env src/server/http/main.ts",
+    "operator": "node --env-file-if-exists=.env src/server/operator/main.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",

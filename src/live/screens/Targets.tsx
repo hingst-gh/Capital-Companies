@@ -46,7 +46,7 @@ function TargetWindow({ v, row: r, auto, onClose }: { v: PlayerView; row: Held; 
     <SalesBars row={r} />
     {risk && <RiskTable risk={risk} money={money} verb={r.kind === 'shelf' ? 'sales' : 'use'} dim={!p.current && !same} />}
   </>;
-  const place = <p className="sub" style={{ fontSize: 12, margin: '8px 0 0' }}>{productOf(r.user)} · counted by the {unit} · on hand {exactly(r.onHand)}</p>;
+  const place = <p className="sub" style={{ fontSize: 12, margin: '8px 0 6px' }}>{productOf(r.user)} · counted by the {unit} · on hand {exactly(r.onHand)}</p>;
   if (auto) return <Window {...head}>{place}<Ln kind="b" label="Target">{targetText(t, exactly)}</Ln><p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{WORDS.by}</p>{rest}</Window>;
   return (
     <ActionWindow {...head} label="SET TARGET" answer={p} order={{ name: 'setStockTarget', args: { user: r.user, good: r.good, ...t } }}>

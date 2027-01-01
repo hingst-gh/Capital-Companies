@@ -8,7 +8,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
-import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
+import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
 import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
@@ -17,7 +17,8 @@ import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
 import { humanNameRefusal, worldOf } from './realm.ts';
 import { policyOf, zeroSitePnl } from './state.ts';
-import type { Facility, GameState, Stance, Tenure } from './state.ts';
+import type { Facility, GameState, Stance, StockTarget, Tenure } from './state.ts';
+import { autoStockAllowed, holdsByTarget, mostStock, stockGoods, stockKey, stocksBySales } from './stock.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
 import { entryTax, takeEntryTax } from './progression.ts';
@@ -399,10 +400,11 @@ export function setAskOffset(s: GameState, product: ProductId, offset: number): 
   policyOf(s, product).pendingAskOffset = Math.min(ASK_OFFSET.most, Math.max(ASK_OFFSET.least, offset));
   return null;
 }
-/** Internal: weeks of inputs a building type keeps on hand. Takes effect next tick. */
+/** Internal: weeks of inputs a building type keeps on hand. Takes effect next tick. Not for buildings that sell to households only: those hold stock to targets (`setStockTarget`). */
 export function setParWeeks(s: GameState, recipe: ProductId, weeks: number): Result {
   const bad = badProduct(recipe) ?? badNumber(weeks);
   if (bad) return bad;
+  if (!stocksBySales(s) && holdsByTarget(recipe)) return `${RECIPES[recipe].facilityName} keeps the stock you set for each supply, not weeks of it. Change its stock targets`;
   (s.parByType ??= {})[recipe] = Math.min(K.maxParWeeks, Math.max(1, Math.round(weeks)));
   return null;
 }
@@ -415,6 +417,31 @@ export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, l
   if (lim.maxPrice !== undefined) { if (lim.maxPrice === null) delete cur.maxPrice; else cur.maxPrice = Math.max(1, Math.round(lim.maxPrice)); }
   if (lim.minQ !== undefined) { if (lim.minQ === null || lim.minQ <= 0) delete cur.minQ; else cur.minQ = Math.min(TOP_QUALITY, Math.round(lim.minQ)); }
   if (cur.maxPrice === undefined && cur.minQ === undefined) delete all[key]; else all[key] = cur;
+  return null;
+}
+/**
+ * Internal: how much of a good or supply a type of store or service holds, in milli-units. Once less than `min` is left it buys up to
+ * `max`; the same number for both tops it up every week. Takes effect next tick and stays until the player changes it, or for as long as automatic stocking is off:
+ * while that is on, the coming tick replaces it. The building need not stand yet, as with a buying limit.
+ */
+export function setStockTarget(s: GameState, user: ProductId, good: ProductId, target: StockTarget): Result {
+  const bad = badProduct(user) ?? badProduct(good) ?? badFields(target, { min: badStock, max: badStock }) ?? badStock(target.min) ?? badStock(target.max);
+  if (bad) return bad;
+  const { min, max } = target;
+  if (!holdsByTarget(user)) return `${RECIPES[user].facilityName} keeps weeks of supplies, not a stock target`;
+  if (!stockGoods(user).includes(good)) return `${RECIPES[user].facilityName} does not stock ${RECIPES[good].name}`;
+  if (min > max) return 'The stock to buy at cannot be above the stock to buy up to';
+  const most = mostStock(s, user, good);
+  if (max > most) return `That is more than ${STOCK_TARGET.mostWeeks} weeks of all it could sell. Enter ${Math.floor(most / 1000).toLocaleString('en-US')} ${RECIPES[good].unitLabel} or less`;
+  (s.stockTargets ??= {})[stockKey(user, good)] = { min: Math.round(min), max: Math.round(max) };
+  return null;
+}
+/** Internal: automatic stocking. While it is on, every tick begins by setting all stock targets to what the forecast suggests. Switched off, the last targets stay. */
+export function setStockAuto(s: GameState, on: boolean): Result {
+  const bad = badSwitch(on);
+  if (bad) return bad;
+  if (on && !autoStockAllowed(s)) return 'Automatic stocking is not open to this account';
+  if (on) s.stockAuto = true; else delete s.stockAuto;
   return null;
 }
 /** Internal: how many weeks of unsold output to hold before production stops. Takes effect next tick. */

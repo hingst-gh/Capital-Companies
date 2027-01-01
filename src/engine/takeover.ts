@@ -30,6 +30,7 @@ import { averageMid, fairValue, listingOf, perShare, reprice } from './shares.ts
 import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
 import { working } from './statements.ts';
+import { addStockPlan, stockPlanOf } from './stock.ts';
 import { badNumber } from './validate.ts';
 
 /** What a bought company earned (as far as its new owner can still get the work done), cost and paid in interest in its last year, plus the interest on the money that bought it. Costs are per week. */
@@ -168,6 +169,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   const s = worldOf(any) as GameState;
   if (computerRun(target)) throw new Error(`${keyOf(target)} is computer-run and cannot be taken over`);
   takeBackBatches(target);
+  const plan = stockPlanOf(target);
   // What the target sold since the last tick is not taxed or charged overhead yet: that passes to the buyer, and so do the customers.
   // The first days and the account belong to the founder and stay behind.
   if (target.early) {
@@ -293,12 +295,13 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   }
   for (const id of Object.keys(target.wip ?? {}) as ProductId[]) add(((buyer.wip ??= {})[id] ??= { qty: 0, cost: 0, quality: target.wip![id]!.quality }), target.wip![id]!);
   for (const [k, n] of Object.entries(target.lastLocal ?? {})) (buyer.lastLocal ??= {})[k] = (buyer.lastLocal[k] ?? 0) + n;
+  addStockPlan(buyer, plan);
   for (const [k, n] of Object.entries(target.brand ?? {}) as [ProductId, number][]) (buyer.brand ??= {})[k] = (buyer.brand[k] ?? 0) + n;
   if (target.laneFees) Object.assign((buyer.laneFees ??= {}), target.laneFees);
   // 8. The bought company is gone.
   for (const a of ACCOUNTS) t[a] = 0;
   target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = [];
-  target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees;
+  target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees; delete target.stockTargets; delete target.stockLog;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;
   if (target.ai) {

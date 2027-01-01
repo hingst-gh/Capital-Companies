@@ -1,4 +1,4 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen), and must stay as it is. */
+/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen; v9: the last in which stores followed sales and cafés held weeks of supplies), and must stay as it is. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-stores.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(file[1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();

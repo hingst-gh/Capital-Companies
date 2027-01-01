@@ -266,6 +266,7 @@ function emptyCompany(s: GameState): void {
   s.credit = undefined; // capital-markets: a new company starts unrated (BBB terms)
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
+  delete s.stockTargets; delete s.stockLog;
   s.parTicks = K.parTicks;
   s.exceptions = []; s.monthSales = {};
   s.lastAdminRate = 0;
@@ -386,7 +387,7 @@ export function startAgain(s: GameState): number {
   s.name = freeName(w, DEFAULT_COMPANY_NAME, s);
   delete s.surveyLimit; // a founder's own, so a new one has the ordinary limit
   delete s.nextSurveyId; // and a first round of surveys again (`inFirstRound`), which an ordinary reset does not give
-  s.autoCredit = K.autoCreditStart;
+  s.autoCredit = K.autoCreditStart; delete s.stockAuto;
   s.history = [];
   startFounder(s);
   s.founder!.replaces = was;

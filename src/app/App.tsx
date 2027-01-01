@@ -837,7 +837,7 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
   const graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
   const step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
   const weeks = E.parWeeksOf(s, id);
-  const need = Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
+  const need = E.holdsByTarget(id) ? E.weeklyRoom(s, id, inp) : Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
   const open = (o: E.InputOffer) => o.kind === 'import';
   // What the order would take, best value first, and the dearest price among those offers.
   const fill = (list: E.InputOffer[]) => { let left = need, top = 0, cost = 0, n = 0; for (const o of list) { if (left <= 0) break; const q = Math.min(left, o.left); left -= q; cost += (q / 1000) * landed(o); top = Math.max(top, landed(o)); n++; } return { short: left, top, cost, n }; };

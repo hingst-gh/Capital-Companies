@@ -337,7 +337,7 @@ describe('two at once, records and saves', () => {
   it('brings a company that a save from before had frozen into the same rules', () => {
     const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v8-late.json.gz', import.meta.url))).toString()) as GameState);
     const c = E.humansOf(s).find((x) => x.frozen)!;
-    expect(s.schema).toBe(9);
+    expect(s.schema).toBe(E.SAVE_SCHEMA);
     for (const x of E.companiesOf(s)) expect([x.ledger, ...x.history.map((h) => h.ledger)].every((l) => l.absenceLoan === 0)).toBe(true);
     expect(c.absence).toMatchObject({ since: s.tick, replaced: [] });
     week(s, 45);

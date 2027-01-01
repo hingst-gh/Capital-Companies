@@ -13,6 +13,7 @@ import { bondsHeldBy, bondsIssuedBy, requiredBp } from '../engine/bonds.ts';
 import { portfolioWorth } from '../engine/brokerage.ts';
 import { complexity, countOf, founderNetWorth } from '../engine/company.ts';
 import { keyOf, marketGrade } from '../engine/credit.ts';
+import { K } from '../data/constants.ts';
 import type { Deal } from '../engine/deals.ts';
 import { assertBalanced, equity, netIncome, totalAssets, totalLiabilities } from '../engine/ledger.ts';
 import { siteResult } from '../engine/sites.ts';
@@ -40,6 +41,12 @@ export interface CompanyRow {
   cash: number; assets: number; liabilities: number; equity: number;
   /** Cumulative over this company's life: both start again from nothing at a reset. */
   revenue: number; netIncome: number;
+  /**
+   * Overhead booked so far, and the part of it that is the admin charge, which grows with the company's Complexity load.
+   * The admin part is worked out week by week from the record before (overhead less the flat weekly amount and the share
+   * of revenue), so it is 0 on a first record and counts only from there.
+   */
+  sga?: number; admin?: number;
   buildings: number;
   /** Distinct recipe tiers it operates, and how many distinct recipes. */
   tiers: string[]; recipes: number;
@@ -156,6 +163,7 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
   const rec: TickRecord = { tick, ...(ms === undefined ? {} : { ms }), founders: [], companies: [], buildings: [], products: [], events: [] };
   const before = new Map((prev?.founders ?? []).map((f) => [f.id, f]));
   const sellers = new Map<string, { key: string; units: number }[]>();
+  const companyBefore = new Map((prev?.companies ?? []).map((c) => [c.key, c]));
 
   for (const c of companiesOf(s)) {
     const key = keyOf(c), human = !c.ai, l = c.ledger;
@@ -164,8 +172,11 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
     const tiers = new Set<string>(), recipes = new Set<string>();
     let buildings = 0;
     for (const f of c.facilities) { tiers.add(RECIPES[f.recipe].tier); recipes.add(f.recipe); buildings += countOf(f); }
+    const rowWas = companyBefore.get(key), revenueNow = 0 - l.revenue, weeks = prev ? tick - prev.tick : 0;
+    const flat = rowWas && buildings > 0 ? K.sgaFixedWeekly * weeks + Math.round((revenueNow - rowWas.revenue) * K.sgaRevenueShare) : 0;
+    const admin = rowWas && rowWas.sga !== undefined && l.sga >= rowWas.sga && revenueNow >= rowWas.revenue ? (rowWas.admin ?? 0) + Math.max(0, l.sga - rowWas.sga - flat) : 0;
     rec.companies.push({
-      key, human, ...(founderId ? { founderId } : {}),
+      key, human, ...(founderId ? { founderId } : {}), sga: l.sga, admin,
       cash: l.cash, assets: totalAssets(l), liabilities: totalLiabilities(l), equity: equity(l), revenue: 0 - l.revenue, netIncome: netIncome(l),
       buildings, tiers: [...tiers].sort(), recipes: recipes.size, overdraft: 0 - l.overdraft,
       ...(c.credit ? { grade: GRADE_NAMES[c.credit.grade] } : {}), balanced: isBalanced(c),

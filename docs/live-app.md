@@ -102,22 +102,35 @@ to held (`update game.ticks set status = 'held' where number = ...`) and start i
 
 **A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
 
-- `old`: `company.frozen` is set, but without any of the details below. That is today's server: it has no `/rejoin` and resumes the company with the next week
+- `old`: `company.frozen` is set, but without any of the details below. That is a server from before `/rejoin`, which resumes the company with the next week
   once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
-- `frozen`: at least one detail is there. The server has to send the details and `/rejoin` in the same release, as the details bring up the button.
+- `frozen`: at least one detail is there, as today's server always sends them. They bring up the button.
 - `rejoining`: the player has pressed it. Orders that wait for the week are taken. Share and bond trades, Finish now and Source now are refused with the
   code `frozen` until the company resumes, so their buttons stay off and say so. `freezeBlock(company, atOnce, times)` decides both, and `frozenRefusal`
   has the words for such a refusal.
 
 In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
-session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
-`company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
-left out. An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate. How long one is away before a freeze is
-`freezeAfterDays` of `GET /info`; without it that sentence is left out.
+session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details stand beside
+`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
+without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
-`tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
-details of a freeze. Until then a freeze is of the `old` kind.
+- An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
+- `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
+- In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
+- `govLoan.weeklyPayment` is worked out on today's balance. The interest of the first four weeks joins the loan, so the first payment is a little higher: "about".
+- `paidFromPersonal`, in cents beside `debtsReplaced`, **is not served yet**: what the owner's own cash paid of the debts before the government lent the rest. Above
+  zero it adds a row, and the loan is then "for the rest".
+
+**Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, and
+`resumesInWeek` and `govLoan.firstPaymentWeek` are a week too early. `resumesWith` in `frozen.ts` works it out from the clock, and the notice, the line on the
+Brief and the note in the windows follow it. While a week is held, null can mean either week, so the page names none.
+
+`tests/liveJoin.test.ts` covers all of it, once with what the server really sends. `tests/join.test.ts` runs the store against the server through a wait.
+
+**To see a freeze**, put the world of `pair()` in `tests/freezeWorld.ts` into a database from a throwaway test, as above, with an account for each founder (`insert
+into game.accounts (id, world_id, founder_id, last_seen_tick)`). A company freezes with the next week when `last_seen_tick` is more than 40 weeks back; set it with the
+server stopped and run `npm run tick -- --now`. Some weeks later its airfields have used up the cash and a tax year has ended, which brings up every row.
 
 ## What the owner sets up for sign-in
 
@@ -248,6 +261,9 @@ freight and the quick start.
   `clientId`, so that an order that did arrive is not carried out twice.
 - **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
   and the new week, when the market is closed. Everything else waits for the week: "Counts from next week", or after the cutoff "from the week after".
+- **Finish now for surveys.** `quickStart.finishNow.items` lists a survey only in the company's first round and while the boost lasts. Only those rows in OPS > LAND get a
+  timer and FINISH NOW. The order is `finishNow` with `{ kind: 'survey', id }`. The finds can be reviewed once the whole round is back.
+- **A new service fills up.** When the `build` preview has `estimate.opening.weeks`, the build window says over how many weeks the building gains its customers. Without it there is no line.
 - **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
 
 To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and

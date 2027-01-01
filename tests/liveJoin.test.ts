@@ -5,13 +5,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { LiveError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
 import { joiningOf, joinPoll, joinRefusal, NAME_HINT, nameProblem, startFacts, stepAt, STEP_MS, STEPS, waitingIn } from '../src/live/door/join.ts';
-import { setExact, timeOfDay } from '../src/live/format.ts';
+import { setExact, timeOfDay, usd } from '../src/live/format.ts';
 import { FrozenBanner, useFrozen } from '../src/live/Frozen.tsx';
-import { debtName, freezeBlock, freezeMode, FROZEN, FROZEN_OLD, frozenBanner, frozenIntro, frozenRefusal, frozenRows, readFrozen, rejoinAnswer, soldNote } from '../src/live/frozen.ts';
+import { debtName, freezeBlock, freezeMode, FROZEN, FROZEN_OLD, frozenBanner, frozenIntro, frozenRefusal, frozenRows, inTime, readFrozen, rejoinAnswer, rejoinNote, soldNote } from '../src/live/frozen.ts';
 import { createStore } from '../src/live/store.ts';
 import type { LiveState } from '../src/live/store.ts';
 import type { Clock, PlayerView } from '../src/live/types.ts';
+import * as E from '../src/engine/index.ts';
 import { companyNameRefusal } from '../src/engine/state.ts';
+import { meView } from '../src/server/views/index.ts';
+import { pair } from './freezeWorld.ts';
 
 const T = Date.parse('2030-01-01T06:00:00Z'), at = (ms: number): string => new Date(T + ms).toISOString(), M = 60_000, H = 60 * M;
 const clock = (o: Partial<Clock> = {}): Clock => ({ week: 105, status: 'open', ordersCloseAt: at(-30_000), resolvesAt: at(0), serverTime: at(-H), ...o });
@@ -130,7 +133,7 @@ describe('a frozen company', () => {
     frozenSinceWeek: 102, findsReleased: 2,
     debtsReplaced: { total: 498_000_00, items: [{ kind: 'creditLine', amount: 98_000_00, rate: 0.071 }, { kind: 'bond', amount: 100_000_00, rate: 0.06 }, { kind: 'bond', amount: 100_000_00, rate: 0.06 }, { kind: 'takeoverLoan', amount: 200_000_00, rate: 0.065 }] },
     govLoan: { balance: 498_000_00, rate: 0.064, firstPaymentWeek: 106, weeklyPayment: 3_100_00 }, paidWhileAway: { total: 1_500_00, lanes: 1_000_00, terminals: 0, tax: 500_00 },
-    holdingsSold: { personal: sale(103_600_00, { kind: 'share', companyId: 'c2', name: 'Kestrel', units: 1_200_000, price: 24_60, proceeds: 29_520_00 }, { kind: 'bond', companyId: 'c3', name: 'Alder', units: 1, price: 1, proceeds: 74_080_00 }), company: sale(0) },
+    holdingsSold: { personal: sale(103_600_00, { kind: 'share', companyId: 'c2', name: 'Kestrel', units: 1_200_000, price: 24_60, proceeds: 29_520_00 }, { kind: 'bond', companyId: 'c3', name: 'Alder', units: 75_000_00, price: 98_77, proceeds: 74_080_00 }), company: sale(0) },
   };
   const CASH = { own: 516_200_00, company: 90_000_00 }, ids = (company: object) => frozenRows(readFrozen(company)!, 105, CASH, 10).map((r) => r.id);
   it('is found in either shape, and only when there is one', () => {
@@ -156,7 +159,7 @@ describe('a frozen company', () => {
     expect([back(at(0)), back(null), { frozen: true }, { frozen: true, ...FULL }, {}].map((c) => frozenRefusal(c, times))).toEqual([timed, `${again}.`, FROZEN_OLD, FROZEN, FROZEN]);
   });
   it('opens the notice only where the player can rejoin, and otherwise says in one line on the Brief when it resumes', () => {
-    const s = { offset: 0 } as LiveState, drawn = (company: object): string => {
+    const s = { offset: 0, clock: clock({ ordersCloseAt: null, resolvesAt: null }) } as LiveState, drawn = (company: object): string => {
       const Probe = () => { const f = useFrozen({ me: { company: { id: 'c1', ...company } } } as unknown as PlayerView); return f && createElement('div', { 'data-open': f.open }, createElement(FrozenBanner, { s, facts: f.facts, open: () => {} })); };
       return renderToStaticMarkup(createElement(Probe));
     };
@@ -170,8 +173,8 @@ describe('a frozen company', () => {
     expect(rows.map((r) => [r.id, r.value])).toEqual([['frozen', '3 weeks ago'], ['finds', '2'], ['debts', '$498,000'], ['loan', '$498,000'], ['interest', '$0'], ['paid', '$1,500'], ['sold', '$103,600'], ['cash', '$516,200']]);
     const note = Object.fromEntries(rows.map((r) => [r.id, r.note]));
     expect(note.debts).toBe('Credit line, 2 bonds and takeover loan. Your lenders were repaid in full.');
-    expect(note.loan).toBe('At 6.4% a year, matching your old rates. Interest and payments start again when the company resumes. You then pay $3,100 a week, from week 106.');
-    expect(note.paid).toBe('Freight lanes $1,000 and taxes $500.');
+    expect(note.loan).toBe('At 6.4% a year. Interest starts again when the company resumes. You pay about $3,100 a week from week 106.');
+    expect(note.paid).toBe('Freight lanes $1,000 and taxes $500. The government paid them, and they are part of your loan.');
     expect(note.sold).toBe('2 holdings in other companies, bought by the government.');
     expect(note.cash).toBe('Your own cash, with that sale added.');
     expect(rows.filter((r) => r.opens).map((r) => r.opens)).toEqual(['debts', 'sold']);
@@ -195,11 +198,12 @@ describe('a frozen company', () => {
   });
   it('says what was sold', () => {
     const [share, bond] = readFrozen({ frozen: true, ...FULL })!.sold.personal.items;
-    expect([soldNote(share), soldNote(bond)]).toEqual(['1,200 shares at $24.60', 'bonds']);
+    expect([soldNote(share), soldNote(bond)]).toEqual(['1,200 shares at $24.60', '$75,000 of bonds at $98.77 for each $100']);
+    expect([{ ...share, units: 1000 }, { ...share, units: null }, { ...bond, price: null }, { ...bond, units: null }].map(soldNote)).toEqual(['1 share at $24.60', 'shares', '$75,000 of bonds', 'bonds']);
   });
   it('asks to rejoin first, and then says when it goes on', () => {
     const now = T - 2 * H - 14 * M, away = readFrozen({ frozen: true, frozenSinceWeek: 102, rejoining: null })!, back = (resumesAt: string | null) => readFrozen({ frozen: true, rejoining: { resumesAt } })!;
-    expect(frozenIntro(away, now)).toBe('You were away for a long time. Nothing ran while it was frozen, and nothing can be ordered until you rejoin.');
+    expect(frozenIntro(away, now)).toBe('You were away for a long time. Your company made and sold nothing while it was frozen, and nothing can be ordered until you rejoin.');
     expect(frozenBanner(away, now)).toBe('Your company is frozen.');
     expect(frozenIntro(back(at(0)), now)).toBe('You are back. It resumes when this week is published, in 2 h 14 m.');
     expect(frozenBanner(back(at(0)), now)).toBe('Resuming in 2 h 14 m. Orders you place now apply then.');
@@ -208,5 +212,50 @@ describe('a frozen company', () => {
       expect(frozenBanner(back(time), now)).toBe('Resuming when this week is published. Orders you place now apply then.');
     }
     expect(rejoinAnswer({ rejoining: true, resumesAt: null })).toEqual({ resumesAt: null });
+    expect([rejoinNote('open', true), rejoinNote('open', false)]).toEqual(['Your company resumes when the current week is published. Interest on the loan starts again then.', 'Your company resumes when the current week is published.']);
   });
+  it('resumes a week later when the player comes back after the orders have closed, and says so', () => {
+    const now = T - 20_000, company = (resumesAt?: string | null): object => ({ frozen: true, ...FULL, ...(resumesAt === undefined ? {} : { rejoining: { resumesAt } }) }), of = (resumesAt?: string | null) => readFrozen(company(resumesAt))!;
+    for (const stage of ['closed', 'resolving', 'held'] as const) expect(rejoinNote(stage, false)).toBe('Orders for this week have closed, so your company resumes a week later.');
+    for (const stage of ['closed', 'resolving'] as const) {
+      expect(frozenIntro(of(null), now, stage)).toBe('You are back. Orders for this week had closed, so it resumes a week later.');
+      expect(frozenBanner(of(null), now, stage)).toBe('Resuming a week after this one. Orders you place now apply then.');
+    }
+    // Whoever came back in time is not late, but what they order now is. While a week is held, the server tells neither apart.
+    expect(frozenIntro(of(at(0)), now, 'closed')).toBe('You are back. It resumes when this week is published, in 20 s.');
+    expect(frozenBanner(of(at(0)), now, 'closed')).toBe('Resuming in 20 s. Orders you place now apply a week later.');
+    expect([frozenIntro(of(null), now, 'held'), frozenBanner(of(null), now, 'held')]).toEqual(['You are back. It resumes once the game goes on.', 'Resuming once the game goes on.']);
+    expect([[at(0), 'open'], [null, 'closed'], [at(0), 'closed'], [at(0), 'resolving'], [undefined, 'open']].map(([x, stage]) => inTime(company(x as string), stage as 'open'))).toEqual([true, true, false, false, false]);
+    const pays = (f: ReturnType<typeof of>, stage: 'open' | 'closed' | 'held') => /(You pay|Payments).*/.exec(frozenRows(f, 105, CASH, 10, stage).find((r) => r.id === 'loan')!.note)![0];
+    expect([pays(of(), 'open'), pays(of(), 'closed'), pays(of(null), 'closed'), pays(of(at(0)), 'closed'), pays(of(null), 'held')]).toEqual([...['6', '7', '7', '6'].map((n) => `You pay about $3,100 a week from week 10${n}.`), 'Payments of about $3,100 a week start some weeks later.']);
+  });
+  it('tells what the owner\'s own cash paid, and that the loan is for the rest', () => {
+    const rows = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, ...company })!, 105, CASH, 10), row = (company: object, id: string) => rows(company).find((r) => r.id === id);
+    const some = { paidFromPersonal: 98_000_00 };
+    expect(rows(some).map((r) => r.id)).toEqual(['frozen', 'finds', 'debts', 'own', 'loan', 'interest', 'paid', 'sold', 'cash']);
+    expect(row(some, 'own')).toMatchObject({ title: 'You paid $98,000 of your company\'s debts from your own cash.', note: '', value: '' });
+    expect([row(some, 'loan')!.title, row(some, 'cash')!.note]).toEqual(['You owe a government loan for the rest.', 'Your own cash, with that sale added and what you paid for the company taken off.']);
+    expect(row({ ...some, holdingsSold: null }, 'cash')!.note).toBe('Your own cash, what you paid for the company taken off.');
+    for (const none of [{}, { paidFromPersonal: 0 }, { paidFromPersonal: null }]) expect([row(none, 'own'), row(none, 'loan')!.title, row(none, 'cash')!.note]).toEqual([undefined, 'You owe one government loan in their place.', 'Your own cash, with that sale added.']);
+    // All of the debts: there is no loan, or only one for what was paid later.
+    expect(rows({ paidFromPersonal: 498_000_00, govLoan: null, paidWhileAway: null }).map((r) => r.id)).toEqual(['frozen', 'finds', 'debts', 'own', 'sold', 'cash']);
+    expect(row({ paidFromPersonal: 498_000_00 }, 'loan')!.title).toBe('You owe a government loan.');
+  });
+  it('speaks of a loan that only paid for what came later, and of old rates only when it took nothing else in', () => {
+    const loan = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, ...company })!, 105, CASH, 10).find((r) => r.id === 'loan')!;
+    expect(loan({ debtsReplaced: sale(0) })).toMatchObject({ title: 'You owe a government loan.', note: expect.stringMatching(/^At 6.4% a year\. /) });
+    expect(loan({ paidWhileAway: { total: 0 } }).note).toMatch(/^At 6.4% a year, matching your old rates\. /);
+  });
+  it('shows what the server really sends of a freeze, and where the company\'s own cash went', () => {
+    const s = pair(), l = s.ledger;
+    s.haul!.terminals!.find((t) => t.id === 1)!.city = 1; E.post(l, { paidIn: l.cash, cash: -l.cash }, s.cf, 'financing');
+    expect(E.freezeCompany(s, E.keyOf(s))).toBeNull(); E.advanceTick(s);
+    const me = meView(s), c = me.company as Required<typeof me.company>, loan = c.govLoan!, rows = frozenRows(readFrozen(JSON.parse(JSON.stringify(c)))!, s.tick + 1, { own: me.founder.wealth.ownCash, company: me.money.cash }, 10), of = (id: string) => rows.find((r) => r.id === id)!;
+    expect(rows.map((r) => r.id)).toEqual(['frozen', 'debts', 'loan', 'interest', 'paid', 'sold', 'cash', 'companyCash']);
+    expect([of('frozen'), of('debts'), of('loan'), of('paid'), of('sold'), of('cash')].map((r) => r.value)).toEqual(['1 week ago', ...[c.debtsReplaced.total, loan.balance, c.paidWhileAway.total, c.holdingsSold.personal.total, me.founder.wealth.ownCash].map((x) => usd(x))]);
+    expect(of('loan').note).toContain(`You pay about ${usd(loan.weeklyPayment)} a week from week ${s.tick + 5}.`);
+    expect(of('debts').note).toMatch(/^Credit line, takeover loan, government tax loan, bond( and unpaid bond interest)?/);
+    expect(of('companyCash')).toMatchObject({ value: '$0', note: 'Ports and airfields used it up.' });
+    expect(readFrozen(c)!.sold.personal.items.map(soldNote).join()).toMatch(/shares at \$.*\$100,000 of bonds at \$\d+\.\d\d for each \$100/);
+  }, 30_000);
 });

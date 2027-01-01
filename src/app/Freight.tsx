@@ -11,7 +11,7 @@ import * as E from '../engine/index.ts';
 import type { GameState, Tenure, Terminal } from '../engine/index.ts';
 import { TenureToggle, cash, terminalUse } from './Land.tsx';
 import { BuildTimer } from './Quickstart.tsx';
-import { useSpend } from './kit.tsx';
+import { AskFirst, useSpend } from './kit.tsx';
 
 const usd = (c: number) => (c < 0 ? '−$' : '$') + Math.abs(Math.round(c / 100)).toLocaleString();
 const kusd = (c: number) => { const d = Math.abs(c) / 100; return (c < 0 ? '−$' : '$') + (d >= 1e6 ? (d / 1e6).toFixed(2) + 'M' : d >= 1e4 ? Math.round(d / 1e3) + 'k' : Math.round(d).toLocaleString()); };
@@ -25,14 +25,14 @@ const weekOf = (t: Terminal) => (t.last ? t.last.fee - t.last.upkeep - t.last.wa
 /** Ports and airfields as buildings: ours, how full every city's are, and the quote for a new one or for more levels. */
 function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }) {
   const [pick, setPick] = useState<{ kind: TerminalKind; city: number } | null>(null);
-  const [levels, setLevels] = useState(1);
+  const [levels, setLevels] = useState(1), [closing, setClosing] = useState(false);
   const [lease, setLease] = useState<Tenure>(E.defaultTenure());
   const cities = s.cities ?? [], mine = E.terminalsOf(s), index = s.haul?.index || 1;
   const own = pick ? mine.find((t) => t.kind === pick.kind && t.city === pick.city) : undefined;
   const q = pick ? E.terminalQuote(s, pick.kind, pick.city, levels, lease) : null;
   const open = (kind: TerminalKind, city: number) => {
     const t = mine.find((x) => x.kind === kind && x.city === city);
-    setPick({ kind, city }); setLevels(1); setLease(t ? E.terminalTenure(t) : E.defaultTenure());
+    setPick({ kind, city }); setClosing(false); setLevels(1); setLease(t ? E.terminalTenure(t) : E.defaultTenure());
   };
   const spend = useSpend(s, act);
   const word = (k: TerminalKind) => (k === 'port' ? 'port' : 'airfield');
@@ -84,10 +84,15 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
           </>}
           <div className="acts" style={{ padding: '10px 0 0' }}>
             <button className="btn pri" disabled={!!q.error || !!own?.adding} onClick={() => spend({ title: `${own ? 'Expand our' : 'Build a'} ${word(pick.kind)}`.replace('a airfield', 'an airfield'), label: own ? 'EXPAND' : 'BUILD', cost: () => E.terminalQuote(s, pick.kind, pick.city, levels, lease).cost, run: (credit) => (own ? E.expandTerminal(s, own.id, levels, lease, { credit }) : E.openTerminal(s, pick.kind, pick.city, { levels, tenure: lease, credit })) })}>{own ? `EXPAND TO L${E.terminalLevels(own) + levels}` : `BUILD ${word(pick.kind).toUpperCase()}`} · {usd(q.cost)} · {K.buildTicks} WK</button>
-            {own && <button className="btn" onClick={() => { act(E.closeTerminal(s, own.id)); setPick(null); }}>CLOSE · GET {usd(E.terminalSaleValue(s, own))}</button>}
+            {own && <button className="btn" onClick={() => setClosing(true)}>CLOSE · GET {usd(E.terminalSaleValue(s, own))}</button>}
           </div>
           {own?.adding && <p className="sub" style={{ margin: '6px 0 0' }}>It can be expanded again once the levels under way are open.</p>}
         </div>
+      )}
+      {closing && own && (
+        <AskFirst s={s} act={act} title={`Close our ${word(own.kind)}, ${cities[own.city]?.name}`} label={(pays) => `CLOSE IT · GET ${usd(pays)}`} order={(x) => E.closeTerminal(x, own.id)} onClose={() => setClosing(false)} done={() => { setClosing(false); setPick(null); }}>
+          <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>The works are sold at a discount, and {own.land?.owned ? 'the land goes back to the city' : 'the lease of the land ends'}. Its crew leaves. It happens at once and cannot be taken back.</p>
+        </AskFirst>
       )}
     </>
   );
@@ -95,7 +100,7 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
 
 export function Freight({ s, act }: { s: GameState; act: (r: string | null) => void }) {
   const [pick, setPick] = useState<{ mode: LaneMode; a: number; b: number } | null>(null);
-  const spend = useSpend(s, act);
+  const spend = useSpend(s, act), [closing, setClosing] = useState<number | null>(null);
   const book = s.haul;
   const w = book?.last;
   // The cities' own handling fees are booked with the public carrier; here they are shown apart.
@@ -103,7 +108,7 @@ export function Freight({ s, act }: { s: GameState; act: (r: string | null) => v
   const cities = s.cities ?? [];
   const name = (i: number) => cities[i]?.name ?? '';
   const depots = s.facilities.filter((f) => f.recipe === E.FREIGHT && f.buildTicksLeft === 0 && !f.paused);
-  const mine = E.lanesOf(s);
+  const mine = E.lanesOf(s), lane = mine.find((l) => l.id === closing);
   const ask = depots.length ? E.carrierAsk(s) : null;
   const pairs: [number, number][] = [];
   for (let a = 0; a < cities.length; a++) for (let b = a + 1; b < cities.length; b++) pairs.push([a, b]);
@@ -171,10 +176,15 @@ export function Freight({ s, act }: { s: GameState; act: (r: string | null) => v
           <tbody>{book.lanes.map((l) => {
             const ours = l.owner === E.ownerKey(s);
             return <tr key={l.id}><th scope="row">{MODE[l.mode]} · {name(l.a)} – {name(l.b)}<br /><span className="tag muted">{ours ? 'ours' : E.nameOfId(E.worldOf(s), l.owner)} · level {l.level}</span></th><td>{kusd(l.level * TRANSPORT.lanes[l.mode].capacityCents)}</td>
-              <td>{ours ? <>{kusd(s.laneFees?.[l.id] ?? 0)} <button className="btn sm" onClick={() => act(E.closeLane(s, l.id))}>CLOSE</button></> : <span className="muted">n/a</span>}</td></tr>;
+              <td>{ours ? <>{kusd(s.laneFees?.[l.id] ?? 0)} <button className="btn sm" onClick={() => setClosing(l.id)}>CLOSE</button></> : <span className="muted">n/a</span>}</td></tr>;
           })}</tbody>
         </table></div>
       ) : <p className="sub pad">No carrier has opened a sea or air lane yet, so everything moves by truck.</p>}
+      {lane && (
+        <AskFirst s={s} act={act} title={`Close ${lane.mode} lane, ${name(lane.a)} – ${name(lane.b)}`} label={(pays) => `CLOSE THE LANE · GET ${usd(pays)}`} order={(x) => E.closeLane(x, lane.id)} onClose={() => setClosing(null)}>
+          <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>What can be sold of the lane is sold, all its levels at once. Goods on this route go by truck again, or with another carrier. It happens at once and cannot be taken back.</p>
+        </AskFirst>
+      )}
     </>
   );
 }

@@ -563,3 +563,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings
 - [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)
+- [x] The sandbox screens ask before something is sold, closed or taken out (`AskFirst` in `src/app/kit.tsx`), say "next week" everywhere, and the confusing spots the help writers found are cleared up

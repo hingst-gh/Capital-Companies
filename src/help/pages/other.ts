@@ -8,6 +8,18 @@ import * as MONEY from './money.ts';
 
 const page = (key: string, title: string, intro: string, more: Partial<HelpPage> = {}): HelpPage => ({ key, title, intro, steps: [], ...more });
 const LIVE = { only: 'live' } as const, SANDBOX = { only: 'sandbox' } as const;
+/** The windows that ask before something is sold or given up. */
+const GIVE_UP: HelpStep[] = [
+  { id: 'money', title: 'What it changes', at: ['.wb'],
+    what: 'What you get for it, what it does to the cash, the debt and the credit line of the company, and what goes with it.',
+    why: 'There is nothing to tap. It is there to read before you decide.' },
+  { id: 'confirm', title: 'Confirm or cancel', at: ['.wf .two'], only: 'sandbox',
+    what: 'The button on the right does it at once. It cannot be taken back.',
+    why: 'CANCEL closes the window and changes nothing.' },
+  { id: 'confirm-live', title: 'Confirm or cancel', at: ['.wf .two'], only: 'live',
+    what: 'The button on the right gives the order, which counts from the end of the week.',
+    why: 'Until the week closes, the order waits in your orders and can be taken back there. CANCEL changes nothing.' },
+];
 
 /** What stands on every page of a company, below its figures or its statement. */
 const COMPANY_FOOT: HelpStep[] = [
@@ -114,7 +126,7 @@ export const OTHER: HelpPage[] = [
       why: 'There is nothing to tap. A sale pays less than the building is worth, so the two figures differ.' },
     { id: 'upgrades', title: 'Upgrades', at: ['sec:Upgrades'], only: 'sandbox',
       what: 'Improvements that fit this kind of building. Each takes up a slot, and larger buildings have more slots.',
-      why: '"add" buys one from the cash of the company, and "remove" takes one out, which pays nothing back. Both happen at once in this version, though the works take time.' },
+      why: '"add" buys one from the cash of the company right away, though the works take time. "remove" takes one out, which pays nothing back, and asks before it does.' },
     { id: 'upgrades-live', title: 'Upgrades', at: ['sec:Upgrades'], only: 'live',
       what: 'Improvements that fit this kind of building. Each takes up a slot, and larger buildings have more slots.',
       why: 'ADD and REMOVE each open a window that says what it costs and what it changes, before you confirm. Taking one out pays nothing back.' },
@@ -129,7 +141,7 @@ export const OTHER: HelpPage[] = [
       why: 'Tap it, for example, while nobody buys what the building makes.' },
     { id: 'divest', title: 'DIVEST', at: ['text:DIVEST'], only: 'sandbox',
       what: 'Sells the building for the amount on the button. It is gone for good, with its machines and the land it owns.',
-      why: 'A sale brings in cash and ends the costs of the building. In this version one tap sells it, without asking again.' },
+      why: 'A sale brings in cash and ends the costs of the building. Tap it to open a window that shows what you would get, before you confirm.' },
     { id: 'divest-live', title: 'DIVEST', at: ['text:DIVEST'], only: 'live',
       what: 'Sells the building for the amount on the button. It is gone for good, with its machines and the land it owns.',
       why: 'Tap it to open a window that shows what you would get, before you confirm. A sale brings in cash and ends the costs of the building.' },
@@ -488,7 +500,7 @@ export const OTHER: HelpPage[] = [
       why: 'Plus replaces them sooner, and minus later or never. Good machines carry more hours of work, but new ones cost money.' },
     { id: 'sell', title: 'Sell a machine', at: ['text:sell it for'], only: 'sandbox',
       what: 'Sells the most worn machine for the amount shown.',
-      why: 'One tap sells it at once, without asking again. It helps when the building has more machines than its crew can use.' },
+      why: 'Tap it to open a window where you confirm. It helps when the building has more machines than its crew can use.' },
     { id: 'sell-live', title: 'SELL A MACHINE', at: ['text:SELL A MACHINE'], only: 'live',
       what: 'Sells the most worn machine for the amount shown.',
       why: 'Tap it to open a window where you confirm. It helps when the building has more machines than its crew can use.' },
@@ -502,12 +514,12 @@ export const OTHER: HelpPage[] = [
       what: 'The most this building pays for a unit of machinery, with freight. A whole machine can take more or less than one unit.',
       why: 'Set it to keep from paying too much when prices jump. Too low, and no machine is bought.' },
   ] }),
-  page('window/sell-machine', 'SELL A MACHINE', 'Takes the most worn machine out of the building and sells it. The building is then set to hold one fewer, so that it does not buy it again. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Sell a machine'], ...LIVE }),
+  page('window/sell-machine', 'SELL A MACHINE', 'Takes the most worn machine out of the building and sells it. The building is then set to hold one fewer, so that it does not buy it again.', { window: ['Sell a machine'], steps: GIVE_UP }), // both
   page('window/expand', 'EXPAND A BUILDING', 'Makes a building larger, so that it can produce more. It closes while the work is done, and then needs more people and machines to fill it. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Expand '], ...LIVE }),
   page('window/automate', 'AUTOMATE A BUILDING', 'Pays for equipment that lets the same work be done in fewer hours. The building closes while the work is done. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Automate '], ...LIVE }),
-  page('window/take-out', 'TAKE OUT AN UPGRADE', 'Removes an upgrade from a building, to free its slot for another. It stops working at once and pays nothing back. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['Take out '], ...LIVE }),
+  page('window/take-out', 'TAKE OUT AN UPGRADE', 'Removes an upgrade from a building, to free its slot for another. It stops working at once and pays nothing back.', { window: ['Take out '], steps: GIVE_UP }), // both
   page('window/deposit', 'SEARCH FOR A DEPOSIT', 'Looks for a new deposit for a mine. What it finds takes the place of the old one, whether it is better or worse. The cost is not paid back, and CANCEL changes nothing.', { window: ['Search for a new deposit'], ...LIVE }), // the sandbox asks only when cash is short
-  page('window/divest', 'SELL A BUILDING', 'Sells a building for good, and shows what you would get for it. Its machines go with it, and land it owns goes back to the city. The order can be taken back only until the week ends, and CANCEL changes nothing.', { window: ['cue:for good'], ...LIVE }),
+  page('window/divest', 'SELL A BUILDING', 'Sells a building for good, and shows what you would get for it. Its machines go with it, and land it owns goes back to the city.', { window: ['cue:for good'], steps: GIVE_UP }), // both
 
   // --- land ---
   page('window/survey', 'ORDER A SURVEY', 'Sends people out to look for good ground. What they find is uncertain.', { window: ['Order a survey'], steps: [ // both
@@ -605,28 +617,34 @@ export const OTHER: HelpPage[] = [
       what: 'ASK puts the land on the public list. The order counts from the end of this week.',
       why: 'Any company can buy it at this price until you take it off the list or build on it. CANCEL changes nothing.' },
   ] }),
-  page('window/return-land', 'GIVE LAND BACK', 'Sells land to the city, or ends its lease. Bought land pays a little less than it is worth, and what a survey found there is lost to you. The order counts from the end of the week, and CANCEL changes nothing.', { window: ['cue:… units'], ...LIVE }),
+  page('window/return-land', 'GIVE LAND BACK', 'Sells land to the city, or ends its lease. Bought land pays a little less than it is worth, and what a survey found there is lost to you.', { window: ['cue:… units'], steps: GIVE_UP }), // both
 
   // --- freight ---
-  page('window/close-lane', 'CLOSE A LANE', 'Gives up a sea or air lane of yours.', { window: ['Close sea lane', 'Close air lane'], ...LIVE, steps: [
+  page('window/close-lane', 'CLOSE A LANE', 'Gives up a sea or air lane of yours.', { window: ['Close sea lane', 'Close air lane'], steps: [ // both
     { id: 'money', title: 'What it changes', at: ['.wb .ln'],
       what: 'The cash, the debt and the credit line of the company, as they are now and as they would be afterwards. A part of what the lane cost comes back.',
       why: 'There is nothing to tap. It shows what you would get before you decide.' },
     { id: 'note', title: 'What happens to the goods', at: ['.wb .ln ~ p'],
       what: 'All levels of the lane go at once. The goods on this route travel by truck again, or with another carrier.',
       why: 'There is nothing to tap. The company loses the fees of this lane, and no longer pays for running it.' },
-    { id: 'confirm', title: 'CANCEL or CLOSE THE LANE', at: ['.wf .two'],
+    { id: 'confirm', title: 'CANCEL or CLOSE THE LANE', at: ['.wf .two'], only: 'sandbox',
+      what: 'CLOSE THE LANE closes it at once. CANCEL leaves everything as it is.',
+      why: 'The amount on the button is what you get for it. It cannot be taken back.' },
+    { id: 'confirm-live', title: 'CANCEL or CLOSE THE LANE', at: ['.wf .two'], only: 'live',
       what: 'CLOSE THE LANE gives the order, and the lane closes when the week ends. CANCEL leaves everything as it is.',
       why: 'Until the week closes, the order waits in your orders and can be taken back there.' },
   ] }),
-  page('window/close-terminal', 'CLOSE A PORT OR AIRFIELD', 'Gives up a port or an airfield of yours, and shows what you get for it.', { window: ['Close our '], ...LIVE, steps: [
+  page('window/close-terminal', 'CLOSE A PORT OR AIRFIELD', 'Gives up a port or an airfield of yours, and shows what you get for it.', { window: ['Close our '], steps: [ // both
     { id: 'pays', title: 'It pays', at: ['.wb .ln.b'],
       what: 'What you get for it. The building itself is sold for less than it is worth, and its land goes back to the city.',
       why: 'There is nothing to tap. It is the price of giving up, so you can weigh it against what the place earns.' },
     { id: 'money', title: 'What it changes', at: ['.wb .ln.b ~ .ln'],
       what: 'The cash, the debt and the credit line of the company, as they are now and as they would be afterwards.',
       why: 'There is nothing to tap. Its crew leaves, and the company no longer earns fees for loading there.' },
-    { id: 'confirm', title: 'CANCEL or CLOSE IT', at: ['.wf .two'],
+    { id: 'confirm', title: 'CANCEL or CLOSE IT', at: ['.wf .two'], only: 'sandbox',
+      what: 'CLOSE IT sells it at once for the amount on the button. CANCEL leaves everything as it is.',
+      why: 'It cannot be taken back.' },
+    { id: 'confirm-live', title: 'CANCEL or CLOSE IT', at: ['.wf .two'], only: 'live',
       what: 'CLOSE IT gives the order, and the sale happens when the week ends. CANCEL leaves everything as it is.',
       why: 'Until the week closes, the order waits in your orders and can be taken back there.' },
   ] }),

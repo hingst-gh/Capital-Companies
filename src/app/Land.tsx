@@ -2,6 +2,7 @@
  * Land on other screens: the Land block of the build sheet and of a building, empty land under the balance sheet, and what
  * a city has of districts, minerals, ports and airfields.
  */
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
@@ -11,6 +12,7 @@ import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, suitedDistricts }
 import type { TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { Facility, GameState, Plot, Tenure } from '../engine/index.ts';
+import { AskFirst, Ln, Note, usd } from './kit.tsx';
 
 type Act = (r: string | null) => void;
 /** Compact money: $950, $36.2k, $1.62M. */
@@ -132,9 +134,22 @@ export function salePrice(s: GameState, f: Facility): number {
 
 /** Weeks until empty land goes back to the city, or null when that rule is off. */
 const weeksLeft = (s: GameState, p: Plot): number | null => (LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null);
+/** Asks before empty land goes back to the city, or its lease ends. */
+export function GiveUpLand({ s, plot: p, act, onClose, done }: { s: GameState; plot: Plot; act: Act; onClose: () => void; done?: () => void }) {
+  const own = p.owned > 0, rent = E.weeklyRent(p.rented, p.rent);
+  return (
+    <AskFirst s={s} act={act} title={`${DISTRICT_NAME[p.district]}, ${cityOf(s, p.city)}`} cue={`${units(p.owned + p.rented)} units`} pays={own ? undefined : 'You get for it'} label={(pays) => (own ? `SELL TO THE CITY · ${usd(pays)}` : 'END THE LEASE')} order={(x) => E.sellPlot(x, p.id)} onClose={onClose} done={done}>
+      {own && <Ln label="Worth today">{usd(E.landValue(s, p.city, p))}</Ln>}{own && <Ln kind="s" label="the city keeps">{pct(LAND.sellFee)} of it</Ln>}
+      {rent > 0 && <Ln label="Rent a week that ends">{usd(rent)}</Ln>}
+      {p.find && <Note bad head="What was found there is lost to you.">{RECIPES[p.find.recipe].name}, grade {pct(p.find.grade)}. What the survey cost is written off.</Note>}
+      {p.ask !== undefined && <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It comes off the public list.</p>}
+      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It happens at once and cannot be taken back.</p>
+    </AskFirst>
+  );
+}
 /** Land with nothing on it: what it costs to hold and how long it can stay empty. */
 export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (p: Plot) => void }) {
-  const plots = s.plots ?? [];
+  const plots = s.plots ?? [], [leaving, setLeaving] = useState<number | null>(null), going = plots.find((p) => p.id === leaving);
   if (!plots.length) return null;
   return (
     <>
@@ -152,11 +167,12 @@ export function EmptyLand({ s, act, build }: { s: GameState; act: Act; build?: (
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
               {build && <button className="btn sm pri" onClick={() => build(p)}>BUILD ON IT</button>}
-              <button className="btn sm" onClick={() => act(E.sellPlot(s, p.id))}>{p.owned > 0 ? `SELL · ${cash(E.saleProceeds(value))}` : 'END LEASE'}</button>
+              <button className="btn sm" onClick={() => setLeaving(p.id)}>{p.owned > 0 ? `SELL · ${cash(E.saleProceeds(value))}` : 'END LEASE'}</button>
             </div>
           </div>
         );
       })}
+      {going && <GiveUpLand s={s} plot={going} act={act} onClose={() => setLeaving(null)} />}
       <p className="sub pad" style={{ margin: 0 }}>{emptyRule()}{LAND.useIt ? ` The city then pays ${pct(LAND.idleRefund)} of what bought land cost or is worth, whichever is less.` : ''}</p>
     </>
   );

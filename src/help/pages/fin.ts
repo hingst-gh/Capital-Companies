@@ -70,7 +70,7 @@ export const FIN: HelpPage[] = [
         why: 'Tap a line to read what it means and what it is mostly made of. Total assets always equal what is owed plus equity, so money never goes missing.' },
       { id: 'land', title: 'Empty land', at: ['sec:Empty land'], only: 'sandbox', missing: 'Land of yours with nothing built on it is listed here, once you have some.',
         what: 'Land of yours with nothing built on it, and what it costs you to keep.',
-        why: 'Empty land costs money each week and goes back to the city if it stays empty for long. Each piece has a button that sells it, or ends its lease, at once.' },
+        why: 'Empty land costs money each week and goes back to the city if it stays empty for long. Each piece has a button that sells it, or ends its lease, and asks before it does.' },
       { id: 'land-live', title: 'Empty land', at: ['sec:Empty land'], only: 'live', missing: 'Land of yours with nothing built on it is listed here, once you have some.',
         what: 'Land of yours with nothing built on it, and what it costs you to keep.',
         why: 'Empty land costs money each week and goes back to the city if it stays empty for long. The list is there to read. Building on it or giving it up is done under OPS, LAND.' },

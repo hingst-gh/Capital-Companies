@@ -56,7 +56,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
           <Row tap={() => { close(); setWin('auto'); }} head={{ text: 'They may use', sub: auto.allowed === null ? 'the whole line' : auto.allowed === 0 ? 'none, cash only' : `up to ${money(auto.allowed)}` }} cells={[money(auto.drawn), money(auto.left), auto.lastWeek ? { text: money(auto.lastWeek.short), sub: 'last week', tone: auto.lastWeek.short > 0 ? 'amber' : '' } : '–']} />
         </Table>
         {offers.length > 0 && <>
-          <Sec title="Your bonds on offer" right="sold when a week starts" />
+          <Sec title="Your bonds on offer" right="sold next week" />
           <Table cols={[['Offer', 31], ['Unsold', 23], ['Rate', 14], ['Next week', 32]]}>
             {offers.map((o) => <Row key={o.id} sel={sel === 'offer' + o.id} tap={() => pick('offer' + o.id)} head={{ text: `Bond, ${o.termTicks / K.ticksPerYear} years`, sub: o.posted === s.tick ? 'made this week' : 'tried again weekly' }} cells={[money(o.face), pct(o.couponBp / 10_000), o.likely > 0 ? { text: `sells ${short(o.likely)}`, tone: 'good' } : { text: 'no buyer yet', tone: 'amber' }]} />)}
           </Table>
@@ -174,16 +174,18 @@ function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: 
   // The coupon is kept as what is offered over the least investors take, because that least differs by term and moves with the rating.
   const probe = E.bondIssuePreview(s, F.bondMin, years, 0, mode), floor = probe.leastCoupon ?? 0, top = Math.max(least, Math.floor(probe.canTake / F.bondLot) * lot);
   const n = typed ?? Math.min(200_000, top), p = E.bondIssuePreview(s, n * 100, years, floor + extra / 10_000, mode), v = E.fundingView(s);
+  // The engine would take these offers, but nothing would come of them: the window itself says so.
+  const unsold = p.debtAfter > p.debtCapAfter ? 'The company owes more than this rating allows' : p.buys <= 0 ? 'Household savings would buy none of it' : null;
   const keeps = p.nextWith === p.grade, advice = `The credit line costs ${pct(v.rate)} and can be repaid any week, but its rate moves with the rating. This bond costs ${rate(p.order.couponBp / 10_000)} for ${years} years, plus the selling fee, and leaves the line free for a bad month.`;
   return (
     <Window title="Issue a bond" cue={`rated ${p.grade}`} onClose={onClose} strip={<Strip cells={[
       ['Raises', money(p.cash), 'after fee'], ['Coupon', p.leastCoupon === null ? 'n/a' : rate(p.order.couponBp / 10_000), 'a year'], ['Costs', money(p.perYear), 'a year'], ['Rating', p.nextWith, v.provisional ? 'new company' : `score ${Math.round(p.scoreAfter)}`, '', gradeTone(p.nextWith)],
-    ]} />} confirm={{ label: `OFFER ${usd(n * 100)} BOND`, refusal: p.refusal, run: () => doing(act, onClose)(E.issueBond(s, p.order)) }}>
+    ]} />} confirm={{ label: `OFFER ${usd(n * 100)} BOND`, refusal: p.refusal ?? unsold, run: () => doing(act, onClose)(E.issueBond(s, p.order)) }}>
       <Stepper label="Amount" note={`steps of ${dollars(lot)}, from ${dollars(least)}`} value={n} set={setTyped} step={n >= 1_000_000 ? 100_000 : 10_000} min={0} show={dollars} width={90} />
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={F.bondTerms.map((t) => [t / K.ticksPerYear, `${t / K.ticksPerYear} YEARS`])} /></Setting>
       <Stepper label="Coupon" note={p.leastCoupon === null ? 'no bonds at this rating' : `${p.grade} pays ${rate(floor)} or more`} value={extra} set={setExtra} step={25} max={p.mostCoupon === null ? 0 : Math.round((p.mostCoupon - floor) * 10_000)} typed={false} width={90} show={(x) => (p.leastCoupon === null ? 'n/a' : rate(floor + x / 10_000))} />
       <Setting label="If it does not all sell"><Choice label="If it does not all sell" value={mode} set={setMode} options={[['partial', 'SELL PART'], ['all', 'SELL NONE']]} /></Setting>
-      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone.</p>
+      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It is sold next week: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone.</p>
       <Ln label="Household savings can take, at most">{usd(p.canTake)}</Ln>
       <Ln kind="b" label="Household savings buy" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>
       {!p.soldInFull && p.why && <p className="sub" style={{ margin: '4px 0', fontSize: 12.5 }}>{p.why} Other players may buy the rest. What nobody takes stays on offer until you withdraw it.</p>}
@@ -207,7 +209,7 @@ function StandingWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: 
     <Window title="Automatic buying" cue={w ? 'on' : 'off'} onClose={onClose} strip={<Strip cells={[
       ['Spent', money(w?.spent ?? 0), w ? `of ${short(w.limit)}` : 'not started'], ['Left', w ? money(w.limit - w.spent) : '–', 'to spend', '', w && w.limit - w.spent < F.bondLot ? 'amber' : ''], ['Bonds held', money(s.ledger.bondsHeld), 'at cost'], ['Cash', money(s.ledger.cash), 'the company'],
     ]} />} confirm={{ label: w ? 'SAVE CHANGES' : 'START BUYING', refusal: E.bondOrderRefusal(s, order), run: () => done(E.setBondOrder(s, order)) }}>
-      <p className="sub" style={{ margin: '8px 0' }}>When a week starts, your company buys new bonds that meet all of this and that household savings leave over. It pays from its cash only, and never lends to a company that has lent to yours.</p>
+      <p className="sub" style={{ margin: '8px 0' }}>Each week your company buys new bonds that meet all of this and that household savings leave over. It pays from its cash only, and never lends to a company that has lent to yours.</p>
       <Stepper label="Least yearly interest" note="more is always accepted" value={minCouponBp} set={setRate} step={25} max={10_000} typed={false} show={(x) => rate(x / 10_000)} />
       <Stepper label="Lowest rating" note="better ones are always accepted" value={D - 1 - worst} set={(x) => setWorst(D - 1 - x)} step={1} max={D - 1} typed={false} show={(x) => GRADE_NAMES[D - 1 - x]} />
       <Setting label="Longest term"><Choice label="Longest term" value={maxTerm} set={setTerm} options={F.bondTerms.map((t) => [t, `${t / K.ticksPerYear} YEARS`])} /></Setting>

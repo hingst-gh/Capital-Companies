@@ -13,6 +13,7 @@ import { catalogOf } from '../src/server/catalog.ts';
 import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
 import { byProduct, pick } from '../src/server/views/plain.ts';
 import { OTHER_BOOKS } from '../src/server/views/rules.ts';
+import { freezeBooks } from './frozenBooks.ts';
 import { QUIET, at, fresh } from './orderCases.ts';
 
 const text = (v: unknown): string => JSON.stringify(v);
@@ -105,6 +106,20 @@ describe('what is private about another company', () => {
     const s = world();
     s.ledger.cash = Number(`${MARK}00000`);
     expect(text(playerView(s))).toContain(MARK);
+  });
+
+  it.each(['listed', 'private'] as const)('is nowhere in the part that all players share, whoever\'s it is, when the company is %s', (how) => {
+    const start = world();
+    expect(E.joinWorld(start, { name: 'Second Street' })).toEqual(expect.any(Object));
+    E.advance(start, 6);
+    for (let i = 0; i < E.companiesOf(start).length; i++) {
+      const s = E.cloneWorld(start), c = E.companiesOf(s)[i];
+      listing(c).public = how === 'listed';
+      expect(plantAll(c).count).toBeGreaterThan(100);
+      const shared = publicView(s);
+      expectClean(shared);
+      expect(Object.keys(shared)).not.toContain('me');
+    }
   });
 
   it.each(['listed', 'private'] as const)('is nowhere in the view of any player, when the company is %s', (how) => {
@@ -370,6 +385,17 @@ describe('what is private about another company', () => {
         sweep(s);
       }
       expect([...wrong]).toEqual([]);
+    });
+    it('and none writes to the books of closed months, which its copy of the world shares with the published one', () => {
+      for (const listed of [false, true]) for (const away of [false, true]) {
+        const s = fresh({ args: () => [], listed }), all = Object.entries(ASK).map(([name, ask]) => [name as keyof PreviewArgs, ask(s as never)] as const);
+        expect(E.joinWorld(s, { name: 'Second Street' })).toEqual(expect.any(Object));
+        expect(E.freezeCompany(s, E.keyOf(E.humansOf(s)[away ? 0 : 1]))).toBeNull();
+        freezeBooks(s);
+        const before = text(E.packState(s));
+        for (const [name, args] of all) for (const a of args) expect(text(runPreview(PREVIEWS[name], E.trialWorld(s), a as Args)), name).toBe(text(runPreview(PREVIEWS[name], E.cloneWorld(s), a as Args)));
+        expect(text(E.packState(s))).toBe(before);
+      }
     });
     it('and every one of them answers a player whose company is frozen', () => {
       const s = fresh({ args: () => [] }); // the questions are about things it has before the freeze: some are gone afterwards, which is an answer too

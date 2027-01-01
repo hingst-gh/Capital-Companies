@@ -6,6 +6,7 @@ import { RECIPES } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { busyRealm } from '../scripts/busyRealm.ts';
+import { freezeBooks } from './frozenBooks.ts';
 import { peopleAtPlay } from './manyPeople.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -67,9 +68,6 @@ describe('the companies of a world', () => {
 });
 
 describe('a copy of a world to try things on', () => {
-  const freeze = (x: unknown): void => { if (typeof x === 'object' && x !== null && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } };
-  /** Nothing may write to the figures of a closed month any more: a write to something frozen throws. */
-  const freezeBooks = (s: GameState): void => { for (const c of E.companiesOf(s)) for (const h of c.history) Object.values(h).forEach(freeze); };
   const text = (s: GameState): string => JSON.stringify(E.packState(s));
   it('is the same to the byte, and nothing done to it reaches the world', () => {
     const { s } = peopleAtPlay(60), before = text(s), copy = E.trialWorld(s);

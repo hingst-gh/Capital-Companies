@@ -300,7 +300,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
   `POST /preview` with the order tells what it changes. Of the older fields with the waiting value `settings.pendingAskOffset`, `pendingAskPrice`
-  and `pendingCityOffset` are still served, as `AskRow` in `screens/Goods.tsx` reads them; nothing new should.
+  and `pendingCityOffset` are still served, as `AskRow` in `screens/Goods.tsx` reads them, and `pendingRetail`, as `setting.ts` reads it from a server without `me.waiting`; nothing new should.
 - **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused above `most`, the others held to it.
   Below `least` a value is held, or the limit is taken off; only `autoCredit` is refused there. `step` is one press of the sandbox's buttons. `stepShare` is that as a part of the product's
   `market.products[].reference`, or of the price itself for a fixed shelf price. For `soilSpend` and `autoCredit` the sandbox's step grows with the amount, and `step` is the least. `staff` (percent of the normal crew),

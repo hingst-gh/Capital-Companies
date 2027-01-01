@@ -176,7 +176,7 @@ function shelfView(c: GameState, id: ProductId) {
     markup: num(set ?? (basis > 0 && (own || cost > 0) ? Math.round((E.shelfUnitPrice(c, id) / basis - 1) * 100) / 100 : null)),
   };
 }
-/** `staged` has what waits to be published: the fields called `pending`, which the live app's price rows still read. Everything else is as it is in `c`. */
+/** `staged` has what waits to be published: the fields called `pending`, which the live app still reads. Everything else is as it is in `c`. */
 function productsView(c: GameState, staged: GameState) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
@@ -193,7 +193,7 @@ function productsView(c: GameState, staged: GameState) {
       ask: made.length && !isStore(id) ? askView(c, id) : null, shelf: shelves.has(id) ? shelfView(c, id) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
       settings: {
         ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'), ...pick(wait, 'pendingAskOffset', 'pendingAskPrice'),
-        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset),
+        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset), pendingRetail: wait.pendingRetail ? pick(wait.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
       },
       sales: (c.salesLog?.[id] ?? []).map((w) => pick(w, 'tick', 'offset', 'price', 'market', 'made', 'sold', 'cost')),
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },

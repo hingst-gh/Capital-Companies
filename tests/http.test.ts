@@ -338,7 +338,7 @@ describe('every order there is', () => {
   /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did. The live app's price rows still read these. */
   const settled = (me: any): unknown => {
     const { waiting: _, ...rest } = plain(me) as any;
-    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset']) delete p.settings[k]; }
+    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; }
     return rest;
   };
   const settings = cases.filter(([, name, o]) => replaceKey(name, ORDER_TYPES[name], named(ORDER_TYPES[name], o.args(fresh(o)))) !== null);

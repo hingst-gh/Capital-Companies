@@ -130,13 +130,13 @@ Both have the same five main tabs:
 
 - A founder pays no tax on dividends or gains while playing.
 - **Exit tax** is charged at a reset, on the cash the founder would take out above an allowance.
-- **Entry tax** (**Added**) is charged when a founder puts personal money into a company above an allowance counted over that company's life. It follows the same scale as the exit tax. Cash taxed on the way in is not taxed again on the way out.
+- **Entry tax** (**Added**) is charged when a founder puts personal money into a company above an allowance counted over that company's life. It follows the same scale as the exit tax. Cash taxed on the way in is not taxed again on the way out. What a founder paid for the shares of a company they take over counts as money put in, and the founder pays the entry tax on it from their own cash when the two companies merge.
 
 **Moving money**
 
 - A founder can put money in at any time. In a public company that money buys new shares at their fair value.
 - Dividends in a public company go to every shareholder in proportion.
-- A dividend is refused when it would break a promise to lenders, or would pay out the government's restart grant.
+- A dividend is refused when it would break a promise to lenders, or would pay out the government's restart grant, or would leave less cash than the tax the company owes: last year's bill, the tax loan, and this year's tax so far. The same holds for buying back shares.
 - **Not built:** an executive salary as a way to take money out. The original spec had one.
 
 ## 6. Onboarding, skills and education
@@ -404,7 +404,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 
 - A founder whose stake in another player's public company passes half has to take over all of it. The app asks for confirmation first.
 - The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
-- Everything merges into the buyer: buildings, stock, debts and settings. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
+- Everything merges into the buyer: buildings, stock, debts and settings. What the founder paid for their shares of the bought company pays the entry tax above their allowance; an order whose tax they cannot pay is refused. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
 - Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
 - **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code does it another way: the other shareholders receive shares in the buyer, and a private buyer is listed by that exchange, so it becomes public itself. How holders of a stake in a private company can sell it later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
@@ -429,7 +429,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 ## 16. Progression and reset
 
 - A founder can wind up the company and start again at any time. **Changed:** no minimum time is needed.
-- **The settlement.** The company is valued at set floor values. Debts are paid in order, outside shareholders are paid their part, and any restart grant is returned. The founder pays exit tax on cash above their allowance.
+- **The settlement.** The company is valued at set floor values. Income tax on the year so far, the week in progress included, joins its debts. Debts are paid in order, outside shareholders are paid their part, and any restart grant is returned. The founder pays exit tax on cash above their allowance.
 - **What is kept:** skills, experience and courses.
 - **The bonus.** **Changed:** there are no legacy points and no endowment. The bonus is faster learning in the next run. It depends on how much each span grew in the run that is ending. Giving up cash raises it a little. The player chooses how to divide it over the three spans, and putting everything into one brings less and less.
 - **The restart grant** (**Added**) tops a founder up to the normal starting wealth after any reset. It has to stay in the company until the next one.

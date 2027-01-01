@@ -12,6 +12,7 @@ import { complexity, countOf, creditAvailable, laborValueAt, weeklyWages } from 
 import { nameOf, trialWorld } from './realm.ts';
 import type { Listing } from './capital.ts';
 import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, fillPurchase, forSale, issueOnDemand, listingOf, perShare, reprice, sharesText } from './shares.ts';
+import { entryTax, takeEntryTax } from './founderTax.ts';
 import { closeSale, takeoverRefusal } from './takeover.ts';
 import type { TakeoverRecord } from './takeover.ts';
 import { askForCredit, canIssueBond } from './paying.ts';
@@ -81,6 +82,8 @@ export interface ShareTradeQuote {
   stakeAfter: number;
   /** The order takes the founder past half, so their company takes it over at once (see `takeoverPreview`). */
   takeover: boolean;
+  /** Entry tax a takeover adds, from the founder's own cash: what they paid for the shares, this order included, goes into their company with them. */
+  entryTax: number;
   /** Shares the founder may still buy, before this order, under the ownership limit on computer-run companies. Null when there is no limit. */
   capRoom: number | null;
   /** Shares in a purchase that a computer-run company issues for it, because investors have too few left. */
@@ -96,10 +99,12 @@ export function ownershipRoom(s: GameState, x: Listing): number | null {
   const c = companyOf(s, x.key);
   return c && computerRun(c) ? Math.max(0, Math.floor(F.aiOwnershipCap * x.shares) - sharesHeldBy(s, x.key)) : null;
 }
+const usd = (cents: number): string => `$${Math.ceil(cents / 100).toLocaleString('en-US')}`;
+const shortOfTax = (short: number, tax: number): string => `Not enough personal cash: what you paid for these shares goes into your company with the takeover, and the entry tax on it is ${usd(tax)}. You are ${usd(short)} short`;
 /** What an order for another company's shares would trade at now. Changes nothing. */
 export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy' | 'sell'): ShareTradeQuote {
   const book = s.capital, x = listingOf(s, key), c = companyOf(s, key), pressure = x?.pressure ?? 0, capRoom = x ? ownershipRoom(s, x) : null, mine = sharesHeldBy(s, key);
-  const none = (error: string): ShareTradeQuote => ({ cash: 0, average: 0, pressure, after: pressure, stakeAfter: x ? mine / x.shares : 0, takeover: false, capRoom, fresh: 0, error });
+  const none = (error: string): ShareTradeQuote => ({ cash: 0, average: 0, pressure, after: pressure, stakeAfter: x ? mine / x.shares : 0, takeover: false, entryTax: 0, capRoom, fresh: 0, error });
   if (s.ai) return none('Only a founder can trade');
   if (!book || !x || !c) return none('No such company');
   if (key === keyOf(s)) return none('Founders cannot trade their own company\'s shares');
@@ -113,12 +118,13 @@ export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy
   if (side === 'sell' && n > mine) return none('You do not hold that many of these shares');
   const fill = side === 'buy' ? fillPurchase(x, fair, n) : null, { cash, after } = fill ?? fillOrder(x, fair, n, side), held = mine + (side === 'buy' ? n : -n), room = roomThisWeek(s, x);
   const takeover = side === 'buy' && held > F.controlShare * x.shares;
+  const tax = takeover && !computerRun(c) ? entryTax(s, (s.personal.portfolio?.shares[key]?.cost ?? 0) + cash) : 0;
   const error = side === 'buy'
     ? takeover && computerRun(c) ? takeoverRefusal(s, s, c)
     : capRoom !== null && n > capRoom ? `One player may own at most ${Math.round(F.aiOwnershipCap * 100)}% of a computer-run company, so that everyone can buy in: ${capRoom ? `you can buy ${sharesText(capRoom)} more shares` : 'you cannot buy more'}`
-    : n > room ? `One buyer may buy at most ${Math.round(F.buyPerTick * 100)}% of a company a week: ${sharesText(room)} shares are left` : cash > s.personal.cash ? 'Not enough personal cash' : takeover ? takeoverRefusal(s, s, c) : null
+    : n > room ? `One buyer may buy at most ${Math.round(F.buyPerTick * 100)}% of a company a week: ${sharesText(room)} shares are left` : cash > s.personal.cash ? 'Not enough personal cash' : takeover ? takeoverRefusal(s, s, c) ?? (cash + tax > s.personal.cash ? shortOfTax(cash + tax - s.personal.cash, tax) : null) : null
     : cash > book.pool.cash ? 'Investors do not have the cash to buy them' : null;
-  return { cash, average: perShare(cash, n), pressure, after, stakeAfter: held / x.shares, takeover, capRoom, fresh: fill?.fresh ?? 0, error: error ?? (Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null) };
+  return { cash, average: perShare(cash, n), pressure, after, stakeAfter: held / x.shares, takeover, entryTax: tax, capRoom, fresh: fill?.fresh ?? 0, error: error ?? (Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null) };
 }
 /** Buys shares. An order that takes the founder past half is refused unless `confirmTakeover` is set; it then closes the takeover in the same operation.
  * The company pays for a takeover from its cash, then the credit line, then a loan for the rest. `credit` has to allow the part from the credit line. */
@@ -152,7 +158,10 @@ function carryOut(s: GameState, key: string, n: number, q: ShareTradeQuote): voi
   mine.n += n; mine.cost += q.cash; p.bought += q.cash;
   reprice(c, x);
   noteDeal(s, { kind: 'security', tick: s.tick, what: 'shares', issuer: key, buyer: founderIn(s), units: n, price: q.cash, market, fraction: n / x.shares, heldAfter: mine.n / x.shares });
-  if (q.takeover) closeSale(s, c);
+  if (!q.takeover) return;
+  // The founder's shares turn into a part of their own company. What they paid for them counts as personal money put into it, and the founder pays the tax on top.
+  s.personal.cash -= mine.cost - takeEntryTax(s, mine.cost);
+  closeSale(s, c);
 }
 /** The largest order in thousandths of a share that costs, or brings in, no more than this much money. Limits on the order are not looked at. */
 export function sharesForMoney(s: GameState, key: string, cents: number, side: 'buy' | 'sell'): number {
@@ -169,6 +178,8 @@ export interface TakeoverPreview extends Funds {
   error: string | null;
   /** The crossing order itself, from the founder's own cash. */
   order: number;
+  /** What the founder paid for all their shares of it, this order included, which counts as money put into their company, and the entry tax on that. They pay it on top of the order. */
+  counted: number; entryTax: number;
   /** Everything that changes hands: see `TakeoverRecord`. Null with an error. */
   deal: TakeoverRecord | null;
   /** All that the company pays in cash: the other founder's shares, premium included. */
@@ -187,7 +198,7 @@ export interface TakeoverPreview extends Funds {
 /** The whole takeover that an order would set off, worked out on a copy of the realm. Changes nothing. */
 export function takeoverPreview(s: GameState, key: string, n: number): TakeoverPreview {
   const grade = s.credit?.grade ?? 3, load = complexity(s).ratio, q = shareTradeQuote(s, key, n, 'buy');
-  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : 'This order does not take you past half'), order: q.cash, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
+  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : 'This order does not take you past half'), order: q.cash, counted: q.takeover ? (s.personal.portfolio?.shares[key]?.cost ?? 0) + q.cash : 0, entryTax: q.entryTax, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
   if (out.error) return out;
   const c = trialWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
   carryOut(c, key, n, q);

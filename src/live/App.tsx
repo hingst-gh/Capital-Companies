@@ -18,6 +18,7 @@ import { Fin } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
 import { Ops } from './screens/Ops.tsx';
+import { createSender, sentText } from './preview.ts';
 import { createSettings } from './setting.ts';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
@@ -25,22 +26,19 @@ import type { LiveState, Store } from './store.ts';
 import type { Args, Clock, PlayerView } from './types.ts';
 import { GearIcon, Panel, loadPrefs, savePrefs } from './ui.tsx';
 import type { Prefs } from './ui.tsx';
+import { Acting, useNow } from './window.tsx';
+import type { Acts, FundingWindow } from './window.tsx';
 
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
 const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'You were let in, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
 
-/** This device's time, once a second. */
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  return now;
-}
-
 /** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. */
 export function App({ client, store, firstAccount, devAlways }: { client: Client; store: Store; firstAccount: string; devAlways: boolean }) {
-  const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]);
+  const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]), sender = useMemo(() => createSender(store.send), [store]);
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [toast, setToast] = useState('');
+  const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [said, sayToast] = useState({ text: '' }), toast = said.text, [asked, setAsked] = useState<FundingWindow | null>(null);
+  // The same words twice are two messages, and the second is shown as long as the first.
+  const setToast = (text: string) => sayToast({ text });
   const setPrefs = (patch: Partial<Prefs>) => setAllPrefs((p) => { const next = { ...p, ...patch }; savePrefs(next); return next; });
   setExact(prefs.exact); setCatalog(s.catalog);
 
@@ -54,10 +52,11 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
     document.addEventListener('visibilitychange', look); window.addEventListener('online', look); window.addEventListener('pagehide', leave);
     return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); window.removeEventListener('pagehide', leave); };
   }, []);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!said.text) return; const t = setTimeout(() => sayToast({ text: '' }), 4500); return () => clearTimeout(t); }, [said]);
 
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
-  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(r.message ? `${r.message}.` : r.order.status === 'queued' ? `Sent. It is carried out when week ${r.order.week} is resolved.` : 'Done.'); };
+  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(sentText(r, s.clock!.week)); };
+  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); } };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
@@ -87,14 +86,14 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
       </div>}
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
-      <Changing value={settings}>
+      <Changing value={settings}><Acting value={acts}>
         {notice ? <FrozenNotice v={v} s={s} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
           : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
           : tab === 'ops' ? <Ops v={v} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>
-          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
-      </Changing>
+          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} />}
+      </Acting></Changing>
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
       <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>

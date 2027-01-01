@@ -6,7 +6,8 @@ import { bare, clean, count, many, one, pct, price, qty, timeLeft, usd } from '.
 import { SETTINGS } from '../setting.ts';
 import type { Peaker, Stance } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
-import { Chev, Held, Kpi, Ln, Sec, Window, opens } from '../ui.tsx';
+import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
+import { Window } from '../window.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, priceStep, topOffer } from './Goods.tsx';
 import { buildingOf, cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
 import type { Site } from './look.ts';

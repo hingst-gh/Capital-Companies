@@ -45,7 +45,8 @@ export interface Store {
   start(unknown?: string): void;
   /** Asks the server now, unless it said to wait. Also for when the page is looked at again. */
   poke(): void;
-  send(name: string, args?: Args): Promise<Sent>;
+  /** `id`: see `Client.send`. */
+  send(name: string, args?: Args, id?: string): Promise<Sent>;
   cancel(id: number): Promise<void>;
   /** Founds a company. Afterwards, also after a refusal, the server is asked how things stand. */
   join(name: string): Promise<void>;
@@ -139,7 +140,7 @@ export function createStore(client: Client, { now, later, hidden }: Surroundings
     subscribe: (told) => { listeners.add(told); return () => { listeners.delete(told); }; },
     start(unknown = '') { stranger = unknown; run++; callOff(); busy = again = false; stale = true; failures = 0; notBefore = 0; set({ ...EMPTY }); poke(); },
     poke,
-    send: (name, args) => changed(client.send(name, args), (sent) => sent.order),
+    send: (name, args, id) => changed(client.send(name, args, id), (sent) => sent.order),
     cancel: async (id) => { await changed(client.cancel(id), (order) => order); },
     async join(name) { const mine = run, joining = waitingIn(await post('/join', { name })); if (joining && mine === run && state.phase === 'noCompany') waitFor(joining); },
     async rejoin() { return rejoinAnswer(await post('/rejoin')); },

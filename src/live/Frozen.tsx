@@ -7,7 +7,8 @@ import { debtName, frozenBanner, frozenIntro, frozenRows, readFrozen, REJOIN_NOT
 import type { Frozen as Facts, Rejoining, Sale } from './frozen.ts';
 import type { LiveState, Store } from './store.ts';
 import type { PlayerView } from './types.ts';
-import { Chev, Ln, Window } from './ui.tsx';
+import { Chev, Ln } from './ui.tsx';
+import { Window } from './window.tsx';
 import './frozen.css';
 
 const KEY = 'capital-companies-live-frozen-seen';

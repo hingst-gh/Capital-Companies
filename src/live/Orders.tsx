@@ -4,7 +4,7 @@ import { sayError } from './client.ts';
 import { orderText, resultText } from './orders.ts';
 import type { LiveState } from './store.ts';
 import type { PlayerView } from './types.ts';
-import { Window } from './ui.tsx';
+import { Window } from './window.tsx';
 
 /** How many settled orders are shown. */
 const PAST = 8;

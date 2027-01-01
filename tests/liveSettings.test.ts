@@ -60,7 +60,7 @@ function playing({ device = new Map<string, string>() } = {}) {
   const around = { now: () => time, later: (work: () => void, ms: number) => { const t = { at: time + ms, work }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } };
   const store = createStore(client, { ...around, hidden: () => false }), settings = createSettings(store, { ...around, storage: { getItem: (k) => device.get(k) ?? null, setItem: (k, v) => void device.set(k, v) } });
   return {
-    server, store, settings, device, waiting: () => server.orders.filter((o) => o.status === 'queued'), view: (): PlayerView => store.get().view!,
+    server, client, store, settings, device, waiting: () => server.orders.filter((o) => o.status === 'queued'), view: (): PlayerView => store.get().view!,
     async start() { store.start(); await settle(); return this; },
     /** Lets time go by, and everything that was due in it happen. */
     async pass(ms: number) { const end = time + ms; for (;;) { const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!t) break; timers = timers.filter((x) => x !== t); time = Math.max(time, t.at); t.work(); await settle(); } time = end; await settle(); },
@@ -205,7 +205,7 @@ describe('changing a setting', () => {
     let2(); await settle(); await g.pass(2000);
     expect(g.settings.look(b)).toMatchObject({ now: before, value: 0.35, state: 'waiting' });
   });
-  it('is off while the week is resolved, while the game is held, and while the company is frozen', async () => {
+  it('is off while the week is resolved, while the game is held, and while the company is frozen until its player has asked to come back', async () => {
     const { g, staff, look, base } = await ready();
     for (const [status, text] of [['resolving', /being resolved/], ['held', /paused while a problem is fixed/]] as const) {
       g.server.status = status; g.store.poke(); await settle();
@@ -214,8 +214,15 @@ describe('changing a setting', () => {
       g.settings.set(staff, base - 10); await g.pass(PAUSE_MS);
       expect([look().value, g.server.calls]).toEqual([base, []]);
     }
-    const h = await ready(); h.g.server.world.frozen = true; h.g.server.week++; h.g.store.poke(); await settle();
-    expect(h.g.settings.blocked()).toMatch(/stands still because you were away\. It goes on with week \d+/);
+    const h = await ready(), frozen = { rejoining: null as object | null }, me = h.g.client.me; h.g.server.world.frozen = true;
+    // The server is only learning to tell of the way back, so the answer is put in here.
+    h.g.client.me = async (had) => { const r = await me(had); if (r !== 'unchanged' && frozen.rejoining) Object.assign(r.view.me.company, { rejoining: frozen.rejoining }); return r; };
+    h.g.server.week++; h.g.store.poke(); await settle();
+    expect(h.g.settings.blocked()).toBe('Your company is frozen. Rejoin the world to place orders.');
+    h.g.settings.set(h.staff, h.base - 10); await h.g.pass(PAUSE_MS); expect([h.look().value, h.g.server.calls]).toEqual([h.base, []]);
+    frozen.rejoining = { resumesAt: new Date(T).toISOString() }; h.g.server.week++; h.g.store.poke(); await settle();
+    expect(h.g.settings.blocked()).toBeNull(); expect(h.g.settings.lateNote()).toMatch(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/);
+    h.g.settings.set(h.staff, h.base - 10); await h.g.pass(PAUSE_MS); expect(h.look()).toMatchObject({ value: h.base - 10, state: 'waiting' });
   });
   it('forgets what was not sent when somebody else signs in', async () => {
     const { g, staff, base } = await ready();

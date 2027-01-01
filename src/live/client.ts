@@ -27,8 +27,10 @@ export interface Client {
   /** The player's view. With `had`, for a caller who still has the one given last: "unchanged" when that one still holds. */
   me(had?: boolean): Promise<Me | 'unchanged'>;
   orders(): Promise<Order[]>;
-  /** Sends one order. If the answer gets lost it is sent again under the same id, which the server takes as the same order. */
-  send(name: string, args?: Args): Promise<Sent>;
+  /** Sends one order. If the answer gets lost it is sent again under the same id, which the server takes as the same order. `id` is for a caller who may have to try again later. */
+  send(name: string, args?: Args, id?: string): Promise<Sent>;
+  /** What something would do. The body names a preview or an order; see `preview.ts`. */
+  preview(body: unknown): Promise<{ result: unknown }>;
   cancel(id: number): Promise<Order>;
   account(): Promise<Account>;
   /** The names and public rules of the game. The server lets the browser keep them for a day, so this may answer without asking it. */
@@ -56,7 +58,10 @@ export interface Client {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 15_000;
 const DOWN = 'The game does not answer right now.';
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
+/** Why a frozen company takes no orders: only the player's own decision to rejoin ends a freeze. */
+export const FROZEN = 'Your company is frozen. Rejoin the world to place orders.';
+/** The server's words as a sentence. */
+export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
 
 export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId = () => crypto.randomUUID() }: { base: string; fetch?: typeof fetch; newId?: () => string }): Client {
   const root = base.replace(/\/+$/, '');
@@ -76,7 +81,7 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     // What answers without the server's own kind of error is something between it and us.
     if (typeof e?.code !== 'string' || typeof e.message !== 'string') throw new LiveError('server_down', DOWN);
     const wait = Number(r.headers.get('retry-after') ?? e.retryAfter);
-    throw new LiveError(e.code as ErrorCode, sentence(e.message), { retryAfter: wait > 0 ? wait : r.status === 429 ? 60 : null, reopensAt: typeof e.reopensAt === 'string' ? e.reopensAt : null });
+    throw new LiveError(e.code as ErrorCode, e.code === 'frozen' ? FROZEN : sentence(e.message), { retryAfter: wait > 0 ? wait : r.status === 429 ? 60 : null, reopensAt: typeof e.reopensAt === 'string' ? e.reopensAt : null });
   }
   const read = async <T>(r: Response): Promise<T> => { try { return (await r.json()) as T; } catch { throw new LiveError('server_down', DOWN); } };
   const get = async <T>(path: string): Promise<T> => read<T>(await call('GET', path));
@@ -92,11 +97,12 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
       return me;
     },
     orders: async () => (await get<{ orders: Order[] }>('/orders')).orders,
-    async send(name, args = {}) {
-      const order = { name, args, clientId: newId() };
+    async send(name, args = {}, id = newId()) {
+      const order = { name, args, clientId: id };
       try { return await post<Sent>('/orders', order); } catch (e) { if (!passing(e)) throw e; }
       return post<Sent>('/orders', order);
     },
+    preview: (body) => post('/preview', body),
     cancel: async (id) => (await read<{ order: Order }>(await call('DELETE', `/orders/${id}`))).order,
     account: () => get('/account'),
     catalog: () => get('/catalog'),

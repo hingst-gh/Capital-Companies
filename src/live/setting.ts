@@ -5,8 +5,9 @@
  * server said. No React here.
  */
 import { rules } from './catalog.ts';
-import { sayError } from './client.ts';
+import { FROZEN, sayError, sentence } from './client.ts';
 import { stageOf } from './clock.ts';
+import { timeOfDay } from './format.ts';
 import type { LiveState, Store } from './store.ts';
 import type { Args, Order, PlayerView } from './types.ts';
 
@@ -118,18 +119,29 @@ export function waitingFor(orders: readonly Order[], x: Kind): Order[] {
 }
 /** When an order counts, next to the week that is open now. */
 export const fromWeek = (order: number, open: number): string => (order <= open ? 'from next week' : order === open + 1 ? 'from the week after' : `from week ${order}`);
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
 
+/** A company that stands still because its player stayed away. `resumes` is there once the player has asked to come back, with the time if it is known. */
+export function freezeOf(v: PlayerView | null): { resumes: { at: number | null } | null } | null {
+  // The server is only learning to tell of the way back, so this takes whatever it says of it.
+  const c = v?.me.company as { frozen?: unknown; rejoining?: { resumesAt?: unknown } | null } | undefined, at = typeof c?.rejoining?.resumesAt === 'string' ? Date.parse(c.rejoining.resumesAt) : NaN;
+  return c?.frozen ? { resumes: c.rejoining ? { at: Number.isFinite(at) ? at : null } : null } : null;
+}
+/** What to know before ordering something for a company on its way back, or null. */
+export function resumeNote(s: LiveState, now: number): string | null {
+  const r = freezeOf(s.view)?.resumes;
+  return r ? `Your company is on its way back. What you order applies when it resumes${r.at === null ? '' : `, around ${timeOfDay(r.at - s.offset, now)}`}.` : null;
+}
 /** Why settings cannot be changed right now, or null. */
 export function blocked(s: LiveState, now: number): string | null {
   if (!s.clock || !s.view) return 'Waiting for the game.';
-  const frozen = s.view.me.company.frozen, stage = stageOf(s.clock, now + s.offset);
+  const stage = stageOf(s.clock, now + s.offset);
   if (stage === 'held') return 'The game is paused while a problem is fixed. Settings can be changed again when the week is out.';
   if (stage === 'resolving') return 'The week is being resolved. Settings can be changed again in a moment.';
-  return frozen ? `The company stands still because you were away. It goes on with ${frozen.wakesInWeek === null ? 'the coming week' : `week ${frozen.wakesInWeek}`}, and its settings can be changed after that.` : null;
+  const freeze = freezeOf(s.view);
+  return freeze && !freeze.resumes ? FROZEN : null;
 }
 /** What to know before changing something, when nothing keeps the player from it. */
-export const lateNote = (s: LiveState, now: number): string | null => (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);
+export const lateNote = (s: LiveState, now: number): string | null => resumeNote(s, now) ?? (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);
 
 // --- the settings as they are and as they will be -------------------------------------------
 /** What a control shows. */

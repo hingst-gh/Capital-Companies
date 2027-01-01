@@ -178,14 +178,45 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
   control shows what it became and says so.
-- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
-  take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. During the first two
+  the server would take orders; off is the page's choice there. A frozen company's orders are refused by the server (code `frozen`), so the page says "Your
+  company is frozen. Rejoin the world to place orders." Once the player has rejoined (`company.rejoining`, still `frozen`), everything is on again with a line
+  that says when the company resumes. `freezeOf` and `resumeNote` in `setting.ts` read this, and do without the field when a server does not send it. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
 - `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
 
 To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
 
 To see the time after the cutoff on your own machine, stop the server and set `cutoff_at` of the open week in `game.ticks` to a time that has passed. Never run
 the tick job or open the folder while the server runs: two programs on one `pglite:` folder can damage it.
+
+## Actions with a window
+
+What has several consequences opens a window from the bottom: it lists them all, and CANCEL and a button that names the action stay in place below. All of
+FIN > FUNDING and ME works this way, and so do BUY and SELL on the company page.
+
+- **`window.tsx`** has `Window` (the frame, with the focus kept inside, Escape and a tap outside to close) and `ActionWindow`, which adds the preview's state,
+  the note on timing and the confirm button. `useAsk` asks for a preview, `useFunded` one that may need the credit line (shown by `PayChoice`). `Stepper`,
+  `ShareStepper` and `Items` are the pieces inside.
+- **`preview.ts`** asks `POST /preview`. The first change asks at once, later ones after 350 ms; an answer to an older question is dropped, and until the new one
+  is there the figures are dimmed and the button is off. `gateOf` says whether anything can be ordered now, and when it counts.
+- **`consequences.ts`** turns an answer into lines. It computes no consequence: what the preview leaves out shows as "–".
+- **The windows** are in `screens/moneyWindows.tsx` (money and the company's own shares) and `screens/tradeWindows.tsx` (trades). The course window and
+  the last check before a reset are in `screens/Me.tsx`.
+- **Refusals** are the server's sentence, and turn the button off. If sending fails, the window stays open with the reason. Pressing again sends the same
+  `clientId`, so that an order that did arrive is not carried out twice.
+- **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
+  and the new week, when the market is closed. Everything else waits for the week: "Counts from next week", or after the cutoff "from the week after".
+- **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
+
+To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and
+the order, and the order's words in `orders.ts`. An order without a named preview uses `effect(name, args)`, which gives cash and debt before and after.
+
+**What the previews lack.** These show as "–" or as today's value:
+
+- a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
+- new shares, selling own shares and a buyback: how many shares there are afterwards;
+- paying something without enough cash: why no bond can be issued for it;
+- a bond held: interest that is overdue.
 
 ## What the view still lacks
 
@@ -208,8 +239,7 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
   empty; a mark on our own public offers (matched on price, place and size today). Survey quotes per city come only from `POST /preview`.
 - **OPS, prices:** our price at a percent that waits; the going shelf price at our quality; a store's margin and what a shelf markup applies to.
 - **OPS, stock:** nothing known.
-- **ME:** the fair value of the company; what the next course level does, except for the default one; results of other reset plans; how many companies
-  the founder has closed.
+- **ME:** the fair value of the company; what the next course level does, except for the default one; how many companies the founder has closed.
 - **Catalog:** a mark on products without a quality. `graded` in `screens/look.ts` names power itself.
 
 ## Moving a screen over
@@ -217,6 +247,6 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
-3. A plain setting goes through `SETTINGS` (see above). Any other change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
+3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts`.

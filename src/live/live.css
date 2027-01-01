@@ -66,3 +66,15 @@
 .ctl.pick .seg button.on { background: var(--line); color: var(--text); }
 .ctl.pick.waits .seg button.on { background: var(--amber); color: #1a1300; }
 .win .ctl { background: transparent; }
+/* Windows. What answers the question before is dimmed, and the note over the buttons keeps its place. */
+.dim { opacity: 0.45; }
+.win > .kpis { flex: none; }
+.win .wf p[role='status'] { min-height: 18px; }
+.win .wf .retry { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .win .wf .retry .btn { flex: none; }
+.win .seg { margin: 7px 0 2px; }
+.set .seg { margin: 0; }
+.set .seg button { padding: 0 2px; }
+.dock .df .btn:disabled { white-space: normal; }
+.six.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* A message stands over an open window, not on its buttons. */
+.app:has(.sheet) .toast { top: 54px; bottom: auto; }

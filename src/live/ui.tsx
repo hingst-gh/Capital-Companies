@@ -27,13 +27,13 @@ const Icon = ({ d, size = 14 }: { d: string; size?: number }) => <svg aria-hidde
 export function GearIcon() {
   return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15.2a3.2 3.2 0 100-6.4 3.2 3.2 0 000 6.4z M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-2.7 1.1V21a2 2 0 11-4 0v-.1a1.6 1.6 0 00-2.8-1.1l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.6 1.6 0 00-1.1-2.7H3a2 2 0 110-4h.1a1.6 1.6 0 001.1-2.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.6 1.6 0 002.7-1.1V3a2 2 0 114 0v.1a1.6 1.6 0 002.8 1.1l.1-.1a2 2 0 112.8 2.8l-.1.1a1.6 1.6 0 001.1 2.7h.1a2 2 0 110 4h-.1a1.6 1.6 0 00-1.5 1.1z" /></svg>;
 }
-function CloseButton({ onClose }: { onClose: () => void }) { return <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon d="M6 6l12 12M18 6L6 18" size={18} /></button>; }
+export function CloseButton({ onClose }: { onClose: () => void }) { return <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon d="M6 6l12 12M18 6L6 18" size={18} /></button>; }
 /** An executive's read of a section: hidden until asked for, and placed under the numbers. */
-export function ExecRead({ role, text }: { role: Role; text: string }) {
+export function ExecRead({ role, text, ask }: { role: Role; text: string; /** A question shown while hidden, in place of "CFO'S READ · HIDDEN". */ ask?: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <button className={'read' + (open ? ' open' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Badge role={role} /><span style={{ flex: 1 }}>{open ? text : `${role}'S READ · HIDDEN`}</span>{!open && <span className="amber">SHOW</span>}<Icon d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+    <button className={'read' + (ask ? ' bare' : '') + (open ? ' open' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Badge role={role} /><span style={{ flex: 1 }}>{open ? text : ask ?? `${role}'S READ · HIDDEN`}</span>{!open && !ask && <span className="amber">SHOW</span>}<Icon d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
     </button>
   );
 }
@@ -43,7 +43,7 @@ export function Kpi({ label, value, sub, tone }: { label: string; value: string;
 }
 export function Sec({ title, right }: { title: string; right?: ReactNode }) { return <div className="sec"><h2>{title}</h2>{typeof right === 'string' ? <span>{right}</span> : right}</div>; }
 export function Setting({ label, note, children }: { label: ReactNode; note?: ReactNode; children?: ReactNode }) { return <div className="set"><span><b>{label}</b>{note !== undefined && <small>{note}</small>}</span>{children}</div>; }
-export function Choice<T extends string>({ label, value, set, options, off }: { label: string; value: T; set: (v: T) => void; options: [T, string][]; /** None can be chosen now. */ off?: boolean }) {
+export function Choice<T extends string | number>({ label, value, set, options, off }: { label: string; value: T; set: (v: T) => void; options: [T, string][]; /** None can be chosen now. */ off?: boolean }) {
   return <div className="seg" role="radiogroup" aria-label={label}>{options.map(([v, text]) => <button key={v} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} disabled={off} onClick={() => set(v)}>{text}</button>)}</div>;
 }
 
@@ -68,32 +68,11 @@ export function StatementTable({ lines, c }: { lines: Line[]; c: Compared }) {
   );
 }
 
-// --- panels and windows ---------------------------------------------------------------------
+// --- panels (the bottom window is in window.tsx) ---------------------------------------------------------------------
 /** A detail docked above the navigation, under a screen that stays in use. */
 export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return <aside className="panel dock" aria-label={title}><div className="dh"><h2>{title}</h2><CloseButton onClose={onClose} /></div>{children}</aside>;
 }
-/** The bottom window over the dimmed screen. With `confirm`, its two buttons are always in reach. */
-export function Window({ title, cue, onClose, confirm, children }: { title: string; cue?: ReactNode; onClose: () => void; children: ReactNode; confirm?: { label: string; run: () => void; /** Shown, and the button is off. */ refusal: string | null; danger?: boolean } }) {
-  const box = useRef<HTMLDivElement>(null), close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
-    box.current?.focus(); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('keydown', esc); before?.focus?.(); };
-  }, []);
-  return (
-    <div className="sheet" onClick={onClose}><div className="win" role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} style={{ outline: 'none' }} onClick={(e) => e.stopPropagation()}>
-      <div className="wh"><h2>{title}</h2>{cue !== undefined && <span>{cue}</span>}<CloseButton onClose={onClose} /></div>
-      <div className="wb">{children}</div>
-      {confirm && <div className="wf">
-        {confirm.refusal && <p className="amber" role="alert">{confirm.refusal}</p>}
-        <div><button className="btn" onClick={onClose}>CANCEL</button><button className={'btn ' + (confirm.danger ? 'stop' : 'go')} disabled={!!confirm.refusal} onClick={confirm.run}>{confirm.label}</button></div>
-      </div>}
-    </div></div>
-  );
-}
-
 // --- added for the statements and the company page --------------------------------------------
 /** More of what this device remembers: the sub-tab of FIN, the period of its statements and what they are compared with, and how figures are shown. */
 export interface Prefs { fin?: string; report?: 'month' | 'quarter' | 'year'; versus?: 'prior' | 't12m' | 'yoy'; partsBy?: 'building' | 'product'; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share' }

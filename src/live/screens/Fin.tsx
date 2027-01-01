@@ -1,4 +1,4 @@
-/** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
+/** FIN: our own statements and taxes. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
 import { buildingName, productName, rules } from '../catalog.ts';
 import { MONTHS, bare, clean, count, many, one, pct } from '../format.ts';
@@ -8,6 +8,7 @@ import { GLOSSARY } from '../glossary.ts';
 import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
+import type { FundingWindow } from '../window.tsx';
 import { Funding } from './Funding.tsx';
 import { emptyRule } from './Land.tsx';
 
@@ -201,13 +202,13 @@ function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
   );
 }
 /** `first` is the line that is explained from the start. */
-export function Fin({ v, prefs, setPrefs, first = null }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null }) {
+export function Fin({ v, prefs, setPrefs, first = null, start = null, started }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void }) {
   const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
   const [help, setHelp] = useState(first), c = periodOf(v, report, prefs.versus ?? 'prior');
   const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); };
   return (
     <>
-      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
         {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
       </Screen>}
       <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />

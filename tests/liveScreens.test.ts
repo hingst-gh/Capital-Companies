@@ -126,7 +126,7 @@ describe('the company page', () => {
       expect(text, c.id).toContain(`\n${b.balance.debt === 0 ? 'no debt' : b.debtToEbitda.now === null ? 'no EBITDA' : `${one(b.debtToEbitda.now)}x`}\n`);
       if (own.market!.priceToEarnings.now !== null) expect(text, c.id).toContain(`\nP/E\n${one(own.market!.priceToEarnings.now)}\n`);
       expect(text, c.id).toContain(`\nYield\n${one((own.market!.dividendYield.now ?? 0) * 100)}%\n`);
-      expect(text, c.id).toContain('Trading comes with the next update');
+      expect(text, c.id).not.toContain('next update');
       expect(text, c.id).toContain('in Mar Y2');
       const each = (b.perShare.revenue / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       expect(page(v, c.id, { figures: 'share' }), c.id).toContain(`\n$${each}\n`);

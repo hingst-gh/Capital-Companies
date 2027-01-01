@@ -1,0 +1,297 @@
+/** Windows of the live app: what they ask the server, what they list from its answers, and when and how their orders go out. The answers are those of the real previews. */
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import { setCatalog } from '../src/live/catalog.ts';
+import { LiveError, createClient } from '../src/live/client.ts';
+import * as C from '../src/live/consequences.ts';
+import type { Item } from '../src/live/consequences.ts';
+import { price, setExact, shares, usd } from '../src/live/format.ts';
+import { hasPhrase, orderText } from '../src/live/orders.ts';
+import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, mostDollars, niceStep, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
+import type { Ask } from '../src/live/preview.ts';
+import { CreditWindow, SellSharesWindow } from '../src/live/screens/moneyWindows.tsx';
+import { ShareOrder } from '../src/live/screens/tradeWindows.tsx';
+import type { LiveState } from '../src/live/store.ts';
+import type { Args, Catalog, Clock, OrderEffect, PlayerView, Sent } from '../src/live/types.ts';
+import { ActionWindow, Acting, Items, PayChoice, Window } from '../src/live/window.tsx';
+import type { Acts } from '../src/live/window.tsx';
+import { catalogOf } from '../src/server/catalog.ts';
+import { ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
+import { PREVIEWS, orderEffect, runPreview, wrongArgs } from '../src/server/previews.ts';
+import { playerView } from '../src/server/views/index.ts';
+import { QUIET, fresh } from './orderCases.ts';
+
+const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const draw = (x: ReactNode): string => renderToStaticMarkup(x);
+let rich: GameState, listed: GameState, v: PlayerView, lv: PlayerView;
+beforeAll(() => {
+  setCatalog(plain(catalogOf(E.worldOf(E.newGame(1))) as Catalog));
+  rich = fresh({ args: () => [] }); listed = fresh({ args: () => [], listed: true }); v = plain(playerView(rich)); lv = plain(playerView(listed));
+});
+/** What the server answers, as it does in `http/app.ts`. */
+function serve<R>(s: GameState, ask: Ask<R>): R {
+  const b = ask.body, c = E.cloneWorld(s);
+  if ('order' in b) { expect(readArgs(ORDER_TYPES[b.order], plain(b.args))).toEqual(plain(b.args)); return plain(orderEffect(ORDER_TYPES[b.order], c, b.args)) as R; }
+  const type = PREVIEWS[b.preview]; expect(wrongArgs(type, c, b.args)).toBeNull();
+  return plain(runPreview(type, c, plain(b.args))) as R;
+}
+/** The lines as text, and each can be looked up by the start of its label. */
+const text = (items: Item[]): string => items.map((x) => ('label' in x ? `${x.label}: ${x.from === undefined ? '' : `${x.from} → `}${x.value}` : 'say' in x ? x.say : 'note' in x ? `${x.note} ${x.text}` : `[${x.head}]`)).join('\n');
+const line = (items: Item[], label: string): string => { const x = items.find((i) => 'label' in i && i.label.startsWith(label)); return x && 'label' in x ? x.value : `no line "${label}" in\n${text(items)}`; };
+const sound = (items: Item[]): void => { expect(text(items)).not.toMatch(/NaN|undefined|null|\[object|Infinity|n\/a|!/); };
+
+// --- asking ---------------------------------------------------------------------------------
+function asking() {
+  let time = 0, timers: { at: number; work: () => void }[] = [];
+  const open: { body: unknown; ok: (result: unknown) => void; no: (e: unknown) => void }[] = [];
+  const asker = createAsker((body) => new Promise((ok, no) => open.push({ body, ok: (result) => ok({ result }), no })), { later: (work, ms) => { const t = { at: time + ms, work }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } });
+  const pass = (ms: number): void => { const end = time + ms; for (;;) { const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!t) break; timers = timers.filter((x) => x !== t); time = t.at; t.work(); } time = end; };
+  return { asker, open, pass, pay: (amount: number) => preview('dividend', { amount }) };
+}
+describe('asking for a preview', () => {
+  it('asks at once, then only after the last of several taps', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    for (const n of [100, 200, 300, 400]) asker.want(pay(n), m);
+    expect(open).toHaveLength(1);
+    pass(PAUSE_MS - 1); expect(open).toHaveLength(1);
+    pass(1); expect(open.map((x) => (x.body as { args: unknown }).args)).toEqual([{ amount: 100 }, { amount: 400 }]);
+  });
+  it('throws away the answer to an earlier question, in whatever order they come', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    asker.want(pay(100), m); asker.want(pay(200), m); pass(PAUSE_MS);
+    open[1].ok({ amount: 200, refusal: null }); await settle(); open[0].ok({ amount: 100, refusal: 'Old' }); await settle();
+    expect(asker.answer(pay(200), m)).toMatchObject({ figures: { amount: 200 }, refusal: null, current: true });
+  });
+  it('keeps the old figures, marked as such and without their refusal, until the new ones come', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    asker.want(pay(100), m); open[0].ok({ amount: 100, refusal: 'Too much' }); await settle();
+    expect(asker.answer(pay(100), m)).toMatchObject({ refusal: 'Too much', current: true });
+    asker.want(pay(200), m);
+    expect(asker.answer(pay(200), m)).toMatchObject({ figures: { amount: 100 }, refusal: null, current: false });
+    pass(PAUSE_MS); open[1].ok({ amount: 200, refusal: null }); await settle();
+    expect(asker.answer(pay(200), m).current).toBe(true);
+  });
+  it('does not show the figures of a purchase for a sale', async () => {
+    const { asker, open } = asking(), m = {}, side = (s: 'buy' | 'sell') => preview('shareOrder', { key: 'c2', n: 1, side: s });
+    asker.want(side('buy'), m); open[0].ok({ cash: 1, refusal: null }); await settle(); asker.want(side('sell'), m);
+    expect(asker.answer(side('sell'), m)).toMatchObject({ figures: null, current: false });
+  });
+  it('asks again when the game has moved on, and not when nothing has', async () => {
+    const { asker, open, pass, pay } = asking(), before = {}, after = {};
+    asker.want(pay(100), before); open[0].ok({ amount: 100, refusal: null }); await settle(); pass(PAUSE_MS);
+    asker.want(pay(100), before); expect(open).toHaveLength(1);
+    expect(asker.answer(pay(100), after).current).toBe(false);
+    asker.want(pay(100), after); expect(open).toHaveLength(2);
+  });
+  it('remembers the answers of this moment', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    asker.want(pay(100), m); open[0].ok({ amount: 100, refusal: null }); await settle(); pass(PAUSE_MS);
+    asker.want(pay(200), m); open[1].ok({ amount: 200, refusal: null }); await settle(); pass(PAUSE_MS);
+    asker.want(pay(100), m); expect(open).toHaveLength(2); expect(asker.answer(pay(100), m)).toMatchObject({ figures: { amount: 100 }, current: true });
+  });
+  it('takes a refusal that comes alone or as an error for a refusal, and a lost connection for something to try again', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    asker.want(pay(1), m); open[0].ok({ refusal: 'No such bond' }); await settle(); expect(asker.answer(pay(1), m)).toEqual({ figures: null, refusal: 'No such bond', current: true, error: null }); pass(PAUSE_MS);
+    asker.want(pay(2), m); open[1].no(new LiveError('preview_failed', 'This cannot be worked out.')); await settle(); expect(asker.answer(pay(2), m).refusal).toBe('This cannot be worked out.'); pass(PAUSE_MS);
+    asker.want(pay(3), m); open[2].no(new LiveError('offline', 'The game cannot be reached.')); await settle(); expect(asker.answer(pay(3), m)).toMatchObject({ current: false, refusal: null, error: 'The game cannot be reached.' });
+    asker.retry(); expect(asker.answer(pay(3), m).error).toBeNull(); open[3].ok({ amount: 3, refusal: null }); await settle(); expect(asker.answer(pay(3), m).current).toBe(true);
+  });
+  it('waits as long as the server says, and asks nothing once stopped', async () => {
+    const { asker, open, pass, pay } = asking(), m = {};
+    asker.want(pay(1), m); open[0].no(new LiveError('too_many_requests', 'Too many.', { retryAfter: 5 })); await settle();
+    pass(4999); expect(open).toHaveLength(1); pass(1); expect(open).toHaveLength(2);
+    asker.want(pay(2), m); asker.want(pay(3), m); asker.stop(); pass(60_000); expect(open.length).toBeLessThanOrEqual(3);
+    const before = open.length; pass(60_000); expect(open).toHaveLength(before);
+  });
+  it('has no answer while there is nothing to ask', () => { const { asker } = asking(); expect(asker.answer(null, {})).toEqual(NOTHING); });
+});
+
+// --- when it counts -------------------------------------------------------------------------
+const T = Date.parse('2027-01-01T12:00:00Z'), HOUR = 3600e3;
+const state = (o: Partial<Clock> = {}, orders: unknown[] = []): LiveState => ({ phase: 'playing', offset: 0, view: v, orders, refused: [], fresh: true, clock: { week: 7, status: 'open', ordersCloseAt: new Date(T - HOUR).toISOString(), resolvesAt: new Date(T).toISOString(), serverTime: '', ...o } } as unknown as LiveState);
+describe('when an order counts', () => {
+  it('knows which orders the server carries out at once', () => { expect([...AT_ONCE].sort()).toEqual(Object.keys(ORDER_TYPES).filter((k) => ORDER_TYPES[k].when === 'immediate').sort()); });
+  it('says from when a queued order counts, before and after the cutoff', () => {
+    expect(gateOf(state(), T - 3 * HOUR, false)).toEqual({ block: null, note: 'Counts from next week. Figures as things stand today.' });
+    expect(gateOf(state({ status: 'closed' }), T - HOUR / 2, false)).toEqual({ block: null, note: 'Orders for week 7 have closed. This counts from the week after.' });
+  });
+  it('says that a trade happens at once, and why it cannot while the week is resolved', () => {
+    expect(gateOf(state(), T - 3 * HOUR, true)).toEqual({ block: null, note: 'Happens at once.' });
+    expect(gateOf(state({}, [{ status: 'queued' }]), T - 3 * HOUR, true).note).toBe('Happens at once, before your orders that wait for the week.');
+    expect(gateOf(state({ status: 'closed' }), T - HOUR / 2, true).block).toMatch(/^Trading is paused while the week is resolved\. It goes on shortly after .+\.$/);
+    for (const atOnce of [true, false]) expect(gateOf(state({ status: 'held' }), T - HOUR / 2, atOnce).block).toMatch(/paused while a problem/);
+    expect(gateOf(null, T, true).block).toBe('Waiting for the game.');
+  });
+  it('takes no order from a frozen company until its player has asked to come back', () => {
+    const at = (rejoining?: object): LiveState => { const s = state(); return { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true, ...(rejoining ? { rejoining } : {}) } } } as unknown as PlayerView }; };
+    for (const atOnce of [true, false]) {
+      expect(gateOf(at(), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. Rejoin the world to place orders.', note: '' });
+      expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, atOnce)).toEqual({ block: null, note: expect.stringMatching(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/) });
+      expect(gateOf(at({}), T - 3 * HOUR, atOnce).note).toBe('Your company is on its way back. What you order applies when it resumes.');
+    }
+  });
+  it('says the same when the server refuses an order as frozen', async () => {
+    const client = createClient({ base: 'http://x', fetch: async () => new Response(JSON.stringify({ error: { code: 'frozen', message: 'The company is frozen' } }), { status: 409 }) });
+    await expect(client.send('borrow', { amount: 1 })).rejects.toThrow('Your company is frozen. Rejoin the world to place orders.');
+  });
+  it('tells what became of it', () => {
+    const sent = (status: string, week: number, no?: string) => ({ order: { status, week }, wouldRefuse: no ? { code: 'order_refused', text: no } : null }) as unknown as Sent;
+    expect([sentText(sent('applied', 7), 7), sentText(sent('queued', 7), 7), sentText(sent('queued', 8), 7), sentText(sent('queued', 7, 'Not enough cash'), 7)])
+      .toEqual(['Done.', 'Sent. It counts from next week.', 'Sent. It counts from the week after.', 'Sent, but it would be refused as things stand: Not enough cash.']);
+  });
+  it('does not order twice when the answer was lost', async () => {
+    const ids: string[] = []; let fail: LiveError | null = new LiveError('offline', 'Gone.'), k = 0;
+    const send = createSender(async (_n, _a, id) => { ids.push(id); if (fail) throw fail; return {} as Sent; }, () => `id${++k}`);
+    await expect(send('borrow', { amount: 1 }, 7)).rejects.toThrow(); fail = null;
+    await send('borrow', { amount: 1 }, 7); await send('borrow', { amount: 1 }, 7);
+    expect(ids).toEqual(['id1', 'id1', 'id2']);
+    fail = new LiveError('order_refused', 'No.'); await expect(send('borrow', { amount: 1 }, 7)).rejects.toThrow(); fail = null; await send('borrow', { amount: 1 }, 7);
+    expect(ids.slice(3)).toEqual(['id3', 'id4']);
+  });
+});
+
+// --- amounts --------------------------------------------------------------------------------
+describe('how much', () => {
+  const room = { most: 12_345, mostCash: 50_050 };
+  it('takes shares as typed, and starts within the most', () => {
+    expect(sharesOf('shares', 'buy', null, null, 1000, null)).toBeNull();
+    expect(sharesOf('shares', 'buy', room, 2500, 1000, null)).toBe(2500);
+    expect(sharesOf('shares', 'buy', room, null, 1000, null)).toBe(10_000);
+    expect(sharesOf('shares', 'buy', { most: 40, mostCash: 1 }, null, 1000, null)).toBe(10);
+  });
+  it('takes the server\'s number of shares for an amount, and all of them for all the money', () => {
+    expect(mostDollars(room, 'buy')).toBe(500); expect(mostDollars(room, 'sell')).toBe(501);
+    expect(sharesOf('money', 'buy', room, 99, 300, null)).toBeNull(); expect(sharesOf('money', 'buy', room, 99, 300, 7001)).toBe(7001); expect(sharesOf('money', 'buy', room, 99, 0, 7001)).toBe(0);
+    expect(sharesOf('money', 'sell', room, 99, 501, null)).toBe(12_345); expect(sharesOf('money', 'buy', room, 99, 501, null)).toBeNull();
+  });
+  it('buys for no more than the amount, by the real preview, and the most is within the limits', () => {
+    const base = serve(rich, preview('shareOrder', { key: QUIET, n: 1, side: 'buy' })), got = serve(rich, preview('sharesFor', { key: QUIET, cents: 1000_00, side: 'buy' })) as { shares: number }, p = serve(rich, preview('shareOrder', { key: QUIET, n: got.shares, side: 'buy' }));
+    expect(got.shares).toBeGreaterThan(0); expect(p.cash).toBeLessThanOrEqual(1000_00); expect(p.cash).toBeGreaterThan(990_00);
+    const most = serve(rich, preview('shareOrder', { key: QUIET, n: base.most, side: 'buy' })); expect(most.refusal === null || most.takeover !== null).toBe(true); expect(base.most).toBeLessThanOrEqual(base.weekLeft);
+  });
+  it('asks for an amount, or says why there is none to enter', () => {
+    expect([emptyRefusal(5, 9, 'Enter.', 'Why'), emptyRefusal(0, 9, 'Enter.', 'Why'), emptyRefusal(0, 0, 'Enter.', 'Why'), emptyRefusal(0, 0, 'Enter.', null)]).toEqual([null, 'Enter.', 'Why', 'Enter.']);
+    expect([40_000, 9, 0].map(niceStep)).toEqual([1000, 1, 1]);
+  });
+  it('asks before it borrows, and again when the amount has changed', () => {
+    const f = { cashShort: 500, creditAvailable: 800, canIssueBond: true };
+    expect(payOf(null, null)).toMatchObject({ short: 0, ready: true, credit: 0 });
+    expect(payOf(f, null)).toMatchObject({ short: 500, need: 500, credit: 0, ready: false, left: 300 }); expect(payOf(f, 500)).toMatchObject({ credit: 500, ready: true }); expect(payOf(f, 400).ready).toBe(false);
+    expect(payOf({ ...f, creditAvailable: 100 }, 500)).toMatchObject({ ready: false, left: null, need: 0 }); expect(payOf({ ...f, creditAvailable: 100 }, 500, 450)).toMatchObject({ ready: true, credit: 50, loan: 450 });
+  });
+});
+
+// --- what is listed -------------------------------------------------------------------------
+describe('the consequences, from the real previews', () => {
+  it('lists all lines before an answer, with a gap for each figure', () => {
+    for (const items of [C.debtLines(null, 'borrow'), C.dividendLines(null), C.depositLines(null), C.newSharesLines(null, lv.me.funding), C.tenderLines(null, 1000, lv.me.funding), C.listingLines(null), C.bondIssueLines(null, false), C.shareLines(null, 'buy', { name: 'Us Inc', funding: v.me.funding })]) { sound(items); expect(text(items)).toContain('–'); }
+  });
+  it('a credit line, drawn and repaid', () => {
+    const p = serve(rich, preview('debt', { kind: 'borrow', amount: 5000_00 })), b = C.debtLines(p, 'borrow'); sound(b);
+    expect(text(b)).toContain(`Owed: ${usd(p.owed)} → ${usd(p.owed + 5000_00)}`); expect(line(b, 'Company cash')).toBe(usd(rich.ledger.cash + 5000_00)); expect(line(b, 'Interest a week')).toBe(usd(p.weeklyAfter)); expect(line(b, 'Left to draw')).toBe(usd(p.unusedAfter));
+    sound(C.debtLines(serve(rich, preview('debt', { kind: 'repayTakeoverLoan', amount: 100_00 })), 'repayTakeoverLoan'));
+  });
+  it('a bond, with who buys, the fee, and what it does to the debt and the rating', () => {
+    const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
+    expect(p.refusal).toBeNull(); expect(text(items)).toMatch(/sold when the next week starts: to household savings first, then to other players/);
+    expect([line(items, 'Cash the company gets'), line(items, 'Selling fee'), line(items, 'Household savings can take')]).toEqual([usd(p.cash), usd(-p.fee), usd(p.canTake)]); expect(line(items, 'Debt afterwards')).toBe(`${usd(p.debtAfter)} of ${usd(p.debtCapAfter)} allowed`);
+    expect(readArgs(ORDER_TYPES.issueBond, p.order as unknown as Args)).toEqual(p.order);
+  });
+  it('a bond paid back early, one sold, and an offer taken back', () => {
+    const row = v.me.funding.borrowed.find((r) => r.kind === 'bond')!, p = serve(rich, preview('bondCall', { id: row.id! })) as C0<'bondCall'>, items = C.bondCallLines(p, row); sound(items); expect(line(items, 'Costs the company')).toBe(usd(p.total));
+    const h = v.me.funding.bondsHeld[0], q = serve(rich, preview('heldBondSale', { id: h.id, face: h.face })), held = C.heldSaleLines(q, h); sound(held); expect(line(held, 'The company gets')).toBe(usd(q.cash));
+    sound(C.withdrawLines({ face: 100_00, size: 200_00 } as never));
+  });
+  it('the rules of automatic buying', () => {
+    const o = { minCouponBp: 600, worstGrade: 3, maxTerm: 96, limit: 500_000_00, perIssuer: 100_000_00 };
+    expect(text(C.standingLines(o, 5))).toMatch(/6\.0% or more[^]*BBB or better[^]*2 years or less[^]*\$500,000[^]*\$100,000[^]*again from \$0/); expect(text(C.standingLines(null, 0))).toMatch(/stops buying/);
+  });
+  it('new shares, own shares, an offer to buy back and going public', () => {
+    const a = serve(listed, preview('newShares', { n: 1000 })), b = serve(listed, preview('ownShareSale', { n: 1000 })), c = serve(listed, preview('tender', { n: 1000, premium: 0.2 })), f = lv.me.funding;
+    const fresh = C.newSharesLines(a, f), own = C.ownSaleLines(b, f), back = C.tenderLines(c, 1000, f); for (const x of [fresh, own, back]) sound(x);
+    expect(line(fresh, 'Cash the company gets')).toBe(usd(a.cash)); expect(line(own, 'Cash you get')).toBe(usd(b.cash)); expect(line(back, 'The company buys')).toBe(`${shares(c.taken)} of 1`);
+    expect(text(C.newSharesLines({ ...a, controlAtRisk: true, warning: 'You would hold half or less' }, f))).toContain('You could lose the company.');
+    const q = serve(rich, preview('listing', { newShares: 0, founderShares: 0 })), items = [...C.gateLines(q.gates, q.quarters), ...C.listingLines(q)]; sound(items); expect(line(items, 'The company is worth')).toBe(usd(q.fair)); expect(text(items)).toMatch(/MET/);
+  });
+  it('a dividend and a deposit, with the tax on the way in', () => {
+    const d = serve(listed, preview('dividend', { amount: 10_000_00 })), items = C.dividendLines(d); sound(items); expect([line(items, 'You get'), line(items, 'Outside holders')]).toEqual([usd(d.toFounder), usd(d.outside)]);
+    const p = serve(rich, preview('inject', { amount: 20_000_000_00 })), x = C.depositLines(p); sound(x); expect(p.tax).toBeGreaterThan(0);
+    expect([line(x, 'Tax on the way in'), line(x, 'Reaches the company'), line(x, 'Still tax-free')]).toEqual([usd(p.tax), usd(p.amount - p.tax), usd(p.freeLeft)]);
+  });
+  it('a trade in shares, both ways', () => {
+    const buy = serve(rich, preview('shareOrder', { key: QUIET, n: 10_000, side: 'buy' })), own = { name: v.me.company.name, funding: v.me.funding }, items = C.shareLines(buy, 'buy', own); sound(items);
+    expect(line(items, 'You pay')).toBe(buy.cash < 100_00 ? price(buy.cash) : usd(buy.cash)); expect(line(items, 'Your own cash')).toBe(usd(buy.ownCashAfter)); expect(text(items)).not.toContain('Shares you lack');
+    const sell = serve(rich, preview('shareOrder', { key: QUIET, n: 50, side: 'sell' })), out = C.shareLines(sell, 'sell', own); sound(out); expect(text(out)).toContain('You get'); expect(text(out)).not.toContain('takeover');
+  });
+  it('a takeover, with gaps where the server tells nothing of the other company', () => {
+    const t = { cashShort: 0, creditAvailable: 0, canIssueBond: true, price: 1000, buyerPrice: 2000, bill: 5_000_000_00, premium: 800_000_00, newForYou: 5000, newForOthers: 6000, lists: true, fromCash: 1_000_000_00, fromCredit: 2_000_000_00, loan: 2_000_000_00, loanRate: 0.081, loanWeeks: 240, loanWeekly: 9000_00, loadBefore: 0.6, gradeBefore: 'A', ownPartBefore: 1, ownPartAfter: 0.8 };
+    const p = { ...serve(rich, preview('shareOrder', { key: QUIET, n: 10_000, side: 'buy' })), crossesControl: true, takeover: t } as C0<'shareOrder'>, items = C.shareLines(p, 'buy', { name: 'Old Mill, Inc.', funding: v.me.funding }); sound(items);
+    expect(text(items)).toMatch(/This order takes over the company\. Past 50% Old Mill takes it over\. Its founder is paid in cash, \d+% above the market value/); expect(line(items, '5-year loan at 8.1%')).toBe('$2,000,000 · $9,000 a week');
+    expect(text(items)).toContain(`All its debt: ${usd(v.me.funding.allDebt)} → –`); expect(text(items)).toContain('Credit rating: A → –'); expect(line(items, 'Buildings and cash')).toBe('–'); expect(text(items)).toContain('private. This makes it public');
+  });
+  it('a trade in bonds', () => {
+    const b = v.securities.bonds[0], p = serve(rich, preview('bondOrder', { id: b.id, face: 1000_00, side: 'buy' })), items = C.bondTradeLines(p, 'buy', b); sound(items); expect(line(items, 'You pay')).toBe(usd(p.cash)); expect(line(items, 'It pays you, every 12 weeks')).toBe(usd(p.perPayment));
+  });
+  it('a course, with own cash before and after', () => {
+    const args = { domain: 'MANUFACTURING_LOGISTICS', level: 1 } as const, p = serve(rich, preview('course', args)), m = serve(rich, effect('enroll', args)) as OrderEffect, items = C.courseLines(p, m, 1); sound(items);
+    expect(line(items, 'It costs')).toBe(usd(p.courses[0].cost)); expect(line(items, 'Your own cash')).toBe(usd(m.before.ownCash! - p.courses[0].cost!)); expect(text(items)).toContain('Workforce skill');
+  });
+  it('closing the company, with the chosen plan, and until when it can be taken back', () => {
+    const p = serve(rich, preview('reset', { give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 } })), items = C.closingLines(p as never, v.me.company.name, 50, 0.9); sound(items);
+    expect(line(items, 'Given up for a bonus, 50%')).toBe(usd(-p.given!)); expect(line(items, 'You take home')).toBe(usd(p.payout)); expect(text(items)).toMatch(/Until orders close you can take it back under Orders; after that it cannot be undone/);
+    for (const head of ['Sold', 'Paid first', 'Yours', 'Cash you put into it', 'Kept and new start']) expect(text(items)).toContain(`[${head}]`);
+  });
+  it('shows two decimals of a small part when exact figures are asked for', () => {
+    const p = serve(rich, preview('shareOrder', { key: QUIET, n: 10_000, side: 'buy' })), own = { name: 'Us', funding: v.me.funding };
+    setExact(true); try { expect(line(C.shareLines(p, 'buy', own), 'Your order moves')).toMatch(/\d\.\d\d%/); } finally { setExact(false); }
+  });
+});
+type C0<N extends Parameters<typeof preview>[0]> = import('../src/live/preview.ts').Figures<N>;
+
+// --- the window -----------------------------------------------------------------------------
+const acts = (s: LiveState): Acts => ({ s, ask: () => new Promise(() => {}), send: () => new Promise(() => {}), tell: () => {}, toFunding: () => {} });
+const confirmOf = (html: string): string => [...html.matchAll(/<button[^>]*class="btn (?:go|stop)"[^>]*>[^<]*/g)].at(-1)![0];
+describe('the window', () => {
+  const answer = (o: object) => ({ figures: {}, refusal: null, current: true, error: null, retry: () => {}, ...o });
+  const shown = (o: object, s: LiveState | null = state({ status: 'open', ordersCloseAt: new Date(Date.now() + HOUR).toISOString(), resolvesAt: new Date(Date.now() + 2 * HOUR).toISOString() })) =>
+    draw(createElement(Acting, { value: s && acts(s) }, createElement(ActionWindow, { title: 'Pay', label: 'PAY $5', order: { name: 'payDividend', args: { amount: 500 } }, onClose: () => {}, answer: answer({}), children: null, ...o })));
+  it('confirms only on an answer to exactly this question', () => {
+    expect(confirmOf(shown({}))).not.toContain('disabled'); expect(shown({})).toContain('Counts from next week.');
+    const waits = shown({ answer: answer({ current: false }) }); expect(confirmOf(waits)).toContain('disabled'); expect(waits).toContain('Working it out…');
+    const no = shown({ answer: answer({ refusal: 'The company is short of cash' }) }); expect(confirmOf(no)).toContain('disabled'); expect(no).toContain('role="alert">The company is short of cash.<');
+    const lost = shown({ answer: answer({ current: false, error: 'The game cannot be reached.' }) }); expect(confirmOf(lost)).toContain('disabled'); expect(lost).toContain('TRY AGAIN');
+    expect(shown({ missing: 'Enter an amount.' })).toContain('Enter an amount.'); expect(confirmOf(shown({}, null))).toContain('disabled');
+  });
+  it('is off for a trade while the market is paused, and says so, with the order still possible for the week after', () => {
+    const closed = state({ status: 'closed', ordersCloseAt: new Date(Date.now() - 1000).toISOString(), resolvesAt: new Date(Date.now() + HOUR).toISOString() }), trade = shown({ atOnce: true }, closed);
+    expect(confirmOf(trade)).toContain('disabled'); expect(trade).toContain('Trading is paused'); expect(confirmOf(shown({}, closed))).not.toContain('disabled'); expect(shown({}, closed)).toContain('This counts from the week after.');
+  });
+  it('still lists the consequences for a frozen company, with the button off', () => {
+    const s = state({ ordersCloseAt: new Date(Date.now() + HOUR).toISOString(), resolvesAt: new Date(Date.now() + 2 * HOUR).toISOString() }), ice = { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true } } } as unknown as PlayerView };
+    const html = shown({ children: createElement(Items, { items: [{ label: 'You get', value: '$5' }] }) }, ice); expect(html).toContain('You get'); expect(html).toContain('Rejoin the world to place orders.'); expect(confirmOf(html)).toContain('disabled');
+  });
+  it('asks for leave to borrow what cash does not cover', () => {
+    const f = { cashShort: 500_00, creditAvailable: 800_00, canIssueBond: true }, pay = (agreed: number | null, funds = f) => ({ pay: payOf(funds, agreed), agree: () => {}, rate: 0.06 });
+    expect(shown({ pay: pay(null) })).toMatch(/Short \$500 of cash\.[^]*Use \$500 from the credit line[^]*\$300 left on the line after · 6\.0% a year/); expect(confirmOf(shown({ pay: pay(null) }))).toContain('disabled'); expect(confirmOf(shown({ pay: pay(500_00) }))).not.toContain('disabled');
+    expect(draw(createElement(PayChoice, pay(null, { ...f, creditAvailable: 0 })))).toContain('does not cover it');
+  });
+  it('names its parts for a screen reader, and can be asked for plainly', () => {
+    const html = draw(createElement(Window, { title: 'Orders', onClose: () => {}, children: 'x' })); expect(html).toMatch(/role="dialog" aria-modal="true" aria-label="Orders"/); expect(html).not.toContain('CANCEL');
+    expect(draw(createElement(Items, { items: [{ label: 'A', value: '2', from: '1', tone: 'good' }], dim: true }))).toMatch(/class="dim"[^]*1 → <span class="good">2/);
+  });
+  it('shows gaps and sends nothing before the first answer', () => {
+    const none = (x: ReactNode) => { const html = draw(x); expect(html).toContain('–'); expect(confirmOf(html)).toContain('disabled'); expect(html).not.toMatch(/NaN|undefined|\[object/); return html; }, p = { onClose: () => {} };
+    none(createElement(CreditWindow, { v, start: 'borrow', ...p })); none(createElement(SellSharesWindow, { v: lv, start: 'own', ...p })); expect(none(createElement(SellSharesWindow, { v, start: 'new', ...p }))).toContain('Go public'); expect(none(createElement(ShareOrder, { v, company: QUIET, start: 'buy', ...p }))).toContain('MOST');
+  });
+  it('has plain words in the tray for every order it sends', () => {
+    const args: Record<string, Args> = { borrow: { amount: 1 }, repay: { amount: 1 }, repayTakeoverLoan: { amount: 1 }, issueBond: { face: 200_000_00, termTicks: 96, couponBp: 650, mode: 'all' }, withdrawOffer: { id: 1 }, callBond: { id: 1, credit: 5000_00 }, sellHeldBond: { id: 1, face: 1 }, setBondOrder: { order: null }, goPublic: { newShares: 1, founderShares: 0 }, followOn: { n: 1 }, sellFounderShares: { n: 1 }, buyback: { n: 1, premium: 0.2 }, payDividend: { amount: 1 }, inject: { amount: 1 }, enroll: { domain: 'MANUFACTURING_LOGISTICS', level: 1 }, resetCompany: { give: 0.5 }, buyShares: { key: QUIET, n: 1000 }, sellShares: { key: QUIET, n: 1000 }, buyBond: { id: 1, face: 1 }, sellBond: { id: 1, face: 1 } };
+    for (const [name, a] of Object.entries(args)) { expect(ORDER_TYPES[name], name).toBeDefined(); expect(hasPhrase(name)).toBe(true); expect(orderText(name, a, v)).not.toMatch(/NaN|undefined|null/); }
+    expect(orderText('setBondOrder', { order: { minCouponBp: 600, worstGrade: 3, limit: 500_000_00 } }, v)).toBe('Automatic bond buying: 6.0% or more, BBB or better, up to $500.0k in all');
+    expect(orderText('resetCompany', { give: 0.5 }, v)).toBe('Close the company and start a new one, giving up 50% of the cash'); expect(orderText('goPublic', { newShares: 2000, founderShares: 1000 }, v)).toBe('Go public: 2 new shares and 1 of your own');
+  });
+});

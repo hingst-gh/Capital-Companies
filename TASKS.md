@@ -488,9 +488,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
 - [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers
-- [ ] Preview windows: orders that show what they would do before they are sent
+- [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
+- [ ] Preview windows for building, upgrades, land, surveys and freight, on the same window; paying taxes in FIN > TAX
+- [ ] What the previews still lack: the list in `docs/live-app.md`
 - [ ] The build sheet
-- [ ] Trades and quick start: what happens at once
+- [x] Share and bond trades, which happen at once
+- [ ] Quick start: what else happens at once
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
 

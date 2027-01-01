@@ -514,7 +514,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build window says over how many weeks a new service gains its customers, from `estimate.opening.weeks` of the `build` preview (`buildLines` in `src/live/physical.ts`)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
-
+- [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
+- [x] `terminal` preview: `estimate` (use, fees, costs, profit) and land we have (`plotId`)
+- [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
+- [x] Google sign-in begun signed in refuses another address (`?signin=mismatch`)
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)

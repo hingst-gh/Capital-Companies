@@ -72,15 +72,17 @@ settings are there, and `passkey` unless the game's address is a bare number; on
 
 - **Staying signed in.** `remember` true: a cookie for 30 days from the last visit. False: a cookie that goes with the browser, and a session that ends
   on the server after 24 hours without a visit. The choice counts from the next sign-in, as no route changes a running session.
-- **Google.** `GET /sign-in/google/start` and back to `/?signin=ok` or `/?signin=failed` at the game's address. A Google account with the address of an
+- **Google.** `GET /sign-in/google/start` and back to `/?signin=ok`, `/?signin=failed` or `/?signin=mismatch` at the game's address (`SignInReturn` in `src/shared/api.ts`). A Google account with the address of an
   existing account signs in to that one; there is one account for each address. `DELETE /account/google` removes the link.
+  Begun by somebody who is signed in, it takes only a Google account with the address of their account. Any other, or one linked to another account, gives
+  `mismatch`: no account is opened, made or linked, and they stay signed in as they were. The page does not read `mismatch` yet, and says nothing then.
 - **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
 - `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
 
 **What the page does with them.** `App.tsx` reads `?signin=` once when it opens and takes it out of the address bar (`backFromGoogle`). After `ok` it asks
 who is signed in; after `failed` the sign-in page says so, or a short message does for a player who was signed in and wanted to link. The Google row of
 the settings shows the account's own address, as only a Google account with that address gets linked by LINK. LINK is the sign-in with Google and
-nothing else: a Google account with another address leads to another account of the game, which is why the row names the one to use. UNLINK asks first.
+nothing else. The server refuses a Google account with another address (`mismatch`), which is why the row names the one to use. UNLINK asks first.
 
 **Trying Google without Google.** `signInFrom` takes a stand-in provider (`standInProvider` in `tests/standIns.ts`). A throwaway script that starts the
 server with it, and sends the browser back to `/sign-in/google/callback` with what its `visit` gives, runs the whole way on your own machine. For
@@ -119,7 +121,9 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
-  month, if there was one. It moves with the profit: "about". The loan has no last week.
+  month, if there was one. It moves with the profit: "about". The loan has no last week. `govLoan.graceWeeks` (4) and `govLoan.profitShare` (0.25) are those two numbers.
+- The same loan is the row of the kind `absenceLoan` in `funding.borrowed[]`, which stays as long as it is owed, with `graceWeeks` and `profitShare` as well. Its `next` is the payment of the notice: week
+  `tick + next.weeks` is `govLoan.firstPaymentWeek`, and `next.amount` is `govLoan.weeklyPayment`. Only a repayment that waits for the week shows in the row at once, and not in the notice.
 - `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
   zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
 
@@ -222,7 +226,7 @@ A plain setting is one value on something the company owns, changed without a wi
   is sent (`localStorage`, `capital-companies-live-in-force-v1`), and says "value in force not known on this device" elsewhere. That part can go once no such server runs.
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from `rules.settings` of the catalog (`limitsOf` in `setting.ts`; a line of `SETTINGS` names its entry in `range`), and for staffing, seats and machines from the view or other catalog
-  rules. The catalog has no step sizes, so those are in the screens. The short list in `limitsOf` is for a catalog without `rules.settings`.
+  rules. The catalog now has the steps and those ranges too (see "Settings on the server"); the screens still use their own. The short list in `limitsOf` is for a catalog without `rules.settings`.
 - **Held to a limit.** When the answer to an order has `held`, the control shows what the value became and says so.
 - **Coming back:** a frozen company goes on only after `POST /rejoin` (no body; `{rejoining, resumesAt}`). Until then the server refuses orders with
   `frozen`. `company` in `/me` has `frozen`, `rejoining` and, until the end of the first week back, what happened meanwhile.
@@ -277,7 +281,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - paying something without enough cash: why no bond can be issued for it;
-- a terminal: its expected use and profit;
+- a terminal: its expected use and profit. The preview has them in `estimate`; the window does not read it yet;
 - Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`);
 - selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
 - a bond held: interest that is overdue.
@@ -290,7 +294,10 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
   `POST /preview` with the order tells what it changes. The older fields with both values (`pendingAskOffset`, `pendingAskPrice`, `pendingCityOffset`,
   `pendingRetail`, `ask.next`, `shelf.next`) stay.
-- **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused beyond the limit, the others held to it.
+- **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused above `most`, the others held to it.
+  Below `least` a value is held, or the limit is taken off; only `autoCredit` is refused there. `step` is one press of the sandbox's buttons. `stepShare` is that as a part of the product's
+  `market.products[].reference`, or of the price itself for a fixed shelf price. For `soilSpend` and `autoCredit` the sandbox's step grows with the amount, and `step` is the least. `staff` (percent of the normal crew),
+  `softwareSeats` (percent), `upkeep`, `soilFloor`, `machinesWanted` (its most is `facilities[].machines.room`), `autoCredit` (null is the whole line) and `askPrice` (our fixed price) are there too.
 - **Held values.** The answer to `POST /orders` has `held: [{ field, to }]` for each number of a setting that the server held to a limit. Rounding is not in it.
 - **Machines for a building just ordered.** Send `build`, read `GET /me`: the ordered building is in `me.facilities[]` with an `id` that stays while it waits and is still taken after the
   week. Then send `setMachineWant` with `{ id, want }`. These are two requests: if the page closes between them, only the building is ordered.
@@ -313,7 +320,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   its machines and the whole crew at the staffing set), the `limit`, `over`, `dragBefore`/`dragAfter` (the admin rate) and `adminBefore`/`adminAfter` (that rate on the payroll, in cents
   a week, as the sandbox shows it for a takeover). Null where the building cannot go up whatever it costs. `expand` and `automate` also have `refusal`, `cost` and what is short.
   `build` has `estimate.opening.weeks`, how long a new service takes to gain its customers, where the engine gives one.
-- **Terminals, lanes, surveys** (previews): `terminal.weeks`; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
+- **Terminals, lanes, surveys** (previews): `terminal.weeks`; `terminal.estimate` is the week the new levels should have: `use` (a part of 1), `fee`, `wages`, `otherCosts`, `afterTax` in cents and `roic` a year,
+  null where none can be built. With `plotId` (an empty plot of ours in the right district, for a new terminal only, and to be sent with `openTerminal` too) `cost` and `land` are what is still to be paid and `rent` is that of all its land;
+  the estimate stays that of the quote, with all land at today's price, as for a building. Without `plotId` new land is taken, and priced; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
 - **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
 - **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
   statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.

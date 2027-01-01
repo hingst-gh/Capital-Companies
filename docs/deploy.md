@@ -1,20 +1,32 @@
 # Putting the server on a host
 
-How to run the server on Google Cloud: a Cloud Run service for the HTTP server, a Cloud Run job for the weekly tick, and a small Cloud SQL
-PostgreSQL. **Nothing of this has been set up or tried in the cloud yet.** The image was built and run with Docker on one machine, against a
-PostgreSQL 16 there. Words in `<angle brackets>` are placeholders. This repository is public: real names, addresses and keys never go in it.
+This guide is for whoever will put the game server, its weekly tick job and its database online. It describes code that exists and has been run on one machine only, and a plan for
+running it on Google Cloud. **Nothing has been created in the cloud yet, and the game is not live.**
 
-- [Not built yet](#not-built-yet) · [The image](#the-image) · [Settings](#settings) · [Sending email](#sending-email) · [Database](#database)
+Words in `<angle brackets>` are placeholders. This repository is public, so apart from the public address of the game, real names, addresses and keys never go in it.
+
+- [Decisions and plans](#decisions-and-plans) · [Not done yet](#not-done-yet) · [The image](#the-image) · [Settings](#settings) · [Sending email](#sending-email) · [Database](#database)
 - [First start](#first-start) · [Service](#the-service) · [Tick job](#the-tick-job) · [Operator](#operators-commands) · [Load test](#load-test) · [Known limits](#known-limits)
 
-## Not built yet
+## Decisions and plans
 
-- **The account for sending email.** The code is there (Resend), but there is no account, domain or key yet, and no email has really been sent. Until the settings are there, the server
-  **refuses to start** with `NODE_ENV=production`, which the image sets. See [Sending email](#sending-email). The tick job, the migrations and the operator's commands do not need it.
-- **Hosting the page** (`npm run build:live` makes one file) at `<game address>`. The image holds the server only.
+These are choices for later. None of them has been carried out.
+
+- **Host (decided):** Google Cloud. Cloud Run is to run the server and the tick job, and Cloud SQL is to hold the PostgreSQL database.
+- **Public address of the game (decided):** `operatingcapital.app`. That is the `<game address>` below. The game is not served there yet. The address of the server itself is not chosen. It has to be a host under the
+  same domain, or browsers will not send the sign-in cookie.
+- **Email (decided):** Resend is to send the sign-in codes at first. No account is open yet. The code keeps the sender swappable, see [Sending email](#sending-email).
+- **No instance that is always warm (decided):** to start with, Cloud Run may stop the server while nobody uses it. The first visitor after a quiet time then waits for it to start. How long that takes has not been measured.
+- **Before scaling up (planned):** compare a dedicated server with Cloud Run.
+
+## Not done yet
+
+- **The account for sending email.** The code for Resend is written, but there is no account, confirmed domain or key, and no email has really been sent. Until `EMAIL_API_KEY` and `EMAIL_FROM` are set, the server
+  **refuses to start** with `NODE_ENV=production`, which the image sets. The tick job, the migrations and the operator's commands do not need them.
+- **Hosting the page.** `VITE_API=https://<server address> npm run build:live` makes the live app as one file, `dist-live/live.html`. Neither the image nor the server serves it, and where it will be hosted is not settled.
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
-- Alerts, backups and a domain. They are set in the cloud console.
+- **Alerts, database backups and connecting the domain.** They are set up at the host, and nothing in this repository does it.
 
 ## The image
 
@@ -32,30 +44,31 @@ One image, four commands. Without one it runs the server.
 | Migrations | `node scripts/db-migrate.ts` |
 | Operator | `node src/server/operator/main.ts <command>` |
 
-It runs as the user `node`, who can write to `/tmp` only. It has the packages under `dependencies` and no development packages, tests or browser code. `src/ops`
+It runs as the user `node`, and keeps the copies from before each week in `/tmp/snapshots` unless told otherwise. It has the packages under `dependencies` and no development packages, tests or browser code. `src/ops`
 is in it because the operator's `compare` uses it. `tests/deploy.test.ts` fails when the server starts to import a folder that the Dockerfile does not copy.
 A `pglite:` address does not work in it.
 
 ## Settings
 
-Environment variables. `.env.example` explains each. Keep the secrets in Secret Manager and give them to Cloud Run from there.
+Environment variables. `.env.example` explains those a person sets. The plan is to keep the secrets in Google's Secret Manager and give them to Cloud Run from there. A number in brackets is what the program uses when the variable is not set.
 
 | Name | Server | Tick job | Migrations, operator | Secret |
 | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | yes | yes | **yes**, it holds the password |
 | `WORLD_ID` (1) | if not 1 | no: `--world <n>` | operator: `--world <n>` | |
 | `DB_CONNECTIONS` (5) | 8 | always 2 | always 1 | |
-| `ALLOWED_ORIGIN` | `https://<game address>` | | | |
-| `API_ADDRESS` | `https://<server address>`, for Google sign-in | | | |
-| `TRUSTED_PROXIES` | 1; 2 behind a load balancer of your own | | | |
-| `AUTH_SECRET` | yes: `openssl rand -base64 32` | | | **yes** |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or neither | | | the second: **yes** |
+| `ALLOWED_ORIGIN` | `https://<game address>`, needed in production | | | |
+| `API_ADDRESS` | `https://<server address>`, needed for Google sign-in | | | |
+| `TRUSTED_PROXIES` (0) | 1; 2 behind a load balancer of your own | | | |
+| `AUTH_SECRET` | yes, at least 32 characters: `openssl rand -base64 32` | | | **yes** |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both, or there is no Google sign-in | | | the second: **yes** |
 | `EMAIL_API_KEY`, `EMAIL_FROM` | both, see [Sending email](#sending-email) | | | the first: **yes** |
 | `EMAIL_PROVIDER` (`resend`) | if not Resend | | | |
 | `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | choose before launch, see `.env.example` | | | |
-| `SNAPSHOT_DIR` | | `/tmp/snapshots` in the image | | |
+| `SNAPSHOT_DIR` (`snapshots`) | | `/tmp/snapshots` in the image | | |
 
-`NODE_ENV`, `HOST` and `PORT` are right in the image (Cloud Run sets `PORT` itself). `ENGINE_SHA` comes from the build. Never set `DEV_SIGN_IN`.
+`NODE_ENV`, `HOST` and `PORT` are right in the image (Cloud Run sets `PORT` itself). `ENGINE_SHA` comes from the build and is written beside each
+week. Never set `DEV_SIGN_IN`: it is for one's own machine, and the server refuses to start with it in production. The load test has a variable of its own, `LOAD_DATABASE_URL`.
 
 With Cloud SQL's socket the address is
 
@@ -63,11 +76,12 @@ With Cloud SQL's socket the address is
 postgres://<user>:<password>@/<database>?host=/cloudsql/<project>:<region>:<instance>
 ```
 
-Special characters in the password have to be percent-encoded. A Postgres with a socket was tried in this form; Cloud SQL itself was not.
+Special characters in the password have to be percent-encoded. Cloud SQL itself has not been tried.
 
 ## Sending email
 
-Sign-in codes go out through [Resend](https://resend.com).
+`src/server/http/email.ts` sends the sign-in codes through [Resend](https://resend.com), by a plain web request and without a package of theirs. Resend is the only sender built in, and the one used when `EMAIL_PROVIDER` is empty.
+Outside production no email is sent: the code is written to the server's log instead. The steps below are still to be done. What they say about Resend's own site comes from Resend and cannot be checked from this repository.
 
 1. Make an account at Resend, under an address that belongs to the game and not to a person.
 2. Under Domains, add `<sending domain>`. Resend advises a subdomain, such as `mail.<your domain>`. Leave the tracking of opens and clicks off.
@@ -80,7 +94,7 @@ Sign-in codes go out through [Resend](https://resend.com).
 | | |
 | --- | --- |
 | The server does not start | A setting is missing, `EMAIL_FROM` is no address, or `EMAIL_PROVIDER` is unknown. The log says which. The key and the domain themselves are only tried when the first code is sent |
-| An email cannot be sent | The player is told to try again, and the code does not count toward their limit. The log has `The email was not sent` with Resend's status: 401 is a wrong key, 403 often a domain that is not confirmed, 429 too many a second or the plan's quota |
+| An email cannot be sent | The player is told to try again, and the code does not count toward the limit of their email address. It still counts toward that of their network address. The log has `The email was not sent` with Resend's status: 401 is a wrong key, 403 often a domain that is not confirmed, 429 too many a second or the plan's quota |
 | Time | 10 seconds at most, with one more try after a fault of the network or of Resend (5xx). Resend sends one email at most for both |
 
 **Switching the email sender.** Write one function of the type `EmailSender` in `src/server/http/email.ts`, next to `resendSender`, and name it in `PROVIDERS` there. Confirm
@@ -89,7 +103,12 @@ if it changes, `EMAIL_FROM`, and start a new version of the service. Accounts an
 
 ## Database
 
-PostgreSQL 16, the smallest shared size (about 0.6 GB, 25 connections). Turn on daily backups. Connections, at most:
+The plan is PostgreSQL 16 in the smallest shared size (about 0.6 GB, 25 connections), with daily backups turned on.
+
+There are 11 migrations, `src/db/migrations/001_world.sql` to `011_rebalance.sql`. `node scripts/db-migrate.ts` (on one's own machine `npm run db:migrate`) runs those the database has not had, all of them or none, and notes them in
+`public.schema_migrations`. A file that was changed after it ran is refused. The game's tables are in the schema `game`, and those for signing in are in `auth`.
+
+Connections, at most:
 
 | Who | Connections |
 | --- | --- |
@@ -102,19 +121,22 @@ That is 21 of 25, and Postgres keeps 3 back for its own administrator. So do not
 ## First start
 
 1. Make the database, a user and the secrets.
-2. Run the migrations as a one-off job with the image, and again before each new version that has new files in `src/db/migrations`. Running them twice does no harm.
-3. Make the world, once: run the tick job with `--new --now`.
+2. Run the migrations as a one-off job with the image, and again before each new version that has new files in `src/db/migrations`. Running them twice does no harm. Do not count on the server to notice a missing one:
+   when it starts it only looks for the tables up to `008_google_and_passkeys.sql`.
+3. Make the world, once: run the tick job with `--new --now`. It makes world 1 and resolves its first week at once. The server does not start without a world.
 4. Create the service, then the job and its schedule.
 
 For a new version: migrations, then the tick job's image, then the service, and not in the quarter of an hour before a week ends.
 
 ## The service
 
+These are the planned settings. None has been tried on Cloud Run.
+
 | Setting | Value | Why |
 | --- | --- | --- |
 | CPU, memory | 1 CPU, 1 GB | 100 players use about 0.3 GB and 300 up to 0.5 GB. 300 who come within minutes need all of the CPU |
-| Instances | least 1, most 1 | How often somebody may ask is counted in the process, and so is the world that is kept ready. Two would also need twice the connections |
-| Requests at once | 250 | One player's page sends up to three together, and there is no second instance to take the rest |
+| Instances | least 0, most 1 | None is kept warm to start with (a decision, see above). Not more than one, because the process itself counts how often somebody asks and keeps the world ready. Two would also need twice the connections |
+| Requests at once | 250 | One player's page sends several together, and there is no second instance to take the rest |
 | Timeout | 30 s | The page gives up after 15 |
 | Startup probe | `GET /ready` | 200 when the database answers, 503 when not |
 | Liveness probe | `GET /health` | 200 while the process answers. It does not ask the database, so an outage there does not restart the server |
@@ -123,10 +145,12 @@ For a new version: migrations, then the tick job's image, then the service, and 
 Neither address needs a sign-in or counts toward a limit, and they say `ok` or `not ready`. They do not end in `z`, because
 Cloud Run keeps some such paths for itself.
 
-**Stopping.** On SIGTERM the server takes no new connections, finishes what is under way for up to 8 seconds, closes the database connections and exits with 0. Cloud
-Run allows 10.
+**Stopping.** On SIGTERM the server takes no new connections, finishes what is under way for up to 8 seconds, closes the database connections and exits with 0. Whatever
+is unfinished by then is cut off. Cloud Run allows 10 seconds in all.
 
 ## The tick job
+
+The program exists. The job and its schedule at the host are planned settings.
 
 | Setting | Value |
 | --- | --- |
@@ -140,7 +164,16 @@ Run allows 10.
 Weeks end at 0, 6, 12 and 18 o'clock UTC. Orders close 30 seconds before, or more when weeks take long to resolve. The job starts ten minutes early, waits
 for the cutoff, resolves the week and publishes it on the hour. Started more than 15 minutes early it finds nothing due and ends; started late, it resolves the week at once.
 
-| Outcome | Exit code | What the host does |
+The program takes these options:
+
+| Option | What it does |
+| --- | --- |
+| `--now` | Resolves the open week at once, without waiting for its times |
+| `--new` | Brings the database up to date and makes the world if there is none |
+| `--world <n>` | Another world than 1 |
+| `--watch <seconds>` | Resolves a week every so many seconds until stopped. For one's own machine |
+
+| Outcome | Exit code | What the host is to do |
 | --- | --- | --- |
 | Published, not due, or another run has done it | 0 | Nothing |
 | Held: the engine cannot resolve the week | 0 | Nothing. Trying again at once would end the same. Last week stands, orders keep coming in, and the next run tries again |
@@ -157,7 +190,7 @@ Run the image as a one-off job with the command, or from your own machine throug
 ## Load test
 
 `npm run load:test` plays many people at once against the real server and tick job, on your own machine. It makes a database of its own and drops it. For a Postgres
-about as small as the one in the cloud:
+about as small as the one planned for the cloud:
 
 ```
 initdb -D /tmp/small -A trust -U game
@@ -165,10 +198,24 @@ pg_ctl -D /tmp/small -o "-p 5544 -c max_connections=25 -c shared_buffers=128MB" 
 LOAD_DATABASE_URL=postgres://game@127.0.0.1:5544/postgres npm run load:test -- --players 100 --weeks 8 --out result.json
 ```
 
+| Option | What it sets | Without it |
+| --- | --- | --- |
+| `--players` | How many play | 100 |
+| `--weeks` | How many weeks | 8 |
+| `--seconds` | How long each week is open for orders | 120 |
+| `--arrive` | Seconds over which players come back after a week | 0, all are waiting |
+| `--connections` | The server's `DB_CONNECTIONS` | 20 |
+| `--memory` | Heap limit of the server and the tick job in MB, or `none` | 512 |
+| `--mature` | Weeks that test bots play first | 60 |
+| `--server` | A command that starts the server in another way, such as in a container | Node on this machine |
+| `--out` | A file for the full result | no file |
+
+To time the engine alone, without a server or a database, run `node scripts/bench-tick.ts [weeks] [--people <n>]`.
+
 With `--arrive 180 --seconds 300` the players come back spread over three minutes after a week is published and play on at once, as they do in real play. Without it all of them are
 waiting when it is published. Everybody then makes a visit of about ten steps and two or three trades within five minutes instead of six hours, and sends one more order in the last three seconds.
 
-Results (2027-01-01, Node 22.24, a 4-core machine, Postgres with 25 connections). `First page` is how long a player waits for the page of the new week, from asking for the clock to having the
+Results (measured once, on 2027-01-01, with Node 22.24, a 4-core machine and a Postgres with 25 connections, never in the cloud). `First page` is how long a player waits for the page of the new week, from asking for the clock to having the
 page. Before is the version in which every request copied the whole world.
 
 | | First page p50 / p95 / p99 | Failed requests | Week resolved in | Server memory | Server CPU a week |
@@ -194,9 +241,11 @@ page. Before is the version in which every request copied the whole world.
 - Each line is two weeks, the first two three weeks. The CPU and memory of the image are those of its container, its start among them.
 - The machine had other work in the last two minutes of "300 over 180 s: before" on the image. The same case with the larger limits failed as well.
 - A shared CPU of the cloud database cannot be imitated here. The database used 11 to 14 seconds of CPU a week with 100 players and 36 to 42 with 300, and the tick job 1 to 2.
-- The database grew by 1.1 to 1.5 MB a week with 100 players over eight weeks. Two weeks say little: there it was up to 10 MB with 300, mostly old versions of rows that Postgres has yet to clear away. Orders are never deleted.
+- The database grew by 1.1 to 1.5 MB a week with 100 players over eight weeks. Two weeks say little: there it was up to 10 MB with 300, mostly old versions of rows that Postgres has yet to clear away. Players' orders stay on record from week to week, so the table of orders only grows.
 
 ## Known limits
+
+The times here come from the load test above, on one machine.
 
 **What "100 players on at once" means.** Real players look in a few times a day, each for some minutes, and many of them right after a week is published. So the number that matters is **how many come
 in the minutes after the hour**, and the lines with 180 seconds are nearest to that. The size of the world also counts by itself: 300 companies are slower to load than 100, however few are looking.

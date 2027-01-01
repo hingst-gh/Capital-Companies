@@ -1,7 +1,7 @@
 # Licensing and protection status
 
 Not legal advice. This records what is in place, what it does and does not do, and what to settle
-with a lawyer before selling the game. Last reviewed 2026-12-30.
+with a lawyer before selling the game. Last reviewed 2027-01-01.
 
 ## What is in place
 
@@ -10,13 +10,13 @@ with a lawyer before selling the game. Last reviewed 2026-12-30.
 - `THIRD-PARTY-NOTICES.md`: the licenses of the libraries, fonts and data the game uses.
 - `package.json` is marked `"private": true` and `"license": "UNLICENSED"`, so it cannot be
   published to npm by accident and tools report it as not open source.
-- A copyright line in `index.html`, so the built game file carries the notice.
+- A copyright line in `index.html`, `live.html` and `sample.html`, so each built page carries the notice.
 
 ## What this does not do
 
 - A license file is a statement of rights, not a lock. It gives grounds for a takedown or a claim
   after someone copies. Keeping the source private is what actually prevents copying.
-- While the repository is public on GitHub, GitHub's terms let any user view and fork it on
+- The repository is public on GitHub for now, by the owner's choice. While it is, GitHub's terms let any user view and fork it on
   GitHub, whatever the license says. Anything already cloned stays cloned.
 - Copyright covers the code, the written documents, the art and the particular catalog as written.
   It does not cover game mechanics, rules, formulas or the idea of a business simulation. Someone
@@ -31,15 +31,17 @@ with a lawyer before selling the game. Last reviewed 2026-12-30.
 
 ## Open items for the owner
 
-1. Make the GitHub repository private (Settings, General, Danger Zone, Change visibility).
+1. Make the GitHub repository private before launch, as planned (Settings, General, Danger Zone, Change
+   visibility).
 2. Keep dated records of human authorship: the design documents, catalog, decisions and edits.
 3. Before launch, have a lawyer review: the AI-authorship question, player terms of service and
    privacy policy, and whether to move the rights into a company (an assignment in writing).
 4. Consider registering the copyright before launch. U.S. registration is needed before suing and
-   to claim statutory damages. Fee: $45 single author, one work, or $65 standard, rising to $55
-   and $85 on 2027-01-05 (copyright.gov/about/fees.html).
+   to claim statutory damages. Fee: $45 single author, one work, or $65 standard. Fees change
+   on 2027-01-05, so look up the new amounts first (copyright.gov/about/fees.html).
 5. Consider a trademark on the name. It is the main protection against clones using the name.
    USPTO base fee is $350 per class of goods or services (uspto.gov, trademark fee information).
-   "Operating Capital" and "OpCap" are also built from descriptive words, so a clearance search and
-   advice are still needed first. Neither name has been verified as available yet.
+   "Operating Capital" and "OpCap" are built from descriptive words, which makes them harder to
+   protect. A basic search found no live conflicting mark. That is not a clearance search by a lawyer,
+   which is still to be done before launch, and nothing has been filed.
 6. Before each release, regenerate the dependency license list and ship the notices file.

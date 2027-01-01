@@ -1,7 +1,18 @@
 # The live web app
 
-The repository has two browser apps. The sandbox (`src/app`, `npm run dev`) runs the whole game in the page. The live app (`src/live`) holds no
-game at all: it shows what the server sends and sends the player's orders back. They share one stylesheet, `src/app/app.css`.
+The repository has two browser apps. The sandbox (`src/app`, `npm run dev`) runs the whole game in the page. The live app (`src/live`) is the one
+that players will use. It holds no game at all: it shows what the server sends and sends the player's orders back. They share one stylesheet,
+`src/app/app.css`. The live app starts from `live.html` and is built with `vite.live.config.ts`. This document describes the code as it is, unless a
+part is marked as not done.
+
+**State.** The live app runs only against a server on your own machine. Nothing is deployed, and no player can reach it yet.
+
+- **Built:** the landing page; sign-in by emailed code, with Google and by passkey (fingerprint or face); naming a company and waiting for its first week;
+  the notice for a frozen company; the five tabs BRIEF, OPS, MKTS, FIN and ME with their windows; settings, including a complete new start; a list of
+  orders that can be taken back; a layout for wide screens; the help and the tour (`src/help/README.md`); and a preview with sample data.
+- **Not done in the code:** Google's mark on the sign-in button is an empty square, and some figures that the server sends are not shown on any screen yet
+  (listed under "Where the figures of each screen are").
+- **Not done outside the code:** the accounts, domains and settings for Google sign-in and for sending email (see "What the owner sets up for sign-in").
 
 ## Running it on your own machine
 
@@ -21,10 +32,10 @@ sandbox uses port 5173 too, so only one of them can run.
 page finds the new week by itself. With a Postgres in `DATABASE_URL`, `npm run tick -- --watch 60` beside the server runs a week a minute.
 
 **A world with something in it.** The test company of a new world owns nothing. To look at full screens, give `createWorld` (`src/db/worldRows.ts`)
-another world than `newGame`, then `openFirstTick` as `src/server/tick/main.ts` does, and run weeks with `npm run tick -- --watch 1`. Two that do:
-`runBot('Manager', strategies.manager(true), 104, { seed: 2 }).state` has five buildings among computer-run companies, and `fresh({ args: () => [] })` of
+another world than the `newWorld` that the tick job gives it, then `openFirstTick` as `src/server/tick/main.ts` does, and run weeks with `npm run tick -- --watch 1`. Two that do:
+`runBot('Manager', strategies.manager(true), 104, { seed: 2 }).state` has a few buildings of its own among computer-run companies, and `fresh({ args: () => [] })` of
 `tests/orderCases.ts` has eight kinds of building, land, a find, bonds both ways, a share holding and a takeover loan. That file uses Vitest's `expect`,
-so make the world in a throwaway test. What does not last (a course, a survey, automatic bond buying) is quickest sent to `POST /orders`.
+so make the world in a throwaway test, or let `node scripts/help-check.mjs --make-world` do it (its options are at the top of that file). What does not last (a course, a survey, automatic bond buying) is quickest sent to `POST /orders`.
 
 **Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
 be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
@@ -46,7 +57,7 @@ anything else. Signing out leads to the landing page, and SIGN IN there straight
 
 To record again, for another company or after the server's answers have changed, run a development server with a company in it and
 `npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account (the earlier periods of FIN too, kept as `past` in `world.json`), so the files in
-`src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes about a quarter of an hour, as a server lets one
+`src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes a while, as a server lets one
 account ask 120 times a minute. When a window asks for something new, add the question to `scripts/record-sample.ts`.
 
 ## Joining the world
@@ -80,7 +91,8 @@ The pages show only what the server offers. `GET /info`, asked without signing i
 { clock, date: { month, year }, baseRate: 0.0425, companies: 41, signIn: { methods: ["email", "google", "passkey"], remember: true } }
 ```
 
-where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it. `methods` has `google` when its two
+where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it, and `start`, `freezeAfterDays` and `version` as
+well. Before there is a world, `clock`, `date`, `baseRate` and `version` are null and `companies` is 0. `methods` has `google` when its two
 settings are there, and `passkey` unless the game's address is a bare number; on a development server it is `["dev"]`, and `remember` is false.
 
 - **Staying signed in.** `remember` true: a cookie for 30 days from the last visit. False: a cookie that goes with the browser, and a session that ends
@@ -89,7 +101,10 @@ settings are there, and `passkey` unless the game's address is a bare number; on
   existing account signs in to that one; there is one account for each address. `DELETE /account/google` removes the link.
   Begun by somebody who is signed in, it takes only a Google account with the address of their account. Any other, or one linked to another account, gives
   `mismatch`: no account is opened, made or linked, and they stay signed in as they were.
-- **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
+- **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account. After a sign-in in another way the app offers to add one,
+  once for each account in each browser (`door/AddFingerprint.tsx`). The sign-in page shows the fingerprint button only in a browser where one was added.
+  `door/device.ts` remembers both, under `capital-companies-live-door-v1`.
+- **Signing out.** `POST /sign-out` ends this session, and `POST /sign-out/everywhere` every session of the account.
 - `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
 
 **What the page does with them.** `App.tsx` reads `?signin=` once when it opens and takes it out of the address bar (`backFromGoogle`). After `ok` it asks
@@ -118,6 +133,7 @@ to held (`update game.ticks set status = 'held' where number = ...`) and start i
 
 **A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
 
+- `none`: the company runs.
 - `old`: `company.frozen` is set, but without any of the details below. That is a server from before `/rejoin`, which resumes the company with the next week
   once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
 - `frozen`: at least one detail is there, as today's server always sends them. They bring up the button.
@@ -160,11 +176,11 @@ next, and the notice, the line on the Brief and the note in the windows follow i
 
 **To see a freeze**, put the world of `pair()` in `tests/freezeWorld.ts` into a database from a throwaway test, as above, with an account for each founder (`insert
 into game.accounts (id, world_id, founder_id, last_seen_tick)`). A company freezes with the next week when `last_seen_tick` is more than 40 weeks back; set it with the
-server stopped and run `npm run tick -- --now`. Some weeks later its airfields have used up the cash and a tax year has ended, which brings up every row.
+server stopped and run `npm run tick -- --now`. Let more weeks pass to see the rows for its airfields and for taxes.
 
 ## What the owner sets up for sign-in
 
-Nothing of this is done yet, and the emailed code works without it. `<app address>` is where players open the game, `<api address>` where the server
+Nothing of this is done yet. On your own machine the emailed code works without it, as the server writes the code to its log. `<app address>` is where players open the game, `<api address>` where the server
 answers, each `https://` and a host without a path. On the server they are `ALLOWED_ORIGIN` and `API_ADDRESS`.
 
 **Google.** In the Google Cloud console, in a project for the game:
@@ -201,7 +217,7 @@ answers, each `https://` and a host without a path. On the server they are `ALLO
 |---|---|
 | `VITE_API` | Address of the server. Without it `http://localhost:8787` |
 | `VITE_DEV_ACCOUNT` | Test account to sign in as at once |
-| `VITE_DEV_SIGN_IN` | `1` shows the test sign-in even when the server signs in by email. Otherwise it shows only when the server has no sign-in routes |
+| `VITE_DEV_SIGN_IN` | `1` shows the test sign-in even when the server signs in by email. Otherwise it shows only when `GET /info` lists no other way to sign in, as on a development server, or when the server has no sign-in routes |
 
 They end up in the page, where anybody can read them: never put a secret in one.
 
@@ -209,11 +225,16 @@ They end up in the page, where anybody can read them: never put a secret in one.
 
 Nothing from `src/engine`, `src/data`, `src/server` or `src/db` may be in the live app. Players would read the tuning out of it, and it would show
 numbers the server did not send. `vite.live.config.ts` stops the build, and the page in development, when such a file is loaded, also by way of
-another file (`src/app/kit.tsx` loads the engine, so its pieces are copied to `src/live/ui.tsx` and `format.ts`). `tests/liveBundle.test.ts` builds
-the app and looks for names out of the tuning. `import type` is free, and only `src/live/types.ts` uses it on the server's files.
+another file (`src/app/kit.tsx` loads the engine, so its pieces are copied to `src/live/ui.tsx` and `format.ts`). 
+`tests/liveBundle.test.ts` checks three things: that a build which loads a file of `src/engine` is stopped; that the finished live build holds none of a
+list of names and sentences out of the tuning and the engine, and nothing of the sample data; and that the sample build is one file without those names,
+but for what the recording itself contains. The list is a sample of telltale words, not a proof about every number. The stop in the build is what
+covers all files.
 
-Types come from `src/shared/api.ts`, which has no code in it. `tests/db.test.ts` checks that it is only imported with `import type`, and that `src/live`
-imports nothing from the server's folders, types included.
+Types come from `src/shared/api.ts`, which has no code in it (`tests/iface.test.ts` checks that). `src/live/types.ts` and `src/live/frozen.ts` import from it.
+`tests/db.test.ts` checks that it is only imported with `import type` or `export type`, and that `src/live` imports nothing from the server's folders, types included.
+
+Players do get the public rules of the game, numbers included, but from the server and while they are signed in: that is the catalog below.
 
 `src/stock/parts.tsx` holds what both apps draw of the stock targets. Like `src/help` it may import React and nothing else of the game: each app hands it
 the rows, the names and the way to write money.
@@ -239,8 +260,8 @@ place that looks things up in it. What it does not have shows as its id, and a s
 - A line of the Brief leads to the place where it can be put right: the building, FUNDING, TAX, or PRICES, STOCK or LAND under OPS (`placeOf` in `notice.ts`, with the sandbox's rules).
 - `Prefs.notes` is the one switch for the officers' notes. It is in the settings, on BRIEF and on the income statement, and every `ExecRead` goes by it.
 
-**Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
-`/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
+**Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in this is 401 for
+`/clock`, and on a development server 401 for `/dev/claim` once the sign-in page opens, which is how the page finds out whether a test company can be had.
 
 ## The desktop layout
 From 1024 pixels up the page is laid out for a desktop: a bar with the tabs, the clock and the orders on top, the sub-tabs under it, the screen in the centre and one column at the right. Below that width the page is the
@@ -252,8 +273,8 @@ phone's, unchanged.
 - **MKTS, PRICES** adds the week, the volume, our price, our share and "City low–high" (`market.products[].cityRange`, a dash where there is one price everywhere). The last three need 1280 pixels: on a narrower
   page they would cut the names. From 1440 pixels "We bought" stands between the last two (`me.products[id].boughtShare`), and is left out when there is no such figure for any product. Where we took all of it ("only buyer", from 99.95%) it says so in place of 100.0%, in the panel too. The product's panel has the range and what
   we bought, with the change on the month, as lines from 1024 pixels. The phone has none of these; its panel lists the price of each city.
-- **FIN** shows the current period, up to six before it, the last 12 months and each line's part of sales. How many fit depends on the longest figure (`pastFit` in `screens/Fin.tsx`, `roomOf` in `desktop.ts`): six from 1280
-  pixels and three from 1024 on the income statement, and fewer with exact numbers. The period that VERSUS asks for always stays. A line's panel has bars for up to twelve periods, the current one included.
+- **FIN** shows the current period, up to six before it, the last 12 months and each line's part of sales. How many fit depends on the width and the longest figure (`pastFit` in `screens/Fin.tsx`, `roomOf` in `desktop.ts`),
+  so there are fewer on a narrower page and with exact numbers. The period that VERSUS asks for always stays. A line's panel has bars for up to twelve periods, the current one included.
   `past.ts` asks for the earlier periods (`GET /me/statements`) when a statement is opened on a wide page, once per report until the next week. Until they come, and if they do not, the page shows what `GET /me` has,
   without a word about it. A phone never asks.
 - On the Brief, `BriefTables.tsx` stands beside the P&L. Where a text says "Tap", `useTap()` says "Click" on a desktop, and the help does the same with its own texts.
@@ -265,7 +286,7 @@ A plain setting is one value on something the company owns, changed without a wi
 `setting.ts` has the rules and `controls.tsx` the controls (`Step`, `Pick`, `Switch`, `SettingsNote`). Screens use these and never call the server themselves.
 
 - **`SETTINGS`** lists every setting: the order it sends, whose it is, and where the view has its value. One order carries one field, so that the server's
-  replace key puts a later change in the place of the earlier one. Two are sent whole: the peaker reserve with its price, and the shelf price with its markup.
+  replace key puts a later change in the place of the earlier one. Three are sent whole: the peaker reserve with its price, the shelf price with its markup, and the two numbers of a stock target.
 - **Taps** within 600 ms of each other become one order. It goes out at once when the control leaves the page, the page is hidden or the player signs out.
   A typed number goes out on Enter or when the field is left.
 - **Back to the value in force** cancels the waiting order, as does "undo".
@@ -357,14 +378,19 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 ## Where the figures of each screen are
 
-Served for these screens. Used by them so far: `payTaxes`, `bondCall`, `heldBondSale`, `sharesAfter`, `weeks`, `complexity`, `opening.weeks`, `lane.traffic`, `survey.next`, `products[].graded`, `land.offers`,
-`course` and `reset`. The rest waits for its screen. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
+All of this is served. These are not shown on any screen of the live app yet:
+
+- `funding.savingsLeft`, `funding.borrowed[].overdue` and `funding.lineOn`;
+- of a building: `hoursPerUnit`, `space`, `staffHint`, `seatCost`, `climate`, `seasonDemand`, `nextSlotAt`, `results[period].spent`, the machines' `ratedHours`, `wear` and `wearUndone`, and the ground's `soilCare` and `unitCost`;
+- `companies[].summary.opening` and `soFar`; `land.holdings[].empty` and the `idleTax` of finds and offers; `products[id].ask`, `shelf`, `goingShelf` and `lastWeek.margin`; `founder.wealth.companyValue`; `founder.closed`; and the terminals' `levelRoom` of the catalog.
+
+The screens use the rest. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
 Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts`).
 
 - **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
 - **FIN, earlier periods** (own): `GET /me/statements?report=month|quarter|year&back=n` answers `{ report, past }` (`PastStatements`). `past` has statements like those in `me.money.statements`, newest first, so
   `past[0]` is that report's `prior`. `back` is how many: at most, and when left out, 12 months, 8 quarters or 4 years. There are fewer while the company is young; its books keep every month end since they began, and begin
-  again with a new company. They are not in `GET /me` because they would add about 20 KB to it. Only the asker's own; other companies' earlier periods are not served.
+  again with a new company. They are not in `GET /me`, to keep that answer small. Only the asker's own; other companies' earlier periods are not served.
 - **FUNDING** (own): `funding.savingsLeft` (what household savings still have for new bonds and shares this week), `funding.borrowed[].overdue`,
   `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held,
   `payTaxes` (due, cash after, what is short); `newShares`, `ownShareSale` and `tender` have `sharesAfter`, all shares there are afterwards.
@@ -410,4 +436,4 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
 3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, a setting in `me.waiting`, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts tests/liveBuild.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live`, which runs every test file whose name begins with `live`.

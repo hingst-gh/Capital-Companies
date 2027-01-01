@@ -6,7 +6,7 @@ import {
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { rideCap, strategies } from '../src/engine/bots.ts';
-import { founderNetWorth } from '../src/engine/company.ts';
+import { founderNetWorth, furtherStepLoad } from '../src/engine/company.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 
 const rich = { personalCash: 900_000_000_00, injection: 800_000_000_00 };
@@ -92,7 +92,7 @@ describe('the Complexity cap grows with the founder', () => {
 });
 
 describe('what each kind of growth weighs', () => {
-  it('discounts repeats of one type, charges a little for a product of the same kind and a lot for a new step', () => {
+  it('discounts repeats of one type, charges something for another specialization and a lot for another building type', () => {
     const footprint = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); return complexity(g).parts; };
     // Buildings under construction have no crew yet, so only buildings and what they make count here.
     const one = footprint(['F18']);
@@ -101,15 +101,25 @@ describe('what each kind of growth weighs', () => {
     expect(two.vertical).toBe(0);
     // A restaurant is another product of the same kind as a cafe, in the same industry.
     const sameKind = footprint(['F18', 'F19']);
-    expect(sameKind.vertical).toBeCloseTo(K.cuPerExtraRecipe, 9);
+    expect(sameKind.vertical).toBeCloseTo(K.cuPerExtraSpecialization, 9);
     expect(sameKind.footprint).toBeCloseTo(2 * K.cuPerSite, 9);
     // A roastery supplying the cafe is a further step of the chain, still in the same industry.
     const chain = footprint(['F12', 'F18']);
-    expect(chain.vertical).toBeCloseTo(K.cuPerExtraKind, 9);
-    expect(chain.vertical).toBeGreaterThan(4 * sameKind.vertical);
+    expect(chain.vertical).toBeCloseTo(K.cuPerExtraBuildingType, 9);
+    expect(chain.vertical).toBeGreaterThan(2 * sameKind.vertical);
     // A store from another industry adds the step and the spread across industries.
     const mixed = footprint(['F15', 'C3']);
-    expect(mixed.vertical).toBeCloseTo(K.cuPerExtraKind * (1 + K.cuSectorPenalty), 9);
+    expect(mixed.vertical).toBeCloseTo(K.cuPerExtraBuildingType * (1 + K.cuSectorPenalty), 9);
+    // Parts and the devices made of them come out of one type of plant, and still count as two steps.
+    expect(footprint(['T5', 'T9']).vertical).toBeCloseTo(K.cuPerExtraBuildingType + K.cuPerExtraSpecialization, 9);
+  });
+  it('charges more for each production step after the second', () => {
+    const vertical = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); return complexity(g).parts.vertical; };
+    expect(vertical(['F12', 'F18'])).toBeCloseTo(K.cuPerExtraBuildingType, 9);
+    expect(vertical(['F4', 'F12', 'F18'])).toBeCloseTo(2 * K.cuPerExtraBuildingType + K.cuFurtherStepRise, 9);
+    expect([furtherStepLoad(1), furtherStepLoad(2), furtherStepLoad(3), furtherStepLoad(4)]).toEqual([0, 0, K.cuFurtherStepRise, 3 * K.cuFurtherStepRise]);
+    // Three building types at one step are not a chain, and pay only for the types.
+    expect(vertical(['F18', 'C3', 'C4'])).toBeLessThan(vertical(['F4', 'F12', 'F18']));
   });
   it('fits five small buildings of one type under a new founder\'s cap, a plant with its store too, and not a full chain', () => {
     const ratio = (ids: ProductId[]) => { const g = newGame(1, rich); for (const r of ids) build(g, r); advance(g, K.buildTicks + 2); return complexity(g).ratio; };

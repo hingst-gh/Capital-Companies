@@ -3,7 +3,7 @@
  * Usage: npm run playtest:reset -- [policy] [realMonths] [span]
  *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
  *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
- * Environment: LOAD (three-tier load set, for example 8,3,0.75), WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
+ * Environment: TARGET (share of the cap to run at, for example 0.7 or 1.25), LOAD (three-tier load set, for example 8,3,0.75), WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
  * hold the cap, SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
@@ -19,14 +19,17 @@ const every = process.argv[2] ?? 'never', T = Math.round(Number(process.argv[3] 
 // LOAD=type,specialization,product tries a three-tier load set in place of today's charge per kind and per product.
 if (env.LOAD) {
   const [type, spec, product] = env.LOAD.split(',').map(Number);
-  Object.assign(K, { cuPerExtraKind: 0, cuPerExtraRecipe: 0, cuPerExtraBuildingType: type, cuPerExtraSpecialization: spec, cuPerExtraProduct: product });
+  Object.assign(K, { cuPerExtraBuildingType: type, cuPerExtraSpecialization: spec, cuPerExtraProduct: product });
 }
 const stores = env.STORES !== '0', quiet = false;
 const even = { workforce: span, footprint: span, vertical: span };
 const cash = env.CASH ? Number(env.CASH) * 100 : restartAllowance(even);
 const s = newGame(Number(env.SEED ?? 1), { personalCash: cash, injection: cash - 60_000_00, spans: span, stockBySales: true });
 const inner = strategies.founder((id) => stores || !isStore(id));
-const bot = env.PAD === '0' ? inner : rideCap(inner, false);
+const plain = env.PAD === '0' ? inner : rideCap(inner, false);
+// TARGET: the share of the cap the founder aims to run at (1 is the edge; 0.7 coasts, 1.25 runs well over it).
+const target = Number(env.TARGET ?? 1);
+const bot = (x: typeof s) => { const cap = K.cuCap; K.cuCap = cap * target; try { plain(x); } finally { K.cuCap = cap; } };
 const usd = (c: number) => '$' + Math.round(c / 100000).toLocaleString() + 'k';
 const mo = (t: number) => (t / 120).toFixed(2);
 let reached = -1, runStart = 0, fails = 0; const log: string[] = [];

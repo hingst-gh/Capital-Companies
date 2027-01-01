@@ -389,10 +389,10 @@ describe('what goes with the old product', () => {
 });
 
 describe('the load charge', () => {
-  /** Total load and its part for running tall, as the version before these settings counted them. */
+  /** Total load and its part for running several things, pinned so a change to the weights is a deliberate one. */
   const BEFORE: [ProductId[], number, number][] = [
-    [['F18'], 5.4, 0], [['F18', 'F18', 'M17'], 25.725, 8.4], [['M22', 'M10', 'F12', 'C3', 'F18'], 59.18, 20.9], [['F1', 'F10', 'F15', 'C3'], 50.4, 25.2],
-    [['M1', 'M4', 'M22', 'C5', 'M28', 'E3'], 85.03, 36.85], [['T13', 'K1', 'T11', 'R7', 'M10', 'M10', 'F2'], 96, 40.2],
+    [['F18'], 5.4, 0], [['F18', 'F18', 'M17'], 25.725, 8.4], [['M22', 'M10', 'F12', 'C3', 'F18'], 77.88, 39.6], [['F1', 'F10', 'F15', 'C3'], 66.15, 40.95],
+    [['M1', 'M4', 'M22', 'C5', 'M28', 'E3'], 118.58, 70.4], [['T13', 'K1', 'T11', 'R7', 'M10', 'M10', 'F2'], 126.6, 70.8],
   ];
   it('is what it was', () => {
     for (const [ids, total, vertical] of BEFORE) { const c = E.complexity(world(ids)); expect(c.total).toBeCloseTo(total, 9); expect(c.parts.vertical).toBeCloseTo(vertical, 9); }
@@ -403,12 +403,13 @@ describe('the load charge', () => {
     expect(E.complexity(s).parts.vertical).toBe(was);
   });
   it('has a setting for each further product, specialization and building type, which adds its count times its value', () => withShared({ F13: 'F12' }, () => {
-    // Six products, one of them twice: five specializations in three building types, in one industry.
+    // Six products, one of them twice: five specializations in three building types, in one industry. The food plants work at two
+    // production steps, so building types count four times.
     const s = world(['F12', 'F13', 'F15', 'F12', 'F18', 'F19', 'F7']), was = E.complexity(s).parts.vertical, k = K as unknown as Record<string, number>;
-    for (const [name, count] of [['cuPerExtraProduct', 1], ['cuPerExtraSpecialization', 2], ['cuPerExtraBuildingType', 2]] as const) {
-      expect(k[name]).toBe(0);
-      k[name] = 7;
-      try { expect(E.complexity(s).parts.vertical - was, name).toBeCloseTo(7 * count, 9); } finally { k[name] = 0; }
+    for (const [name, count] of [['cuPerExtraProduct', 1], ['cuPerExtraSpecialization', 2], ['cuPerExtraBuildingType', 3]] as const) {
+      const set = k[name];
+      k[name] = set + 7;
+      try { expect(E.complexity(s).parts.vertical - was, name).toBeCloseTo(7 * count, 9); } finally { k[name] = set; }
     }
     expect(E.complexity(s).parts.vertical).toBe(was);
   }));

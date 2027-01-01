@@ -264,20 +264,18 @@ export const K = {
   /** Every building after the first of one type weighs this share of the first (running wide). */
   cuSiteRepeat: 0.5,
   cuPerFte: 3,
-  /** Each further kind of facility, by the product's tier: farm or mine, utility, materials, finished goods, store or office. */
-  cuPerExtraKind: 8,
-  /** Each further product inside a kind the company already runs. */
-  cuPerExtraRecipe: 1.5,
   /**
-   * Three more charges by the levels of src/data/shells.ts, on top of the two above. All three are PLACEHOLDERS at 0 until the owner picks
-   * values: meant to rise from step to step, so that more products add up slowly, more specializations count, and more building types count a lot.
+   * Running several things weighs by the levels of src/data/shells.ts, more at each level: a further product adds up slowly, a further
+   * specialization counts, and a further building type counts a lot.
    */
   /** Each further product inside a specialization the company already runs: its products less its specializations. */
-  cuPerExtraProduct: 0,
+  cuPerExtraProduct: 0.75,
   /** Each further specialization inside a building type the company already runs: its specializations less its building types. */
-  cuPerExtraSpecialization: 0,
-  /** Each building type after the first. */
-  cuPerExtraBuildingType: 0,
+  cuPerExtraSpecialization: 3,
+  /** Each building type after the first. A type that works at two production steps (parts and the goods made of them) counts once for each. */
+  cuPerExtraBuildingType: 8,
+  /** Each production step after the second costs this much more than the step before it, so a whole chain weighs far more than its parts. */
+  cuFurtherStepRise: 4,
   cuSectorPenalty: 0.05,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,

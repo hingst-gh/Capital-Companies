@@ -18,7 +18,7 @@ import { borrow, inject, payDividend, repay } from './actions.ts';
 import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
 import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
-import { complexity, creditAssets, creditAvailable, laborValueAt } from './company.ts';
+import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
 import { computerRun, creditView, debtOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
 import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
@@ -622,9 +622,9 @@ export interface AutoCreditView {
   /** Last week: buying cut for lack of cash, credit drawn for what automations bought, and credit drawn for what had to be paid. Null before a week has passed under a limit. */
   lastWeek: { short: number; auto: number; fixed: number } | null;
 }
-/** The limit on what automations may borrow and how it is doing (see `setAutoCredit`). */
-export function autoCreditView(s: GameState): AutoCreditView {
-  const allowed = s.autoCredit ?? null, w = s.creditWeek, owed = -s.ledger.revolver || 0, lineFree = creditAvailable(s), drawn = Math.min(w?.owed ?? 0, owed);
+/** The limit on what automations may borrow and how it is doing (see `setAutoCredit`), or how it would be under another limit. The limit is on all that is owed on the line, whoever drew it. */
+export function autoCreditView(s: GameState, limit: number | null = s.autoCredit ?? null): AutoCreditView {
+  const allowed = limit, w = s.creditWeek, owed = -s.ledger.revolver || 0, lineFree = creditAvailable(s), drawn = Math.min(w?.owed ?? 0, owed);
   return { allowed, drawn, used: allowed ? drawn / allowed : null, left: allowed === null ? lineFree : Math.min(lineFree, Math.max(0, allowed - owed)), owed, lineFree, lastWeek: w ? { short: w.short, auto: w.auto, fixed: w.fixed } : null };
 }
 
@@ -814,4 +814,22 @@ export function buyOffer(s: GameState, seller: number, id: number, opts: Paying 
 export function askPreview(s: GameState, id: number, price: number): { refusal: string | null; paid: number; fee: number; gain: number } {
   const p = s.plots?.find((x) => x.id === id), paid = p?.cost ?? 0, fee = p?.find?.fee ?? 0;
   return { refusal: askForPlot(landTrial(s), id, price), paid, fee, gain: price - paid - fee };
+}
+
+// --- OPS, a founder's first days -------------------------------------------------------------------------------------
+export interface StartStep { id: 'rules' | 'source' | 'finish' | 'sale'; text: string; done: boolean }
+/**
+ * The first steps of a company and which are done, as far as its books tell. That Source Now was used is not recorded while it is free, so
+ * the second step is done once any goods or machines have come in, in whichever way.
+ */
+export function startSteps(s: GameState): StartStep[] {
+  const has = (o: object | undefined): boolean => !!o && Object.keys(o).length > 0, sold = s.ledger.revenue !== 0;
+  const rules = has(s.buyLimits) || has(s.parByType) || s.facilities.some((f) => !usesMachines(f.recipe) || (f.machineWant ?? 0) > 0);
+  const sourced = sold || !!s.ahead?.length || Object.values(s.inv).some((h) => (h?.qty ?? 0) > 0) || s.facilities.some((f) => machineCount(f) > 0);
+  return [
+    { id: 'rules', text: 'say what your buildings may buy', done: s.facilities.length > 0 && rules },
+    { id: 'source', text: 'source your buildings', done: sourced },
+    { id: 'finish', text: 'finish a building', done: s.facilities.some((f) => f.buildTicksLeft === 0) && s.facilities.every((f) => f.buildTicksLeft === 0) },
+    { id: 'sale', text: 'make your first sale', done: sold },
+  ];
 }

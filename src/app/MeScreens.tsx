@@ -9,7 +9,7 @@ import type { GameState, Span } from '../engine/index.ts';
 import { CompanyButton } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
 import { DividendWindow, SellSharesWindow } from './Funding.tsx';
-import { Chev, Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, ShareStepper, Stepper, Strip, Table, To, Window, briefName, count, fewShares, gradeTone, many, manyShares, money, niceStep, one, partText, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
+import { Chev, Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, ShareStepper, Stepper, Strip, Table, To, Window, briefName, count, fewShares, gradeTone, many, manyShares, money, niceStep, one, partText, pct, price, rate, shares, short, timeLeft, usd, usePay } from './kit.tsx';
 import type { Act, Cell, KitPrefs, SetUi } from './kit.tsx';
 
 const TABS = ['WEALTH', 'INVEST', 'SKILLS', 'RESET'];
@@ -184,7 +184,8 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
   const limit = side === 'buy' ? base.weekLeft : base.held, step = niceStep(Math.max(base.most, 1)), mostDollars = side === 'buy' ? Math.floor(base.mostCash / 100) : Math.ceil(base.mostCash / 100), n = by === 'money' ? (side === 'sell' && dollars === mostDollars ? base.most : E.sharesForMoney(s, company, dollars * 100, side)) : typed ?? Math.min(base.most, step * 10);
   // A takeover is worked out on a copy of the whole realm, so only when something it depends on has changed.
   const p = useMemo(() => E.shareOrderPreview(s, company, n, side), [s, s.tick, s.personal.cash, s.ledger.cash, s.ledger.revolver, base.held, base.weekLeft, company, n, side]);
-  const t = p.takeover, name = briefName(E.companyNameOf(s)), over = p.partAfter > 0.5, buy = side === 'buy';
+  // A takeover is paid by the company: from cash, then the credit line, then a loan of its own.
+  const t = p.takeover, pay = usePay(s, t?.bill ?? 0, { funds: t ?? { cashShort: 0, creditAvailable: 0, canIssueBond: false }, loan: t?.loan }), name = briefName(E.companyNameOf(s)), over = p.partAfter > 0.5, buy = side === 'buy';
   const refusal = n <= 0 ? (base.most > 0 ? (by === 'money' ? 'Enter a larger amount' : 'Enter a number of shares') : E.shareOrderPreview(s, company, 1, side).refusal ?? p.refusal) : p.refusal;
   const past = `Past 50% ${name} takes it over. Its founder is paid in cash, ${pct(F.controlPremium, 0)} above the market value, and all other shares become shares of ${name}.`;
   if (!row) return null;
@@ -192,7 +193,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
     <Window title={`${p.name} · shares`} cue="trades at once" onClose={onClose} strip={<Strip cells={[
       ['Price', row.worthless ? 'none' : price(row.price), row.yearChange === null ? 'no year yet' : `${pct(row.yearChange, 1, true)} year`, row.yearChange === null ? '' : gainTone(row.yearChange)], ['Run by', row.runBy === 'computer' ? 'computer' : row.runBy === 'you' ? 'you' : 'a player', `rated ${row.gradeName}`],
       ['You hold', partText(p.partBefore), fewShares(p.held)], ['After', partText(p.partAfter), over ? 'over half' : fewShares(p.heldAfter), over ? 'amber' : '', over ? 'amber' : ''],
-    ]} />} confirm={{ label: t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${manyShares(n).toUpperCase()}`, refusal, run: () => doing(act, onClose)(buy ? E.buyShares(s, company, n, { confirmTakeover: p.crossesControl }) : E.sellShares(s, company, n)) }}>
+    ]} />} confirm={{ label: t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${manyShares(n).toUpperCase()}`, refusal, pay, run: () => doing(act, onClose)(buy ? E.buyShares(s, company, n, { confirmTakeover: p.crossesControl, credit: pay.credit }) : E.sellShares(s, company, n)) }}>
       <div style={{ padding: '7px 0 2px' }}><Choice label="Side" value={side} set={(x) => { setSide(x); setTyped(null); }} options={SIDES} /></div>
       <div style={{ padding: '4px 0 2px' }}><Choice label="Order by" value={by} set={setBy} options={[['shares', 'BY SHARES'], ['money', 'BY AMOUNT']]} /></div>
       {by === 'shares' ? <ShareStepper label={buy ? 'Shares to buy' : 'Shares to sell'} note={buy ? `${shares(base.weekLeft)} left this week (${pct(F.buyPerTick, 0)})` : `you hold ${shares(p.held)}`} value={n} set={setTyped} step={step} max={limit} most={base.most} />

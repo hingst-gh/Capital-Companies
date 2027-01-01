@@ -5,7 +5,7 @@ import { LAND, homeDistrict } from '../data/land.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Plot, Tenure } from '../engine/index.ts';
-import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, short, usd } from './kit.tsx';
+import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, short, usd, usePay, useSpend } from './kit.tsx';
 import type { Act, Cell } from './kit.tsx';
 
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
@@ -105,7 +105,7 @@ function AskWindow({ s, plot, r, act, onClose }: { s: GameState; plot: Plot; r: 
 }
 /** The round that came back: take any of the finds, and the rest go on the public list. */
 function ReviewWindow({ s, act, finds, onClose }: { s: GameState; act: Act; finds: E.FindRow[]; onClose: () => void }) {
-  const [picked, setPicked] = useState<Record<number, Tenure>>({}), takes = finds.flatMap((f) => (picked[f.id] ? [{ id: f.id, tenure: picked[f.id] }] : [])), q = E.reviewPreview(s, takes), f = finds[0];
+  const [picked, setPicked] = useState<Record<number, Tenure>>({}), takes = finds.flatMap((f) => (picked[f.id] ? [{ id: f.id, tenure: picked[f.id] }] : [])), bare = E.reviewPreview(s, takes), pay = usePay(s, E.reviewCost(s, takes), { funds: bare }), q = pay.need > 0 ? E.reviewPreview(s, takes, { credit: pay.need }) : bare, f = finds[0];
   if (!f) return null;
   // A round is one search of one city, but a save from before rounds can hold several.
   const mixed = finds.some((x) => x.product !== f.product || x.city !== f.city);
@@ -113,7 +113,7 @@ function ReviewWindow({ s, act, finds, onClose }: { s: GameState; act: Act; find
   return (
     <Window title={mixed ? 'Survey finds' : `${f.name}, ${f.cityName}`} cue={many(finds.length, 'find')} onClose={onClose} strip={<Strip cells={[
       ['Buy one', mixed ? '–' : money(f.claimCost), mixed ? 'see below' : 'land price'], ['Rent one', mixed ? '–' : money(f.claimRent), mixed ? 'see below' : 'a week'], ['You take', String(takes.length), `of ${finds.length}`], ['Paid now', money(q.cost), 'for land'],
-    ]} />} confirm={{ label: takes.length ? `TAKE ${takes.length}, PASS ON ${q.passed}` : 'PASS ON ALL', refusal: q.refusal, run: () => doing(act, onClose)(E.reviewSurvey(s, takes)) }}>
+    ]} />} confirm={{ label: takes.length ? `TAKE ${takes.length}, PASS ON ${q.passed}` : 'PASS ON ALL', refusal: q.refusal, pay, run: () => doing(act, onClose)(E.reviewSurvey(s, takes, { credit: pay.credit })) }}>
       {finds.map((x) => (
         <Setting key={x.id} label={<>{mixed && `${x.name}, ${x.cityName} · `}Grade <span className="good">{pct(x.grade, 0)}</span></>} note={`${x.deposit === null ? 'farmland' : `deposit ${pct(x.deposit, 0)} of average`}${mixed ? ` · ${money(x.claimCost)} or ${money(x.claimRent)} a week` : ''}`}>
           <Choice label={`Find of grade ${pct(x.grade, 0)}`} value={picked[x.id] ?? 'pass'} options={options} set={(v) => { const next = { ...picked }; if (v === 'pass') delete next[x.id]; else next[x.id] = v; setPicked(next); }} />
@@ -129,12 +129,18 @@ function ReviewWindow({ s, act, finds, onClose }: { s: GameState; act: Act; find
     </Window>
   );
 }
+/** Why something cannot be bought, other than for money: how to pay is asked when the button is pressed. */
+function refusedFor(s: GameState, cost: number, why: (credit: number) => string | null): string | null {
+  const f = E.payCheck(s, cost);
+  return f.cashShort > f.creditAvailable ? null : why(f.cashShort);
+}
 function ListedPanel({ s, f, act, onClose }: { s: GameState; f: E.FindRow; act: Act; onClose: () => void }) {
-  const short = E.listedRefusal(s, f.id, 'buy'), done = doing(act, onClose);
+  const spend = useSpend(s, act), short = refusedFor(s, f.claimCost, (credit) => E.listedRefusal(s, f.id, 'buy', { credit })), done = doing(act, onClose);
+  const buy = () => spend({ title: `Buy land for ${f.name}`, label: 'BUY', cost: () => E.landView(s, f.city).listed.find((x) => x.id === f.id)?.claimCost ?? f.claimCost, run: (credit) => E.takeListed(s, f.id, 'buy', { credit }), done: onClose });
   return (
     <Panel title={`${f.name}, ${f.cityName}`} cue={`${f.weeksLeft} wk on the list`} onClose={onClose} foot={<>
       {LAND.allowRent && <button className="btn" onClick={() => done(E.takeListed(s, f.id, 'rent'))}>RENT IT</button>}
-      {LAND.allowBuy && <button className="btn go" disabled={!!short} onClick={() => done(E.takeListed(s, f.id, 'buy'))}>BUY IT</button>}</>}>
+      {LAND.allowBuy && <button className="btn go" disabled={!!short} onClick={buy}>BUY IT</button>}</>}>
       <Ln label="Grade" tone="good">{pct(f.grade, 0)}</Ln>{f.deposit !== null && <Ln label="Deposit, against an average one">{pct(f.deposit, 0)}</Ln>}
       <Ln label="Land it takes">{area(f.units)} units of {E.DISTRICT_NAMES[homeDistrict(f.product)]}</Ln>
       <Ln label="To buy it">{usd(f.claimCost)}</Ln><Ln label="Or to rent it">{usd(f.claimRent)} a week</Ln><Empty tax={f.idleTax} />
@@ -143,9 +149,9 @@ function ListedPanel({ s, f, act, onClose }: { s: GameState; f: E.FindRow; act: 
   );
 }
 function OfferPanel({ s, o, act, onClose }: { s: GameState; o: E.OfferRow; act: Act; onClose: () => void }) {
-  const short = E.offerRefusal(s, o.seller, o.id);
+  const spend = useSpend(s, act), short = refusedFor(s, o.ask, (credit) => E.offerRefusal(s, o.seller, o.id, { credit }));
   return (
-    <Panel title={`${o.find || o.districtName}, ${o.cityName}`} cue="sold by a company" onClose={onClose} foot={<button className="btn go" disabled={!!short} onClick={() => doing(act, onClose)(E.buyOffer(s, o.seller, o.id))}>BUY IT · {usd(o.ask)}</button>}>
+    <Panel title={`${o.find || o.districtName}, ${o.cityName}`} cue="sold by a company" onClose={onClose} foot={<button className="btn go" disabled={!!short} onClick={() => spend({ title: `Buy land in ${o.cityName}`, label: 'BUY', cost: () => o.ask, run: (credit) => E.buyOffer(s, o.seller, o.id, { credit }), done: onClose })}>BUY IT · {usd(o.ask)}</button>}>
       {o.grade !== null && <Ln label="Grade" tone="good">{pct(o.grade, 0)}</Ln>}{o.deposit !== null && <Ln label="Deposit, against an average one">{pct(o.deposit, 0)}</Ln>}
       <Ln label="Land">{area(o.units)} units of {o.districtName}</Ln><Ln label="Worth as plain land">{usd(o.worth)}</Ln>
       <Empty tax={o.idleTax} weeks={o.weeksLeft ?? undefined} />
@@ -155,11 +161,11 @@ function OfferPanel({ s, o, act, onClose }: { s: GameState; o: E.OfferRow; act: 
 }
 function SurveyWindow({ s, act, start, onClose }: { s: GameState; act: Act; start: number; onClose: () => void }) {
   const options = E.landView(s, start).survey.options, crops = options.filter((o) => E.isCrop(o.product)), rest = options.filter((o) => !E.isCrop(o.product));
-  const [city, setCity] = useState(start), [id, setId] = useState<ProductId>((crops[0] ?? options[0]).product), [plots, setPlots] = useState(1), limit = E.surveyLimitOf(s), q = E.surveyPreview(s, city, id, plots), crop = E.isCrop(id), average = E.averageReserve(id, 1), cities = s.cities ?? [], here = cities[city]?.name ?? '';
+  const [city, setCity] = useState(start), [id, setId] = useState<ProductId>((crops[0] ?? options[0]).product), [plots, setPlots] = useState(1), limit = E.surveyLimitOf(s), bare = E.surveyPreview(s, city, id, plots), pay = usePay(s, bare.cost, { funds: bare }), q = pay.need > 0 ? E.surveyPreview(s, city, id, plots, { credit: pay.need }) : bare, crop = E.isCrop(id), average = E.averageReserve(id, 1), cities = s.cities ?? [], here = cities[city]?.name ?? '';
   return (
     <Window title="Order a survey" cue={`company cash ${usd(s.ledger.cash)}`} onClose={onClose} strip={<Strip cells={[
       ['Costs', money(q.cost), many(plots, 'plot')], ['Takes', `${q.weeks} wk`, 'to finish'], ['Grade', `to ${pct(q.grade[1], 0)}`, `from ${pct(q.grade[0], 0)}`], ['Land', one(q.land.units), 'units a find'],
-    ]} />} confirm={{ label: `SURVEY ${here.toUpperCase()} · ${usd(q.cost)}`, refusal: q.refusal, run: () => doing(act, onClose)(E.surveyLand(s, city, id, plots)) }}>
+    ]} />} confirm={{ label: `SURVEY ${here.toUpperCase()} · ${usd(q.cost)}`, refusal: q.refusal, pay, run: () => doing(act, onClose)(E.surveyLand(s, city, id, plots, { credit: pay.credit })) }}>
       <Stepper label="Plots in this round" note={q.next === undefined ? `${limit} at most` : `one more costs ${usd(q.next)}`} value={plots} set={setPlots} step={1} min={1} max={limit} typed={false} width={44} />
       <div className="set"><label htmlFor="survey-for" style={{ flex: 1, fontWeight: 500 }}>Look for</label>
         <select id="survey-for" className="inp" style={{ width: 220 }} value={id} onChange={(e) => setId(e.target.value as ProductId)}>

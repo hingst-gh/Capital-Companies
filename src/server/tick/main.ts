@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { openDb } from '../../db/client.ts';
-import { migrate } from '../../db/migrate.ts';
+import { migrate, migrationRefusal } from '../../db/migrate.ts';
 import { openFirstTick } from '../../db/ticks.ts';
 import { createWorld } from '../../db/worldRows.ts';
 import { newWorld } from '../../engine/world.ts';
@@ -61,6 +61,9 @@ try {
       await openFirstTick(db, worldId, nextTimes(now(), new Date(0), weekMs, opts.minLeadMs!));
     }
   }
+  // A newer database is let pass: between the migrations of a new version and its tick job, the old one still has weeks to resolve.
+  const refused = await migrationRefusal(db, { newer: 'ok' });
+  if (refused) throw new Error(refused);
   let run: TickRun;
   // The first of the short weeks starts at once: the open one may have the times of the real timetable.
   run = await runTick(db, now, seconds === null ? opts : { ...opts, waitUntil: null });

@@ -7,6 +7,7 @@
  */
 import { parseArgs } from 'node:util';
 import { openDb } from '../../db/client.ts';
+import { migrationRefusal } from '../../db/migrate.ts';
 import { Refused, runCommand } from './commands.ts';
 import type { Command } from './commands.ts';
 
@@ -60,8 +61,8 @@ if (typeof asked === 'string') fail(asked);
 else {
   const db = await openDb(process.env.DATABASE_URL ?? fail('Set DATABASE_URL to the database the world is in.'), { max: 1 });
   try {
-    const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('game.rebalances') is not null as ok`);
-    if (!ready.ok) throw new Refused('The database is not up to date. Run: npm run db:migrate');
+    const refused = await migrationRefusal(db);
+    if (refused) throw new Refused(refused);
     console.log((await runCommand(db, asked.command, asked)).text);
   } catch (e) { console.error(e instanceof Refused ? e.message : e); process.exitCode = 1; } finally { await db.close(); }
 }

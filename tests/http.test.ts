@@ -14,7 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accountById, accountsForFounders } from '../src/db/accounts.ts';
 import { openPg, pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
-import { migrate } from '../src/db/migrate.ts';
+import { migrate, shippedMigrations } from '../src/db/migrate.ts';
 import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, writeWorld } from '../src/db/worldRows.ts';
@@ -573,6 +573,17 @@ describe('what the host asks', () => {
     clock += 2_000;
     await plainText('/ready', of);
     expect(asked).toBe(2);
+  });
+  it('is not ready on a database that lacks a migration, or has one this version does not know', async () => {
+    const of = make({}), last = shippedMigrations().at(-1)!;
+    await raw.query('delete from public.schema_migrations where name = $1', [last]);
+    expect(await plainText('/ready', of)).toEqual([503, `not ready: The database is not up to date: ${last} has not run. Run: npm run db:migrate`]);
+    await raw.query(`insert into public.schema_migrations (name, sha256) values ($1, 'x'), ('999_later.sql', 'x')`, [last]);
+    clock += 2_000;
+    expect(await plainText('/ready', of)).toEqual([503, expect.stringMatching(/^not ready: The database is newer .*999_later\.sql/)]);
+    await raw.query(`delete from public.schema_migrations where name = '999_later.sql'`);
+    clock += 2_000;
+    expect(await plainText('/ready', of)).toEqual([200, 'ok']);
   });
   it('says when the database is away, and nothing about why', async () => {
     let up = false;

@@ -733,6 +733,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
 - [x] Requests and trades on a copy that shares every company they do not touch (`tryOn`), the same to the byte as a full copy and a full write (`tests/sealedWorld.test.ts`), and `--arrive` in the load test
+- [x] The server and the operator's commands start only on a database that has had exactly the migrations they come with, and `GET /ready` says so too; the tick job refuses one that is behind (`migrationRefusal` in `src/db/migrate.ts`)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [ ] Put it in the cloud
 

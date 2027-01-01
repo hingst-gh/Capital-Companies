@@ -67,12 +67,17 @@ export function realmSiteNeeds(s: GameState): Partial<Record<ProductId, number>>
   return sites;
 }
 
-/** Creates the realm's computer-run companies, sized to cover most of what households want to buy. */
-export function seedRivals(s: GameState): void {
+/**
+ * Creates the realm's computer-run companies, sized to cover most of what households want to buy. In a realm that people play in already
+ * (an operator's economy reset), `made` is what their companies make of each product in a week, in milli-units: the new ones leave that to
+ * them, but make at least a fifth of what is needed, so that every product has a price set by sales.
+ */
+export function seedRivals(s: GameState, made: Partial<Record<ProductId, number>> = {}): void {
   const T = tunedRecipes();
   const econ = economyOf(s);
   const blocks: { id: ProductId; city: number; count: number }[] = [];
   const sites = realmSiteNeeds(s);
+  for (const id of ALL_PRODUCT_IDS) if (sites[id] && made[id]) sites[id] = Math.max(sites[id] / 5, sites[id] - made[id] / T[id].capacityMilli);
   for (const id of ALL_PRODUCT_IDS) {
     const n = sites[id] ?? 0;
     if (n <= 0) continue;
@@ -128,7 +133,7 @@ export function seedRivals(s: GameState): void {
       rivals.push(c);
     });
   }
-  s.rivals = rivals;
+  s.rivals = [...(s.rivals ?? []).filter((c) => !c.ai), ...rivals];
   // Their hires come out of the "other employers" block, so the realm starts with the same jobless rate.
   s.otherJobs = (s.cities ?? []).map((city) => {
     const jobs = [0, 0, 0];

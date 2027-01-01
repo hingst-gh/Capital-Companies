@@ -11,19 +11,28 @@ import { lockNames, WORLD_LOCK } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
 import { assertCapitalConserved } from '../../engine/capital.ts';
 import { assertSound } from '../../engine/guard.ts';
-import { companiesOf, humansOf } from '../../engine/realm.ts';
+import { cloneWorld, companiesOf, humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { newWorld } from '../../engine/world.ts';
-import { clearWorld, copyInfo, detachPlayers, listCopies, lookAtCopy, openTimes, openWeek, restoreCopy, saveCopy, worldHash } from './copies.ts';
+import { RECIPES } from '../../data/recipes.ts';
+import type { ProductId } from '../../data/recipes.ts';
+import { dropRebalance, emptyPlan, planRebalance, rebalanceOf, rebalanceStep, seedOf, startRebalance } from '../tick/rebalance.ts';
+import type { RebalancePlan } from '../tick/rebalance.ts';
+import { clearWorld, copyInfo, detachPlayers, listCopies, lookAtCopy, openTimes, openWeek, restoreCopy, saveCopy, worldHash, worldOfCopy } from './copies.ts';
 import type { CopyInfo } from './copies.ts';
+import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
+import { settingOf, tryOut } from './trial.ts';
 
 /** The command was not carried out, and nothing has changed. The message is for the operator. */
 export class Refused extends Error {}
 export type Command =
   | { do: 'copy save' | 'copy delete'; name: string } | { do: 'copy list' | 'log' }
   | { do: 'copy restore'; name: string; /** What becomes of today's players. Left out, both answers are shown and nothing is done. */ players?: 'keep' | 'detach' }
-  | { do: 'reset players' } | { do: 'reset world'; seed?: number } | { do: 'name'; name: string };
+  | { do: 'reset players' } | { do: 'reset world'; seed?: number } | { do: 'name'; name: string }
+  | { do: 'rebalance'; /** Weeks to spread it over. */ over?: number; seed?: number; /** Weeks the report looks ahead. */ weeks?: number; all?: boolean } | { do: 'rebalance stop' }
+  | { do: 'reset economy'; seed?: number; weeks?: number; all?: boolean }
+  | { do: 'compare'; /** A copy to start from. Without one, the world as it is now. */ name?: string; weeks?: number; with?: 'rebalance' | 'reset economy'; over?: number; seed?: number; set?: string[]; all?: boolean };
 export interface Options { worldId: number; /** The name of the world that is to change. Without it, nothing changes. */ confirm?: string; now?: () => Date }
 export interface Outcome { /** Whether anything was changed. */ done: boolean; text: string; /** The copy that undoes it. */ copy?: string; /** The world's hash afterwards. */ hash?: string }
 
@@ -55,7 +64,7 @@ async function takeWorld(q: Queryable, worldId: number, at: Date): Promise<void>
 }
 
 /** What a command would do. `lines` say so; `apply` does it and adds what there is to say afterwards. Both are made from the same reading of the world. */
-interface Plan { lines: string[]; apply: (q: Queryable) => Promise<string[]> }
+interface Plan { lines: string[]; apply: (q: Queryable) => Promise<string[]>; /** For a dry run alone: who gains and who loses. It takes a while, so it is made once the database is let go. */ report?: () => string }
 interface Change {
   plan: (q: Queryable, at: Date) => Promise<Plan>;
   /** The world stays as it is, so there is nothing to undo. */
@@ -70,12 +79,14 @@ const log = (q: Queryable, worldId: number, at: Date, command: string, tick: num
   q.query('insert into game.operator_log (at, world_id, command, tick, copy_name, summary) values ($1, $2, $3, $4, $5, $6)', [at, worldId, command, tick, copy, lines.join('\n')]);
 
 async function change(db: Db, command: string, { plan, keepsWorld = false }: Change, { worldId, confirm, now = () => new Date() }: Options): Promise<Outcome> {
-  if (confirm === undefined) return db.tx(async (q) => {
-    await q.query('set transaction isolation level repeatable read, read only'); // the database itself sees to it that nothing changes
-    const name = await nameOfWorld(q, worldId), { lines } = await plan(q, now());
-    const [closed] = await q.query(`select 1 from game.ticks where world_id = $1 and status = 'closed'`, [worldId]);
-    return { done: false, text: [`${command}, world "${name}": this is what it would do. Nothing has changed.`, ...lines, ...(closed ? [BUSY + '.'] : []), `To do it: add --confirm ${name}`].join('\n') };
-  });
+  if (confirm === undefined) {
+    const { name, lines, report, closed } = await db.tx(async (q) => {
+      await q.query('set transaction isolation level repeatable read, read only'); // the database itself sees to it that nothing changes
+      const name = await nameOfWorld(q, worldId), p = await plan(q, now()), [closed] = await q.query(`select 1 from game.ticks where world_id = $1 and status = 'closed'`, [worldId]);
+      return { name, closed, ...p };
+    });
+    return { done: false, text: [`${command}, world "${name}": this is what it would do. Nothing has changed.`, ...lines, ...(closed ? [BUSY + '.'] : []), ...(report ? ['', report(), ''] : []), `To do it: add --confirm ${name}`].join('\n') };
+  }
   return db.tx(async (q) => {
     const name = await nameOfWorld(q, worldId), at = now();
     if (confirm !== name) throw new Refused(`This world is called "${name}", not "${confirm}". Nothing has changed`);
@@ -193,6 +204,103 @@ function resetWorld(worldId: number, seed = worldId): Change {
   };
 }
 
+const WEEKS = 12;
+function whole(what: string, n: number, least: number, most: number): number {
+  if (!Number.isInteger(n) || n < least || n > most) throw new Refused(`${what} takes a whole number from ${least} to ${most}`);
+  return n;
+}
+/** The seed of the world's map: what was given, or else found out. */
+async function seedFor(q: Queryable, worldId: number, w: GameState, given?: number): Promise<number | null> {
+  if (given !== undefined) { if (seedOf(w, [given]) !== given) throw new Refused(`This world was not made from seed ${given}: its cities lie elsewhere`); return given; }
+  const logs = await q.query<{ summary: string }>(`select summary from game.operator_log where world_id = $1 and command = 'reset world' order by id desc`, [worldId]);
+  return seedOf(w, [...logs.flatMap((l) => { const m = /today's settings, seed (\d+)/.exec(l.summary); return m ? [Number(m[1])] : []; }), worldId]);
+}
+const signed = (n: number, digits = 1): string => `${n > 0 ? '+' : ''}${n.toFixed(digits)}%`;
+const names = (ids: string[]): string => ids.map((id) => RECIPES[id as ProductId].name).join(', ');
+function planLines(w: GameState, p: RebalancePlan): string[] {
+  const out: string[] = [];
+  if (p.people) out.push(`People: ${p.people.map((f, i) => `${['general', 'skilled', 'degreed'][i]} ${signed(100 * (f - 1))}`).join(', ')}, and jobs at other employers with them.`);
+  if (p.jobs) { const n = total(p.jobs.flat()); out.push(`Jobs at other employers: ${n > 0 ? '+' : ''}${n.toLocaleString('en-US')} on ${total(w.otherJobs!.flat()).toLocaleString('en-US')}.`); }
+  p.cities?.forEach((to, i) => {
+    const c = w.cities![i], parts = Object.entries(to.districts).map(([id, d]) => { const has = c.districts?.[id as 'downtown']; return `${id} ${has ? `${has.area.toLocaleString('en-US')} > ` : 'new, '}${d.area.toLocaleString('en-US')} units at ${has ? `${usd(has.base)} > ` : ''}${usd(d.base)}`; });
+    if (to.wageIndex !== undefined) parts.unshift(`wage index ${c.wageIndex} > ${to.wageIndex}`);
+    if (parts.length) out.push(`${c.name}: ${parts.join('; ')}.`);
+  });
+  if (p.ground) out.push(`Ground, size against today: ${Object.entries(p.ground).map(([id, f]) => `${names([id])} ${signed(100 * (f! - 1))}`).join(', ')}.`);
+  if (p.sites) out.push(`Sites of computer-run companies: ${Object.entries(p.sites).map(([id, s]) => `${names([id])} ${s!.from.toLocaleString('en-US')} > ${s!.to.toLocaleString('en-US')}`).join(', ')}. The investors pay for new ones.`);
+  if (p.asks) out.push(`What computer-run companies ask is worked out again for ${p.asks.length} products: ${names(p.asks)}.`);
+  if (p.pressure) out.push(`Held at last week's price for now, and let go over about ten weeks: ${names(Object.keys(p.pressure))}.`);
+  return out;
+}
+const NO_SEED = 'The seed of this world was not found, so what a new world opens with could not be looked at. Give it with --seed.';
+function rebalance(worldId: number, { over = 4, seed, weeks = Math.max(WEEKS, over), all }: Extract<Command, { do: 'rebalance' }>): Change {
+  whole('--over', over, 1, 52); whole('--weeks', weeks, 1, 104);
+  return {
+    plan: async (q) => {
+      const { state } = await readWorld(q, worldId), running = await rebalanceOf(q, worldId);
+      if (running) throw new Refused(`A rebalance is under way: ${running.done} of ${running.weeks} steps are done. Wait for it, or end it with "rebalance stop"`);
+      const from = await seedFor(q, worldId, state, seed), plan = planRebalance(state, from), note = from === null ? [NO_SEED] : [];
+      if (emptyPlan(plan)) return { lines: ['Nothing to do: what this world has saved is what today\'s settings give.', ...note], apply: () => { throw new Refused('There is nothing to rebalance. Nothing has changed'); } };
+      const trial = cloneWorld(state);
+      for (let k = 1; k <= over; k++) { rebalanceStep(trial, plan, k, over); assertSound(trial); }
+      return {
+        lines: [...planLines(state, plan), ...note, `In ${many(over, 'step')}, each just before a week is resolved, from week ${state.tick + 1}. The world itself is as it was until then.`, 'Players keep everything. Buildings keep the value in the books that was paid for them, and land, loans and bonds their terms.'],
+        report: () => tryOut(state, { weeks, all, with: { do: 'rebalance', over, seed: from, plan } }),
+        apply: async (r) => { await startRebalance(r, worldId, plan, over); return []; },
+      };
+    },
+  };
+}
+const stopRebalance = (worldId: number): Change => ({
+  plan: async (q) => {
+    const r = await rebalanceOf(q, worldId);
+    if (!r) throw new Refused('No rebalance is under way');
+    return { lines: [`The rebalance ends after ${r.done} of ${many(r.weeks, 'step')}. What those changed stays.`], apply: async (x) => { await dropRebalance(x, worldId); return []; } };
+  },
+});
+
+function resetEconomy(worldId: number, { seed, weeks = WEEKS, all }: Extract<Command, { do: 'reset economy' }>): Change {
+  whole('--weeks', weeks, 1, 104);
+  return {
+    plan: async (q) => {
+      const { state, saved } = await readWorld(q, worldId), from = await seedFor(q, worldId, state, seed), before = cloneWorld(state), running = await rebalanceOf(q, worldId), hold = playersHold(state), orders = await ordersWaiting(q, worldId);
+      const o = restartEconomy(state, from), { paid } = o;
+      assertSound(state);
+      return {
+        lines: [
+          `Goes: ${many(o.gone, 'computer-run company', 'computer-run companies')} with buildings, stock, shares and bonds, ${many(o.lanes, 'freight lane')} and ${many(o.terminals, 'port or airfield', 'ports and airfields')}.`, `Comes: ${many(o.come, 'new one')}, sized for what players do not make themselves, with ${usd(o.started)} from the investors.`,
+          `Shares and bonds of the old ones are paid at their last price: ${usd(paid.founders)} to founders, ${usd(paid.companies)} to players' companies, ${usd(paid.government)} to the government for founders who went away, ${usd(paid.outside)} to people outside. The investors bring this money in and book it as a loss, with ${usd(o.writtenOff)} they had paid for their own.`,
+          `Cash of the old ones: ${usd(o.lenders)} to lenders, ${usd(o.taxes)} in taxes, ${usd(o.left)} out of the game with the investors.${o.poolTopUp ? ` The investors bring their cash up to what a new world has: ${usd(o.poolTopUp)}.` : ''}`,
+          `Prices, wages and freight start as in a new world. ${from === null ? NO_SEED + ' People stay where they are.' : `${o.moved.toLocaleString('en-US')} people move so that cities are as they opened; ${Math.round(before.popExtra ?? 0).toLocaleString('en-US')} who came for players' companies stay.`}`,
+          `Players keep their ${many(hold.companies, 'company', 'companies')} (${hold.frozen} frozen, which stay so), cash, ${many(hold.buildings, 'building')}, land, finds, skills, debts and lanes. What investors, the government and people outside hold in them stays, and so do ${usd(hold.absenceLoans)} lent while players were away.`,
+          `${many(orders, 'order')} that wait stay. One that buys or sells shares or bonds of an old company is refused when its week comes.`, 'How hard the ground was worked, and finds on the public list, stay: players\' mines depend on them.',
+          ...(running ? [`The rebalance that is under way ends after ${running.done} of ${many(running.weeks, 'step')}: new companies and prices are of today's settings already.`] : []),
+        ],
+        report: () => tryOut(before, { weeks, all, with: { do: 'reset economy', seed: from } }),
+        apply: async (r) => { await dropRebalance(r, worldId); await writeWorld(r, state, saved); return []; },
+      };
+    },
+  };
+}
+
+/** Runs the world, or a copy, twice in memory. Changes nothing, and needs no confirmation. */
+async function compare(db: Db, worldId: number, c: Extract<Command, { do: 'compare' }>): Promise<Outcome> {
+  const over = whole('--over', c.over ?? 4, 1, 52), weeks = whole('--weeks', c.weeks ?? Math.max(WEEKS, c.with === 'rebalance' ? over : 0), 1, 104), settings = (c.set ?? []).map((text) => { const s = settingOf(text); if (typeof s === 'string') throw new Refused(s); return s; });
+  if (!c.with && !settings.length) throw new Refused('Say what to compare: --with rebalance, --with reset-economy, or --set K.<name>=<number>');
+  const { w, seed, running, name } = await db.tx(async (q) => {
+    await q.query('set transaction isolation level repeatable read, read only');
+    const name = await nameOfWorld(q, worldId);
+    if (c.name !== undefined) await needCopy(q, worldId, c.name);
+    const w = c.name === undefined ? (await readWorld(q, worldId)).state : await worldOfCopy(q, worldId, c.name);
+    return { w, name, seed: c.with ? await seedFor(q, worldId, w, c.seed) : null, running: c.name === undefined && await rebalanceOf(q, worldId) };
+  });
+  return { done: false, text: [
+    `Compared from ${c.name === undefined ? `world "${name}"` : `copy "${c.name}"`}, ${worldLine(w)}. Nothing is written.`, ...settings.map((s) => `With ${s.text}.`),
+    ...(c.with ? [`With ${c.with}${c.with === 'rebalance' ? ` over ${many(over, 'week')}` : ''}.`] : []), ...(c.with && seed === null ? [NO_SEED] : []), ...(running ? ['A rebalance is under way in this world. Neither run takes its steps.'] : []), '',
+    tryOut(w, { weeks, all: c.all, settings, with: c.with === 'rebalance' ? { do: c.with, over, seed } : c.with && { do: c.with, seed } }),
+  ].join('\n') };
+}
+
 /** Carries out a command, or shows what it would do. Throws `Refused` when it may not. */
 export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcome> {
   const { worldId, now = () => new Date() } = o;
@@ -225,6 +333,10 @@ export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcom
     case 'copy restore': return change(db, c.do, restore(c.name, c.players, o.confirm !== undefined, worldId), o);
     case 'reset players': return change(db, c.do, resetPlayers(worldId), o);
     case 'reset world': return change(db, c.do, resetWorld(worldId, c.seed), o);
+    case 'reset economy': return change(db, c.do, resetEconomy(worldId, c), o);
+    case 'rebalance': return change(db, c.do, rebalance(worldId, c), o);
+    case 'rebalance stop': return change(db, c.do, stopRebalance(worldId), o);
+    case 'compare': return compare(db, worldId, c);
     case 'name': {
       if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(c.name)) throw new Refused('A world is named with 2 to 40 small letters, digits and hyphens');
       return change(db, c.do, { keepsWorld: true, plan: async (q) => ({

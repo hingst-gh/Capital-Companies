@@ -11,7 +11,7 @@ const VERSUS: HelpStep = { id: 'versus', title: 'Versus', at: ['[aria-label="Ver
 const RATIOS: HelpStep = { id: 'ratios', title: 'The four ratios', at: ['.kpis'],
   what: 'Return on invested capital, operating margin, interest cover and tax rate. They are the same on all three statements.',
   why: 'There is nothing to tap. Each of them is explained on the income statement, under IS.' };
-const NOTES: HelpStep = { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'],
+const NOTES: HelpStep = { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'], only: 'sandbox',
   what: 'The switch for the comments of your officers, for the whole game. This statement has none of its own.',
   why: 'Tap it to hide or show the comments on the other pages, such as those on BRIEF.' };
 const SPLIT: HelpStep = { id: 'split', title: 'BUILDING or PRODUCT', at: ['.panel .seg'],
@@ -23,7 +23,7 @@ const PARTS: HelpStep[] = [
     why: 'Tap a part to go where you can do something about it, such as the building, its prices, or a loan.' },
   { id: 'parts-live', title: 'The largest parts', at: ['.panel > div:nth-child(3)'], only: 'live',
     what: 'What the line is mostly made of, largest first.',
-    why: 'A part with an arrow opens the page that says more, such as FUNDING for a loan. The others are there to read.' },
+    why: 'Tap a part with an arrow to go to the building, the product or the loan it names. The others are there to read.' },
 ];
 const panel = (missing: string): HelpStep => ({ id: 'panel', title: 'About one line', at: ['.panel'], missing,
   what: 'What the line you tapped means, in the words of your finance chief. For most lines, their largest parts are listed too.',
@@ -201,7 +201,7 @@ export const FIN: HelpPage[] = [
         why: 'Tap it to open a window that shows what paying does to your cash. Paying in time keeps the bill from turning into a loan.' },
       { id: 'rules', title: 'How it works', at: ['.body .pad.sub'],
         what: 'The course of a tax year in short: tax builds up, is fixed at the end of the year, and then has to be paid within a time of grace.',
-        why: 'There is nothing to tap. It is one of the notes that EXEC NOTES hides and shows, a switch on BRIEF and on the statements.' },
+        why: 'There is nothing to tap. It is one of the notes that EXEC NOTES hides and shows, a switch on BRIEF and on the income statement.' },
     ],
   },
 ];

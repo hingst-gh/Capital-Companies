@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { districtName, rules } from '../catalog.ts';
 import { usd } from '../format.ts';
+import { row } from '../consequences.ts';
 import { closeLines, laneLines, terminalLines } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { effect, preview } from '../preview.ts';
@@ -27,7 +28,7 @@ export function LaneWindow({ v, mode, a, b, onClose }: Base & { mode: Mode; a: n
 }
 export function CloseLaneWindow({ v, lane: l, onClose }: Base & { lane: Lane }) {
   const p = useAsk(effect('closeLane', { id: l.id }));
-  return <ActionWindow title={`Close ${l.mode === 'sea' ? 'sea' : 'air'} lane, ${cityOf(v, l.a)} – ${cityOf(v, l.b)}`} onClose={onClose} answer={p} danger label="CLOSE THE LANE" order={{ name: 'closeLane', args: { id: l.id } }}><Items items={closeLines(p.figures, 'lane', null)} /></ActionWindow>;
+  return <ActionWindow title={`Close ${l.mode === 'sea' ? 'sea' : 'air'} lane`} cue="cannot be undone" onClose={onClose} answer={p} danger label="CLOSE THE LANE" order={{ name: 'closeLane', args: { id: l.id } }}><Items items={[row('Between', `${cityOf(v, l.a)} – ${cityOf(v, l.b)}`), ...closeLines(p.figures, 'lane', null)]} /></ActionWindow>;
 }
 /** A new port or airfield in a city, or more levels on ours. The price of both comes from one preview, and what the order does to the money from the order itself. */
 export function TerminalWindow({ v, kind, city, onClose, close }: Base & { kind: Terminal['kind']; city: number; /** Opens the window that sells ours. */ close: () => void }) {
@@ -46,5 +47,5 @@ export function TerminalWindow({ v, kind, city, onClose, close }: Base & { kind:
 }
 export function CloseTerminalWindow({ v, terminal: t, onClose }: Base & { terminal: Terminal }) {
   const p = useAsk(effect('closeTerminal', { id: t.id }));
-  return <ActionWindow title={`Close our ${word(t.kind)}, ${cityOf(v, t.city)}`} onClose={onClose} answer={p} danger label={`CLOSE IT · GET ${usd(t.saleValue)}`} order={{ name: 'closeTerminal', args: { id: t.id } }}><Items items={closeLines(p.figures, 'terminal', t.saleValue)} /></ActionWindow>;
+  return <ActionWindow title={`Close our ${word(t.kind)}, ${cityOf(v, t.city)}`} cue="cannot be undone" onClose={onClose} answer={p} danger label={`CLOSE IT · GET ${usd(t.saleValue)}`} order={{ name: 'closeTerminal', args: { id: t.id } }}><Items items={closeLines(p.figures, 'terminal', t.saleValue)} /></ActionWindow>;
 }

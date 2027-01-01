@@ -276,7 +276,7 @@ export const OTHER: HelpPage[] = [
 
   // --- settings ---
   page('settings', 'SETTINGS', 'How the game shows its numbers, the name of your company, and your account.', { window: ['Settings'], steps: [ // both
-    { id: 'notes', title: 'Executive notes', at: ['[aria-label="Executive notes"]'], only: 'sandbox',
+    { id: 'notes', title: 'Executive notes', at: ['[aria-label="Executive notes"]'],
       what: 'The short explanations that your officers write under the numbers.',
       why: 'Tap the switch to hide them or bring them back. It is the same switch as EXEC NOTES on BRIEF.' },
     { id: 'numbers', title: 'Number size', at: ['[aria-label="Number size"]'],

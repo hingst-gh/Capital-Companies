@@ -34,4 +34,16 @@ export const GLOSSARY: Record<string, string> = {
   'Cash from investing': 'Cash spent on land and on building and upgrading facilities, less proceeds from selling them.',
   'Cash from financing': 'Cash from the owner and lenders, less repayments and dividends.',
   'Net change in cash': 'The total of the three cash flow lines. It explains the move in the cash balance.',
+  // Lines that the sandbox leaves without a note.
+  Freight: 'What carriers are paid to bring goods from one city to another. Goods that stay in their city pay none.',
+  'Income from bonds held': 'Interest that other companies pay on bonds of theirs that the company owns, and what it gains or loses when such a bond is sold or paid back.',
+  'Surveys and finds': 'What was paid for surveys that are under way or whose finds are not built on yet. It becomes part of a building\'s cost, or an expense if the find is given up.',
+  'Paid above asset value': 'What was paid for companies taken over, beyond the value of what they owned. It is written off a little each week.',
+  'Bonds of other companies': 'Money lent to other companies by buying their bonds, at what was paid for them.',
+  'Takeover loan': 'What is left of a loan that paid for taking over another company. It is paid back a little each week, with interest.',
+  'Government absence loan': 'Money the government lent to keep up with bills while the owner was away. It is paid back a little each week, with interest.',
+  EBITDA: 'Operating profit before depreciation. It shows what the business earns before the wear of its buildings is counted, and lenders compare the debt with it.',
+  'Profit per share': 'The net profit divided by the number of shares there are now.',
+  'Dividends paid': 'Cash paid out to all shareholders, each by the shares they hold.',
+  'Cash at the end': 'The cash in the company\'s account when the period closed.',
 };

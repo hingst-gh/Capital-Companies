@@ -327,15 +327,29 @@ function autoCreditOf(c: GameState) {
   const v = E.autoCreditView(c);
   return { ...pick(v, 'allowed', 'drawn', 'used', 'left', 'owed', 'lineFree'), lastWeek: v.lastWeek && pick(v.lastWeek, 'short', 'auto', 'fixed') };
 }
-function fundingView(c: GameState) {
-  const v = E.fundingView(c), step = (x: typeof v.up) => x && pick(x, 'gradeName', 'score');
+/**
+ * The first payment to come on the government's loan for an absence, with the interest of the weeks before it in the loan. `next` is the week the company runs in
+ * next, or would if its player rejoined now: while it stands still the weeks of grace count from there. Null without such a loan.
+ */
+function absencePayment(c: GameState, frozen: boolean, next: number) {
+  const loan = c.absenceLoan, owed = -c.ledger.absenceLoan;
+  if (!loan) return null;
+  const terms = frozen ? { rate: loan.rate, graceLeft: K.absenceGraceTicks } : loan, { first, firstPrincipal } = E.loanAhead(owed, terms, E.absencePrincipal(c, owed));
+  return { week: (frozen ? next : c.tick + 1) + terms.graceLeft, amount: first, principal: firstPrincipal };
+}
+/** Weeks without a payment once the company is back, and what is paid back with the interest from then on: this part of an average week's profit in the last closed month, before tax. */
+const absenceTerms = () => ({ graceWeeks: num(K.absenceGraceTicks), profitShare: num(K.absenceLoanProfitShare) });
+function fundingView(c: GameState, frozen: boolean, next: number) {
+  const v = E.fundingView(c), away = absencePayment(c, frozen, next), step = (x: typeof v.up) => x && pick(x, 'gradeName', 'score');
   return {
     ...pick(v, 'gradeName', 'provisional', 'score', 'ratedScore', 'rate', 'baseRate', 'spread', 'unused', 'limit', 'debt', 'debtCap', 'room', 'allDebt', 'sizeCap'),
     /** What the credit line is drawn on: what the buildings, machines and land would fetch, and the stock. Only a part of each counts. */
     lineOn: { assets: num(Math.round(E.siteWorth(c))), stock: num(c.ledger.inventory) },
     /** What household savings still have for new bonds and shares this week. */
     savingsLeft: num(E.poolView(c)?.weekLeft),
-    borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), next: b.next && pick(b.next, 'amount', 'principal', 'weeks'), /** Interest on a bond that was not paid on its day. */ overdue: b.kind === 'bond' ? num(E.bondsOf(c).find((x) => x.id === b.id)?.overdue) : null })),
+    /** The loan for an absence is the one of the kind `absenceLoan`. Its `next` is the payment `company.govLoan` tells of, and its terms stand here as long as it is owed. */
+    borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), ...(b.kind === 'absenceLoan' ? absenceTerms() : {}),
+      next: b.kind === 'absenceLoan' && away ? pick({ ...away, weeks: away.week - c.tick }, 'amount', 'principal', 'weeks') : b.next && pick(b.next, 'amount', 'principal', 'weeks'), /** Interest on a bond that was not paid on its day. */ overdue: b.kind === 'bond' ? num(E.bondsOf(c).find((x) => x.id === b.id)?.overdue) : null })),
     /** Bonds on offer. `fundBuys` is what the savings fund alone would take: the engine's own forecast counts other companies' standing orders, which are theirs to know. */
     offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
     bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyById(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
@@ -361,11 +375,10 @@ export function closingView(c: GameState, give?: number, weights?: Partial<E.Spa
 
 /** What happened to the company while its player was away, or null: served while it stands still and in the first week after they are back. Money in cents, rates yearly. */
 function absenceView(c: GameState, /** The week it runs in next, or would if its player rejoined now. */ next: number) {
-  const a = c.absence, loan = c.absenceLoan, owed = -c.ledger.absenceLoan;
+  const a = c.absence, loan = c.absenceLoan, pays = absencePayment(c, !!c.frozen, next);
   if (!a) return null;
   const sum = (xs: readonly { amount?: number; proceeds?: number }[]) => num(xs.reduce((n, x) => n + (x.amount ?? x.proceeds ?? 0), 0));
   const sold = (xs: E.SoldHolding[] = []) => ({ total: sum(xs), items: xs.map((x) => pick(x, 'kind', 'companyId', 'name', 'units', 'price', 'proceeds')) });
-  const terms = loan && (c.frozen ? { rate: loan.rate, graceLeft: K.absenceGraceTicks } : loan);
   return {
     frozenSinceWeek: num(a.since + 1),
     /** The week the company runs in again, or did. While it stands still and its player has not rejoined: if they do so now. */
@@ -379,7 +392,7 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
     /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
     holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },
     /** `firstPaymentWeek` goes by `resumesInWeek`. `weeklyPayment` is that first payment, with the interest of the weeks before it in the loan. A part of it follows the profit of the last closed month, so it is exact once no more months close before it. */
-    govLoan: terms ? { balance: num(owed), rate: num(terms.rate), firstPaymentWeek: num((c.frozen ? next : c.tick + 1) + terms.graceLeft), weeklyPayment: num(E.loanAhead(owed, terms, E.absencePrincipal(c, owed)).first) } : null,
+    govLoan: loan && pays ? { balance: num(-c.ledger.absenceLoan), rate: num(loan.rate), firstPaymentWeek: num(pays.week), weeklyPayment: num(pays.amount), ...absenceTerms() } : null,
   };
 }
 
@@ -412,7 +425,7 @@ export function meView(company: GameState, published: GameState = company, rejoi
     buying: buyingView(c),
     land: landView(c, E.cloneWorld(published)),
     freight: freightView(c),
-    funding: fundingView(c),
+    funding: fundingView(c, !!published.frozen, next),
     founder: { wealth: wealthView(c), investing: investingView(c), skills: skillsView(c), closing: closingView(c), /** How many companies were closed before this one. */ closed: E.founderOf(c).resets.length, paidIn: num(c.personal.invested), takenOut: num(c.personal.dividends) },
   };
 }

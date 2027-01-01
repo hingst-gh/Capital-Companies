@@ -11,9 +11,13 @@ import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+<<<<<<< HEAD
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 import { equipNow } from './equip.ts';
 import type { EquipJob } from './equip.ts';
+=======
+import { equipNow, loadJobs, saveJobs } from './equip.ts';
+>>>>>>> b13ba9c91d926858d82a865ffc0da8a6640d61a1
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
 import { Orders } from './Orders.tsx';
 import { remember } from './orders.ts';
@@ -23,7 +27,7 @@ import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
 import { Ops } from './screens/Ops.tsx';
 import { createSender } from './preview.ts';
-import { SETTINGS, createSettings } from './setting.ts';
+import { SETTINGS, createSettings, waitingValue } from './setting.ts';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
 import type { LiveState, Store } from './store.ts';
@@ -61,13 +65,16 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
   useEffect(() => { if (v) remember(v); }, [v]);
   // Machines ordered along with a building wait for the server to show that building.
-  const jobs = useRef<EquipJob[]>([]);
+  const ordered = useRef(new Set<number>());
   useEffect(() => {
-    if (!v || !s.fresh || !jobs.current.length || settings.blocked()) return;
-    const { ready, waiting } = equipNow(jobs.current, v);
-    jobs.current = waiting; for (const { id, want } of ready) settings.set(SETTINGS.machines(id), want);
+    if (!v || !s.fresh || settings.blocked()) return;
+    const jobs = loadJobs(v.me.company.id);
+    if (!jobs.length) return;
+    const { ready, left } = equipNow(jobs, v, s.orders, ordered.current);
+    if (left.length < jobs.length) saveJobs(v.me.company.id, left);
+    for (const { order, id, want } of ready) { ordered.current.add(order); settings.set(SETTINGS.machines(id), want); }
   }, [s]);
-  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { jobs.current = [...jobs.current, { ...job, had: v?.me.facilities.map((f) => f.id) ?? [] }]; } };
+  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
@@ -112,7 +119,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
       {open === 'orders' && <Orders s={s} v={v} cancel={store.cancel} onClose={() => setOpen(null)} />}
-      {open === 'settings' && <Acting value={acts}><Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} company={v.me.company.name} signOut={signOut} onClose={() => setOpen(null)} /></Acting>}
+      {open === 'settings' && <Acting value={acts}><Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} company={(waitingValue(v, 'renameCompany', {}, 'name') as string | null | undefined) ?? v.me.company.name} signOut={signOut} onClose={() => setOpen(null)} /></Acting>}
     </div>
   );
 }

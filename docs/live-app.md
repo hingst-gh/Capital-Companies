@@ -216,13 +216,13 @@ A plain setting is one value on something the company owns, changed without a wi
   A typed number goes out on Enter or when the field is left.
 - **Back to the value in force** cancels the waiting order, as does "undo".
 - **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
-- **What is in force.** The server now gives every setting as it is in force, and what waits in `me.waiting` (see "Settings on the server"). `setting.ts` still
-  expects the older view, with the waiting orders carried out, and has to move over: read `view` as the value in force and the waiting one from `me.waiting`.
-  Until then only asks, shelf prices and direct selling show right while an order waits. It was built so that for the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
-  that was applied. On another device it may say "value in force not known on this device".
+- **What is in force.** The view has the value in force and `me.waiting` the one that waits, with its order's id, which is the one that gets cancelled (see "Settings on the server").
+  `setting.ts` reads both, and nothing is kept on the device. A server without `me.waiting` carries the waiting orders out in the view. For that one the browser remembers the value in force when the first order
+  is sent (`localStorage`, `capital-companies-live-in-force-v1`), and says "value in force not known on this device" elsewhere. That part can go once no such server runs.
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
-- **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
-  control shows what it became and says so.
+- **Limits** come from `rules.settings` of the catalog (`limitsOf` in `setting.ts`; a line of `SETTINGS` names its entry in `range`), and for staffing, seats and machines from the view or other catalog
+  rules. The catalog has no step sizes, so those are in the screens. The short list in `limitsOf` is for a catalog without `rules.settings`.
+- **Held to a limit.** When the answer to an order has `held`, the control shows what the value became and says so.
 - **Coming back:** a frozen company goes on only after `POST /rejoin` (no body; `{rejoining, resumesAt}`). Until then the server refuses orders with
   `frozen`. `company` in `/me` has `frozen`, `rejoining` and, until the end of the first week back, what happened meanwhile.
 - **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. During the first two
@@ -254,8 +254,10 @@ freight and the quick start.
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
 - **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
   borrow the amount shown. Nothing goes over to credit by itself.
-- **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` waits for
-  that and `App.tsx` then sends the order. If the page is closed in between, the machines are not ordered and have to be set on the building's page.
+- **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` keeps the number under the build order's id in
+  `sessionStorage` (`capital-companies-live-equip-v1`), finds the new id in `me.facilities`, and `App.tsx` sends `setMachineWant`. A reload in the same tab carries on. The machines are not ordered when the tab is
+  closed in between, when the build order is cancelled or refused, or after a reload where the browser keeps no session storage. Then they have to be set on the building's page.
+- **Past the complexity limit.** `complexity` of the previews `build`, `expand` and `automate` gives the lines on load and admin drag (`loadRows` in `physical.ts`). With `over` a warning says what the drag becomes; the button stays on.
 - **Things a waiting order makes** are in the view at once, with an id from 1e12 up that holds only until the week runs. `orders.ts` calls them "a new building" and "new land".
 - **Refusals** are the server's sentence, and turn the button off. If sending fails, the window stays open with the reason. Pressing again sends the same
   `clientId`, so that an order that did arrive is not carried out twice.
@@ -268,8 +270,7 @@ freight and the quick start.
 
 To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and
 the order, and the order's words in `orders.ts`. An order without a named preview uses `effect(name, args)`, which gives cash and debt before and after.
-
-The server now has the preview `payTaxes` and the field `sharesAfter` in `newShares`, `ownShareSale` and `tender`; the windows do not use them yet.
+`orEffect(ask, effect)` asks for that one when the server does not know the named preview yet (`unknown_preview`).
 
 **What the previews lack.** These show as "–" or as today's value:
 
@@ -299,7 +300,8 @@ The server now has the preview `payTaxes` and the field `sharesAfter` in `newSha
 
 ## Where the figures of each screen are
 
-Served for these screens, and not used by them yet. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
+Served for these screens. Used by them so far: `payTaxes`, `bondCall`, `heldBondSale`, `sharesAfter`, `weeks`, `complexity`, `opening.weeks`, `lane.traffic`, `survey.next`, `products[].graded`, `land.offers`,
+`course` and `reset`. The rest waits for its screen. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
 Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts`).
 
 - **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
@@ -336,5 +338,5 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
 3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
-   out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
+   out already, a setting in `me.waiting`, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
 4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts tests/liveBuild.test.ts`.

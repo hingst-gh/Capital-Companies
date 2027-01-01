@@ -1,6 +1,7 @@
 /** What the OPS screens look up in the player's view, and the periods their figures are over. */
 import { MONTH_WEEKS, MONTHS, QUARTER_WEEKS, YEAR_WEEKS, pct } from '../format.ts';
 import { buildingName as buildingOf, productOf as productIn, rules, storable } from '../catalog.ts';
+import { waitingValue } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 
 export type Site = PlayerView['me']['facilities'][number];
@@ -13,8 +14,15 @@ export const cityOf = (v: PlayerView, id: number): string => v.cities.find((c) =
 export const goodsOf = (v: PlayerView, id: string): Goods | undefined => v.me.products[id];
 /** What the market as a whole says of a product. */
 export const marketOf = (v: PlayerView, id: string) => (v.market.products as Partial<Record<string, PlayerView['market']['products'][keyof PlayerView['market']['products']]>>)[id];
-/** Power is the one thing without a quality. The catalog does not say so. */
-export const graded = (id: string): boolean => id !== 'E3';
+/** Whether a product has a quality. A catalog from before it said so lacks the field, and then only power has none. */
+export const graded = (id: string): boolean => productIn(id)?.graded ?? id !== 'E3';
+/** How many machines a building is set to hold, with the change that waits. */
+export const machinesWanted = (v: PlayerView, f: Site): number | undefined => (waitingValue(v, 'setMachineWant', { id: f.id }, 'want') as number | null | undefined) ?? f.machineWant;
+/** The standing order for bonds of others, with the change that waits. A new one has spent nothing yet. */
+export function standingOrder(v: PlayerView): PlayerView['me']['funding']['bondOrder'] {
+  const to = waitingValue(v, 'setBondOrder', {}, 'order'), now = v.me.funding.bondOrder;
+  return to === undefined ? now : to === null ? null : { ...(to as unknown as NonNullable<typeof now>), spent: 0 };
+}
 /** "Steel Mill L2", and for a block from a takeover how many there are. */
 export const siteName = (f: Site): string => `${buildingOf(f.recipe)} L${f.level}${f.count > 1 ? ` × ${f.count.toLocaleString('en-US')}` : ''}`;
 export const running = (f: Site): boolean => f.buildTicksLeft === 0 && !f.paused;

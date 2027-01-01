@@ -5,7 +5,7 @@ import { count, usd } from '../format.ts';
 import { automateLines, divestLines, expandLines, removeLines, searchLines, sellMachineLines, upgradeLines } from '../physical.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice } from '../ui.tsx';
-import { ActionWindow, Items, creditOf, usePriced } from '../window.tsx';
+import { ActionWindow, Items, creditOf, usePriced, useWorks } from '../window.tsx';
 import type { OrderArgs } from '../types.ts';
 import { siteName } from './look.ts';
 import type { Site } from './look.ts';
@@ -26,18 +26,18 @@ export function SiteWindow({ act, ...p }: Props & { act: SiteAct }) {
   }
 }
 function Expand({ v, f, onClose }: Props) {
-  const p = usePriced('upgrade', { id: f.id }, f.costs.upgrade);
+  const { p, m, x } = useWorks('expand', f.id, f.costs.upgrade), cost = x ? x.cost : f.costs.upgrade;
   return (
-    <ActionWindow title={`Expand ${siteName(f)}`} onClose={onClose} answer={p} pay={{ ...p, rate: v.me.funding.rate }} label={`EXPAND TO L${f.level + 1} · ${usd(f.costs.upgrade)}`} order={{ name: 'upgrade', args: { id: f.id, ...creditOf(p.pay) } }}>
-      <Items items={expandLines(p.figures, f, p.pay.need, v.me.company.load)} dim={p.figures !== null && !p.current} />
+    <ActionWindow title={`Expand ${siteName(f)}`} onClose={onClose} answer={p} pay={{ ...p, rate: v.me.funding.rate }} label={`EXPAND TO L${f.level + 1} · ${usd(cost)}`} order={{ name: 'upgrade', args: { id: f.id, ...creditOf(p.pay) } }}>
+      <Items items={expandLines(x, m, f, p.pay.need, v.me.company.load)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
 }
 function Automate({ v, f, onClose }: Props) {
-  const p = usePriced('automate', { id: f.id }, f.costs.automate ?? 0);
+  const { p, m, x } = useWorks('automate', f.id, f.costs.automate), cost = x ? x.cost : f.costs.automate;
   return (
-    <ActionWindow title={`Automate ${siteName(f)}`} onClose={onClose} answer={p} pay={{ ...p, rate: v.me.funding.rate }} label={`AUTOMATE · ${usd(f.costs.automate)}`} order={{ name: 'automate', args: { id: f.id, ...creditOf(p.pay) } }}>
-      <Items items={automateLines(p.figures, f, p.pay.need)} dim={p.figures !== null && !p.current} />
+    <ActionWindow title={`Automate ${siteName(f)}`} onClose={onClose} answer={p} pay={{ ...p, rate: v.me.funding.rate }} label={`AUTOMATE · ${usd(cost)}`} order={{ name: 'automate', args: { id: f.id, ...creditOf(p.pay) } }}>
+      <Items items={automateLines(x, m, f, p.pay.need, v.me.company.load)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
 }

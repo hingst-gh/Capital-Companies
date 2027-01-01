@@ -59,6 +59,11 @@ describe('the window', () => {
     const html = renderToStaticMarkup(createElement(ProductList, { type: 'Light goods factory', now: 'Soap', groups, pick: () => {} }));
     expect(text(html)).toMatch(/Same specialization: Cosmetics free, from next week Cream .*Specialization: Clothing pay or close Shirts .*Coats .*Other specializations pay or close Furniture No land left\./);
     expect(html.match(/disabled=""/g)).toHaveLength(1);
+    // One reason that holds for every other specialization is said once; the building's own products stay open.
+    const tied = groups.map((g) => (g.current ? g : { ...g, products: g.products.map((x) => ({ ...x, ok: false, reason: 'Its Dedicated line ties it to Cosmetics. Take the upgrade out first' })) }));
+    const held = renderToStaticMarkup(createElement(ProductList, { type: 'Light goods factory', now: 'Soap', groups: tied, pick: () => {} }));
+    expect(held.match(/Take the upgrade out first\./g)).toHaveLength(1);
+    expect(held.match(/disabled=""/g)).toHaveLength(tied.slice(1).flatMap((g) => g.products).length);
     expect(text(renderToStaticMarkup(createElement(ProductList, { type: 'Bank', now: 'Loans', groups: [], pick: () => {} })))).toMatch(/No other product is made in this building type/);
   });
 });

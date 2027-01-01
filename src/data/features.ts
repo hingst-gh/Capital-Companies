@@ -3,7 +3,7 @@
  * no ceiling; upgrades do. An upgrade is the size of its building: it costs a share of the shell at the building's
  * level, and each later expansion costs that share more.
  */
-export type FeatureId = 'shipHome' | 'machineRoom' | 'signage' | 'controlStation' | 'computerization' | 'aiIntegration' | 'specialMenu';
+export type FeatureId = 'shipHome' | 'machineRoom' | 'signage' | 'controlStation' | 'computerization' | 'aiIntegration' | 'specialMenu' | 'dedicatedLine';
 
 export interface FeatureDef {
   name: string;
@@ -11,8 +11,8 @@ export interface FeatureDef {
   blurb: string;
   /** Cost as a share of the building's shell cost at its level. */
   costShare: number;
-  /** Which buildings can add it. */
-  fits: 'consumerGoods' | 'machines' | 'stores' | 'makers' | 'noComputers' | 'computers' | 'restaurants';
+  /** Which buildings can add it. `choices`: those that could change to another specialization, so that there is something to give up. */
+  fits: 'consumerGoods' | 'machines' | 'stores' | 'makers' | 'noComputers' | 'computers' | 'restaurants' | 'choices';
 }
 
 export const FEATURES: Record<FeatureId, FeatureDef> = {
@@ -23,6 +23,7 @@ export const FEATURES: Record<FeatureId, FeatureDef> = {
   computerization: { name: 'Computerization', blurb: 'Office work moves onto rented software: it rents software seats and draws power for each Employee, for half the admin overhead on this crew and far fewer office supplies.', costShare: 0.06, fits: 'noComputers' },
   aiIntegration: { name: 'AI integration', blurb: 'Rented software does up to 30% of the crew\'s work hours, eight seats for each Employee it stands in for.', costShare: 0.1, fits: 'computers' },
   specialMenu: { name: 'Special menu', blurb: 'A richer menu: 6% more ingredients for a better meal that sells for more.', costShare: 0.06, fits: 'restaurants' },
+  dedicatedLine: { name: 'Dedicated line', blurb: 'A line set up for one specialization: 5% fewer work hours. The building cannot change specialization while it is in.', costShare: 0.08, fits: 'choices' },
 };
 /** Buildings that serve meals. */
 export const RESTAURANTS: readonly string[] = ['F18', 'F19'];
@@ -55,4 +56,6 @@ export const FEATURE_RULES = {
   /** Special menu: how much more of every ingredient, and the quality points it adds to the meal. */
   menuInputs: 1.06,
   menuQuality: 10,
+  /** Dedicated line: the share of its work hours a building still needs, on top of what its automation saves. */
+  dedicatedHours: 0.95,
 };

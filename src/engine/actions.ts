@@ -119,11 +119,14 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (!Object.hasOwn(FEATURES, feature)) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
+  if (s.ai && feature === 'dedicatedLine') return 'Computer-run companies do not change their buildings, so they have nothing to give up for it';
   if (replace !== undefined && replace !== null && !Object.hasOwn(FEATURES, replace)) return 'No such upgrade to replace';
   const has = f.features ?? [];
   if (has.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
   const out = replace ? has.find((x) => x.id === replace && !x.leaving) : undefined;
   if (replace && !out) return 'Nothing to replace';
+  // A swap clears the old upgrade at once, which would let the building change specialization without waiting for the works.
+  if (replace === 'dedicatedLine') return `The ${FEATURES.dedicatedLine.name} cannot be swapped. Take it out first, which takes ${FEATURE_RULES.buildTicks} weeks`;
   if (!out && has.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
   const cost = featureCost(s, f, feature);
   const refused = pay(s, cost, opts.credit);

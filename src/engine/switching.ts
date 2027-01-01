@@ -15,7 +15,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { BUILDING_TYPE_IDS, SPECIALIZATIONS, buildingTypeName, buildingTypeOf, specializationOf } from '../data/shells.ts';
 import type { SpecializationId } from '../data/shells.ts';
-import { automationOf, capacityOf, complexity, countOf, estimate, featureFits, levelScale, machineCount, machineRoom, machineSetPrice, normalMachines, poolMachines, qualityWeightsOf, shellCost, unitsPerMachine, usesComputers, usesMachines, weeklyWages } from './company.ts';
+import { automationOf, capacityOf, complexity, countOf, estimate, featureFits, featureLive, levelScale, machineCount, machineRoom, machineSetPrice, normalMachines, poolMachines, qualityWeightsOf, shellCost, unitsPerMachine, usesComputers, usesMachines, weeklyWages } from './company.ts';
 import type { Estimate } from './company.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { climateSuits, quoteLand } from './districts.ts';
@@ -34,6 +34,13 @@ export const RETOOLING = 'This building is closed for retooling. Its crew stays 
 /** capital-markets: buildings that came with a takeover are run as one block. */
 export const BLOCK = 'These buildings came with a takeover and are run as one. They can be sold, all or some, but not changed one by one';
 export const retoolNote = (left: number): string => `Retooling, ${left} wk left`;
+/** A dedicated line ties a building to its specialization from the day it is ordered until the works to take it out are over. */
+function tiedBy(f: Facility, to: ProductId): string | null {
+  const x = f.features?.find((y) => y.id === 'dedicatedLine');
+  if (!x || sameSpecialization(f.recipe, to)) return null;
+  const { name } = FEATURES.dedicatedLine;
+  return x.leaving ? `Its ${name} is still being taken out, ${x.ticksLeft} wk left` : `Its ${name} ties it to ${specializationOf(f.recipe).name}. Take the upgrade out first`;
+}
 const sameSpecialization = (a: ProductId, b: ProductId): boolean => specializationOf(a).id === specializationOf(b).id;
 
 /**
@@ -95,6 +102,8 @@ function refusalOf(s: GameState, f: Facility, to: ProductId, reopening = false):
   if (f.retool && !reopening) return 'This building is already closed for retooling';
   if (to === f.recipe) return 'This building makes that already';
   if (buildingTypeOf(to) !== buildingTypeOf(f.recipe)) return `This kind of building cannot make ${RECIPES[to].name}. Sell it and build a new one`;
+  const tied = tiedBy(f, to);
+  if (tied) return tied;
   // What `build` asks of a site: something in the ground where the recipe lives off it, and land the city can give.
   if (isExtraction(to)) return `No deposit of ${RECIPES[to].name} is known under this site. Survey land for it and build there`;
   if (plainSite(to, f.land?.district ?? homeDistrict(to)) === null && plainSite(f.recipe, f.land?.district ?? homeDistrict(f.recipe)) !== null) return 'Nobody knows how good this soil is. Survey land for it and build there';
@@ -142,7 +151,7 @@ export function switchPreview(s: GameState, id: number, product: ProductId): Swi
 }
 function figures(s: GameState, f: Facility, product: ProductId): SwitchPreview {
   const plan = planFor(s, f, product), { land } = plan, same = sameSpecialization(f.recipe, product), k = s.facilities.indexOf(f) + 1, city = f.city ?? 0;
-  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f) };
+  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f), dedicated: featureLive(f, 'dedicatedLine') };
   const { machineSet, charge } = same ? { machineSet: toolingOf(s, f, product, plan.level).machineSet, charge: 0 } : toolingOf(s, f, product, plan.level);
   const before = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), city, k, site);
   // Judged like a new site, so that other sites of ours with this product count, but with its load in place of this building's.

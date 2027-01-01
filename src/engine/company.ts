@@ -23,7 +23,7 @@ import { distanceDiscount, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit, sellsLocally, shelfStockCost } from './economy.ts';
-import { physicalFactor, physicalUpkeep } from './physical.ts';
+import { isExtraction, physicalFactor, physicalUpkeep } from './physical.ts';
 import { averageFind } from './survey.ts';
 import { buildingTypeOf, specializationOf } from '../data/shells.ts';
 
@@ -62,6 +62,8 @@ export function featureFits(recipe: ProductId, id: FeatureId): boolean {
   if (fits === 'computers') return usesComputers(recipe);
   if (fits === 'noComputers') return !usesComputers(recipe);
   if (fits === 'restaurants') return RESTAURANTS.includes(recipe);
+  // A mine or well lives off what lies under it and never changes its product, so it would give nothing up.
+  if (fits === 'choices') return !isExtraction(recipe) && (Object.keys(RECIPES) as ProductId[]).some((id) => buildingTypeOf(id) === buildingTypeOf(recipe) && specializationOf(id).id !== specializationOf(recipe).id);
   return isConsumerProduct(recipe) && RECIPES[recipe].storable && !isStore(recipe);
 }
 /** Cost shares of the upgrades a building holds, being taken out or not. */
@@ -272,10 +274,18 @@ export function automationCost(recipe: ProductId, level: number): number {
 export function crewOf(f: Facility): number {
   return crewBeforeAi(f) * (1 - (f.aiLive ?? 0));
 }
-/** The crew the building's automation leaves, before any of its hours go to rented software. A control station makes each automation level save more. */
-export function crewBeforeAi(f: Facility): number {
+/** Share of the recipe's work hours a building still needs per unit: after its automation, of which a control station makes each level save more, and its dedicated line. */
+function hoursLeft(f: Facility): number {
   const cut = K.automationHoursCut + (f.features && featureLive(f, 'controlStation') ? FEATURE_RULES.controlStationCut : 0);
-  return normalCrew(f.recipe, f.level) * countOf(f) * Math.pow(1 - cut, automationOf(f));
+  return Math.pow(1 - cut, automationOf(f)) * (featureLive(f, 'dedicatedLine') ? FEATURE_RULES.dedicatedHours : 1);
+}
+/** The crew the building's automation and its dedicated line leave, before any of its hours go to rented software. */
+export function crewBeforeAi(f: Facility): number {
+  return normalCrew(f.recipe, f.level) * countOf(f) * hoursLeft(f);
+}
+/** Work hours one unit takes in this building, before any go to rented software. */
+export function siteHoursPerUnit(f: Facility): number {
+  return hoursPerUnit(f.recipe) * hoursLeft(f);
 }
 /** What a building uses of each input per unit: its recipe's, changed by its upgrades. */
 export function inputsOf(f: Facility): ReturnType<typeof tunedRecipes>[ProductId]['inputs'] {
@@ -627,7 +637,7 @@ export function makerMult(id: ProductId): number {
 }
 /** The quality a computer-run maker's goods come out at. */
 export const makerQuality = (id: ProductId): number => Math.max(0, naturalQuality(id) - rivalQualityGap(id));
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility; /** Land units it stands on already. What it does not need stays with it. */ holds?: number } = {}): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility; /** Land units it stands on already. What it does not need stays with it. */ holds?: number; /** It runs a dedicated line. */ dedicated?: boolean } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
   // Shoppers passing by. It only counts where trade, not the building, is the limit.
   const traffic = s.ai ? 1 : trafficIn(recipe, district);
@@ -683,7 +693,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // The entrant's ask covers inputs of the quality makers really sell, so beside that ask ours are costed the same way: at standard
   // quality they looked cheaper than any on offer, and the return too good.
   for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (entrant !== null ? makerMult(i.productId) : 1 + K.defaultBidPremium / 2);
-  const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
+  const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (site.dedicated ? FEATURE_RULES.dedicatedHours : 1) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
@@ -696,7 +706,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const held = site.holds ?? 0, need = Math.max(landUnits(recipe, level), held);
   const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need - held : 0);
   const land = lot && tenure === 'buy' ? lot.cost : 0, rent = !lot ? blockRent(s, recipe, level, city) : tenure === 'rent' ? lot.weekly : 0;
-  const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level);
+  const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level)
+    + (site.dedicated ? Math.round((shellCost(recipe, level, kth) + landRef(recipe) * level) * FEATURES.dedicatedLine.costShare) : 0);
   // The shell is written down over twenty years, the machines on their own five-year clock. Land is not written down.
   const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines - land) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;

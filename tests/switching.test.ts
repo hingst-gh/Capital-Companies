@@ -4,6 +4,7 @@ import { K } from '../src/data/constants.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf, withShared } from '../src/data/shells.ts';
+import { FEATURES, FEATURE_RULES } from '../src/data/features.ts';
 import { landUnits } from '../src/data/land.ts';
 import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
@@ -411,4 +412,102 @@ describe('the load charge', () => {
     }
     expect(E.complexity(s).parts.vertical).toBe(was);
   }));
+});
+
+describe('a dedicated line', () => {
+  const line = (f: Facility) => f.features!.find((x) => x.id === 'dedicatedLine');
+  it('fits buildings that could change to another specialization, and no others', () => {
+    const fits = (id: ProductId): boolean => E.featureFits(id, 'dedicatedLine');
+    for (const id of ['M22', 'M10', 'F12', 'M15', 'F18', 'T13', 'C5', 'F1'] as const) expect(fits(id), id).toBe(true);
+    // One specialization in the type, or a site that lives off what lies under it.
+    for (const id of ['F7', 'F8', 'E3', 'E4', 'T11', 'K3', 'M1', 'E1', 'F9'] as const) expect(fits(id), id).toBe(false);
+    withShared({ C7: 'M29' }, () => expect(fits('M29')).toBe(false));
+    const s = world(['E3']);
+    expect(E.addFeature(s, s.facilities[0].id, 'dedicatedLine')).toMatch(/cannot use/);
+  });
+  it('is not for computer-run companies', () => {
+    const s = E.newGame(3), c = s.rivals![0], b = c.facilities.find((x) => E.featureFits(x.recipe, 'dedicatedLine'))!, was = plain(s), count = b.count;
+    b.count = 1; expect(E.addFeature(c, b.id, 'dedicatedLine')).toMatch(/Computer-run/); b.count = count;
+    expect(plain(s)).toBe(was);
+    E.advance(s, 12);
+    for (const r of s.rivals!) for (const f of r.facilities) expect(f.features?.some((x) => x.id === 'dedicatedLine') ?? false).toBe(false);
+  });
+  it('needs 5% fewer hours once it works, on top of automation, and the books balance from start to end', () => {
+    const s = world(['M17'], 4), f = s.facilities[0];
+    f.automation = 2;
+    const crew = E.crewOf(f), made = E.capacityOf(f, s.tick + 1), perUnit = E.siteHoursPerUnit(f), cost = E.featureCost(s, f, 'dedicatedLine'), book = f.book;
+    expect(perUnit).toBeCloseTo(E.hoursPerUnit('M17', 2), 9);
+    expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull();
+    expect(f.book).toBe(book + cost);
+    for (let n = 0; n < FEATURE_RULES.buildTicks; n++) { expect(E.crewOf(f)).toBe(crew); sound(s); E.advance(s, 1); }
+    expect(E.crewOf(f)).toBeCloseTo(crew * FEATURE_RULES.dedicatedHours, 9);
+    expect(E.crewOf(f)).toBeCloseTo(E.normalCrew('M17', 1) * (1 - K.automationHoursCut) ** 2 * 0.95, 9);
+    expect(E.siteHoursPerUnit(f)).toBeCloseTo(perUnit * 0.95, 9);
+    expect(E.capacityOf(f, s.tick + 1) / made).toBeCloseTo(1, 2);
+    sound(s);
+    const v = line(f)!.v, before = f.book;
+    expect(E.removeFeature(s, f.id, 'dedicatedLine')).toBeNull();
+    expect(f.book).toBe(before - v);
+    expect(E.crewOf(f)).toBeCloseTo(crew, 9);
+    for (let n = 0; n < FEATURE_RULES.buildTicks; n++) { sound(s); E.advance(s, 1); }
+    expect(f.features).toEqual([]);
+    sound(s);
+  });
+  it('is in the estimate as in a played week', () => {
+    const s = world(['M17'], 4), f = s.facilities[0];
+    f.features = [{ id: 'dedicatedLine', ticksLeft: 0, v: 0 }];
+    const site = { district: f.land!.district, tenure: 'rent' as const }, est = (dedicated: boolean) => E.estimate(s, 'M17', 1, 100, false, 0, 0, 1, { ...site, dedicated }), a = est(false), b = est(true);
+    expect(b.wages / a.wages).toBeCloseTo(FEATURE_RULES.dedicatedHours, 9);
+    expect(b.capex - a.capex).toBe(E.featureCost(s, f, 'dedicatedLine'));
+    expect(b.pretax).toBeGreaterThan(a.pretax);
+    const paid = s.ledger.wages;
+    E.advance(s, 1);
+    expect(Math.abs((s.ledger.wages - paid) / b.wages - 1)).toBeLessThan(0.02);
+  });
+  it('keeps the building in its specialization until the works to take it out are over', () => {
+    const s = world(['M17'], 4), f = s.facilities[0];
+    const shut = (like: RegExp): void => {
+      const was = plain(s);
+      for (const route of ['pay', 'close'] as const) expect(E.switchProduct(s, f.id, 'M18', route)).toMatch(like);
+      expect(plain(s)).toBe(was);
+      expect(E.switchPreview(s, f.id, 'M18')).toMatchObject({ ok: false, reason: expect.stringMatching(like) });
+      for (const g of E.switchOptions(s, f.id)) for (const p of g.products) expect(p).toMatchObject({ ok: false, reason: expect.stringMatching(like) });
+    };
+    expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull();
+    const ties = new RegExp(`^Its ${FEATURES.dedicatedLine.name} ties it to ${RECIPES.M17.name}\\. Take the upgrade out first$`);
+    shut(ties);
+    E.advance(s, FEATURE_RULES.buildTicks);
+    shut(ties);
+    expect(E.switchPreview(s, f.id, 'M4')).toMatchObject({ reason: expect.stringMatching(/kind of building/) });
+    // A swap would clear it at once and let the building out early.
+    expect(E.addFeature(s, f.id, 'machineRoom', 'dedicatedLine')).toMatch(/cannot be swapped/);
+    expect(E.removeFeature(s, f.id, 'dedicatedLine')).toBeNull();
+    for (let left = FEATURE_RULES.buildTicks; left > 0; left--) { shut(new RegExp(`still being taken out, ${left} wk left`)); E.advance(s, 1); }
+    expect(E.switchProduct(s, f.id, 'M18', 'pay')).toBeNull();
+    expect(f.recipe).toBe('M18');
+    sound(s);
+  });
+  it('stays through a change inside the specialization, which is free as ever', () => withShared({ M18: 'M17' }, () => {
+    const s = world(['M17'], 4), f = s.facilities[0];
+    expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull();
+    expect(going(s, f, 'M18').lost.features).toEqual([]);
+    E.advance(s, FEATURE_RULES.buildTicks);
+    const cash = s.ledger.cash, v = line(f)!.v, p = going(s, f, 'M18');
+    expect(p.after.wages / E.estimate(s, 'M18', p.level.to, 100, true).wages).toBeCloseTo(FEATURE_RULES.dedicatedHours, 9);
+    expect(E.switchProduct(s, f.id, 'M18')).toBeNull();
+    expect([f.recipe, s.ledger.cash, line(f)!.v]).toEqual(['M18', cash, v]);
+    expect(E.featureLive(f, 'dedicatedLine')).toBe(true);
+    expect(E.switchPreview(s, f.id, 'M19')).toMatchObject({ ok: false, reason: expect.stringContaining('ties it to') });
+    E.advance(s, 1);
+    sound(s);
+  }));
+  it('cannot go in while the building is closed for retooling', () => {
+    const s = world(['M17'], 4), f = s.facilities[0];
+    expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();
+    const was = plain(s);
+    expect(E.addFeature(s, f.id, 'dedicatedLine')).toMatch(/closed for retooling/);
+    expect(plain(s)).toBe(was);
+    E.advance(s, K.retool.closeTicks);
+    expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull();
+  });
 });

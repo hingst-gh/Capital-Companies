@@ -12,8 +12,7 @@
 .clock .waiting { flex: none; padding: 0 10px; }
 .trouble { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: #2a1a12; font-size: 12.5px; }
 .trouble .btn { flex: none; }
-.xrow.still { grid-template-columns: 26px minmax(0, 1fr) auto; }
-.xrow.still .t { white-space: normal; }
+.xrow.whole .t { white-space: normal; }
 /* Drawn 30px high as in the sandbox, and 44px to the finger. */
 .sec .toggle { position: relative; }
 .sec .toggle::before { content: ''; position: absolute; inset: -8px 0; }

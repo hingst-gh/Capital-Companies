@@ -2,7 +2,7 @@
 import { LiveError, sayError } from '../client.ts';
 import { stageOf, timeText } from '../clock.ts';
 import { MONTHS, MONTH_WEEKS, YEAR_WEEKS, count, rate } from '../format.ts';
-import type { Account, Clock } from '../types.ts';
+import type { Account, Clock, SignInReturn } from '../types.ts';
 
 export type Method = 'email' | 'google' | 'passkey';
 const METHODS: readonly Method[] = ['email', 'google', 'passkey'];
@@ -52,17 +52,19 @@ export function waysIn(info: Info, byEmail: boolean | null, device: { supported:
 }
 
 // --- Google ---------------------------------------------------------------------------------
-export type Back = 'ok' | 'failed';
+const RETURNS: readonly string[] = ['ok', 'failed', 'mismatch'] satisfies SignInReturn[];
 /** What the address says after the way to Google and back, and the address without it. Null when it says nothing of the kind. */
-export function googleReturn(href: string): { came: Back; address: string } | null {
+export function googleReturn(href: string): { came: SignInReturn; address: string } | null {
   const u = new URL(href), came = u.searchParams.get('signin');
-  if (came !== 'ok' && came !== 'failed') return null;
+  if (came === null || !RETURNS.includes(came)) return null;
   u.searchParams.delete('signin');
-  return { came, address: u.pathname + u.search + u.hash };
+  return { came: came as SignInReturn, address: u.pathname + u.search + u.hash };
 }
 export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again, or use your email.';
 /** For a player who is still signed in, and wanted to link Google. */
 export const LINK_FAILED = 'Google sign-in did not finish. Nothing was changed.';
+/** The same, when they chose a Google account with another address than theirs, or one that another account of the game has. */
+export const LINK_MISMATCH = 'That Google account is not the one for your account here, so it was not linked. Choose the one with your own email address.';
 /**
  * The Google row of the settings, or null when the server does not say whether an account is linked. `on`: the server offers Google sign-in.
  * LINK is the same as signing in with Google, and the server goes by the email address: another Google account would lead to another account of the game.

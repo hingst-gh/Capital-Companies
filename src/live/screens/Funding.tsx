@@ -4,7 +4,8 @@ import { gradeAt, rules } from '../catalog.ts';
 import { Pick, SettingsNote, Step } from '../controls.tsx';
 import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { loanTerms } from '../frozen.ts';
-import { SETTINGS, chosen } from '../setting.ts';
+import { SETTINGS, chosen, limitsOf } from '../setting.ts';
+import { niceStep } from '../preview.ts';
 import { standingOrder } from './look.ts';
 import type { PlayerView } from '../types.ts';
 import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
@@ -19,12 +20,8 @@ const nameOf = (r: Borrowed): string => (r.kind === 'bond' ? `Bond, ${years(r.te
 const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : r.kind === 'absenceLoan' ? 'interest + profit share' : 'repaid weekly';
 /** The government loan ends when it is paid off, whenever that is, so no week and no number of payments is named. */
 const leftOf = (r: Borrowed) => (r.kind === 'absenceLoan' ? { text: <span style={{ whiteSpace: 'normal' }}>no end date</span> } : r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft));
-/** The week of the next payment on the government loan, and its part of the profit. While the company is frozen only the notice's figures know when it goes on; the part is told only as long as those are there. */
-function absenceTerms(v: PlayerView, next: number): { week: number; share: number | null } {
-  const g = v.me.company.govLoan as { firstPaymentWeek?: number; /** Not on every server yet. */ profitShare?: number } | null | undefined;
-  return { week: g?.firstPaymentWeek ?? v.tick + next, share: g?.profitShare ?? null };
-}
-const weeksTo = (v: PlayerView, r: Borrowed): number => (r.kind === 'absenceLoan' ? absenceTerms(v, r.next?.weeks ?? 0).week - v.tick : (r.next?.weeks ?? 0));
+/** The government loan's row says when its next payment is, also while the company is frozen. */
+const weeksTo = (r: Borrowed): number => r.next?.weeks ?? 0;
 const driver = (d: FundingView['drivers'][number]): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value).replace('-', '−')}x` : d.value > 2 * YEAR_WEEKS ? 'over 2 yr' : `${one(d.value)} wk`;
 /** What is open over the screen. `call`, `loan`, `withdraw` and `held` are about the chosen row. */
 type Win = 'borrow' | 'repay' | 'loan' | 'early' | 'bond' | 'call' | 'withdraw' | 'held' | 'standing' | 'sell' | 'own' | 'buyback' | 'dividend' | 'deposit';
@@ -46,7 +43,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(v, r) > 1 ? `in ${weeksTo(v, r)} wk` : 'each wk' } : '–', leftOf(r)]} />)}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(r) > 1 ? `in ${weeksTo(r)} wk` : 'each wk' } : '–', leftOf(r)]} />)}
       </Table>
       <TightSec title="Credit for automations" right="for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
@@ -119,8 +116,8 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
         foot={line ? <>{button('BORROW', 'borrow')}{button('REPAY', 'repay')}</> : row.kind === 'bond' ? button('PAY BACK EARLY', 'call') : row.kind === 'takeoverLoan' ? button('PAY SOME EARLY', 'loan') : row.kind === 'absenceLoan' ? button('REPAY EARLY', 'early') : row.kind === 'overdraft' ? button('PUT CASH IN', 'deposit') : undefined}>
         <Ln label="Owed">{usd(row.owed)}</Ln>
         {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
-        {row.next && <><Ln label="Next payment">{row.kind === 'absenceLoan' && 'about '}{usd(row.next.amount)} in {weeksTo(v, row)} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
-        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. {weeksTo(v, row) > 1 ? `From week ${v.tick + weeksTo(v, row)} you` : 'You'} pay {loanTerms(absenceTerms(v, row.next?.weeks ?? 0).share)}. Without a profit you pay the interest alone.</p>}
+        {row.next && <><Ln label="Next payment">{row.kind === 'absenceLoan' && 'about '}{usd(row.next.amount)} in {weeksTo(row)} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
+        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. {weeksTo(row) > 1 ? `From week ${v.tick + weeksTo(row)} you` : 'You'} pay {loanTerms(row.profitShare ?? null)}. Without a profit you pay the interest alone.</p>}
         {row.kind === 'taxLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>Last year's tax that was not paid in time. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
         {row.kind === 'overdraft' && <p className="sub" style={{ margin: '8px 0 0' }}>Cash and the credit line ran out. New cash pays this back first.</p>}
       </Dock>
@@ -145,15 +142,15 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
     );
   }
   if (sel === 'auto') {
-    const a = f.autoCredit, allowed = chosen(v, SETTINGS.autoCredit()) ?? null, warn = rules()?.credit.autoCreditWarn, of = SETTINGS.autoCredit(), step = allowed === null ? 1000_00 : Math.max(1000_00, 10 ** (Math.floor(Math.log10(Math.max(1, allowed))) - 1));
-    // Where an amount starts: some of what is free on the line, in whole thousands, as in the sandbox.
-    const first = Math.max(1000_00, Math.min(50_000_00, Math.floor(a.lineFree / 1000_00) * 1000_00));
+    const a = f.autoCredit, allowed = chosen(v, SETTINGS.autoCredit()) ?? null, warn = rules()?.credit.autoCreditWarn, of = SETTINGS.autoCredit(), least = limitsOf('autoCredit').step, step = least && Math.max(least, niceStep(allowed ?? 0));
+    // Where an amount starts: what is free on the line, in whole steps and no more than fifty of them, as in the sandbox.
+    const first = least === undefined ? null : Math.max(least, Math.min(50 * least, Math.floor((a.lineFree ?? 0) / least) * least));
     return (
       <Dock title="Credit the automations may use" cue={a.allowed === null ? 'the whole line' : a.allowed === 0 ? 'none' : `up to ${money(a.allowed)}`} onClose={onClose}>
         <p className="sub" style={{ margin: '0 0 8px' }}>Each week the company buys inputs, machines and repairs by itself. It spends cash first, then the credit line, until it has drawn this much and not paid it back. What you drew yourself does not count.</p>
         <SettingsNote inset />
         <div style={{ margin: '0 -12px' }}>
-          <Pick<number | null> v={v} of={of} name="They may use" label="Credit the automations may use" options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} get={(x) => (x === null ? 'all' : x === 0 ? 'none' : 'amount')} put={(key, x) => (key === 'all' ? null : key === 'none' ? 0 : x || first)} show={(x) => (x === null ? 'the whole line' : x === 0 ? 'none' : usd(x))} />
+          <Pick<number | null> v={v} of={of} name="They may use" label="Credit the automations may use" options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} get={(x) => (x === null ? 'all' : x === 0 ? 'none' : 'amount')} put={(key, x) => (key === 'all' ? null : key === 'none' ? 0 : x || (first ?? undefined))} show={(x) => (x === null ? 'the whole line' : x === 0 ? 'none' : usd(x))} />
           {!!allowed && <Step<number | null> v={v} of={of} quiet name="At most" label="At most, for automations" step={step} min={step} typed={100} show={usd} />}
         </div>
         <Ln label="Drawn by automations, still owed" tone={a.used !== null && warn !== undefined && a.used > warn ? 'amber' : ''}>{usd(a.drawn)}{a.used !== null && ` · ${pct(a.used, 0)} of it`}</Ln><Ln label="They could still draw now">{usd(a.left)}</Ln>

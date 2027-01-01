@@ -11,7 +11,7 @@ import type { PlayerView } from '../types.ts';
 import { Badge, Chev, Choice, Held, Kpi, Sec, SubNav, opens, useKept } from '../ui.tsx';
 import { Build } from './Build.tsx';
 import { Facility } from './Facility.tsx';
-import { AskRow, BuyWindow, SalesByPrice, StockRow, priceStep } from './Goods.tsx';
+import { AskRow, BuyWindow, SalesByPrice, StockRow } from './Goods.tsx';
 import { Land } from './Land.tsx';
 import { StockTargets, hasTargets, toTargets } from './Targets.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
@@ -154,10 +154,10 @@ function ShelfRow({ v, id }: { v: PlayerView; id: string }) {
   return (
     <>
       <Pick<Shelf> v={v} of={of} name={productOf(id)} label={`${productOf(id)}: how its shelf price is set`} show={say} options={[['going', 'GOING'], ['markup', 'MARKUP'], ['fixed', 'FIXED']]} get={(x) => (x.price !== null ? 'fixed' : x.markup !== null ? 'markup' : 'going')}
-        put={(key) => (key === 'going' ? { markup: null, price: null } : key === 'markup' ? { markup: markup ?? first, price: null } : shelf === null ? null : { markup: null, price: fixed ?? shelf })}
+        put={(key) => (key === 'going' ? { markup: null, price: null } : key === 'markup' ? { markup: markup ?? first, price: null } : shelf === null ? undefined : { markup: null, price: fixed ?? shelf })}
         notes={[<>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{cost !== null && ` · cost ${price(cost)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}</>, rule]} />
-      {fixed !== null ? <Step<Shelf> v={v} of={of} quiet name="Shelf price" label={`${productOf(id)} shelf price`} step={priceStep(going)} range="unitPrice" typed={100} get={(x) => x.price} put={(n) => ({ markup: null, price: n })} show={price} />
-        : markup !== null && <Step<Shelf> v={v} of={of} quiet name={own ? 'Markup on our wholesale price' : 'Markup on cost'} label={`${productOf(id)} shelf markup`} step={0.01} range="shelfMarkup" get={(x) => x.markup} put={(n) => ({ markup: n, price: null })} show={plus} />}
+      {fixed !== null ? <Step<Shelf> v={v} of={of} quiet name="Shelf price" label={`${productOf(id)} shelf price`} range="unitPrice" typed={100} get={(x) => x.price} put={(n) => ({ markup: null, price: n })} show={price} />
+        : markup !== null && <Step<Shelf> v={v} of={of} quiet name={own ? 'Markup on our wholesale price' : 'Markup on cost'} label={`${productOf(id)} shelf markup`} range="shelfMarkup" get={(x) => x.markup} put={(n) => ({ markup: n, price: null })} show={plus} />}
     </>
   );
 }
@@ -171,7 +171,7 @@ function DirectRow({ v, id }: { v: PlayerView; id: string }) {
       <Switch v={v} of={SETTINGS.direct(id)} name={productOf(id)} label={`${productOf(id)} straight to households`} idle={!g.shipsHome} get={(x) => x && g.shipsHome} notes={[
         on ? `direct ${price(g.directPrice)} · wholesale ${price(g.price)} · going shelf ${price(marketOf(v, id)?.shelfPrice ?? null)} · sold direct ${qty(g.soldDirect)}` : 'sold to companies only', !g.shipsHome && `needs the upgrade "${upgradeName('shipHome')}" at a building that makes it`,
       ]} />
-      {on && <Step v={v} of={SETTINGS.directMarkup(id)} name="Markup on our wholesale price" label={`${productOf(id)} direct markup`} step={0.01} show={plus} />}
+      {on && <Step v={v} of={SETTINGS.directMarkup(id)} name="Markup on our wholesale price" label={`${productOf(id)} direct markup`} show={plus} />}
     </>
   );
 }
@@ -200,7 +200,7 @@ function Prices({ v }: { v: PlayerView }) {
       </>}
       {ads.length > 0 && <>
         <Sec title="Marketing" right="spend a week on ad campaigns" />
-        <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Step key={id} v={v} of={SETTINGS.marketing(id)} name={productOf(id)} label={`Marketing for ${productOf(id)}, a week`} step={250_00} typed={100} show={usd} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
+        <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Step key={id} v={v} of={SETTINGS.marketing(id)} name={productOf(id)} label={`Marketing for ${productOf(id)}, a week`} typed={100} show={usd} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
         <p className="sub pad">Campaigns are bought each week and remembered for a while{r && `, fading ${clean(pct(r.marketingFadeAWeek))} a week`}. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
       </>}
       {kept.length > 0 && <>
@@ -233,7 +233,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
         return inputs.length > 0 && (
           <div className="rows" key={b.building}>
             {stored && b.stockBy === 'targets' ? <Held name={productOf(b.building)} value="" notes={['supplies are held to stock targets']} act={<button className="btn" aria-label={`Stock targets for ${productOf(b.building)}`} onClick={toTargets}>TARGETS</button>} />
-              : stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} step={1} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
+              : stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
               : <Held name={productOf(b.building)} value="" notes={['inputs are bought as they are used']} />}
             {inputs.map((i) => {
               const ok = i.offers.filter((o) => o.inReach).length;

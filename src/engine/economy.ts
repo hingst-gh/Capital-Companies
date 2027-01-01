@@ -350,7 +350,7 @@ export function unemploymentRate(c: CityEconomy, city: City): number {
   return people > 0 ? (c.unemployed[0] + c.unemployed[1] + c.unemployed[2]) / people : 0;
 }
 
-// --- Test freight: a flat fee per m3 per km, until freight carriers exist -----------------
+// --- Freight: what it costs to move a unit. The routes and the carriers' price level are in routes.ts ---
 /** A unit's size in m3: the catalog's freight weight, read as m3 per 100 units. */
 export function unitVolumeM3(id: ProductId): number {
   return RECIPES[id].freightWeightPer100 / 100;
@@ -360,7 +360,7 @@ export function freightPerUnit(s: GameState, id: ProductId, from: number, to: nu
   return routeCents(s, id, from, to);
 }
 /**
- * Freight by truck for one unit over a distance: the flat fee by size, but never more than the bulk rate. Cheap bulky goods
+ * Freight by truck for one unit over a distance: the base rate by size, but never more than the bulk rate. Cheap bulky goods
  * (water, ore, grain) move in bulk, so their freight is held to a share of their value per 100 km. With a company given,
  * it is priced at its realm's freight price level this week.
  */

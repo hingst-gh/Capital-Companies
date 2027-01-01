@@ -1,7 +1,13 @@
 /**
- * Weekly tick resolution, in the PRD's fixed order:
- *  1 quote activation and timers, 2-3 sourcing, 4 production and maintenance,
- *  5 sales, 6 accruals and periodic closes.
+ * Weekly tick resolution. `advanceTick` takes every company of the realm through one week together, in this order:
+ *  1. Before the week: goods made ahead go back, what newly frozen companies hold is sold, computer-run companies enter markets,
+ *     work on their carriers, and set their prices and size, and automatic stocking sets its targets.
+ *  2. Each running company's queued prices take effect and its timers move on (`begin`). Frozen companies stand still.
+ *  3. People, owners, jobs, wages and household demand for the week, then stock targets and the plan for freight.
+ *  4. Company by company: inputs, then machines, production, upkeep and soil (`produce`). Then stores fill their shelves and campaigns run.
+ *  5. Sales: households, then the government, then the exchange between companies. Freight is settled after them.
+ *  6. Each company's remaining sales, accruals, interest, tax and periodic closes (`close`; `frozenWeek` for frozen ones, which go first).
+ *  7. Land, then ratings, bonds and shares, then next week's market prices.
  */
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';

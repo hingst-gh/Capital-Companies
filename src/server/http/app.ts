@@ -9,8 +9,9 @@ import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/
 import type { Order, Taken } from '../../db/orders.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { cloneWorld, companyById } from '../../engine/realm.ts';
+import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
-import { joinAccount } from '../join.ts';
+import { claimCompany, joinAccount } from '../join.ts';
 import { resolveHandles } from '../orders/handles.ts';
 import { orderType, ORDER_TYPES, readArgs } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
@@ -59,14 +60,18 @@ export interface OrdersAnswer { orders: OrderRow[] }
 /** The engine's sentence on why an order would be refused as things stand. */
 export interface WouldRefuse { code: 'order_refused' | 'order_failed'; text: string }
 export interface OrderAnswer { order: OrderRow; appliesNextWeek: boolean; wouldRefuse: WouldRefuse | null; message?: string }
-export interface ClockAnswer { week: number; status: 'held' | 'open' | 'resolving'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
+export interface ClockAnswer { week: number; /** `closed`: the cutoff has passed and resolving has not begun. */ status: 'held' | 'open' | 'closed' | 'resolving'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
+/** `signIn`: by a code sent by email, or with a header in development. `version` changes when the catalog or the shape of the game does; null without a world. */
+export interface InfoAnswer { signIn: 'dev' | 'code'; world: boolean; version: string | null }
+/** `week`: the first week the company takes part in. */
+export interface JoinAnswer { companyId: string; name: string; week: number }
 const iso = (d: Date | null): string | null => d && d.toISOString();
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
 
 export function createApp(opts: AppOptions): Hono<Vars> {
   const { db, worldId, resolveAccount, signIn, development = false, allowedOrigin, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
-  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry), page = mePages(worlds), seen = new Map<string, number>();
+  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry), page = mePages(worlds), seen = new Map<string, { at: number; tick: number | null }>();
 
   const fail = (c: Ctx, e: ApiError): Response => {
     if (e.more.retryAfter) c.header('Retry-After', String(e.more.retryAfter));
@@ -125,6 +130,15 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return w;
   };
 
+  /** Writes down that the player is here: at once in a new week, and every few minutes. */
+  const noteSeen = async (accountId: string, tick: number | null = null): Promise<void> => {
+    const at = time(), had = seen.get(accountId);
+    if (had && +at - had.at < SEEN_EVERY_MS && (tick === null || tick === had.tick)) return;
+    if (seen.size >= 10_000) seen.clear(); // the database checks the time as well
+    await markSeen(db, accountId, at);
+    seen.set(accountId, { at: +at, tick });
+  };
+
   const sendPage = (c: Ctx, page: Page, cache: string): Response => {
     c.header('ETag', page.etag);
     c.header('Cache-Control', cache);
@@ -139,25 +153,29 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   app.get('/clock', signedIn('read'), async (c) => {
     const w = await week();
     return c.json<ClockAnswer>({
-      week: w.number, status: w.status === 'held' ? 'held' : w.open ? 'open' : 'resolving',
+      week: w.number, status: w.status === 'open' && !w.open ? 'closed' : w.status === 'closed' || w.status === 'published' ? 'resolving' : w.status,
       ordersCloseAt: w.open ? iso(w.cutoffAt) : null, resolvesAt: w.status === 'held' ? null : iso(w.resolvesAt), serverTime: w.now.toISOString(),
     });
   });
 
   app.get('/me', signedIn('read'), async (c) => {
-    const { accountId, companyId } = c.get('asker'), at = time(), mine = companyId === null ? null : await page(companyId);
-    if (+at - (seen.get(accountId) ?? -Infinity) >= SEEN_EVERY_MS) {
-      if (seen.size >= 10_000) seen.clear(); // the database checks the time as well
-      await markSeen(db, accountId, at);
-      seen.set(accountId, +at);
-    }
+    const { accountId, companyId } = c.get('asker'), mine = companyId === null ? null : await page(companyId);
+    await noteSeen(accountId, mine?.tick);
     if (!mine) throw noCompany();
     return sendPage(c, mine, ASK_EVERY_TIME);
   });
 
   /** The same until the game itself changes, so it is made once. A browser may use it for a day, and for a week more while it asks for a new one. */
   let catalog: Page | null = null;
-  app.get('/catalog', signedIn('read'), async (c) => sendPage(c, catalog ??= pageOf(catalogOf((await worlds.world()).state)), 'private, max-age=86400, stale-while-revalidate=604800'));
+  const catalogPage = async (): Promise<Page> => (catalog ??= pageOf(catalogOf((await worlds.world()).state)));
+  app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
+
+  /** For a page nobody has signed in to yet. */
+  app.get('/info', async (c) => {
+    count(addressOf(c), 'signedOut');
+    const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
+    return c.json<InfoAnswer>({ signIn: development ? 'dev' : 'code', world: !!there, version: there ? `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}` : null });
+  });
 
   app.get('/companies/:id/statements', signedIn('read'), async (c) => {
     const { companyId } = await player(c), { state } = await worlds.world(), asker = companyById(state, companyId);
@@ -187,7 +205,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       count(addressOf(c), 'signedOut');
       if (!UUID.test(id)) throw new ApiError('not_signed_in', `Send an account's id as ${DEV_HEADER}`);
       await createAccount(db, id);
-      const r = await joinAccount(db, worldId, id);
+      const r = await claimCompany(db, worldId, id);
       if (!r.ok) throw new ApiError(r.code, r.error);
       return c.json({ accountId: id.toLowerCase(), companyId: r.companyId });
     });
@@ -228,11 +246,22 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return c.json({ email: own.email, joinedAt: iso(own.joinedAt) });
   });
 
+  /** Founds a company for an account that has none. Not an order: it happens at once, between two weeks. */
+  app.post('/join', signedIn('join'), limitBody, async (c) => {
+    const { name } = await sentObject(c, 'Send an object with "name"');
+    await week(); // a world without a timetable has not started
+    const r = await joinAccount(db, worldId, c.get('asker').accountId, name, now);
+    if (r.ok) return c.json<JoinAnswer>({ companyId: r.companyId, name: r.name, week: r.week });
+    if (r.cause !== undefined) log('join', r.cause);
+    throw new ApiError(r.code, r.error, r.reopensAt === undefined ? {} : { reopensAt: iso(r.reopensAt) });
+  });
+
   app.post('/orders', signedIn('order'), limitBody, async (c) => {
     const { name, args = {}, clientId, week: only } = await sentObject(c, 'An order is an object with "name", "args" and "clientId"');
     if (typeof name !== 'string' || typeof clientId !== 'string') throw new ApiError('bad_request', 'An order says "name" and "clientId"');
     if (only !== undefined && !Number.isSafeInteger(only)) throw new ApiError('bad_request', '"week" is the number of a week');
     const order = { ...(await player(c)), clientId, type: name, args, week: only as number | undefined };
+    await noteSeen(c.get('asker').accountId);
 
     if (orderType(name, registry)?.when === 'immediate') {
       count(c.get('asker').accountId, 'trade');

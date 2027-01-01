@@ -16,7 +16,7 @@ import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
-import { closingView, studyView } from './views/me.ts';
+import { closingView, finishNowView, studyView } from './views/me.ts';
 import { num, pick } from './views/plain.ts';
 
 type Tenure = 'buy' | 'rent';
@@ -135,7 +135,6 @@ const sharesFor = (c: GameState, key: string, cents: number, side: Side) => {
 const bondOrder = (c: GameState, id: number, face: number, side: Side) => pick(E.bondOrderPreview(c, id, face, side), 'id', 'side', 'face', 'refusal', 'cash', 'per100', 'tradingCost', 'priceMove', 'ownCashAfter', 'held', 'heldAfter', 'perPayment', 'paymentWeeks', 'lot', 'most');
 
 // --- between two weeks ------------------------------------------------------------------------------
-const finishNow = (c: GameState) => { const v = E.finishNowPreview(c); return { ...pick(v, 'refusal', 'left'), items: v.items.map((x) => ({ target: { ...pick(x.target, 'kind', 'id'), feature: x.target.kind === 'feature' ? x.target.feature : null }, recipe: x.recipe ?? null, ...pick(x, 'city', 'weeksLeft') })) }; };
 /** What each line buys and from whom, at what price. How much comes from which seller is left out: one that runs out would show its stock (`offerStock`). */
 function sourceNow(c: GameState, opts: { credit?: number } = {}) {
   const v = E.sourceNowPreview(c, opts), w = E.worldOf(c);
@@ -191,7 +190,7 @@ const PREVIEW_LIST = {
   shareOrder: checked({ n: badNumber, side }, published(shareOrder, 'key', 'n', 'side')),
   sharesFor: checked({ cents: badCents, side }, published(sharesFor, 'key', 'cents', 'side')),
   bondOrder: checked({ face: badCents, side }, published(bondOrder, 'id', 'face', 'side')),
-  finishNow: published(finishNow),
+  finishNow: published(finishNowView),
   sourceNow: published(sourceNow, ['credit?']),
   reset: checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])),
   course: checked({ domain: badChoice(Object.keys(E.INDUSTRY_NAMES)), level: badNumber }, staged(course, 'domain', 'level?')),

@@ -135,7 +135,7 @@ describe('a code', () => {
   it('has to be the right one, for the right address', async () => {
     await askCode(ANN);
     const good = lastCode();
-    for (const bad of [wrong(good), '', '1', `${good}0`, 'abcdef']) expect(code(await enter(ANN, bad)).slice(0, 2)).toEqual([400, 'wrong_code']);
+    for (const bad of [wrong(good), '', '1', `${good}0`]) expect(code(await enter(ANN, bad)).slice(0, 2)).toEqual([400, 'wrong_code']);
     await askCode(BOB);
     expect(code(await enter(BOB, good === lastCode() ? wrong(good) : good))).toEqual([400, 'wrong_code']);
     expect(await db.query('select 1 from auth."user"')).toEqual([]);
@@ -164,13 +164,29 @@ describe('a code', () => {
     expect((await enter(ANN, good)).status).toBe(200); // four are fine
     await askCode(ANN);
     const second = lastCode();
-    for (let i = 1; i <= CODE_ATTEMPTS; i++) expect(code(await enter(ANN, wrong(second, i)))).toEqual([400, 'wrong_code']);
-    expect(code(await enter(ANN, second))).toEqual([400, 'wrong_code']);
+    for (let i = 1; i < CODE_ATTEMPTS; i++) expect(code(await enter(ANN, wrong(second, i)))).toEqual([400, 'wrong_code']);
+    for (const c of [wrong(second, 5), wrong(second, 6), second, second]) expect(code(await enter(ANN, c))).toEqual([400, 'code_used_up']); // and it goes on saying so
     await askCode(ANN);
     const old = lastCode();
     await askCode(ANN);
     if (old !== lastCode()) expect(code(await enter(ANN, old))).toEqual([400, 'wrong_code']);
     expect((await enter(ANN, lastCode())).status).toBe(200);
+  });
+
+  it('says that it is used up in the same way with and without an account', async () => {
+    await signIn(ANN);
+    const tries = async (email: string): Promise<unknown[]> => {
+      later(2 * MINUTE);
+      await askCode(email);
+      const good = lastCode(), out = [];
+      for (let i = 1; i <= CODE_ATTEMPTS + 2; i++) { const a = await enter(email, wrong(good, i)); out.push([a.status, a.text]); }
+      return out;
+    };
+    expect(await tries(BOB)).toEqual(await tries(ANN));
+    expect(await db.query('select 1 from auth."user" where email = $1', [BOB])).toEqual([]);
+    for (let i = 0; i < CODE_ATTEMPTS + 1; i++) expect(code(await enter('cy@players.example', '123456'))).toEqual([400, 'wrong_code']); // nobody asked for one there
+    later(11 * MINUTE);
+    expect(code(await enter(BOB, '123456'))).toEqual([400, 'wrong_code']); // run out by now
   });
 
   it('and the address it went to cannot be read in the database', async () => {

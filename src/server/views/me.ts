@@ -177,6 +177,15 @@ function fundBuys(c: GameState, o: E.OfferView): number {
   return sold < (o.mode === 'all' ? o.face : Math.min(F.bondMin, o.face)) ? 0 : sold;
 }
 
+// --- between two weeks ------------------------------------------------------------------------
+/** What could be finished at once. `left`: the weeks of the founder's first days that are left. */
+export const finishNowView = (c: GameState) => { const v = E.finishNowPreview(c); return { ...pick(v, 'refusal', 'left'), items: v.items.map((x) => ({ target: { ...pick(x.target, 'kind', 'id'), feature: x.target.kind === 'feature' ? x.target.feature : null }, recipe: x.recipe ?? null, ...pick(x, 'city', 'weeksLeft') })) }; };
+/** The first days, and what the player can do at once. Read from the published week, as these orders happen before those that wait. What Source Now would buy is a preview (`previews.ts`). */
+function quickStartView(c: GameState) {
+  const wait = E.sourceWait(c), free = E.welcomeLeft(c);
+  return { welcomeLeft: num(free), finishNow: finishNowView(c), sourceNow: { available: !c.frozen && wait === 0, wait: num(wait), free: free > 0 } };
+}
+
 // --- the founder ----------------------------------------------------------------------------
 type Rest = E.SpanRest;
 const restView = (r: Rest) => pick(r, 'cleared', 'paceNow', 'paceAfter');
@@ -260,9 +269,13 @@ export function meView(company: GameState, published: GameState = company) {
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
   const load = E.complexity(c);
   return {
-    company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c), load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
+    company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c),
+      /** The company stands still because its player was away. Having looked at this, they are back: it goes on with this week. */
+      frozen: published.frozen ? { wakesInWeek: num(published.tick + 1) } : null,
+      load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
     money: moneyView(c),
+    quickStart: quickStartView(E.cloneWorld(published)),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     products: productsView(c),
     buying: buyingView(c),

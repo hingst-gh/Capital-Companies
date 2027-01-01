@@ -110,7 +110,7 @@ const ORDERS = {
   enroll: queued(E.enroll, 'domain', 'level?'),
   resetCompany: queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
-  wipeAccount: queued(E.wipeAccount, ['confirmName']),
+  wipeAccount: queued((c: GameState, opts: { confirmName: string }) => { const refused = E.wipeAccount(c, opts); if (refused === null) E.startingSettings(c); return refused; }, ['confirmName']),
   // Between two weeks
   finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : 'building') } },
   sourceNow: immediate(E.sourceNow, ['credit?']),
@@ -121,6 +121,11 @@ const ORDERS = {
   sellShares: immediate(E.sellShares, 'key', 'n'),
 } satisfies Registry;
 export const ORDER_TYPES: Registry = ORDERS;
+/** What only the tick job orders, for players who stay away (`tick/absence.ts`). No route looks here, so nobody can send one. */
+export const SYSTEM_ORDERS: Registry = {
+  freezeCompany: queued((c: GameState) => E.freezeCompany(E.worldOf(c), E.keyOf(c))),
+  wakeCompany: queued((c: GameState) => E.wakeCompany(E.worldOf(c), E.keyOf(c))),
+};
 /** What each order takes, by its name. Derived from the list above and the engine's own types. */
 export type OrderArgs = { [N in keyof typeof ORDERS]: (typeof ORDERS)[N] extends { sent?: infer S } ? NonNullable<S> : never };
 

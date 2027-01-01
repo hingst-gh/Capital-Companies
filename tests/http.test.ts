@@ -72,6 +72,8 @@ describe('the clock', () => {
     const at = async () => (await ask('GET', '/clock')).body;
     expect(await at()).toEqual({ week: 1, status: 'open', ordersCloseAt: new Date(CUTOFF).toISOString(), resolvesAt: new Date(T0).toISOString(), serverTime: new Date(clock).toISOString() });
     clock = CUTOFF;
+    expect(await at()).toMatchObject({ week: 1, status: 'closed', ordersCloseAt: null, resolvesAt: new Date(T0).toISOString() });
+    await raw.query("update game.ticks set status = 'closed' where number = 1");
     expect(await at()).toMatchObject({ week: 1, status: 'resolving', ordersCloseAt: null, resolvesAt: new Date(T0).toISOString() });
     await tick();
     expect(await at()).toMatchObject({ week: 2, status: 'open', ordersCloseAt: new Date(CUTOFF + WEEK_MS).toISOString(), resolvesAt: new Date(T0 + WEEK_MS).toISOString() });
@@ -79,6 +81,24 @@ describe('the clock', () => {
     expect(await at()).toMatchObject({ week: 2, status: 'held', ordersCloseAt: null, resolvesAt: null });
     await raw.query('delete from game.ticks');
     expect(code(await ask('GET', '/clock'))).toEqual([503, 'world_not_ready']);
+  });
+});
+
+describe('what a page may know before anyone signs in', () => {
+  it('is how to sign in, whether there is a world, and the version of its data', async () => {
+    const info = async (of = app) => (await ask('GET', '/info', { as: null, of })).body, first = await info(make({ development: true }));
+    expect(first).toEqual({ signIn: 'dev', world: true, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)) });
+    expect(await info(make({ development: false }))).toEqual({ ...first, signIn: 'code' });
+    await tick();
+    expect((await info(make())).version).toBe(first.version); // a week changes nothing in it
+    await raw.query('delete from game.ticks');
+    await raw.query('delete from game.worlds');
+    expect(await info(make({ development: false }))).toEqual({ signIn: 'code', world: false, version: null });
+  });
+  it('can be asked only so often from one address', async () => {
+    const of = make({ limits: { signedOut: 2 }, addressOf: () => '192.0.2.7' });
+    for (let i = 0; i < 2; i++) expect((await ask('GET', '/info', { as: null, of })).status).toBe(200);
+    expect(code(await ask('GET', '/info', { as: null, of }))).toEqual([429, 'too_many_requests']);
   });
 });
 
@@ -147,6 +167,13 @@ describe('the player\'s own view', () => {
     clock += 4 * 60_000;
     await ask('GET', '/me');
     expect(await seen()).toEqual(new Date(clock));
+    const week = async () => (await raw.query<{ n: number }>('select last_seen_tick as n from game.accounts'))[0].n;
+    expect(await week()).toBe(0);
+    await tick();
+    await ask('GET', '/clock');
+    expect(await week()).toBe(0);
+    await ask('GET', '/me');
+    expect(await week()).toBe(1); // the first look at a new week always counts
   });
 });
 
@@ -357,7 +384,7 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: '127.0.0.1', port: 8787, trustedProxies: 0, allowedOrigin: null });
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null });
     for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }

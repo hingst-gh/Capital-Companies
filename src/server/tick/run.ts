@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { recallWipes } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
@@ -14,8 +15,11 @@ import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
+import { giveWelcome } from '../join.ts';
 import { ORDER_TYPES } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
+import { dropAbsences, orderAbsences } from './absence.ts';
+import type { Absent } from './absence.ts';
 import { inTurn, resolveWeek } from './resolve.ts';
 
 /** Six hours. */
@@ -44,7 +48,7 @@ export interface TickOptions {
   registry?: Registry;
 }
 export type TickRun =
-  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; engineMs: number; totalMs: number; next: Times }
+  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; absent: Absent; engineMs: number; totalMs: number; next: Times }
   /** The engine could not resolve the week, even without the players' orders. Last week stands; the next run tries again with the same orders. */
   | { status: 'held'; tick: number; error: string }
   /** Nothing was done: it is too early, or another run has just done it. */
@@ -88,14 +92,15 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     if (before.state.tick !== tick - 1) throw new Error(`World ${worldId} is at tick ${before.state.tick}, so week ${tick} cannot be resolved`);
     await recordSnapshot(q, worldId, tick - 1, { ...writeSnapshot(opts.snapshotDir, worldId, before.state), engineSha: opts.engineSha });
 
-    const engineStart = now();
+    const engineStart = now(), absent = await orderAbsences(q, worldId, before.state);
     const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(keyOf), tick);
     let first: typeof before | null = before;
-    const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; return w; };
+    const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; await recallWipes(q, worldId, w.state); return w; };
     const week = await resolveWeek(load, orders, registry, await madeBefore(q, worldId, orders, registry));
     const engineMs = +now() - +engineStart;
-    if (!week.ok) { await holdTick(q, worldId, tick, week.error); return { status: 'held', tick, error: week.error }; }
+    if (!week.ok) { await dropAbsences(q, worldId, tick); await holdTick(q, worldId, tick, week.error); return { status: 'held', tick, error: week.error }; }
     const { state, saved, applied, rejected, created, notes } = week;
+    for (const c of humansOf(state)) if (c.founder!.replaces !== undefined && !Object.hasOwn(saved.founders, c.founder!.id)) giveWelcome(c, tick - 1);
     await opts.onResolved?.(q, { state, tick, engineMs });
     await writeWorld(q, state, saved);
     await q.query('update game.worlds set engine_sha = $2 where id = $1', [worldId, opts.engineSha]);
@@ -107,7 +112,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const next = nextTimes(after, resolvesAt, weekMs, Math.max(minLeadMs, 2 * totalMs));
     // Last, because from here to the commit no order can come in.
     await publishTick(q, worldId, tick, { engineMs, totalMs, error: notes.join('\n') || null }, next);
-    return { status: 'published', tick, applied, rejected, notes, engineMs, totalMs, next };
+    return { status: 'published', tick, applied, rejected, notes, absent, engineMs, totalMs, next };
   });
   if (run.status === 'published' || run.status === 'held') await opts.onFinished?.(run);
   return run;

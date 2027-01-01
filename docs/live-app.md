@@ -19,9 +19,9 @@ sandbox uses port 5173 too, so only one of them can run.
 **Running a week.** A `pglite:` folder opens in one process at a time. Stop the server, run `npm run tick -- --now`, and start the server again; the
 page finds the new week by itself. With a Postgres in `DATABASE_URL`, `npm run tick -- --watch 60` beside the server runs a week a minute.
 
-**Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the page with `VITE_API=http://localhost:8787 npm run dev:live`. The
-name has to be `localhost` for both: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the
-server's log. A new account has no company and there is no way to found one yet. To go on, hand it the test company:
+**Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
+be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
+company. `POST /join` with `{"name": "..."}` founds one; the page has no button for it yet. To hand it the test company instead:
 
 ```sql
 -- the founder's old test account first, as a founder has one account
@@ -33,7 +33,7 @@ update game.accounts set world_id = 1, founder_id = 'f1' where id = (select id f
 
 | Variable | Meaning |
 |---|---|
-| `VITE_API` | Address of the server. Without it `http://127.0.0.1:8787` |
+| `VITE_API` | Address of the server. Without it `http://localhost:8787` |
 | `VITE_DEV_ACCOUNT` | Test account to sign in as at once |
 | `VITE_DEV_SIGN_IN` | `1` shows the test sign-in even when the server signs in by email. Otherwise it shows only when the server has no sign-in routes |
 

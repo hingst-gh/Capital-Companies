@@ -138,9 +138,9 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld)
   const here = savedAs(worldId, version, rows), closed = Object.keys(loaded.companies).filter((id) => !Object.hasOwn(here.companies, id));
   // A founder outlives every company. Only a complete wipe of the account ends one, and puts another in the same person's hands.
   const wiped = Object.keys(loaded.founders).filter((id) => !Object.hasOwn(here.founders, id)).map((id) => {
-    const next = humansOf(worldOf(s)).find((c) => c.founder?.replaces === id)?.founder;
+    const c = humansOf(worldOf(s)).find((x) => x.founder?.replaces === id), next = c?.founder;
     if (!next) throw new Error(`Founder ${id} is no longer in the world: a founder outlives every company`);
-    return { from: id, to: next.id, welcome: next.welcomeUntil ?? null };
+    return { from: id, to: next.id, welcome: next.welcomeUntil ?? null, tick: c.account?.lastWipeTick ?? null };
   });
 
   const values = [worldId, world.tick, version, world.schema, world.hash === loaded.world ? null : world.text, world.hash];
@@ -178,8 +178,8 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld)
     );
   }
   // The rows of the old founder and company stay, for the orders and records that name them.
-  for (const { from, to, welcome } of wiped) {
-    await q.query('update game.accounts set founder_id = $3, wipe_count = wipe_count + 1, last_wipe_at = now(), welcome_until = $4 where world_id = $1 and founder_id = $2', [worldId, from, to, welcome]);
+  for (const { from, to, welcome, tick } of wiped) {
+    await q.query('update game.accounts set founder_id = $3, wipe_count = wipe_count + 1, last_wipe_at = now(), last_wipe_tick = $5, welcome_until = $4, boost_used = \'{}\' where world_id = $1 and founder_id = $2', [worldId, from, to, welcome, tick]);
   }
   return { saved: here, written: { world: world.hash !== loaded.world, companies: companies.map((c) => c.id), founders: founders.map((f) => f.id), closed } };
 }

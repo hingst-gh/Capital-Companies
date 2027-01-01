@@ -4,7 +4,7 @@ import { LiveError, sayError } from './client.ts';
 import type { Client } from './client.ts';
 import { timeText } from './clock.ts';
 
-/** The server makes a code worthless after this many wrong tries, without saying so. */
+/** The server makes a code worthless after this many wrong tries, and says so with `code_used_up`. */
 const TRIES = 5;
 /** Seconds between two codes. The server allows five an hour. */
 const NEXT_CODE = 30;
@@ -28,6 +28,7 @@ export function SignIn({ client, said, devAlways, devAccount, onEmail, onDev }: 
       setRefusal(sayError(e));
       if (e instanceof LiveError && e.retryAfter) hold(Date.now() + e.retryAfter * 1000);
       if (e instanceof LiveError && e.code === 'wrong_code') setWrong((n) => n + 1);
+      if (e instanceof LiveError && e.code === 'code_used_up') setWrong(TRIES);
     }
     setBusy(false); setNow(Date.now());
   };

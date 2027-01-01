@@ -66,6 +66,10 @@ export const K = {
   absencePhaseTicks: 4,
   /** Whether the bonds a frozen company holds are sold to the government, like its founder's own shares and bonds. */
   freezeSellsCompanyHoldings: true,
+  /** Founder's cash that a freeze never takes for the company's debts: what everyone has beside the first company, for courses. */
+  freezeKeepsPersonal: 60_000_00,
+  /** Whether what a founder's cash pays of those debts is taxed on its way into the company, like any other money put in. */
+  freezeInjectionPaysEntryTax: true,
   /** Part of the shares it took over from one founder that the government sells each week. Bonds it keeps until they are repaid. */
   governmentSellsPerWeek: 1 / 20,
 

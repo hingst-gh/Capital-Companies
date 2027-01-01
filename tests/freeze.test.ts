@@ -1,7 +1,7 @@
 /** A company whose player is away: one government loan for its debts, its holdings sold, lanes that work on, and the way back (`src/engine/freeze.ts`, `absence.ts`). */
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { F } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
@@ -21,6 +21,12 @@ const wake = (s: GameState, c = s): void => { expect(E.wakeCompany(s, E.keyOf(c)
 const broke = (c: GameState, left = 0): void => E.post(c.ledger, { paidIn: c.ledger.cash - left, cash: left - c.ledger.cash }, c.cf, 'financing');
 /** Takes the work from Ann's airfields: what they cost is then more than they bring. */
 const idleField = (s: GameState): void => { s.haul!.terminals!.find((t) => t.id === 1)!.city = 1; };
+/** Changes a rule for one test. */
+const RULES = { freezeKeepsPersonal: K.freezeKeepsPersonal, freezeInjectionPaysEntryTax: K.freezeInjectionPaysEntryTax };
+const rules = (r: Partial<typeof RULES>): void => { Object.assign(K, r); };
+// Ann is rich enough to pay all of her debts. Most tests here are about what the government does, so there her own cash stays out of it.
+beforeEach(() => rules({ freezeKeepsPersonal: 1e15 }));
+afterEach(() => rules(RULES));
 const owed = (c: GameState): number => 0 - c.ledger.absenceLoan;
 
 describe('the loan', () => {
@@ -119,6 +125,117 @@ describe('the loan', () => {
     expect(s.gov!.absence!.writtenOff).toBeGreaterThan(0);
     expect([s.absence, s.absenceLoan, s.rests]).toEqual([undefined, undefined, undefined]);
     week(s, 5);
+  });
+});
+
+describe('the founder\'s own cash', () => {
+  beforeEach(() => rules(RULES));
+  const KEEP = RULES.freezeKeepsPersonal, book = (s: GameState) => s.gov!.absence!;
+  /** Freezes Ann with so much cash of her own, up to the start of the first frozen week. */
+  const leave = (s: GameState, cash: number): number => { s.personal.cash = cash; freeze(s); E.sellHoldingsOfFrozen(s); E.assertSound(s); return cash + s.absence!.sold!.personal.reduce((a, x) => a + x.proceeds, 0); };
+  it('pays the debts before the government lends anything, for no shares and nothing owed back', () => {
+    const { s } = fresh(), l = s.ledger, debts = E.debtOf(s), was = { cash: l.cash, paidIn: l.paidIn, invested: s.personal.invested, putIn: s.founder!.run.putIn!, listing: structuredClone(E.listingOf(s)!) };
+    s.founder!.run.freeIn = 1e13;
+    const had = leave(s, 50_000_000_00);
+    expect([owed(s), s.absenceLoan, 0 + E.debtOf(s)]).toEqual([0, undefined, 0]);
+    expect(s.absence!.personal).toEqual({ toDebts: debts, entryTax: 0 });
+    expect(s.personal.cash).toBe(had - debts);
+    expect([l.cash, l.paidIn, s.personal.invested, s.founder!.run.putIn]).toEqual([was.cash, was.paidIn - debts, was.invested + debts, was.putIn + debts]);
+    expect([E.listingOf(s)!.shares, E.listingOf(s)!.held]).toEqual([was.listing.shares, was.listing.held]);
+    expect([book(s).lent.debts, book(s).repaid, book(s).week.advances]).toEqual([0, 0, []]);
+  });
+  it('counts what its holdings brought, pays the highest rate first, and leaves the rest to the loan at the rates of the rest', () => {
+    const { s } = fresh(), debts = E.debtOf(s);
+    s.founder!.run.freeIn = 1e13;
+    const had = leave(s, KEEP + 400_000_00), paid = had - KEEP, a = s.absence!;
+    expect(had).toBeGreaterThan(KEEP + 500_000_00); // the credit line and the takeover loan, and a part of the tax loan
+    expect([a.personal!.toDebts, s.personal.cash, owed(s)]).toEqual([paid, KEEP, debts - paid]);
+    const [line, takeover, tax, bond, interest] = a.replaced, left = line.amount + takeover.amount + tax.amount - paid;
+    expect([line.kind, takeover.kind, tax.kind, bond.kind, interest.kind]).toEqual(['creditLine', 'takeoverLoan', 'taxLoan', 'bond', 'bondInterest']);
+    expect(left).toBeGreaterThan(0);
+    expect(s.absenceLoan!.rate).toBeCloseTo((left * tax.rate + bond.amount * bond.rate) / (debts - paid), 12);
+    expect(book(s).week.advances).toEqual([{ company: 'c1', why: 'debts', amount: debts - paid }]);
+  });
+  it('pays the entry tax out of the same cash, and with the switch off none', () => {
+    for (const on of [true, false]) for (const cash of [1_500_000_00, 300_000_000_00]) {
+      rules({ freezeInjectionPaysEntryTax: on });
+      const { s } = fresh(), debts = E.debtOf(s), run = s.founder!.run;
+      run.putIn = 5_000_000_00; run.freeIn = 0; s.founder!.skills = { ...byName(s, 'Ben').founder!.skills, workforce: 10, footprint: 10, vertical: 10 };
+      s.personal.cash = cash; freeze(s);
+      const gov = s.gov!.taxesReceived;
+      E.sellHoldingsOfFrozen(s); E.assertSound(s);
+      const had = cash + s.absence!.sold!.personal.reduce((a, x) => a + x.proceeds, 0), { toDebts, entryTax } = s.absence!.personal!;
+      expect(s.personal.cash).toBe(had - toDebts - entryTax);
+      expect(s.personal.cash).toBeGreaterThanOrEqual(KEEP);
+      expect(toDebts === debts || s.personal.cash === KEEP).toBe(true);
+      expect(toDebts).toBeLessThanOrEqual(debts);
+      expect(owed(s)).toBe(debts - toDebts);
+      expect(s.gov!.taxesReceived - gov).toBe(entryTax);
+      expect([run.putIn, run.entryTaxPaid ?? 0]).toEqual([5_000_000_00 + toDebts + entryTax, entryTax]);
+      expect(entryTax > 0).toBe(on);
+    }
+  });
+  it('is never taken below what is kept for courses, and only once', () => {
+    const poor = copy(start); poor.personal.cash = 0;
+    expect(E.foundersPart(poor, 1e9)).toEqual({ toDebts: 0, entryTax: 0 });
+    poor.personal.cash = KEEP;
+    expect(E.foundersPart(poor, 1e9)).toEqual({ toDebts: 0, entryTax: 0 });
+    const t = copy(start);
+    broke(t); idleField(t);
+    leave(t, 50_000_000_00);
+    const cash = t.personal.cash;
+    week(t, 60);
+    expect(t.personal.cash).toBe(cash);
+    expect(owed(t)).toBe(t.absence!.paid.terminals + t.absence!.paid.lanes + t.absence!.paid.tax);
+    expect(owed(t)).toBeGreaterThan(0);
+  });
+  it('pays a tax bill that waits, and what is left of the loan for an earlier absence', () => {
+    const { s } = fresh();
+    s.founder!.run.freeIn = 1e13;
+    leave(s, 0);
+    week(s, 2); wake(s); week(s);
+    const old = owed(s), lent = book(s).lent.debts;
+    expect(old).toBeGreaterThan(0);
+    E.post(s.ledger, { cash: 70_000_00, taxesDuePriorYear: -70_000_00 }, s.cf, 'operating');
+    s.personal.cash = KEEP + old + 20_000_00;
+    freeze(s);
+    expect(s.absence!.replaced).toEqual([{ kind: 'taxBill', amount: 70_000_00, rate: E.taxLoanRate() }]);
+    E.sellHoldingsOfFrozen(s); E.assertSound(s);
+    expect(owed(s)).toBe(50_000_00);
+    expect([s.personal.cash, s.ledger.taxesDuePriorYear]).toEqual([KEEP, 0]);
+    // Of the two, the old loan may cost more or less than the tax bill: between them they were paid all but $50,000.
+    expect(lent + book(s).interest + (book(s).lent.debts - lent) - book(s).repaid).toBe(50_000_00);
+  });
+  it('comes out the same whoever of two is frozen first', () => {
+    const play = (order: string[]): GameState => {
+      const { s } = fresh();
+      for (const c of E.humansOf(s)) c.personal.cash = KEEP + 200_000_00;
+      for (const n of order) freeze(s, byName(s, n));
+      week(s, 10);
+      s.capital!.closed.sort((x, y) => x.id - y.id); s.gov!.absence!.week.advances.sort((x, y) => x.amount - y.amount); for (const c of E.humansOf(s)) delete c.rests;
+      return s;
+    };
+    const a = play(['Ann', 'Ben']), b = play(['Ben', 'Ann']);
+    expect(packed(a)).toBe(packed(b));
+    for (const c of E.humansOf(a)) expect([c.personal.cash === KEEP, c.absence!.personal!.toDebts > 200_000_00, owed(c) > 0]).toEqual([true, true, true]);
+  }, 60_000);
+  it('is told to the player, while frozen and in the first week back', () => {
+    const { s } = fresh(), run = s.founder!.run;
+    run.putIn = 5_000_000_00; run.freeIn = 0; s.founder!.skills = { ...s.founder!.skills, workforce: 10, footprint: 10, vertical: 10 };
+    leave(s, 1_500_000_00);
+    week(s);
+    const told = (): AbsenceView => meView(s).company as AbsenceView, { toDebts, entryTax } = s.absence!.personal!;
+    expect(told()).toMatchObject({ paidFromPersonal: toDebts, entryTaxPaid: entryTax, govLoan: { balance: told().debtsReplaced.total! + told().paidWhileAway.total! - toDebts } });
+    wake(s); week(s);
+    expect(told()).toMatchObject({ paidFromPersonal: toDebts, entryTaxPaid: entryTax });
+    week(s);
+    expect(told().paidFromPersonal).toBeUndefined();
+  });
+  it('asks nothing of a founder whose company a save from before had frozen', () => {
+    const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v9-late.json.gz', import.meta.url))).toString()) as GameState), cash = s.personal.cash;
+    expect([s.frozen, owed(s)]).toEqual([true, 500_000_00]);
+    week(s, 3);
+    expect([s.personal.cash, owed(s), s.absence!.personal]).toEqual([cash, 500_000_00, undefined]);
   });
 });
 
@@ -314,7 +431,7 @@ describe('two at once, records and saves', () => {
     // The browser app finds all of it under these names.
     expect(readFrozen(v)).toMatchObject({ mode: 'frozen', sinceWeek: s.tick, debts: { total: v.debtsReplaced.total }, paid: { total: v.paidWhileAway.total }, loan: { balance: owed(s), firstWeek: s.tick + 5 }, sold: { personal: { total: v.holdingsSold.personal.total } } });
     expect([Object.keys(v).filter((k) => !['frozen', 'id', 'load', 'name', 'rating', 'rejoining'].includes(k)), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
-      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
+      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidFromPersonal paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
     wake(s);
     const back = s.tick;
     week(s);
@@ -337,7 +454,7 @@ describe('two at once, records and saves', () => {
   it('brings a company that a save from before had frozen into the same rules', () => {
     const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v8-late.json.gz', import.meta.url))).toString()) as GameState);
     const c = E.humansOf(s).find((x) => x.frozen)!;
-    expect(s.schema).toBe(9);
+    expect(s.schema).toBe(E.SAVE_SCHEMA);
     for (const x of E.companiesOf(s)) expect([x.ledger, ...x.history.map((h) => h.ledger)].every((l) => l.absenceLoan === 0)).toBe(true);
     expect(c.absence).toMatchObject({ since: s.tick, replaced: [] });
     week(s, 45);

@@ -28,7 +28,7 @@ export interface AbsenceBook {
   week: { tick: number; advances: Advance[] };
 }
 /** A debt the government took over, with the yearly rate it stood at. */
-export interface ReplacedDebt { kind: 'creditLine' | 'overdraft' | 'takeoverLoan' | 'taxLoan' | 'bond' | 'bondInterest'; amount: number; rate: number }
+export interface ReplacedDebt { kind: 'creditLine' | 'overdraft' | 'takeoverLoan' | 'taxLoan' | 'taxBill' | 'bond' | 'bondInterest'; amount: number; rate: number }
 /** Something the government bought: `units` in thousandths of a share or cents of face, `price` in cents for a whole share or for $100 of face. */
 export interface SoldHolding { kind: 'share' | 'bond'; companyId: string; name: string; units: number; price: number; proceeds: number }
 /** What happened to a company while its player was away. Kept until the first week after they are back. */
@@ -39,6 +39,10 @@ export interface AbsenceRecord {
   finds: number;
   paid: Record<Exclude<AdvanceKind, 'debts'>, number>;
   replaced: ReplacedDebt[];
+  /** What was still owed of the loan for an earlier absence. Absent when nothing was. */
+  before?: { amount: number; rate: number };
+  /** The founder's own cash that went to these debts, and the entry tax on it. Absent when there was none. */
+  personal?: { toDebts: number; entryTax: number };
   /** What the government bought of the founder and of the company. Absent until the first frozen week. */
   sold?: { personal: SoldHolding[]; company: SoldHolding[] };
 }
@@ -74,6 +78,17 @@ export function lendToAbsent(c: GameState, why: AdvanceKind, amount: number, tic
   if (c.absence && why !== 'debts') c.absence.paid[why] += amount;
   if (book.week.tick !== tick) book.week = { tick, advances: [] };
   book.week.advances.push({ company: c.id, why, amount });
+}
+/**
+ * The founder's own money has paid `paid` of the debts, so the government never lent that part. `old` of it was a loan from an earlier
+ * absence, which is paid back instead. `rate` is what the rest costs. The caller has put the money into the company.
+ */
+export function foundersShare(c: GameState, paid: number, old: number, rate: number): void {
+  const book = absenceBook(c), fresh = paid - old, at = book.week.advances.findIndex((a) => a.company === c.id && a.why === 'debts');
+  post(c.ledger, { absenceLoan: paid, cash: -paid }, c.cf, 'financing');
+  book.repaid += old; book.lent.debts -= fresh;
+  if (fresh && (book.week.advances[at].amount -= fresh) === 0) book.week.advances.splice(at, 1);
+  if (c.ledger.absenceLoan === 0) delete c.absenceLoan; else c.absenceLoan!.rate = rate;
 }
 /** One week of the loan of a company that runs again: interest joins it until the first payment is due, and is paid with a part of the loan from then on. */
 export function absenceWeek(c: GameState): void {

@@ -110,7 +110,7 @@ In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
 session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
 `company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
-left out.
+left out. The server also sends `paidFromPersonal`, what the founder's own cash paid of those debts, and `entryTaxPaid` if that was taxed; the notice does not show them yet.
 
 `tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
 details of a freeze. Until then a freeze is of the `old` kind.

@@ -63,7 +63,7 @@ export function readFrozen(company: unknown): Frozen | null {
 }
 
 const DEBTS: Record<string, [one: string, more: string]> = {
-  creditLine: ['credit line', 'credit lines'], bond: ['bond', 'bonds'], takeoverLoan: ['takeover loan', 'takeover loans'], taxLoan: ['government tax loan', 'government tax loans'], overdraft: ['overdraft', 'overdrafts'],
+  creditLine: ['credit line', 'credit lines'], bond: ['bond', 'bonds'], takeoverLoan: ['takeover loan', 'takeover loans'], taxLoan: ['government tax loan', 'government tax loans'], overdraft: ['overdraft', 'overdrafts'], taxBill: ['tax bill', 'tax bills'],
 };
 const COSTS: Record<string, string> = { lanes: 'freight lanes', lane: 'freight lanes', terminals: 'ports and airfields', terminal: 'ports and airfields', tax: 'taxes', taxes: 'taxes' };
 const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);

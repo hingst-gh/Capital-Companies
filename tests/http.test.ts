@@ -72,6 +72,8 @@ describe('the clock', () => {
     const at = async () => (await ask('GET', '/clock')).body;
     expect(await at()).toEqual({ week: 1, status: 'open', ordersCloseAt: new Date(CUTOFF).toISOString(), resolvesAt: new Date(T0).toISOString(), serverTime: new Date(clock).toISOString() });
     clock = CUTOFF;
+    expect(await at()).toMatchObject({ week: 1, status: 'closed', ordersCloseAt: null, resolvesAt: new Date(T0).toISOString() });
+    await raw.query("update game.ticks set status = 'closed' where number = 1");
     expect(await at()).toMatchObject({ week: 1, status: 'resolving', ordersCloseAt: null, resolvesAt: new Date(T0).toISOString() });
     await tick();
     expect(await at()).toMatchObject({ week: 2, status: 'open', ordersCloseAt: new Date(CUTOFF + WEEK_MS).toISOString(), resolvesAt: new Date(T0 + WEEK_MS).toISOString() });
@@ -79,6 +81,40 @@ describe('the clock', () => {
     expect(await at()).toMatchObject({ week: 2, status: 'held', ordersCloseAt: null, resolvesAt: null });
     await raw.query('delete from game.ticks');
     expect(code(await ask('GET', '/clock'))).toEqual([503, 'world_not_ready']);
+  });
+});
+
+describe('what a page may know before anyone signs in', () => {
+  const info = (of = app) => ask('GET', '/info', { as: null, of });
+  it('is the clock, a few public figures and how to sign in', async () => {
+    const r = await info(make({ development: true })), s = await world(), { month, year } = E.dateOf(1), signIn = { methods: ['email'], remember: false };
+    expect([r.status, r.headers.get('cache-control')]).toEqual([200, 'public, max-age=5']);
+    expect(r.body).toEqual({
+      clock: (await ask('GET', '/clock')).body, date: { month, year }, baseRate: playerView(s).market.baseRate, companies: E.companiesOf(s).length,
+      signIn: { methods: ['dev'], remember: false }, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)),
+    });
+    await tick();
+    const next = (await info(make({ development: false }))).body;
+    expect(next).toMatchObject({ clock: { week: 2 }, signIn, version: r.body.version }); // a week changes nothing in the version
+    await raw.query('delete from game.ticks');
+    expect((await info()).body).toMatchObject({ clock: null, companies: next.companies });
+    await raw.query('delete from game.worlds');
+    expect((await info(make({ development: false }))).body).toEqual({ clock: null, date: null, baseRate: null, companies: 0, signIn, version: null });
+  });
+  it('tells of nobody: no ids, names or emails', async () => {
+    await raw.query(`insert into auth."user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values (gen_random_uuid(), 'Someone', 'someone@players.example', true, now(), now())`);
+    const { text, body } = await info(), s = await world();
+    expect(Object.keys(body).sort()).toEqual(['baseRate', 'clock', 'companies', 'date', 'signIn', 'version']);
+    const strings: string[] = [];
+    JSON.parse(text, (_, v: unknown) => { if (typeof v === 'string') strings.push(v); return v; });
+    const { clock: c, version, signIn } = body;
+    expect(strings.sort()).toEqual([c.status, c.ordersCloseAt, c.resolvesAt, c.serverTime, version, ...signIn.methods].sort()); // no other text at all
+    for (const secret of [me, 'Someone', 'players.example', ...E.companiesOf(s).flatMap((x) => [x.id, E.nameOf(x), x.founder?.id ?? me])].filter((x) => x.length > 3)) expect(text).not.toContain(secret);
+  });
+  it('can be asked only so often from one address', async () => {
+    const of = make({ limits: { signedOut: 2 }, addressOf: () => '192.0.2.7' });
+    for (let i = 0; i < 2; i++) expect((await ask('GET', '/info', { as: null, of })).status).toBe(200);
+    expect(code(await ask('GET', '/info', { as: null, of }))).toEqual([429, 'too_many_requests']);
   });
 });
 
@@ -147,6 +183,13 @@ describe('the player\'s own view', () => {
     clock += 4 * 60_000;
     await ask('GET', '/me');
     expect(await seen()).toEqual(new Date(clock));
+    const week = async () => (await raw.query<{ n: number }>('select last_seen_tick as n from game.accounts'))[0].n;
+    expect(await week()).toBe(0);
+    await tick();
+    await ask('GET', '/clock');
+    expect(await week()).toBe(0);
+    await ask('GET', '/me');
+    expect(await week()).toBe(1); // the first look at a new week always counts
   });
 });
 
@@ -357,7 +400,7 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: '127.0.0.1', port: 8787, trustedProxies: 0, allowedOrigin: null });
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null });
     for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }

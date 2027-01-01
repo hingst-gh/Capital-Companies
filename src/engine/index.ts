@@ -40,5 +40,6 @@ export { findBadNumbers } from './validate.ts';
 export * from './guard.ts';
 export * from './purchasing.ts';
 export * from './quickstart.ts';
+export * from './freeze.ts';
 export * from './paying.ts';
 export { callBond } from './paying.ts'; // over the one in bonds.ts, which draws credit without asking

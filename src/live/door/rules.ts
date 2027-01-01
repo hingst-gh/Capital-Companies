@@ -24,7 +24,7 @@ const whole = (x: unknown, min: number, max = Infinity): x is number => Number.i
 /** The answer may be from an older or a newer server, so each part counts only if it is what it should be. */
 export function readInfo(raw: unknown): Info {
   const r = object(raw), c = object(r.clock), d = object(r.date), s = object(r.signIn);
-  const clock = whole(c.week, 0) && typeof c.serverTime === 'string' && ['open', 'resolving', 'held'].includes(c.status as string);
+  const clock = whole(c.week, 0) && typeof c.serverTime === 'string' && ['open', 'closed', 'resolving', 'held'].includes(c.status as string);
   return {
     clock: clock ? (r.clock as Clock) : null,
     date: whole(d.month, 1, 12) && whole(d.year, 1) ? { month: d.month, year: d.year } : null,
@@ -74,7 +74,7 @@ export function weekGone(c: Clock, now: number): { text: string; share: number |
 }
 
 // --- the code -------------------------------------------------------------------------------
-/** The server makes a code worthless after this many wrong tries, without saying so. */
+/** The server makes a code worthless after this many wrong tries, and says so with `code_used_up`. */
 export const TRIES = 5;
 /** How long between two codes to one address. The server allows five an hour. */
 export const NEXT_CODE = 30_000;

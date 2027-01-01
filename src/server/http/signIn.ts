@@ -91,6 +91,13 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; sendEma
   const only = (request: Request): Headers => new Headers(['cookie', 'authorization'].flatMap((name) => { const v = request.headers.get(name); return v === null ? [] : [[name, v] as [string, string]]; }));
   const signOut = async (request: Request): Promise<string[]> => (await auth.api.signOut({ headers: only(request), returnHeaders: true })).headers.getSetCookie();
 
+  /** Whether the code an address was sent last has had all its wrong tries. The library keeps their number behind the code, and the code until it runs out. */
+  const spent = async (email: string, now: Date): Promise<boolean> => {
+    const row = await (await auth.$context).internalAdapter.findVerificationValue(`sign-in-otp-${email}`);
+    return !!row && row.expiresAt > now && Number(row.value.slice(row.value.lastIndexOf(':') + 1)) >= CODE_ATTEMPTS;
+  };
+  const usedUp = (): ApiError => new ApiError('code_used_up', 'This code has been tried too often. Ask for a new one');
+
   return {
     requestCode: (email, address, now) => discreet(async () => {
       // The network address goes first, so that one caller cannot use up what many people may ask for.
@@ -106,6 +113,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; sendEma
     }),
     verify: (email, code, address, now) => discreet(async () => {
       await limit('addressTries', address, now);
+      if (await spent(email, now)) throw usedUp();
       try {
         const { response, headers } = await auth.api.signInEmailOTP({ body: { email, otp: code }, returnHeaders: true }), token = headers.get('set-auth-token');
         if (!token) throw new Error('no token');
@@ -113,6 +121,8 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; sendEma
         await createAccount(db, response.user.id);
         return { token: decodeURIComponent(token), cookies: headers.getSetCookie() };
       } catch (e) {
+        // The last try says so. It tells only that a code was asked for, never whether the address has an account.
+        if (isAPIError(e) && await spent(email, now)) throw usedUp();
         // One answer for all of these: which one it was is only of use to somebody who guesses.
         if (isAPIError(e) && ['INVALID_OTP', 'OTP_EXPIRED', 'TOO_MANY_ATTEMPTS'].includes(String(e.body?.code))) throw new ApiError('wrong_code', 'This code is wrong or no longer works. Try again, or ask for a new one');
         throw e;

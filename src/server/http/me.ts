@@ -7,6 +7,8 @@ import type { Reader } from './reader.ts';
 /** `refused` names the waiting orders that would be refused as things stand. */
 export interface MePage { view: PlayerView; refused: { id: number; name: string; reason: string }[] }
 export interface Page { etag: string; body: string }
+/** A player's page, and the last week it knows of. */
+export interface PlayerPage extends Page { tick: number }
 /** An answer as text, with a tag that is the same whenever the text is. */
 export function pageOf(content: unknown): Page {
   const body = JSON.stringify(content);
@@ -16,8 +18,8 @@ export function pageOf(content: unknown): Page {
 const MAX_PAGES = 200;
 
 /** Gives a function from a company to its page, or null when the world has no such company. */
-export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: string) => Promise<Page | null> {
-  const pages = new Map<string, Page & { mark: string }>();
+export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: string) => Promise<PlayerPage | null> {
+  const pages = new Map<string, PlayerPage & { mark: string }>();
   return async (companyId) => {
     const had = pages.get(companyId);
     if (had && had.mark === await reader.mark(companyId)) {
@@ -27,7 +29,7 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
     const mine = await reader.mine(companyId);
     if (!mine) return null;
     const content: MePage = { view: playerView(mine.published, mine.staged.company), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
-    const page = { mark: mine.mark, ...pageOf(content) };
+    const page = { mark: mine.mark, tick: content.view.tick, ...pageOf(content) };
     pages.delete(companyId); pages.set(companyId, page);
     if (pages.size > maxPages) pages.delete(pages.keys().next().value!);
     return page;

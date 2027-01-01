@@ -5,9 +5,11 @@ import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
 import { companyById } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
+import { startingSettings } from '../../engine/world.ts';
+import { giveWelcome } from '../join.ts';
 import { noting, resolveHandles } from '../orders/handles.ts';
 import type { Made } from '../orders/handles.ts';
-import { applyOrder, orderType } from '../orders/registry.ts';
+import { applyOrder, orderType, SYSTEM_ORDERS } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 
 /** How many orders are looked for one by one when the engine refuses a week. With more, all players' orders are left out: each search resolves the week about ten times. */
@@ -33,13 +35,15 @@ export function inTurn(orders: Order[], companies: string[], tick: number): Orde
  * from rows, so that it can be run again and give the same. `madeBefore` says what an order of an earlier week made, for those that refer to it.
  */
 export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], registry: Registry, madeBefore: (companyId: string, seq: number) => Made | undefined = () => undefined): Promise<Resolved> {
+  const types = (o: Order): Registry => (o.source === 'system' ? { ...registry, ...SYSTEM_ORDERS } : registry);
   const attempt = async (list: Order[]): Promise<Attempt> => {
     const { state, saved } = await load(), refused = new Map<number, string>(), created = new Map<number, Made>(), owner = new Map(list.map((o) => [o.seq, o.companyId]));
     for (const o of list) {
       try {
-        const args = resolveHandles(orderType(o.type, registry), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
-        const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, registry));
+        const args = resolveHandles(orderType(o.type, types(o)), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
+        const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, types(o)));
         const error = c ? noting(c, made, apply) : apply();
+        if (error === null && c && o.type === 'wipeAccount') giveWelcome(startingSettings(c), state.tick); // they start as whoever joins does
         if (error !== null) refused.set(o.seq, error); else created.set(o.seq, made);
       } catch (e) { return { ok: false, threw: o.seq, error: e instanceof Error ? e.message : String(e) }; }
     }

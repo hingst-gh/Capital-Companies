@@ -43,6 +43,9 @@ export const hasComputers = (w: World): boolean => !!(w as GameState).rivals?.so
 /** Every company, always in the same order: those people run, then the computer-run ones, each in the order they joined. Pass the world (`worldOf`), not one of its companies. */
 export function companiesOf(w: World): GameState[] { return [...humansOf(w), ...computersOf(w)]; }
 
+/** Every company that runs this week: all but those frozen while their player is away (`freeze.ts`). */
+export const runningOf = (w: World): GameState[] => companiesOf(w).filter((c) => !c.frozen);
+
 /** Puts a new company in the world, after all that are there. */
 export function addCompany(w: World, c: GameState): void {
   ((w as GameState).rivals ??= []).push(c);

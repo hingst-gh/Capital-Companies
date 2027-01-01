@@ -42,6 +42,10 @@ describe('the ways in', () => {
 
 describe('the world now', () => {
   const none = readInfo(null);
+  it('reads the clock between the cutoff and the resolving too', () => {
+    const closed = clock({ status: 'closed', ordersCloseAt: null });
+    expect(readInfo({ clock: closed }).clock).toEqual(closed);
+  });
   it('shows a cell only for a figure it was given', () => {
     expect(worldCells(none, null, T)).toEqual([]);
     expect(worldCells(none, clock(), T - 2 * H - 14 * M).map((c) => [c.label, c.value, c.sub])).toEqual([['Week', '105', 'since the start'], ['Resolves', '2 h 14 m', 'every 6 h']]);

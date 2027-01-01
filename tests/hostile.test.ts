@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { QUIET, KINDS, NOT_ORDERS, ORDERS, at, engine, fresh, trouble } from './orderCases.ts';
+import { QUIET, KINDS, NOT_ORDERS, ORDERS, SYSTEM_CASES, at, engine, fresh, trouble } from './orderCases.ts';
 
 const NUMBERS = [NaN, Infinity, -Infinity, -1, 0, 1e308, -1e308, 1.5, Number.MAX_SAFE_INTEGER, 1e13, 1e11];
 const HOSTILE: unknown[] = [...NUMBERS, '5', '0', '', 'zzz', 'constructor', '__proto__', 'length', null, undefined, {}, [], [1], true];
@@ -47,13 +47,14 @@ describe('hostile orders', () => {
     const dir = new URL('../src/engine/', import.meta.url), found: string[] = [];
     for (const file of readdirSync(dir)) for (const m of readFileSync(new URL(file, dir), 'utf8').matchAll(/^export function (\w+)\(.*\): (?:Result|string \| null) \{/gm)) found.push(m[1]);
     expect(found.length).toBeGreaterThan(50);
-    expect(found.filter((x) => x in engine && !(x in ORDERS) && !NOT_ORDERS.includes(x))).toEqual([]);
-    expect([...Object.keys(ORDERS), ...NOT_ORDERS].filter((x) => !found.includes(x))).toEqual([]);
+    expect(found.filter((x) => x in engine && !(x in ORDERS) && !(x in SYSTEM_CASES) && !NOT_ORDERS.includes(x))).toEqual([]);
+    expect([...Object.keys(ORDERS), ...Object.keys(SYSTEM_CASES), ...NOT_ORDERS].filter((x) => !found.includes(x))).toEqual([]);
   });
 
-  it.each(Object.keys(ORDERS))('%s', (name) => {
+  const all = { ...ORDERS, ...SYSTEM_CASES };
+  it.each(Object.keys(all))('%s', (name) => {
     const wrong: string[] = [];
-    for (const o of [ORDERS[name]].flat()) {
+    for (const o of [all[name]].flat()) {
       const start = fresh(o), good = o.args(start), ok = E.cloneWorld(start);
       expect(engine[name](ok, ...good), `${name} with good arguments`).toBeNull();
       expect(trouble(ok, 6)).toBeNull();

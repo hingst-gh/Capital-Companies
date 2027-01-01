@@ -438,7 +438,7 @@ export interface GameState {
   popExtra?: number;
   /** Other players' companies the realm is sized for, each taken at its full Complexity cap (testing waves of joiners). */
   standIns?: number;
-  /** A frozen company holds no people in the realm. */
+  /** The player has been away for long, so the company stands still (see freeze.ts). It holds no people in the realm. */
   frozen?: boolean;
   /** Units of each local service this company sold last week, by `city:product`. New shops build custom from here. */
   lastLocal?: Record<string, number>;

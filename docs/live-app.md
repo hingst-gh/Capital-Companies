@@ -25,9 +25,9 @@ another world than `newGame`, then `openFirstTick` as `src/server/tick/main.ts` 
 `tests/orderCases.ts` has eight kinds of building, land, a find, bonds both ways, a share holding and a takeover loan. That file uses Vitest's `expect`,
 so make the world in a throwaway test. What does not last (a course, a survey, automatic bond buying) is quickest sent to `POST /orders`.
 
-**Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the page with `VITE_API=http://localhost:8787 npm run dev:live`. The
-name has to be `localhost` for both: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the
-server's log. A new account has no company and there is no way to found one yet. To go on, hand it the test company:
+**Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
+be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
+company. `POST /join` with `{"name": "..."}` founds one; the page has no button for it yet. To hand it the test company instead:
 
 ```sql
 -- the founder's old test account first, as a founder has one account
@@ -41,15 +41,15 @@ A visitor who is not signed in gets `SignIn.tsx`: the landing page, the sign-in 
 `rules.ts` decides what shows and what it says (tested in `tests/liveDoor.test.ts`), `auth.ts` has every route and browser call but the emailed code,
 `device.ts` is what this browser remembers, `door.css` the look. The page "Sign-in" of the settings is `door/SignInSettings.tsx`.
 
-The pages show only what the server offers. `GET /info`, asked without signing in, is to answer with any of
+The pages show only what the server offers. `GET /info`, asked without signing in, may answer with any of
 
 ```
 { clock, date: { month, year }, baseRate: 0.0425, companies: 41, signIn: { methods: ["email", "google", "passkey"], remember: true } }
 ```
 
-where `clock` is what `GET /clock` gives. What is missing is left out of the page. **Waiting on the server:**
+where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it, with `methods` `["email"]` or, on a
+development server, `["dev"]`, and `remember` false. **Waiting on the server:**
 
-- `GET /info` itself. `GET /clock` answers only who is signed in, so until `/info` carries the clock the landing page has no THE WORLD NOW at all.
 - `remember` in the body of `POST /sign-in` is sent already and ignored: every session lasts 30 days. Until `signIn.remember` is true, the line under
   "Stay signed in" says that one stays signed in either way. The choice counts from the next sign-in, as no route changes a running session.
 - Fingerprint or face sign-in and Google. They stay hidden until `methods` lists them. The routes and bodies are at the top of `door/auth.ts`.
@@ -60,7 +60,7 @@ where `clock` is what `GET /clock` gives. What is missing is left out of the pag
 
 | Variable | Meaning |
 |---|---|
-| `VITE_API` | Address of the server. Without it `http://127.0.0.1:8787` |
+| `VITE_API` | Address of the server. Without it `http://localhost:8787` |
 | `VITE_DEV_ACCOUNT` | Test account to sign in as at once |
 | `VITE_DEV_SIGN_IN` | `1` shows the test sign-in even when the server signs in by email. Otherwise it shows only when the server has no sign-in routes |
 

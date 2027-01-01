@@ -1,4 +1,6 @@
 /** The people who sign in, and which company each of them plays. */
+import { humansOf } from '../engine/realm.ts';
+import type { GameState } from '../engine/state.ts';
 import type { Db, Queryable } from './client.ts';
 
 /** How exact `last_seen_at` is: it is written once in this time at most. */
@@ -16,15 +18,30 @@ export async function createAccount(q: Queryable, id: string): Promise<void> {
 }
 /** What a person may read about their own account, and nobody else. An account made for development has no email address. */
 export async function ownAccount(q: Queryable, id: string): Promise<{ email: string | null; joinedAt: Date } | undefined> {
-  return (await q.query<{ email: string | null; joinedAt: Date }>('select u."email", a.created_at as "joinedAt" from game.accounts a left join auth."user" u on u."id" = a.id where a.id = $1::uuid', [id]))[0];
+  return (await q.query<{ email: string | null; joinedAt: Date }>('select u."email", coalesce(a.joined_at, a.created_at) as "joinedAt" from game.accounts a left join auth."user" u on u."id" = a.id where a.id = $1::uuid', [id]))[0];
 }
 /** The founder who runs a company. */
 export async function founderOf(q: Queryable, worldId: number, companyId: string): Promise<string | undefined> {
   return (await q.query<{ id: string }>('select id from game.founders where world_id = $1 and company_id = $2', [worldId, companyId]))[0]?.id;
 }
-/** Writes down that a player was here, unless that was done a moment ago. */
+/**
+ * Writes down that a player was here and in which week, unless that was done a moment ago. The tick job can hold the row until the week is
+ * published. Then nothing is written, as nobody should wait for that: the player's next look at the new week is.
+ */
 export async function markSeen(q: Queryable, id: string, at: Date): Promise<void> {
-  await q.query('update game.accounts set last_seen_at = $2 where id = $1::uuid and (last_seen_at is null or last_seen_at <= $3)', [id, at, new Date(+at - SEEN_EVERY_MS)]);
+  await q.query(
+    `update game.accounts a set last_seen_at = $2, away = false, last_seen_tick = s.tick
+     from (select b.id, w.tick from game.accounts b left join game.worlds w on w.id = b.world_id where b.id = $1::uuid for update of b skip locked) s
+     where a.id = s.id and (a.last_seen_at is null or a.last_seen_at <= $3 or a.last_seen_tick is distinct from s.tick)`, [id, at, new Date(+at - SEEN_EVERY_MS)]);
+}
+/**
+ * Puts each player's record of wipes into the world as the accounts have it. The engine counts its limit from there, so what a world holds
+ * from elsewhere does not matter.
+ */
+export async function recallWipes(q: Queryable, worldId: number, state: GameState): Promise<void> {
+  const rows = await q.query<{ founderId: string; wipes: number; tick: number | null }>('select founder_id as "founderId", wipe_count as wipes, last_wipe_tick as tick from game.accounts where world_id = $1 and founder_id is not null', [worldId]);
+  const by = new Map(rows.map((r) => [r.founderId, r]));
+  for (const c of humansOf(state)) { const r = by.get(c.founder!.id); if (r) c.account = { wipes: r.wipes, ...(r.tick === null ? {} : { lastWipeTick: r.tick }) }; }
 }
 /** For development: gives every founder without an account one, and lists the accounts of a world. */
 export function accountsForFounders(db: Db, worldId: number): Promise<{ id: string; companyId: string }[]> {

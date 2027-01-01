@@ -173,7 +173,7 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
     if (F.poolFromSavings) { const paid = Math.floor(F.poolSavingsShare * saving); book.pool.cash += paid; book.pool.contributed += paid; }
     for (const x of [...book.listings, ...book.bonds]) fadePressure(x);
   }
-  if (tick % K.ticksPerMonth === 0) for (const c of companies) rerate(c, tick);
+  if (tick % K.ticksPerMonth === 0) for (const c of companies) if (!c.frozen) rerate(c, tick);
   for (const c of companies) {
     if (!defaultCheck(c, tick)) continue;
     if (c.ai) { if (book) windUpRival(s, c, tick); } else windUpPlayer?.(c);

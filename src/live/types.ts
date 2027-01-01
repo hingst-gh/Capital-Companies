@@ -12,7 +12,7 @@ export type ErrorCode = ServerCode | 'offline' | 'server_down';
 
 export type Args = Record<string, unknown>;
 /** Times are ISO texts. */
-export interface Clock { week: number; status: 'open' | 'resolving' | 'held'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
+export interface Clock { week: number; status: 'open' | 'closed' | 'resolving' | 'held'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
 export interface Order { id: number; clientId: string; name: string; args: Args; week: number; status: StoredOrder['status']; reason: string | null; receivedAt: string }
 /** A waiting order that would be turned down as things stand. */
 export interface Refused { id: number; name: string; reason: string }

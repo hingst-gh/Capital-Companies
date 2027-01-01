@@ -521,6 +521,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
 - [x] `/me`: the freeze figures add up to the cent (`earlierLoan`), what the company's own cash paid while away (`paidWhileAway.fromCash`), and the share of a product's sales the company bought (`products[].boughtShare`, kept at month close); save 13
 - [x] `boughtShare` is a part of all that changed hands, the exchange's own supply too (`World.monthTraded`), so nothing has to be capped at 1; save 14
+- [x] The sold share by units (`unitShare`, `lastMonth.rows`, the sandbox's tables) has the same divisor, so the exchange's own supply counts
 - [x] The frozen notice shows an earlier government loan and what the company's own cash paid while away, and the bond window takes what it sells up to from `limitRoom`
 - [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
 - [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit

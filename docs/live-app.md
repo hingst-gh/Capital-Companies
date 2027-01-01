@@ -385,6 +385,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
   neither. The parts of all buyers add up to 1. What a maker uses itself is never sold, so it does not count: the only buyer of a raw material whose makers use their own has 1, however much is made (`volume` is the depth of the market, not
   what was sold). `was` is the month before, null if it is not known. Null when we bought none and until a month has been counted in full.
+- **Who sold it**: `share` and `was` in `market.products[].lastMonth.rows` and in `companies[].unitShare` are parts of the same total as `boughtShare`, all that changed hands. Where the exchange supplied some itself they add up to less than 1, and
+  `lastMonth.units` is what companies sold, not that total. `companies[].marketShare` is of the money companies took, as the exchange's own sales are not kept in money. In a world from before months were counted the shares are of what companies
+  sold, until the first month counted in full; that month has `was` null.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.

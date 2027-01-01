@@ -115,7 +115,7 @@ describe('staying signed in', () => {
 });
 
 const person = (email: string, sub = `sub of ${email}`): Person => ({ sub, email });
-const OK = `${ORIGIN}/?signin=ok`, FAILED = `${ORIGIN}/?signin=failed`, CALLBACK = '/sign-in/google/callback';
+const OK = `${ORIGIN}/?signin=ok`, FAILED = `${ORIGIN}/?signin=failed`, MISMATCH = `${ORIGIN}/?signin=mismatch`, CALLBACK = '/sign-in/google/callback';
 const back = (b: Browser, q: Record<string, string>) => b.ask('GET', `${CALLBACK}?${new URLSearchParams(q)}`, undefined, null);
 const startGoogle = async (b: Browser, remember = '1'): Promise<string> => { const r = await b.ask('GET', `/sign-in/google/start?remember=${remember}`, undefined, null); expect(r.status).toBe(302); return r.to!; };
 const byGoogle = async (b: Browser, p: Person, remember = '1') => back(b, google.visit(await startGoogle(b, remember), p));
@@ -159,6 +159,42 @@ describe('signing in with Google', () => {
     // Somebody else at Google who now has Ann's address takes the place of the link. One link a person.
     await byGoogle(browser(), person(ANN, 'g3'));
     expect(await db.query(`select "accountId" as sub from auth."account" a join auth."user" u on u.id = a."userId" where u.email = $1`, [ANN])).toEqual([{ sub: 'g3' }]);
+  });
+  it('begun signed in, takes only a Google account with the same address', async () => {
+    const b = browser();
+    await byEmail(b, ANN);
+    const mine = await account(b), session = b.jar.get(SESSION)!.value, links = () => db.query(`select "accountId" as sub, "userId" as id from auth."account" where "providerId" = 'google' order by 1`), sessions = async () => (await db.query('select 1 from auth."session"')).length;
+    // Nobody has the address yet: no account is made.
+    const r = await byGoogle(b, person(BOB, 'g2'));
+    expect([r.status, r.to, r.text, sessionLine(r)]).toEqual([302, MISMATCH, '', undefined]);
+    expect([await account(b), b.jar.get(SESSION)!.value, [...b.jar.keys()], await sessions()]).toEqual([mine, session, [SESSION], 1]);
+    expect([(await users()).map((u) => u.email), await links()]).toEqual([[ANN], []]);
+    // Somebody has it: theirs is not opened either, nor changed.
+    await byGoogle(browser(), person(BOB, 'g2'));
+    const before = await links();
+    expect((await byGoogle(b, person(BOB, 'g2'))).to).toBe(MISMATCH);
+    expect((await byGoogle(b, person(BOB, 'g9'))).to).toBe(MISMATCH);
+    // Nor when Bob's Google account has Ann's address by now, as the link goes before the address.
+    expect((await byGoogle(b, person(ANN, 'g2'))).to).toBe(MISMATCH);
+    expect([await account(b), b.jar.get(SESSION)!.value, await links()]).toEqual([mine, session, before]);
+    // An address Google has not verified is no mismatch: it fails as it does for anybody.
+    expect((await byGoogle(b, { ...person(BOB), email_verified: false })).to).toBe(FAILED);
+    // The same address links, whatever its capitals.
+    expect((await byGoogle(b, person('Ann@Players.example', 'g1'))).to).toBe(OK);
+    expect(await account(b)).toEqual({ ...mine, google: true });
+    expect(await users()).toHaveLength(2);
+    expect(faults).toEqual([]);
+  });
+  it('goes by who was signed in at the start', async () => {
+    const b = browser();
+    await byEmail(b, ANN);
+    const q = google.visit(await startGoogle(b), person(BOB));
+    await b.ask('POST', '/sign-out');
+    expect((await back(b, q)).to).toBe(MISMATCH);
+    expect(await here(b)).toBe(false);
+    // Signed out at the start, any account will do, as ever.
+    expect((await byGoogle(b, person(BOB))).to).toBe(OK);
+    expect(await account(b)).toMatchObject({ email: BOB });
   });
   it('fails on a wrong, missing or used state', async () => {
     const b = browser(), good = google.visit(await startGoogle(b), person(ANN)), held = new Map(b.jar);

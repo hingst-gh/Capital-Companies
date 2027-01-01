@@ -17,15 +17,15 @@ export const GOOGLE: Provider = {
 export interface GoogleConfig { clientId: string; clientSecret: string; /** Our route Google sends the browser back to, as registered with Google. */ callback: string; provider: Provider }
 export interface GoogleSignIn {
   /** Where to send the browser, and the secret it keeps in a cookie meanwhile. */
-  start(remember: boolean, now: Date): Promise<{ location: string; ticket: string }>;
+  start(remember: boolean, /** Who is signed in where it starts, if anybody. */ account: string | null, now: Date): Promise<{ location: string; ticket: string }>;
   /** Who came back. Throws an `ApiError` when the person or a stale page is the cause, and another error when Google's answer is not as it should be. */
-  finish(ticket: string | undefined, query: { code?: string; state?: string }, now: Date): Promise<{ sub: string; email: string; remember: boolean }>;
+  finish(ticket: string | undefined, query: { code?: string; state?: string }, now: Date): Promise<{ sub: string; email: string; remember: boolean; account: string | null }>;
 }
 
 /** How long a person may take at Google. */
 export const GOOGLE_MINUTES = 10;
 const TIMEOUT_MS = 10_000, CACHE_MS = 60 * 60_000, /** How far Google's clock may be from ours. */ SKEW_S = 30;
-interface Flow { state: string; nonce: string; verifier: string; remember: boolean }
+interface Flow { state: string; nonce: string; verifier: string; remember: boolean; /** The account that was signed in at the start. Not there in one begun before this was kept. */ account?: string | null }
 type JsonWebKey = JsonWebKeyInput['key'] & { kid?: string };
 type Claims = Record<string, unknown>;
 const secretText = (): string => randomBytes(32).toString('base64url');
@@ -86,8 +86,8 @@ export function googleSignIn(db: Db, secret: string, { clientId, clientSecret, c
   }
 
   return {
-    async start(remember, now) {
-      const ticket = secretText(), flow: Flow = { state: secretText(), nonce: secretText(), verifier: secretText(), remember }, location = new URL(await addressOf('authorization_endpoint'));
+    async start(remember, account, now) {
+      const ticket = secretText(), flow: Flow = { state: secretText(), nonce: secretText(), verifier: secretText(), remember, account }, location = new URL(await addressOf('authorization_endpoint'));
       await sweepSignIn(db, now);
       await putPending(db, key(ticket), flow, new Date(+now + GOOGLE_MINUTES * 60_000));
       for (const [k, v] of Object.entries({
@@ -107,7 +107,7 @@ export function googleSignIn(db: Db, secret: string, { clientId, clientSecret, c
       const { sub, email: sent, email_verified: verified } = await claimsOf(answer.id_token, flow.nonce, now), email = typeof sent === 'string' ? normalEmail(sent) : null;
       if (typeof sub !== 'string' || !sub || sub.length > 255) throw new Error('The ID token names nobody');
       if (verified !== true || email === null) throw new ApiError('bad_email', 'Google has not verified this email address');
-      return { sub, email, remember: flow.remember };
+      return { sub, email, remember: flow.remember, account: flow.account ?? null };
     },
   };
 }

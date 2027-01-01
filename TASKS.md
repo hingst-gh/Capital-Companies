@@ -516,13 +516,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build window says over how many weeks a new service gains its customers, from `estimate.opening.weeks` of the `build` preview (`buildLines` in `src/live/physical.ts`)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
+- [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
+- [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
+- [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
+- [x] A player's bond offer is refused when the company owes more than its rating allows, as the sandbox's window did; `weeksBetweenWipes` in the `wipe` preview
+- [x] Google sign-in begun signed in refuses another address (`?signin=mismatch`)
 
 ### Spots that confused the people who wrote the help
 - [x] Amounts go to M at a million and B at a billion; cues say "cannot be undone"; the erase window says it is allowed once in a set number of weeks
 - [x] A bond is not offered past the debt limit, and a note says when household savings would take none of it; the build list has the best return first
 - [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
 - [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
-- [ ] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures
+- [x] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures (`weeksBetweenWipes` of the `wipe` preview)
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
@@ -579,9 +584,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
 - [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
 - [x] Reset the whole world, sign-ins kept
-- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
-- [ ] Report of who gains and who loses, run on a saved copy
-- [ ] Rebalance phased in over some weeks
+- [x] Who gains and who loses by a change, run on a saved copy or the world as it is (`compare`, `src/ops/who.ts`)
+- [x] Rebalance in place, phased in by the tick job from the operator's own table (`rebalance`, `011_rebalance.sql`)
+- [x] Economy-only reset: new computer-run companies, prices and wages around the players (`reset economy`)
+- [x] Tried and left out: sending players out over several weeks. It softens nothing (`docs/operator-tools.md`)
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
@@ -600,4 +606,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Brief notes: ran out with a target below the forecast, and far more stock than sells
 - [x] Study of what automatic stocking is worth (`npm run study:stock`, `docs/stock-study.md`)
 - [x] Screens in both apps for targets, forecast, both risks and the switch, on OPS · STOCK and the page of a store or café, with their help; drawn from shared parts (`src/stock/parts.tsx`, `src/app/Targets.tsx`, `src/live/screens/Targets.tsx`, `tests/stockScreens.test.ts`)
+- [x] Starting targets are four weeks of a new building's expected sales (`K.stockStartWeeks`), with the suggestion's own ratio between the two numbers; equal to the shelf stock the build window counts, and checked against a newcomer's cash. Weeks before a building has worked are not on record, so nothing is suggested from them
+- [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [ ] Owner to decide who gets automatic stocking

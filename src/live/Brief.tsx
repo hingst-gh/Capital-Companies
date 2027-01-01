@@ -41,7 +41,7 @@ export function Brief({ v, prefs, setPrefs }: { v: PlayerView; prefs: Prefs; set
   const c = lastMonth(v), i = c.cur.income, p = c.cmp?.income, b = statements.toDate.balance, due = tax.due ?? 0;
   const margin = (x: Statement['income'] | undefined): number | null => (x?.revenue ? x.grossProfit / x.revenue : null), gm = margin(i), before = margin(p);
   return (
-    <div className="body">
+    <div className="body brief">
       <div className="focus"><span className="lbl amber" style={{ fontWeight: 600 }}>Focus this week</span><h1>{focusOf(v, i)}</h1></div>
       <div className="kpis">
         <Kpi label="Cash" value={bare(cash)} sub={wk === null ? undefined : `${bare(wk, true)} wk`} tone={wk !== null && wk < 0 ? 'bad' : 'good'} />

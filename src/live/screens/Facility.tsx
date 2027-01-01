@@ -29,14 +29,15 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance], most = R ? R.work.softwareTopUpMax * 100 : undefined;
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
   return (
-    <div className="body">
+    <div className="body facility">
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px 6px 0', borderBottom: '1px solid var(--line)' }}>
         <button className="step" style={{ flex: 'none', display: 'grid', placeItems: 'center', border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {name} · {cityOf(v, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{siteName(f)}</span></span>
       </div>
       {notice && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{notice.note}</span></div>}
       {busy && <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}><SiteTimer v={v} f={f} finish={finish} /></div>}
-      <div className="kpis">
+      {/* The wrappers from here on are for the desktop layout (`desktop.css`). On a phone they have no box. */}
+      <div className="contents figs-two"><div className="kpis">
         <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil, 0)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
         {m ? <Kpi label="Machines" value={condition(f)} sub={`upkeep ${pct(f.maintFloor, 0)}`} /> : <Kpi label="Soil" value={g ? pct(g.soil, 0) : '—'} sub={g ? `found at ${pct(g.found, 0)}` : undefined} />}
         <Kpi label="Q out" value={f.lastQuality ? count(f.lastQuality) : '—'} sub={g ? `${kind} ${pct(g.now, 0)}` : undefined} />
@@ -46,8 +47,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
       <div className="kpis">
         <Kpi label="Output val" value={bare(r.output)} /><Kpi label="Direct cost" value={bare(-r.directCost)} />
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
-      </div>
-      <Sec title="Settings" />
+      </div></div>
+      <div className="contents fac"><div className="contents fac-set"><Sec title="Settings" />
       <SettingsNote />
       <div className="rows">
         <Switch v={v} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
@@ -59,8 +60,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" step={0.05} min={0} max={1} show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />
-      </div>
-      <Sec title="Inputs and output" right="prices publish next cycle" />
+      </div></div>
+      <div className="contents fac-io"><Sec title="Inputs and output" right="prices publish next cycle" />
       <div className="tw sideways"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
         <tbody>
@@ -71,8 +72,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
           <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>
         </tbody>
       </table></div>
-      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div>
-      <PerUnit v={v} f={f} />
+      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div></div>
+      <div className="contents fac-more"><PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />
       <Sec title="Value" right="at today's market" />
@@ -84,7 +85,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <div className="kv"><span>Selling it{f.land?.owned ? ', with its land,' : ''} pays</span><span>{usd(f.costs.sale)}</span></div>
         {R && <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>A sale pays {clean(pct(R.buildings.saleShare))} of what the building itself is worth, and its machines in full.{f.land?.owned ? ` Selling the land costs ${clean(pct(R.land.saleFee))} of its worth.` : ''}</p>}
       </div>
-      <Upgrades v={v} f={f} act={setAct} finish={finish} />
+      </div>
+      <div className="contents fac-up"><Upgrades v={v} f={f} act={setAct} finish={finish} /></div></div>
       <div className="acts">
         {f.count === 1 && <button className="btn pri" disabled={busy} onClick={() => setAct({ do: 'expand' })}>EXPAND TO L{f.level + 1} · {money(f.costs.upgrade)}</button>}
         <button className="btn" onClick={() => setAct({ do: 'divest' })}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {money(f.costs.sale)}</button>

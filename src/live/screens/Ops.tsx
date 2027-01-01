@@ -1,6 +1,7 @@
 /** The OPS tab: our buildings, side by side too, land, prices and stock. Laid out as in the sandbox (`src/app/App.tsx` and `LandOps.tsx`). */
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
+import { useDesktop } from '../desktop.ts';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
 import { SETTINGS } from '../setting.ts';
@@ -22,7 +23,8 @@ export type OpsTab = (typeof TABS)[number];
 export function Ops({ v, start, site, chosen }: { v: PlayerView; start?: OpsTab; site?: number; chosen?: string }) {
   const [kept, setTab] = useKept<OpsTab>('ops', 'SITES'), [first, setFirst] = useState(start), [open, setOpen] = useState<number | null>(site ?? null), f = v.me.facilities.find((x) => x.id === open), tab = first ?? kept, [plot, setPlot] = useState<number | null>(null);
   const go = (t: OpsTab) => { setFirst(undefined); setPlot(null); setTab(t); };
-  if (f) return <Facility key={f.id} v={v} f={f} chosen={chosen} back={() => setOpen(null)} />;
+  const wide = useDesktop();
+  if (f) return <><Facility key={f.id} v={v} f={f} chosen={chosen} back={() => setOpen(null)} />{wide && <><SwitchStrip v={v} at={f.id} open={setOpen} /><SubNav tabs={TABS} value="SITES" set={(t) => { setOpen(null); go(t); }} /></>}</>;
   return (
     <>
       {tab === 'LAND' ? <Land v={v} chosen={chosen} openSite={setOpen} build={(id) => { go('BUILD'); setPlot(id); }} /> : <div className="body">
@@ -34,6 +36,21 @@ export function Ops({ v, start, site, chosen }: { v: PlayerView; start?: OpsTab;
       </div>}
       <SubNav tabs={TABS} value={tab} set={go} />
     </>
+  );
+}
+
+/** On a desktop: every building over the open one, to go from one to the next. */
+function SwitchStrip({ v, at, open }: { v: PlayerView; at: number; open: (id: number) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [at]);
+  return (
+    <div className="sites-strip" ref={box} role="group" aria-label="Buildings">{v.me.facilities.map((f) => {
+      const building = f.buildTicksLeft > 0, run = running(f), r = f.results.month;
+      return <button key={f.id} className={f.id === at ? 'on' : ''} aria-current={f.id === at} onClick={() => open(f.id)}>
+        <b>{siteName(f)}</b><span className={!building && run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? `${f.buildTicksLeft}w` : run ? pct(f.lastUtil, 0) : '—'}</span>
+        <i>{cityOf(v, f.city)}</i><span className={r.contribution < 0 ? 'bad' : ''}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</span>
+      </button>;
+    })}</div>
   );
 }
 

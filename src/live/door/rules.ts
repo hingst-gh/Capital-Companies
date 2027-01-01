@@ -1,7 +1,7 @@
 /** What the landing page and the sign-in pages show and say. No React and no browser here, so that it can be tested. */
 import { LiveError, sayError } from '../client.ts';
 import { stageOf, timeText } from '../clock.ts';
-import { MONTHS, count, rate } from '../format.ts';
+import { MONTHS, MONTH_WEEKS, YEAR_WEEKS, count, rate } from '../format.ts';
 import type { Account, Clock } from '../types.ts';
 
 export type Method = 'email' | 'google' | 'passkey';
@@ -88,6 +88,12 @@ export function worldCells(info: Info, clock: Clock | null, now: number): Cell[]
   if (info.baseRate !== null) cells.push({ label: 'Base rate', value: rate(info.baseRate), sub: 'a year' });
   if (info.companies !== null) cells.push({ label: 'Companies', value: count(info.companies), sub: 'one world' });
   return cells;
+}
+/** The week of the year that is open, from 1 to 48, or null when the server's date does not say the same as its week. */
+export function yearWeek(info: Info, clock: Clock | null): number | null {
+  if (!info.date || !clock) return null;
+  const w = ((clock.week - 1) % YEAR_WEEKS) + 1;
+  return Math.ceil(w / MONTH_WEEKS) === info.date.month && Math.floor((clock.week - 1) / YEAR_WEEKS) + 1 === info.date.year ? w : null;
 }
 /** How much of the week has passed, or null when that cannot be said. Without a `share` there is no bar. */
 export function weekGone(c: Clock, now: number): { text: string; share: number | null } | null {

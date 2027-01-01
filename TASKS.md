@@ -554,3 +554,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build sheet says about how many weeks a new service takes to gain its customers (`Estimate.opening`)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
+
+### Desktop layout of the live app (2027-01-01)
+- [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)

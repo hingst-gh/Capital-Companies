@@ -205,6 +205,14 @@ place that looks things up in it. What it does not have shows as its id, and a s
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
 
+## The desktop layout
+From 1024 pixels up the page is laid out for a desktop: a bar with the tabs, the clock and the orders on top, the sub-tabs under it, the screen in the centre and one column at the right. Below that width the page is the
+phone's, unchanged.
+
+- `src/live/desktop.css` holds every rule of it. Each is for `.app.live`, so the sandbox, which shares `app.css`, stays as it is. Wrappers with the class `contents` have no box on a phone and are columns on a desktop.
+- The right column shows the desk (`Desk.tsx`: the week, waiting orders, what needs the player, cash) until something is docked. A panel (`.dock`) takes its place, and a window (`.sheet`) opens as a drawer over it.
+- `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs.
+
 ## Changing settings
 
 A plain setting is one value on something the company owns, changed without a window to confirm it: staffing, pay, upkeep, prices, stock and buying limits.

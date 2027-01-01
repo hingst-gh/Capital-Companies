@@ -97,8 +97,10 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const tabs = <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>
     {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
   </nav>;
+  // On a desktop the clock's panel makes way for whatever is opened in the centre, which docks in the same place.
+  const aside = wide && open === 'clock' ? (e: { target: EventTarget }) => { if ((e.target as Element).closest('.body, .nav, .subnav, .six')) setOpen(null); } : undefined;
   return (
-    <div className={'app live playing' + (notice ? ' still' : '')} onClickCapture={wide && open === 'clock' ? (e) => { if ((e.target as Element).closest('.body, .nav, .subnav, .six')) setOpen(null); } : undefined}>
+    <div className={'app live playing' + (notice ? ' still' : '')} onClickCapture={aside} onKeyDownCapture={(e) => { if (e.key === 'Enter' || e.key === ' ') aside?.(e); }}>
       {wide ? <div className="top"><b className="mark">OPCAP</b>{tabs}{header}{clock}</div> : header}
       {!wide && clock}
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}

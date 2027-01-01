@@ -4,12 +4,12 @@
  */
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { sayError } from '../client.ts';
+import { gradePlace, industryName, productName } from '../catalog.ts';
+import { LiveError, sayError } from '../client.ts';
 import type { Client } from '../client.ts';
 import { gradeTone, money, one, pct, price } from '../format.ts';
 import { Chev, MONTH, Row, Strip, Table, Title, YEAR_MONTHS, fewShares, lastClose, many, monthOf, monthYear, partText, usd } from '../figures.tsx';
 import type { Cell, Cell4 } from '../figures.tsx';
-import { CATALOG, INDUSTRY_NAMES } from '../names.ts';
 import type { Company, CompanyStatements, PlayerView, Statement } from '../types.ts';
 import { Choice } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
@@ -32,7 +32,7 @@ const TABS = ['SUMMARY', 'INCOME', 'BALANCE', 'CASH FLOW'] as const;
 type Tab = (typeof TABS)[number];
 /** Names that fit a strip cell and the line under a company's name. */
 const SHORT_INDUSTRY: Record<string, string> = { MANUFACTURING_LOGISTICS: 'Mfg', MEDIA_CREATIVE_RETAIL: 'Retail' };
-export const shortIndustry = (id: string): string => SHORT_INDUSTRY[id] ?? INDUSTRY_NAMES[id] ?? id;
+export const shortIndustry = (id: string): string => SHORT_INDUSTRY[id] ?? industryName(id);
 export const Grade = ({ name }: { name: string }) => <span className={'mono ' + gradeTone(name)} style={{ fontSize: 11 }}>{name}</span>;
 export const NONE: Cell = { text: '–', tone: 'muted' };
 
@@ -109,18 +109,17 @@ export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start 
     </>
   );
 }
-const GRADES = ['AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'CCC', 'D'];
 function marketCells(c: Company, s: Summary, b: Books | null): Cell4[] {
   // What the page would have shown a month earlier. Without the books of that year, today's figures at the price of then.
   const now = s.worthless ? null : s.priceNow, was = s.prior?.price ?? null, scale = b ? YEAR_MONTHS / b.now.monthsCovered : 0, base = b && (b.priorYear ?? b.now), worth = (p: number | null): number | null => (p === null || s.sharesNow === null ? null : (p * s.sharesNow) / 1000);
   const earnings = (y: Year | null, p: number | null): number | null => over(worth(p), y?.netIncome == null ? null : y.netIncome * scale);
   const yields = { now: over(b?.now.dividends, worth(now)), was: over(base?.dividends, worth(was)) }, pe = { now: earnings(b?.now ?? null, now), was: earnings(base, was) };
-  const by = now !== null && was !== null ? change(now, Math.round(was)) : null, y = moved(yields, ' pt', 'good'), e = moved(pe, '', 'bad'), grade = c.rating?.grade ?? null, before = s.prior?.rating ?? null, step = before === null || grade === null ? 0 : GRADES.indexOf(before) - GRADES.indexOf(grade);
+  const by = now !== null && was !== null ? change(now, Math.round(was)) : null, y = moved(yields, ' pt', 'good'), e = moved(pe, '', 'bad'), grade = c.rating?.grade ?? null, before = s.prior?.rating ?? null, step = before === null || grade === null ? 0 : gradePlace(before) - gradePlace(grade);
   return [
     ['Share price', now === null ? 'none' : price(now), now === null ? 'owes too much' : by ? `live ${by.text}` : 'live', by?.tone],
     ['Yield', yields.now === null ? '–' : pct(yields.now), b?.young ? `in ${many(b.now.monthsCovered, 'month')}` : y?.text, b?.young ? '' : y?.tone],
     ['P/E', pe.now === null ? '–' : one(pe.now), pe.now === null ? (b && (b.now.netIncome ?? 0) <= 0 ? 'no profit' : '') : b?.young ? 'yearly rate' : e?.text, b?.young ? '' : e?.tone],
-    ['Rating', grade ?? '–', before === null ? 'first rating' : step === 0 ? 'no change' : `was ${before}`, step > 0 ? 'good' : step < 0 ? 'bad' : '', grade ? gradeTone(grade) : ''],
+    ['Rating', grade ?? '–', before === null ? 'first rating' : before === grade ? 'no change' : `was ${before}`, step > 0 ? 'good' : step < 0 ? 'bad' : '', grade ? gradeTone(grade) : ''],
   ];
 }
 function Head({ title, toTick, children }: { title: string; toTick: number; children?: ReactNode }) {
@@ -159,7 +158,7 @@ function SummaryTab({ v, c, s, b, per, setPer, open }: { v: PlayerView; c: Compa
         {ratio('Return on assets', assets, pct(assets.now), ' pt', 'good')}
       </Table></div>
       {!priorYear && !b.young && <p className="co-note">Its published books go back 12 months, so changes in the yearly amounts are {versus}, and those of yield and P/E come from the share price alone.</p>}
-      <Title text="Market share" right={`by revenue, ${monthYear(y.toTick)}`} />
+      <Title text="Market share" right={`in ${monthYear(y.toTick)}`} />
       <div className="figs ratios"><ShareTable v={v} c={c} low /></div>
     </>
   );
@@ -168,14 +167,22 @@ function SummaryTab({ v, c, s, b, per, setPer, open }: { v: PlayerView; c: Compa
 // --- market share ---------------------------------------------------------------------------
 /** What the closes do not tell yet. */
 export const notYet = (v: PlayerView): string => `Figures appear after ${v.tick < MONTH ? 'the first' : 'this'} month closes.`;
-/** A company's part of the money all companies took for each product it sold in the last closed month. */
+/** A share of a product's sales by units, and how it moved in a month. */
+export const sharePoints = (x: { share: number | null; was: number | null }): Cell => moved({ now: x.share, was: x.was }, ' pt', 'good') ?? NONE;
+/** A company's part of the units sold of each product it sold in the last closed month. */
 function ShareTable({ v, c, low }: { v: PlayerView; c: Company; low?: boolean }) {
-  const rows = Object.entries(c.marketShare ?? {}).sort((a, b) => b[1]! - a[1]!);
-  if (!rows.length) return <p className="pad sub" style={{ margin: 0 }}>{c.marketShare ? 'It sold nothing that month.' : notYet(v)}</p>;
-  return <Table low={low} cols={[['Product', 62], ['Share of revenue', 38]]}>{rows.map(([id, part]) => <Row key={id} head={CATALOG[id]?.[0] ?? id} cells={[partText(part!)]} />)}</Table>;
+  const rows = Object.entries(c.unitShare ?? {});
+  if (!rows.length) return <p className="pad sub" style={{ margin: 0 }}>{c.unitShare ? 'It sold nothing that month.' : notYet(v)}</p>;
+  return <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partText(x.share), sharePoints(x)]} />)}</Table>;
 }
 
 // --- statements -----------------------------------------------------------------------------
+/** Why there are no statements to show, and whether asking again can help. */
+export function sayStatements(e: unknown): { said: string; again: boolean } {
+  const code = e instanceof LiveError ? e.code : null;
+  return code === 'statements_private' ? { said: 'This company is private, so it does not publish its statements.', again: false }
+    : code === 'no_such_company' ? { said: 'This company is no longer in business, so it has no statements.', again: false } : { said: sayError(e), again: true };
+}
 /** Asks for the statements when they are first needed, and again when a new week is published. */
 function useStatements(client: Client, id: string, tick: number, wanted: boolean): { st: CompanyStatements | null; said: string; retry?: () => void } {
   const [got, setGot] = useState<{ st: CompanyStatements | null; said: string; again: boolean }>({ st: null, said: '', again: false }), [tries, setTries] = useState(0);
@@ -183,10 +190,7 @@ function useStatements(client: Client, id: string, tick: number, wanted: boolean
     if (!wanted) return;
     let gone = false;
     setGot((g) => ({ ...g, said: '', again: false }));
-    client.statements(id).then(
-      (st) => { if (!gone) setGot({ st, said: st ? '' : 'Full statements arrive with the next server update.', again: false }); },
-      (e: unknown) => { if (!gone) setGot({ st: null, said: sayError(e), again: true }); },
-    );
+    client.statements(id).then((st) => { if (!gone) setGot({ st, said: '', again: false }); }, (e: unknown) => { if (!gone) setGot({ st: null, ...sayStatements(e) }); });
     return () => { gone = true; };
   }, [client, id, tick, wanted, tries]);
   return { st: got.st, said: got.said, retry: got.again ? () => setTries(tries + 1) : undefined };
@@ -263,11 +267,11 @@ function Private({ v, c }: { v: PlayerView; c: Company }) {
   return (
     <>
       <Strip cells={[
-        ['Industry', c.industry ? shortIndustry(c.industry) : 'none yet', c.marketShare ? many(Object.keys(c.marketShare).length, 'product') : ''], ['Age', c.ageWeeks === null ? '–' : `${c.ageWeeks} wk`, c.ageWeeks === null ? '' : `since ${monthYear(v.tick - c.ageWeeks + 1)}`],
+        ['Industry', c.industry ? shortIndustry(c.industry) : 'none yet', c.unitShare ? many(Object.keys(c.unitShare).length, 'product') : ''], ['Age', c.ageWeeks === null ? '–' : `${c.ageWeeks} wk`, c.ageWeeks === null ? '' : `since ${monthYear(v.tick - c.ageWeeks + 1)}`],
         ['City', city ?? 'none yet', 'home city'], ['Shares', 'Private', 'not listed'],
       ]} />
       <div className="body">
-        {c.marketShare ? <Head title="Market share by revenue" toTick={lastClose(v)} /> : <Title text="Market share" />}
+        {c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}
         <ShareTable v={v} c={c} />
         <p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them.</span></p>
       </div>

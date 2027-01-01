@@ -398,9 +398,9 @@ describe('the browser game', () => {
     const src = new URL('../src/', import.meta.url).pathname;
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    // `shared/api.ts` names their types and has no code (`iface.test.ts`). The live app takes the types of the server's answers from it, in one
-    // file. They are gone before anything runs (tests/liveBundle.test.ts).
-    const code = (f: string): string => { const text = readFileSync(join(src, f), 'utf8'); return f === 'live/types.ts' ? text.replace(/^import type [^;]*;$/gm, '') : text; };
-    expect(files.filter((f) => f !== 'shared/api.ts' && /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(code(f)))).toEqual([]);
+    // `shared/api.ts` names their types and has no code (`iface.test.ts`). The live app takes the types of the server's answers from it.
+    expect(files.filter((f) => f !== 'shared/api.ts' && /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    // Only types come from it, so that nothing it may hold one day ends up in the browser.
+    for (const f of files) for (const [line] of readFileSync(join(src, f), 'utf8').matchAll(/^.* from '[^']*\/shared\/[^']*';$/gm)) expect(line, f).toMatch(/^(import|export) type /);
   });
 });

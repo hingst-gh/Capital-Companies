@@ -8,14 +8,16 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { Client } from '../src/live/client.ts';
 import { createClient, LiveError } from '../src/live/client.ts';
+import { setCatalog } from '../src/live/catalog.ts';
 import { lastClose, monthOf, monthYear } from '../src/live/figures.tsx';
 import { GLOSSARY } from '../src/live/glossary.ts';
-import { CompanyPage, StatementTab } from '../src/live/screens/Company.tsx';
+import { CompanyPage, sayStatements, StatementTab } from '../src/live/screens/Company.tsx';
 import { Fin } from '../src/live/screens/Fin.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import * as screens from '../src/live/screens/Mkts.tsx';
 import type { CompanyStatements, PlayerView } from '../src/live/types.ts';
 import type { Prefs } from '../src/live/ui.tsx';
+import { catalogOf } from '../src/server/catalog.ts';
 import { companyStatements, playerView } from '../src/server/views/index.ts';
 import { fresh } from './orderCases.ts';
 
@@ -49,6 +51,7 @@ function everything(v: PlayerView): void {
 let game: GameState;
 const at: Record<number, PlayerView> = {};
 beforeAll(() => {
+  setCatalog(sent(catalogOf(E.worldOf(E.newGame(1)))));
   game = E.upgradeSave(E.newGame(5, { personalCash: 60_000_000_00, injection: 30_000_000_00, spans: 200 }));
   E.refreshPrices(game);
   at[0] = sent(playerView(game));
@@ -64,16 +67,17 @@ describe('the figure screens', () => {
     for (const week of [4, 60]) { E.advance(s, week - s.tick); const v = sent(playerView(s)); expect(v.me.facilities).toHaveLength(0); everything(v); }
   });
   it('draw a small world whose founder has everything: bonds, land, a port and a lane', () => { everything(sent(playerView(fresh({ args: () => [] })))); });
+  it('draw before the catalog has come', () => { const known = sent(catalogOf(E.worldOf(E.newGame(1)))); setCatalog(null); try { everything(at[60]); } finally { setCatalog(known); } });
   it('draw a view whose optional parts are null', () => {
     const v = sent(at[60]), m = v.me.money;
     Object.assign(m, { cashLastWeek: null, returnOnCapital: null, tax: { accrued: null, due: null, graceWeeksLeft: 0, loan: null, loanWeeksLeft: 0 }, creditLimit: null });
     for (const p of ['month', 'quarter', 'year'] as const) m.statements[p] = { current: null, prior: null, yearAgo: null };
     for (const c of v.cities) Object.assign(c, { economy: null, climate: null });
-    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false, weeks: null } });
+    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false, weeks: null }, lastMonth: null });
     for (const x of Object.values(v.market.finds)) Object.assign(x, { size: null, grade: null });
     v.freight = { ...v.freight, lastWeek: null, index: null, publicPrice: null } as unknown as PlayerView['freight'];
-    v.companies.forEach((c, n) => Object.assign(c, n % 3 === 0 ? { name: null, rating: null, industry: null, mainCity: null, ageWeeks: null, marketShare: null, summary: null }
-      : n % 3 === 1 ? { rating: null, marketShare: null, summary: { ...c.summary, current: null, prior: null, months: [], priceNow: null, sharesNow: null } }
+    v.companies.forEach((c, n) => Object.assign(c, n % 3 === 0 ? { name: null, rating: null, industry: null, mainCity: null, ageWeeks: null, marketShare: null, unitShare: null, summary: null }
+      : n % 3 === 1 ? { rating: null, marketShare: null, unitShare: null, summary: { ...c.summary, current: null, prior: null, months: [], priceNow: null, sharesNow: null } }
       : { summary: { ...c.summary, prior: null, months: [], priceNow: null, current: c.summary?.current && { ...c.summary.current, revenue: null, ebitda: null, netIncome: null, debt: null, totalAssets: null, rating: null, price: null } } }));
     everything(v);
   });
@@ -118,7 +122,7 @@ describe('the company page', () => {
       if (own.market!.priceToEarnings.now !== null) expect(text, c.id).toContain(`\nP/E\n${one(own.market!.priceToEarnings.now)}\n`);
       expect(text, c.id).toContain(`\nYield\n${one((own.market!.dividendYield.now ?? 0) * 100)}%\n`);
       expect(text, c.id).toContain('Trading comes with the next update');
-      expect(text, c.id).toContain('by revenue, Mar Y2');
+      expect(text, c.id).toContain('in Mar Y2');
       const each = (b.perShare.revenue / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       expect(page(v, c.id, { figures: 'share' }), c.id).toContain(`\n$${each}\n`);
     }
@@ -134,11 +138,14 @@ describe('the company page', () => {
       }
     }
   });
-  it('asks for the statements by the company, and knows a server that has no such route', async () => {
+  it('asks for the statements by the company, and says in a plain sentence why there are none', async () => {
     const asked: string[] = [], answer = (status: number, body: unknown) => createClient({ base: 'http://game', fetch: (async (url: string) => { asked.push(url); return new Response(JSON.stringify(body), { status }); }) as unknown as typeof fetch });
-    expect(await answer(404, { error: { code: 'not_found', message: 'There is nothing here' } }).statements('c2')).toBeNull();
+    const refused = async (status: number, code: string, message: string) => sayStatements(await answer(status, { error: { code, message } }).statements('c2').then(() => null, (e: unknown) => e));
+    expect(await refused(404, 'no_such_company', 'There is no such company')).toEqual({ said: 'This company is no longer in business, so it has no statements.', again: false });
+    expect(await refused(403, 'statements_private', 'A private company does not publish its statements')).toEqual({ said: 'This company is private, so it does not publish its statements.', again: false });
+    expect(await refused(500, 'internal', 'Something went wrong')).toEqual({ said: 'Something went wrong.', again: true });
     expect(await answer(200, { toTick: 4 }).statements('c/2')).toEqual({ toTick: 4 });
-    expect(asked).toEqual(['http://game/companies/c2/statements', 'http://game/companies/c%2F2/statements']);
+    expect([asked[0], asked.at(-1)]).toEqual(['http://game/companies/c2/statements', 'http://game/companies/c%2F2/statements']);
     await expect(answer(500, { error: { code: 'internal', message: 'Something went wrong' } }).statements('c2')).rejects.toBeInstanceOf(LiveError);
   });
 });

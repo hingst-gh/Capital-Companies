@@ -52,6 +52,7 @@
 .app .stay:focus-visible { outline-offset: 2px; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.door .claim { display: flex; flex-direction: column; gap: 10px; padding-bottom: 18px; } .door .claim small { font-size: 12px; color: var(--muted); }
 .door .dev { margin-top: auto; border-top: 1px solid var(--line); }
 .door .dev summary { display: flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .door .dev summary::before { content: '+'; width: 16px; font-family: var(--mono); } .door .dev[open] summary::before { content: '−'; }

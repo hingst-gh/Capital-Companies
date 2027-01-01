@@ -1,7 +1,7 @@
 /** The one way to the server. Every other file asks this one, and gets plain answers or a `LiveError` with a sentence for the player. */
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
-import type { Account, Args, Clock, CompanyStatements, ErrorCode, Me, Order, Sent } from './types.ts';
+import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, Sent } from './types.ts';
 
 export class LiveError extends Error {
   readonly code: ErrorCode;
@@ -31,14 +31,20 @@ export interface Client {
   send(name: string, args?: Args): Promise<Sent>;
   cancel(id: number): Promise<Order>;
   account(): Promise<Account>;
-  /** The closed statements of a listed company, or null from a server that has no such route yet. */
-  statements(companyId: string): Promise<CompanyStatements | null>;
+  /** The names and public rules of the game. The server lets the browser keep them for a day, so this may answer without asking it. */
+  catalog(): Promise<Catalog>;
+  /** The closed statements of a listed company. */
+  statements(companyId: string): Promise<CompanyStatements>;
   /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
   signsInByEmail(): Promise<boolean>;
   signInCode(email: string): Promise<void>;
   /** `remember`: stay signed in after the browser is closed. */
   signIn(email: string, code: string, remember?: boolean): Promise<void>;
   signOut(everywhere?: boolean): Promise<void>;
+  /** Whether this is a development server that gives out test companies. Makes nothing. */
+  offersTestCompany(): Promise<boolean>;
+  /** Development only: gives a test account the company of the world. `had` is the account used here last: if it has the company, it gets it again. */
+  startTestCompany(had?: string): Promise<Claimed>;
   /** Development only: the account to be, or null to go by the cookie. */
   actAs(account: string | null): void;
   /** Any other route, for `door/auth.ts`. */
@@ -47,6 +53,7 @@ export interface Client {
   address(path: string): string;
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 15_000;
 const DOWN = 'The game does not answer right now.';
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
@@ -91,12 +98,8 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     },
     cancel: async (id) => (await read<{ order: Order }>(await call('DELETE', `/orders/${id}`))).order,
     account: () => get('/account'),
-    async statements(companyId) {
-      try { return await get<CompanyStatements>(`/companies/${encodeURIComponent(companyId)}/statements`); } catch (e) {
-        if (e instanceof LiveError && e.code === 'not_found') return null;
-        throw e;
-      }
-    },
+    catalog: () => get('/catalog'),
+    statements: (companyId) => get(`/companies/${encodeURIComponent(companyId)}/statements`),
     async signsInByEmail() {
       // No route tells. Without an address the sign-in route refuses, and a server that has no such route says that instead.
       try { await post('/sign-in/code', {}); } catch (e) {
@@ -106,6 +109,16 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
       }
       return true;
     },
+    async offersTestCompany() {
+      // Without an account's id the route refuses, and a server without the route says that instead.
+      try { await call('POST', '/dev/claim'); } catch (e) {
+        if (!(e instanceof LiveError)) throw e;
+        if (e.code === 'not_found') return false;
+        if (e.code !== 'not_signed_in') throw e;
+      }
+      return true;
+    },
+    startTestCompany: async (had = '') => read(await call('POST', '/dev/claim', undefined, { 'x-dev-account': UUID.test(had) ? had : newId() })),
     signInCode: async (email) => { await post('/sign-in/code', { email }); },
     signIn: async (email, code, remember = false) => { await post('/sign-in', { email, code, remember }); etag = null; },
     async signOut(everywhere = false) {

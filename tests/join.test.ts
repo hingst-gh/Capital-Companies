@@ -539,6 +539,22 @@ describe('staying away', () => {
     expect(E.nameOf(await company(companyId))).toBe('Back Again');
   });
 
+  it('tells the week of the return and of the first payment after the cutoff and while a week is held, asked to come back or not', async () => {
+    const { as } = await frozen((c) => { E.post(c.ledger, { cash: 100_000_00, revolver: -100_000_00 }, c.cf, 'financing'); });
+    const weeks = async (): Promise<unknown[]> => { const c = (await me(as)).company; return [c.resumesInWeek, c.govLoan.firstPaymentWeek]; };
+    expect(await weeks()).toEqual([2, 6]);
+    vi.setSystemTime(Date.parse(time(2)) - 5_000);
+    expect(await weeks()).toEqual([3, 7]); // it is too late for week 2
+    expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: null });
+    expect([await weeks(), await state(as)]).toEqual([[3, 7], [true, { resumesAt: null }]]);
+    await tick();
+    expect([await weeks(), await state(as)]).toEqual([[3, 7], [true, { resumesAt: time(3) }]]);
+    await db.query("update game.ticks set status = 'held' where number = 3");
+    expect([await weeks(), await state(as)]).toEqual([[3, 7], [true, { resumesAt: null }]]);
+    await db.query("update game.orders set status = 'cancelled' where type = 'wakeCompany'");
+    expect([await weeks(), await state(as)]).toEqual([[4, 8], [true, null]]);
+  });
+
   it('goes on in the same week as somebody who waits gets their company, and before it', async () => {
     const { as, companyId } = await frozen(), late = await newcomer(), next = await newcomer();
     expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: time(2) });

@@ -1,8 +1,9 @@
 /**
- * Does it pay to go away on purpose? Usage: node scripts/absence-study.ts [cost] [debt] [timing] [friends] [jolt]
+ * Does it pay to go away on purpose? Usage: node scripts/absence-study.ts [cost] [debt] [timing] [friends] [jolt] [own] [table] [terms]
  * Three sample companies stop playing for 40 weeks. Then each is frozen for some weeks and comes back, against the same company whose player
- * stayed without doing anything, and whose player went on playing. Wealth is the founder's money, holdings and part of the company at book value.
+ * stayed without doing anything, and whose player went on playing. `own` is about the founder's own cash paying the debts first. Wealth is the founder's money, holdings and part of the company at book value.
  */
+import { K } from '../src/data/constants.ts';
 import { normalMachines } from '../src/engine/company.ts';
 import { isCrop, isExtraction } from '../src/engine/physical.ts';
 import * as E from '../src/engine/index.ts';
@@ -100,6 +101,94 @@ if (wanted('debt')) for (const [name, make] of Object.entries({ mid, large })) {
   freeze(shell); run(shell, n); run(still, n);
   console.log(`   with every building closed: frozen ${usd(wealth(shell))}, stayed ${usd(wealth(still))}: ${usd(((wealth(shell) - wealth(still)) * 48) / n)} a year`);
   for (const k of [40, 160, 480]) console.log(`   away again and again, ${k} weeks frozen after every 41: frozen ${((100 * k) / (k + 41)).toFixed(0)}% of the time; interest spared ${usd((perYear(full) * k) / (k + 41))} a year; against playing on ${usd((((wealth(go) - same) / n) * 48 * k) / (k + 41))} a year`);
+}
+
+if (wanted('own')) for (const [name, make] of Object.entries(SAMPLES)) {
+  const played = make(), n = 80, w = E.working(played, 48), profit = w.income.netIncome / (w.toTick - w.fromTick), kept = K.freezeKeepsPersonal;
+  const pct = (a: number, b: number): string => (b ? `${((100 * a) / b).toFixed(0)}%` : 'none');
+  /** Frozen for some weeks; with a founder who has the allowance of a beginner, or whose own cash pays nothing. */
+  const gone = (s: GameState, weeks: number, how: { beginner?: boolean; spared?: boolean } = {}): GameState => {
+    const g = copy(s);
+    if (how.beginner) { g.founder!.skills = { workforce: K.skillStart, footprint: K.skillStart, vertical: K.skillStart }; g.founder!.run.freeIn = 0; }
+    Object.assign(K, { freezeKeepsPersonal: how.spared ? 1e15 : kept });
+    try { freeze(g); return run(g, weeks); } finally { Object.assign(K, { freezeKeepsPersonal: kept }); }
+  };
+  /** Interest the government does not ask for on its loan in those weeks. */
+  const spared = (g: GameState): number => (-g.ledger.absenceLoan * (g.absenceLoan?.rate ?? 0) * n) / K.ticksPerYear;
+  const full = copy(played), { borrowed, out } = strip(full, name === 'mid' ? 0.6 : name === 'small' ? 0.5 : 0), shares = copy(full), put = invest(shares, out), course = copy(full);
+  const study = E.coursesOpen(course, 'FINANCIAL_SERVICES').sort((a, b) => b.tuition - a.tuition).find((c) => c.tuition <= course.personal.cash);
+  const taught = study && E.enroll(course, 'FINANCIAL_SERVICES', study.level) === null ? study.tuition : 0;
+  console.log(`\n== ${name}: profit ${usd(profit)} a week while played; to pay themselves, borrowed ${usd(borrowed)} and took out ${usd(out)}`);
+  const base = run(copy(played), 40), plain = wealth(gone(base, n));
+  for (const [what, s, spent] of [['left as it was', base, 0], ['holds the cash', run(full, 40), 0], [`put ${usd(put)} in shares`, run(shares, 40), 0], [`took a course for ${usd(taught)}`, run(course, 40), taught]] as const) {
+    const idle = wealth(run(copy(s), n)), before = gone(s, n, { spared: true });
+    console.log(`   ${what}; staying idle with the same debts leaves ${usd(idle + spent)}; if own cash paid nothing: frozen ${usd(wealth(before) + spent)}, interest spared ${usd(spared(before))}`);
+    for (const beginner of name === 'large' ? [false, true] : [false]) {
+      const g = gone(s, n, { beginner }), a = g.absence!, p = a.personal ?? { toDebts: 0, entryTax: 0 }, had = s.personal.cash + a.sold!.personal.reduce((x, y) => x + y.proceeds, 0), now = wealth(g) + spent, l = -g.ledger.absenceLoan, loan = g.absenceLoan;
+      console.log(`     ${beginner ? 'with a beginner\'s allowance: ' : ''}debts ${usd(a.replaced.reduce((x, y) => x + y.amount, 0))}; own cash ${usd(had)}, pays ${usd(p.toDebts)} (${pct(p.toDebts, had)}) and entry tax ${usd(p.entryTax)} (${pct(p.entryTax, had)}), keeps ${usd(g.personal.cash)}; loan ${usd(l)}, interest spared ${usd(spared(g))}; after ${n} frozen weeks ${usd(now)}, ${usd(now - plain)} against leaving without paying themselves, ${usd(now - idle - spent)} against staying idle`);
+      const pay = loan ? E.loanAhead(l, { rate: loan.rate, graceLeft: K.absenceGraceTicks }, E.absencePrincipal(g, l)).first : 0;
+      console.log(`       back with company cash ${usd(g.ledger.cash)}; the loan costs ${usd(pay)} a week, ${pct(pay, profit)} of the profit`);
+    }
+  }
+}
+/** One row for each sample, left as it was or after paying themselves, with the entry tax and without it; then what the founder has after 80 frozen weeks and after 100 more weeks back, against never having paid themselves. */
+if (wanted('own') || wanted('table')) for (const [name, make] of Object.entries(SAMPLES)) for (const beginner of name === 'large' ? [false, true] : [false]) {
+  const base = make(), full = copy(base), taxed = K.freezeInjectionPaysEntryTax, never: Record<string, [number, number]> = {};
+  strip(full, name === 'mid' ? 0.6 : name === 'small' ? 0.5 : 0);
+  for (const [what, s] of [['as it was', run(base, 40)], ['paid themselves', run(full, 40)]] as const) for (const on of [true, false]) {
+    const g = copy(s), { skills, run: r } = g.founder!, freeIn = r.freeIn;
+    if (beginner) { g.founder!.skills = { workforce: K.skillStart, footprint: K.skillStart, vertical: K.skillStart }; r.freeIn = 0; }
+    Object.assign(K, { freezeInjectionPaysEntryTax: on });
+    freeze(g); run(g, 1);
+    Object.assign(K, { freezeInjectionPaysEntryTax: taxed });
+    g.founder!.skills = skills; if (freeIn === undefined) delete r.freeIn; else r.freeIn = freeIn;
+    const a = g.absence!, had = s.personal.cash + a.sold!.personal.reduce((x, y) => x + y.proceeds, 0), loan = -g.ledger.absenceLoan;
+    const left = g.personal.cash, frozen = wealth(run(g, 79));
+    wake(g); const later = wealth(run(g, 100)), was = (never[String(on)] ??= [frozen, later]);
+    console.log(`| ${name}${beginner ? ', beginner\'s allowance' : ''}, ${what} | ${on ? 'on' : 'off'} | ${usd(had)} | ${usd(a.personal?.toDebts ?? 0)} | ${usd(a.personal?.entryTax ?? 0)} | ${usd(left)} | ${usd(loan)} | ${usd(frozen - was[0])} | ${usd(later - was[1])} |`);
+  }
+}
+/** What the other owners of a listed company get from it. The company is given a profit, without which it could not be listed. */
+if (wanted('own')) {
+  const s = large();
+  for (let i = 0; i < 52; i++) { run(s, 1, manager); E.post(s.ledger, { cash: 250_000_00, revenue: -250_000_00 }, s.cf, 'operating'); }
+  s.founder!.clearances = ['ipo'];
+  const q = E.ipoPreview(s, { newShares: 0, founderShares: 0 });
+  ok('ipo', E.goPublic(s, { newShares: q.leastNew + 1000, founderShares: 0 }));
+  run(s, 40);
+  const x = E.listingOf(s)!, outside = 1 - x.held.founder / x.shares, twin = copy(s), kept = K.freezeKeepsPersonal;
+  freeze(s); run(s, 1);
+  Object.assign(K, { freezeKeepsPersonal: 1e15 }); freeze(twin); run(twin, 1); Object.assign(K, { freezeKeepsPersonal: kept });
+  const gift = s.absence!.personal!.toDebts, more = E.fairValue(s) - E.fairValue(twin);
+  console.log(`\n== large and listed, ${(outside * 100).toFixed(1)}% held by others: the founder puts in ${usd(gift)}, ${usd(gift * outside)} of it is theirs at book; the fair value is ${usd(more)} higher for it, so their shares are worth ${usd(more * outside)} more`);
+}
+
+/** Whether a company can pay what the loan asks after the return, and whether the loan is cheap debt for somebody who goes away for it once. */
+if (wanted('terms')) {
+  /** The same as mid, but with costs that leave it a small profit. */
+  const thin = (s: GameState, n: number, bot?: E.Strategy): GameState => { for (let i = 0; i < n; i++) { E.post(s.ledger, { sga: THIN, cash: -THIN }, s.cf, 'operating'); run(s, 1, bot); } return s; }, THIN = 650_00;
+  const marginal = (): GameState => thin(run(E.newGame(42), 92, manager), 52, manager);
+  for (const [name, make] of Object.entries({ ...SAMPLES, marginal })) {
+    const go = name === 'marginal' ? thin : run, bot = name === 'small' ? cafes : manager, start = make(), w = E.working(start, 48), profit = w.income.netIncome / (w.toTick - w.fromTick);
+    const debts = E.debtsToReplace(start), before = debts.reduce((a, d) => a + (d.amount * d.rate) / 48, 0) + (start.taxLoan.ticksLeft ? -start.ledger.taxLoan / start.taxLoan.ticksLeft : 0) + (start.takeoverLoan ? -start.ledger.acquisitionLoan / start.takeoverLoan.ticksLeft : 0);
+    // The player leaves, and is frozen after 41 weeks or, here, at once: then the debts are the ones it had while it was played. Own cash stays out of it, so that there is a loan to look at.
+    const kept = K.freezeKeepsPersonal, g = copy(start);
+    Object.assign(K, { freezeKeepsPersonal: 1e15 }); freeze(g); run(g, 41); Object.assign(K, { freezeKeepsPersonal: kept });
+    const loan = -g.ledger.absenceLoan, rate = g.absenceLoan?.rate ?? 0, back = { rate, graceLeft: K.absenceGraceTicks }, first = (principal: number): number => (loan ? E.loanAhead(loan, back, principal).first : 0);
+    const top = loan * Math.pow(1 + rate / 48, K.absenceGraceTicks), share = (x: number): number => (E.absencePrincipal(g, 1e15) / K.absenceLoanProfitShare) * x;
+    console.log(`\n== ${name}: profit ${usd(profit)} a week; debts ${usd(debts.reduce((a, d) => a + d.amount, 0))} (${debts.map((d) => d.kind).join(', ')}) cost ${usd(before)} a week before leaving; loan ${usd(loan)} at ${(rate * 100).toFixed(2)}%`);
+    console.log(`   first payment: level over 96 weeks ${usd(first(top / 96))}, 240 ${usd(first(top / 240))}, 480 ${usd(first(top / 480))}; interest and half of profit ${usd(first(share(0.5)))}, a quarter ${usd(first(share(0.25)))}, interest alone as the old debts mostly had ${usd(first(0))}`);
+    wake(g);
+    /** Interest over 240 weeks of play, against what was owed in them. */
+    const cost = (s: GameState): string => {
+      let paid = 0, sum = 0, low = Infinity, over = 0, resets = s.founder!.resets.length, worst = 0;
+      for (let i = 0; i < 240; i++) { const was = s.ledger.interest; go(s, 1, bot); paid += s.ledger.interest - was; sum += E.debtOf(s); low = Math.min(low, s.ledger.cash + E.creditAvailable(s)); if (s.ledger.overdraft < 0) over++; worst = Math.max(worst, s.credit?.grade ?? 0); }
+      return `interest ${usd(paid)} on ${usd(sum / 240)} owed on average, ${((paid / (sum / 240) / 5) * 100).toFixed(2)}% a year; debt at the end ${usd(E.debtOf(s))}, of it absence loan ${usd(-s.ledger.absenceLoan)}; least cash and credit ${usd(low)}, ${over} weeks overdrawn, worst grade ${worst}, ${s.founder!.resets.length - resets} times wound up; wealth ${usd(wealth(s))}`;
+    };
+    console.log(`   back and played for 5 years: ${cost(g)}`);
+    console.log(`   stayed and played for 5 years: ${cost(copy(start))}`);
+    console.log(`   the ${usd(loan)} alone over those 5 years: interest at the same rate ${usd(loan * rate * 5)} if refinanced, 41 weeks without it are worth ${usd((loan * rate * 41) / 48)}`);
+  }
 }
 
 if (wanted('timing')) for (const [name, make] of Object.entries(SAMPLES)) {

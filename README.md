@@ -1,4 +1,4 @@
-# Capital Companies
+# Operating Capital
 
 A mobile-first business and corporate finance simulation. The design lives in `docs/PRD.md`; the
 architecture rules live in `CLAUDE.md`.
@@ -23,6 +23,15 @@ npm run dev:live   # the live app, which needs the server: docs/live-app.md
 - `src/app` is a plain functional UI. Visual design is being explored separately.
 
 See `TASKS.md` for what is built and what comes next.
+
+## Naming
+
+- Title: **Operating Capital**. Short form and icon badge: **OpCap**, or `OPCAP` in monospace terminal styling.
+- Full storefront title: "Operating Capital: Enterprise & Market MMO", or "OpCap: Operating Capital".
+- In-world exchange, where goods, bonds and shares clear: **The OpsX** (Operations & Exchange Clearinghouse).
+- "Capital Companies" was the working title. It remains in the repository name, the package name, the browser
+  storage keys and the save-file id on purpose.
+- Trademark, domain and store availability are not yet verified.
 
 ## License
 

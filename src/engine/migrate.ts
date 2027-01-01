@@ -212,8 +212,9 @@ export function upgradeSave(s: GameState): GameState {
 }
 
 // --- a copy to keep -------------------------------------------------------------------------
+// The id inside saved-game files. It keeps the game's working title on purpose, so files saved before the rename still load.
 const SAVE_GAME = 'capital-companies', SAVE_FORMAT = 1;
-const NOT_A_SAVE = 'This is not a saved game of Capital Companies';
+const NOT_A_SAVE = 'This is not a saved game of Operating Capital';
 
 /** The whole game as text, to keep outside the browser. */
 export function exportSave(s: GameState): string {

@@ -44,7 +44,7 @@ export function Landing({ client, enter }: { client: Client; enter: () => void }
   return (
     <>
       <main className="land">
-        <div className="name"><h1>Capital<br />Companies</h1><p>A business and finance game played by everyone in one shared world.</p></div>
+        <div className="name"><h1>Operating<br />Capital</h1><p>A business and finance game played by everyone in one shared world.</p></div>
         {cells.length > 0 && <section aria-label="The world now">
           <div className="world-now"><div><b>THE WORLD NOW</b>{gone && <span>{gone.text}</span>}</div>{gone?.share != null && <div className="bar" aria-hidden="true"><div style={{ width: `${gone.share * 100}%` }} /></div>}</div>
           <div className="kpis strip" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>{cells.map((c) => <div key={c.label} className="kpi"><span className="lbl">{c.label}</span><b>{c.value}</b><i>{c.sub ?? '\u00a0'}</i></div>)}</div>

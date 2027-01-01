@@ -7,6 +7,7 @@ export interface Device {
   /** Accounts that were asked to add one, by the time they joined: that tells them apart without naming anybody. */
   asked: string[];
 }
+// Keeps the game's working title on purpose, so stored games and settings survive the rename.
 const KEY = 'capital-companies-live-door-v1';
 const NONE: Device = { known: false, passkey: null, asked: [] };
 export function loadDevice(): Device {

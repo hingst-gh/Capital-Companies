@@ -173,7 +173,7 @@ function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   // Where companies in the realm make and trade a stored good, there is no anonymous seller either: only them, then imports.
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
   const m = realOnly || (early && !early.exchange) ? 0 : marketAvailable(s, id);
-  if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'Exchange', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: offerValue(id, buyUnitPrice(s, id) + freight, q) }); }
+  if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'OpsX', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: offerValue(id, buyUnitPrice(s, id) + freight, q) }); }
   if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
   if (early?.rate) for (const o of out) { o.premium = premiumOn(o.unit); o.unit += o.premium; o.score = offerValue(id, o.unit + o.freight, o.quality); }
   return out.sort(byValue);
@@ -1359,7 +1359,7 @@ function produce(run: Run, tick: number): void {
       if (got < want && h.qty < need)
         s.exceptions.push(stat.skipped > 0
           ? { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short · our limits ruled out ${stat.skipped} offer${stat.skipped === 1 ? '' : 's'}`, note: 'Our max price or min Q passed over offers that could have filled the order. Raise the price, lower the Q, or accept the shortfall.', product: id }
-          : { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: 'Other companies, the exchange and the import desk could not fill our order this week.', product: id });
+          : { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: 'Other companies, the OpsX and the import desk could not fill our order this week.', product: id });
     }
   }
 

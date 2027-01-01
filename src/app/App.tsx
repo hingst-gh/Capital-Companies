@@ -30,6 +30,7 @@ import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlo
 import type { SitePick } from './Land.tsx';
 import { homeDistrict } from '../data/land.ts';
 
+// Keeps the game's working title on purpose, so stored games and settings survive the rename.
 const UI_KEY = 'capital-companies-ui-v1';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const DOMAINS: [string, string][] = [
@@ -1234,7 +1235,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
         </Sheet>
       )}
       {view === 'PRICES' && <>
-      <Sec title="Commodity exchange" right={`${E.macroPhase(s.tick + 1).toLowerCase()} · price vs reference`} />
+      <Sec title="The OpsX · commodities" right={`${E.macroPhase(s.tick + 1).toLowerCase()} · price vs reference`} />
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
         {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}

@@ -44,4 +44,4 @@ export function siteTag(f: Site): { text: string; tone: string } | null {
 }
 /** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */
 export const shelfOf = (store: string): readonly string[] => productIn(store)?.building.sells ?? [];
-export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'Exchange' : o.kind === 'import' ? 'Import desk' : 'A company');
+export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'OpsX' : o.kind === 'import' ? 'Import desk' : 'A company');

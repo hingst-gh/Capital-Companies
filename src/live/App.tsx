@@ -69,7 +69,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   if (!v || !s.clock) {
     return (
       <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
-        <h1>Capital Companies</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
+        <h1>Operating Capital</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
       </main></div>
     );
   }

@@ -88,8 +88,8 @@ describe('every command that changes the world', () => {
     await week();
     const [{ waiter }] = [{ waiter: await signUp() }];
     await order(ben, 'renameCompany', { name: 'Ben & Co' });
-    // The timetable and the version of the world move on, and when a player was last here is not taken back.
-    const before = await everything(['worlds', 'snapshots']), was = await hash();
+    // The timetable and the version of the world move on, and when a player was last here is not taken back. The records for the report start anew.
+    const before = await everything(['worlds', 'snapshots', 'week_records']), was = await hash();
     for (const c of COMMANDS) {
       const all = await everything(), copies = await db.query('select name from game.world_copies');
       const dry = await op(c);
@@ -112,7 +112,7 @@ describe('every command that changes the world', () => {
 
       await sure({ do: 'copy restore', name: did.copy!, players: 'keep' });
       expect(await hash()).toBe(was);
-      const after = await everything(['worlds', 'snapshots']);
+      const after = await everything(['worlds', 'snapshots', 'week_records']);
       for (const t of Object.keys(before)) expect(after[t], `${c.do}: ${t}`).toBe(before[t]);
     }
     expect((await db.query('select founder_id from game.accounts where id = $1', [waiter]))[0]).toEqual({ founder_id: null });

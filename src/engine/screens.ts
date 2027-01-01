@@ -76,6 +76,7 @@ function trial(s: GameState): GameState {
   });
   // Every founder is copied, as a payment to holders reaches each of them.
   const t = own(host);
+  t.deals = undefined; // what is only tried is no deal, and the list itself would be shared
   // In a sealed world a write to any part of another company throws, and `tryOn` does it again on a full copy. So whoever holds nothing of ours needs no copy.
   const away = (c: GameState): boolean => { const p = c.personal.portfolio; return Object.isFrozen(c.ledger) && !p?.shares[keyOf(s)] && !Object.keys(p?.bonds ?? {}).length && !c.bondsOwned; };
   replaceCompanies(t, (c) => (c !== s && !c.ai && away(c) ? { ...overParts(c), capital } : !c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: copyOf(c.bondsOwned), exceptions: [...c.exceptions] } : c));

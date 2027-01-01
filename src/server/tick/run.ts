@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { recallWipes } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
+import { dealsBefore, lastRecords, saveRecord } from '../../db/records.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
 import { advancesOf } from '../../engine/absence.ts';
@@ -17,6 +18,8 @@ import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
+import { recordTick } from '../../ops/record.ts';
+import type { TickRecord } from '../../ops/record.ts';
 import { openLate, openWaiting } from '../join.ts';
 import { ORDER_TYPES } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
@@ -73,6 +76,14 @@ function writeSnapshot(dir: string, worldId: number, state: GameState): { uri: s
   return { uri, sha256: createHash('sha256').update(text).digest('hex') };
 }
 
+/** Stores what the operator's report needs of this week. If that cannot be worked out, the week goes on without it and the deals stay for the next record. */
+async function recordWeek(q: Queryable, worldId: number, state: GameState, engineMs: number, notes: string[]): Promise<void> {
+  const [last] = await lastRecords(q, worldId, 1), earlier = await dealsBefore(q, worldId, state.tick);
+  let record: TickRecord;
+  try { record = recordTick(state, last, engineMs, { earlier }); } catch (e) { notes.push(`No record of this week for the report: ${e instanceof Error ? e.message : String(e)}`); return; }
+  await saveRecord(q, worldId, record);
+}
+
 /** Runs the week that is due, if one is. Running it again, or twice at the same time, does no harm. */
 export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promise<TickRun> {
   const { worldId, waitUntil, weekMs = WEEK_MS, minLeadMs = MIN_LEAD_MS, headStartMs = HEAD_START_MS, registry = ORDER_TYPES } = opts;
@@ -112,6 +123,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const { state, saved, applied, rejected, created, notes } = week;
     await opts.onResolved?.(q, { state, tick, engineMs });
     await writeWorld(q, state, saved);
+    await recordWeek(q, worldId, state, engineMs, notes);
     await q.query('update game.worlds set engine_sha = $2 where id = $1', [worldId, opts.engineSha]);
     await settleOrders(q, tick, applied, rejected, created);
     if (rebalance) { await settleRebalance(q, worldId, tick, rebalance, failed, now()); if (failed !== null) notes.push(`The rebalance ended: ${failed}`); }

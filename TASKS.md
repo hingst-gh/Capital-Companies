@@ -516,13 +516,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build window says over how many weeks a new service gains its customers, from `estimate.opening.weeks` of the `build` preview (`buildLines` in `src/live/physical.ts`)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
+- [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
+- [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
+- [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
+- [x] A player's bond offer is refused when the company owes more than its rating allows, as the sandbox's window did; `weeksBetweenWipes` in the `wipe` preview
+- [x] Google sign-in begun signed in refuses another address (`?signin=mismatch`)
 
 ### Spots that confused the people who wrote the help
 - [x] Amounts go to M at a million and B at a billion; cues say "cannot be undone"; the erase window says it is allowed once in a set number of weeks
 - [x] A bond is not offered past the debt limit, and a note says when household savings would take none of it; the build list has the best return first
 - [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
 - [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
-- [ ] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures
+- [x] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures (`weeksBetweenWipes` of the `wipe` preview)
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
@@ -570,14 +575,19 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
 
+### Desktop layout of the live app (2027-01-01)
+- [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
+- [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
+
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
 - [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)
 - [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
 - [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
 - [x] Reset the whole world, sign-ins kept
-- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
-- [ ] Report of who gains and who loses, run on a saved copy
-- [ ] Rebalance phased in over some weeks
+- [x] Who gains and who loses by a change, run on a saved copy or the world as it is (`compare`, `src/ops/who.ts`)
+- [x] Rebalance in place, phased in by the tick job from the operator's own table (`rebalance`, `011_rebalance.sql`)
+- [x] Economy-only reset: new computer-run companies, prices and wages around the players (`reset economy`)
+- [x] Tried and left out: sending players out over several weeks. It softens nothing (`docs/operator-tools.md`)
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game

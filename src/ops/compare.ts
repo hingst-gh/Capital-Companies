@@ -23,6 +23,10 @@ export const tuning = <T extends object>(target: T, change: (t: T) => void): Tun
 export interface CompareOptions {
   ticks: number;
   change: (K: typeof import('../data/constants.ts').K) => void;
+  /** Something done to the changed copy itself before its first week, once the tuning has changed. */
+  start?: (w: GameState) => void;
+  /** Something done to the changed copy before each week, counted from 1. */
+  each?: (w: GameState, week: number) => void;
   /** Decisions to make before each tick, on each copy. Nobody plays by default: every company keeps its standing settings. */
   drive?: (s: GameState) => void;
   rules?: WatchRules;
@@ -36,6 +40,8 @@ export interface CompareResult {
   companies: { key: string; human: boolean; equityBase: number; equityChanged: number; delta: number }[];
   /** Founders. */
   winners: number; losers: number;
+  /** Both copies as they started (the changed one after `start`) and as they ended. */
+  runs: Record<'base' | 'changed', { first: TickRecord; last: TickRecord; world: GameState }>;
   text: string;
 }
 
@@ -73,14 +79,17 @@ function settleKeptTables(s: GameState): void { machineWorkLeft(K.marketQuality)
 const machineCurve = (): string => JSON.stringify([K.marketQuality, ...[1, 10, 25, 40, 60, 90].map((q) => [machineHoursAt(q), wearRateAt(q / 50)])]);
 const recipeInputs = (): string => JSON.stringify(Object.values(tunedRecipes()).map((t) => t.inputs));
 
-function run(start: GameState, opts: CompareOptions): { records: TickRecord[]; report: Report } {
-  const w = copyWorld(start), records = [recordTick(w)];
+function run(from: GameState, opts: CompareOptions, changed: boolean): { records: TickRecord[]; report: Report; world: GameState } {
+  const w = copyWorld(from);
+  if (changed) opts.start?.(w);
+  const records = [recordTick(w)];
   for (let i = 0; i < opts.ticks; i++) {
+    if (changed) opts.each?.(w, i + 1);
     opts.drive?.(w);
     advanceTick(w);
     records.push(recordTick(w, records.at(-1)));
   }
-  return { records, report: buildReport(records, opts.rules ?? DEFAULT_RULES) };
+  return { records, report: buildReport(records, opts.rules ?? DEFAULT_RULES), world: w };
 }
 
 export function compareFix(s: GameState, opts: CompareOptions): CompareResult {
@@ -89,14 +98,14 @@ export function compareFix(s: GameState, opts: CompareOptions): CompareResult {
   let a: ReturnType<typeof run>, b: ReturnType<typeof run>;
   try {
     settleKeptTables(copyWorld(s));
-    a = run(s, opts);
+    a = run(s, opts, false);
     const curve = machineCurve(), inputs = recipeInputs();
     opts.change(K);
     for (const x of also) x.change(x.target);
     touchTuning();
     if (machineCurve() !== curve) missed.push('what worn machines are worth');
     if (recipeInputs() !== inputs) missed.push('the freight a maker expects to pay to reach the companies that use its product');
-    b = run(s, opts);
+    b = run(s, opts, true);
   } finally {
     for (const back of putBack) back();
     touchTuning();
@@ -114,7 +123,8 @@ export function compareFix(s: GameState, opts: CompareOptions): CompareResult {
     const x = rowsA.get(key), y = rowsB.get(key), equityBase = x?.equity ?? 0, equityChanged = y?.equity ?? 0;
     return { key, human: (x ?? y)!.human, equityBase, equityChanged, delta: equityChanged - equityBase };
   });
-  const out = { base: a.report, changed: b.report, founders, companies, winners: founders.filter((f) => f.delta > 0).length, losers: founders.filter((f) => f.delta < 0).length };
+  const out = { base: a.report, changed: b.report, founders, companies, winners: founders.filter((f) => f.delta > 0).length, losers: founders.filter((f) => f.delta < 0).length,
+    runs: { base: { first: a.records[0], last: endA, world: a.world }, changed: { first: b.records[0], last: endB, world: b.world } } };
   return { ...out, text: compareText(out, opts, missed) };
 }
 

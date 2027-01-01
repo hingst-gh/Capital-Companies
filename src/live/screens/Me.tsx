@@ -119,7 +119,7 @@ function Invest({ v, chosen, openCompany }: { v: PlayerView; chosen?: string; op
     <Screen chosen={sel} strip={<><Strip cells={[
       ['Own cash', money(i.ownCash), 'to invest'], ['Cost you', money(i.cost), many(i.holdings, 'holding')],
       ['Sells for', money(i.sellsFor), i.gainPct === null ? 'nothing yet' : pct(i.gainPct, 1, true), gainTone(i.gainPct)], ['Received', money(i.received), 'in all'],
-    ]} /><div style={{ flex: 'none', padding: '6px 12px', borderBottom: '1px solid var(--line)' }}><Choice label="Show" value={list} set={(x) => { setList(x); close(); }} options={[['all', 'ALL'], ['shares', `SHARES ${companies.length}`], ['bonds', `BONDS ${bonds.length}`]]} /></div></>}
+    ]} /><div className="under-strip" style={{ flex: 'none', padding: '6px 12px', borderBottom: '1px solid var(--line)' }}><Choice label="Show" value={list} set={(x) => { setList(x); close(); }} options={[['all', 'ALL'], ['shares', `SHARES ${companies.length}`], ['bonds', `BONDS ${bonds.length}`]]} /></div></>}
       dock={company ? <CompanyPanel v={v} c={company} onClose={close} trade={setTrade} openCompany={openCompany} /> : bond && <BondPanel v={v} b={bond} onClose={close} trade={setTrade} openCompany={openCompany} />}>
       {list !== 'bonds' && <>
         <TightSec title="OpsX · shares" right={`computer-run: own up to ${pct(i.ownershipCap, 0)}`} />
@@ -179,7 +179,7 @@ function Skills({ v, chosen }: { v: PlayerView; chosen?: string }) {
     <Screen chosen={sel} strip={<><Strip cells={[
       ['Load', one(k.load), `of cap ${one(k.cap)}`], ['Load / cap', pct(k.ratio), over ? 'over the cap' : 'within cap', over ? 'amber' : ''],
       ['Learning', pct(k.learning), k.load > 0 ? 'of full rate' : 'nothing runs', k.learning >= 1 ? 'good' : ''], k.weeksHeld >= k.weeksNeeded ? ['Bonus', bonus(k.bonusNow), 'if closed', k.bonusNow > 0 ? 'good' : ''] : ['Bonus', `${k.weeksHeld} of ${k.weeksNeeded}`, 'weeks held'],
-    ]} /><div style={{ flex: 'none', padding: '6px 12px 2px', borderBottom: '1px solid var(--line)' }}>
+    ]} /><div className="under-strip" style={{ flex: 'none', padding: '6px 12px 2px', borderBottom: '1px solid var(--line)' }}>
       <div role="img" aria-label={`Load ${one(k.load)} of cap ${one(k.cap)}; learning is fastest from ${pct(k.fullAt, 0)} of the cap`} style={{ position: 'relative', height: 6, borderRadius: 1, background: 'var(--line)' }}>
         <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(1, k.ratio) * 100}%`, background: over ? 'var(--bad)' : 'var(--amber)' }} /><span style={{ position: 'absolute', left: `${Math.min(1, k.fullAt) * 100}%`, top: -3, bottom: -3, width: 2, background: 'var(--text)' }} /></div>
       <div className="mono muted" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, paddingTop: 3 }}><span>load {one(k.load)}</span><span>fastest from {pct(k.fullAt, 0)}, the mark</span><span>cap {one(k.cap)}</span></div>

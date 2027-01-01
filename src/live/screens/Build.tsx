@@ -5,6 +5,7 @@ import { area, count, money, pct, price, qty, usd } from '../format.ts';
 import { buildLines, buildStrip, demandText, makesText, overLimit, returnTone, supplyText, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
+import { useTap } from '../desktop.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice, Row, Sec, Strip, Table } from '../ui.tsx';
 import { Acting, ActionWindow, Items, creditOf, useAsk, leftAfter, useFunded, useMoney } from '../window.tsx';
@@ -29,7 +30,7 @@ export function usualSite(v: PlayerView, recipe: string, city: number): Site {
 
 /** `plot`: empty land the player chose to build on. `chosen`: the kind of building whose window is open. */
 export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; plot?: number | null; chosen?: string | null; done: () => void }) {
-  const from = emptyPlots(v).find((p) => p.use.id === plot), [industry, setIndustry] = useState(''), [where, setWhere] = useState<number | null>(from?.city ?? null), [sel, setSel] = useState<string | null>(chosen ?? from?.find?.product ?? null);
+  const tap = useTap(), from = emptyPlots(v).find((p) => p.use.id === plot), [industry, setIndustry] = useState(''), [where, setWhere] = useState<number | null>(from?.city ?? null), [sel, setSel] = useState<string | null>(chosen ?? from?.find?.product ?? null);
   const list = useAsk(preview('buildList', where === null ? {} : { city: where })), { cash } = v.me.money, left = v.me.funding.unused, funds = cash + Math.max(0, left);
   const rows = (list.figures ?? []).filter((r) => !industry || industryOf(r.recipe) === industry).sort(byReturn);
   // Land surveyed for a product decides its city, unless the player has picked one.
@@ -48,7 +49,7 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
           return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyText(r.room)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
         })}
       </Table></div>
-      {list.figures && <p className="muted pad" style={{ fontSize: 11.5 }}>Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. Tap one to see what it takes.</p>}
+      {list.figures && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${tap} one to see what it takes.`}</p>}
       {sel && <BuildWindow key={sel} v={v} recipe={sel} city={cityFor(sel)} plot={from ?? null} onClose={() => setSel(null)} done={done} />}
     </>
   );

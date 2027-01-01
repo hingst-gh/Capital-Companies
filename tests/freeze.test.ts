@@ -523,10 +523,12 @@ describe('two at once, records and saves', () => {
     expect(v).toMatchObject({ frozenSinceWeek: s.tick, resumesInWeek: s.tick + 1, govLoan: { balance: owed(s), firstPaymentWeek: s.tick + 5 } });
     expect(v.debtsReplaced.total! + v.paidWhileAway.total!).toBe(owed(s));
     expect(v.holdingsSold.personal.items).toHaveLength(3);
+    expect(v.govLoan).toMatchObject({ graceWeeks: K.absenceGraceTicks, profitShare: K.absenceLoanProfitShare });
+    expect(v.govLoan!.firstPaymentWeek! - v.resumesInWeek!).toBe(v.govLoan!.graceWeeks);
     // The browser app finds all of it under these names.
     expect(readFrozen(v)).toMatchObject({ mode: 'frozen', sinceWeek: s.tick, debts: { total: v.debtsReplaced.total }, paid: { total: v.paidWhileAway.total }, loan: { balance: owed(s), firstWeek: s.tick + 5 }, sold: { personal: { total: v.holdingsSold.personal.total } } });
     expect([Object.keys(v).filter((k) => !['frozen', 'id', 'load', 'name', 'rating', 'rejoining'].includes(k)), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
-      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidFromPersonal paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
+      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidFromPersonal paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek graceWeeks profitShare rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
     wake(s);
     const back = s.tick;
     week(s);

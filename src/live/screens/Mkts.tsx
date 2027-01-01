@@ -2,6 +2,7 @@
 import { Fragment, useState } from 'react';
 import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn } from '../catalog.ts';
 import type { Client } from '../client.ts';
+import { useDesktop, useRoomy } from '../desktop.ts';
 import { clean, money, one, pct, price, short } from '../format.ts';
 import { Kv, Row, Screen, SubNav, Table, Title, goods, lastClose, many, monthYear, partText, sum, unitPrice, usd } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
@@ -41,18 +42,24 @@ function Spark({ data }: { data: number[] }) {
   const lo = Math.min(...data), span = Math.max(...data) - lo || 1, points = data.map((y, i) => `${(i / (data.length - 1)) * 48},${15 - ((y - lo) / span) * 14}`).join(' ');
   return <svg width="48" height="16" aria-hidden="true"><polyline points={points} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
 }
+/** What we ask for a product or bid for it, and our part of what was sold in the last closed month. */
+function ourPart(v: PlayerView, id: string): (Cell | string)[] {
+  const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.market.products[id].lastMonth?.rows.find((x) => x.company.id === v.me.company.id)?.share;
+  return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share ? `${partText(share)} sold` : { text: '–', tone: 'muted' }];
+}
 export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
-  const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length));
+  const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length)), wide = useDesktop(), roomy = useRoomy();
   return (
     <Screen chosen={sel} dock={sel && v.market.products[sel] && <ProductPanel v={v} id={sel} open={open} onClose={() => setSel(null)} />}>
       <Sec title="The OpsX · commodities" right={`${v.market.phase.toLowerCase()} · last ${many(weeks, 'week')}`} />
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         {[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <button key={key} className={'btn' + (industry === key ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={industry === key} onClick={() => setIndustry(key)}>{label}</button>)}
       </div>
-      <Table cols={[['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
+      <Table cols={roomy ? [['Item', 27], [`${weeks}w`, 9], ['Price', 11], ['Week', 9], [`${weeks} wk`, 9], [`Vol/w`, 10], ['Our price', 14], ['Our share', 11]] : wide ? [['Item', 38], [`${weeks}w`, 12], ['Price', 15], ['Week', 11], [`${weeks} wk`, 12], ['Vol/w', 12]] : [['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
         {rows.map(([id, p]) => {
-          const past = known(p), by = past.length > 1 && p.price !== null && past[0] > 0 ? p.price / past[0] - 1 : null;
-          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' }]} />;
+          const past = known(p), since = (old: number | undefined): number | null => (past.length > 1 && p.price !== null && old! > 0 ? p.price / old! - 1 : null);
+          const moved = (by: number | null) => (by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' });
+          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? ourPart(v, id) : [])]} />;
         })}
       </Table>
     </Screen>

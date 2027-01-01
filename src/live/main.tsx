@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { createClient } from './client.ts';
 import './live.css';
+import './desktop.css';
 import { createStore } from './store.ts';
 
 const { VITE_API, VITE_DEV_ACCOUNT, VITE_DEV_SIGN_IN } = import.meta.env as Record<string, string | undefined>;

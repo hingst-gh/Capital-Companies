@@ -1,6 +1,5 @@
 /** The frame of the live game: header, week clock, one of five tabs and the navigation. Everything shown comes from the server, through the store. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
 import { Brief } from './Brief.tsx';
 import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
@@ -9,8 +8,10 @@ import { Join } from './door/Join.tsx';
 import { backFromGoogle } from './door/auth.ts';
 import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
+import { Desk, weekLines } from './Desk.tsx';
+import { useDesktop, useKeys } from './desktop.ts';
 import { clockText, stageOf, timeText } from './clock.ts';
-import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+import { MONTHS, gradeTone, rate, setExact } from './format.ts';
 import { equipNow } from './equip.ts';
 import type { EquipJob } from './equip.ts';
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
@@ -69,32 +70,37 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { jobs.current = [...jobs.current, { ...job, had: v?.me.facilities.map((f) => f.id) ?? [] }]; } };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
+  const wide = useDesktop(); useKeys(wide);
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
-  if (offer) return <div className="app"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
-  if (s.phase === 'signedOut') return <div className="app"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
+  if (offer) return <div className="app live"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
+  if (s.phase === 'signedOut') return <div className="app live"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
   if (s.phase === 'noCompany' || s.phase === 'joining') {
     return (
-      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
+      <div className="app live">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
         <Join client={client} store={store} s={s} dev={dev} leave={() => void signOut(false).catch(() => setToast('You are still signed in, because the game does not answer.'))} />
       {toast && <div className="toast">{toast}</div>}</div>
     );
   }
   if (!v || !s.clock) {
     return (
-      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
+      <div className="app live">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
         <h1>Operating Capital</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
       </main></div>
     );
   }
   const waiting = s.orders.filter((o) => o.status === 'queued').length, cfo = v.me.notices.filter((e) => e.role === 'CFO').length, all = v.me.notices.length;
   const nav: [Tab, string, number][] = [['brief', 'BRIEF', all], ['ops', 'OPS', all - cfo], ['mkts', 'MKTS', 0], ['fin', 'FIN', cfo], ['me', 'ME', 0]];
+  const header = <Header v={v} settings={() => setOpen('settings')} />, clock = !notice && <div className="clock">
+    <ClockLine s={s} onTap={() => setOpen(open === 'clock' ? null : 'clock')} open={open === 'clock'} />
+    <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
+  </div>;
+  const tabs = <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>
+    {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
+  </nav>;
   return (
-    <div className="app">
-      <Header v={v} settings={() => setOpen('settings')} />
-      {!notice && <div className="clock">
-        <ClockLine s={s} onTap={() => setOpen(open === 'clock' ? null : 'clock')} open={open === 'clock'} />
-        <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
-      </div>}
+    <div className={'app live playing' + (notice ? ' still' : '')} onClickCapture={wide && open === 'clock' ? (e) => { if ((e.target as Element).closest('.body, .nav, .subnav, .six')) setOpen(null); } : undefined}>
+      {wide ? <div className="top"><b className="mark">OPCAP</b>{tabs}{header}{clock}</div> : header}
+      {!wide && clock}
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       <Changing value={settings}><Acting value={acts}>
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
@@ -104,11 +110,10 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>
           : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} />}
       </Acting></Changing>
+      {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
-      <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>
-        {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
-      </nav>
+      {!wide && tabs}
       {open === 'orders' && <Orders s={s} v={v} cancel={store.cancel} onClose={() => setOpen(null)} />}
       {open === 'settings' && <Acting value={acts}><Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} company={v.me.company.name} signOut={signOut} onClose={() => setOpen(null)} /></Acting>}
     </div>
@@ -124,13 +129,7 @@ function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: 
   return <button className={'live-clock' + (stage === 'open' ? '' : ' amber')} aria-expanded={open} onClick={onTap}>{clockText(s.clock!, now)}</button>;
 }
 function ClockPanel({ s, clock: c, onClose }: { s: LiveState; clock: Clock; onClose: () => void }) {
-  const here = useNow(), stage = stageOf(c, here + s.offset), at = (time: string): string => timeOfDay(Date.parse(time) - s.offset, here);
-  const text: ReactNode[] = stage === 'held' ? ['A problem came up while the week was resolved, so the figures of the week before still stand.', 'Orders that wait are kept. Settings can be changed, and shares and bonds traded, once the week is published.'] : [
-    stage === 'open' ? (c.ordersCloseAt ? <>Orders for week {c.week} close at <b>{at(c.ordersCloseAt)}</b>. An order sent after that applies the following week.</> : <>Orders for week {c.week} are open.</>) : <>Orders for week {c.week} have closed. An order sent now applies the following week.</>,
-    c.resolvesAt && <>The week is resolved at <b>{at(c.resolvesAt)}</b>, and the new figures follow shortly after.</>,
-    stage === 'open' ? 'Share and bond trades happen at once. They pause from the close until the week is published.' : 'Share and bond trades are paused until the week is published.',
-  ];
-  return <Panel title="The week and its orders" onClose={onClose}>{text.map((t, n) => t && <p key={n} style={{ margin: '0 0 8px', fontSize: 13 }}>{t}</p>)}</Panel>;
+  return <Panel title="The week and its orders" onClose={onClose}>{weekLines(c, useNow(), s.offset).map((t, n) => t && <p key={n} style={{ margin: '0 0 8px', fontSize: 13 }}>{t}</p>)}</Panel>;
 }
 /** What went wrong, and when it is tried again. */
 function Trouble({ t, retry }: { t: NonNullable<LiveState['trouble']>; retry: () => void }) {

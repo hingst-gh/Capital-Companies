@@ -1,0 +1,83 @@
+/* The desktop layout: a bar with the tabs, a second line with the sub-tabs, the screen in the centre, and one column at the right that holds the desk or what is docked.
+   Every rule is for the live app (`.app.live`) from 1024px up. Below that the page is the phone's. */
+@media (min-width: 1024px) {
+  .app.live { --side: 380px; --hover: #1b242d; max-width: none; }
+
+  /* --- the frame. Rows: bar, second line, trouble, head of the page, figures, filter, the screen, its foot --- */
+  .app.live.playing { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); grid-template-rows: 46px repeat(5, auto) minmax(0, 1fr) auto; }
+  .app.live.playing > *, .app.live.playing .co-head, .app.live.playing .over-nav { grid-column: 1; min-width: 0; }
+  .app.live.playing > .top { grid-area: 1 / 1 / 2 / -1; }
+  .app.live.playing .subnav { grid-area: 2 / 1; }
+  .app.live.playing > .trouble { grid-row: 3; }
+  .app.live.playing :is(.co-head, .frozen-line) { grid-area: 4 / 1; }
+  .app.live.playing .kpis.strip { grid-area: 5 / 1; }
+  .app.live.playing .under-strip { grid-area: 6 / 1; }
+  .app.live.playing .body { grid-area: 7 / 1; }
+  .app.live.playing :is(.six, .over-nav) { grid-area: 8 / 1; }
+
+  .app.live > .top { position: relative; display: flex; align-items: stretch; padding: 0 42px 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+  .app.live .mark { flex: none; align-self: center; width: 76px; font: 600 15px/1 var(--mono); letter-spacing: 0.1em; }
+  .app.live .top .nav { display: flex; border: 0; background: none; }
+  .app.live .top .nav button { height: 46px; margin: 0; padding: 2px 9px 0; border: 0; border-bottom: 2px solid transparent; }
+  .app.live .top .nav button.on { border-bottom-color: var(--amber); }
+  .app.live .top .hdr { flex: 1; min-width: 0; height: auto; justify-content: flex-end; padding: 0 0 0 14px; border: 0; font-size: 11px; }
+  .app.live .top .rated { flex: none; margin-right: 8px; }
+  .app.live .top .icon-btn { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; height: auto; border-left: 1px solid var(--line); }
+  .app.live .top .clock { gap: 6px; padding: 0 10px; border: 0; }
+  .app.live .top .live-clock { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 11px; color: var(--sub); }
+  .app.live .top .live-clock.amber { color: var(--amber); } .app.live .top .live-clock[aria-expanded='true'] { border-color: var(--amber); }
+  .app.live .top .waiting { min-height: 28px; height: 28px; font-size: 11px; letter-spacing: 0; }
+
+  .app.live.playing .subnav { height: 38px; padding: 0 7px; border: 0; border-bottom: 1px solid var(--line); overflow-y: hidden; }
+  .app.live.playing .subnav button { height: 37px; margin: 0; padding: 2px 9px 0; border: 0; border-bottom: 2px solid transparent; }
+  .app.live.playing .subnav button.on { border-bottom-color: var(--amber); }
+
+  /* --- the right column: what is docked, over the desk --- */
+  .app.live.playing :is(.dock, .desk) { grid-area: 2 / 2 / -1 / 3; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); background: var(--panel); }
+  .app.live.playing .dock { z-index: 2; display: flex; flex-direction: column; max-height: none; margin-top: -1px; }
+  .app.live.playing .dock > * { flex: none; }
+  .app.live .dock .df { margin-top: auto; border-top: 1px solid var(--line); }
+  .app.live.playing:has(.dock:not(.under .dock)) > .desk { visibility: hidden; }
+
+  /* Windows are drawers over that column. */
+  .app.live .sheet { flex-direction: row; justify-content: flex-end; }
+  .app.live .sheet > div.win { width: var(--side); max-height: none; margin-top: 45px; border-left: 1px solid var(--line); }
+  .app.live .win .wb { flex: 1; overscroll-behavior: contain; }
+  .app.live .toast, .app.live:has(.sheet) .toast { top: auto; right: auto; bottom: 16px; left: 16px; max-width: 560px; }
+  .app.live.playing .door-set { inset: 45px 0 0 auto; width: var(--side); border-top: 2px solid var(--amber); border-left: 1px solid var(--line); }
+
+  /* --- the desk --- */
+  .app.live .desk { display: flex; flex-direction: column; }
+  .app.live .desk section { flex: none; padding: 18px 20px 16px; border-bottom: 1px solid var(--line); }
+  .app.live .desk h2 { margin-bottom: 8px; font: 600 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); }
+  .app.live .desk p { margin: 0; color: var(--sub); } .app.live .desk p + p { margin-top: 4px; color: var(--muted); } .app.live .desk p b { font-weight: 600; color: var(--text); }
+  .app.live .desk .left { font: 600 30px/1.2 var(--mono); letter-spacing: -0.02em; } .app.live .desk .left small { margin-left: 12px; font: 400 13px var(--sans); letter-spacing: 0; color: var(--sub); }
+  .app.live .desk .left.said { font: 600 17px/1.35 var(--sans); letter-spacing: 0; color: var(--amber); margin-bottom: 8px; }
+  .app.live .desk .bar { height: 4px; margin: 10px 0 12px; background: var(--line); } .app.live .desk .bar i { display: block; height: 4px; background: var(--amber); }
+  .app.live .desk .order { min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 0; } .app.live .desk .order:last-child { margin-bottom: -8px; }
+  .app.live .desk em { flex: none; font: 600 12px/1.4 var(--mono); text-align: right; }
+  .app.live .desk .cancel { flex: none; padding: 6px 0; font: 600 11px/1.5 var(--mono); letter-spacing: 0.04em; color: var(--sub); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+  .app.live .desk .cancel:hover { color: var(--amber); }
+  .app.live .desk .cash { position: sticky; bottom: 0; margin-top: auto; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; border-top: 1px solid var(--line); border-bottom: 0; background: var(--panel); }
+  .app.live .desk .cash h2 { margin: 0; color: var(--muted); font-weight: 400; } .app.live .desk .cash b { font: 600 24px/1.2 var(--mono); text-align: right; } .app.live .desk .cash span { color: var(--sub); } .app.live .desk .cash em { font-size: 13px; font-weight: 400; }
+
+  /* --- sizes for a mouse --- */
+  .app.live.playing .btn { min-height: 34px; } .app.live.playing .btn.sm { min-height: 28px; }
+  .app.live.playing .seg button { height: 30px; }
+  .app.live.playing .step { width: 34px; height: 34px; }
+  .app.live.playing .inp, .app.live.playing .set .val, .app.live.playing .ctl input.v { height: 34px; }
+  .app.live.playing .dock .dh, .app.live.playing .win .wh, .app.live.playing .co-head, .app.live.playing .co-head button, .app.live.playing .dock .icon-btn { height: 42px; min-height: 42px; }
+  .app.live.playing .ctl:not(.held, .pick) { grid-template-columns: minmax(0, 1fr) 34px minmax(64px, auto) 34px; }
+  .app.live.playing .read { min-height: 36px; }
+}
+@media (min-width: 1280px) {
+  .app.live { --side: 440px; }
+  .app.live > .top { padding-left: 20px; }
+  .app.live .mark { width: 98px; font-size: 17px; }
+  .app.live .top .nav button { padding: 2px 14px 0; font-size: 13px; }
+  .app.live .top .hdr { font-size: 12px; }
+  .app.live .top .rated { margin-right: 16px; }
+  .app.live .top .clock { padding: 0 12px 0 16px; gap: 8px; }
+  .app.live .top .live-clock, .app.live .top .waiting { font-size: 12px; padding: 0 10px; }
+  .app.live.playing .subnav { padding-left: 8px; } .app.live.playing .subnav button { padding: 2px 12px 0; }
+}

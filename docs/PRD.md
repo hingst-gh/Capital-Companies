@@ -219,7 +219,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 **Stock**
 
 - Buildings keep a number of weeks of inputs. The player can set it.
-- Stores and cafés hold stock between a lowest and a highest target per product. The game forecasts sales and suggests targets, and **automatic stocking** can apply the suggestions.
+- Stores and cafés hold stock between a lowest and a highest target per product. The game forecasts sales and suggests targets, and **automatic stocking** can apply the suggestions. Automatic stocking is open to every player (Drenin, 2027-01-01). What may later differ between free and paid play is the method that works out how much to stock. **Not built:** there is one method today and no paid play.
 - A building stops producing once unsold goods pass a number of weeks that the player can set.
 
 **Prices**
@@ -405,7 +405,8 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - A founder whose stake in another player's public company passes half has to take over all of it. The app asks for confirmation first.
 - The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
 - Everything merges into the buyer: buildings, stock, debts and settings. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
-- Computer-run companies cannot be taken over, and do not take over players. Frozen companies cannot be taken over.
+- Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
+- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code pays those shareholders in cash when the buyer is private. How they can sell such a stake later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
 
 **Default and bankruptcy**
@@ -418,6 +419,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 
 - A new world opens with twelve: two in each of six industry groups. They keep full books and follow the same physical rules as players.
 - Each holds blocks of buildings, sized at the start to what households need all the way down the supply chain.
+- **The return target.** Prices are balanced so that one well-run building, standing alone, earns about the owner's target return a year. **Decided, not yet matched** (Drenin, 2027-01-01): the target is meant before the company's overhead, and may change with balance and tuning. Today it is measured after overhead and income tax, on what the building cost (`npm run gen:returns`), and the build preview shows the same kind of figure.
 - They set prices from their full costs plus a target return. They grow when their buildings are full, shrink when buildings stand idle, and move work to cheaper cities.
 - At the opening they do not make every product. Machines, most construction services, financial services and most government products are left to players or imports.
 - When a player opens up a product that no computer-run company makes, one of them may enter it later.

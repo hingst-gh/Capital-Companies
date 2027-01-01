@@ -88,7 +88,7 @@ let lite: PGlite, db: Db, game: GameState, you: string, founder: string;
 beforeAll(async () => { lite = await PGlite.create(); db = pgliteDb(lite); });
 afterAll(async () => { await lite.close(); });
 const newWorld = async (): Promise<void> => {
-  await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations');
+  await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations');
   await migrate(db);
   game = E.newGame(1);
   you = E.keyOf(game); founder = game.founder!.id;

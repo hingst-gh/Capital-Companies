@@ -34,7 +34,7 @@ let lite: PGlite, raw: Db, clock: number, dir: string, me: string, faults: unkno
 let txs = 0;
 const db: Db = { query: (sql, params) => raw.query(sql, params), tx: (work) => { txs++; return raw.tx(work); } };
 const now = (): Date => new Date(clock);
-const make = (rest: Partial<AppOptions> = {}) => createApp({ db, worldId: 1, allowedOrigin: ORIGIN, now, limits: { read: 1e6, order: 1e6, trade: 1e6 }, log: (_, e) => { faults.push(e); }, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(db, 1), ...rest });
+const make = (rest: Partial<AppOptions> = {}) => createApp({ db, worldId: 1, allowedOrigin: ORIGIN, now, limits: { read: 1e6, order: 1e6, trade: 1e6, signedOut: 1e6 }, log: (_, e) => { faults.push(e); }, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).connect(db, 1).resolveAccount, ...rest });
 
 type Answer = { status: number; headers: Headers; text: string; body: any };
 async function ask(method: string, path: string, o: { as?: string | null; body?: unknown; headers?: Record<string, string>; of?: typeof app } = {}): Promise<Answer> {
@@ -55,7 +55,7 @@ const tick = async (): Promise<Extract<TickRun, { status: 'published' }>> => {
 const everything = async (): Promise<unknown> => [await raw.query('select seq, status from game.orders order by seq'), await raw.query('select version, hash from game.worlds')];
 
 async function start(s: GameState): Promise<void> {
-  await lite.exec('drop schema if exists game cascade; drop table if exists schema_migrations');
+  await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations');
   await migrate(raw);
   await createWorld(raw, 1, s);
   clock = CUTOFF - 5 * 60_000;
@@ -330,7 +330,7 @@ describe('another account', () => {
     }
     expect(code(await ask('POST', '/orders', { as: id, body: { name: 'payTaxes', clientId: randomUUID() } }))).toEqual([409, 'no_company']);
     // An account of another world has no company in this one.
-    expect(code(await ask('GET', '/me', { of: make({ worldId: 2, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(db, 2) }) }))).toEqual([409, 'no_company']);
+    expect(code(await ask('GET', '/me', { of: make({ worldId: 2, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).connect(db, 2).resolveAccount }) }))).toEqual([409, 'no_company']);
   });
 });
 
@@ -357,7 +357,7 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, port: 8787, allowedOrigin: null });
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: '127.0.0.1', port: 8787, trustedProxies: 0, allowedOrigin: null });
     for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }
@@ -441,7 +441,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
       await migrate(pg);
       await createWorld(pg, id, s);
       await openFirstTick(pg, id, { cutoffAt: new Date(Date.now() + 60_000), resolvesAt: new Date(Date.now() + 90_000) });
-      const [{ id: as }] = await accountsForFounders(pg, id), of = make({ db: pg, worldId: id, now: undefined, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).resolver(pg, id) });
+      const [{ id: as }] = await accountsForFounders(pg, id), of = make({ db: pg, worldId: id, now: undefined, resolveAccount: signInFrom({ DEV_SIGN_IN: '1' }).connect(pg, id).resolveAccount });
       const post = (name: string, args: Args) => ask('POST', '/orders', { of, as, body: { name, args, clientId: randomUUID() } });
       let bought = 0;
       for (let n = 0; n < 5; n++) {

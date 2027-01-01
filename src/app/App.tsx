@@ -569,6 +569,11 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           <p className="sub" style={{ margin: '6px 0 0' }}>{equip === 'yes' ? `About ${k(e.machines)}, on top of the price of the building. They are bought once it is open, or sooner with Source Now. Their number, quality and max price can be set on the building's screen.`
             : "It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them next week."}</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
+          {(() => {
+            // The load once it is open with a normal crew, against what the founder can run well.
+            const was = E.complexity(s), will = E.complexity(s, { recipe: sel, level: 1, crew: E.normalCrew(sel, 1) });
+            return will.ratio > 1 ? <div role="alert" className="note bad" style={{ marginTop: 10 }}><b>{was.ratio > 1 ? 'The company is past its limit, and this takes it further.' : 'This takes the company past its limit.'}</b> Its complexity load would be {will.total.toFixed(1)}, and {will.cap.toFixed(1)} is the most it can run well. Admin drag goes from {pct(was.adminRate, 1)} to {pct(will.adminRate, 1)} of all wages, and work takes longer. You can still go ahead.</div> : null;
+          })()}
           <div className="kv"><span>Company cash afterwards</span><span>{k(Math.max(0, s.ledger.cash - now))}</span></div>
           {pay.block && <div style={{ marginTop: 12 }}>{pay.block}</div>}
           <div className="acts" style={{ padding: '12px 0 0' }}>

@@ -88,8 +88,7 @@ function replaceDebts(c: GameState, record: AbsenceRecord): void {
 }
 /** The tax of a year that ended is paid from what the company has beyond the cash it was left with. The rest comes back from the government as a part of the loan. */
 function lendTax(c: GameState, tick: number): void {
-  const kept = c.absence?.company?.kept;
-  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear - (kept === undefined ? 0 : Math.max(0, c.ledger.cash - kept)), tick);
+  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear - Math.max(0, c.ledger.cash - (c.absence?.company?.kept ?? 0)), tick);
   payTaxBill(c);
   c.tax.graceTicksLeft = 0;
 }

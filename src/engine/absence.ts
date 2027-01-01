@@ -42,7 +42,7 @@ export interface AbsenceRecord {
   replaced: ReplacedDebt[];
   /** What was still owed of the loan for an earlier absence. Absent when nothing was. */
   before?: { amount: number; rate: number };
-  /** The company's own cash that went to these debts, and what it was left with of it: while it stands still, it never spends more of it. Absent until the first frozen week, and for a company that was frozen before this rule. */
+  /** The company's own cash that went to these debts, and what it was left with of it: while it stands still, it never spends more of it. Absent until the first frozen week. */
   company?: { toDebts: number; kept: number };
   /** The founder's own cash that went to these debts, and the entry tax on it. Absent when there was none. */
   personal?: { toDebts: number; entryTax: number };

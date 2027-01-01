@@ -434,9 +434,12 @@ describe('the company\'s own cash', () => {
     expect(told().paidFromCompany).toBeUndefined();
   });
   it('asks nothing of a company that a save from before had frozen', () => {
-    const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v9-late.json.gz', import.meta.url))).toString()) as GameState), was = owed(s);
-    week(s, 3);
-    expect([owed(s), s.absence!.company, meView(s).company.paidFromCompany]).toEqual([was, undefined, 0]);
+    for (const file of ['v9-late', 'v10-late']) {
+      const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/saves/${file}.json.gz`, import.meta.url))).toString()) as GameState), was = owed(s), cash = s.ledger.cash;
+      expect([s.frozen, was > 0, cash > 0]).toEqual([true, true, true]);
+      week(s, 3);
+      expect([owed(s), s.ledger.cash, s.absence!.company, meView(s).company.paidFromCompany]).toEqual([was, cash, { toDebts: 0, kept: 0 }, 0]);
+    }
   });
 });
 

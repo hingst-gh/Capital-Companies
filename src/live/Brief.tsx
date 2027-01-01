@@ -50,7 +50,7 @@ export function Brief({ v, prefs, setPrefs }: { v: PlayerView; prefs: Prefs; set
         <Kpi label="Gross mgn" value={pct(gm)} sub={gm !== null && before !== null ? pct(gm - before, 1, true).replace('%', ' pt') : undefined} tone={gm !== null && before !== null && gm < before ? 'bad' : ''} />
         <Kpi label="ROIC" value={pct(returnOnCapital)} sub={`debt ${pct(funding.rate)}`} />
         <Kpi label="Tax owed" value={bare((tax.accrued ?? 0) + due)} sub={due > 0 ? `${short(due)} in ${tax.graceWeeksLeft}w` : 'accruing'} tone={due > 0 ? 'bad' : ''} />
-        <Kpi label="Debt" value={bare(b.revolver + b.overdraft + b.taxLoan + b.acquisitionLoan)} sub={`of ${short(creditLimit)} base`} />
+        <Kpi label="Debt" value={bare(b.revolver + b.overdraft + b.taxLoan + b.acquisitionLoan + b.absenceLoan)} sub={`of ${short(creditLimit)} base`} />
         <Kpi label="CU load" value={`${load.total.toFixed(0)}/${one(load.cap)}`} sub={`drag ${pct(load.adminRate)}`} tone={load.ratio > 1 ? 'amber' : ''} />
       </div>
       <Sec title={`Exceptions · ${notices.length} · by severity`} right={<button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />

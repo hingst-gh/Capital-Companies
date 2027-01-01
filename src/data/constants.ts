@@ -58,6 +58,17 @@ export const K = {
   taxLoanFee: 0.02,
   taxLoanTicks: 48,
 
+  // --- absence ---------------------------------------------------------------
+  /** The loan the government gives a company while its player is away: weeks after the player is back before the first payment, and payments. */
+  absenceGraceTicks: 4,
+  absenceLoanTicks: 96,
+  /** Weeks over which wages in the realm come to follow the jobs of a company that is back. Its people are at work from the first week. */
+  absencePhaseTicks: 4,
+  /** Whether the bonds a frozen company holds are sold to the government, like its founder's own shares and bonds. */
+  freezeSellsCompanyHoldings: true,
+  /** Part of the shares it took over from one founder that the government sells each week. Bonds it keeps until they are repaid. */
+  governmentSellsPerWeek: 1 / 20,
+
   // --- credit ----------------------------------------------------------------
   baseRate: 0.04,
   revolverSpread: 0.03,

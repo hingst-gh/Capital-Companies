@@ -11,10 +11,13 @@ import type { Db, Queryable } from '../../db/client.ts';
 import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
+import { advancesOf } from '../../engine/absence.ts';
+import type { Advance } from '../../engine/absence.ts';
 import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
+import { openLate, openWaiting } from '../join.ts';
 import { ORDER_TYPES } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { dropAbsences, orderAbsences } from './absence.ts';
@@ -47,7 +50,7 @@ export interface TickOptions {
   registry?: Registry;
 }
 export type TickRun =
-  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; absent: Absent; engineMs: number; totalMs: number; next: Times }
+  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; absent: Absent; /** What the government paid for companies whose players are away: for the report on the week. */ advances: Advance[]; /** The companies founded with this week, of people who asked while it was resolved. */ joined: string[]; engineMs: number; totalMs: number; next: Times }
   /** The engine could not resolve the week, even without the players' orders. Last week stands; the next run tries again with the same orders. */
   | { status: 'held'; tick: number; error: string }
   /** Nothing was done: it is too early, or another run has just done it. */
@@ -106,12 +109,19 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const totalMs = +now() - +start;
 
     if (waitUntil && now() < resolvesAt) await waitUntil(resolvesAt);
+    // After those who rejoined, whose companies went on at the start of the week. As late as can be, so that hardly anybody is missed. They start in the world that is being published, and their first days with it.
+    const opened = await openWaiting(q, worldId, waitUntil ? new Date(Math.max(+now(), +resolvesAt)) : now());
+    notes.push(...opened.notes);
     const after = waitUntil ? new Date(Math.max(+now(), +resolvesAt)) : now();
     const next = nextTimes(after, resolvesAt, weekMs, Math.max(minLeadMs, 2 * totalMs));
     // Last, because from here to the commit no order can come in.
     await publishTick(q, worldId, tick, { engineMs, totalMs, error: notes.join('\n') || null }, next);
-    return { status: 'published', tick, applied, rejected, notes, absent, engineMs, totalMs, next };
+    return { status: 'published', tick, applied, rejected, notes, absent, advances: advancesOf(state), joined: opened.joined, engineMs, totalMs, next };
   });
+  if (run.status === 'published') {
+    // The week stands whatever happens here. Who is still left waiting gets in with the next week, or by pressing the button again.
+    try { const late = await openLate(db, worldId, now); run.joined.push(...late.joined); run.notes.push(...late.notes); } catch (e) { run.notes.push(`Late joins not opened: ${e instanceof Error ? e.message : String(e)}`); }
+  }
   if (run.status === 'published' || run.status === 'held') await opts.onFinished?.(run);
   return run;
 }

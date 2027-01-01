@@ -104,7 +104,7 @@ function sitePeriod(s: GameState, n: number): { from: number; to: number; label:
   return end >= n ? { from: end - n, to: end, label: periodLabel(end, n) } : { from: 0, to: s.tick, label: 'to date' };
 }
 function investedCapital(s: GameState): number {
-  return E.equity(s.ledger) - s.ledger.revolver - s.ledger.overdraft - s.ledger.taxLoan - s.ledger.acquisitionLoan /* capital-markets: */;
+  return E.equity(s.ledger) - s.ledger.revolver - s.ledger.overdraft - s.ledger.taxLoan - s.ledger.acquisitionLoan - s.ledger.absenceLoan /* capital-markets: */;
 }
 function roic(s: GameState): number {
   const st = E.trailing(s, 48);
@@ -258,6 +258,7 @@ const BS_LINES: Line[] = [
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
   { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true }, // capital-markets:
+  { label: 'Government absence loan', get: (x) => x.balance.absenceLoan, costUp: true, hideZero: true },
   { label: 'Bonds and interest owed', get: (x) => x.balance.bonds + x.balance.bondInterest, costUp: true, hideZero: true }, // capital-markets:
   { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
   { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
@@ -293,7 +294,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
   const i = c.cur.income, p = c.cmp?.income;
   const cu = E.complexity(s);
   const owed = -(s.ledger.taxesPayable + s.ledger.taxesDuePriorYear), due = -s.ledger.taxesDuePriorYear;
-  const debt = -(s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.acquisitionLoan); // capital-markets: the last one
+  const debt = -(s.ledger.revolver + s.ledger.overdraft + s.ledger.taxLoan + s.ledger.acquisitionLoan + s.ledger.absenceLoan); // capital-markets: the last but one
   const prev = s.history.length ? snapAt(s, s.tick - 1) : null;
   const wk = prev && prev.tick === s.tick - 1 ? s.ledger.cash - prev.ledger.cash : null;
   const gm = i.revenue ? i.grossProfit / i.revenue : NaN, pgm = p && p.revenue ? p.grossProfit / p.revenue : NaN;
@@ -1317,6 +1318,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
       const debt = (who: string, what: string, d: number, j: Jump): [string, string, number, Jump] => [`${who} · ${what}`, d >= 0 ? 'borrowed from them' : 'repaid to them', d, j];
       return bal([debt('The bank', 'credit line', -(b.revolver - a.revolver), { fin: 'FUNDING' }), debt('The bank', 'overdraft', -(b.overdraft - a.overdraft), { fin: 'FUNDING' }),
         debt('Government', 'tax loan', -(b.taxLoan - a.taxLoan), { fin: 'TAX' }), debt('The bank', 'takeover loan', -((b.acquisitionLoan ?? 0) - (a.acquisitionLoan ?? 0)), { fin: 'FUNDING' }), // capital-markets: the last one
+        debt('Government', 'absence loan', -((b.absenceLoan ?? 0) - (a.absenceLoan ?? 0)), { fin: 'FUNDING' }),
         ['You, the owner · money paid in', 'from your personal cash', -(b.paidIn - a.paidIn), { me: true }], ['You, the owner · dividends', 'paid out to you', -(b.dividends - a.dividends), { me: true }]], per.label);
     }
     case 'Net change in cash': {
@@ -1327,7 +1329,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return bal([['Credit line', 'drawn', l.revolver, { fin: 'FUNDING' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'FUNDING' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'FUNDING' }] /* capital-markets: */, ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
+      return bal([['Credit line', 'drawn', l.revolver, { fin: 'FUNDING' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'FUNDING' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'FUNDING' }] /* capital-markets: */, ['Government absence loan', 'lent while you were away', l.absenceLoan, { fin: 'FUNDING' }], ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
       return bal([['Tax accrued this year', 'not yet due', l.taxesPayable, { fin: 'TAX' }], ['Tax due from last year', 'pay within the grace weeks', l.taxesDuePriorYear, { fin: 'TAX' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }]], 'balances now');
     default: return { drivers: [], basis: '' };

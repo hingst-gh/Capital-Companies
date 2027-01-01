@@ -10,7 +10,7 @@ import type { Period } from './rules.ts';
 export const fullStatement = (st: Statements) => ({
   ...pick(st, 'fromTick', 'toTick'),
   income: pick(st.income, 'revenue', 'cogs', 'grossProfit', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'depreciation', 'ebit', 'interest', 'propertyTax', 'pretax', 'incomeTax', 'netIncome', 'disposal', 'bondIncome'),
-  balance: pick(st.balance, 'cash', 'inventory', 'surveys', 'bondsHeld', 'netPpe', 'land', 'goodwill', 'totalAssets', 'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'totalLiabilities', 'paidIn', 'retained', 'equity'),
+  balance: pick(st.balance, 'cash', 'inventory', 'surveys', 'bondsHeld', 'netPpe', 'land', 'goodwill', 'totalAssets', 'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'absenceLoan', 'totalLiabilities', 'paidIn', 'retained', 'equity'),
   cashFlow: pick(st.cash, 'operating', 'investing', 'financing', 'net'),
 });
 
@@ -31,7 +31,7 @@ export function closedStatements(c: GameState, period: Period, end: number) {
 /**
  * The figures of a summary, all from two closes. EBITDA is no line of the statements: it is operating profit (after rent and property tax)
  * with depreciation, which includes what is written off of goodwill, added back. Debt is the credit line, overdraft, tax loan, bonds with
- * the interest due on them, and the takeover loan. Dividends are what was declared.
+ * the interest due on them, the takeover loan, and what the government lent while the player was away. Dividends are what was declared.
  */
 function figures(c: GameState, from: number, to: number) {
   const st = closedPeriod(c, from, to), at = (tick: number) => c.history.find((h) => h.tick === tick)?.ledger.dividends ?? 0;
@@ -39,7 +39,7 @@ function figures(c: GameState, from: number, to: number) {
   const { income: i, balance: b } = st;
   return {
     revenue: num(i.revenue), ebitda: num(i.ebit + i.depreciation), netIncome: num(i.netIncome), dividends: num(at(to) - at(from)),
-    debt: num(b.revolver + b.overdraft + b.taxLoan + b.bonds + b.bondInterest + b.acquisitionLoan), cash: num(b.cash), totalAssets: num(b.totalAssets), equity: num(b.equity),
+    debt: num(b.revolver + b.overdraft + b.taxLoan + b.bonds + b.bondInterest + b.acquisitionLoan + b.absenceLoan), cash: num(b.cash), totalAssets: num(b.totalAssets), equity: num(b.equity),
   };
 }
 /** The last closed months in a row, oldest first, with one month's revenue, EBITDA, profit and dividends each. */

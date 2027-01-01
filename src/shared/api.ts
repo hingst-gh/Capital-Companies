@@ -3,7 +3,7 @@
  * so that importing it brings no code of the engine or the server into the browser. A test sees to that.
  */
 import type { Catalog } from '../server/catalog.ts';
-import type { AccountAnswer, ClockAnswer, InfoAnswer, JoinAnswer, OrderAnswer, OrderRow, OrdersAnswer, PasskeysAnswer, WouldRefuse } from '../server/http/app.ts';
+import type { AccountAnswer, ClockAnswer, InfoAnswer, JoinAnswer, JoinOpened, JoinWaiting, MeWaiting, OrderAnswer, OrderRow, OrdersAnswer, PasskeysAnswer, RejoinAnswer, WouldRefuse } from '../server/http/app.ts';
 import type { ErrorCode } from '../server/http/errors.ts';
 import type { MePage } from '../server/http/me.ts';
 import type { PasskeyRow } from '../server/http/passkeys.ts';
@@ -12,7 +12,7 @@ import type { OrderArgs } from '../server/orders/registry.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
 import type { companyStatements, PlayerView } from '../server/views/index.ts';
 
-export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
+export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, JoinOpened, JoinWaiting, MePage, MeWaiting, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, RejoinAnswer, WouldRefuse };
 
 /** One company in the list everyone sees. */
 export type CompanySummary = PlayerView['companies'][number];
@@ -20,6 +20,8 @@ export type CompanySummary = PlayerView['companies'][number];
 export type CompanyStatements = Extract<ReturnType<typeof companyStatements>, { code?: undefined }>;
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];
+/** What happened to the asker's company while they were away. These fields of `company` are there only in that time and in the first week back. */
+export type AbsenceView = Required<Pick<OwnView['company'], 'frozenSinceWeek' | 'resumesInWeek' | 'findsReleased' | 'debtsReplaced' | 'paidWhileAway' | 'holdingsSold' | 'govLoan'>>;
 /** What was sold of each product in the last closed month, and by whom. */
 export type MarketView = PlayerView['market'];
 

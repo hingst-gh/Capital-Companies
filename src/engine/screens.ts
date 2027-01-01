@@ -7,6 +7,7 @@
  * quote the action uses, or runs the real action on a copy, so the two cannot drift apart. A `refusal` is the sentence the
  * action itself would return, or null when it would go through.
  */
+import { loanWeek, repayAbsenceLoan } from './absence.ts';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { CCC, D, F, GRADE_NAMES, SHARE, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
@@ -67,7 +68,7 @@ const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founde
 function trial(s: GameState): GameState {
   const host = worldOf(s) as GameState, capital = structuredClone(s.capital), at = companiesOf(host).indexOf(s);
   const own = (c: GameState): GameState => ({
-    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov }, capital,
+    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov, ...(c.gov.absence ? { absence: structuredClone(c.gov.absence) } : {}) }, capital,
     personal: structuredClone(c.personal), credit: structuredClone(c.credit), founder: structuredClone(founderIn(c)), bondsOwned: structuredClone(c.bondsOwned), creditWeek: c.creditWeek && { ...c.creditWeek },
     history: [...c.history], exceptions: [...c.exceptions],
   });
@@ -494,7 +495,7 @@ export function courseView(s: GameState, domain: IndustryDomain, chosen?: number
 // --- ME, reset ---------------------------------------------------------------------------------------------
 export interface ResetView extends ResetPreview {
   /** What `debts` is made of. The credit line includes any overdraft; the taxes include unpaid bond interest. */
-  owed: { creditLine: number; takeoverLoan: number; bonds: number; bondCount: number; taxesAndInterest: number };
+  owed: { creditLine: number; takeoverLoan: number; /** What the government lent while the player was away. */ absenceLoan: number; bonds: number; bondCount: number; taxesAndInterest: number };
   /** Part of cost that buildings and stock fetch, and the founder's part of the company. */
   buildingsAt: number; stockAt: number; part: number;
   /** The exit tax falls on `taxed`, the cash the founder would hold. Up to `taxFree` of it is free: the allowance for their skills, or the cash that already passed an exit when that is more. */
@@ -518,7 +519,7 @@ export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}):
   const allowance = restartAllowance(fo.skills), taxedBefore = fo.taxedCash ?? 0;
   const cash = s.personal.cash + p.payout, nextInjection = Math.max(0, Math.min(K.startingInjection, cash));
   return {
-    ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: -(l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
+    ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, absenceLoan: -l.absenceLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: -(l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
     buildingsAt: K.resetAssetFloor, stockAt: K.resetInventoryFloor, part: ownStake(s).part, allowance, taxedBefore, taxFree: Math.max(allowance, taxedBefore), weeksNeeded: K.resetGateWeeks, weeksShort: Math.max(0, K.resetGateWeeks - p.weeksAtCap),
     rest: { workforce: restOf(fo, 'workforce'), footprint: restOf(fo, 'footprint'), vertical: restOf(fo, 'vertical') },
     pointsWhenReady: then.points, gainedWhenReady: then.gained, giveLift: plain.points > 0 ? then.points / plain.points - 1 : 0, nextInjection, ownCashAfter: cash - nextInjection, investments: portfolioView(s).worth, entry: entryTaxView(s),
@@ -527,7 +528,7 @@ export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}):
 
 // --- FIN, funding --------------------------------------------------------------------------------------------
 export interface BorrowedRow {
-  kind: 'creditLine' | 'bond' | 'takeoverLoan' | 'taxLoan' | 'overdraft';
+  kind: 'creditLine' | 'bond' | 'takeoverLoan' | 'absenceLoan' | 'taxLoan' | 'overdraft';
   /** Bond number, and the week it was issued and how long it runs. */
   id?: number; issued?: number; term?: number;
   owed: number; rate: number;
@@ -548,7 +549,7 @@ export interface FundingView {
   score: number; ratedScore: number;
   rate: number; baseRate: number; spread: number;
   unused: number; limit: number;
-  /** Credit line, bonds and takeover loan: what the rating limits, the most it allows, and the room between them. */
+  /** Credit line, bonds, takeover loan and absence loan: what the rating limits, the most it allows, and the room between them. */
   debt: number; debtCap: number; room: number;
   /** Everything that carries interest, with accrued bond interest. */
   allDebt: number;
@@ -579,12 +580,13 @@ function borrowedOf(s: GameState, rate: number): BorrowedRow[] {
     const principal = weeks >= b.weeksLeft ? b.face : 0, interest = late ? (principal ? b.accrued : b.overdue) : quarterCoupon(b);
     out.push({ kind: 'bond', id: b.id, issued: b.issued, term: b.matures - b.issued, owed: b.face, rate: b.couponBp / 10000, next: { amount: interest + principal, principal, weeks }, weeksLeft: b.weeksLeft, capped: true });
   }
-  const loan = (kind: 'takeoverLoan' | 'taxLoan', owed: number, t: { ticksLeft: number; rate: number } | undefined, capped: boolean): void => {
+  const loan = (kind: 'takeoverLoan' | 'absenceLoan' | 'taxLoan', owed: number, t: { ticksLeft: number; rate: number; graceLeft?: number } | undefined, capped: boolean): void => {
     if (owed <= 0 || !t) return;
-    const principal = t.ticksLeft <= 1 ? owed : Math.round(owed / t.ticksLeft);
-    out.push({ kind, owed, rate: t.rate, next: { amount: week(owed, t.rate) + principal, principal, weeks: 1 }, weeksLeft: t.ticksLeft, capped });
+    const wait = t.graceLeft ?? 0, { interest, principal } = loanWeek(owed, t);
+    out.push({ kind, owed, rate: t.rate, next: { amount: interest + principal, principal, weeks: wait + 1 }, weeksLeft: wait + t.ticksLeft, capped });
   };
   loan('takeoverLoan', -l.acquisitionLoan, s.takeoverLoan, true);
+  loan('absenceLoan', -l.absenceLoan, s.absenceLoan, true);
   loan('taxLoan', -l.taxLoan, s.taxLoan, false);
   if (over > 0) out.push({ kind: 'overdraft', owed: over, rate: K.baseRate + K.overdraftSpread, next: { amount: week(over, K.baseRate + K.overdraftSpread), principal: 0, weeks: 1 }, weeksLeft: null, capped: false });
   return out;
@@ -627,7 +629,7 @@ export function autoCreditView(s: GameState, limit: number | null = s.autoCredit
 }
 
 export interface DebtMove {
-  kind: 'borrow' | 'repay' | 'repayTakeoverLoan'; amount: number; refusal: string | null;
+  kind: 'borrow' | 'repay' | 'repayTakeoverLoan' | 'repayAbsenceLoan'; amount: number; refusal: string | null;
   /** The largest amount that would go through now. */
   most: number;
   /** That debt, what is left to draw on the credit line and the company's cash, before and after. */
@@ -635,11 +637,12 @@ export interface DebtMove {
   /** Interest on that debt for a week, at today's rate, before and after. */
   weekly: number; weeklyAfter: number;
 }
-/** What drawing on the credit line, paying it down, or paying a takeover loan down would do. Paying more than is owed pays all of it. */
+/** What drawing on the credit line, paying it down, or paying a takeover loan or the government's absence loan down would do. Paying more than is owed pays all of it. */
 export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: number): DebtMove {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
-  const loan = kind === 'repayTakeoverLoan', t = trial(s), refusal = kind === 'borrow' ? borrow(t, amount) : loan ? repayTakeoverLoan(t, amount) : repay(t, amount);
-  const owed = (g: GameState): number => -(loan ? g.ledger.acquisitionLoan : g.ledger.revolver) || 0, rate = loan ? s.takeoverLoan?.rate ?? 0 : creditView(s).rate, week = (cents: number): number => Math.round((cents * rate) / K.ticksPerYear);
+  const t = trial(s), refusal = (kind === 'borrow' ? borrow : kind === 'repay' ? repay : kind === 'repayTakeoverLoan' ? repayTakeoverLoan : repayAbsenceLoan)(t, amount);
+  const account = kind === 'repayTakeoverLoan' ? 'acquisitionLoan' : kind === 'repayAbsenceLoan' ? 'absenceLoan' : 'revolver', owed = (g: GameState): number => -g.ledger[account] || 0;
+  const rate = kind === 'repayTakeoverLoan' ? s.takeoverLoan?.rate ?? 0 : kind === 'repayAbsenceLoan' ? s.absenceLoan?.rate ?? 0 : creditView(s).rate, week = (cents: number): number => Math.round((cents * rate) / K.ticksPerYear);
   return {
     kind, amount, refusal, most: kind === 'borrow' ? creditAvailable(s) : Math.min(owed(s), Math.max(0, s.ledger.cash)), owed: owed(s), owedAfter: owed(t), unusedAfter: creditAvailable(t),
     companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)),
@@ -682,7 +685,7 @@ export interface BondIssuePreview {
 export function bondIssuePreview(s: GameState, amount: number, years: number, coupon: number, mode: BondOrder['mode']): BondIssuePreview {
   const order: BondOrder = { face: amount, termTicks: Math.round(years * K.ticksPerYear), couponBp: Math.round(coupon * 10000), mode }, q = bondQuote(s, order), t = trial(s);
   const floor = Number.isFinite(q.floorBp) ? floorBpOf(s, order.termTicks) : null, refusal = issueBond(t, order);
-  const debt = (c: GameState): number => -(c.ledger.revolver + c.ledger.bonds + c.ledger.acquisitionLoan) || 0, next = (c: GameState): string => { const r = trial(c); rerate(r, r.tick); return GRADE_NAMES[r.credit!.grade]; };
+  const debt = (c: GameState): number => -(c.ledger.revolver + c.ledger.bonds + c.ledger.acquisitionLoan + c.ledger.absenceLoan) || 0, next = (c: GameState): string => { const r = trial(c); rerate(r, r.tick); return GRADE_NAMES[r.credit!.grade]; };
   const grade = creditView(s).grade, repaidTick = s.tick + 1 + order.termTicks;
   const sells = q.sold >= (mode === 'all' ? amount : Math.min(F.bondMin, amount)) ? q.sold : 0, fee = sells ? q.fee : 0, perPayment = quarterCoupon({ face: sells, couponBp: order.couponBp });
   if (!refusal && sells) fillBond(t, t.capital!.offers!.at(-1)!, sells, sells, fee, t.tick + 1);

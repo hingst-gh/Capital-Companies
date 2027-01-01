@@ -20,6 +20,7 @@ import { closeListing, fairValue, isPublic, keepsControl, listingOf, splitPaymen
 import { onPlayerSold, takeOver, takeoverRefusal } from './takeover.ts'; // capital-markets:
 import type { TakeoverRecord } from './takeover.ts'; // capital-markets:
 import { F } from '../data/finance.ts'; // capital-markets:
+import { settleLoan } from './absence.ts';
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
@@ -182,7 +183,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const { total: assets, land } = clearance(s, forced);
   const stock = Math.round(l.inventory * K.resetInventoryFloor);
   const cash = l.cash;
-  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan); // capital-markets: bonds rank last
+  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const heldBonds = heldBondsBid(s); // capital-markets: investors buy the bonds the company holds
   const gross = assets + stock + heldBonds + cash;
@@ -225,14 +226,15 @@ function payOut(s: GameState, p: ResetPreview): void {
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
   clearHeldBonds(s); if (s.capital) dropOffers(s.capital, s); // capital-markets:
   if (l.goodwill) post(l, { disposal: l.goodwill, goodwill: -l.goodwill }); // capital-markets: nobody buys goodwill
-  // 2. Debts in order: the credit line, overdraft and takeover loan, the tax loan, then taxes. What cannot be paid is written off.
-  for (const a of ['revolver', 'overdraft', 'acquisitionLoan', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
+  // 2. Debts in order: the credit line, overdraft and takeover loan, what the government lent, then taxes. What cannot be paid is written off.
+  for (const a of ['revolver', 'overdraft', 'acquisitionLoan', 'absenceLoan', 'taxLoan', 'taxesDuePriorYear', 'taxesPayable'] as const) {
     const owed = -l[a];
     if (owed <= 0) continue;
     const paid = Math.min(owed, Math.max(0, l.cash));
     if (paid) post(l, { [a]: paid, cash: -paid }, s.cf, a === 'taxesDuePriorYear' || a === 'taxesPayable' ? 'operating' : 'financing');
     if (owed > paid) post(l, { [a]: owed - paid, disposal: -(owed - paid) });
-    if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
+    if (a === 'absenceLoan') settleLoan(s, paid, owed - paid);
+    else if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
   }
   settleBonds(s); // capital-markets: then bondholders, who lose what is missing
   // 3. What is left goes to the founder; the part given up and the exit tax leave the founder's pocket.
@@ -260,6 +262,7 @@ function emptyCompany(s: GameState): void {
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   s.taxLoan = { ticksLeft: 0, rate: 0 };
   s.takeoverLoan = undefined; s.goodwillWeekly = undefined; s.merged = undefined; // capital-markets:
+  delete s.absenceLoan; delete s.absence; delete s.rests;
   s.credit = undefined; // capital-markets: a new company starts unrated (BBB terms)
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};

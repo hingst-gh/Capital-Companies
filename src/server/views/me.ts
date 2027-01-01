@@ -26,7 +26,7 @@ const perPeriod = <T>(of: (period: Period) => T): Record<Period, T> => ({ month:
 // --- money ----------------------------------------------------------------------------------
 function moneyView(c: GameState) {
   const end = lastMonthEnd(c), year = E.trailing(c, TICKS.year), weeks = Math.max(TICKS.month, year.toTick - year.fromTick), l = c.ledger;
-  const invested = E.equity(l) - l.revolver - l.overdraft - l.taxLoan - l.acquisitionLoan, before = c.history.find((h) => h.tick === c.tick - 1);
+  const invested = E.equity(l) - l.revolver - l.overdraft - l.taxLoan - l.acquisitionLoan - l.absenceLoan, before = c.history.find((h) => h.tick === c.tick - 1);
   return {
     ...pick(l, 'cash', 'inventory'), cashLastWeek: before ? num(l.cash - before.ledger.cash) : null,
     returnOnCapital: invested > 0 ? num((year.income.ebit * (1 - K.corpTaxRate) * TICKS.year) / weeks / invested) : null,
@@ -259,8 +259,30 @@ export function closingView(c: GameState, give?: number, weights?: Partial<E.Spa
   return {
     ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
-    owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
+    owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'absenceLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
     entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
+  };
+}
+
+/** What happened to the company while its player was away, or null: served while it stands still and in the first week after they are back. Money in cents, rates yearly. */
+function absenceView(c: GameState) {
+  const a = c.absence, loan = c.absenceLoan, owed = -c.ledger.absenceLoan;
+  if (!a) return null;
+  const sum = (xs: readonly { amount?: number; proceeds?: number }[]) => num(xs.reduce((n, x) => n + (x.amount ?? x.proceeds ?? 0), 0));
+  const sold = (xs: E.SoldHolding[] = []) => ({ total: sum(xs), items: xs.map((x) => pick(x, 'kind', 'companyId', 'name', 'units', 'price', 'proceeds')) });
+  const wait = loan ? (c.frozen ? K.absenceGraceTicks : loan.graceLeft) + 1 : 0, due = loan && E.loanWeek(owed, { ...loan, ticksLeft: c.frozen ? K.absenceLoanTicks : loan.ticksLeft });
+  return {
+    frozenSinceWeek: num(a.since + 1),
+    /** The week the company runs in again, or did. While it stands still: if the player rejoins for the coming week. */
+    resumesInWeek: num((a.back ?? c.tick) + 1),
+    findsReleased: num(a.finds),
+    debtsReplaced: { total: sum(a.replaced), items: a.replaced.map((d) => pick(d, 'kind', 'amount', 'rate')) },
+    /** What its freight lanes and its ports and airfields cost beyond the company's cash, and its taxes. */
+    paidWhileAway: { total: num(a.paid.lanes + a.paid.terminals + a.paid.tax), ...pick(a.paid, 'lanes', 'terminals', 'tax') },
+    /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
+    holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },
+    /** `firstPaymentWeek` while the company stands still: if the player rejoins for the coming week. */
+    govLoan: loan && due ? { balance: num(owed), rate: num(loan.rate), firstPaymentWeek: num(c.tick + wait), weeklyPayment: num(due.interest + due.principal) } : null,
   };
 }
 
@@ -268,15 +290,19 @@ export function closingView(c: GameState, give?: number, weights?: Partial<E.Spa
  * A player's own company and purse. `c` may be the copy that `stagedView` gives, with the waiting orders carried out; `published` is then
  * the company as it stands in the published week, which tells what the player already knows.
  */
-export function meView(company: GameState, published: GameState = company) {
+export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
   const load = E.complexity(c);
   return {
     company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c),
-      /** The company stands still because its player was away. Having looked at this, they are back: it goes on with this week. */
-      frozen: published.frozen ? { wakesInWeek: num(published.tick + 1) } : null,
+      /** The company stands still because its player was away, until they rejoin (`POST /rejoin`). */
+      frozen: !!published.frozen,
+      /** They have rejoined: when it goes on, if that is known. */
+      rejoining: published.frozen && rejoining ? { resumesAt: rejoining.resumesAt } : null,
+      /** What happened meanwhile, while it is frozen and in the first week back. Otherwise these fields are not there. */
+      ...absenceView(published),
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
     money: moneyView(c),

@@ -103,6 +103,7 @@ export function refreshPrices(s: GameState): void {
         // Nothing changed hands (makers used it all themselves), so the price follows what makers ask for it.
         let asks = 0, n = 0;
         for (const c of makers) {
+          if (c.frozen) continue;
           const a = c.policy[id]?.askPrice;
           const m = a !== undefined ? c.facilities.find((x) => x.recipe === id) : undefined;
           // Restated at standard quality, like a sale would be.

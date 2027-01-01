@@ -166,7 +166,7 @@ export const F = {
   /** What buildings fetch in a failure, against an orderly sale. */
   distressFactor: 0.75,
   /** Who is paid first when a company is wound up. Within a class everyone gets the same share. */
-  waterfall: [['revolver', 'overdraft', 'acquisitionLoan'], ['taxLoan', 'taxesDuePriorYear', 'taxesPayable'], ['bonds', 'bondInterest']] as const,
+  waterfall: [['revolver', 'overdraft', 'acquisitionLoan'], ['taxLoan', 'taxesDuePriorYear', 'taxesPayable', 'absenceLoan'], ['bonds', 'bondInterest']] as const,
   /** Check every week that no money appeared or vanished in the capital markets. */
   checks: true,
 

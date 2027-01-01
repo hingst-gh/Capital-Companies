@@ -97,7 +97,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
       </div>}
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       <Changing value={settings}><Acting value={acts}>
-        {notice ? <FrozenNotice v={v} s={s} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
+        {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
           : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
           : tab === 'ops' ? <Ops v={v} />

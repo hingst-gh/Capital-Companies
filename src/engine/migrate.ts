@@ -8,6 +8,8 @@ import { homeDistrict, landRef, landUnits } from '../data/land.ts';
 import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
 import { assertBalanced, post } from './ledger.ts';
+import { beginAbsence } from './freeze.ts';
+import { beginRest } from './statements.ts';
 import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
@@ -191,9 +193,17 @@ function upgradeIds(s: GameState): void {
 }
 /** Shape 7 to 8: a limit on what automations may borrow, and what they borrowed. A game from before it has neither, which is how it always played. */
 function upgradeAutoCredit(): void { /* unset means the whole line */ }
+/**
+ * Shape 8 to 9: the account for what the government lends while a player is away, and the record of a company that stands still. One that
+ * already does had no debts; what it and its founder hold is sold in the coming week, as in a new freeze.
+ */
+function upgradeAbsence(s: GameState): void {
+  for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) l.absenceLoan ??= 0;
+  for (const c of humansOf(s)) if (c.frozen && !c.absence) { beginAbsence(c); beginRest(c); }
+}
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

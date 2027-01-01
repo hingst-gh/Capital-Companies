@@ -127,10 +127,8 @@ export interface Facility {
   /** Prospected site grade (deposit, soil, location or capital fit), 0.3 to 1. */
   site: number;
   buildTicksLeft: number;
-  /** Closed for retooling: what it will make, and the weeks left. Until then it counts as what `recipe` says (see switching.ts). */
-  retool?: { to: ProductId; left: number };
-  /** Staffing and pay as the week began, once the player has changed either in this week: a closure keeps the dearer crew on. Gone when the next week starts. */
-  crewWas?: { staffPct: number; stance: Stance };
+  /** Closed for retooling: what it will make, at which level, and the weeks left. Until then it counts as what `recipe` says (see switching.ts). */
+  retool?: { to: ProductId; level: number; left: number };
   /** Gross book value in cents. */
   book: number;
   accumDep: number;

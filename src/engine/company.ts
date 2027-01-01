@@ -302,6 +302,8 @@ export function maxWeeklyHours(f: Facility): number {
 }
 /** Staffing percent, tolerating saves made when buildings ran one to three shifts. */
 export function staffPctOf(f: Facility): number {
+  // Closed for retooling it keeps a full normal crew on, whatever it was set to: that is the price of closing, and no staffing set beforehand gets round it.
+  if (f.retool) return 100;
   const old = (f as unknown as { shifts?: number }).shifts;
   // A building that has never been given a machine hires nobody: there is nothing to work at.
   if (f.machines && !f.machines.some((m) => m.n > 0)) return 0;
@@ -358,7 +360,7 @@ export function crewKept(f: Facility): number {
 export function weeklyWages(f: Facility): number {
   if (f.buildTicksLeft > 0) return 0;
   const t = tunedRecipes()[f.recipe];
-  const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.stance];
+  const normal = crewOf(f) * (f.wageRate ?? K.weeklyWage[t.wageTier]) * K.stanceWage[f.retool ? 'standard' : f.stance];
   return Math.round(normal * (staffPctOf(f) / 100) * (f.laborFill ?? 1) * crewKept(f));
 }
 export function headcount(f: Facility): number {
@@ -625,7 +627,7 @@ export function makerMult(id: ProductId): number {
 }
 /** The quality a computer-run maker's goods come out at. */
 export const makerQuality = (id: ProductId): number => Math.max(0, naturalQuality(id) - rivalQualityGap(id));
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility } = {}): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility; /** Land units it stands on already. What it does not need stays with it. */ holds?: number } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
   // Shoppers passing by. It only counts where trade, not the building, is the limit.
   const traffic = s.ai ? 1 : trafficIn(recipe, district);
@@ -691,8 +693,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const machineUpkeep = !usesMachines(recipe) ? 0 : s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base
     : K.wearPerShiftTick * K.defaultUpkeep * K.machineUpkeepMaxUndo * K.machineRepairCostShare * out * machines;
   // The land is bought at today's price or rented by the week. A building we already run holds its land, so nothing is added to our share.
-  const need = landUnits(recipe, level);
-  const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need : 0);
+  const held = site.holds ?? 0, need = Math.max(landUnits(recipe, level), held);
+  const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need - held : 0);
   const land = lot && tenure === 'buy' ? lot.cost : 0, rent = !lot ? blockRent(s, recipe, level, city) : tenure === 'rent' ? lot.weekly : 0;
   const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level);
   // The shell is written down over twenty years, the machines on their own five-year clock. Land is not written down.

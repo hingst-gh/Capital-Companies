@@ -80,6 +80,7 @@
   .app.live .desk .badge { flex: none; width: 34px; height: 20px; font-size: 11px; } .app.live .desk .badge svg { display: none; }
 
   /* --- what is in the centre. Rows are for a mouse, text keeps to a readable width, and a choice is no wider than its words need --- */
+  .app.live.playing .body > .banner { width: auto; }
   .app.live.playing .body { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .app.live.playing :is(.dock, .desk, .wb, .sites-strip) { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .app.live.playing .body > * { flex-shrink: 0; }

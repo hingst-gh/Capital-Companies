@@ -7,10 +7,11 @@ import type { PlayerView } from '../types.ts';
 import { Choice } from '../ui.tsx';
 import { ActionWindow, Items, creditOf, usePriced, useWorks } from '../window.tsx';
 import type { OrderArgs } from '../types.ts';
+import { ChangeProduct } from './ChangeProduct.tsx';
 import { siteName } from './look.ts';
 import type { Site } from './look.ts';
 
-export type SiteAct = { do: 'expand' | 'automate' | 'search' | 'sellMachine' | 'divest' } | { do: 'add' | 'remove'; upgrade: string };
+export type SiteAct = { do: 'expand' | 'automate' | 'search' | 'sellMachine' | 'divest' | 'change' } | { do: 'add' | 'remove'; upgrade: string };
 interface Props { v: PlayerView; f: Site; onClose: () => void }
 type Feature = OrderArgs['addFeature']['feature'];
 
@@ -20,6 +21,7 @@ export function SiteWindow({ act, ...p }: Props & { act: SiteAct }) {
     case 'automate': return <Automate {...p} />;
     case 'search': return <Search {...p} />;
     case 'sellMachine': return <SellMachine {...p} />;
+    case 'change': return <ChangeProduct {...p} />;
     case 'divest': return <Divest {...p} />;
     case 'add': return <AddUpgrade {...p} id={act.upgrade} />;
     case 'remove': return <RemoveUpgrade {...p} id={act.upgrade} />;

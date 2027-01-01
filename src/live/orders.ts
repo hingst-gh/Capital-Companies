@@ -51,6 +51,7 @@ const buying = (o: Args): string => `${rate(n(o?.minCouponBp) / 1e4)} or more, $
 const PHRASES: Record<string, Say> = {
   build: (a, k) => `Build: ${k.building(a.recipe)}${a.city === undefined ? '' : ` in ${k.city(a.city)}`}${rented(a.tenure)}`,
   upgrade: (a, k) => `Add a level: ${k.site(a.id)}`,
+  switchProduct: (a, k) => `Change product: ${k.site(a.id)} to ${k.product(a.product)}${a.route === 'pay' ? ', pay tooling' : a.route === 'close' ? ', close for retooling' : ''}`,
   automate: (a, k) => `Automate further: ${k.site(a.id)}`,
   addFeature: (a, k) => `Upgrade for ${k.site(a.id)}: ${upgradeName(String(a.feature))}`,
   removeFeature: (a, k) => `Take out of ${k.site(a.id)}: ${upgradeName(String(a.feature))}`,

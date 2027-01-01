@@ -337,7 +337,7 @@ describe('what is private about another company', () => {
     'leastCoupon', 'mostCoupon', 'scoreBefore', 'scoreAfter', 'discount', 'float', 'founderAfter', 'priceMove', 'quality', 'growth', 'points', 'stockAt', 'pointsWhenReady', 'workforce', 'footprint', 'vertical', 'cleared', 'paceNow', 'paceAfter', 'giveLift',
     'level', 'levelBefore', 'levelAfter', 'skillBefore', 'skillAfter', 'reliefBefore', 'reliefAfter', 'cover', 'loanRate', 'loadBefore', 'ownPartBefore', 'ownPartAfter',
     // Names that stand for money elsewhere.
-    'build.complexity.limit', 'expand.complexity.limit', 'automate.complexity.limit', 'build.market.room', 'build.cities.room', 'buildList.room', 'survey.average', 'tender.premium', 'build.estimate.early.premium']);
+    'build.complexity.limit', 'expand.complexity.limit', 'automate.complexity.limit', 'build.market.room', 'build.cities.room', 'buildList.room', 'survey.average', 'tender.premium', 'build.estimate.early.premium', 'switchPreview.before.early.premium', 'switchPreview.like.early.premium', 'switchPreview.after.early.premium']);
   const partCents = (v: unknown, path: string): string[] => Array.isArray(v) ? v.flatMap((x) => partCents(x, path)) : typeof v === 'object' && v !== null ? Object.entries(v).flatMap(([k, x]) => partCents(x, `${path}.${k}`))
     : typeof v === 'number' && !Number.isInteger(v) && !PARTS.has(path) && !PARTS.has(path.split('.').at(-1)!) ? [`${path} ${v}`] : [];
 
@@ -345,6 +345,8 @@ describe('what is private about another company', () => {
     /** What to ask about in the small world. A name that is missing here fails the test. */
     const ASK: { [N in keyof PreviewArgs]: (s: GameState) => PreviewArgs[N][] } = {
       expand: (s) => [...s.facilities.slice(0, 3).map((f) => ({ id: f.id })), { id: 99_999 }], automate: (s) => s.facilities.slice(0, 3).map((f) => ({ id: f.id })),
+      productTree: () => [{}], switchOptions: (s) => [...s.facilities.map((f) => ({ id: f.id })), { id: 99_999 }],
+      switchPreview: (s) => [...s.facilities.flatMap((f) => E.switchOptions(s, f.id).flatMap((g) => g.products).slice(0, 4).map((p) => ({ id: f.id, product: p.product }))), { id: s.facilities[0].id, product: 'E3' }, { id: 99_999, product: 'M18' }],
       build: (s) => [{ recipe: 'M17' }, { recipe: 'F18', city: 0, district: 'downtown', tenure: 'rent' }, { recipe: 'F18', plotId: s.plots![0].id }], buildList: () => [{}, { city: 1 }],
       land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
       survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],

@@ -30,6 +30,8 @@ import { StockTargets, toTargets } from './Targets.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
+import { ChangeProduct } from './ChangeProduct.tsx';
+import { RetoolBanner, RetoolOff, TypeRow, byType, retoolText } from '../switching/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
 // Keeps the game's working title on purpose, so stored games and settings survive the rename.
@@ -345,6 +347,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
 // --- 2. Operations -----------------------------------------------------------------------
 function siteTag(s: GameState, f: Facility): { text: string; tone: string } | null {
   if (f.buildTicksLeft > 0) return { text: `building ${f.buildTicksLeft}w`, tone: 'amber' };
+  if (f.retool) return { text: retoolText(RECIPES[f.retool.to].name, f.retool.left), tone: 'amber' };
   if (f.paused) return { text: 'paused', tone: 'muted' };
   if (f.lastNote.startsWith('Short')) return { text: 'input short', tone: 'bad' };
   if (f.lastNote.startsWith('Limited')) return { text: 'weak demand', tone: 'amber' };
@@ -364,7 +367,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
   const per = sitePeriod(s, 4);
   const cur = tabs.includes(ui.ops) ? ui.ops : 'SITES';
   const cu = E.complexity(s);
-  const live = s.facilities.filter((f) => f.buildTicksLeft === 0 && !f.paused);
+  const live = s.facilities.filter((f) => f.buildTicksLeft === 0 && !f.paused && !f.retool);
   const avgUtil = live.length ? live.reduce((x, f) => x + f.lastUtil, 0) / live.length : NaN;
   const staff = s.facilities.reduce((x, f) => x + E.headcount(f), 0);
   return (
@@ -385,7 +388,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
                 <tr className="grp-row"><th scope="rowgroup" colSpan={3}>{at}</th><td colSpan={2}>{here.length} SITE{here.length === 1 ? '' : 'S'}</td></tr>
                 {here.map((f) => {
                 const building = f.buildTicksLeft > 0, tag = building ? null : siteTag(s, f), r = E.siteResult(s, f, per.from, per.to);
-                const run = f.buildTicksLeft === 0 && !f.paused;
+                const run = f.buildTicksLeft === 0 && !f.paused && !f.retool;
                 return (
                   <Fragment key={f.id}><tr className={'tap' + (building ? ' open-below' : '')} onClick={() => openSite(f.id)}>
                     <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span><br /><span className="tag muted">{RECIPES[f.recipe].name}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
@@ -508,13 +511,13 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
       </div>
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Supply</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
-        <tbody>{rows.filter((r) => !domain || RECIPES[r.id].domain === domain).map(({ id, best, e: x, room }) => (
+        <tbody>{byType(rows.filter((r) => !domain || RECIPES[r.id].domain === domain), (r) => r.id, E.productTree()).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map(({ id, best, e: x, room }) => (
           <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); if (site?.plot) setCityPick(site.plot.city); else { setCityPick(null); setSite(null); } }}>
             <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{RECIPES[id].name} · {where === null ? 'best in' : 'in'} {cityName(s, best)}</span></th>
             <td className={room > 0.05 ? 'good' : room < -0.25 ? 'bad' : ''} style={{ fontSize: 11 }}>{isStore(id) ? '–' : roomText(room)}</td>
             <td>{k(x.capex)}</td><td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>
           </tr>
-        ))}</tbody>
+        ))}</Fragment>)}</tbody>
       </table></div>
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
@@ -721,7 +724,7 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
         {can.map((id) => (
           <div className="ctl" key={id}>
             <span><span className="t1">{FEATURES[id].name} · {k(E.featureCost(s, f, id))}</span><span className="t2">{FEATURES[id].blurb} Takes {FEATURE_RULES.buildTicks} wk and adds {Math.round(FEATURES[id].costShare * 100)}% to each expansion.</span></span>
-            <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0} onClick={() => spend({ title: `Add ${FEATURES[id].name}`, label: 'ADD', cost: () => E.featureCost(s, f, id), run: (credit) => E.addFeature(s, f.id, id, undefined, { credit }) })}>{free > 0 ? 'add' : 'no slot'}</button>
+            <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: `Add ${FEATURES[id].name}`, label: 'ADD', cost: () => E.featureCost(s, f, id), run: (credit) => E.addFeature(s, f.id, id, undefined, { credit }) })}>{free > 0 ? 'add' : 'no slot'}</button>
           </div>
         ))}
       </div>
@@ -993,6 +996,9 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const stances = ['budget', 'standard', 'elite'] as const;
   const si = stances.indexOf(f.stance);
   const needs = E.weeklyNeeds(s, s.tick + 1);
+  // Closed while it changes over: what the closure holds still is off, and the page says why.
+  const shut = !!f.retool, off = f.retool ? { to: RECIPES[f.retool.to].name, left: f.retool.left, level: f.retool.level === f.level ? undefined : f.retool.level } : null;
+  const [changing, setChanging] = useState(false);
   return (
     <div className="body">
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderBottom: '1px solid var(--line)' }}>
@@ -1000,6 +1006,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span></span>
       </div>
       {f.buildTicksLeft > 0 && <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer s={s} act={act} target={{ kind: 'building', id: f.id }} left={f.buildTicksLeft} {...worksOf(f)} /></div>}
+      {off && <RetoolBanner {...off} />}
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
       {ex && /machines$/.test(ex.text) && f.machines && (() => {
         const norm = E.normalMachines(f.recipe, f.level) * E.countOf(f), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
@@ -1021,13 +1028,13 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           <div className="rows">
             <AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />
             <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
-              <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{emp.toFixed(1)}</span>
-              <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+              <button className="step" aria-label="Fewer Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{emp.toFixed(1)}</span>
+              <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
           </div>
         </>
       )}
       <div className="kpis">
-        <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
+        <Kpi label="Util" value={f.buildTicksLeft || shut ? '—' : pct(f.lastUtil)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : off ? 'retooling' : f.paused ? 'paused' : undefined} tone="amber" />
         {E.usesMachines(f.recipe) ? <Kpi label="Machines" value={E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none'} sub={`upkeep ${pct(f.maintFloor)}`} /> : <Kpi label="Soil" value={pct(E.soilOf(f))} sub={`found at ${pct(f.site)}`} />}
         <Kpi label="Q out" value={f.lastQuality ? f.lastQuality.toFixed(0) : '—'} sub={`${E.isCrop(f.recipe) ? 'soil' : E.isExtraction(f.recipe) ? 'grade' : 'site'} ${pct(E.siteGrade(f))}`} />
         <Kpi label="Employees" value={E.headcount(f).toFixed(1)} sub={`${E.weeklyHours(f).toFixed(0)} h/wk`} />
@@ -1040,14 +1047,15 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <Kpi label="Margin" value={pct(r.margin, 1)} />
       </div>
       <Sec title="Controls" right="apply next week" />
+      {off && <RetoolOff {...off} />}
       <div className="rows">
         <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.hoursPerUnit(f.recipe, auto) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.hoursPerUnit(f.recipe, auto).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
-          <button className="step" aria-label="Fewer Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
-          <button className="step" aria-label="More Employees" onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+          <button className="step" aria-label="Fewer Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
+          <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
         <StaffCurve recipe={f.recipe} staff={staff} />
         <div className="ctl"><span><span className="t1">Automation</span><span className="t2">each level cuts hours per unit {pct(K.automationHoursCut)}{auto >= K.automationMaxLevel && ' · maxed'}</span>{auto < K.automationMaxLevel && <span className="cost">+ costs ${k(E.automationCost(f.recipe, f.level))}</span>}</span>
           <span /><span className="v">{auto} of {K.automationMaxLevel}</span>
-          <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0} onClick={() => spend({ title: `Automate the ${def.facilityName}`, label: 'AUTOMATE', cost: () => E.automationCost(f.recipe, f.level), run: (credit) => E.automate(s, f.id, { credit }) })}>+</button></div>
+          <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0 || shut} onClick={() => spend({ title: `Automate the ${def.facilityName}`, label: 'AUTOMATE', cost: () => E.automationCost(f.recipe, f.level), run: (credit) => E.automate(s, f.id, { credit }) })}>+</button></div>
         {E.usesMachines(f.recipe) && (() => {
           const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(s, f);
           const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
@@ -1086,7 +1094,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : quote && quote.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{quote.quality.toFixed(0)} for about ${k(quote.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
                   : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}
-                {' · '}<button className="lnk" onClick={() => setSelling('machine')}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
+                {' · '}<button className="lnk" disabled={shut} onClick={() => setSelling('machine')}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
               {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
@@ -1138,8 +1146,8 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             <button className="step" aria-label="More SaaS" disabled={(f.saasPct ?? 0) >= K.saasMaxTopUp * 100} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) + 10))}>+</button></div>
         )}
         <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · lifts quality</span></span>
-          <button className="step" aria-label="Lower pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
-          <button className="step" aria-label="Higher pay" onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
+          <button className="step" aria-label="Lower pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
+          <button className="step" aria-label="Higher pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
         {E.usesMachines(f.recipe) && <>
         <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
           <button className="step" aria-label="Lower upkeep" disabled={f.maintFloor <= 0} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
@@ -1176,11 +1184,14 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <SalesByPrice s={s} id={f.recipe} />
       <FacilityLand s={s} f={f} />
       <Upgrades s={s} f={f} act={act} />
+      {off && <RetoolOff {...off} />}
       <div className="acts">
-        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => setSelling({ part: n })}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => spend({ title: `Expand the ${def.facilityName}`, label: `EXPAND TO L${f.level + 1}`, cost: () => E.upgradeCost(s, f) + E.upgradeLandCost(s, f), run: (credit) => E.upgrade(s, f.id, { credit }) })}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
-        <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
+        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => setSelling({ part: n })}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0 || shut} onClick={() => spend({ title: `Expand the ${def.facilityName}`, label: `EXPAND TO L${f.level + 1}`, cost: () => E.upgradeCost(s, f) + E.upgradeLandCost(s, f), run: (credit) => E.upgrade(s, f.id, { credit }) })}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
+        {E.countOf(f) === 1 && <button className="btn" disabled={f.buildTicksLeft > 0 || shut} onClick={() => setChanging(true)}>CHANGE PRODUCT</button>}
+        <button className="btn" disabled={shut} onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
         <button className="btn" onClick={() => setSelling({})}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
+      {changing && <ChangeProduct s={s} f={f} act={act} onClose={() => setChanging(false)} />}
       {selling === 'machine' && (
         <AskFirst s={s} act={act} title="Sell a machine" pays="The weakest machine sells for" label={(pays) => `SELL IT · ${usd(pays)}`} order={(x) => E.sellMachine(x, f.id)} onClose={() => setSelling(null)}>
           <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>The building is then set to hold one machine fewer, so that it is not bought again. Hours of the crew without a machine are lost. It cannot be taken back.</p>
@@ -1501,7 +1512,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grade now {pct(E.depositGrade(f))}, found at {pct(f.site)}</span><span>output slows below {pct(K.reserveTailShare)} left</span></div>
         <div className="ctl"><span><span className="t1">New deposit</span><span className="t2">{f.prospect ? `search under way · ${f.prospect.ticksLeft} wk left · the mine works the old deposit meanwhile` : `a search takes ${K.prospectTicks} weeks and replaces this deposit with what it finds: grade and size are a roll`}</span>{!f.prospect && <span className="cost">+ costs ${k(cost)}</span>}</span>
           <span /><span className="v">{f.prospect ? `${f.prospect.ticksLeft} wk` : 'search'}</span>
-          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
+          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
         <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
           <button className="step" aria-label="Toggle automatic prospecting" onClick={() => act(E.prospect(s, f.id, !f.autoProspect))}>{f.autoProspect ? '−' : '+'}</button></div>
       </>

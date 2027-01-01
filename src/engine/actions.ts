@@ -315,13 +315,9 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   const staffPct = patch.staffPct === undefined ? f.staffPct : Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct))), stance = (patch.stance ?? f.stance) as Stance;
-  // A building closed for retooling keeps its crew on full pay: that is the price of closing it.
   if (f.retool && (staffPct !== f.staffPct || stance !== f.stance || patch.paused)) return RETOOLING;
-  // Letting the crew go just before the closure would dodge that price, so the week's first staffing is remembered until the week is over.
-  if (!s.ai && (staffPct !== f.staffPct || stance !== f.stance)) f.crewWas ??= { staffPct: f.staffPct, stance: f.stance };
   f.staffPct = staffPct;
   f.stance = stance;
-  if (f.crewWas?.staffPct === staffPct && f.crewWas.stance === stance) delete f.crewWas;
   if (patch.paused !== undefined) f.paused = patch.paused;
   if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));
   if (patch.useOptional !== undefined) f.useOptional = patch.useOptional;

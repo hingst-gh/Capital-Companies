@@ -639,4 +639,5 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Owner to decide who gets automatic stocking
 
 ## Changing what a building makes (`src/data/shells.ts`, `src/engine/switching.ts`, `tests/switching.test.ts`)
-- [x] Building type > specialization > product, and the order `switchProduct`: free inside a specialization, else a tooling charge of 30% of a new machine set or three weeks closed with the crew on pay (`K.retool`); previews that only read, save 15, and three load settings at 0 (`cuPerExtraProduct`, `cuPerExtraSpecialization`, `cuPerExtraBuildingType`). Engine and server only, no screens yet
+- [x] Building type > specialization > product, and the order `switchProduct`: free inside a specialization, else a tooling charge of 30% of a new machine set or three weeks closed with the crew on pay (`K.retool`); previews that only read, save 15, and three load settings at 0 (`cuPerExtraProduct`, `cuPerExtraSpecialization`, `cuPerExtraBuildingType`). Engine and server
+- [x] Screens in both apps: the window "Change product" on a building (`src/switching/parts.tsx`), the closure on its page and in the lists, the build list by building type, the previews `switchOptions`, `switchPreview` and `productTree`, and the help

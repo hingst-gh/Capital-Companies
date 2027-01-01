@@ -78,15 +78,13 @@ describe('what is refused', () => {
   });
   it('an upgrade going in that the new product could not hold', () => {
     const s = world(['F18']), f = s.facilities[0];
-    f.land!.rented = 20; f.features = [{ id: 'specialMenu', ticksLeft: 2, v: 0 }];
+    f.features = [{ id: 'specialMenu', ticksLeft: 2, v: 0 }];
     no(s, f, 'E6', /Special menu is being installed/);
     f.features[0].ticksLeft = 0;
     expect(going(s, f, 'E6').lost.features).toEqual([{ id: 'specialMenu', name: 'Special menu' }]);
     expect(going(s, f, 'F19').lost.features).toEqual([]);
   });
-  it('land too small for one level, and a computer-run company', () => {
-    const s = world(['M18']), f = s.facilities[0];
-    no(s, f, 'M17', /land is too small/);
+  it('a computer-run company', () => {
     const r = E.newGame(3), c = r.rivals![0], b = c.facilities.find((x) => E.productTree().find((t) => t.type === buildingTypeOf(x.recipe))!.specializations.length > 1)!;
     const other = ALL_PRODUCT_IDS.find((id) => id !== b.recipe && buildingTypeOf(id) === buildingTypeOf(b.recipe))!;
     expect(E.switchProduct(c, b.id, other, 'close')).toMatch(/Computer-run/);
@@ -103,7 +101,6 @@ describe('what is refused', () => {
 describe('the preview', () => {
   it('changes nothing, not even in a frozen world, and agrees with the options', () => {
     const s = world(['M17', 'F18', 'C5', 'F1', 'T13'], 6, true);
-    for (const f of s.facilities) f.land!.rented = 200; // room for every product of its type
     const was = plain(s);
     freeze(s);
     for (const f of s.facilities) {
@@ -180,7 +177,7 @@ describe('closing for three weeks', () => {
     const q = f.machines!.map((m) => m.q), cash = s.ledger.cash, wage = E.weeklyWages(f);
     expect(p.close).toMatchObject({ weeks: 3, wagesWhileClosed: 3 * wage });
     expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();
-    expect([s.ledger.cash, f.recipe, f.retool, f.lastNote]).toEqual([cash, 'M17', { to: 'M18', left: 3 }, 'Retooling, 3 wk left']);
+    expect([s.ledger.cash, f.recipe, f.retool, f.lastNote]).toEqual([cash, 'M17', { to: 'M18', level: 1, left: 3 }, 'Retooling, 3 wk left']);
     expect(E.weeklyNeeds(s, s.tick + 1).size).toBe(0);
     for (const left of [2, 1, 0]) {
       const paid = s.ledger.wages, parts = s.ledger.maintenance, norm = E.crewOf(f);
@@ -212,19 +209,24 @@ describe('closing for three weeks', () => {
     E.advance(s, 4); sound(s);
     expect(s.facilities).toEqual([]);
   });
-  it('keeps the crew the week began with, if it was sent home just before', () => {
-    const s = world(['M17'], 3), f = s.facilities[0];
-    expect(E.configure(s, f.id, { staffPct: 0, stance: 'budget' })).toBeNull();
-    expect(E.configure(s, f.id, { paused: true })).toBeNull();
-    const wages = going(s, f, 'M18').close.wagesWhileClosed;
-    expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();
-    expect([f.staffPct, f.stance, f.paused, f.crewWas]).toEqual([100, 'standard', false, undefined]);
-    expect(3 * E.weeklyWages(f)).toBe(wages);
-    // Changing your mind leaves no trace, and a new week forgets.
-    const g = put(s, 'M17');
-    E.configure(s, g.id, { staffPct: 50 }); expect(g.crewWas).toEqual({ staffPct: 100, stance: 'standard' });
-    E.configure(s, g.id, { staffPct: 100 }); expect(g).not.toHaveProperty('crewWas');
-    E.configure(s, g.id, { staffPct: 50 }); E.advance(s, 1); expect(g).not.toHaveProperty('crewWas');
+  it('pays a full normal crew in each closed week, whatever the staffing was before', () => {
+    const closed = (staffPct: number, stance: E.Stance, paused = false): number[] => {
+      const s = world(['M17'], 3), f = s.facilities[0];
+      expect(E.configure(s, f.id, { staffPct, stance, paused })).toBeNull();
+      E.advance(s, 2);
+      const wages = going(s, f, 'M18').close.wagesWhileClosed;
+      expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();
+      expect([E.headcount(f) / (f.laborFill ?? 1), f.paused, 3 * E.weeklyWages(f)]).toEqual([E.normalCrew('M17', 1), false, wages]);
+      const out = [1, 2, 3].map(() => { const was = s.ledger.wages; E.advance(s, 1); return s.ledger.wages - was; });
+      sound(s);
+      // Its own settings come back with the new product.
+      expect([f.recipe, f.staffPct, f.stance]).toEqual(['M18', staffPct, stance]);
+      return out;
+    };
+    const full = closed(100, 'standard');
+    expect(Math.min(...full)).toBeGreaterThan(0.95 * E.normalCrew('M17', 1) * K.weeklyWage[2] * 0.8);
+    const near = (got: number[]) => got.forEach((w, i) => expect(Math.abs(w / full[i] - 1)).toBeLessThan(0.02)); // the city's wage moves a little with who hires
+    near(closed(50, 'standard')); near(closed(0, 'budget')); near(closed(100, 'elite')); near(closed(100, 'standard', true));
   });
   it('reopens on its old product when the new one no longer fits', () => {
     const s = world(['M17'], 3), f = s.facilities[0];
@@ -241,7 +243,7 @@ describe('closing for three weeks', () => {
     expect(E.switchProduct(s, s.facilities[0].id, 'M18', 'close')).toBeNull();
     E.advance(s, 1);
     const back = E.importSave(E.exportSave(s)) as GameState;
-    expect(back.facilities[0].retool).toEqual({ to: 'M18', left: 2 });
+    expect(back.facilities[0].retool).toEqual({ to: 'M18', level: 1, left: 2 });
     E.advance(s, 5); E.advance(back, 5);
     expect(back.facilities[0].recipe).toBe('M18');
     expect(plain(back)).toBe(plain(s));
@@ -261,9 +263,8 @@ describe('size, machines and upgrades', () => {
     expect(down.level.to).toBeGreaterThan(4); expect(up.level.to).toBe(4);
     for (const [p, id] of [[down, 'M18'], [up, 'M15']] as const) {
       expect(p.topUp).toBe(0); expect(shell(s, f, id, p.level.to)).toBeLessThanOrEqual(worth);
-      expect(landUnits(id, p.level.to)).toBeLessThanOrEqual(f.land!.rented);
-      const room = shell(s, f, id, p.level.to + 1) <= worth;
-      if (room) expect(landUnits(id, p.level.to + 1)).toBeGreaterThan(f.land!.rented);
+      expect(shell(s, f, id, p.level.to + 1)).toBeGreaterThan(worth);
+      expect(p.land.units).toBeCloseTo(Math.max(0, landUnits(id, p.level.to) - f.land!.rented), 6);
     }
     // There and back, as often as one likes, never gains.
     for (const id of ['M18', 'M15', 'M16', 'M18', 'M16'] as const) {
@@ -278,21 +279,49 @@ describe('size, machines and upgrades', () => {
     }
     expect(f.level).toBeLessThanOrEqual(4);
   });
-  it('charges the difference as building work when one level costs more than the building is worth', () => {
-    const s = world(['M18']), f = s.facilities[0];
-    f.land!.rented = 30; // left over from something larger
-    const p = going(s, f, 'M16'), ppe = s.ledger.ppe, cash = s.ledger.cash, book = f.book;
-    expect([p.level.to, p.topUp]).toEqual([1, shell(s, f, 'M16', 1) - shell(s, f)]);
-    expect(p.topUp).toBeGreaterThan(0);
-    const c = E.cloneWorld(s), g = c.facilities[0];
-    expect(E.switchProduct(s, f.id, 'M16', 'pay')).toBeNull();
-    expect([s.ledger.ppe - ppe, cash - s.ledger.cash, f.book - book, f.level]).toEqual([p.topUp, p.pay.cashNeeded, p.topUp, 1]);
-    // Closing pays it at the start, and only once.
-    expect(E.switchProduct(c, g.id, 'M16', 'close')).toBeNull();
-    expect(c.ledger.cash).toBe(cash - p.topUp);
-    E.advance(c, 3);
-    expect([g.recipe, g.book]).toEqual(['M16', book + p.topUp]);
-    sound(c);
+  it.each([['F18', 'F19'], ['M22', 'M30'], ['F12', 'F11'], ['C3', 'C4'], ['M18', 'M16']] as [ProductId, ProductId][])('turns one level of %s into %s: takes the land it lacks, and charges the dearer shell as building work', (from, to) => {
+    for (const tenure of ['buy', 'rent'] as const) for (const route of ['pay', 'close'] as const) {
+      const s = E.newGame(1, { ...rich, rivals: false });
+      expect(E.build(s, from, 0, { tenure })).toBeNull();
+      const f = last(s), h = f.land!; f.buildTicksLeft = 0; E.advance(s, 1);
+      const p = going(s, f, to), was = { ...s.ledger }, book = f.book, had = { ...h }, lack = landUnits(to, 1) - landUnits(from, 1), buys = tenure === 'buy';
+      expect(lack).toBeGreaterThan(0);
+      expect([p.level.to, p.topUp]).toEqual([1, shell(s, f, to, 1) - shell(s, f)]);
+      expect(p.land.units).toBeCloseTo(lack, 6);
+      expect([p.land.cost > 0, p.land.rentPerWeek > 0]).toEqual([buys, !buys]);
+      expect([p.pay.cashNeeded, p.close.cashNeeded]).toEqual([p.topUp + p.land.cost + p.pay.charge, p.topUp + p.land.cost]);
+      expect(p.after.landUnits).toBeCloseTo(landUnits(to, 1), 6);
+      expect(buys ? p.after.land > p.before.land : p.after.rent > p.before.rent).toBe(true);
+      const poor = E.cloneWorld(s), due = p[route].cashNeeded;
+      E.post(poor.ledger, { cash: due - 1 - poor.ledger.cash, paidIn: poor.ledger.cash + 1 - due }, poor.cf, 'financing');
+      const broke = JSON.stringify(E.packState(poor));
+      expect(E.switchProduct(poor, f.id, to, route)).not.toBeNull();
+      expect(JSON.stringify(E.packState(poor))).toBe(broke);
+      expect(E.switchProduct(s, f.id, to, route)).toBeNull();
+      expect(was.cash - s.ledger.cash).toBe(p[route].cashNeeded);
+      expect([s.ledger.ppe - was.ppe, f.book - book, s.ledger.land - was.land, h.cost - had.cost]).toEqual([p.topUp, p.topUp, p.land.cost, p.land.cost]);
+      expect([h.owned, h.rented]).toEqual(buys ? [landUnits(to, 1), 0] : [0, landUnits(to, 1)]);
+      if (!buys) expect(Math.abs(E.weeklyRent(h.rented, h.rent) - E.weeklyRent(had.rented, had.rent) - p.land.rentPerWeek)).toBeLessThan(5);
+      sound(s);
+      // Nothing more is charged or taken when the building reopens.
+      E.advance(s, 3);
+      expect([f.recipe, f.level, f.book, h.cost, h.owned + h.rented]).toEqual([to, 1, book + p.topUp, had.cost + p.land.cost, landUnits(to, 1)]);
+      sound(s);
+    }
+  });
+  it('keeps land it no longer needs, and uses it before it takes more', () => {
+    const s = world(['M16']), f = s.facilities[0], had = f.land!.rented;
+    expect(going(s, f, 'M18').land).toEqual({ units: 0, cost: 0, rentPerWeek: 0 });
+    expect(E.switchProduct(s, f.id, 'M18', 'pay')).toBeNull();
+    expect(f.land!.rented).toBe(had);
+    expect(going(s, f, 'M16').land.units).toBe(0);
+  });
+  it('reopens at the size that was settled, also when an earlier building is sold meanwhile', () => {
+    const s = world(['F18']), f = put(s, 'M17', 6), p = going(s, f, 'M18');
+    expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();
+    expect(E.divest(s, s.facilities[0].id)).toBeNull();
+    E.advance(s, 3);
+    expect([f.recipe, f.level]).toEqual(['M18', p.level.to]);
   });
   it('wants the same amount of machines as before', () => {
     const s = world([]), f = put(s, 'M17', 3), want = f.machineWant! * E.unitsPerMachine('M17', 3);
@@ -304,7 +333,7 @@ describe('size, machines and upgrades', () => {
   it('keeps upgrades that fit and writes off the rest, and keeps automation', () => {
     const s = world([]), f = put(s, 'F18', 3);
     for (const id of ['specialMenu', 'machineRoom'] as const) { expect(E.addFeature(s, f.id, id)).toBeNull(); f.features!.at(-1)!.ticksLeft = 0; }
-    f.automation = 2; f.land!.rented = 30;
+    f.automation = 2;
     const v = f.features!.find((x) => x.id === 'specialMenu')!.v, book = f.book, lost = s.ledger.disposal;
     expect(E.switchProduct(s, f.id, 'E6', 'pay')).toBeNull();
     expect([f.features!.map((x) => x.id), f.automation, f.book]).toEqual([['machineRoom'], 2, book - v]);
@@ -341,7 +370,6 @@ describe('what goes with the old product', () => {
   });
   it('clears settings for the old supplies, but not while another building uses them', () => {
     const s = world(['F19', 'F19', 'C3', 'M17'], 3), [a, b, store, soap] = s.facilities;
-    store.land!.rented = 30;
     s.buyLimits = { 'F19:F13': { minQ: 20 }, 'M17:M8': { minQ: 30 } }; s.parByType = { M17: 3 };
     expect(E.setShelf(s, 'F15', { markup: 0.4 })).toBeNull();
     const keys = (id: ProductId) => Object.keys(s.stockTargets ?? {}).filter((k) => k.startsWith(`${id}:`)).length;

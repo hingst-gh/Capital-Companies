@@ -169,8 +169,8 @@ function indexOffers(runs: Run[]): OfferIndex {
 }
 const OFFER_RANK = { company: 0, exchange: 1, import: 2 };
 const byValue = (a: InputOffer, b: InputOffer): number => a.score - b.score || OFFER_RANK[a.kind] - OFFER_RANK[b.kind];
-/** What a buyer can get from outside the realm's companies: the exchange and the import desk, best value first. `look`: outside a week, when nothing may be written down, not even an untouched policy. */
-function outsideOffers(s: GameState, id: ProductId, to?: number, look = false): InputOffer[] {
+/** What a buyer can get from outside the realm's companies: the exchange and the import desk, best value first. */
+function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const out: InputOffer[] = [];
   // Sellers outside the realm are a set distance away.
   const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km, s));
@@ -178,7 +178,7 @@ function outsideOffers(s: GameState, id: ProductId, to?: number, look = false): 
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
   const m = realOnly || (early && !early.exchange) ? 0 : marketAvailable(s, id);
   if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'OpsX', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: offerValue(id, buyUnitPrice(s, id) + freight, q) }); }
-  if (look ? s.policy[id]?.allowImport ?? true : policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
+  if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
   if (early?.rate) for (const o of out) { o.premium = premiumOn(o.unit); o.unit += o.premium; o.score = offerValue(id, o.unit + o.freight, o.quality); }
   return out.sort(byValue);
 }
@@ -188,7 +188,7 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number):
     const freight = to === undefined ? 0 : freightPerUnit(x.c, id, city, to);
     out.push({ from: nameOf(x.c), kind: 'company', seller: keyOf(x.c), city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality) });
   }
-  return [...out, ...outsideOffers(s, id, to, true)].sort(byValue);
+  return [...out, ...outsideOffers(s, id, to)].sort(byValue);
 }
 /**
  * The same offers in the same order while a tick is producing, one at a time from the shared index: only those that pass the
@@ -1249,7 +1249,6 @@ function begin(c: GameState, at: number): Run {
   for (const id of Object.keys(c.brand ?? {}) as ProductId[]) { c.brand![id] = Math.floor(c.brand![id]! * (1 - K.brandDecay)); if (c.brand![id]! <= 0) delete c.brand![id]; }
   for (const f of c.facilities) {
     if (f.buildTicksLeft > 0) f.buildTicksLeft--;
-    delete f.crewWas;
     // Upgrades going in get nearer to working; ones coming out free their slot when the work ends.
     if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
   }

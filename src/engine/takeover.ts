@@ -143,7 +143,7 @@ function convert(s: GameState, buyer: GameState, f: Facility): void {
     f.count = Math.max(1, Math.round(levelScale(f.level) * countOf(f)));
     Object.assign(f, { level: 1, staffPct: 100, stance: 'standard', paused: false, automation: 0, extraMachines: 0, maintFloor: K.defaultMaintFloor, useOptional: false });
     if (usesMachines(f.recipe) && f.machines) f.condition = machines > 0 ? Math.min(1, Math.max(0, (f.machineQ ?? 0) / K.marketQuality)) : 0;
-    for (const k of ['machines', 'machineWant', 'machineQ', 'machineMinQ', 'machineMaxPrice', 'replaceBelowQ', 'replaceNow', 'traded', 'features', 'saasPct', 'saasLive', 'aiLive', 'compLive', 'soilFloor', 'chemCap', 'winterFallow', 'peaker', 'land', 'laborValue', 'retool', 'crewWas'] as const) delete f[k];
+    for (const k of ['machines', 'machineWant', 'machineQ', 'machineMinQ', 'machineMaxPrice', 'replaceBelowQ', 'replaceNow', 'traded', 'features', 'saasPct', 'saasLive', 'aiLive', 'compLive', 'soilFloor', 'chemCap', 'winterFallow', 'peaker', 'land', 'laborValue', 'retool'] as const) delete f[k];
     if (f.crop) f.cropSites = f.count;
     if (f.reserve !== undefined) f.reserveSites = f.count;
     return;

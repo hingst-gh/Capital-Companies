@@ -317,6 +317,15 @@ describe('what is private about another company', () => {
     for (const o of theirs) expect(o).toMatchObject({ left: null, seller: { name: expect.any(String) }, unit: expect.any(Number), quality: expect.any(Number) });
   });
 
+  /** What in a preview may have decimals: shares and rates, points and levels, quality and grades, land, distance, people. Whatever else has them is money in parts of a cent. */
+  const PARTS = new Set(['before', 'underWay', 'after', 'dragBefore', 'dragAfter', 'machineQ', 'landUnits', 'units', 'roic', 'free', 'bigOdds', 'grade', 'climate', 'size', 'use', 'km', 'priceRatio', 'partBefore', 'partAfter', 'part',
+    'leastCoupon', 'mostCoupon', 'scoreBefore', 'scoreAfter', 'discount', 'float', 'founderAfter', 'priceMove', 'quality', 'growth', 'points', 'stockAt', 'pointsWhenReady', 'workforce', 'footprint', 'vertical', 'cleared', 'paceNow', 'paceAfter', 'giveLift',
+    'level', 'levelBefore', 'levelAfter', 'skillBefore', 'skillAfter', 'reliefBefore', 'reliefAfter', 'cover', 'loanRate', 'loadBefore', 'ownPartBefore', 'ownPartAfter',
+    // Names that stand for money elsewhere.
+    'build.complexity.limit', 'expand.complexity.limit', 'automate.complexity.limit', 'build.market.room', 'build.cities.room', 'buildList.room', 'survey.average', 'tender.premium', 'build.estimate.early.premium']);
+  const partCents = (v: unknown, path: string): string[] => Array.isArray(v) ? v.flatMap((x) => partCents(x, path)) : typeof v === 'object' && v !== null ? Object.entries(v).flatMap(([k, x]) => partCents(x, `${path}.${k}`))
+    : typeof v === 'number' && !Number.isInteger(v) && !PARTS.has(path) && !PARTS.has(path.split('.').at(-1)!) ? [`${path} ${v}`] : [];
+
   describe('is in no preview', () => {
     /** What to ask about in the small world. A name that is missing here fails the test. */
     const ASK: { [N in keyof PreviewArgs]: (s: GameState) => PreviewArgs[N][] } = {
@@ -350,6 +359,17 @@ describe('what is private about another company', () => {
           expectClean(r);
         }
       }
+    });
+    it('money is in whole cents in every one of them', () => {
+      const wrong = new Set<string>(), sweep = (s: GameState) => { for (const [name, questions] of Object.entries(ASK)) for (const a of questions(s as never)) for (const x of partCents(runPreview(PREVIEWS[name], E.cloneWorld(s), a as Args), name)) wrong.add(x); };
+      const quiet = fresh({ args: () => [] }), busy = fresh({ args: () => [], listed: true });
+      for (const s of [quiet, busy]) {
+        // Traffic for the new airfield, at a freight price that does not come out in whole cents.
+        const h = s.haul!; h.index = 1.0371; h.lanes.push({ ...h.lanes[0], id: 999, mode: 'air', a: 1, b: 2, owner: 'x', level: 1 } as (typeof h.lanes)[number]); h.lastWant = { ...h.lastWant, [E.linkKey('air', 1, 2)]: 200_001.3 };
+        expect(E.terminalQuote(s, 'airport', 1).fee % 1).not.toBe(0);
+        sweep(s);
+      }
+      expect([...wrong]).toEqual([]);
     });
     it('and every one of them answers a player whose company is frozen', () => {
       const s = fresh({ args: () => [] }); // the questions are about things it has before the freeze: some are gone afterwards, which is an answer too
@@ -392,6 +412,7 @@ describe('what is private about another company', () => {
       const pool = Math.min(from, x.held.pool); x.held.pool -= pool; x.held.founder -= from - pool; x.held.personal = half;
       s.personal.portfolio!.shares[QUIET].n = half;
       const args = { key: QUIET, n: 1000, side: 'buy' }, r = runPreview(PREVIEWS.shareOrder, E.cloneWorld(s), args) as PreviewResults['shareOrder'];
+      expect(partCents(r, 'shareOrder')).toEqual([]);
       expect(r).toMatchObject({ refusal: null, crossesControl: true, takeover: { bill: expect.any(Number), fromCash: expect.any(Number) } });
       expect(text(r)).not.toMatch(/cashGained|debtsAssumed|buildings|After":[^,]*"?(grade|debt|load)|loadAfter|debtAfter|gradeAfter/);
       const effect = orderEffect(ORDER_TYPES.buyShares, E.cloneWorld(s), { key: QUIET, n: 1000, confirmTakeover: true });
@@ -444,7 +465,7 @@ describe('what the engine knows about a player\'s own company and the player doe
       const view = playerView(s, staged), built = view.me.facilities.filter((f) => !s.facilities.some((x) => x.id === f.id));
       expect(built.map((f) => f.ground)).toEqual([null, null]);
       expect(view.me.facilities.find((f) => f.id === mine)!.ground!.found).toBe(at(s, 'M1').site);
-      expect(view.me.products.F18!.settings.pendingAskOffset).toBe(0.07);
+      expect(Object.keys(view.me.products.F18!.settings).filter((k) => k.startsWith('pending'))).toEqual([]); // what waits is in `me.waiting`
       return { view: text(view), rolls: text([staged.facilities.slice(-2), staged.surveys]) };
     };
     const one = stage(1), two = stage(987654321);
@@ -515,7 +536,7 @@ describe('the shape of a view', () => {
       [v.me.founder.investing.held.bonds[0], 'id cost worth'],
       [v.me.funding.bondsHeld[0], 'id issuer gradeName couponBp weeksLeft face cost worth quarterly'],
       [big.market, 'phase baseRate finds products'],
-      [Object.values(big.market.products)[0], 'price reference history cityPrices volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
+      [Object.values(big.market.products)[0], 'price reference history cityPrices cityRange volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
       [sold, 'toTick units rows'],
       [sold!.rows[0], 'company units share was avgPrice'],
       [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],

@@ -1,15 +1,17 @@
-/** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
+/** FIN: our own statements and taxes. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
 import { buildingName, productName, rules } from '../catalog.ts';
-import { MONTHS, bare, clean, count, many, one, pct } from '../format.ts';
+import { MONTHS, bare, clean, count, many, one, pct, usd } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
 import { GLOSSARY } from '../glossary.ts';
 import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
+import type { FundingWindow } from '../window.tsx';
 import { Funding } from './Funding.tsx';
 import { emptyRule } from './Land.tsx';
+import { TaxWindow } from './moneyWindows.tsx';
 
 type Report = 'month' | 'quarter' | 'year';
 type Versus = NonNullable<Prefs['versus']>;
@@ -187,7 +189,7 @@ function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerVi
     </>
   );
 }
-function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
+function Tax({ v, notes, pay }: { v: PlayerView; notes: boolean; pay: () => void }) {
   const { tax, cash } = v.me.money, due = tax.due ?? 0, R = rules();
   return (
     <>
@@ -196,22 +198,23 @@ function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
         <Kpi label="This year" value={bare(tax.accrued)} sub="accrued" /><Kpi label="Due" value={bare(tax.due)} tone={due > 0 ? 'bad' : ''} sub={due > 0 ? `in ${tax.graceWeeksLeft}w` : 'none'} />
         <Kpi label="Tax loan" value={bare(tax.loan)} sub={tax.loanWeeksLeft ? `${count(tax.loanWeeksLeft)}w left` : undefined} /><Kpi label="Cash" value={bare(cash)} />
       </div>
-      <p className="pad muted" style={{ margin: 0 }}>Paying comes with the next update.</p>
+      <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={pay}>{due > 0 ? `PAY TAXES · ${usd(due)}` : 'PAY TAXES'}</button></div>
       {notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end. {R ? `You then have ${many(R.tax.graceWeeks, 'week')} to pay before it becomes a loan at ${pct(R.credit.baseRate + R.tax.loanSpread)} with a ${clean(pct(R.tax.loanFee))} fee.` : 'What is not paid within the weeks of grace that follow becomes a loan, with a fee.'}</div>}
     </>
   );
 }
 /** `first` is the line that is explained from the start. */
-export function Fin({ v, prefs, setPrefs, first = null }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null }) {
+export function Fin({ v, prefs, setPrefs, first = null, start = null, started }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void }) {
   const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
-  const [help, setHelp] = useState(first), c = periodOf(v, report, prefs.versus ?? 'prior');
+  const [help, setHelp] = useState(first), [paying, setPaying] = useState(false), c = periodOf(v, report, prefs.versus ?? 'prior');
   const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); };
   return (
     <>
-      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
-        {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
+        {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} pay={() => setPaying(true)} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
       </Screen>}
       <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />
+      {paying && <TaxWindow v={v} onClose={() => setPaying(false)} />}
     </>
   );
 }

@@ -13,6 +13,7 @@ import type { Cell, Cell4 } from '../figures.tsx';
 import type { Company, CompanyStatements, PlayerView, Statement } from '../types.ts';
 import { Choice } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
+import { ShareOrder } from './tradeWindows.tsx';
 
 /** Opens a company's page over the screen the player is on. `from` stands on the way back. */
 export type OpenCompany = (id: string, from: string) => void;
@@ -78,6 +79,7 @@ const cents = (c: number): string => { const text = price(c); return text.length
 
 // --- the page -------------------------------------------------------------------------------
 export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start = 'SUMMARY' }: PageProps & { id: string; from: string; back: () => void; start?: Tab }) {
+  const [order, setOrder] = useState<'buy' | 'sell' | null>(null);
   const [tab, setTab] = useState<Tab>(start), c = v.companies.find((x) => x.id === id), b = c ? booksOf(v, c) : null, got = useStatements(client, id, v.tick, tab !== 'SUMMARY' && b !== null);
   const limit = v.me.founder.investing.ownershipCap, mine = id === v.me.company.id, held = v.me.founder.investing.companies.find((x) => x.key === id)?.mine ?? 0, s = c?.summary;
   const about = c && [
@@ -100,12 +102,12 @@ export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start 
         {!mine && !s.worthless && <div style={{ flex: 'none' }}>
           <div className="co-hold">
             <div>{held > 0 ? <><span>You hold <span className="mono">{fewShares(held)}</span> share{fewShares(held) === '1' ? '' : 's'}</span><small>{partText(over(held, s.sharesNow))} · {money(s.priceNow === null ? null : (s.priceNow * held) / 1000)}</small></> : <span>You hold none</span>}</div>
-            <button className="btn" disabled>SELL</button><button className="btn go" disabled>BUY</button>
+            <button className="btn" disabled={held <= 0} onClick={() => setOrder('sell')}>SELL</button><button className="btn go" onClick={() => setOrder('buy')}>BUY</button>
           </div>
-          <p className="muted" style={{ margin: 0, padding: '0 12px 8px', background: 'var(--panel)', fontSize: 11.5 }}>Trading comes with the next update</p>
         </div>}
         <div className="subnav" role="tablist" aria-label="Company">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</div>
       </>}
+      {order && <ShareOrder v={v} company={id} start={order} onClose={() => setOrder(null)} />}
     </>
   );
 }

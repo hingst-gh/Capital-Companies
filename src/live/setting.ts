@@ -5,8 +5,10 @@
  * server said. No React here.
  */
 import { rules } from './catalog.ts';
-import { sayError } from './client.ts';
+import { sayError, sentence } from './client.ts';
 import { stageOf } from './clock.ts';
+import { timeOfDay } from './format.ts';
+import { freezeBlock, readFrozen } from './frozen.ts';
 import type { LiveState, Store } from './store.ts';
 import type { Args, Order, PlayerView } from './types.ts';
 
@@ -92,6 +94,9 @@ export const SETTINGS = {
   direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); } }),
   directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); } }),
   marketing: (good: string) => plain<number>('setMarketing', { good }, 'weeklyCents', (v) => { const p = policy(v, good); return p && (p.adBudget ?? 0); }),
+  // Whether others can buy what we make, and whether we buy from the import desk
+  sell: (product: string) => plain<boolean>('setSell', { product }, 'sell', (v) => policy(v, product)?.sell),
+  allowImport: (product: string) => plain<boolean>('setAllowImport', { product }, 'allow', (v) => policy(v, product)?.allowImport),
   // The company's money
   autoCredit: () => plain<number | null>('setAutoCredit', {}, 'cents', (v) => v.me.funding.autoCredit.allowed),
 };
@@ -118,18 +123,22 @@ export function waitingFor(orders: readonly Order[], x: Kind): Order[] {
 }
 /** When an order counts, next to the week that is open now. */
 export const fromWeek = (order: number, open: number): string => (order <= open ? 'from next week' : order === open + 1 ? 'from the week after' : `from week ${order}`);
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
 
+/** What to know before ordering something for a company on its way back, or null. */
+export function resumeNote(s: LiveState, now: number): string | null {
+  const r = readFrozen(s.view?.me.company)?.rejoining, at = Date.parse(r?.resumesAt ?? '');
+  return r ? `Your company is on its way back. What you order applies when it resumes${Number.isNaN(at) ? '' : `, around ${timeOfDay(at - s.offset, now)}`}.` : null;
+}
 /** Why settings cannot be changed right now, or null. */
 export function blocked(s: LiveState, now: number): string | null {
   if (!s.clock || !s.view) return 'Waiting for the game.';
-  const frozen = s.view.me.company.frozen, stage = stageOf(s.clock, now + s.offset);
+  const stage = stageOf(s.clock, now + s.offset);
   if (stage === 'held') return 'The game is paused while a problem is fixed. Settings can be changed again when the week is out.';
   if (stage === 'resolving') return 'The week is being resolved. Settings can be changed again in a moment.';
-  return frozen && !s.view.me.company.rejoining ? 'The company stands still because you were away. Rejoin the world first, then its settings can be changed.' : null;
+  return freezeBlock(s.view.me.company);
 }
 /** What to know before changing something, when nothing keeps the player from it. */
-export const lateNote = (s: LiveState, now: number): string | null => (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);
+export const lateNote = (s: LiveState, now: number): string | null => resumeNote(s, now) ?? (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);
 
 // --- the settings as they are and as they will be -------------------------------------------
 /** What a control shows. */

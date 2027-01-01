@@ -1,11 +1,13 @@
-/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it. Laid out as in the sandbox (`src/app/Funding.tsx`). Only the credit for automations can be set yet. */
-import { useState } from 'react';
+/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it. Laid out as in the sandbox (`src/app/Funding.tsx`). What can be done here opens a window of `moneyWindows.tsx`. */
+import { useEffect, useState } from 'react';
 import { gradeAt, rules } from '../catalog.ts';
 import { Pick, SettingsNote, Step } from '../controls.tsx';
 import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { SETTINGS } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
+import type { FundingWindow } from '../window.tsx';
+import { BondWindow, BuybackWindow, CallWindow, CreditWindow, DepositWindow, DividendWindow, HeldSaleWindow, LoanWindow, SellSharesWindow, StandingWindow, WithdrawWindow } from './moneyWindows.tsx';
 
 type FundingView = PlayerView['me']['funding'];
 type Borrowed = FundingView['borrowed'][number];
@@ -14,18 +16,22 @@ const years = (weeks: number): string => `${one(weeks / YEAR_WEEKS).replace('.0'
 const nameOf = (r: Borrowed): string => (r.kind === 'bond' ? `Bond, ${years(r.term ?? 0)}` : NAMES[r.kind]);
 const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
 const driver = (d: FundingView['drivers'][number]): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value).replace('-', '−')}x` : d.value > 2 * YEAR_WEEKS ? 'over 2 yr' : `${one(d.value)} wk`;
+/** What is open over the screen. `call`, `loan`, `withdraw` and `held` are about the chosen row. */
+type Win = 'borrow' | 'repay' | 'loan' | 'bond' | 'call' | 'withdraw' | 'held' | 'standing' | 'sell' | 'own' | 'buyback' | 'dividend' | 'deposit';
 const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
 
-/** `notes` shows the CFO's read under the figures, `chosen` is the row that is open first. */
-export function Funding({ v, notes, chosen }: { v: PlayerView; notes: boolean; chosen?: string }) {
+/** `notes` shows the CFO's read under the figures, `chosen` is the row that is open first, `start` a window another screen asked for, and `started` is called once it is open. */
+export function Funding({ v, notes, chosen, start = null, started }: { v: PlayerView; notes: boolean; chosen?: string; start?: FundingWindow | null; started?: () => void }) {
+  const [win, setWin] = useState<Win | null>(start);
+  useEffect(() => { if (start) { setWin(start); started?.(); } }, [start]);
   const f = v.me.funding, [sel, setSel] = useState(chosen ?? null), pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: Borrowed): string => r.kind + (r.id ?? ''), order = f.bondOrder, s = f.shares, auto = f.autoCredit;
   const weakest = [...f.drivers].sort((a, b) => a.points - b.points)[0], held = v.me.money.statements.toDate.balance.bondsHeld;
   const read = `${f.debt > 0 ? `The company owes ${money(f.debt)}, ${pct(f.debt / Math.max(1, f.debtCap), 0)} of the most a ${f.gradeName} rating allows.` : 'The company owes nothing.'} ${f.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `${weakest ? `What holds the rating back most: ${weakest.name.toLowerCase()}.` : ''}${f.down ? ` It falls to ${f.down.gradeName} under ${f.down.score} points.` : ''} The best a company this size can have is ${f.sizeCap}.`}`;
-  return (
+  return (<>
     <Screen chosen={sel} strip={<Strip cells={[
       ['Rating', f.gradeName, f.provisional ? 'new company' : `${Math.round(f.ratedScore)} of 100`, '', gradeTone(f.gradeName)], ['Line rate', pct(f.rate), `base + ${one(f.spread * 100)}`],
       ['Unused', money(f.unused), `of $${short(f.limit)}`], ['Debt', money(f.debt), `cap $${short(f.debtCap)}`, f.debt > f.debtCap ? 'bad' : ''],
-    ]} />} dock={<Detail v={v} sel={sel} idOf={idOf} onClose={close} />}>
+    ]} />} dock={sel ? <Detail v={v} sel={sel} idOf={idOf} onClose={close} open={setWin} /> : <div className="six four">{([['BORROW', 'borrow'], ['REPAY', 'repay'], ['ISSUE BOND', 'bond'], ['DIVIDEND', 'dividend'], [s.listed ? 'SELL SHARES' : 'GO PUBLIC', 'sell'], ['BUY BACK', 'buyback'], ['PUT CASH IN', 'deposit']] as [string, Win][]).map(([t, w]) => <button key={t} className="btn" style={w === 'deposit' ? { gridColumn: 'span 2' } : undefined} onClick={() => setWin(w)}>{t}</button>)}</div>}>
       <Standing s={f.standing} />
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
@@ -63,10 +69,26 @@ export function Funding({ v, notes, chosen }: { v: PlayerView; notes: boolean; c
         {f.drivers.map((d) => <Row key={d.id} head={d.name} cells={[driver(d), { text: String(Math.round(d.points)), tone: points(d.points) }, pct(d.weight, 0)]} />)}
         {f.notches.map((n) => <Row key={n.id} head={n.why} cells={['', { text: `−${n.count} grade${n.count > 1 ? 's' : ''}`, tone: 'bad' }, '']} />)}
       </Table>
-      <p className="muted" style={{ margin: 0, padding: '6px 12px 8px', fontSize: 11.5 }}>Borrowing, bonds, shares and dividends come with a later update.</p>
       {notes && <ExecRead role="CFO" text={read} />}
     </Screen>
-  );
+    {win && <Windows v={v} win={win} sel={sel} idOf={idOf} notes={notes} onClose={() => setWin(null)} done={close} />}
+  </>);
+}
+function Windows({ v, win, sel, idOf, notes, ...p }: { v: PlayerView; win: Win; sel: string | null; idOf: (r: Borrowed) => string; notes: boolean; onClose: () => void; done: () => void }) {
+  const f = v.me.funding, row = f.borrowed.find((r) => idOf(r) === sel), offer = f.offers.find((x) => 'offer' + x.id === sel), held = f.bondsHeld.find((x) => 'held' + x.id === sel);
+  switch (win) {
+    case 'borrow': case 'repay': return <CreditWindow v={v} start={win} {...p} />;
+    case 'loan': return row ? <LoanWindow v={v} row={row} {...p} /> : null;
+    case 'call': return row ? <CallWindow v={v} row={row} {...p} /> : null;
+    case 'withdraw': return offer ? <WithdrawWindow offer={offer} {...p} /> : null;
+    case 'held': return held ? <HeldSaleWindow held={held} {...p} /> : null;
+    case 'bond': return <BondWindow v={v} notes={notes} {...p} />;
+    case 'standing': return <StandingWindow v={v} {...p} />;
+    case 'sell': case 'own': return <SellSharesWindow v={v} start={win === 'own' ? 'own' : 'new'} {...p} />;
+    case 'buyback': return <BuybackWindow v={v} {...p} />;
+    case 'dividend': return <DividendWindow v={v} {...p} />;
+    case 'deposit': return <DepositWindow v={v} {...p} />;
+  }
 }
 /** A default, or one that is near, above everything else. */
 function Standing({ s }: { s: FundingView['standing'] }) {
@@ -76,12 +98,14 @@ function Standing({ s }: { s: FundingView['standing'] }) {
   return s.overdraftWeeks > 0 ? note(R ? `Default in ${many(Math.max(0, R.defaultWeeks - s.overdraftWeeks), 'week')}.` : 'A default is near.', `The overdraft is over ${R ? `${pct(R.defaultOverdraftShare, 0)} of ` : 'its share of '}what the company owns. Shrink it to stop the count.`) : null;
 }
 /** What the chosen row is about. */
-function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; idOf: (r: Borrowed) => string; onClose: () => void }) {
+function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | null; idOf: (r: Borrowed) => string; onClose: () => void; open: (w: Win) => void }) {
+  const button = (text: string, w: Win, off = false) => <button className="btn" disabled={off} onClick={() => open(w)}>{text}</button>;
   const f = v.me.funding, row = f.borrowed.find((r) => idOf(r) === sel), o = f.offers.find((x) => 'offer' + x.id === sel), h = f.bondsHeld.find((x) => 'held' + x.id === sel), holder = f.shares.holders.find((x) => x.id === sel), w = f.bondOrder;
   if (row) {
     const line = row.kind === 'creditLine';
     return (
-      <Dock title={row.kind === 'bond' ? `${nameOf(row)} · ${rate(row.rate)}` : nameOf(row)} cue={row.weeksLeft === null ? `${pct(row.rate)} a year` : `${timeLeft(row.weeksLeft)} left`} onClose={onClose}>
+      <Dock title={row.kind === 'bond' ? `${nameOf(row)} · ${rate(row.rate)}` : nameOf(row)} cue={row.weeksLeft === null ? `${pct(row.rate)} a year` : `${timeLeft(row.weeksLeft)} left`} onClose={onClose}
+        foot={line ? <>{button('BORROW', 'borrow')}{button('REPAY', 'repay')}</> : row.kind === 'bond' ? button('PAY BACK EARLY', 'call') : row.kind === 'takeoverLoan' ? button('PAY SOME EARLY', 'loan') : row.kind === 'overdraft' ? button('PUT CASH IN', 'deposit') : undefined}>
         <Ln label="Owed">{usd(row.owed)}</Ln>
         {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
         {row.next && <><Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
@@ -93,7 +117,7 @@ function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; 
   }
   if (o) {
     return (
-      <Dock title={`On offer · ${rate(o.couponBp / 10_000)}`} cue={years(o.termTicks)} onClose={onClose}>
+      <Dock title={`On offer · ${rate(o.couponBp / 10_000)}`} cue={years(o.termTicks)} onClose={onClose} foot={button('WITHDRAW THE OFFER', 'withdraw')}>
         <Ln label="Still for sale">{usd(o.face)}</Ln>{o.face < o.size && <Ln label="Sold so far">{usd(o.size - o.face)} of {usd(o.size)}</Ln>}
         <Ln label="Household savings would buy next week" tone={(o.fundBuys ?? 0) > 0 ? 'good' : 'amber'}>{usd(o.fundBuys)}</Ln>
         {o.mode === 'all' && <Ln label="Sold only as a whole">yes</Ln>}
@@ -103,7 +127,7 @@ function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; 
   }
   if (h) {
     return (
-      <Dock title={`Bond of ${h.issuer?.name ?? 'a company'}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose}>
+      <Dock title={`Bond of ${h.issuer?.name ?? 'a company'}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose} foot={button('SELL TO INVESTORS', 'held')}>
         <Ln label="Yearly interest">{rate(h.couponBp / 10_000)}</Ln><Ln label="It pays, every quarter">{usd(h.quarterly)}</Ln><Ln label="Paid back in full in">{timeLeft(h.weeksLeft)}</Ln>
         <Ln label="Lent">{usd(h.face)}</Ln><Ln label="Paid · worth at today's price">{usd(h.cost)} · {usd(h.worth)}</Ln>
       </Dock>
@@ -131,7 +155,7 @@ function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; 
   }
   if (sel === 'standing') {
     return (
-      <Dock title="Automatic buying" cue={w ? 'on' : 'off'} onClose={onClose}>
+      <Dock title="Automatic buying" cue={w ? 'on' : 'off'} onClose={onClose} foot={button(w ? 'CHANGE OR STOP' : 'SET IT UP', 'standing')}>
         <p className="sub" style={{ margin: '0 0 8px' }}>When a week starts, your company buys new bonds that meet all of this and that household savings leave over. It pays from its cash only, and never lends to a company that has lent to yours.</p>
         {w ? <><Ln label="Spent so far">{usd(w.spent)} of {usd(w.limit)}</Ln><Ln label="Least yearly interest">{rate(w.minCouponBp / 10_000)}</Ln><Ln label="Lowest rating">{gradeAt(w.worstGrade)}</Ln><Ln label="Longest term">{years(w.maxTerm)}</Ln><Ln label="Size of the whole offer">{usd(w.minFace)} to {usd(w.maxFace)}</Ln><Ln label="Lend one company at most">{usd(w.perIssuer)}</Ln></> : <Ln label="Limits">none set</Ln>}
       </Dock>
@@ -140,7 +164,7 @@ function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; 
   if (holder) {
     const you = holder.id === 'founder';
     return (
-      <Dock title={you ? 'Your shares' : 'Outside investors'} cue={`${pct(holder.part)} of the company`} onClose={onClose}>
+      <Dock title={you ? 'Your shares' : 'Outside investors'} cue={`${pct(holder.part)} of the company`} onClose={onClose} foot={you ? button('SELL SHARES', 'own') : button('BUY BACK', 'buyback')}>
         <Ln label="Shares">{f.shares.listed || holder.shares === 0 ? shares(holder.shares) : 'all, not listed'}</Ln><Ln label="Worth">{usd(holder.worth)}</Ln><Ln label="Dividends, last year">{usd(holder.paidYear)}</Ln>
         <p className="sub" style={{ margin: '8px 0 0' }}>{you ? 'While you hold more than half, nobody can take the company from you.' : 'Household savings, invested through a fund. It gets its part of every dividend.'}</p>
       </Dock>

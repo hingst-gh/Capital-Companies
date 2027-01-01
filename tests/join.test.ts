@@ -231,7 +231,7 @@ describe('staying away', () => {
     expect(await Promise.all([rejoin(as), rejoin(as), rejoin(as)])).toEqual([answer, answer, answer]);
     expect(await db.query("select for_tick from game.orders where type = 'wakeCompany'")).toEqual([{ for_tick: 2 }]);
     expect(await state(as)).toEqual([true, { resumesAt: time(2) }]);
-    expect((await me(as)).absence).toMatchObject({ frozenSinceWeek: 1, resumesInWeek: 2 });
+    expect((await me(as)).company).toMatchObject({ frozenSinceWeek: 1, resumesInWeek: 2 });
     // What is ordered now comes after the company has gone on, and what would happen at once has to wait.
     const sent = await order({ as }, 'renameCompany', { name: 'Back Again' });
     expect([sent.status, sent.body.order.week, sent.body.wouldRefuse]).toEqual([200, 2, null]);
@@ -240,7 +240,7 @@ describe('staying away', () => {
     expect([r.rejected, r.absent, r.applied.length]).toEqual([[], { frozen: [], woken: [companyId] }, 2]);
     expect(await state(as)).toEqual([false, null]);
     expect(E.nameOf(await company(companyId))).toBe('Back Again');
-    expect((await me(as)).absence).toMatchObject({ resumesInWeek: 2 }); // told for the first week back
+    expect((await me(as)).company).toMatchObject({ resumesInWeek: 2 }); // told for the first week back
     expect(await rejoin(as)).toEqual({ rejoining: false });
     expect((await ask('GET', '/orders', { as })).body.orders.map((o: { name: string }) => o.name)).toEqual(['renameCompany']);
     // Forty weeks from the return.
@@ -293,8 +293,8 @@ describe('staying away', () => {
     const { as, companyId } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
     const c = await company(companyId);
     expect([c.ledger.revolver, c.ledger.absenceLoan]).toEqual([0, -1_000_00]);
-    const { absence } = await me(as);
-    expect(absence).toMatchObject({ debtsReplaced: { total: 1_000_00, items: [{ kind: 'creditLine', amount: 1_000_00 }] }, govLoan: { balance: 1_000_00, firstPaymentWeek: 6 } });
+    const mine = (await me(as)).company;
+    expect(mine).toMatchObject({ debtsReplaced: { total: 1_000_00, items: [{ kind: 'creditLine', amount: 1_000_00 }] }, govLoan: { balance: 1_000_00, firstPaymentWeek: 6 } });
     await rejoin(as);
     const r = await tick();
     expect(r.advances).toEqual([]);

@@ -2,14 +2,17 @@
 import { Fragment, useState } from 'react';
 import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
-import { rules, upgradeName } from '../catalog.ts';
+import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
 import { SETTINGS } from '../setting.ts';
 import type { Shelf } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Chev, Choice, Held, Kpi, Sec, SubNav, opens, useKept } from '../ui.tsx';
+import { Build } from './Build.tsx';
 import { Facility } from './Facility.tsx';
 import { AskRow, BuyWindow, SalesByPrice, StockRow, priceStep } from './Goods.tsx';
 import { Land } from './Land.tsx';
+import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
+import type { Goal } from './Quickstart.tsx';
 import { cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable } from './look.ts';
 import type { Period, Site } from './look.ts';
 
@@ -17,25 +20,30 @@ const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'] as const;
 export type OpsTab = (typeof TABS)[number];
 /** What is open first: a sub-tab, a building, and in either the row whose detail shows. Without them it is the sub-tab the player had open last. */
 export function Ops({ v, start, site, chosen }: { v: PlayerView; start?: OpsTab; site?: number; chosen?: string }) {
-  const [kept, setTab] = useKept<OpsTab>('ops', 'SITES'), [first, setFirst] = useState(start), [open, setOpen] = useState<number | null>(site ?? null), f = v.me.facilities.find((x) => x.id === open), tab = first ?? kept;
-  const go = (t: OpsTab) => { setFirst(undefined); setTab(t); };
+  const [kept, setTab] = useKept<OpsTab>('ops', 'SITES'), [first, setFirst] = useState(start), [open, setOpen] = useState<number | null>(site ?? null), f = v.me.facilities.find((x) => x.id === open), tab = first ?? kept, [plot, setPlot] = useState<number | null>(null);
+  const go = (t: OpsTab) => { setFirst(undefined); setPlot(null); setTab(t); };
   if (f) return <Facility key={f.id} v={v} f={f} chosen={chosen} back={() => setOpen(null)} />;
   return (
     <>
-      {tab === 'LAND' ? <Land v={v} chosen={chosen} openSite={setOpen} /> : <div className="body">
-        {tab === 'SITES' && <Sites v={v} openSite={setOpen} compare={() => go('COMPARE')} />}
+      {tab === 'LAND' ? <Land v={v} chosen={chosen} openSite={setOpen} build={(id) => { go('BUILD'); setPlot(id); }} /> : <div className="body">
+        {tab === 'SITES' && <Sites v={v} openSite={setOpen} compare={() => go('COMPARE')} build={() => go('BUILD')} />}
+        {tab === 'BUILD' && <Build key={plot ?? 'any'} v={v} plot={plot} chosen={chosen} done={() => go('SITES')} />}
         {tab === 'COMPARE' && <Compare v={v} openSite={setOpen} />}
         {tab === 'PRICES' && <Prices v={v} />}
         {tab === 'STOCK' && <Stock v={v} chosen={chosen} />}
       </div>}
-      <SubNav tabs={TABS} value={tab} set={go} off={['BUILD']} />
+      <SubNav tabs={TABS} value={tab} set={go} />
     </>
   );
 }
 
 // --- sites ----------------------------------------------------------------------------------
-function Sites({ v, openSite, compare }: { v: PlayerView; openSite: (id: number) => void; compare: () => void }) {
+function Sites({ v, openSite, compare, build }: { v: PlayerView; openSite: (id: number) => void; compare: () => void; build: () => void }) {
+  const [finishing, finish] = useState<Goal | null>(null);
   const { facilities: all, company: { load } } = v.me, live = all.filter(running), sum = (of: (f: Site) => number | null): number => all.reduce((a, f) => a + (of(f) ?? 0), 0);
+  // Buildings stand together by city and district.
+  const places = new Map<string, Site[]>();
+  for (const f of all) { const home = f.land?.district ?? entryOf(f.recipe)?.building.homeDistrict, at = `${cityOf(v, f.city)}${home ? ` · ${districtName(home)}` : ''}`; places.set(at, [...(places.get(at) ?? []), f]); }
   return (
     <>
       <div className="kpis">
@@ -44,24 +52,27 @@ function Sites({ v, openSite, compare }: { v: PlayerView; openSite: (id: number)
         <Kpi label="Employees" value={one(sum((f) => f.employees))} sub={`${count(sum((f) => f.hours))} h/wk`} />
         <Kpi label="CU load" value={`${count(load.total)}/${one(load.cap)}`} sub={`drag ${pct(load.adminRate)}`} tone={load.ratio > 1 ? 'amber' : ''} />
       </div>
-      {all.length > 0 && <div className="tw" style={{ paddingTop: 4 }}><table className="t">
+      <SourceBar v={v} />
+      {all.length > 0 && <div className="tw" style={{ paddingTop: 4, paddingBottom: 0 }}><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>
-        <tbody>{all.map((f) => {
-          const tag = siteTag(f), r = f.results.month, run = running(f);
+        <tbody>{[...places].map(([at, here]) => <Fragment key={at}><tr className="grp-row"><th scope="rowgroup" colSpan={3}>{at}</th><td colSpan={2}>{here.length} SITE{here.length === 1 ? '' : 'S'}</td></tr>{here.map((f) => {
+          const building = f.buildTicksLeft > 0, tag = building ? null : siteTag(f), r = f.results.month, run = running(f);
           return (
-            <tr key={f.id} className="tap" {...opens(() => openSite(f.id))}>
-              <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{productOf(f.recipe)} · {cityOf(v, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
-              <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil, 0) : '—'}</td>
-              <td className={failing(f) ? 'bad' : ''}>{condition(f)}</td>
-              <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? bare(r.contribution) : '—'}</td>
+            <Fragment key={f.id}><tr className={'tap' + (building ? ' open-below' : '')} {...opens(() => openSite(f.id))}>
+              <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{productOf(f.recipe)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+              <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? '' : run ? pct(f.lastUtil, 0) : '—'}</td>
+              <td className={failing(f) ? 'bad' : ''}>{building ? '' : condition(f)}</td>
+              <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</td>
               <td className="muted"><Chev /></td>
-            </tr>
+            </tr>{building && <tr className="under"><td colSpan={5}><SiteTimer v={v} f={f} finish={finish} /></td></tr>}</Fragment>
           );
-        })}</tbody>
+        })}</Fragment>)}</tbody>
       </table></div>}
-      {all.length === 0 && <div className="pad sub">No sites yet.</div>}
+      <BoostLines v={v} />
+      {all.length === 0 && <div className="pad sub">No sites yet. Build the first one, or order a survey under LAND to find good ground for it.</div>}
       <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {periodLabel(v, 'month')}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
-      <div className="acts"><button className="btn" disabled={all.length < 2} onClick={compare}>COMPARE P&L</button></div>
+      <div className="acts"><button className="btn pri" onClick={build}>+ BUILD</button><button className="btn" disabled={all.length < 2} onClick={compare}>COMPARE P&L</button></div>
+      {finishing && <FinishWindow goal={finishing} onClose={() => finish(null)} />}
     </>
   );
 }

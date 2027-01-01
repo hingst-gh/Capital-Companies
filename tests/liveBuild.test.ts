@@ -1,0 +1,267 @@
+/** Everything physical in the live app: what the windows for buildings, land, freight and the first days list from the server's answers, and when their buttons are off. */
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import { setCatalog } from '../src/live/catalog.ts';
+import type { Item } from '../src/live/consequences.ts';
+import { equipNow } from '../src/live/equip.ts';
+import { pct, usd } from '../src/live/format.ts';
+import { orderText, remember } from '../src/live/orders.ts';
+import * as P from '../src/live/physical.ts';
+import { effect, gateOf, payOf, preview } from '../src/live/preview.ts';
+import type { Ask } from '../src/live/preview.ts';
+import { Build, emptyPlots, usualSite } from '../src/live/screens/Build.tsx';
+import { Land } from '../src/live/screens/Land.tsx';
+import { Freight } from '../src/live/screens/Mkts.tsx';
+import { Ops } from '../src/live/screens/Ops.tsx';
+import { FinishWindow, withoutMachines } from '../src/live/screens/Quickstart.tsx';
+import { SiteWindow } from '../src/live/screens/siteWindows.tsx';
+import type { LiveState } from '../src/live/store.ts';
+import type { Catalog, OrderArgs, OrderName, PlayerView } from '../src/live/types.ts';
+import { WipeWindow } from '../src/live/Wipe.tsx';
+import { Acting, PayChoice } from '../src/live/window.tsx';
+import type { Acts } from '../src/live/window.tsx';
+import { catalogOf } from '../src/server/catalog.ts';
+import { ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
+import { PREVIEWS, orderEffect, runPreview, wrongArgs } from '../src/server/previews.ts';
+import { playerView } from '../src/server/views/index.ts';
+import { at, fresh } from './orderCases.ts';
+
+const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const draw = (x: ReactNode): string => renderToStaticMarkup(x);
+const view = (s: GameState): PlayerView => plain(playerView(s));
+/** What the server answers, as it does in `http/app.ts`. */
+function serve<R>(s: GameState, ask: Ask<R>): R {
+  const b = ask.body, c = E.cloneWorld(s);
+  if ('order' in b) { expect(readArgs(ORDER_TYPES[b.order], plain(b.args))).toEqual(plain(b.args)); return plain(orderEffect(ORDER_TYPES[b.order], c, b.args)) as R; }
+  const type = PREVIEWS[b.preview]; expect(wrongArgs(type, c, b.args)).toBeNull();
+  return plain(runPreview(type, c, plain(b.args))) as R;
+}
+const does = <N extends OrderName>(s: GameState, name: N, args: OrderArgs[N]) => serve(s, effect(name, args));
+const text = (items: Item[]): string => items.map((x) => ('label' in x ? `${x.label}: ${x.from === undefined ? '' : `${x.from} → `}${x.value}` : 'say' in x ? x.say : 'note' in x ? `${x.note} ${x.text}` : `[${x.head}]`)).join('\n');
+const line = (items: Item[], label: string): string => { const x = items.find((i) => 'label' in i && i.label.startsWith(label)); return x && 'label' in x ? x.value : `no line "${label}" in\n${text(items)}`; };
+const from = (items: Item[], label: string): string | undefined => { const x = items.find((i) => 'label' in i && i.label.startsWith(label)); return x && 'label' in x ? x.from : undefined; };
+/** Plain sentences, whole numbers, and "–" only for what the previews do not give. */
+const sound = (items: Item[], gaps: string[] = []): void => {
+  expect(text(items)).not.toMatch(/NaN|undefined|null|\[object|Infinity|n\/a|!/);
+  expect(items.flatMap((x) => ('label' in x && x.value === '–' ? [x.label] : []))).toEqual(gaps);
+};
+let rich: GameState, v: PlayerView, first: GameState;
+beforeAll(() => {
+  setCatalog(plain(catalogOf(E.worldOf(E.newGame(1))) as Catalog));
+  rich = fresh({ args: () => [] }); v = view(rich); first = E.newGame(3);
+});
+const siteOf = (s: GameState, id: ProductId) => view(s).me.facilities.find((f) => f.id === at(s, id).id)!;
+const T = Date.now(), HOUR = 3600e3;
+const state = (now: PlayerView = v, clock: object = {}): LiveState => ({ phase: 'playing', offset: 0, view: now, orders: [], refused: [], fresh: true, clock: { week: 7, status: 'open', ordersCloseAt: new Date(T + HOUR).toISOString(), resolvesAt: new Date(T + 2 * HOUR).toISOString(), serverTime: '', ...clock } } as unknown as LiveState);
+const acts = (s: LiveState): Acts => ({ s, ask: () => new Promise(() => {}), send: () => new Promise(() => {}), tell: () => {}, toFunding: () => {} });
+const inside = (x: ReactNode, s: LiveState = state()): string => draw(createElement(Acting, { value: acts(s) }, x));
+const button = (html: string, label: RegExp): string => [...html.matchAll(/<button[^>]*>(?:(?!<\/button>)[^])*/g)].map((m) => m[0]).find((b) => label.test(b.replace(/<[^>]*>/g, ''))) ?? `no button ${label}`;
+const confirmOf = (html: string): string => [...html.matchAll(/<button[^>]*class="btn (?:go|stop)"[^>]*>[^<]*/g)].at(-1)![0];
+
+describe('a new building', () => {
+  const args = { recipe: 'M17' as ProductId, city: 0, district: 'industrial' as const, tenure: 'buy' as const };
+  it('lists what it costs, what it earns and what the order does to cash and debt', () => {
+    const p = serve(rich, preview('build', args)), m = does(rich, 'build', args), load = v.me.company.load, items = P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load });
+    sound(items, ['Complexity load']);
+    expect(line(items, 'Paid now, in all')).toBe(usd(p.payNow)); expect(line(items, 'Opens')).toBe('4 weeks after work starts');
+    expect(from(items, 'Company cash')).toBe(usd(m.before.companyCash)); expect(line(items, 'Company cash')).toBe(usd(m.after!.companyCash));
+    expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.payNow);
+    expect(from(items, 'Complexity load')).toMatch(/^\d+ of /); expect(text(items)).toContain('The machines are ordered with it');
+    expect(text(P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: false, credit: 0, load }))).toContain('goes up without machines and makes nothing');
+    expect(P.buildStrip(p).map((c) => c[0])).toEqual(['Paid now', 'Takes', 'Profit', 'Return']);
+  });
+  it('shows dashes until the server has answered, and never a figure of its own', () => {
+    const items = P.buildLines(null, null, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load });
+    for (const label of ['Revenue', 'Paid now, in all', 'Company cash']) expect(line(items, label)).toBe('–');
+  });
+  it('rents the land without paying for it now', () => {
+    const p = serve(rich, preview('build', { ...args, tenure: 'rent' })), items = P.buildLines(p, null, { recipe: 'M17', tenure: 'rent', equip: true, credit: 0, load: v.me.company.load });
+    expect(text(items)).toContain('\nLand: rented\n'); expect(p.payNow).toBe(p.shell); expect(line(items, 'Land rent')).toBe(usd(-p.estimate.rent!));
+  });
+  it('says what is made and wanted in words', () => {
+    const shop = serve(rich, preview('build', { recipe: 'F18', city: 0 })), maker = serve(rich, preview('build', args)), name = v.cities[0].name;
+    for (const s of [P.demandText(shop, name), P.demandText(maker, name), P.makesText('M17'), P.makesText('F18')]) { expect(s).not.toMatch(/NaN|undefined|null|–|!/); expect(s.length).toBeGreaterThan(40); }
+    expect(shop.market.local ? P.demandText(shop, name) : `sells only to households in ${name}`).toContain(`households in ${name}`);
+    expect([P.supplyText(0.3), P.supplyText(-0.4), P.supplyText(0), P.supplyText(null)]).toEqual(['30% short', '40% over', 'in balance', '–']);
+  });
+  it('goes on a plot surveyed for it, never by itself on one surveyed for something else', () => {
+    const empty = emptyPlots(v); expect(empty.length).toBeGreaterThan(0);
+    const plot = { ...empty[0], city: 1, district: 'rural', find: { product: 'M1', name: 'Iron', grade: 1 } } as unknown as (typeof empty)[number], with1: PlayerView = { ...v, me: { ...v.me, land: { ...v.me.land, holdings: [plot] } } };
+    expect(usualSite(with1, 'M1', 1).plot).toBe(plot.use.id); expect(usualSite(with1, 'M17', 1).plot).toBeNull(); expect(usualSite(with1, 'M1', 0).plot).toBeNull();
+  });
+  it('waits for the answer before it can be ordered, and not at all while the company is frozen', () => {
+    const html = inside(createElement(Build, { v, chosen: 'M17', done: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('ORDER THEM');
+    const ice = { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true } } } as unknown as PlayerView;
+    for (const x of [createElement(Build, { v: ice, chosen: 'M17', done: () => {} }), createElement(SiteWindow, { v: ice, f: ice.me.facilities[0], act: { do: 'expand' }, onClose: () => {} })]) { const cold = inside(x, state(ice)); expect(cold).toContain('Your company is frozen.'); expect(confirmOf(cold)).toContain('disabled'); }
+  });
+  it('orders its machines once the server shows the building, one wish for one building', () => {
+    const had = v.me.facilities.map((f) => f.id), job = { recipe: 'M17', city: 0, want: 4, had }, old = v.me.facilities.find((f) => f.recipe === 'M17')!;
+    expect(equipNow([job], v)).toEqual({ ready: [], waiting: [job] });
+    const more = { ...v, me: { ...v.me, facilities: [...v.me.facilities, { ...old, id: 901, machineWant: 0, city: 0 }, { ...old, id: 902, machineWant: 0, city: 0 }] } } as PlayerView;
+    expect(equipNow([job, job, job], more)).toEqual({ ready: [{ id: 901, want: 4 }, { id: 902, want: 4 }], waiting: [job] });
+    expect(equipNow([{ ...job, city: 1 }], more).ready).toEqual([]);
+  });
+});
+
+describe('paying', () => {
+  it('never takes credit until the player agrees to the exact sum that is missing', () => {
+    const poor = E.cloneWorld(rich), cost = serve(rich, preview('build', { recipe: 'M17', city: 0 })).payNow!, move = poor.ledger.cash - Math.round(cost / 2);
+    E.post(poor.ledger, { cash: -move, revenue: move }, poor.cf, 'operating');
+    const p = serve(poor, preview('build', { recipe: 'M17', city: 0 })); expect(p.cashShort).toBeGreaterThan(0); expect(p.refusal).not.toBeNull();
+    const none = payOf(p, null); expect(none).toMatchObject({ short: p.cashShort, credit: 0, ready: false });
+    const yes = payOf(p, p.cashShort!); expect(yes).toMatchObject({ credit: p.cashShort, ready: true });
+    expect(payOf({ ...p, cashShort: p.cashShort! + 1 }, p.cashShort!).ready).toBe(false); // a dearer choice asks again
+    const m = does(poor, 'build', { recipe: 'M17', city: 0, credit: yes.credit }), items = P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: true, credit: yes.credit, load: v.me.company.load });
+    expect(line(items, 'of that, from the credit line')).toBe(usd(p.cashShort)); expect(m.after!.debt! - m.before.debt!).toBe(p.cashShort);
+  });
+  it('can buy a part of what Source Now finds with the cash there is', () => {
+    const pay = payOf({ cashShort: 500_00, creditAvailable: 0, canIssueBond: false }, null), html = inside(createElement(PayChoice, { pay, agree: () => {}, rate: 0.06, part: { on: true, set: () => {}, note: '$100 now' } }));
+    expect(html).toContain('Buy only what cash covers'); expect(html).toContain('only a part can be bought');
+  });
+});
+
+describe('what is done to a building', () => {
+  it('a level more: the price the server gives is the cash that goes', () => {
+    const f = siteOf(rich, 'M17'), m = does(rich, 'upgrade', { id: f.id }), items = P.expandLines(m, f, 0, v.me.company.load); expect(m.refusal).toBeNull();
+    sound(items, ['Weeks it takes', 'Complexity load']); expect([from(items, 'Level'), line(items, 'Level')]).toEqual([String(f.level), String(f.level + 1)]); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.upgrade);
+  });
+  it('automation: the next step, its price and what it saves', () => {
+    const f = siteOf(rich, 'M17'), m = does(rich, 'automate', { id: f.id }), items = P.automateLines(m, f, 0); expect(m.refusal).toBeNull();
+    sound(items, ['Weeks it takes']); expect(line(items, 'Automation')).toMatch(/^1 of \d+$/); expect(line(items, 'Work hours a unit takes')).toMatch(/^−\d/); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.automate);
+  });
+  it('upgrades: one more, one in the place of another, one taken out', () => {
+    const f = siteOf(rich, 'F18'), id = Object.keys(f.costs.features)[0] as OrderArgs['addFeature']['feature'], m = does(rich, 'addFeature', { id: f.id, feature: id }), items = P.upgradeLines(m, f, id, null, 0);
+    sound(items); expect(line(items, 'Price')).toBe(usd(f.costs.features[id] ?? null)); expect(line(items, 'Upgrade slots used')).toBe(`${f.upgrades.length + 1} of ${f.upgradeSlots}`); expect(text(items)).toContain('stays open');
+    const swap = P.upgradeLines(m, f, id, 'computerization', 0); expect(text(swap)).toMatch(/goes\. It stops working at once/); expect(line(swap, 'Upgrade slots used')).toBe(`${f.upgrades.length} of ${f.upgradeSlots}`);
+    sound(P.removeLines('computerization')); expect(line(P.removeLines('computerization'), 'You get for it')).toBe('$0');
+  });
+  it('selling it, or its weakest machine', () => {
+    const f = siteOf(rich, 'F18'), m = does(rich, 'divest', { id: f.id }), items = P.divestLines(m, f, null); expect(m.refusal).toBeNull();
+    sound(items); expect(line(items, 'It pays')).toBe(usd(f.costs.sale)); expect(m.after!.companyCash! - m.before.companyCash!).toBe(f.costs.sale);
+    expect(line(P.divestLines(null, { ...f, count: 10 }, 5), 'Sold')).toBe('5 of 10 buildings');
+    const g = siteOf(rich, 'M17'), sale = does(rich, 'sellMachine', { id: g.id }); expect(sale.refusal).toBeNull(); sound(P.sellMachineLines(sale, g)); expect(sale.after!.companyCash! - sale.before.companyCash!).toBe(g.machines!.resale);
+  });
+  it('a new deposit replaces the old one, better or worse', () => {
+    const f = siteOf(rich, 'M1'), m = does(rich, 'prospect', { id: f.id }), items = P.searchLines(m, f, 0, v.market.finds.M1); expect(m.refusal).toBeNull();
+    sound(items); expect(line(items, 'The search costs')).toBe(usd(f.costs.search)); expect(text(items)).toContain('better or worse');
+  });
+  it('a window for each, off until the server has answered', () => {
+    for (const act of [{ do: 'expand' }, { do: 'automate' }, { do: 'search' }, { do: 'sellMachine' }, { do: 'divest' }, { do: 'add', upgrade: 'computerization' }, { do: 'remove', upgrade: 'shipHome' }] as const) {
+      const html = inside(createElement(SiteWindow, { v, f: siteOf(rich, act.do === 'search' ? 'M1' : 'M17'), act, onClose: () => {} }));
+      expect(html, act.do).not.toMatch(/NaN|undefined|\[object/); expect(confirmOf(html), act.do).toContain('disabled'); expect(html).toContain('CANCEL');
+    }
+  });
+});
+
+describe('land', () => {
+  const clean = (): GameState => { const s = E.cloneWorld(rich); E.reviewSurvey(s); return s; };
+  it('a survey: each plot more is dearer, the whole round is one price', () => {
+    const s = clean(), ask = (plots: number) => serve(s, preview('survey', { city: 0, product: 'M1', plots })), [one, two, three] = [1, 2, 3].map(ask);
+    expect(two.cost! - one.cost!).toBeGreaterThan(one.cost!); expect(three.cost! - two.cost!).toBeGreaterThan(two.cost! - one.cost!);
+    const items = P.surveyLines(three, 'M1', 3, v.cities[0].climate ?? null, 0, v.market.finds.M1); sound(items);
+    expect(line(items, 'The round of 3 plots costs, in all')).toBe(usd(three.cost)); expect(line(items, 'Company cash afterwards')).toBe(usd(three.companyCashAfter)); expect(line(items, 'Finds across the realm now')).toContain('of a usual deposit');
+    expect(P.surveyStrip(three, 3)[0]).toEqual(['Costs', expect.any(String), '3 plots']);
+    const farm = P.surveyLines(serve(s, preview('survey', { city: 0, product: 'F1' })), 'F1', 1, v.cities[0].climate ?? null, 0); sound(farm); expect(line(farm, 'Harvest in this climate')).toMatch(/%$/);
+  });
+  it('holds to the limit the server gives, and orders nothing while finds wait for their review', () => {
+    const limit = view(clean()).me.land.survey.limit!, over = serve(clean(), preview('survey', { city: 0, product: 'M1', plots: limit + 1 })); expect(limit).toBeGreaterThan(1); expect(over.refusal).not.toBeNull();
+    expect(v.me.land.found.length).toBeGreaterThan(0); expect(v.me.land.survey.blocked).not.toBeNull();
+    const screen = inside(createElement(Land, { v, openSite: () => {}, build: () => {} })); expect(screen).toContain('REVIEW 1 FIND'); expect(screen).not.toContain('ORDER A SURVEY');
+    const free = view(clean()), html = inside(createElement(Land, { v: free, openSite: () => {}, build: () => {} }), state(free)); expect(button(html, /ORDER A SURVEY/)).not.toContain('disabled');
+    const busy = E.cloneWorld(clean()); expect(E.surveyLand(busy, 0, 'F1')).toBeNull(); const b = view(busy); expect(button(inside(createElement(Land, { v: b, openSite: () => {}, build: () => {} }), state(b)), /ORDER A SURVEY/)).toContain('disabled');
+  });
+  it('a review: buy or rent any, pass on the rest', () => {
+    const id = v.me.land.found[0].id, take = serve(rich, preview('review', { takes: [{ id, tenure: 'buy' }] })), pass = serve(rich, preview('review', { takes: [] }));
+    sound(P.reviewLines(take, 1, 0)); sound(P.reviewLines(pass, 0, 0)); expect(line(P.reviewLines(take, 1, 0), 'Land to buy')).toBe(usd(v.me.land.found[0].claimCost)); expect(line(P.reviewLines(pass, 0, 0), 'Land to buy')).toBe('$0');
+    expect([P.reviewLabel(0, 3), P.reviewLabel(1, 1), P.reviewLabel(3, 3), P.reviewLabel(2, 3)]).toEqual(['PASS ON ALL', 'TAKE IT', 'TAKE ALL 3', 'TAKE 2, PASS ON 1']);
+  });
+  it('the public list: a find another company passed on, settled when the week starts', () => {
+    const s = clean(), now = view(s), x = now.land.finds[0], f = { ...x, ...now.me.land.listed.find((y) => y.id === x.id)! };
+    for (const tenure of ['buy', 'rent'] as const) { const m = does(s, 'takeListed', { id: f.id, tenure }); expect(m.refusal).toBeNull(); const items = P.listedLines(m, f, tenure, 0); sound(items); expect(text(items)).toContain('settled when the week starts'); expect(m.before.companyCash! - m.after!.companyCash!).toBe(tenure === 'buy' ? f.claimCost : 0); }
+    const gone = does(s, 'takeListed', { id: 999_999, tenure: 'buy' }); expect(gone.refusal).not.toBeNull(); expect(gone.after).toBeNull();
+  });
+  it('asking a price for a plot, and giving one up', () => {
+    const h = emptyPlots(v)[0], p = serve(rich, preview('askForPlot', { id: h.use.id, price: 50_000_00 })), items = P.askLines(p, h.weeksLeft); expect(p.refusal).toBeNull(); sound(items); expect(line(items, 'Gain before tax')).toBe(usd(p.gain, true));
+    const up = P.giveUpLines(does(rich, 'sellPlot', { id: h.use.id }), h); sound(up); expect(line(up, 'Worth today')).toBe(usd(h.worth));
+  });
+  it('new land in a district', () => {
+    const args = { city: 0, district: 'downtown' as const, units: 5, tenure: 'buy' as const }, p = serve(rich, preview('land', args)), m = does(rich, 'buyPlot', args), items = P.landLines(p, m, 'buy', 0); sound(items);
+    expect(line(items, 'You pay')).toBe(usd(p.cost)); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost);
+  });
+  it('has a button for what an empty plot can do: a price only on bought land', () => {
+    const h = emptyPlots(v)[0], panel = (o: object): string => { const plot = { ...h, ...o }, now = { ...v, me: { ...v.me, land: { ...v.me.land, holdings: [plot] } } } as PlayerView; return inside(createElement(Land, { v: now, chosen: `empty${h.use.id}`, openSite: () => {}, build: () => {} })); };
+    const mine = panel({ bought: 5, rented: 0 }); for (const label of ['SELL TO CITY', 'SET A PRICE', 'BUILD ON IT']) expect(mine).toContain(label);
+    expect(panel({ bought: 5, rented: 0, ask: 100 })).toContain('TAKE OFF LIST');
+    const leased = panel({ bought: 0, rented: 5 }); expect(leased).toContain('END LEASE'); expect(leased).not.toContain('SET A PRICE');
+  });
+});
+
+describe('freight', () => {
+  it('a lane: what it costs and carries, and the fees it cannot tell', () => {
+    const p = serve(rich, preview('lane', { mode: 'air', a: 0, b: 2 })), m = does(rich, 'openLane', { mode: 'air', a: 0, b: 2 }), items = P.laneLines(p, m, 'air', 0, 0); expect(p.refusal).toBeNull(); sound(items, ['Fees you can expect']);
+    expect(line(items, 'You pay')).toBe(usd(p.cost)); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost); expect(line(items, 'Price against a truck')).toBe(pct(p.priceRatio, 0)); expect(from(P.laneLines(p, m, 'air', 2, 0), 'Size of the lane')).toBe('level 2');
+  });
+  it('a port or airfield, and closing what we have', () => {
+    const args = { kind: 'airport' as const, city: 1, levels: 2, tenure: 'buy' as const }, p = serve(rich, preview('terminal', args)), m = does(rich, 'openTerminal', args), items = P.terminalLines(p, m, { level: 0, levels: 2, tenure: 'buy', district: 'Outskirts', credit: 0 }); expect(p.refusal).toBeNull();
+    sound(items, ['Expected use of the new levels', 'Profit after tax, a week']); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost);
+    const t = v.me.freight.terminals[0], shut = does(rich, 'closeTerminal', { id: t.id }); expect(shut.after!.companyCash! - shut.before.companyCash!).toBe(t.saleValue); sound(P.closeLines(shut, 'terminal', t.saleValue));
+    sound(P.closeLines(does(rich, 'closeLane', { id: v.me.freight.lanes[0].id }), 'lane', null));
+  });
+  it('opens a lane only from a city with a working depot', () => {
+    const key = `${v.freight.routes[0].a}:${v.freight.routes[0].b}`, screen = (now: PlayerView) => inside(createElement(Freight, { v: now, open: () => {}, first: key })), none = { ...v, me: { ...v.me, facilities: v.me.facilities.filter((f) => f.recipe !== 'M28'), freight: { ...v.me.freight, lanes: [] } } } as PlayerView;
+    expect(button(screen(none), /OPEN AIR LANE/)).toContain('disabled'); expect(screen(none)).toContain('It takes a working');
+    expect(button(screen(v), /ADD A LEVEL|OPEN AIR LANE/)).not.toContain('disabled');
+  });
+});
+
+describe('the first days', () => {
+  const building = (left: number | null): GameState => { const s = E.cloneWorld(rich); at(s, 'F18').buildTicksLeft = 3; if (left !== null) s.founder!.welcomeUntil = s.tick + left; return s; };
+  it('finishes what is under way, for nothing, as long as the boost lasts', () => {
+    const s = building(5), now = view(s), f = now.me.facilities.find((x) => x.buildTicksLeft === 3)!, goal = { kind: 'building' as const, id: f.id, feature: null, name: 'Store' }, items = P.finishLines(serve(s, preview('finishNow', {})), goal); sound(items);
+    expect(line(items, 'It costs')).toBe('$0'); expect(line(items, 'It would take')).toBe('3 more weeks'); expect(line(items, 'Welcome boost left')).toBe('5 weeks'); expect(P.boostText(now.me.quickStart)!.head).toBe('Welcome boost · 5 weeks left');
+    const html = inside(createElement(Ops, { v: now, start: 'SITES' }), state(now)); expect(button(html, /FINISH NOW/)).not.toContain('disabled');
+  });
+  it('has no button once the boost is over, or while the work is only ordered', () => {
+    const over = view(building(0)); expect(P.boostOn(over.me.quickStart)).toBe(false); expect(P.boostText(over.me.quickStart)).toMatchObject({ head: null }); expect(inside(createElement(Ops, { v: over, start: 'SITES' }), state(over))).not.toContain('FINISH NOW');
+    const now = view(building(5)), id = now.me.facilities.find((x) => x.buildTicksLeft === 3)!.id, ordered = { ...now, me: { ...now.me, quickStart: { ...now.me.quickStart, finishNow: { ...now.me.quickStart.finishNow, items: [] } } } } as PlayerView;
+    const html = inside(createElement(Ops, { v: ordered, start: 'SITES' }), state(ordered)); expect(id).toBeGreaterThan(0); expect(html).toContain('Work starts next week. Then you can finish it at once.'); expect(html).not.toContain('>FINISH NOW');
+  });
+  it('happens at once, so not while the week is resolved', () => {
+    const now = view(building(5)), f = now.me.facilities.find((x) => x.buildTicksLeft === 3)!, closed = state(now, { status: 'closed', ordersCloseAt: new Date(T - HOUR).toISOString() }); expect(gateOf(closed, T, true).block).not.toBeNull();
+    expect(confirmOf(inside(createElement(FinishWindow, { goal: { kind: 'building', id: f.id, feature: null, name: 'Store' }, onClose: () => {} }), closed))).toContain('disabled');
+  });
+  it('sources now: what is short, what it costs and what is left of the boost', () => {
+    const s = E.cloneWorld(rich); s.founder!.welcomeUntil = s.tick + 5; at(s, 'M17').machineWant = 6;
+    const p = serve(s, preview('sourceNow', {})), items = P.sourceLines(p, 5, false); sound(items); expect(p.lines.length).toBeGreaterThan(0);
+    expect(line(items, 'Extra for speed')).toBe('$0 during the welcome boost'); expect(p.premium).toBe(0); expect(line(items, 'In all')).toBe(usd(p.total)); expect(line(items, 'Welcome boost left')).toBe('5 weeks'); expect(P.sourceLabel(p)).toBe(`BUY NOW · ${usd(p.total)}`);
+    s.founder!.welcomeUntil = s.tick; const later = P.sourceLines(serve(s, preview('sourceNow', {})), 0, false); expect(line(later, 'Extra for speed')).not.toContain('boost'); expect(text(later)).toContain('uses up Source Now');
+    for (const t of [P.foundText(p), P.lackText(p)]) expect(t).not.toMatch(/NaN|undefined|!/);
+  });
+  it('points out a building that makes nothing for want of machines', () => {
+    const s = E.cloneWorld(rich), f = at(s, 'M17'); f.machines = []; f.machineWant = 0; const now = view(s); expect(withoutMachines(now).map((x) => x.id)).toContain(f.id);
+    expect(inside(createElement(Ops, { v: now, start: 'SITES' }), state(now))).toContain('has no machines on order, so it makes nothing.');
+  });
+  it('starts a new founder on an empty list with a way to build', () => {
+    const now = view(first), html = inside(createElement(Ops, { v: now, start: 'SITES' }), state(now)); expect(now.me.facilities).toEqual([]); expect(html).toContain('Build the first one'); expect(button(html, /\+ BUILD/)).not.toContain('disabled'); expect(html).not.toContain('SOURCE NOW');
+  });
+});
+
+describe('the order list', () => {
+  it('still names a building that a waiting order sells, and one that was only ordered', () => {
+    const f = v.me.facilities[0], without = { ...v, me: { ...v.me, facilities: v.me.facilities.slice(1) } } as PlayerView;
+    remember(v); expect(orderText('divest', { id: f.id }, without)).toBe(orderText('divest', { id: f.id }, v)); expect(orderText('setMachineWant', { id: 1e12 + 3000, want: 2 }, v)).toBe('Machines at a new building: 2');
+  });
+});
+
+describe('starting over', () => {
+  it('lists what goes, and wants the name letter for letter', () => {
+    const p = serve(rich, preview('wipe', {})), steps = P.wipeSteps(p); expect(steps).toHaveLength(4); expect(steps.flat().join(' ')).not.toMatch(/NaN|undefined|null|–|!/);
+    expect(p.refusal).toBeNull(); expect(P.wipeMissing(p, '')).toMatch(/^Type the name/); expect(P.wipeMissing(p, p.company.toLowerCase())).toMatch(/not the name/); expect(P.wipeMissing(p, p.company)).toBeNull();
+    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills');
+  });
+});

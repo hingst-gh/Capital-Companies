@@ -20,8 +20,8 @@ export type CompanySummary = PlayerView['companies'][number];
 export type CompanyStatements = Extract<ReturnType<typeof companyStatements>, { code?: undefined }>;
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];
-/** What happened to the asker's company while they were away. Null outside that time and the first week back. */
-export type AbsenceView = NonNullable<PlayerView['me']['absence']>;
+/** What happened to the asker's company while they were away. These fields of `company` are there only in that time and in the first week back. */
+export type AbsenceView = Required<Pick<OwnView['company'], 'frozenSinceWeek' | 'resumesInWeek' | 'findsReleased' | 'debtsReplaced' | 'paidWhileAway' | 'holdingsSold' | 'govLoan'>>;
 /** What was sold of each product in the last closed month, and by whom. */
 export type MarketView = PlayerView['market'];
 

@@ -28,6 +28,7 @@ const BAD = /NaN|undefined|\bnull\b|\[object|Infinity|n\/a%/;
 /** Every screen, closed and with each of its details open, by name. */
 function everything(v: PlayerView): Record<string, string> {
   const out: Record<string, string> = {}, ops = (name: string, o: object) => { out[`OPS ${name}`] = draw(createElement(Ops, { v, ...o })); }, me = (name: string, o: object) => { out[`ME ${name}`] = draw(createElement(Me, { v, notes: true, ...o })); };
+  for (const recipe of [null, 'F1', 'M17', 'F18', 'M1']) ops(`BUILD ${recipe ?? ''}`, { start: 'BUILD', ...(recipe ? { chosen: recipe } : {}) });
   for (const start of ['SITES', 'COMPARE', 'LAND', 'PRICES', 'STOCK'] as const) ops(start, { start });
   for (const f of v.me.facilities) for (const chosen of [undefined, 'machines', 'out', ...v.me.buying.find((b) => b.building === f.recipe)!.inputs.map((i) => i.product)]) ops(`building ${f.id} ${chosen ?? ''}`, { site: f.id, chosen });
   for (const b of v.me.buying) for (const i of b.inputs) ops(`STOCK ${b.building} ${i.product}`, { start: 'STOCK', chosen: `${b.building} ${i.product}` });
@@ -143,11 +144,13 @@ describe('the OPS, ME and FUNDING screens', () => {
     finally { setCatalog(catalog); }
   });
 
-  it('offer nothing that would send an order', () => {
-    for (const html of Object.values(everything(rich))) {
-      expect(html).not.toContain('class="step" aria-label="Raise');
-      for (const [, attributes, label] of html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)) if (/^(BUY|SELL|BUILD|BORROW|REPAY|ENROLL|CLOSE COMPANY)/.test(label)) expect(attributes, label).toContain('disabled');
-    }
+  it('do nothing by themselves: money, ownership and everything physical go through a window', () => {
+    const all = everything(rich);
+    // Without the server's answer the one button that spends money stays off.
+    for (const [, attributes, label] of all['OPS BUILD M17'].matchAll(/<button([^>]*class="btn go"[^>]*)>([^<]*)/g)) expect(attributes, label).toContain('disabled');
+    for (const [name, html] of Object.entries(all)) if (!name.startsWith('OPS')) expect(html.includes('role="dialog"'), name).toBe(false);
+    for (const label of ['BORROW', 'REPAY', 'ISSUE BOND', 'DIVIDEND', 'BUY BACK', 'PUT CASH IN']) expect(all['FUNDING ']).toContain(`>${label}</button>`);
+    expect(Object.values(all).join('')).not.toMatch(/comes? with (a later|the next) update/);
   });
 
   it('open a company\'s figures only where the app has such a page', () => {

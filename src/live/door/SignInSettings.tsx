@@ -3,26 +3,24 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Client } from '../client.ts';
 import type { Account } from '../types.ts';
-import { sayAdd } from './AddFingerprint.tsx';
 import { canAddPasskey, createAuth } from './auth.ts';
 import type { Passkey } from './auth.ts';
 import { loadDevice, saveDevice } from './device.ts';
 import { Chevron, useInfo, useNow } from './parts.tsx';
-import { keyNote, sayDoor } from './rules.ts';
+import { googleRow, keyNote, sayAdd, sayDoor } from './rules.ts';
 
 const Row = ({ name, note, children }: { name: string; note: ReactNode; children?: ReactNode }) => <div className="row"><span><b>{name}</b><small>{note}</small></span>{children}</div>;
 
-export function SignInSettings({ client, account, said, dev, remember, setRemember, signOut, signOutEverywhere, back }: {
+export function SignInSettings({ client, account, said, dev, remember, setRemember, signOut, signOutEverywhere, unlinkGoogle, back }: {
   client: Client; account: Account | null; /** What went wrong. */ said: string; /** The test account that is playing, on a development server. */ dev: string | null;
-  remember: boolean; setRemember: (on: boolean) => void; signOut: () => void; /** Asks first. */ signOutEverywhere: () => void; back: () => void;
+  remember: boolean; setRemember: (on: boolean) => void; signOut: () => void; /** Asks first. */ signOutEverywhere: () => void; /** Asks first. */ unlinkGoogle: () => void; back: () => void;
 }) {
   const info = useInfo(client), auth = createAuth(client), now = useNow(), on = !dev && !!info?.methods?.includes('passkey');
   const [keys, setKeys] = useState<Passkey[] | null>(null), [able, setAble] = useState(false), [mine, setMine] = useState(() => loadDevice().passkey), [refusal, setRefusal] = useState(''), [busy, setBusy] = useState(false);
   const attempt = async (work: () => Promise<void>, say = sayDoor) => { setBusy(true); setRefusal(''); try { await work(); setKeys(await auth.passkeys()); } catch (e) { setRefusal(say(e)); } setBusy(false); };
   const hold = (id: string | null) => { saveDevice({ passkey: id }); setMine(id); };
   useEffect(() => { if (on) { void attempt(async () => {}); void canAddPasskey().then(setAble); } }, [on]);
-  /** Not a part of the account today. Once the server sends it, null means that no Google account is linked. */
-  const google = (account as (Account & { google?: string | null }) | null)?.google;
+  const google = dev ? null : googleRow(account, !!info?.methods?.includes('google'));
   const here = keys?.find((k) => k.id === mine), sorted = keys && [...(here ? [here] : []), ...keys.filter((k) => k !== here)], trouble = refusal || said;
   return (
     <div className="door-set">
@@ -31,7 +29,7 @@ export function SignInSettings({ client, account, said, dev, remember, setRememb
         {trouble && <p className="wrong" role="alert">{trouble}</p>}
         <h2>ACCOUNT</h2>
         <Row name={dev ? 'Test account' : 'Email'} note={dev ?? account?.email ?? (account ? 'none' : 'loading')} />
-        {google !== undefined && <Row name="Google" note={google === null ? 'not linked' : `linked, ${google}`} />}
+        {google && <Row name="Google" note={google.note}>{google.act && <button disabled={busy} aria-label={google.act === 'LINK' ? 'Link Google' : 'Unlink Google'} onClick={() => { if (google.act === 'LINK') location.href = auth.googleAddress(remember); else unlinkGoogle(); }}>{google.act}</button>}</Row>}
         {on && <>
           <h2>FINGERPRINT OR FACE SIGN-IN</h2>
           {sorted?.map((k) => <Row key={k.id} name={k === here ? 'This device' : 'Another device'} note={keyNote(k, now)}><button disabled={busy} aria-label={`Remove ${k === here ? 'this device' : `another device, ${keyNote(k, now)}`}`} onClick={() => void attempt(async () => { await auth.removePasskey(k.id); if (k === here) hold(null); })}>REMOVE</button></Row>)}

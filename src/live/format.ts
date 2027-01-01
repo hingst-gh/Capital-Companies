@@ -33,6 +33,8 @@ export function pct(x: Figure, d = 1, plus = false): string {
 }
 /** Without a decimal that says nothing: 30%, not 30.0%. */
 export const clean = (text: string): string => text.replace(/\.0(?=%)/, '');
+/** A part that may move by very little: one decimal, or two when the player asked for exact numbers. */
+export const fine = (x: Figure, plus = false): string => (!exact && ok(x) && x !== 0 && Math.abs(x) < 0.0005 ? 'under 0.1%' : pct(x, exact ? 2 : 1, plus));
 /** A yearly rate as it is written in a contract: 6.3% or 6.27%. */
 export const rate = (x: Figure): string => (ok(x) && Math.round(x * 1e4) % 10 !== 0 ? pct(x, 2) : pct(x));
 export const count = (x: Figure): string => (ok(x) ? Math.round(x).toLocaleString('en-US') : NONE);
@@ -44,7 +46,7 @@ export const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', '
 export const gradeTone = (name: string): string => (['AAA', 'AA', 'A'].includes(name) ? 'good' : name === 'BBB' ? '' : name === 'BB' ? 'amber' : 'bad');
 /** A real time where the player is: "18:00", or "Sat 18:00" on another day than `now`. */
 export function timeOfDay(at: number, now: number): string {
-  const t = new Date(at), time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const t = new Date(Math.round(at / 60_000) * 60_000), time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return t.toDateString() === new Date(now).toDateString() ? time : `${t.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 

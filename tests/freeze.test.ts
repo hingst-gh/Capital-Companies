@@ -8,6 +8,8 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { recordTick } from '../src/ops/record.ts';
 import { meView } from '../src/server/views/index.ts';
+import type { AbsenceView } from '../src/shared/api.ts';
+import { readFrozen } from '../src/live/frozen.ts';
 import { byName, copy, packed, pair, week } from './freezeWorld.ts';
 
 let start: GameState;
@@ -296,18 +298,20 @@ describe('two at once, records and saves', () => {
     const events = recordTick(s).events.filter((e) => e.kind === 'advance');
     expect(events).toContainEqual({ kind: 'advance', tick: s.tick, company: 'c1', why: 'debts', amount: s.absence!.replaced.reduce((a, d) => a + d.amount, 0) });
     expect(events.some((e) => e.kind === 'advance' && e.why === 'terminals')).toBe(true);
-    const v = meView(s).absence!;
+    const v = meView(s).company as AbsenceView;
     expect(v).toMatchObject({ frozenSinceWeek: s.tick, resumesInWeek: s.tick + 1, govLoan: { balance: owed(s), firstPaymentWeek: s.tick + 5 } });
     expect(v.debtsReplaced.total! + v.paidWhileAway.total!).toBe(owed(s));
     expect(v.holdingsSold.personal.items).toHaveLength(3);
-    expect([Object.keys(v), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
+    // The browser app finds all of it under these names.
+    expect(readFrozen(v)).toMatchObject({ mode: 'frozen', sinceWeek: s.tick, debts: { total: v.debtsReplaced.total }, paid: { total: v.paidWhileAway.total }, loan: { balance: owed(s), firstWeek: s.tick + 5 }, sold: { personal: { total: v.holdingsSold.personal.total } } });
+    expect([Object.keys(v).filter((k) => !['frozen', 'id', 'load', 'name', 'rating', 'rejoining'].includes(k)), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
       'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
     wake(s);
     const back = s.tick;
     week(s);
-    expect(meView(s).absence).toMatchObject({ resumesInWeek: back + 1, govLoan: { firstPaymentWeek: back + 5 } });
+    expect(meView(s).company).toMatchObject({ resumesInWeek: back + 1, govLoan: { firstPaymentWeek: back + 5 } });
     week(s);
-    expect(meView(s).absence).toBeNull();
+    expect(Object.keys(meView(s).company).sort()).toEqual(['frozen', 'id', 'load', 'name', 'rating', 'rejoining']);
     week(s, 2);
     const due = owed(s);
     week(s);

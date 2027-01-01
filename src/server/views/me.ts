@@ -301,8 +301,9 @@ export function meView(company: GameState, published: GameState = company, rejoi
       frozen: !!published.frozen,
       /** They have rejoined: when it goes on, if that is known. */
       rejoining: published.frozen && rejoining ? { resumesAt: rejoining.resumesAt } : null,
+      /** What happened meanwhile, while it is frozen and in the first week back. Otherwise these fields are not there. */
+      ...absenceView(published),
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
-    absence: absenceView(published),
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
     money: moneyView(c),
     quickStart: quickStartView(E.cloneWorld(published)),

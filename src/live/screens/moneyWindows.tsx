@@ -1,7 +1,7 @@
 /** The windows of FUNDING and of moving money between the founder and the company. The controls and words are the sandbox's (`src/app/Funding.tsx`), the figures the server's. */
 import { useState } from 'react';
 import { gradeAt, gradePlace, rules } from '../catalog.ts';
-import { bondCallLines, bondIssueLines, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
+import { bondCallLines, bondIssueLines, bondIssueMissing, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
 import { YEAR_WEEKS, gradeTone, many, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { effect, emptyRefusal, isEffect, niceStep, orEffect, preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
@@ -63,7 +63,7 @@ export function BondWindow({ v, notes, onClose, done }: Base & { notes: boolean 
   const n = typed ?? (q ? Math.min(200_000, top) : 0), p = useAsk(!q || !probe.current ? 'soon' : n > 0 ? preview('bondIssue', { amount: n * 100, years, coupon: floor + extra / 10_000, mode }) : null), x = p.figures;
   const advice = `The credit line costs ${pct(f.rate)} and can be repaid any week, but its rate moves with the rating.${x ? ` This bond costs ${rate(x.order.couponBp / 10_000)} for ${years} years, plus the selling fee, and leaves the line free for a bad month.` : ''}`;
   return (
-    <ActionWindow title="Issue a bond" cue={`rated ${f.gradeName}`} onClose={onClose} done={done} answer={following(probe, p)} missing={q && n <= 0 ? ENTER : null} strip={<Strip cells={bondIssueStrip(x, f.provisional)} />}
+    <ActionWindow title="Issue a bond" cue={`rated ${f.gradeName}`} onClose={onClose} done={done} answer={following(probe, p)} missing={q && n <= 0 ? ENTER : p.current ? bondIssueMissing(x) : null} strip={<Strip cells={bondIssueStrip(x, f.provisional)} />}
       label={`OFFER ${usd(n * 100)} BOND`} order={{ name: 'issueBond', args: x?.order ?? { face: n * 100, termTicks: years * YEAR_WEEKS, couponBp: 0, mode } }}>
       <Stepper label="Amount" note={`steps of ${dollars(lot)}, from ${dollars(least)}`} off={!q} value={n} set={setTyped} step={n >= 1_000_000 ? 100_000 : 10_000} show={dollars} width={90} />
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={terms.map((t) => [t, `${t} YEARS`])} /></Setting>

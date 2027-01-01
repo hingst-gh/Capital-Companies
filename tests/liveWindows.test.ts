@@ -229,6 +229,11 @@ describe('the consequences, from the real previews', () => {
     const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
     expect(p.refusal).toBeNull(); expect(text(items)).toMatch(/sold when the next week starts: to household savings first, then to other players/);
     expect([line(items, 'Cash the company gets'), line(items, 'Selling fee'), line(items, 'Household savings can take')]).toEqual([usd(p.cash), usd(-p.fee), usd(p.canTake)]); expect(line(items, 'Debt afterwards')).toBe(`${usd(p.debtAfter)} of ${usd(p.debtCapAfter)} allowed`);
+    // Past what the rating allows it cannot be offered. What household savings leave, other companies may still buy.
+    const none = { ...p, sells: 0, buys: 0, soldInFull: false, why: 'Investors have no more money for new issues this week.' }, past = { ...none, debtAfter: p.debtCapAfter + 1_00 };
+    for (const x of [p, none, { ...past, refusal: 'No' }, { ...p, debtAfter: p.debtCapAfter }]) expect(C.bondIssueMissing(x)).toBeNull(); expect(C.bondIssueMissing(past)).toMatch(/^The company owes .* and its rating allows/);
+    expect(C.bondIssueLines(none, false)).toContainEqual({ note: 'Household savings would take none of this.', text: "It sells only if other companies' automatic bond orders buy it." }); expect(text(C.bondIssueLines(none, false))).not.toContain('Other players may buy the rest');
+    expect(text(C.bondIssueLines({ ...none, buys: 50_000_00 }, false))).toContain('take only $50,000 of this'); for (const x of [p, past]) expect(text(C.bondIssueLines(x, false))).not.toContain('It sells only if');
     expect(readArgs(ORDER_TYPES.issueBond, p.order as unknown as Args)).toEqual(p.order);
   });
   it('a bond paid back early, one sold, and an offer taken back', () => {

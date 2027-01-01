@@ -51,7 +51,8 @@ export function bondIssueLines(p: Figures<'bondIssue'> | null, young: boolean): 
     you("It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone."),
     row('Household savings can take, at most', of(p, (x) => x.canTake, usd)),
     row('Household savings buy', of(p, (x) => x.buys, (n) => (n <= 0 ? 'none of it' : p!.soldInFull ? `${usd(n)}, all of it` : `${usd(n)} of ${usd(face)}`)), { kind: 'b', tone: p ? (p.soldInFull ? 'good' : 'amber') : undefined }),
-    p && !p.soldInFull && p.why && you(`${p.why} Other players may buy the rest. What nobody takes stays on offer until you withdraw it.`),
+    p && p.sells > 0 && !p.soldInFull && p.why && you(`${p.why} Other players may buy the rest. What nobody takes stays on offer until you withdraw it.`),
+    p && unsold(p),
     row(`Selling fee${fee === undefined ? '' : `, ${pct(fee)}`}`, of(p, (x) => -x.fee, usd)), row('Cash the company gets, next week', of(p, (x) => x.cash, usd), { kind: 'b' }),
     row(p ? `Interest, every ${p.paymentWeeks} weeks` : 'Interest', of(p, (x) => x.perPayment, usd)), row('Paid back in full', of(p, (x) => x.sells, (n) => `${usd(n)} in ${monthYear(p!.repaidTick)}`)),
     row('Debt afterwards', of(p, (x) => x.debtAfter, (n) => `${usd(n)} of ${usd(p!.debtCapAfter)} allowed`), { tone: tone(p !== null && p.debtAfter > p.debtCapAfter, 'bad') }),
@@ -60,6 +61,12 @@ export function bondIssueLines(p: Figures<'bondIssue'> | null, young: boolean): 
       { tone: tone(p !== null && !young && p.nextWith !== p.grade && p.nextWithout !== p.nextWith, 'amber') }),
   );
 }
+/** Why a bond cannot be offered now, or null: the company owes more than its rating allows. The server would take the offer, and leave it standing. */
+export const bondIssueMissing = (p: Figures<'bondIssue'> | null): string | null => (!p || p.refusal !== null || p.debtAfter <= p.debtCapAfter ? null : `The company owes ${usd(p.debtAfter)}, and its rating allows ${usd(p.debtCapAfter)}. Pay some of it back first.`);
+/** When household savings alone would not buy it. The companies of other players still may, so it can be offered all the same. */
+const unsold = (p: Figures<'bondIssue'>): Item | null => (p.sells > 0 || bondIssueMissing(p) !== null ? null : p.buys > 0
+  ? { note: `Household savings would take only ${usd(p.buys)} of this.`, text: "It sells only if other companies' automatic bond orders buy the rest." }
+  : { note: 'Household savings would take none of this.', text: "It sells only if other companies' automatic bond orders buy it." });
 export function bondCallLines(p: Figures<'bondCall'> | null, r: Funding['borrowed'][number]): Item[] {
   return list(
     r.next && row('Next payment', `${usd(r.next.amount)} in ${r.next.weeks} wk`), r.weeksLeft !== null && row('Otherwise paid back in', timeLeft(r.weeksLeft)),

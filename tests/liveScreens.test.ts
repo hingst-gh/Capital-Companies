@@ -8,11 +8,14 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { Client } from '../src/live/client.ts';
 import { createClient, LiveError } from '../src/live/client.ts';
-import { setCatalog } from '../src/live/catalog.ts';
+import { industryName, setCatalog } from '../src/live/catalog.ts';
 import { lastClose, monthOf, monthYear } from '../src/live/figures.tsx';
 import { GLOSSARY } from '../src/live/glossary.ts';
-import { CompanyPage, sayStatements, StatementTab } from '../src/live/screens/Company.tsx';
-import { Fin } from '../src/live/screens/Fin.tsx';
+import { CompanyPage, LineNote, noteOf, sayStatements, StatementTab } from '../src/live/screens/Company.tsx';
+import { Fin, LinePanel, partsOf, periodOf } from '../src/live/screens/Fin.tsx';
+import type { Jump } from '../src/live/screens/Fin.tsx';
+import { INDUSTRIES } from '../src/live/screens/look.ts';
+import { Brief } from '../src/live/Brief.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import * as screens from '../src/live/screens/Mkts.tsx';
 import type { CompanyStatements, PlayerView } from '../src/live/types.ts';
@@ -35,6 +38,7 @@ const fin = (v: PlayerView, prefs: Partial<Prefs> = {}): string => shown(createE
 const mkts = (v: PlayerView, start: 'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'): string => shown(createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client, start }), start);
 const page = (v: PlayerView, id: string, prefs: Partial<Prefs> = {}): string => shown(createElement(CompanyPage, { v, id, from: 'RIVALS', back: nothing, prefs: { ...PREFS, ...prefs }, setPrefs: nothing, client }), id);
 
+const linePanel = (v: PlayerView, line: string, by: 'building' | 'product', go: (to: Jump) => void) => LinePanel({ line, by, parts: partsOf(v, line, 'month', by, periodOf(v, 'month', 'prior')), setBy: nothing, go, onClose: nothing });
 /** Every screen and sub-tab, every panel a row can open, and every company's page both ways. */
 function everything(v: PlayerView): void {
   for (const tab of ['IS', 'BS', 'CF', 'FUNDING', 'TAX']) for (const report of ['month', 'quarter', 'year'] as const) for (const versus of ['prior', 't12m', 'yoy'] as const) fin(v, { fin: tab, report, versus });
@@ -105,8 +109,31 @@ describe('the figure screens', () => {
   });
   it('say what a statement line is made of, from the results of the buildings', () => {
     const text = shown(createElement(Fin, { v: at[60], prefs: PREFS, setPrefs: nothing, first: 'Wages' }), 'Wages');
-    expect(text).toContain('Finance parallel · Wages');
+    expect(text).toContain('What makes up Wages');
     expect(text).toContain(`${RECIPES.M17.facilityName} L1`);
+  });
+  it('lead from a part of a line to the building, the product or the page it is about', () => {
+    const went: unknown[] = [], v = sent(playerView(fresh({ args: () => [] }))), tap = (line: string, partsBy: 'building' | 'product', n = 0): void => {
+      let to: (() => void) | undefined, seen = 0;
+      const look = (x: unknown): void => { if (Array.isArray(x)) return x.forEach(look); const e = x as { type?: unknown; props?: { className?: string; onClick?: () => void; children?: unknown } } | null; if (!e || typeof e !== 'object' || !e.props) return; if (e.type === 'button' && e.props.className === 'drv' && seen++ === n) to = e.props.onClick; look(e.props.children); };
+      look(linePanel(v, line, partsBy, (x) => went.push(x))); expect(to, line).toBeDefined(); to!();
+    };
+    tap('Revenue', 'building'); tap('Revenue', 'product'); tap('Inventory', 'building'); tap('Credit line', 'building');
+    expect(went).toEqual([{ site: expect.any(Number) }, { product: expect.any(String) }, { ops: 'STOCK' }, { fin: 'FUNDING' }]);
+    expect(v.me.facilities.map((f) => f.id)).toContain((went[0] as { site: number }).site); expect(v.market.products).toHaveProperty((went[1] as { product: string }).product);
+    // And the place opens there.
+    expect(shown(createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client, product: 'M17' }), 'M17')).toContain('Made from');
+  });
+  it('show the switch for notes only where there are notes, and hide them all with it', () => {
+    const v = at[60], read = "CFO'S READ";
+    for (const tab of ['IS', 'BS', 'CF']) { expect(fin(v, { fin: tab }).includes('EXEC NOTES'), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab }).includes(read), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab, notes: false }), tab).not.toContain(read); }
+    const brief = (notes: boolean): string => shown(createElement(Brief, { v, prefs: { ...PREFS, notes }, setPrefs: nothing }), 'BRIEF');
+    expect(brief(true)).toContain(read); expect(brief(false)).toContain('EXEC NOTES'); expect(brief(false)).not.toContain(read);
+  });
+  it('have buttons for the industries that do not read like a tab', () => {
+    expect(INDUSTRIES.map(([id]) => id).sort()).toEqual([...new Set(ALL_PRODUCT_IDS.map((id) => RECIPES[id].domain as string))].sort());
+    for (const [, label] of INDUSTRIES) expect(['BRIEF', 'OPS', 'MKTS', 'FIN', 'ME']).not.toContain(label);
+    expect(INDUSTRIES.find(([id]) => id === 'FINANCIAL_SERVICES')![1]).toBe(industryName('FINANCIAL_SERVICES').toUpperCase());
   });
   it('take what the owners were paid out of the books exactly', () => {
     const s = fresh({ args: () => [] }), before = s.ledger.dividends;
@@ -145,6 +172,16 @@ describe('the company page', () => {
       }
     }
   });
+  it('explains every line of a statement as FIN does', () => {
+    const v = at[60], c = listed(v)[0], st = sent(companyStatements(E.worldOf(game), game, c.id)) as CompanyStatements, s = c.summary!, b = { now: s.current!, before: s.prior, priorYear: s.prior, young: false, sinceFounding: false };
+    for (const tab of ['INCOME', 'BALANCE', 'CASH FLOW'] as const) {
+      const html = renderToStaticMarkup(createElement(StatementTab, { tab, st, s, b, line: tab === 'INCOME' ? 'Net profit' : null, explain: nothing })), rows = html.match(/<tr[^>]*><th scope="row"/g)!;
+      expect(rows.length, tab).toBeGreaterThan(3); for (const row of rows) expect(row, tab).toContain('tap'); if (tab === 'INCOME') expect(html).toMatch(/<tr class="tap sel b"/);
+    }
+    expect([noteOf('Net profit'), noteOf('Operating profit'), noteOf('Bonds and interest')]).toEqual([GLOSSARY['Net income'], GLOSSARY['Operating profit (EBIT)'], GLOSSARY['Bonds and interest owed']]);
+    for (const line of ['Income from bonds held', 'Surveys and finds', 'Paid above asset value', 'Takeover loan', 'Government absence loan', 'Bonds of other companies', 'Freight']) expect(noteOf(line), line).toBeTruthy();
+    expect(shown(createElement(LineNote, { line: 'Net profit', onClose: nothing }), 'note')).toContain(GLOSSARY['Net income']);
+  });
   it('asks for the statements by the company, and says in a plain sentence why there are none', async () => {
     const asked: string[] = [], answer = (status: number, body: unknown) => createClient({ base: 'http://game', fetch: (async (url: string) => { asked.push(url); return new Response(JSON.stringify(body), { status }); }) as unknown as typeof fetch });
     const refused = async (status: number, code: string, message: string) => sayStatements(await answer(status, { error: { code, message } }).statements('c2').then(() => null, (e: unknown) => e));
@@ -166,6 +203,9 @@ describe('words and dates', () => {
   });
   it('explains each statement line as the sandbox does, without numbers of the rules', () => {
     const plain = (t: string): string => t.replace('spread over 20 years', 'spread over their life').replace('within 12 weeks', 'within the weeks of grace');
-    expect(GLOSSARY).toEqual(Object.fromEntries(Object.entries(SANDBOX_GLOSSARY).map(([k, t]) => [k, plain(t)])));
+    expect(GLOSSARY).toMatchObject(Object.fromEntries(Object.entries(SANDBOX_GLOSSARY).map(([k, t]) => [k, plain(t)])));
+    // And the lines that the sandbox leaves without a note.
+    expect(Object.keys(GLOSSARY).filter((k) => !(k in SANDBOX_GLOSSARY))).toEqual(['Freight', 'Income from bonds held', 'Surveys and finds', 'Paid above asset value', 'Bonds of other companies', 'Takeover loan', 'Government absence loan', 'EBITDA', 'Profit per share', 'Dividends paid', 'Cash at the end']);
+    for (const t of Object.values(GLOSSARY)) expect(t).not.toMatch(/\d/);
   });
 });

@@ -218,7 +218,7 @@ export const K = {
   // --- Stock targets and the sales forecast behind them (stock.ts) ---
   /** The highest stock target, in weeks of what the buildings could sell at most. */
   stockMaxWeeks: 8,
-  /** A new café's first supplies last through the week its customers have had this many weeks to build up. */
+  /** A new café's first supplies last through the week its customers have had this many weeks to build up. For as long the forecast expects no less than a new building usually sells. */
   stockOpeningWeeks: 4,
   /** Weeks of own sales kept, and weeks looked ahead: enough for a night. */
   stockLogWeeks: 12,

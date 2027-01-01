@@ -202,27 +202,34 @@ function usedOf(s: GameState, user: ProductId, good: ProductId, tick: number): n
 }
 
 // --- the forecast -----------------------------------------------------------------------------
+/** What a new building is expected to sell or use, before it has weeks of its own to go by: `week` 1 is its first. */
+function openingForecast(s: GameState, user: ProductId, good: ProductId, week: number): number {
+  return Math.floor(isShelfGood(user, good) ? startingStock(s, user, good) / K.merchWeeks : weeklyRoom(s, user, good) * openingShare(user, week));
+}
 /**
  * What a building type will sell of a good, or use of a supply, in each of the next `K.stockForecastWeeks` weeks. It knows nothing but the company's own
  * past weeks and what its buildings can sell at most: a smoothed level and a trend that fades out. In a week that ran out
- * people wanted at least what was sold, so it counts for more.
+ * people wanted at least what was sold, so it counts for more. In the first `K.stockOpeningWeeks` weeks, while customers
+ * are still finding it, it expects no less than any new building does.
  */
 export function stockForecast(s: GameState, user: ProductId, good: ProductId): number[] {
-  const weeks = Array.from({ length: K.stockForecastWeeks }, (_, i) => i), room = weeklyRoom(s, user, good), row = s.stockLog?.[stockKey(user, good)];
-  if (!row?.sold.length) {
-    const start = startingStock(s, user, good);
-    return weeks.map((i) => (isShelfGood(user, good) ? Math.floor(start / K.merchWeeks) : Math.floor(room * openingShare(user, i + 1))));
-  }
+  const weeks = Array.from({ length: K.stockForecastWeeks }, (_, i) => i), room = weeklyRoom(s, user, good), log = s.stockLog?.[stockKey(user, good)];
+  // A building opens with nothing in: weeks before its first sale that had no stock say nothing of its customers.
+  const first = log?.sold.findIndex((n, i) => n > 0 || !log.out[i]) ?? -1, known = log && first >= 0 ? log.sold.length - first : 0;
   let level = 0, trend = 0;
-  row.sold.forEach((n, i) => {
-    const ahead = level + trend * K.stockTrendFade, seen = row.out[i] ? Math.max(n * K.stockOutLift, ahead) : n;
-    if (i === 0) { level = seen; return; }
+  for (let i = 0; i < known; i++) {
+    const n = log!.sold[first + i], ahead = level + trend * K.stockTrendFade, seen = log!.out[first + i] ? Math.max(n * K.stockOutLift, ahead) : n;
+    if (i === 0) { level = seen; continue; }
     const was = level;
     level = Math.max(0, ahead + K.stockLevelWeight * (seen - ahead));
     trend = K.stockTrendWeight * (level - was) + (1 - K.stockTrendWeight) * trend * K.stockTrendFade;
-  });
+  }
   let at = level, step = trend;
-  return weeks.map(() => { step *= K.stockTrendFade; at += step; return Math.round(Math.min(room, Math.max(0, at))); });
+  return weeks.map((i) => {
+    step *= K.stockTrendFade; at += step;
+    const least = known < K.stockOpeningWeeks ? openingForecast(s, user, good, known + i + 1) : 0;
+    return Math.round(Math.min(room, Math.max(least, at)));
+  });
 }
 /** The target the forecast leads to: up to the next weeks' sales and a margin, bought once less than a week's is left. A little is kept of what does not sell, or nobody could ever buy it again. */
 export function stockSuggestion(s: GameState, user: ProductId, good: ProductId): StockTarget {

@@ -5,7 +5,7 @@
  * Each week is also played on a copy of the realm in which the company's stock has no end: what sells there and not here was missed for want of stock.
  * `--write` puts the tables into docs/stock-study.md.
  */
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { K } from '../src/data/constants.ts';
 import { RECIPES } from '../src/data/recipes.ts';
@@ -160,4 +160,10 @@ for (const c of CASES) {
   say(`\n## ${c.name}\n\n${c.what[0].toUpperCase()}${c.what.slice(1)}.\n\n${table(rows)}`);
   if (c.name === 'Stores') say(`\n### Ways to forecast\n\nThe first policy's weeks, forecast by each method: how far the first and the fourth week ahead were off, as a share of what people wanted.\n\n${table([['Method', 'Off by'], ...METHODS.map(([name], i) => [name, pct(off[i] / asked)])])}`);
 }
-if (values.write) writeFileSync(new URL('../docs/stock-study.md', import.meta.url), out.join('\n').trimStart() + '\n');
+if (values.write) {
+  const file = new URL('../docs/stock-study.md', import.meta.url), HAND = '## What it shows';
+  const intro = `# Stock study\n\nMade by \`npm run study:stock -- --write\` (\`node scripts/stock-study.ts --write\`). Seeds ${SEEDS.join(', ')}, the mean of them; ${WEEKS} weeks (${WEEKS / 4} real days) from the opening. The company's own prices go up 12% in week ${PRICES_UP} and to 5% under where they were in week ${PRICES_DOWN}; another person opens the same buildings beside it from week ${RIVAL}.
+Missed is what the same week sells on a copy of the realm where this company's stock has no end. Return on capital is profit after tax a year over all it has but cash. Only the tables are written by the script; the last section is kept as it is.`;
+  const had = existsSync(file) ? readFileSync(file, 'utf8') : '', hand = had.includes(HAND) ? had.slice(had.indexOf(HAND)) : `${HAND}\n`;
+  writeFileSync(file, `${intro}\n${out.join('\n')}\n\n${hand}`);
+}

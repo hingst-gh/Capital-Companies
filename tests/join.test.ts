@@ -274,7 +274,7 @@ describe('a frozen company, in the engine', () => {
     const before = E.cloneWorld(s), others = s.rivals!.map((c) => c.ledger.cash);
     for (let i = 0; i < 60; i++) { E.advanceTick(s); E.assertSound(s); }
     expect(s.tick).toBe(90);
-    for (const k of ['cash', 'inventory', 'revenue', 'revolver', 'ppe'] as const) if (k in before.ledger) expect(s.ledger[k as keyof typeof s.ledger], k).toBe(before.ledger[k as keyof typeof s.ledger]);
+    for (const k of ['cash', 'inventory', 'ppe', 'accumDep', 'land', 'revolver', 'overdraft', 'paidIn'] as const) expect(s.ledger[k], k).toBe(before.ledger[k]);
     expect(s.facilities).toEqual(before.facilities);
     expect(s.rivals!.map((c) => c.ledger.cash)).not.toEqual(others);
     expect(E.wakeCompany(s, E.keyOf(s))).toBeNull();

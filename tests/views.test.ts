@@ -431,7 +431,7 @@ describe('the shape of a view', () => {
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
       [v.me, 'company notices money quickStart facilities products buying land freight funding founder'],
-      [v.me.company, 'id name rating load'],
+      [v.me.company, 'id name rating load frozen'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
       [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land costs results'],
       [f.costs, 'upgrade automate features search sale'],

@@ -15,6 +15,9 @@ import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
 import { humanNameRefusal } from '../src/engine/realm.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { createClient } from '../src/live/client.ts';
+import { startFacts } from '../src/live/door/join.ts';
+import { createStore } from '../src/live/store.ts';
 import { createApp } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
@@ -281,6 +284,29 @@ describe('joining while the week is resolved', () => {
     await tick();
     expect(await row(as)).toMatchObject({ wipe_count: 1, joined_at: new Date(T0 - 1e9), welcome_until: 1 + K.welcomeTicks, boost_used: {}, join_name: null });
     expect((await ask('GET', '/me', { as })).body.view.me.company.name).toBe('Again');
+  });
+
+  it('is understood by the page, from pressing the button to going in', async () => {
+    const as = await newcomer(), client = createClient({ base: 'http://game', fetch: async (url, init) => app.request(String(url).replace('http://game', ''), { ...init, headers: { ...(init!.headers as Record<string, string>), origin: ORIGIN } }) });
+    client.actAs(as);
+    let next: (() => void) | null = null;
+    const store = createStore(client, { now: Date.now, hidden: () => false, later: (work) => { next = work; return () => { if (next === work) next = null; }; } });
+    const round = async (): Promise<void> => { const work = next!; next = null; work(); await vi.waitFor(() => expect(next).not.toBeNull(), 10_000); };
+    store.start();
+    await vi.waitFor(() => expect(store.get().phase).toBe('noCompany'), 10_000);
+    expect(startFacts(await client.request('GET', '/info'), store.get().clock, Date.now())).toMatchObject({ ownCash: '$700,000', forCourses: '$60,000' });
+    vi.setSystemTime(CUTOFF);
+    await store.join('Ann & Co');
+    await vi.waitFor(() => expect(next).not.toBeNull(), 10_000);
+    const waiting = { phase: 'joining', joining: { name: 'Ann & Co', opensAt: OPENS }, view: null, trouble: null };
+    expect(store.get()).toMatchObject(waiting);
+    await db.query("update game.ticks set status = 'held' where number = 1");
+    await round();
+    expect(store.get()).toMatchObject({ ...waiting, joining: { name: 'Ann & Co', opensAt: null } });
+    await tick();
+    await round();
+    expect(store.get()).toMatchObject({ phase: 'playing', joining: null, trouble: null, view: { me: { company: { name: 'Ann & Co' } } } });
+    store.stop();
   });
 
   it('compares names as the engine does, and no longer knows a pause', async () => {

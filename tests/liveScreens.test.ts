@@ -90,7 +90,9 @@ describe('the figure screens', () => {
     expect(fin(v, { report: 'year' })).toContain('No comparison period yet for this choice.');
     expect(fin(v, { versus: 't12m' })).toContain('Last 12M');
     expect(fin(at[0])).toContain('Income statement · to date');
-    expect(fin(v, { fin: 'TAX' })).toContain('Paying comes with the next update.');
+    const owing = (due: number): PlayerView => ({ ...v, me: { ...v.me, money: { ...v.me.money, tax: { ...v.me.money.tax, due } } } });
+    expect(fin(owing(12_345_00), { fin: 'TAX' })).toContain('PAY TAXES · $12,345');
+    expect(renderToStaticMarkup(createElement(Fin, { v: owing(0), prefs: { ...PREFS, fin: 'TAX' }, setPrefs: nothing }))).toMatch(/<button[^>]*disabled=""[^>]*>PAY TAXES</);
     const funding = fin(v, { fin: 'FUNDING' });
     expect(funding).toContain('Money borrowed');
     expect(funding).not.toContain('Income statement');
@@ -126,7 +128,7 @@ describe('the company page', () => {
       expect(text, c.id).toContain(`\n${b.balance.debt === 0 ? 'no debt' : b.debtToEbitda.now === null ? 'no EBITDA' : `${one(b.debtToEbitda.now)}x`}\n`);
       if (own.market!.priceToEarnings.now !== null) expect(text, c.id).toContain(`\nP/E\n${one(own.market!.priceToEarnings.now)}\n`);
       expect(text, c.id).toContain(`\nYield\n${one((own.market!.dividendYield.now ?? 0) * 100)}%\n`);
-      expect(text, c.id).toContain('Trading comes with the next update');
+      expect(text, c.id).not.toContain('next update');
       expect(text, c.id).toContain('in Mar Y2');
       const each = (b.perShare.revenue / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       expect(page(v, c.id, { figures: 'share' }), c.id).toContain(`\n$${each}\n`);

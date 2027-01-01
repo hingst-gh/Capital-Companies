@@ -1,28 +1,30 @@
 /**
  * Every way of signing in but the emailed code (`client.ts` has that), and what the server tells about itself.
  *
- * THE SERVER HAS NONE OF THESE ROUTES YET. Their shapes are agreed, and all of them are in this file, so that a change is made here alone.
- * Nothing but `info` is called until GET /info lists the method.
+ * The server has all of these routes (`src/server/http/app.ts`). Only `info` and `unlinkGoogle` are called before GET /info lists the method.
+ * `remember` left out means true to the server, so it is always sent.
  *
  *   GET  /info                      { clock?, date?: { month, year }, baseRate?, companies?, signIn?: { methods: [...], remember? } }
- *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game signed in
+ *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game as /?signin=ok or /?signin=failed (`googleReturn`)
+ *   DELETE /account/google          -> { google: false }
  *   POST /sign-in/passkey/start     {} -> the options of the browser call, bytes as base64url
- *   POST /sign-in/passkey/finish    { response, remember }
+ *   POST /sign-in/passkey/finish    { response, remember } -> { signedIn: true }
  *   POST /passkeys/register/start   {} -> the options of the browser call
- *   POST /passkeys/register/finish  { response } -> { id }
+ *   POST /passkeys/register/finish  { response } -> { id }; ten at most for one account
  *   GET  /passkeys                  { passkeys: [{ id, addedAt, usedAt }] }
- *   DELETE /passkeys/:id
+ *   DELETE /passkeys/:id            -> { removed: true }
  */
 import type { Client } from '../client.ts';
-import { readInfo } from './rules.ts';
-import type { Info } from './rules.ts';
+import { googleReturn, readInfo } from './rules.ts';
+import type { Back, Info } from './rules.ts';
 
 export interface Passkey { id: string; addedAt: string; usedAt: string | null }
 export interface Auth {
   info(): Promise<Info>;
   googleAddress(remember: boolean): string;
   passkeySignIn(remember: boolean): Promise<void>;
-  /** For the account that is signed in. */
+  /** This and the rest are for the account that is signed in. */
+  unlinkGoogle(): Promise<void>;
   addPasskey(): Promise<{ id: string }>;
   passkeys(): Promise<Passkey[]>;
   removePasskey(id: string): Promise<void>;
@@ -61,6 +63,13 @@ export async function canAddPasskey(): Promise<boolean> {
   try { return supportsPasskeys() && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; }
 }
 
+/** How signing in with Google went, if this page was opened by coming back from there. It tells once: the address bar then no longer has it. */
+export function backFromGoogle(): Back | null {
+  const r = googleReturn(location.href);
+  if (r) history.replaceState(history.state, '', r.address);
+  return r && r.came;
+}
+
 export function createAuth(client: Client, device: () => CredentialsContainer = () => navigator.credentials): Auth {
   return {
     info: async () => readInfo(await client.request('GET', '/info')),
@@ -70,6 +79,7 @@ export function createAuth(client: Client, device: () => CredentialsContainer = 
       const response = toSend(c, { authenticatorData: toBase64url(r.authenticatorData), signature: toBase64url(r.signature), ...(r.userHandle ? { userHandle: toBase64url(r.userHandle) } : {}) });
       await client.request('POST', '/sign-in/passkey/finish', { response, remember });
     },
+    unlinkGoogle: async () => { await client.request('DELETE', '/account/google'); },
     async addPasskey() {
       const c = given(await device().create({ publicKey: toCreateOptions(await client.request<Sent>('POST', '/passkeys/register/start', {})) })), r = c.response as AuthenticatorAttestationResponse;
       return client.request<{ id: string }>('POST', '/passkeys/register/finish', { response: toSend(c, { attestationObject: toBase64url(r.attestationObject), transports: r.getTransports?.() ?? [] }) });

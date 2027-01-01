@@ -1,8 +1,13 @@
 /** Orders in plain words: "Ask price for Bread: +4%". */
-import { buildingName, industryName, productName, upgradeName } from './catalog.ts';
+import { buildingName, gradeAt, industryName, productName, upgradeName } from './catalog.ts';
 import type { Args, Order, PlayerView } from './types.ts';
-import { clean, count, money, pct, price, shares } from './format.ts';
+import { clean, count, money, pct, price, rate, shares } from './format.ts';
 
+/** Whether a waiting order made it: such an id counts until the week runs, and names nothing after that. */
+const made = (id: unknown): boolean => typeof id === 'number' && id >= 1e12;
+/** The buildings seen so far, by company and id. The view has the waiting orders carried out, so a building that is being sold is not in it any more. */
+const seen = new Map<string, string>();
+export function remember(v: PlayerView): void { for (const f of v.me.facilities) seen.set(`${v.me.company.id} ${f.id}`, f.recipe); }
 /** Looks things up by the ids that orders carry. What is not found keeps its id, so that two orders can still be told apart. */
 const namer = (v: PlayerView) => {
   const building = (id: unknown): string => buildingName(String(id)), city = (id: unknown): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`;
@@ -11,11 +16,11 @@ const namer = (v: PlayerView) => {
     /** One of the player's own buildings. The city is named when there are several of the kind. */
     site(id: unknown): string {
       const all = v.me.facilities, f = all.find((x) => x.id === id);
-      return f ? building(f.recipe) + (all.filter((x) => x.recipe === f.recipe).length > 1 ? `, ${city(f.city)}` : '') : `building ${id}`;
+      return f ? building(f.recipe) + (all.filter((x) => x.recipe === f.recipe).length > 1 ? `, ${city(f.city)}` : '') : made(id) ? 'a new building' : seen.has(`${v.me.company.id} ${id}`) ? building(seen.get(`${v.me.company.id} ${id}`)) : `building ${id}`;
     },
     district: (at: unknown, id: unknown): string => v.cities.find((c) => c.id === at)?.districts.find((d) => d.id === id)?.name ?? String(id),
     company: (id: unknown): string => v.companies.find((c) => c.id === id)?.name ?? `company ${id}`,
-    plot(id: unknown): string { const h = v.me.land.holdings.find((x) => x.use.kind === 'empty' && x.use.id === id); return h ? `${h.districtName}, ${h.cityName}` : `plot ${id}`; },
+    plot(id: unknown): string { const h = v.me.land.holdings.find((x) => x.use.kind === 'empty' && x.use.id === id); return h ? `${h.districtName}, ${h.cityName}` : made(id) ? 'new land' : `plot ${id}`; },
   };
 };
 type Names = ReturnType<typeof namer>;
@@ -30,6 +35,9 @@ const parts = (...of: [sent: unknown, text: () => string][]): string => of.filte
 const limit = (x: unknown, text: (x: unknown) => string): string => (x === null ? 'none' : text(x));
 const rented = (x: unknown): string => (x === 'rent' ? ', rented land' : x === 'buy' ? ', bought land' : '');
 const portName = (kind: unknown): string => (kind === 'port' ? 'port' : 'airfield');
+
+/** The main terms of a standing order for bonds. */
+const buying = (o: Args): string => `${rate(n(o?.minCouponBp) / 1e4)} or more, ${gradeAt(n(o?.worstGrade))} or better, up to ${cash(o?.limit)} in all`;
 
 const PHRASES: Record<string, Say> = {
   build: (a, k) => `Build: ${k.building(a.recipe)}${a.city === undefined ? '' : ` in ${k.city(a.city)}`}${rented(a.tenure)}`,
@@ -82,14 +90,14 @@ const PHRASES: Record<string, Say> = {
   withdrawOffer: () => 'Withdraw a bond offer',
   callBond: () => 'Pay a bond back early',
   sellHeldBond: (a) => `Sell a bond the company holds: ${cash(a.face)}`,
-  setBondOrder: (a) => (a.order === null ? 'Automatic bond buying: off' : 'Automatic bond buying: new terms'),
-  goPublic: (a) => `Go public: ${shares(n(a.newShares))} new shares`,
+  setBondOrder: (a) => (a.order === null ? 'Automatic bond buying: off' : `Automatic bond buying: ${buying(a.order as Args)}`),
+  goPublic: (a) => `Go public: ${shares(n(a.newShares))} new shares${n(a.founderShares) > 0 ? ` and ${shares(n(a.founderShares))} of your own` : ''}`,
   followOn: (a) => `Sell new shares: ${shares(n(a.n))}`,
   sellFounderShares: (a) => `Sell your own shares in the company: ${shares(n(a.n))}`,
   buyback: (a) => `Buy back shares: ${shares(n(a.n))}${n(a.premium) > 0 ? ` at ${part(a.premium)} above the price` : ''}`,
   renameCompany: (a) => `Rename the company: ${a.name}`,
   enroll: (a) => `Take a course: ${industryName(String(a.domain))}`,
-  resetCompany: () => 'Close the company and start a new one',
+  resetCompany: (a) => `Close the company and start a new one${n(a.give) > 0 ? `, giving up ${part(a.give)} of the cash` : ''}`,
   wipeAccount: () => 'Wipe everything and start over',
   finishNow: () => 'Finish a building at once',
   sourceNow: () => 'Buy supplies at once',

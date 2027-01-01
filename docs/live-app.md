@@ -28,7 +28,7 @@ so make the world in a throwaway test. What does not last (a course, a survey, a
 
 **Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
 be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
-company. `POST /join` with `{"name": "..."}` founds one (see "Joining the world"); the page has no button for it yet. To hand it the test company instead:
+company, and the page asks for a name and founds one (`POST /join`, see "Joining the world"). To hand it the test company instead:
 
 ```sql
 -- the founder's old test account first, as a founder has one account
@@ -77,8 +77,43 @@ settings are there, and `passkey` unless the game's address is a bare number; on
 - **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
 - `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
 
-**Waiting on the page:** `SignInSettings.tsx` was written for `google` as an address or null, and shows "linked, false" for what the server sends. It has
-no button to unlink. Nothing reads `?signin=failed` yet. Google's mark is an empty square; Google's branding rules for the button apply before launch.
+**What the page does with them.** `App.tsx` reads `?signin=` once when it opens and takes it out of the address bar (`backFromGoogle`). After `ok` it asks
+who is signed in; after `failed` the sign-in page says so, or a short message does for a player who was signed in and wanted to link. The Google row of
+the settings shows the account's own address, as only a Google account with that address gets linked by LINK. LINK is the sign-in with Google and
+nothing else: a Google account with another address leads to another account of the game, which is why the row names the one to use. UNLINK asks first.
+
+**Trying Google without Google.** `signInFrom` takes a stand-in provider (`standInProvider` in `tests/standIns.ts`). A throwaway script that starts the
+server with it, and sends the browser back to `/sign-in/google/callback` with what its `visit` gives, runs the whole way on your own machine. For
+fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` over CDP).
+
+**Still to do:** Google's mark is an empty square; Google's branding rules for the button apply before launch.
+
+## Joining, and coming back from a freeze
+
+**Naming the company** (`door/Join.tsx`, its rules and words in `door/join.ts`). An account without a company gets this page. The back button signs out.
+It checks only the length of the name; the server judges the rest. Signed in as a test account it also has a button for `POST /dev/claim`.
+The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes. Nothing reads `freezeAfterDays` yet.
+
+**The wait** (`door/SettingUp.tsx`). While a week is resolved, `POST /join` answers `{ waiting: true, name, opensAt }`, and `GET /me` then
+`{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
+four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
+The page does not show `opensAt` yet, so nothing on it says how long the wait is, or that a week is held.
+
+**A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
+
+- `old`: `company.frozen` is set, but without any of the details below. That is today's server: it has no `/rejoin` and resumes the company with the next week
+  once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
+- `frozen`: at least one detail is there. The server has to send the details and `/rejoin` in the same release, as the details bring up the button.
+- `rejoining`: the player has pressed it.
+
+In `frozen` the notice stands in place of the Brief.
+Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
+session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
+`company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
+left out.
+
+`tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
+details of a freeze. Until then a freeze is of the `old` kind.
 
 ## What the owner sets up for sign-in
 
@@ -170,14 +205,60 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
   control shows what it became and says so.
-- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
-  take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. During the first two
+  the server would take orders; off is the page's choice there. For a frozen company the reason is "Your
+  company is frozen. Rejoin the world to place orders.", also when the server refuses an order with the code `frozen`; in the `old` mode it is the line of the Brief.
+  Once the player has rejoined, everything is on again with a line that says when the company resumes (`freezeBlock` in `frozen.ts`, `resumeNote` in `setting.ts`). Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
 - `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
 
 To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
 
 To see the time after the cutoff on your own machine, stop the server and set `cutoff_at` of the open week in `game.ticks` to a time that has passed. Never run
 the tick job or open the folder while the server runs: two programs on one `pglite:` folder can damage it.
+
+## Actions with a window
+
+What has several consequences opens a window from the bottom: it lists them all, and CANCEL and a button that names the action stay in place below. All of
+FIN > FUNDING and ME works this way, and so do PAY TAXES in FIN > TAX, BUY and SELL on the company page, and everything physical: building, land, surveys,
+freight and the quick start.
+
+- **`window.tsx`** has `Window` (the frame, with the focus kept inside, Escape and a tap outside to close) and `ActionWindow`, which adds the preview's state,
+  the note on timing and the confirm button. `useAsk` asks for a preview, `useFunded` one that may need the credit line (shown by `PayChoice`). `Stepper`,
+  `ShareStepper` and `Items` are the pieces inside.
+- **`preview.ts`** asks `POST /preview`. The first change asks at once, later ones after 350 ms; an answer to an older question is dropped, and until the new one
+  is there the figures are dimmed and the button is off. `gateOf` says whether anything can be ordered now, and when it counts.
+- **`consequences.ts`** turns an answer into lines. It computes no consequence: what the preview leaves out shows as "–".
+- **The windows** are in `screens/moneyWindows.tsx` (money and the company's own shares) and `screens/tradeWindows.tsx` (trades). The course window and
+  the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
+  (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
+  `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
+  borrow the amount shown. Nothing goes over to credit by itself.
+- **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` waits for
+  that and `App.tsx` then sends the order. If the page is closed in between, the machines are not ordered and have to be set on the building's page.
+- **Things a waiting order makes** are in the view at once, with an id from 1e12 up that holds only until the week runs. `orders.ts` calls them "a new building" and "new land".
+- **Refusals** are the server's sentence, and turn the button off. If sending fails, the window stays open with the reason. Pressing again sends the same
+  `clientId`, so that an order that did arrive is not carried out twice.
+- **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
+  and the new week, when the market is closed. Everything else waits for the week: "Counts from next week", or after the cutoff "from the week after".
+- **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
+
+To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and
+the order, and the order's words in `orders.ts`. An order without a named preview uses `effect(name, args)`, which gives cash and debt before and after.
+
+**What the previews lack.** These show as "–" or as today's value:
+
+- a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
+- new shares, selling own shares and a buyback: how many shares there are afterwards;
+- paying something without enough cash: why no bond can be issued for it;
+- a new building and an expansion: the complexity load afterwards;
+- an expansion, automation and a larger terminal: the weeks they take;
+- a lane: the fees to expect. A terminal: its expected use and profit;
+- Source now: amount and cost for each seller;
+- selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
+- a survey: what one more plot would cost. The window asks for a second preview with one more;
+- paying taxes: how much cash is short. It has no named preview, so the window takes what is due less the company's cash, both as the server gives them;
+- a bond held: interest that is overdue.
 
 ## What the view still lacks
 
@@ -200,8 +281,7 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
   empty; a mark on our own public offers (matched on price, place and size today). Survey quotes per city come only from `POST /preview`.
 - **OPS, prices:** our price at a percent that waits; the going shelf price at our quality; a store's margin and what a shelf markup applies to.
 - **OPS, stock:** nothing known.
-- **ME:** the fair value of the company; what the next course level does, except for the default one; results of other reset plans; how many companies
-  the founder has closed.
+- **ME:** the fair value of the company; what the next course level does, except for the default one; how many companies the founder has closed.
 - **Catalog:** a mark on products without a quality. `graded` in `screens/look.ts` names power itself.
 
 ## Moving a screen over
@@ -209,6 +289,6 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
-3. A plain setting goes through `SETTINGS` (see above). Any other change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
+3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts tests/liveBuild.test.ts`.

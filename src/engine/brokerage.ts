@@ -11,8 +11,8 @@ import { complexity, countOf, creditAvailable, laborValueAt, weeklyWages } from 
 import { nameOf, trialWorld } from './realm.ts';
 import type { Listing } from './capital.ts';
 import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, fillPurchase, forSale, issueOnDemand, listingOf, perShare, reprice, sharesText } from './shares.ts';
-import { closeSale, takeoverRefusal } from './takeover.ts';
-import type { TakeoverRecord } from './takeover.ts';
+import { buyoutGap, closeSale, takeoverRefusal } from './takeover.ts';
+import type { BuyoutGap, TakeoverRecord } from './takeover.ts';
 import { askForCredit, canIssueBond } from './paying.ts';
 import type { Funds, Paying } from './paying.ts';
 import type { GameState } from './state.ts';
@@ -70,6 +70,10 @@ export function sellBond(s: GameState, id: number, face: number): string | null 
 
 // --- shares ---------------------------------------------------------------------------------
 export interface ShareTradeQuote {
+  /** What the order trades: as many shares as were asked for, or fewer where `stopped` says why. */
+  shares: number;
+  /** The order would take the founder past half, but their company is private and cannot pay out everyone else. It then buys only up to half, or nothing with an error when they are there already. */
+  stopped: BuyoutGap | null;
   /** Cash the founder pays or gets, and the average price per whole share. */
   cash: number; average: number;
   /** What the order does to the price: the share of a price move from trading, before and after. */
@@ -96,7 +100,7 @@ export function ownershipRoom(s: GameState, x: Listing): number | null {
 /** What an order for another company's shares would trade at now. Changes nothing. */
 export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy' | 'sell'): ShareTradeQuote {
   const book = s.capital, x = listingOf(s, key), c = companyOf(s, key), pressure = x?.pressure ?? 0, capRoom = x ? ownershipRoom(s, x) : null, mine = sharesHeldBy(s, key);
-  const none = (error: string): ShareTradeQuote => ({ cash: 0, average: 0, pressure, after: pressure, stakeAfter: x ? mine / x.shares : 0, takeover: false, capRoom, fresh: 0, error });
+  const none = (error: string): ShareTradeQuote => ({ shares: 0, stopped: null, cash: 0, average: 0, pressure, after: pressure, stakeAfter: x ? mine / x.shares : 0, takeover: false, capRoom, fresh: 0, error });
   if (s.ai) return none('Only a founder can trade');
   if (!book || !x || !c) return none('No such company');
   if (key === keyOf(s)) return none('Founders cannot trade their own company\'s shares');
@@ -110,14 +114,19 @@ export function shareTradeQuote(s: GameState, key: string, n: number, side: 'buy
   if (side === 'sell' && n > mine) return none('You do not hold that many of these shares');
   const fill = side === 'buy' ? fillPurchase(x, fair, n) : null, { cash, after } = fill ?? fillOrder(x, fair, n, side), held = mine + (side === 'buy' ? n : -n), room = roomThisWeek(s, x);
   const takeover = side === 'buy' && held > F.controlShare * x.shares;
+  if (takeover && !computerRun(c) && n <= room && takeoverRefusal(s, s, c) === null) {
+    const stopped = buyoutGap(s, s, c, n), left = Math.floor(F.controlShare * x.shares) - mine;
+    if (stopped) return left > 0 ? { ...shareTradeQuote(s, key, left, 'buy'), stopped } : { ...none(stopped.why), stopped };
+  }
   const error = side === 'buy'
     ? takeover && computerRun(c) ? takeoverRefusal(s, s, c)
     : capRoom !== null && n > capRoom ? `One player may own at most ${Math.round(F.aiOwnershipCap * 100)}% of a computer-run company, so that everyone can buy in: ${capRoom ? `you can buy ${sharesText(capRoom)} more shares` : 'you cannot buy more'}`
     : n > room ? `One buyer may buy at most ${Math.round(F.buyPerTick * 100)}% of a company a week: ${sharesText(room)} shares are left` : cash > s.personal.cash ? 'Not enough personal cash' : takeover ? takeoverRefusal(s, s, c) : null
     : cash > book.pool.cash ? 'Investors do not have the cash to buy them' : null;
-  return { cash, average: perShare(cash, n), pressure, after, stakeAfter: held / x.shares, takeover, capRoom, fresh: fill?.fresh ?? 0, error: error ?? (Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null) };
+  return { shares: n, stopped: null, cash, average: perShare(cash, n), pressure, after, stakeAfter: held / x.shares, takeover, capRoom, fresh: fill?.fresh ?? 0, error: error ?? (Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null) };
 }
 /** Buys shares. An order that takes the founder past half is refused unless `confirmTakeover` is set; it then closes the takeover in the same operation.
+ * Where their private company could not pay for it, the order buys only up to half: the quote's `shares`, with the reason in `stopped`.
  * The company pays for a takeover from its cash, then the credit line, then a loan for the rest. `credit` has to allow the part from the credit line. */
 export function buyShares(s: GameState, key: string, n: number, opts: { confirmTakeover?: boolean } & Paying = {}): string | null {
   const bad = badFields(opts, { confirmTakeover: badSwitch, credit: badCredit });
@@ -130,7 +139,7 @@ export function buyShares(s: GameState, key: string, n: number, opts: { confirmT
     const refused = deal && takeoverCreditRefusal(deal.credit, deal.loan, opts.credit);
     if (refused) return refused;
   }
-  carryOut(s, key, n, q);
+  carryOut(s, key, q.shares, q);
   return null;
 }
 /** Why a takeover that draws this much on the credit line, next to this loan, needs more credit than was allowed, or null. */
@@ -160,14 +169,14 @@ export function sharesForMoney(s: GameState, key: string, cents: number, side: '
   for (let step = 2 ** Math.floor(Math.log2(Math.max(1, most))); step >= 1; step /= 2) if (n + step <= most && cash(n + step) <= cents) n += step;
   return n;
 }
-/** The company's bill for the other founder's shares is not in cash when `cashShort` is above 0: the credit line covers it first (`deal.credit`), then the loan. */
+/** The company's bill for the other shareholders is not in cash when `cashShort` is above 0: the credit line covers it first (`deal.credit`), then the loan. */
 export interface TakeoverPreview extends Funds {
   error: string | null;
   /** The crossing order itself, from the founder's own cash. */
   order: number;
   /** Everything that changes hands: see `TakeoverRecord`. Null with an error. */
   deal: TakeoverRecord | null;
-  /** All that the company pays in cash: the other founder's shares, premium included. */
+  /** All that the company pays in cash, premium included: to the other founder, and where it is private to everyone else. */
   bill: number;
   gradeBefore: Grade; gradeAfter: Grade;
   /** Everything that carries interest, after the deal. */
@@ -183,12 +192,12 @@ export interface TakeoverPreview extends Funds {
 /** The whole takeover that an order would set off, worked out on a copy of the realm. Changes nothing. */
 export function takeoverPreview(s: GameState, key: string, n: number): TakeoverPreview {
   const grade = s.credit?.grade ?? 3, load = complexity(s).ratio, q = shareTradeQuote(s, key, n, 'buy');
-  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : 'This order does not take you past half'), order: q.cash, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
+  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : q.stopped?.why ?? 'This order does not take you past half'), order: q.cash, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
   if (out.error) return out;
   const c = trialWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
   carryOut(c, key, n, q);
   const deal = c.capital!.takeovers!.at(-1)!, { ratio: after, adminRate } = complexity(c);
-  return { ...out, deal, cashShort: deal.credit + deal.loan, bill: deal.toFounder, gradeAfter: deal.gradeAfter, debtAfter: debtOf(c), ownAfter: listingOf(c)!.held.founder / listingOf(c)!.shares, loadAfter: after, workAfter: laborValueAt(after), overheadAfter: Math.round(adminRate * c.facilities.reduce((a, f) => a + weeklyWages(f), 0)), buildings };
+  return { ...out, deal, cashShort: deal.credit + deal.loan, bill: deal.toFounder + (deal.toOthers ?? 0), gradeAfter: deal.gradeAfter, debtAfter: debtOf(c), ownAfter: listingOf(c)!.held.founder / listingOf(c)!.shares, loadAfter: after, workAfter: laborValueAt(after), overheadAfter: Math.round(adminRate * c.facilities.reduce((a, f) => a + weeklyWages(f), 0)), buildings };
 }
 export function sellShares(s: GameState, key: string, n: number): string | null {
   const q = shareTradeQuote(s, key, n, 'sell');

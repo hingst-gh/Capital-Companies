@@ -2,7 +2,7 @@
 
 ## Status
 
-This is the plan for credit ratings, bonds, the investor pool, shares, going public, failure, takeovers and bond offers. It was written in steps while the work went on, so later sections change earlier ones: section 16 wins over sections 1 to 15, and section 17 wins over section 16. Everything it calls a stage has been built, with the differences listed here and noted in brackets in the text. Passages that start with "Measured" are results from the time of the work and were not measured again. The numbers in force are in `src/data/finance.ts`. All tests named here are in `tests/capital.test.ts` unless another file is given.
+This is the plan for credit ratings, bonds, the investor pool, shares, going public, failure, takeovers and bond offers. It was written in steps while the work went on, so later sections change earlier ones: section 16 wins over sections 1 to 15, section 17 wins over section 16, and section 18 wins over section 17. Everything it calls a stage has been built, with the differences listed here and noted in brackets in the text. Passages that start with "Measured" are results from the time of the work and were not measured again. The numbers in force are in `src/data/finance.ts`. All tests named here are in `tests/capital.test.ts` unless another file is given.
 
 | Part | State today | Where |
 |---|---|---|
@@ -18,11 +18,12 @@ This is the plan for credit ratings, bonds, the investor pool, shares, going pub
 | 17.3: takeovers that exchange shares | BUILT. | `src/engine/takeover.ts`; tests V1 to V5 |
 | 17.4 to 17.6: bond offers, standing orders, bonds held by companies | BUILT. | `src/engine/offers.ts`; tests O1 to O10 |
 | 17.9: merging a company a player built, and several players in one world | BUILT, the three points it left open included. | `src/engine/takeover.ts`; tests P1 to P6, `tests/manyHumans.test.ts` |
+| Section 18: a private buyer buys out every shareholder for cash | BUILT. | `src/engine/takeover.ts`, `src/engine/brokerage.ts`; `tests/takeoverPaths.test.ts`, V3, V3b |
 | Screens | BUILT, though this plan left them out. | `src/app/Funding.tsx`, `src/app/MeScreens.tsx` |
 | Computer-run companies taking over players | NOT BUILT. `sellToBidder` exists, `F.aiTakeovers` is off and nothing triggers it. | |
 | Tender offers by computer-run companies, playable banks and credit funds, voting and dual-class shares, Sovereign Conduit, ABS/CLO, antitrust | NOT BUILT. | |
 
-The owner has not yet decided two points: the overhead that ruins an ordinary founder after a very large takeover (16.9), and whether a private buyer should go public by a takeover without meeting the conditions (17.7).
+The owner has not yet decided one point: the overhead that ruins an ordinary founder after a very large takeover (16.9).
 
 
 Scope: credit rating and rating-driven borrowing (stage A), bonds and the investor pool (stage B), shares, IPO, dividends, brokerage and reset settlement (stage C). Engine only. [As built: the screens were added later.]
@@ -787,13 +788,13 @@ The 1% over fair value of section 16 is gone, so that the conversion is equal. T
 | Purchase | ppe, inventory, goodwill, bondsHeld, the bought company's cash | each debt and tax taken over, paidIn at the value of the converted shares, disposal for a bargain |
 
 - Cost basis carries over. Buyer's own holding: its cost becomes `personal.invested`, and no gain is realised. Another player's holding: the cost moves to the new position. The pool: `poolCost` moves over; no income.
-- Buyer's company private: **it is listed at fair value by the conversion**, at about $10 a share, if anybody but the buyer has shares to convert. Chosen over paying them cash because the owner asked for conversion, and because half the bill in cash is what sank buyers in 16.8. It skips the conditions for going public (17.7).
+- Buyer's company private: **it is listed at fair value by the conversion**, at about $10 a share, if anybody but the buyer has shares to convert. Chosen over paying them cash because the owner asked for conversion, and because half the bill in cash is what sank buyers in 16.8. It skips the conditions for going public (17.7). [Replaced by section 18: a takeover lists nobody, and a private buyer pays everyone cash.]
 - Refused if the buyer's company is worth nothing (its shares have no price), or if the conversion would leave some other holder with more than half of it.
 - A buyer who had more than half of their company still has: they hold more than half of the shares converted or paid.
 - A bought stand-in's founder is paid into `CapitalBook.others`.
 - Nothing about follow-ons is automatic. `repayTakeoverLoan` (already there) repays the loan early.
 
-Tests: V1 the owner's example to the cent ($1.6M plus a premium of $240,000 is $1.84M of debt, 204,000 and 36,000 new shares, 1,240,000 of them; without the premium they are worth $10 each). V2 cost basis. V3 a private buyer is listed. V4 follow-on before, follow-on and early repayment after. V5 refusals.
+Tests: V1 the owner's example to the cent ($1.6M plus a premium of $240,000 is $1.84M of debt, 204,000 and 36,000 new shares, 1,240,000 of them; without the premium they are worth $10 each). V2 cost basis. V3 a private buyer is listed [now: pays everyone cash]. V4 follow-on before, follow-on and early repayment after. V5 refusals.
 
 [As built: a company cannot take over, or be taken over, while it stands still because its player is away.]
 
@@ -843,7 +844,7 @@ Tests: O1 posted now, settled next tick. O2 pool first, then orders, best for th
 **Built differently, or chosen here**
 
 - 17.1: "for sale" is the investor pool's whole holding. With one player, capped at 5%, the pool always has enough, so no new shares are issued. With many players they can be.
-- 17.3: a private buyer goes public by the deal without meeting the conditions of section 5 (course, two years of books, profit). It is a way round them, but only for somebody who can buy a whole company.
+- 17.3: a private buyer goes public by the deal without meeting the conditions of section 5 (course, two years of books, profit). It is a way round them, but only for somebody who can buy a whole company. [Replaced by section 18.]
 - 17.3: `repayTakeoverLoan` already repaid the loan early, so there is no `repayAcquisitionLoan`.
 - 17.3: with no founder's shares to pay for, a takeover costs no cash and adds no debt of its own.
 - 17.4: the "principal" filter looks at the size of the whole offer, not at the part a company takes. The spending limit counts from when the order was last set and does not free up when a bond is repaid.
@@ -905,3 +906,69 @@ The founder of a bought company who is a person of their own (no `ai`) is paid i
 **Was open before two real players could share a realm, and is done now:** every company without `ai` had the key `you`, so two of them could not stand in one capital book; `recountLand` and `publishLand` counted only the host's own land; and there was one portfolio of shares per realm. [As built: every company has its own id, the land of all players counts, and each founder has a portfolio. `tests/manyHumans.test.ts` checks it.]
 
 Tests (`tests/capital.test.ts`, stage P): P1 the company used has all of it, after 132 weeks of ordinary play. P2 land. P3 machines, wear and next week's write-down against the same company left alone. P4 the two balance sheets added up, for a dear and a cheap deal, and 30 weeks after. P5 everything else, no trace of the old name, and a round trip through the database rows. P6 the founder's side: premium, grant, exit and entry tax.
+
+## 18. A private company that takes over a public one
+
+Drenin's rule (2027-01-01): "private companies can't take over public companies without either A, becoming public themselves (assuming they meet the requirements) or B buying out all of the other shareholders." It replaces the silent listing of 17.3.
+
+### 18.1 The two ways
+
+| | A: the buyer's company is public | B: the buyer's company is private |
+|---|---|---|
+| How it gets there | `goPublic` beforehand, with every condition. A takeover never lists anyone | Nothing to do |
+| The bought company's founder | Cash, price x (1 + `F.controlPremium`) | The same |
+| Investors, other players, the government, other holders | New shares of the buyer at the plain price | Cash, at the founder's price |
+| The buyer's own shares in the target | New shares of the buyer | Put in as they are: equity, no cash |
+| Afterwards | Public, with new shareholders | Private, with no outside shareholder |
+
+Cash comes from the company, then its credit line, then the acquisition loan, as in 17.3. The premium goes into goodwill. What the pool gets is its income; what another player or founder gets is cash, with the gain recorded like that of a sale. If only the founder and the buyer hold shares, B is simply the founder's buyout.
+
+### 18.2 What B may cost
+
+There was no limit on the acquisition loan. For a private buyer there is one now:
+
+```
+can pay = cash + max(unused credit line, debtRoom)
+debtRoom = debtCap of the rating * creditAssets - credit line - bonds - acquisition loan - absence loan
+```
+
+`debtRoom` is the room that the funding screen shows. Only the buyer's own books count: what the target owns or owes does not, so a refusal tells nothing about the target. The limit also applies when only the founder is left to pay. A public buyer has none, as before.
+
+### 18.3 The order that passes half
+
+If B can be paid, the order triggers the takeover, after confirmation. If not, it is cut to the largest holding that is not above `F.controlShare`; at half already, it is refused. The message names both ways out: the first listing condition not yet met (the text of `ipoGates`), or that all are met and the founder can go public now; and how much more the company would have to be able to borrow. A larger order leaves fewer shares to buy out, so it can pass where a smaller one is cut.
+
+### 18.4 Other ways past half
+
+| Way | What happens |
+|---|---|
+| The target buys back shares | Refused if any holder, private or public, would end above half without buying |
+| Follow-on, money put in by the founder | New shares go to the pool or to the company's own founder, so an outside holder's part only falls. There is no rights issue |
+| Shares converted by another takeover | Cannot lift anyone past half: the buyer brings more than half of the target, so no other holder can have more than half of both. The refusal stays in `takeoverRefusal` as a guard |
+| Successor after a wind-up | Starts with investors only; old holders are paid out |
+| Two buyers in one week | Orders run one after the other. The first past half takes the company; the second finds it gone and is refused |
+
+### 18.5 Saved games
+
+No new field, so no new save number. `TakeoverRecord.toOthers` was there already, and `listed` is now always false. A company that an old takeover listed stays public; test V3b checks that it loads, balances and trades.
+
+### 18.6 Measured (`node scripts/buyout-study.ts`, about 3 minutes)
+
+Food makers grown by the manager bot; target four years old, worth $752k to $801k; seeds 1 to 3. The buyer's founder already holds half. This table has buyers of the same age (1.06 to 1.16 times the target's worth), averages of the three seeds.
+
+| Held by outsiders | A: cost / new debt | B, 15% to everyone | B, 15% to the founder only |
+|---|---|---|---|
+| 10% | $360k / $248k | $450k / $338k | $438k / $326k |
+| 30% | $180k / $68k | $450k / $338k | $415k / $303k |
+| 49% | $9k / $0 | $450k / $338k | $393k / $280k |
+
+- B costs the same whoever holds the other half: 57.5% of the target's price. A is cheap when outsiders hold much, because they are paid in shares.
+- All 54 deals by way B could be paid, by buyers from 0.70 to 2.6 times the target's worth. The rating afterwards was A in all but one size: the smallest buyer (0.70) ended at BBB. Under A it was always A.
+- Scaled down with the same mix of cash, buildings and debt, a buyer could still pay from 0.60 to 0.82 times the target's worth on (median 0.70).
+- **Paying the premium to everyone does not make buyouts unworkable.** It adds at most about 7% of the target's price. Having to pay the outsiders in cash at all is what costs.
+
+Limits: this is whether the deal can be paid on the day, not whether it pays over the years (17.8). The buyers had little debt; one that has used its credit can pay much less. The first half of the target is bought with the founder's own money and is not in the figures.
+
+### 18.7 Tests
+
+`tests/takeoverPaths.test.ts`; V3 and V3b in `tests/capital.test.ts`. Older tests whose private buyer was listed by the deal now list the buyer first or expect cash: `capital` (T1, T2, O9, V3, stage P), `screens`, `quickstart`, `usedMachines`, `freeze`, `manyHumans`, `liveWindows`.

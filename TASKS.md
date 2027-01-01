@@ -485,7 +485,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The merge carries over everything a company built by a player holds, once: land, machines with their wear and write-off, surveys, settings, freight, debts (plan 17.9; tests P1 to P6)
 - [x] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
   - Later: done: see Ids and "Several people in one world" in "Multiplayer server".
-- [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
+- [x] Decided (Drenin, 2027-01-01): a takeover no longer makes a private buyer public (stage 18)
+
+### Stage 18: a private company that takes over a public one (plan section 18)
+- [x] A public buyer as before; a private one pays every other shareholder cash at the founder's price and stays private
+- [x] An order past half that a private buyer cannot pay for stops at half, and says what is missing for either way
+- [x] Buybacks, new shares, conversions, successors and two buyers in one week keep to the rule (`tests/takeoverPaths.test.ts`)
+- [x] Companies that an old takeover listed stay public; no change to saves
+- [x] Both apps, the server's previews, help and PRD
+- [x] Study of what each way costs (`scripts/buyout-study.ts`, plan 18.6)
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate

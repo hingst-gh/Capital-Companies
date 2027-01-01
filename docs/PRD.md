@@ -403,10 +403,11 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 **Takeovers**
 
 - A founder whose stake in another player's public company passes half has to take over all of it. The app asks for confirmation first.
-- The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
+- **A public buyer** pays the other founder in cash, with a premium for giving up control. Other shareholders receive shares in the buyer.
+- **A private buyer** has to buy out every other shareholder in cash, all at the price the founder gets, and stays private (Drenin, 2027-01-01). If it cannot pay that from its cash and what its rating lets it borrow, the order stops at half, and the app says what is missing. The other way is to go public first, with every condition met. A takeover never makes a company public.
+- The bill is paid from cash, then the credit line, then a loan over several years.
 - Everything merges into the buyer: buildings, stock, debts and settings. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
 - Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
-- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code does it another way: the other shareholders receive shares in the buyer, and a private buyer is listed by that exchange, so it becomes public itself. How holders of a stake in a private company can sell it later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
 
 **Default and bankruptcy**

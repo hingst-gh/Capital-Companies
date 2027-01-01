@@ -151,7 +151,7 @@ export const GO_PUBLIC: HelpStep[] = [
     why: 'There is nothing to tap. You can look at these figures long before the company is ready.' },
   { id: 'conditions', title: 'Conditions', at: ['sec:Conditions'],
     what: 'What investors ask of a company before they buy its shares. Each line says whether it is met.',
-    why: 'There is nothing to tap. Those marked NOT YET are what keeps the company private for now.' },
+    why: 'There is nothing to tap. Those marked NOT YET are what keeps the company private for now. A private company can take over another only by buying out everyone for cash; a public one can pay in its own shares.' },
   { id: 'new', title: 'New shares to sell', at: ['.wb > .set'],
     what: 'Shares that are made for the sale. Their cash goes to the company.',
     why: 'Use the minus and the plus, or type a number. More shares raise more cash and leave you a smaller part. The small text says how many keep you in control.' },

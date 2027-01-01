@@ -95,6 +95,7 @@ function moveIn(s: GameState, from: GameState, k: number): GameState {
 /** Buys half of the target a tenth a week, with the price settling in between, then the share that sets off the takeover. No time passes. */
 function buyStake(s: GameState): void {
   const target = computersOf(s).find((c) => nameOf(c) === NAME)!, x = listingOf(s, keyOf(target))!, half = Math.floor(x.shares / 2);
+  listingOf(s)!.public = true; // the deal studied here is the one paid in shares, which only a public company may make (plan, section 18)
   while (x.held.personal <= half) {
     delete x.bought;
     const n = Math.min(Math.floor(F.buyPerTick * x.shares), half - x.held.personal) || 1, wrong = buyShares(s, keyOf(target), n, { confirmTakeover: true, ...wholeLine(s) });

@@ -212,7 +212,7 @@ const listing = (c: GameState, plan: { newShares: number; founderShares: number 
 
 // --- the founder's trades -------------------------------------------------------------------------
 /**
- * An order for a public company's shares. Of a takeover it gives the exchange of shares and how the bill is paid. Left out is what would come
+ * An order for a public company's shares. Of a takeover it gives what the other holders get, in shares or in cash, and how the bill is paid. `stopped` says why an order ends at half. Left out is what would come
  * with the company (buildings, cash, debts) and the load, rating and debt afterwards, from which that can be worked out: it is from books that
  * are still running, and others only see closed ones.
  */
@@ -221,9 +221,10 @@ function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Pa
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
   return {
-    ...pick(v, 'key', 'name', 'side', 'shares', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
+    ...pick(v, 'key', 'name', 'side', 'shares', 'trades', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
-    takeover: t && pick(t, 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'newForYou', 'newForOthers', 'lists', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'why'),
+    takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
   };
 }
 /** How many shares an amount of money buys, or has to be sold for it. */

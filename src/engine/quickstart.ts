@@ -28,15 +28,15 @@ import type { Paying } from './paying.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
-import { runningOf, trialWorld, worldOf } from './realm.ts';
+import { companyById, runningOf, trialWorld, worldOf } from './realm.ts';
 import { terminalsOf } from './routes.ts';
 import { founderOf, newFounder } from './skills.ts';
 import type { Founder } from './skills.ts';
 import { companyNameOf, holdingOf, takeBackBatches } from './state.ts';
 import type { AheadBatch, Facility, GameState } from './state.ts';
-import { betweenTicks, inWorkOrder, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
+import { betweenTicks, inWorkOrder, inputOffers, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
 import type { EarlyFill, InputOffer } from './tick.ts';
-import { isStore } from '../data/retail.ts';
+import { isStore, merchOf } from '../data/retail.ts';
 import { setBySuggestion } from './stock.ts';
 import { endSurvey, inFirstRound } from './survey.ts';
 import { badFields } from './validate.ts';
@@ -91,6 +91,8 @@ export function finishNow(s: GameState, target: BuildTarget): Result {
 // --- source now ----------------------------------------------------------------------------------
 export interface SourceOffer {
   from: string; kind: InputOffer['kind']; /** The id of the company that sells it, and the city it comes from. */ seller?: string; city?: number;
+  /** One of the buyer's own used machines, which costs its freight alone. */
+  own?: true;
   /** Milli-units bought, and per unit: the price, the speed premium on it and the freight, in cents. */
   qty: number; unit: number; premium: number; freight: number;
   quality: number;
@@ -183,7 +185,7 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
         if (fill.parts > 0) why('whole', 'Only whole machines are bought early, the rest is left for the tick');
         if (!short.length) why('none', 'Nothing more is on offer');
       }
-      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.own ? 0 : o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
+      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), ...(o.own ? { own: true as const } : {}), qty: units, unit: o.own ? 0 : o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
       lines.push({ product, recipe, ...(f ? { facility: f.id } : {}), wanted: fill.wanted, got, leftForTick: left, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
     };
     for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f);
@@ -245,6 +247,27 @@ export function runSource(s: GameState, { credit = 0, start = true }: SourceOpti
   const before = takeBack(s), bought = buyAll(s, credit);
   return { ...bought, batches: start ? startProduction(s, before) : [] };
 }
+/** Gives a company more cash than anything costs, for a copy that is thrown away. */
+const flush = (s: GameState): void => post(s.ledger, { cash: 1e13, paidIn: -1e13 }, s.cf, 'financing');
+/**
+ * Source Now for a company with money to spare: once as the world is, and once as if no other company could run out, nor one buyer's part of
+ * their goods be used up. Where both say the same, the first tells nothing about what the sellers have in stock. Changes nothing.
+ */
+export function sourceBothWays(s: GameState): { real: Sourced; plenty: Sourced } {
+  const c = trialWorld(s), full = trialWorld(s);
+  flush(c); flush(full);
+  for (const id of new Set(full.facilities.flatMap((f) => [RECIPES[f.recipe].maintenanceOemId, ...RECIPES[f.recipe].inputs.map((x) => x.productId), ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]))) {
+    // Used machines are on no such list without a building that could take them.
+    for (const o of inputOffers(full, id)) if (o.seller !== undefined) { const by = companyById(worldOf(full), o.seller)!; holdingOf(by, id).qty += PLENTY; placeOf(by, id)[o.city!] += PLENTY; }
+    for (const by of runningOf(worldOf(full))) if (by !== full) for (const x of by.usedMachines ?? []) if (x.product === id && x.units > 0) x.units += PLENTY;
+  }
+  return { real: runSource(c), plenty: runSource(full) };
+}
+/** More milli-units than anybody could want in a week, and few enough to stay exact. */
+const PLENTY = 1e13;
+/** The reason an order falls short without the number in it, which would tell how much there was to buy. */
+export const withoutAmount = (text: string): string => text.replace(/ and [\d,]+ [^.]* are left for the tick/, ' and the rest is left for the tick');
+
 /** What Source Now would buy at this moment, from whom and for how much, what it could not, and what would be made at once. Changes nothing. */
 export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): SourcePreview {
   const wait = sourceWait(s), welcome = welcomeLeft(s), idle = s.ai || s.frozen, available = !idle && wait === 0;
@@ -255,9 +278,9 @@ export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): Source
   let fullCost = total;
   if (lines.some((l) => l.short.some((x) => x.reason === 'cash'))) {
     // The same order in a company with money to spare.
-    const flush = trialWorld(s);
-    post(flush.ledger, { cash: 1e13, paidIn: -1e13 }, flush.cf, 'financing');
-    fullCost = runSource(flush, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
+    const rich = trialWorld(s);
+    flush(rich);
+    fullCost = runSource(rich, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
   }
   const refusal = bad ? bad : s.ai ? 'Only a player can source early'
     : s.frozen ? 'The company stands still until the week after you rejoin the world'

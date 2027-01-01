@@ -19,9 +19,11 @@ import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../
 import type { WaitingSetting } from '../../db/orders.ts';
 import { byCity, byProduct, num, pick, shown } from './plain.ts';
 import { plainWords, worded } from '../words.ts';
-import { ratingOf, refTo, unitsShown } from './public.ts';
+import { mainCityOf, ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
 import type { Period } from './rules.ts';
+import { boughtShareOf, monthsOf, roughFor, sharesOf } from './shares.ts';
+import type { Months } from './shares.ts';
 import { closedStatements, fullStatement, lastMonthEnd, TICKS } from './statements.ts';
 
 const perPeriod = <T>(of: (period: Period) => T): Record<Period, T> => ({ month: of('month'), quarter: of('quarter'), year: of('year') });
@@ -43,15 +45,23 @@ function moneyView(c: GameState) {
 }
 
 // --- buildings ------------------------------------------------------------------------------
-/** An offer as a buyer reads it: who, from where, at what price and quality. */
+/** An offer as a buyer reads it: who, from where, at what price and quality. Quality has one decimal: every digit would tell one seller from another. */
 const offerView = (c: GameState, id: ProductId, limits: BuyLimit) => (o: InputOffer) => {
   const seller = o.seller !== undefined ? E.companyById(E.worldOf(c), o.seller) : undefined;
   // The import desk has no end of stock, which is no number to send.
   const left = o.kind === 'exchange' || (seller && allowed('offerStock', E.isPublic(seller))) ? num(o.left) : null;
-  return { ...pick(o, 'kind', 'city', 'unit', 'freight', 'quality'), seller: seller ? refTo(seller) : null, left, inReach: E.offerPasses(id, o, limits) };
+  return { ...pick(o, 'kind', 'city', 'unit', 'freight'), quality: shown(o.quality, 1), seller: seller ? refTo(seller) : null, left, inReach: E.offerPasses(id, o, limits) };
 };
 const offersFor = (c: GameState, id: ProductId, city: number, limits: BuyLimit, buyer?: Facility) => E.inputOffers(c, id, city, buyer).map(offerView(c, id, limits));
 
+/** What one more machine costs: from the first offer that has a whole one. A machine put together from the last of several sellers would show in its price how little each has left, so that is given at the dearest of them. */
+function quoteFor(c: GameState, f: Facility, used: boolean): { cost: number; quality: number } | null {
+  const mixed = E.machineQuote(c, f, used), oem = RECIPES[f.recipe].maintenanceOemId, want = Math.max(1, Math.round(E.unitsPerMachine(f.recipe, f.level) * 1000));
+  if (!mixed) return null;
+  const offers = E.inputOffers(c, oem, f.city ?? 0, used ? f : undefined).filter((o) => E.offerPasses(oem, o, E.machineLimits(f))), cost = (o: InputOffer): number => E.valueOf(want, (o.own ? 0 : o.unit) + o.freight);
+  const o = offers.find((x) => x.left >= want) ?? offers.reduce((a, x) => (cost(x) > cost(a) ? x : a));
+  return { cost: cost(o), quality: o.quality };
+}
 /** What working a field does to its soil, and what holding it where it is takes. */
 function soilCare(c: GameState, f: Facility) {
   const grown = E.soilYield(f), whole = { ...f, resting: false, paused: false };
@@ -70,7 +80,7 @@ function groundView(c: GameState, f: Facility) {
 }
 function machinesView(c: GameState, f: Facility) {
   if (!E.usesMachines(f.recipe)) return null;
-  const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(c, f), fresh = E.machineQuote(c, f, false), any = E.machineCount(f) >= 0.01;
+  const oem = RECIPES[f.recipe].maintenanceOemId, quote = quoteFor(c, f, true), fresh = quoteFor(c, f, false), any = E.machineCount(f) >= 0.01;
   /** The part of a rated machine's hours that one of this quality carries. */
   const rated = (q: number): number => shown(E.machineHours(q), 2);
   return {
@@ -182,7 +192,7 @@ function shelfView(c: GameState, id: ProductId) {
     markup: num(set ?? (basis > 0 && (own || cost > 0) ? Math.round((E.shelfUnitPrice(c, id) / basis - 1) * 100) / 100 : null)),
   };
 }
-function productsView(c: GameState) {
+function productsView(c: GameState, months: Months) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
   for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand, c.history.at(-1)?.bought]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
@@ -193,7 +203,7 @@ function productsView(c: GameState) {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
       lastWeek: fl ? { ...pick(fl, 'produced', 'sold', 'bought', 'imported', 'revenue', 'avgPrice', 'direct', 'freightIn', 'gov', 'retail', 'retailRevenue'), /** For a store: what it kept of its sales after paying for the goods. */ margin: isStore(id) ? num(fl.norm ?? 0) : null } : null, soldDirect: num(c.lastLocal?.[`d:${id}`] ?? 0),
       /** What we bought of it in the last closed month, imports apart, as a part of all of it that changed hands, and the month before. Null when that was nothing. */
-      boughtShare: unitsShown() ? E.boughtShare(c, id) : null,
+      boughtShare: boughtShareOf(c, id, months),
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),
       shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
@@ -436,7 +446,7 @@ export function meView(company: GameState, published: GameState = company, rejoi
 /** `c` and `asPublished` are copies to read from; `published` is the world itself. */
 function ownView(c: GameState, asPublished: GameState, published: GameState, rejoining: { resumesAt: string | null } | null, settings: readonly WaitingSetting[], next: number) {
   const known = new Map(published.facilities.map((f) => [f.id, f]));
-  const load = E.complexity(c);
+  const load = E.complexity(c), months = monthsOf(E.worldOf(c));
   return {
     company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c),
       /** The company stands still because its player was away, until they rejoin (`POST /rejoin`). */
@@ -446,6 +456,8 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
       /** What happened meanwhile, while it is frozen and in the first week back. Otherwise these fields are not there. */
       ...absenceView(published, next),
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
+    /** What others see of a listed company only, for ours: see `shares.ts` for the products whose parts are in tenths here. */
+    about: { mainCity: mainCityOf(c), ...sharesOf(c, months, true), rough: roughFor(c, months) },
     /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
     waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
     notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product', 'listing'))),
@@ -453,7 +465,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
     quickStart: quickStartView(asPublished),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     usedMachines: E.usedOffers(c).map(usedView),
-    products: productsView(c),
+    products: productsView(c, months),
     buying: buyingView(c),
     stock: stockView(c),
     land: landView(c, asPublished),

@@ -57,12 +57,11 @@ const SHARED: Record<keyof E.World, true> = {
  */
 const PUBLIC = [
   /^(id|name|kind)$/, // its id and name, and who runs it
-  /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // products and cities, once a building is finished
-  /^credit\.grade$/, // an index, shown as the rating
+  /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // its industry, and for a listed company products and cities, once a building is finished
+  /^credit\.grade$/, // an index, shown as the rating of a listed company and of a bond
   /^history\.0\.tick$/, // when its books began: its age
-  /^history\.\d+\.(tick|sales\.\w+\.(revenue|units))$/, // its share of the sales of a closed month, the units and the average price
+  /^history\.\d+\.(tick|sales\.\w+\.(revenue|units))$/, // its part of the sales of a closed month, the units and the average price: with a row of its own for a listed company only
   /^policy\.\w+\.(askPrice|askOffset|cityAsk\.\d+|cityOffset\.\d+)$/, /^inv\.\w+\.quality$/, // the offers it makes this week
-  /^flows\.\w+\.avgPrice$/, // what its goods went for last week
   /^plots\.0\.(city|district|owned|since|ask|offerId|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
 ];
 const isShared = (path: string): boolean => Object.hasOwn(SHARED, path.split('.')[0]) || path === 'rivals';
@@ -255,7 +254,7 @@ describe('what is private about another company', () => {
   it('a private company shows who it is and no figures', () => {
     const s = midMonth(), c = s.rivals![0], domain = c.ai!.domain;
     listing(c).public = false;
-    expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: { grade: expect.any(String) }, industry: domain, mainCity: expect.any(Number), ageWeeks: 106, summary: null });
+    expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: null, products: null, cities: null, industry: domain, mainCity: null, marketShare: null, marketShareBefore: null, unitShare: null, ageWeeks: 106, summary: null });
     expect(companyView(s)).toMatchObject({ kind: 'human', summary: null });
     expect(opened(s, s)).toHaveProperty('refusal');
     expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company', code: 'no_such_company' });
@@ -263,15 +262,17 @@ describe('what is private about another company', () => {
   });
 
   describe('its market share', () => {
-    const shares = (s: GameState) => E.companiesOf(s).map((c) => companyView(c).marketShare);
-    it('is its part of the closed month\'s sales, listed or not, and the parts of all make a whole', () => {
+    // With everybody listed there is nobody to protect: `privacy.test.ts` has the rest.
+    const shares = (s: GameState) => E.companiesOf(s).map((c) => { listing(c).public = true; return companyView(c); }).map((_, i) => companyView(E.companiesOf(s)[i]).marketShare);
+    it('is its part of the closed month\'s sales, and the parts of all make a whole', () => {
       const s = midMonth(), all = shares(s), sold = new Set(all.flatMap((m) => Object.keys(m!)) as ProductId[]);
       expect(sold.size).toBeGreaterThan(20);
       for (const id of sold) expect(all.reduce((a, m) => a + (m![id] ?? 0), 0), id).toBeCloseTo(1, 9);
       const c = s.rivals![0], end = c.history.at(-1)!, [id, mine] = Object.entries(end.sales!).find(([, x]) => x!.revenue > 0) as [ProductId, { units: number; revenue: number }];
       const total = E.companiesOf(s).reduce((a, x) => a + (x.history.at(-1)!.sales![id]?.revenue ?? 0), 0);
-      for (const listed of [true, false]) { listing(c).public = listed; expect(companyView(c).marketShare![id]).toBeCloseTo(mine.revenue / total, 12); }
+      expect(companyView(c).marketShare![id]).toBeCloseTo(mine.revenue / total, 12);
       expect(playerView(s).companies.find((x) => x.id === c.id)!.marketShare).toEqual(companyView(c).marketShare);
+      listing(c).public = false; expect(companyView(c).marketShare).toBeNull();
     });
     it('is not there before the first close, and after a new start not before the next one', () => {
       const s = E.newGame(3);
@@ -526,8 +527,9 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company waiting notices money quickStart facilities usedMachines products buying stock land freight funding founder'],
+      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying stock land freight funding founder'],
       [v.me.company, 'id name rating load frozen rejoining'],
+      [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
       [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
       [f.hoursPerUnit, 'now normal'],
@@ -570,7 +572,7 @@ describe('the shape of a view', () => {
       [v.me.funding.bondsHeld[0], 'id issuer gradeName couponBp weeksLeft face cost worth quarterly'],
       [big.market, 'phase baseRate finds products'],
       [Object.values(big.market.products)[0], 'price reference history cityPrices cityRange volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
-      [sold, 'toTick units rows'],
+      [sold, 'toTick units rough rows'],
       [sold!.rows[0], 'company units share was avgPrice'],
       [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],
       [big.cities[0].economy, 'wage unemployed companyJobs otherJobs governmentJobs basketGap benefit income ownerIncome owners spending demand governmentBought'],
@@ -614,7 +616,7 @@ describe('the shape of a view', () => {
 
   it('gives the land prices of the land screen', () => {
     const s = world();
-    for (const c of playerView(s).cities) expect(c.districts).toEqual(E.landView(s, c.id).districts);
+    for (const c of playerView(s).cities) expect(c.districts).toEqual(E.landView(s, c.id).districts.map((d) => ({ ...d, full: Number(d.full.toFixed(2)) })));
   });
 
   it('is plain JSON', () => {

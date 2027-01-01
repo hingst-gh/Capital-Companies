@@ -23,7 +23,7 @@
   .app.live .top .nav button.on { border-bottom-color: var(--amber); }
   .app.live .top .hdr { flex: 1; min-width: 0; height: auto; justify-content: flex-end; padding: 0 0 0 14px; border: 0; font-size: 11px; }
   /* When the name is long, the season and then the date give way before it: what does not fit goes to a second line, which is not shown. */
-  .app.live .top .co { flex: none; max-width: calc(100% - 64px); } .app.live .top .when { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; height: 16px; line-height: 16px; overflow: hidden; } .app.live .top .when::before { content: ''; width: 1px; height: 16px; } .app.live .top .when > span { display: inline-block; }
+  .app.live .top .co { flex: none; max-width: calc(100% - 64px); } .app.live .top .when { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; height: 16px; line-height: 16px; overflow: clip; } .app.live .top .when::before { content: ''; width: 1px; height: 16px; } .app.live .top .when > span { display: inline-block; }
   .app.live .top .rated { flex: none; margin-right: 8px; }
   .app.live .top .hdr .icon-btn { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; height: auto; border-left: 1px solid var(--line); } .app.live .top .hdr .icon-btn.help-btn { right: 42px; }
   .app.live .top .clock { gap: 6px; padding: 0 10px; border: 0; }

@@ -85,7 +85,7 @@ if (o.full) {
   await page.addInitScript(([key, text]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, text); }, [SAVE_KEY, JSON.stringify(packState(await STATES[o.state]()))]);
 }
 await page.goto(url);
-await page.waitForSelector('.nav, .land-foot, .door', { timeout: 30_000 });
+await page.waitForSelector('.nav, .land-foot, .front, .door', { timeout: 30_000 });
 if (!(await page.$('.nav'))) {
   // The live app, and nobody is signed in.
   await page.getByRole('button', { name: 'SIGN IN', exact: true }).first().click();
@@ -112,7 +112,7 @@ const panel = page.locator('.help-panel'), press = (name) => panel.getByRole('bu
 const state = () => page.evaluate(() => {
   const p = document.querySelector('.help-panel'), b = document.querySelector('.help-box.on'), r = b?.getBoundingClientRect(), q = p?.getBoundingClientRect();
   const ex = document.querySelector('.help-example');
-  return p && { example: ex?.dataset.helpExample ?? null, next: [...p.querySelectorAll('.df button')].map((b) => b.textContent).find((t) => /^NEXT/.test(t)) ?? null, key: p.dataset.page, step: p.dataset.step ?? null, text: p.querySelector('.help-text').textContent, box: r && { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, panel: { top: q.top, bottom: q.bottom }, wide: document.documentElement.scrollWidth > innerWidth || q.right > innerWidth + 1, cut: p.scrollHeight > p.clientHeight + 1 };
+  return p && { example: ex?.dataset.helpExample ?? null, next: [...p.querySelectorAll('.df button')].map((b) => b.textContent).find((t) => /^NEXT/.test(t)) ?? null, key: p.dataset.page, step: p.dataset.step ?? null, text: p.querySelector('.help-text').textContent, box: r && { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, panel: { top: q.top, bottom: q.bottom, left: q.left, right: q.right }, wide: document.documentElement.scrollWidth > innerWidth || q.right > innerWidth + 1, cut: p.scrollHeight > p.clientHeight + 1 };
 });
 async function goTo(key) {
   if (await page.$('.help-panel')) await press('CLOSE');
@@ -144,7 +144,7 @@ async function walk(name) {
       const now = await state();
       if (now.step !== s.step || now.example !== s.example) wrong(`${s.step}: a tap in the example led to ${now.step}`);
     }
-    if (s.box && s.box.bottom > s.panel.top + 1 && s.box.top < s.panel.bottom - 1) wrong(`${s.step}: the panel covers its box`);
+    if (s.box && s.box.bottom > s.panel.top + 1 && s.box.top < s.panel.bottom - 1 && s.box.right > s.panel.left + 1 && s.box.left < s.panel.right - 1) wrong(`${s.step}: the panel covers its box`);
     if (s.box && (s.box.left < -1 || s.box.right > size.width + 1 || s.box.top < -1)) wrong(`${s.step}: its box sticks out of the screen`);
     if (s.wide) wrong(`${s.step}: wider than the screen`);
     if (s.cut) console.log(`          ${s.step}: the text has to be scrolled`);

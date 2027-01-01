@@ -1,0 +1,35 @@
+/* The look is the sandbox's. Class names are not looked for in the folders this app may not load. */
+@import '../app/app.css';
+@source not '../engine';
+@source not '../data';
+@source not '../server';
+@source not '../db';
+@source not '../../tests';
+@source not '../../scripts';
+@source not '../../docs';
+
+.live-clock { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: transparent; text-align: left; font-family: var(--mono); font-size: 12px; line-height: 1.3; }
+.clock .waiting { flex: none; padding: 0 10px; }
+.trouble { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: #2a1a12; font-size: 12.5px; }
+.trouble .btn { flex: none; }
+.xrow.still { grid-template-columns: 26px minmax(0, 1fr) auto; }
+.xrow.still .t { white-space: normal; }
+/* Drawn 30px high as in the sandbox, and 44px to the finger. */
+.sec .toggle { position: relative; }
+.sec .toggle::before { content: ''; position: absolute; inset: -8px 0; }
+.gate { flex: 1; overflow-y: auto; padding: 48px 20px 20px; }
+.gate h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+.gate p { margin: 0 0 14px; font-size: 13.5px; color: var(--sub); }
+.gate p.amber { color: var(--amber); }
+.gate p.muted { color: var(--muted); }
+.gate label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.gate .inp { width: 100%; box-sizing: border-box; font-size: 16px; }
+.gate .btn { width: 100%; margin-top: 10px; }
+.gate p.refused { margin: 10px 0 0; color: var(--amber); }
+.gate section + section { margin-top: 32px; padding-top: 4px; border-top: 1px solid var(--line); }
+.soon { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--sub); font-size: 14px; }
+.order { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.order > span { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.order small { display: block; font-size: 11.5px; color: var(--muted); }
+.order small.amber { color: var(--amber); }
+.order .btn { flex: none; }

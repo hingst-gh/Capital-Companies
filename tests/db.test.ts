@@ -134,6 +134,20 @@ describe('a world as rows', () => {
     expect(packed(back) === packed(s)).toBe(true);
   });
 
+  it('keeps the limit on what automations may borrow, and what they borrowed, with the company', () => {
+    const s = E.newGame(1);
+    expect(E.setAutoCredit(s, 5000_00)).toBeNull();
+    E.advance(s, 2);
+    expect(s.creditWeek).toBeDefined();
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    expect([mine.autoCredit, mine.creditWeek]).toEqual([5000_00, s.creditWeek]);
+    for (const k of ['autoCredit', 'creditWeek']) { expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    E.advance(s, 3); E.advance(back, 3);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
   it('keeps shares in thousandths, bond offers, standing orders, bonds companies hold and past takeovers', () => {
     // A saved game with a takeover and a founder who holds shares and a bond, in which another player's company now sells the player's a bond.
     const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);

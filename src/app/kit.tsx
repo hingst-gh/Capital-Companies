@@ -3,11 +3,11 @@
  * window that lists every consequence of an order. Money on these screens goes through `money`, which follows the player's
  * choice of compact or exact numbers.
  */
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { SHARE } from '../data/finance.ts';
-import { sharesText } from '../engine/index.ts';
-import type { ExecRole } from '../engine/index.ts';
+import { F, SHARE } from '../data/finance.ts';
+import { bondQuote, creditView, floorBpOf, payCheck, sharesText, shortOf } from '../engine/index.ts';
+import type { ExecRole, Funds, GameState } from '../engine/index.ts';
 
 export type Act = (r: string | null) => void;
 /** The settings these screens read and write. */
@@ -50,6 +50,13 @@ export const shares = sharesText;
 export const fewShares = (n: number): string => { const x = n / SHARE; return x > 0 && x < 0.1 ? '<0.1' : x < 9_999_950 ? x.toLocaleString('en-US', { maximumFractionDigits: x < 999_950 ? 1 : 0 }) : x < 9.9995e8 ? fixed(x / 1e6, 1) + 'M' : fixed(x / 1e9, 1) + 'B'; };
 export const manyShares = (n: number): string => `${shares(n)} share${n === SHARE ? '' : 's'}`;
 export const timeLeft = (weeks: number): string => (weeks >= 48 ? `${one(weeks / 48)} yr` : `${weeks} wk`);
+/** Real hours between two ticks. */
+const TICK_HOURS = 6;
+/** Ticks as real time: "18 h", "2 d 18 h". */
+export function realTime(ticks: number): string {
+  const d = Math.floor((ticks * TICK_HOURS) / 24), h = (ticks * TICK_HOURS) % 24;
+  return [d > 0 && `${d} d`, (h > 0 || d === 0) && `${h} h`].filter(Boolean).join(' ');
+}
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthYear = (d: { month: number; year: number }): string => `${MONTHS[d.month - 1]} Y${d.year}`;
 export const gradeTone = (name: string): string => (['AAA', 'AA', 'A'].includes(name) ? 'good' : name === 'BBB' ? '' : name === 'BB' ? 'amber' : 'bad');
@@ -171,11 +178,15 @@ export function Stepper({ label, note, value, set, step, min = 0, max = Number.M
 export const ShareStepper = (p: Omit<StepperProps, 'unit' | 'show' | 'typed'>) => <Stepper {...p} unit={SHARE} show={shares} />;
 
 /** The bottom window over the dimmed screen: every consequence of an order, with its two buttons always in reach. */
-export function Window({ title, cue, strip, onClose, confirm, children }: {
+export function Window({ title, cue, strip, onClose, confirm, foot, children }: {
   title: string; cue?: ReactNode; strip?: ReactNode; onClose: () => void; children: ReactNode;
-  confirm?: { label: string; run: () => void; /** The engine's refusal: shown, and the button is off. */ refusal: string | null; danger?: boolean };
+  confirm?: { label: string; run: () => void; /** The engine's refusal: shown, and the button is off. Empty: off without a sentence. */ refusal: string | null; danger?: boolean; /** What the company pays for this: cash it lacks has to be settled first. */ pay?: Pay };
+  /** Buttons in place of CANCEL and the confirm button. */
+  foot?: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null), close = useRef(onClose);
+  const box = useRef<HTMLDivElement>(null), close = useRef(onClose), pay = confirm?.pay;
+  // That the credit line cannot cover it is already said in the block above the buttons.
+  const refusal = confirm?.refusal && !(pay && !pay.covers && confirm.refusal === pay.tooMuch) ? confirm.refusal : null;
   close.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null, esc = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
@@ -188,9 +199,85 @@ export function Window({ title, cue, strip, onClose, confirm, children }: {
       {strip}
       <div className="wb">{children}</div>
       {confirm && <div className="wf">
-        {confirm.refusal && <p className="amber" role="alert">{sentence(confirm.refusal)}</p>}
-        <div><button className="btn" onClick={onClose}>CANCEL</button><button className={'btn ' + (confirm.danger ? 'stop' : 'go')} disabled={!!confirm.refusal} onClick={confirm.run}>{confirm.label}</button></div>
+        {pay?.block}
+        {refusal && <p className="amber" role="alert">{sentence(refusal)}</p>}
+        <div className="two"><button className="btn" onClick={onClose}>CANCEL</button><button className={'btn ' + (confirm.danger ? 'stop' : 'go')} disabled={confirm.refusal !== null || (pay && !pay.ready)} onClick={confirm.run}>{confirm.label}</button></div>
       </div>}
+      {foot && <div className="wf">{foot}</div>}
     </div></div>
+  );
+}
+
+// --- paying for what the company buys at once --------------------------------------------------------------------------------
+/** Cents a purchase lacks, rounded up as the engine does. */
+const lack = (c: number): string => usd(Math.ceil(c / 100) * 100);
+/** Something the company buys with one tap. */
+export interface Bill {
+  title: string; label: string;
+  /** Worked out again each time it is shown, since a week may pass meanwhile. */
+  cost: () => number; funds?: () => Funds;
+  /** The engine's order, with the credit the player allowed for it, and what follows once it went through. */
+  run: (credit: number) => string | null; done?: () => void;
+}
+/** What the app does for any screen: open FIN, FUNDING at one of its windows, and ask how to pay a bill that cash does not cover. */
+export const Spending = createContext<{ toFunding: (open: 'bond' | 'auto') => void; ask: (b: Bill) => void }>({ toFunding: () => {}, ask: () => {} });
+/** Buys with one tap when cash covers it. When it does not, a window asks first. */
+export function useSpend(s: GameState, act: Act): (b: Bill) => void {
+  const { ask } = useContext(Spending);
+  return (b) => {
+    if ((b.funds?.() ?? payCheck(s, b.cost())).cashShort > 0) return ask(b);
+    const r = b.run(0);
+    act(r);
+    if (r === null) b.done?.();
+  };
+}
+export interface Pay {
+  /** Cents that cash does not cover, and whether the credit line could. */
+  short: number; covers: boolean;
+  /** The credit this needs, for previews of what would happen, and what the player has agreed to, for the order itself. */
+  need: number; credit: number; picked: 'credit' | 'cash' | null;
+  /** Nothing is missing, or the player has chosen how to cover it. */
+  ready: boolean;
+  /** The engine's refusal when neither cash nor the line covers it. */
+  tooMuch: string;
+  /** The warning with its choices. Nothing when cash covers the cost. */
+  block: ReactNode;
+}
+/**
+ * How a purchase is paid for. Cash comes first. When it falls short, the player has to say so before the credit line is used, for exactly the
+ * amount shown: a different amount asks again. `loan` is the part a loan of its own pays. `cashOnly` offers to buy no more than cash covers.
+ */
+export function usePay(s: GameState, cost: number, { funds = payCheck(s, cost), loan = 0, cashOnly }: { funds?: Funds; loan?: number; cashOnly?: string } = {}): Pay {
+  const [choice, setChoice] = useState<{ how: 'credit' | 'cash'; short: number } | null>(null), { toFunding } = useContext(Spending);
+  const short = Math.max(0, funds.cashShort), line = funds.creditAvailable, want = Math.max(0, short - loan), covers = want <= line, need = covers ? want : 0;
+  const picked = short > 0 && choice?.short === short && (choice.how === 'credit' ? covers : cashOnly !== undefined) ? choice.how : null;
+  const pick = (how: 'credit' | 'cash') => setChoice(picked === how ? null : { how, short });
+  const term = F.bondTerms[0], noBond = funds.canIssueBond || short === 0 ? null : bondQuote(s, { face: F.bondMin, termTicks: term, couponBp: floorBpOf(s, term), mode: 'partial' }).error ?? 'Investors would not buy a bond today';
+  const option = (how: 'credit' | 'cash', text: string, note: string, off = false) => (
+    <button type="button" className={'opt' + (picked === how ? ' on' : '')} role="radio" aria-checked={picked === how} disabled={off} onClick={() => pick(how)}><i aria-hidden="true" /><span>{text}<small>{note}</small></span></button>
+  );
+  const block = short > 0 ? (
+    <div className="pay">
+      <p role="alert"><b>Short {lack(short)} of cash.</b> {covers ? 'Choose how to go on.' : `The credit line has ${usd(line)} left, which does not cover it.`}</p>
+      <div role="radiogroup" aria-label="How to cover it">
+        {option('credit', want === 0 ? `Use a ${usd(loan)} takeover loan` : `Use ${lack(want)} from the credit line${loan > 0 ? ` and a ${usd(loan)} takeover loan` : ''}`, covers ? `${usd(line - want)} left on the line after · ${rate(creditView(s).rate)} a year` : `only ${usd(line)} is left on the line`, !covers)}
+        {cashOnly !== undefined && option('cash', 'Buy only what cash covers', cashOnly)}
+      </div>
+      <button type="button" className="opt" disabled={!!noBond} onClick={() => toFunding('bond')}><span>Issue new debt instead<small>{noBond ? sentence(noBond) : 'A bond sells at the next tick, so it cannot pay for this now.'}</small></span><Chev /></button>
+    </div>
+  ) : null;
+  return { short, covers, need, credit: picked === 'credit' ? want : 0, picked, ready: short === 0 || picked !== null, tooMuch: shortOf(cost), block };
+}
+/** The window for a one-tap purchase that cash does not cover. */
+export function PayWindow({ s, act, bill, onClose }: { s: GameState; act: Act; bill: Bill; onClose: () => void }) {
+  const cost = bill.cost(), pay = usePay(s, cost, { funds: bill.funds?.() }), v = creditView(s), owed = -s.ledger.revolver || 0;
+  const run = () => { const r = bill.run(pay.credit); act(r); if (r === null) { onClose(); bill.done?.(); } };
+  return (
+    <Window title={bill.title} cue="paid at once" onClose={onClose} confirm={{ label: `${bill.label} · ${usd(cost)}`, refusal: null, run, pay }}>
+      <Ln kind="b" label="It costs">{usd(cost)}</Ln>
+      <Ln label="Company cash"><To from={usd(s.ledger.cash)} to={usd(Math.max(0, s.ledger.cash - cost))} tone="amber" /></Ln>
+      <Ln label="Owed on the credit line">{pay.covers ? <To from={usd(owed)} to={usd(owed + pay.need)} tone="amber" /> : usd(owed)}</Ln>
+      <Ln label="Left to draw on it">{usd(v.available)} of {usd(v.limit)}</Ln>
+    </Window>
   );
 }

@@ -2,6 +2,7 @@
  * What a player may order. An order arrives as a name and a plain object of named arguments; the list the engine's function takes is
  * put together here, from the arguments described below and nothing else. So the arguments that are the engine's own cannot be sent:
  * `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond`, and `owner` of `buyback`. The values are the engine's to check.
+ * `credit` is the most a purchase may draw on the credit line, in cents. Without it the order is paid in cash or refused.
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
@@ -30,15 +31,15 @@ const immediate = (act: OrderType['act'], ...args: Arg[]): OrderType => ({ when:
 
 export const ORDER_TYPES: Registry = {
   // Buildings
-  build: queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?']),
-  upgrade: queued(E.upgrade, 'id'),
-  automate: queued(E.automate, 'id'),
-  addFeature: queued(E.addFeature, 'id', 'feature', 'replace?'),
+  build: queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?']),
+  upgrade: queued(E.upgrade, 'id', ['credit?']),
+  automate: queued(E.automate, 'id', ['credit?']),
+  addFeature: queued(E.addFeature, 'id', 'feature', 'replace?', ['credit?']),
   removeFeature: queued(E.removeFeature, 'id', 'feature'),
   divest: queued(E.divest, 'id', 'count?'),
   configure: queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']),
   setSoilCare: queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']),
-  prospect: queued(E.prospect, 'id', 'auto?'),
+  prospect: queued(E.prospect, 'id', 'auto?', ['credit?']),
   setPeaker: queued(E.setPeaker, 'id', 'on', 'minPrice?'),
   setSaas: queued(E.setSaas, 'id', 'pct'),
   // Machines
@@ -60,33 +61,34 @@ export const ORDER_TYPES: Registry = {
   setSell: queued(E.setSell, 'product', 'sell'),
   setAllowImport: queued(E.setAllowImport, 'product', 'allow'),
   // Land and freight
-  buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?'),
+  buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?', ['credit?']),
   sellPlot: queued(E.sellPlot, 'id'),
   askForPlot: queued(E.askForPlot, 'id', 'price'),
-  buyOffer: queued(E.buyOffer, 'id'),
-  surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?'),
-  reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }),
-  takeListed: queued(E.takeListed, 'id', 'tenure?'),
-  openTerminal: queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?']),
-  expandTerminal: queued(E.expandTerminal, 'id', 'levels?', 'tenure?'),
+  buyOffer: queued(E.buyOffer, 'id', ['credit?']),
+  surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?', ['credit?']),
+  reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }, ['credit?']),
+  takeListed: queued(E.takeListed, 'id', 'tenure?', ['credit?']),
+  openTerminal: queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?', 'credit?']),
+  expandTerminal: queued(E.expandTerminal, 'id', 'levels?', 'tenure?', ['credit?']),
   closeTerminal: queued(E.closeTerminal, 'id'),
-  openLane: queued(E.openLane, 'mode', 'a', 'b'),
+  openLane: queued(E.openLane, 'mode', 'a', 'b', ['credit?']),
   closeLane: queued(E.closeLane, 'id'),
   // The company's money
   borrow: queued(E.borrow, 'amount'),
   repay: queued(E.repay, 'amount'),
-  payTaxes: queued(E.payTaxes),
+  setAutoCredit: queued(E.setAutoCredit, 'cents'),
+  payTaxes: queued(E.payTaxes, ['credit?']),
   inject: queued(E.inject, 'amount'),
   payDividend: queued(E.payDividend, 'amount'),
   issueBond: queued(E.issueBond, ['face', 'termTicks', 'couponBp', 'mode']),
   withdrawOffer: queued(E.withdrawOffer, 'id'),
-  callBond: queued(E.callBond, 'id'),
+  callBond: queued(E.callBond, 'id', ['credit?']),
   setBondOrder: queued(E.setBondOrder, { is: 'orNull', name: 'order', fields: ['minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer'] }),
   sellHeldBond: queued(E.sellHeldBond, 'id', 'face'),
   goPublic: queued(E.goPublic, ['newShares', 'founderShares']),
   followOn: queued(E.followOn, 'n'),
   sellFounderShares: queued(E.sellFounderShares, 'n'),
-  buyback: queued(E.buyback, 'n', 'premium?'),
+  buyback: queued(E.buyback, 'n', 'premium?', ['credit?']),
   repayTakeoverLoan: queued(E.repayTakeoverLoan, 'amount'),
   // The founder and the company as a whole
   renameCompany: queued(E.renameCompany, 'name'),
@@ -100,7 +102,7 @@ export const ORDER_TYPES: Registry = {
   // The founder's own trades
   buyBond: immediate(E.buyBond, 'id', 'face'),
   sellBond: immediate(E.sellBond, 'id', 'face'),
-  buyShares: immediate(E.buyShares, 'key', 'n', ['confirmTakeover?']),
+  buyShares: immediate(E.buyShares, 'key', 'n', ['confirmTakeover?', 'credit?']),
   sellShares: immediate(E.sellShares, 'key', 'n'),
 };
 

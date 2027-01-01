@@ -189,9 +189,11 @@ function upgradeIds(s: GameState): void {
   for (const c of companiesOf(s)) c.monthSales ??= {};
   for (const c of companiesOf(s)) for (const p of c.plots ?? []) if (p.ask !== undefined) p.offerId ??= takeLandOfferId(s);
 }
+/** Shape 7 to 8: a limit on what automations may borrow, and what they borrowed. A game from before it has neither, which is how it always played. */
+function upgradeAutoCredit(): void { /* unset means the whole line */ }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -15,10 +15,10 @@ import { DISTRICT_IDS, LAND, homeDistrict, landUnits, roundUnits } from '../data
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import { borrow, inject, payDividend, repay } from './actions.ts';
-import { bondBoard, bondQuote, bondsOf, callBond, callQuote, companyOf, dividendRefusal, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
+import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
 import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
-import { complexity, creditAssets, creditAvailable, laborValueAt } from './company.ts';
+import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
 import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
 import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
@@ -35,7 +35,9 @@ import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
 import type { GameState, LandHolding, Plot, Tenure } from './state.ts';
 import { askRefusal, buyFromCompany, idleTax } from './land.ts';
-import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
+import { canSurvey, plotsForSale, reviewCost, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
+import { badPaying, callBond, callCheck, payCheck } from './paying.ts';
+import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
@@ -55,6 +57,7 @@ export const CLIMATE_NAMES: Record<Climate, string> = {
 /** The part of a payment to all owners of the player's company that does not go to the founder. */
 const outsidePart = (s: GameState, amount: number): number => { const x = listingOf(s); return x?.public ? amount - splitPayment(x, amount).founder : 0; };
 const sum = <T>(rows: readonly T[], of: (row: T) => number): number => rows.reduce((a, r) => a + of(r), 0);
+const fundsOf = ({ cashShort, creditAvailable, canIssueBond }: Funds): Funds => ({ cashShort, creditAvailable, canIssueBond });
 const ratio = (part: number, whole: number): number => (whole > 0 ? part / whole : 0);
 /** The founder, without creating one on an old save that has none. */
 const founderIn = (s: GameState): Founder => s.founder ?? newFounder('');
@@ -155,9 +158,10 @@ export function newSharesPreview(s: GameState, shares: number): ShareDeal & { re
   const q = followOnQuote(s, shares);
   return { ...q, refusal: q.error, companyCashAfter: s.ledger.cash + q.cash };
 }
-export function tenderPreview(s: GameState, shares: number, premium: number): TenderQuote & { refusal: string | null; companyCashAfter: number } {
-  const q = buybackQuote(s, shares, premium);
-  return { ...q, refusal: q.error, companyCashAfter: s.ledger.cash - q.cash };
+/** A tender offer is paid with cash and as much of the credit line as `opts` allows. */
+export function tenderPreview(s: GameState, shares: number, premium: number, opts: Paying = {}): TenderQuote & Funds & { refusal: string | null; companyCashAfter: number } {
+  const q = buybackQuote(s, shares, premium, opts.credit), funds = payCheck(s, q.cash, opts.credit);
+  return { ...q, ...fundsOf(funds), refusal: badPaying(opts) ?? q.error, companyCashAfter: s.ledger.cash + (q.error ? 0 : funds.creditUsed) - q.cash };
 }
 
 // --- ME, wealth ----------------------------------------------------------------------------------------
@@ -291,7 +295,7 @@ export function brokerageView(s: GameState): BrokerageView {
   };
 }
 
-export interface TakeoverTerms {
+export interface TakeoverTerms extends Funds {
   /** What a share of each company counts for, and the bill: the other founder's shares, paid in cash with a premium on top of `price`. */
   price: number; buyerPrice: number; bill: number; premium: number;
   /** All other shares are exchanged for new ones of the founder's company: how many the founder gets, how many everyone else gets, and whether that makes a private company public. */
@@ -349,7 +353,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const d = plan?.deal;
   if (!plan || !d) return out;
   out.takeover = {
-    price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium,
+    ...fundsOf(plan), price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium,
     newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others, lists: d.listed, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
     buildings: plan.buildings, cashGained: d.cashGained, debtsAssumed: d.assumed,
     loadBefore: plan.loadBefore, loadAfter: plan.loadAfter, workBefore: laborValueAt(plan.loadBefore), workAfter: plan.workAfter, overheadAfter: plan.overheadAfter,
@@ -605,6 +609,22 @@ export function fundingView(s: GameState): FundingView {
   };
 }
 
+export interface AutoCreditView {
+  /** How much automations may draw on the credit line and still owe, in cents; null for all of it. */
+  allowed: number | null;
+  /** What they have drawn that is still owed, that as a part of the allowance (null without one), and what they could still draw now. */
+  drawn: number; used: number | null; left: number;
+  /** The whole line: owed on it, whoever drew it, and free. */
+  owed: number; lineFree: number;
+  /** Last week: buying cut for lack of cash, credit drawn for what automations bought, and credit drawn for what had to be paid. Null before a week has passed under a limit. */
+  lastWeek: { short: number; auto: number; fixed: number } | null;
+}
+/** The limit on what automations may borrow and how it is doing (see `setAutoCredit`), or how it would be under another limit. Only what the automations drew and still owe counts against it, not what the player or fixed costs drew. */
+export function autoCreditView(s: GameState, limit: number | null = s.autoCredit ?? null): AutoCreditView {
+  const allowed = limit, w = s.creditWeek, owed = -s.ledger.revolver || 0, lineFree = creditAvailable(s), drawn = Math.min(w?.owed ?? 0, owed);
+  return { allowed, drawn, used: allowed ? drawn / allowed : null, left: allowed === null ? lineFree : Math.min(lineFree, Math.max(0, allowed - drawn)), owed, lineFree, lastWeek: w ? { short: w.short, auto: w.auto, fixed: w.fixed } : null };
+}
+
 export interface DebtMove {
   kind: 'borrow' | 'repay' | 'repayTakeoverLoan'; amount: number; refusal: string | null;
   /** The largest amount that would go through now. */
@@ -624,11 +644,11 @@ export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: nu
     companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)),
   };
 }
-export interface BondCallPreview { principal: number; interest: number; premium: number; total: number; refusal: string | null; companyCashAfter: number; /** Drawn on the credit line because cash does not cover it. */ fromCredit: number }
-/** What paying one of the company's own bonds back early would cost. Null when it has no such bond. */
-export function bondCallPreview(s: GameState, id: number): BondCallPreview | null {
-  const q = callQuote(s, id), t = trial(s);
-  return q && { ...q, refusal: callBond(t, id), companyCashAfter: t.ledger.cash, fromCredit: s.ledger.revolver - t.ledger.revolver };
+export interface BondCallPreview extends Funds { principal: number; interest: number; premium: number; total: number; refusal: string | null; companyCashAfter: number; /** Drawn on the credit line because cash does not cover it. */ fromCredit: number }
+/** What paying one of the company's own bonds back early would cost, with as much credit as `opts` allows. Null when it has no such bond. */
+export function bondCallPreview(s: GameState, id: number, opts: Paying = {}): BondCallPreview | null {
+  const q = callQuote(s, id), f = callCheck(s, id), t = trial(s);
+  return q && f && { ...q, ...fundsOf(f), refusal: callBond(t, id, opts), companyCashAfter: t.ledger.cash, fromCredit: s.ledger.revolver - t.ledger.revolver };
 }
 
 export interface BondIssuePreview {
@@ -762,33 +782,51 @@ export function landView(s: GameState, city: number): LandView {
 function landTrial(s: GameState): GameState {
   return Object.assign(trial(s), { cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), listed: structuredClone(s.listed), ground: structuredClone(s.ground) });
 }
-/** What a round of surveys would cost and could find, and what the company has left after paying for it. */
-export function surveyPreview(s: GameState, city: number, product: ProductId, plots = 1): SurveyQuote & { refusal: string | null; companyCashAfter: number } {
-  const t = landTrial(s), refusal = surveyLand(t, city, product, plots);
-  return { ...surveyQuote(s, city, product, plots), refusal, companyCashAfter: t.ledger.cash };
+/** What a round of surveys would cost and could find, and what the company has left after paying for it with as much credit as `opts` allows. */
+export function surveyPreview(s: GameState, city: number, product: ProductId, plots = 1, opts: Paying = {}): SurveyQuote & Funds & { refusal: string | null; companyCashAfter: number } {
+  const t = landTrial(s), refusal = surveyLand(t, city, product, plots, opts), quote = surveyQuote(s, city, product, plots);
+  return { ...quote, ...fundsOf(payCheck(s, quote.cost)), refusal, companyCashAfter: t.ledger.cash };
 }
-/** What closing the round this way would do. `cost` is the land bought, `weekly` the rent of the land rented, `tax` the week's tax on the land bought while it is empty, `lost` the part of the fee that becomes an expense with the finds passed on. When it is refused the round stays as it is. */
-export interface ReviewPreview { refusal: string | null; cost: number; weekly: number; tax: number; kept: number; lost: number; passed: number; companyCashAfter: number }
-export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure }[]): ReviewPreview {
-  const t = landTrial(s), before = t.plots?.length ?? 0, refusal = reviewSurvey(t, takes), fees = sum(s.surveys ?? [], (x) => x.fee ?? 0), taken = refusal ? [] : (t.plots ?? []).slice(before), kept = sum(taken, (p) => p.find?.fee ?? 0);
-  return { refusal, cost: sum(taken, (p) => p.cost), weekly: sum(taken, (p) => weeklyRent(p.rented, p.rent)), tax: sum(taken, (p) => plotTax(t, p)), kept, lost: fees - kept, passed: surveyFinds(s).length - takes.length, companyCashAfter: t.ledger.cash };
+/** What closing the round this way would do, with as much credit as `opts` allows. `cost` is the land bought, `weekly` the rent of the land rented, `tax` the week's tax on the land bought while it is empty, `lost` the part of the fee that becomes an expense with the finds passed on. When it is refused the round stays as it is. */
+export interface ReviewPreview extends Funds { refusal: string | null; cost: number; weekly: number; tax: number; kept: number; lost: number; passed: number; companyCashAfter: number }
+export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure }[], opts: Paying = {}): ReviewPreview {
+  const t = landTrial(s), before = t.plots?.length ?? 0, refusal = reviewSurvey(t, takes, opts), fees = sum(s.surveys ?? [], (x) => x.fee ?? 0), taken = refusal ? [] : (t.plots ?? []).slice(before), kept = sum(taken, (p) => p.find?.fee ?? 0);
+  return { ...fundsOf(payCheck(s, reviewCost(s, takes))), refusal, cost: sum(taken, (p) => p.cost), weekly: sum(taken, (p) => weeklyRent(p.rented, p.rent)), tax: sum(taken, (p) => plotTax(t, p)), kept, lost: fees - kept, passed: surveyFinds(s).length - takes.length, companyCashAfter: t.ledger.cash };
 }
 /** Why the company cannot take a find from the public list now, or null. */
-export const listedRefusal = (s: GameState, id: number, tenure: Tenure): string | null => takeListed(landTrial(s), id, tenure);
+export const listedRefusal = (s: GameState, id: number, tenure: Tenure, opts: Paying = {}): string | null => takeListed(landTrial(s), id, tenure, opts);
 /** The plot that is for sale under this id, and who sells it. An offer that was taken back, sold or given another price is not found. */
 const offerIn = (s: GameState, id: string): { seller: GameState; plot: Plot } | undefined => plotsForSale(companiesOf(worldOf(s))).find((x) => x.plot.offerId === id);
 /** Why the company cannot buy this land of another company now, or null. */
-export function offerRefusal(s: GameState, id: string): string | null {
+export function offerRefusal(s: GameState, id: string, opts: Paying = {}): string | null {
   const x = offerIn(s, id);
-  return x ? buyFromCompany(landTrial(s), x.seller === s ? s : landTrial(x.seller), x.plot.id) : 'No longer for sale';
+  return x ? buyFromCompany(landTrial(s), x.seller === s ? s : landTrial(x.seller), x.plot.id, opts) : 'No longer for sale';
 }
 /** Buys land another company offers in the public list. */
-export function buyOffer(s: GameState, id: string): string | null {
+export function buyOffer(s: GameState, id: string, opts: Paying = {}): string | null {
   const x = offerIn(s, id);
-  return x ? buyFromCompany(s, x.seller, x.plot.id) : 'No longer for sale';
+  return x ? buyFromCompany(s, x.seller, x.plot.id, opts) : 'No longer for sale';
 }
 /** What asking a price for empty land would mean: the gain or loss before tax if another company pays it, and what the city would pay instead is in `saleProceeds`. */
 export function askPreview(s: GameState, id: number, price: number): { refusal: string | null; paid: number; fee: number; gain: number } {
   const p = s.plots?.find((x) => x.id === id), paid = p?.cost ?? 0, fee = p?.find?.fee ?? 0;
   return { refusal: askRefusal(s, id, price), paid, fee, gain: price - paid - fee };
+}
+
+// --- OPS, a founder's first days -------------------------------------------------------------------------------------
+export interface StartStep { id: 'rules' | 'source' | 'finish' | 'sale'; text: string; done: boolean }
+/**
+ * The first steps of a company and which are done, as far as its books tell. That Source Now was used is not recorded while it is free, so
+ * the second step is done once any goods or machines have come in, in whichever way.
+ */
+export function startSteps(s: GameState): StartStep[] {
+  const has = (o: object | undefined): boolean => !!o && Object.keys(o).length > 0, sold = s.ledger.revenue !== 0;
+  const rules = has(s.buyLimits) || has(s.parByType) || s.facilities.some((f) => !usesMachines(f.recipe) || (f.machineWant ?? 0) > 0);
+  const sourced = sold || !!s.ahead?.length || Object.values(s.inv).some((h) => (h?.qty ?? 0) > 0) || s.facilities.some((f) => machineCount(f) > 0);
+  return [
+    { id: 'rules', text: 'say what your buildings may buy', done: s.facilities.length > 0 && rules },
+    { id: 'source', text: 'source your buildings', done: sourced },
+    { id: 'finish', text: 'finish a building', done: s.facilities.some((f) => f.buildTicksLeft === 0) && s.facilities.every((f) => f.buildTicksLeft === 0) },
+    { id: 'sale', text: 'make your first sale', done: sold },
+  ];
 }

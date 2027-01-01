@@ -18,6 +18,8 @@ export const badNumber: Check = (x) => (typeof x === 'number' && Number.isFinite
 const upTo = (max: number): Check => (x) => badNumber(x) ?? (Math.abs(x as number) <= max ? null : 'That number is too large');
 /** An amount of money, in cents. A part of a cent is rounded by the action. */
 export const badCents = upTo(MAX_ORDER_CENTS);
+/** Credit a purchase or a setting allows: whole cents, 0 or more. */
+export const badCredit: Check = (x) => badCents(x) ?? (Number.isInteger(x) && (x as number) >= 0 ? null : 'Enter the credit to use in whole cents, 0 or more');
 export const badUnitPrice = upTo(MAX_UNIT_CENTS);
 export const badSwitch: Check = (x) => (typeof x === 'boolean' ? null : 'Choose on or off');
 export const badChoice = (among: readonly unknown[]): Check => (x) => (among.includes(x) ? null : 'No such choice');

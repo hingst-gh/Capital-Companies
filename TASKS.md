@@ -502,5 +502,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Source Now: buys what the coming tick would, with rules for scarce goods and one company's share, a premium after the first days, and cash only unless the player allows an amount of credit
 - [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
 - [x] Complete wipe of the account, once in 120 ticks; saves of version 6
-- [ ] Screens for all of it
-- [ ] Other purchases between ticks still use the credit line without asking
+- [x] Screens for all of it (`src/app/Quickstart.tsx`, the wipe in Settings)
+- [x] Every purchase between ticks spends cash only unless the player allows an amount of credit (`src/engine/paying.ts`, `tests/paying.test.ts`)
+- [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 8
+- [x] Source Now holds back half a week of a scarce good, and imports in its place cover the coming week only
+- [x] Screens: ask for credit on every purchase, and set the automations' limit on the Funding screen
+
+### First day, smoothed after playing it (2026-12-31)
+- [x] The automations' credit limit counts only what they drew themselves and still owe; the player's own borrowing and fixed costs leave it alone, and repayments pay the player's own part first
+- [x] Source Now leaves orders under 2% of a week's need to the tick (`K.sourceNowMinShare`), and buys whole machines only when cash or the share limit cuts an order
+- [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
+- [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone

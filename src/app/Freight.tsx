@@ -2,7 +2,7 @@
  * Freight screen (MKTS > FREIGHT): what the realm paid to move goods last week, who carried it, the sea and air
  * lanes between cities, ports and airfields, and the controls for a player who runs a carrier.
  */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import { TRANSPORT } from '../data/transport.ts';
@@ -10,6 +10,8 @@ import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Tenure, Terminal } from '../engine/index.ts';
 import { TenureToggle, cash, terminalUse } from './Land.tsx';
+import { BuildTimer } from './Quickstart.tsx';
+import { useSpend } from './kit.tsx';
 
 const usd = (c: number) => (c < 0 ? '−$' : '$') + Math.abs(Math.round(c / 100)).toLocaleString();
 const kusd = (c: number) => { const d = Math.abs(c) / 100; return (c < 0 ? '−$' : '$') + (d >= 1e6 ? (d / 1e6).toFixed(2) + 'M' : d >= 1e4 ? Math.round(d / 1e3) + 'k' : Math.round(d).toLocaleString()); };
@@ -32,6 +34,7 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
     const t = mine.find((x) => x.kind === kind && x.city === city);
     setPick({ kind, city }); setLevels(1); setLease(t ? E.terminalTenure(t) : E.defaultTenure());
   };
+  const spend = useSpend(s, act);
   const word = (k: TerminalKind) => (k === 'port' ? 'port' : 'airfield');
   return (
     <>
@@ -42,10 +45,11 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
           <tbody>{mine.map((t) => {
             const room = E.roomOfTerminal(t) * index, net = weekOf(t);
             return (
-              <tr key={t.id} className={'tap' + (own === t ? ' sel' : '')} onClick={() => open(t.kind, t.city)}>
+              <Fragment key={t.id}><tr className={'tap' + (own === t ? ' sel' : '')} onClick={() => open(t.kind, t.city)}>
                 <th scope="row"><b>{E.TERMINAL_NAME[t.kind]}, {cities[t.city]?.name}</b><br /><span className="tag muted">level {t.level}{t.adding ? ` · +${t.adding.levels} in ${t.adding.ticksLeft} wk` : ''}</span></th>
                 <td>{E.terminalStaff(t).toFixed(1)} of {E.terminalCrew(t)}</td><td>{t.level > 0 ? pct((t.last?.fee ?? 0) / Math.max(1, room)) : '—'}</td><td className={net < 0 ? 'bad' : 'good'}>{t.last ? cash(net) : '—'}</td>
               </tr>
+              {t.adding && t.adding.ticksLeft > 0 && <tr className="under"><td colSpan={4} style={{ paddingTop: 8 }}><BuildTimer s={s} act={act} target={{ kind: 'terminal', id: t.id }} left={t.adding.ticksLeft} word="Opens" total={K.buildTicks} /></td></tr>}</Fragment>
             );
           })}</tbody>
         </table></div>
@@ -79,7 +83,7 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
             <div className="kv" style={{ fontWeight: 600 }}><span>Profit after tax, a week · return a year</span><span className={q.afterTax < 0 ? 'bad' : 'good'}>{usd(q.afterTax)} · {pct(q.roic)}</span></div>
           </>}
           <div className="acts" style={{ padding: '10px 0 0' }}>
-            <button className="btn pri" disabled={!!q.error || !!own?.adding} onClick={() => act(own ? E.expandTerminal(s, own.id, levels, lease) : E.openTerminal(s, pick.kind, pick.city, { levels, tenure: lease }))}>{own ? `EXPAND TO L${E.terminalLevels(own) + levels}` : `BUILD ${word(pick.kind).toUpperCase()}`} · {usd(q.cost)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={!!q.error || !!own?.adding} onClick={() => spend({ title: `${own ? 'Expand our' : 'Build a'} ${word(pick.kind)}`.replace('a airfield', 'an airfield'), label: own ? 'EXPAND' : 'BUILD', cost: () => E.terminalQuote(s, pick.kind, pick.city, levels, lease).cost, run: (credit) => (own ? E.expandTerminal(s, own.id, levels, lease, { credit }) : E.openTerminal(s, pick.kind, pick.city, { levels, tenure: lease, credit })) })}>{own ? `EXPAND TO L${E.terminalLevels(own) + levels}` : `BUILD ${word(pick.kind).toUpperCase()}`} · {usd(q.cost)} · {K.buildTicks} WK</button>
             {own && <button className="btn" onClick={() => { act(E.closeTerminal(s, own.id)); setPick(null); }}>CLOSE · GET {usd(E.terminalSaleValue(s, own))}</button>}
           </div>
           {own?.adding && <p className="sub" style={{ margin: '6px 0 0' }}>It can be expanded again once the levels under way are open.</p>}
@@ -91,6 +95,7 @@ function Terminals({ s, act }: { s: GameState; act: (r: string | null) => void }
 
 export function Freight({ s, act }: { s: GameState; act: (r: string | null) => void }) {
   const [pick, setPick] = useState<{ mode: LaneMode; a: number; b: number } | null>(null);
+  const spend = useSpend(s, act);
   const book = s.haul;
   const w = book?.last;
   // The cities' own handling fees are booked with the public carrier; here they are shown apart.
@@ -152,7 +157,7 @@ export function Freight({ s, act }: { s: GameState; act: (r: string | null) => v
           <div className="kv"><span>One level carries</span><span>{usd(q.capacity)} a week</span></div>
           <div className="kv"><span>One level costs</span><span>{usd(q.cost)}</span></div>
           <p className="sub" style={{ margin: '6px 0' }}>{pick.mode === 'sea' ? 'Sea is cheap per km with heavy port handling, so it pays on long hauls and for bulk goods.' : 'Air charges by size alone, so it pays for small goods and not for bulk.'} {pct(TRANSPORT.lanes[pick.mode].runningShare)} of a lane's fees go on running it. While lanes are too small for all the traffic, shippers pay a price between truck and lane.</p>
-          <div className="acts"><button className="btn pri" disabled={!hasDepotAt} onClick={() => act(E.openLane(s, pick.mode, pick.a, pick.b))}>{mine.some((l) => l.mode === pick.mode && l.a === pick.a && l.b === pick.b) ? '+ ADD A LEVEL' : 'OPEN LANE'} · {usd(q.cost)}</button></div>
+          <div className="acts"><button className="btn pri" disabled={!hasDepotAt} onClick={() => spend({ title: `${MODE[pick.mode]} lane, ${name(pick.a)} – ${name(pick.b)}`, label: 'PAY', cost: () => E.laneQuote(s, pick.mode, pick.a, pick.b).cost, run: (credit) => E.openLane(s, pick.mode, pick.a, pick.b, { credit }) })}>{mine.some((l) => l.mode === pick.mode && l.a === pick.a && l.b === pick.b) ? '+ ADD A LEVEL' : 'OPEN LANE'} · {usd(q.cost)}</button></div>
           {!hasDepotAt && <p className="sub" style={{ margin: '6px 0 0' }}>Needs one of our depots in {name(pick.a)} or {name(pick.b)}.</p>}
         </div>
       )}

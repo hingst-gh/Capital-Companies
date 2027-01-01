@@ -319,8 +319,8 @@ export function settleBonds(s: GameState, founder: GameState = s): void {
   settleDues(founder);
 }
 
-/** Why a payment to owners would break a promise to bondholders or to the government, or null. */
-export function dividendRefusal(s: GameState, amount: number): string | null {
+/** Why a payment to owners would break a promise to bondholders or to the government, or null. `drawn` is the part of it that would first be drawn on the credit line. */
+export function dividendRefusal(s: GameState, amount: number, drawn = 0): string | null {
   const grade = gradeOf(s), grant = s.founder?.run.grant ?? 0;
   if (grade === D) return 'A company in default cannot pay its owners';
   if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
@@ -328,8 +328,8 @@ export function dividendRefusal(s: GameState, amount: number): string | null {
   if (!s.ledger.bonds && !s.ledger.acquisitionLoan) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';
   if (grade > 4) return `${lender} not allow payments to owners at a ${GRADE_NAMES[grade]} rating`;
-  const debt = -(s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan);
-  if (debt > termsOf(grade).debtCap * (creditAssets(s) - amount)) return `${lender} not allow it: debt would be too high for what is left in the company`;
+  const debt = drawn - (s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan);
+  if (debt > termsOf(grade).debtCap * (creditAssets(s) + drawn - amount)) return `${lender} not allow it: debt would be too high for what is left in the company`;
   return null;
 }
 

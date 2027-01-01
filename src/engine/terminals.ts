@@ -9,15 +9,17 @@ import { TRANSPORT } from '../data/transport.ts';
 import type { TerminalKind } from '../data/transport.ts';
 import { complexity, terminalValue, trailingRevenue, weeklyWages } from './company.ts';
 import { defaultTenure, quoteLand, saleProceeds, terminalRent } from './districts.ts';
-import { landError, pay, plotShortfall, releaseLand, settlePlot, shortOf, takeLand } from './land.ts';
+import { landError, plotShortfall, releaseLand, settlePlot, takeLand } from './land.ts';
 import { post } from './ledger.ts';
+import { badPaying, pay, shortOf } from './paying.ts';
+import type { Paying } from './paying.ts';
 import {
   companyTerminalRoom, freightIndex, handlingAt, isCoastal, linkCapacity, linkShares, ownerKey, publicTerminalRoom, terminalKey, terminalLevels,
   terminalUnits, terminalWages, terminalsOf,
 } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import type { GameState, Tenure } from './state.ts';
-import { badChoice, badCity, badFields } from './validate.ts';
+import { badChoice, badCity } from './validate.ts';
 
 type Result = string | null;
 const badKind = badChoice(Object.keys(TRANSPORT.terminals));
@@ -122,8 +124,8 @@ const wholeLevels = (n: number): boolean => Number.isSafeInteger(n) && n >= 1;
  * Builds a port or airfield in a city. Its land is bought or rented in the harbor or airfield district, or taken from a plot
  * we hold there: what the plot lacks is bought or rented, what is left over goes back to the city.
  */
-export function openTerminal(s: GameState, kind: TerminalKind, city: number, opts: { levels?: number; tenure?: Tenure; plotId?: number } = {}): Result {
-  const bad = badKind(kind) ?? badCity(s, city) ?? badFields(opts, {});
+export function openTerminal(s: GameState, kind: TerminalKind, city: number, opts: { levels?: number; tenure?: Tenure; plotId?: number } & Paying = {}): Result {
+  const bad = badKind(kind) ?? badCity(s, city) ?? badPaying(opts);
   if (bad) return bad;
   if (!s.haul) return 'Freight starts next week';
   const levels = opts.levels ?? 1, tenure = opts.tenure ?? defaultTenure();
@@ -136,7 +138,8 @@ export function openTerminal(s: GameState, kind: TerminalKind, city: number, opt
   if (q.error) return q.error;
   if (terminalsOf(s).some((t) => t.kind === kind && t.city === city)) return `We already run ${kind === 'port' ? 'a port' : 'an airfield'} here: expand it`;
   const total = q.works + (plot ? plotShortfall(s, plot, q.landUnits, tenure) : q.land);
-  if (!Number.isSafeInteger(total) || !pay(s, total)) return shortOf(total);
+  const refused = Number.isSafeInteger(total) ? pay(s, total, opts.credit) : shortOf(total);
+  if (refused) return refused;
   const land = plot ? settlePlot(s, plot, q.landUnits, tenure) : takeLand(s, city, rule.district, q.landUnits, tenure);
   addLevels(s, s, kind, city, levels).land = land;
   return null;
@@ -147,7 +150,9 @@ export function terminalTenure(t: Terminal): Tenure {
   return now === 'rent' ? 'rent' : defaultTenure();
 }
 /** Adds levels to one of our terminals. What is open keeps working meanwhile. */
-export function expandTerminal(s: GameState, id: number, levels = 1, tenure?: Tenure): Result {
+export function expandTerminal(s: GameState, id: number, levels = 1, tenure?: Tenure, opts: Paying = {}): Result {
+  const bad = badPaying(opts);
+  if (bad) return bad;
   const t = terminalsOf(s).find((x) => x.id === id);
   if (!t) return 'No such terminal';
   if (t.adding) return 'Still under construction';
@@ -155,7 +160,8 @@ export function expandTerminal(s: GameState, id: number, levels = 1, tenure?: Te
   const how = tenure ?? terminalTenure(t);
   const q = terminalQuote(s, t.kind, t.city, levels, how);
   if (q.error) return q.error;
-  if (!Number.isSafeInteger(q.cost) || !pay(s, q.cost)) return shortOf(q.cost);
+  const refused = Number.isSafeInteger(q.cost) ? pay(s, q.cost, opts.credit) : shortOf(q.cost);
+  if (refused) return refused;
   t.land = takeLand(s, t.city, TRANSPORT.terminals[t.kind].district, q.landUnits, how, t.land);
   addLevels(s, s, t.kind, t.city, levels, t);
   return null;

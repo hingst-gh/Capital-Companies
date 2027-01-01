@@ -14,6 +14,8 @@ import { blockCost, countOf, heldBondsWorth, siteWorth } from './company.ts';
 import { computerRun, keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
 import { equity, netIncome, post } from './ledger.ts';
 import { callOwners } from './owners.ts';
+import { badPaying, pay, payCheck } from './paying.ts';
+import type { Paying } from './paying.ts';
 import { companiesOf, computersOf } from './realm.ts';
 import { hasClearance } from './skills.ts';
 import type { GameState, Snapshot } from './state.ts';
@@ -357,12 +359,17 @@ export interface TenderQuote extends ShareDeal {
 export function tenderedAt(x: Listing, premium: number): { pool: number; holder: number } {
   return { pool: Math.floor(onCurve(F.tenderCurve, premium) * x.held.pool), holder: premium >= F.tenderHolderPremium ? x.held.personal : 0 };
 }
+/** Why a buyback of this size cannot be paid. What lenders forbid comes first: credit would not help there. */
+function payRefusal(c: GameState, cash: number, credit: number): string | null {
+  const funds = payCheck(c, cash, credit);
+  return dividendRefusal(c, cash, funds.cashShort) ?? funds.refusal;
+}
 /**
  * What an offer to buy back up to `n` shares at a premium would do. The market price it starts from is the highest of fair value,
  * today's price and the `F.buybackAverageWeeks`-week average. Holders hand in what `tenderedAt` says; when that is more than
- * was asked for, each is cut back in the same proportion. Changes nothing.
+ * was asked for, each is cut back in the same proportion. The company pays with cash and at most `credit` from the credit line. Changes nothing.
  */
-export function buybackQuote(c: GameState, n: number, premium = 0): TenderQuote {
+export function buybackQuote(c: GameState, n: number, premium = 0, credit = 0): TenderQuote {
   const none = { premium, market: 0, offered: 0, taken: 0, fromPool: 0, fromHolder: 0, holderCash: 0 };
   const book = c.capital, x = listingOf(c), fair = fairValue(c), ok = whole(n) && n > 0;
   if (!book || !x?.public) return { ...noDeal('The company is not public'), ...none };
@@ -378,18 +385,18 @@ export function buybackQuote(c: GameState, n: number, premium = 0): TenderQuote 
     : taken === 0 ? 'Nobody would hand in shares at this price'
     : left <= 0 ? 'The company cannot buy back all of its shares'
     : x.held.personal - fromHolder > F.controlShare * left ? 'It would leave another holder with more than half of the company'
-    : cash > c.ledger.cash ? 'Not enough corporate cash' : dividendRefusal(c, cash);
+    : payRefusal(c, cash, credit);
   return { price, cash, fee: 0, founderAfter: x.held.founder / Math.max(1, left), most: offered, controlAtRisk: false, warning: null, error, premium, market, offered, taken, fromPool, fromHolder, holderCash };
 }
 /**
  * Buys back up to `n` shares at a premium and cancels them. With the last outside share the company is private again. `owner` is the
  * player, who may be a shareholder of the computer-run company `c`; no computer-run company makes such offers by itself yet.
  */
-export function buyback(c: GameState, n: number, premium = 0, owner: GameState = c): string | null {
-  const bad = badNumber(premium);
+export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {}, owner: GameState = c): string | null {
+  const bad = badNumber(premium) ?? badPaying(opts);
   if (bad) return bad;
-  const q = buybackQuote(c, n, premium);
-  if (q.error) return q.error;
+  const q = buybackQuote(c, n, premium, opts.credit), refused = q.error ?? pay(c, q.cash, opts.credit);
+  if (refused) return refused;
   const { pool } = c.capital!, x = listingOf(c)!, cost = costPart(x.poolCost, q.fromPool, x.held.pool), toPool = q.cash - q.holderCash;
   post(c.ledger, { paidIn: q.cash, cash: -q.cash }, c.cf, 'financing');
   pool.cash += toPool; pool.income += toPool - cost;

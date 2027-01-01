@@ -54,6 +54,13 @@ function plenty(tick = 3): GameState {
   return s;
 }
 
+/** Gives one digger ore so that it has a tenth of the realm's week to spare: scarce, whatever it held before. */
+function littleOre(s: GameState): GameState {
+  const c = s.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'M1'))!;
+  give(c, 'M1', Math.floor(s.realmNeeds!.M1! / 10) + (E.parTargets(c, s.tick + 1).get('M1') ?? 0) - (c.inv.M1?.qty ?? 0), 9000, 50);
+  return c;
+}
+
 describe('the first days', () => {
   it('last twelve ticks from the start and belong to people only', () => {
     const s = E.newGame(1);
@@ -239,11 +246,10 @@ describe('source now', () => {
 
   it('takes no local stock of a scarce good, whatever else is on offer', () => {
     const s = mill(), calm = copy(s), week = s.realmNeeds!.M1!;
-    const c = s.rivals!.find((r) => r.facilities.some((f) => f.recipe === 'M1'))!;
-    for (const w of [s, calm]) { const r = w.rivals!.find((x) => E.keyOf(x) === E.keyOf(c))!; give(r, 'M1', Math.floor(week / 10) + (E.parTargets(r, w.tick + 1).get('M1') ?? 0), 9000, 50); }
+    for (const w of [s, calm]) littleOre(w);
     const spare = spareOf(s, 'M1');
     expect(spare).toBeGreaterThan(0);
-    expect(spare).toBeLessThan(week);
+    expect(spare).toBeLessThan(week * K.sourceNowScarceWeeks);
     // Without imports it gets nothing at all of it, and no company's stock or money moves.
     const shut = copy(s);
     for (const id of ['M1', 'E4'] as const) E.setAllowImport(shut, id, false);
@@ -260,6 +266,40 @@ describe('source now', () => {
     const filled = (w: GameState): Record<string, number> => { const out: Record<string, number> = {}; for (const t of w.trades!) if (t.buyer !== E.keyOf(w) && t.product === 'M1') out[t.buyer] = (out[t.buyer] ?? 0) + t.units; return out; };
     const a = filled(s), b = filled(calm);
     for (const k of Object.keys(b)) expect(a[k] ?? 0).toBeGreaterThanOrEqual(b[k]);
+  });
+
+  it('imports only the coming week\'s need where local stock is withheld, and leaves the rest to the tick', () => {
+    /** With its machines in already, so that what a week takes is known before the press. */
+    const ready = (s: GameState): GameState => { s.facilities[0].machines = [{ n: 3, q: 50, v: 0, d: 0 }]; return s; };
+    const need = (s: GameState): number => E.weeklyNeeds(s, s.tick + 1).get('M1')!;
+    // Little ore about, good and cheap: too scarce to take, and better value than an import.
+    const scarce = ready(mill());
+    littleOre(scarce);
+    // Plenty of it, but one company may take next to nothing before the tick.
+    const share = ready(plenty());
+    share.early = { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: [], took: { M1: { spare: 1000, units: 1000 } } };
+    for (const [s, why] of [[scarce, 'scarce'], [share, 'share']] as const) for (const held of [0, 100, need(s) + 100]) {
+      if (held) give(s, 'M1', held, 9000, 50);
+      const p = E.sourceNowPreview(s), line = p.lines.find((l) => l.product === 'M1')!, stock = E.holdingOf(s, 'M1').qty;
+      expect(line.wanted).toBeGreaterThan(need(s) - stock);
+      expect(line.got).toBe(Math.max(0, need(s) - stock));
+      expect(line.offers.every((o) => o.kind === 'import')).toBe(true);
+      expect(line.leftForTick).toBe(line.wanted - line.got);
+      expect(line.short.map((x) => x.reason)).toEqual([why]);
+      expect(line.short[0].text).toMatch(/left for the tick/);
+    }
+    // Pressed twice, the need is met and nothing more comes in. The tick then buys what was left, from the sellers here.
+    const s = ready(mill());
+    littleOre(s);
+    expect(E.sourceNow(s)).toBeNull();
+    expect(E.sourceNow(s)).toMatch(/left for the tick/);
+    E.advanceTick(s);
+    expect(s.trades!.some((t) => t.buyer === E.keyOf(s) && t.product === 'M1')).toBe(true);
+    sound(s);
+    // An import that is better value than what companies ask fills the whole order as before, and so does one with nobody else to buy from.
+    const dear = ready(mill());
+    E.policyOf(littleOre(dear), 'M1').askPrice = 10_000_000;
+    for (const w of [dear, ready(mill())]) { const line = E.sourceNowPreview(w).lines.find((l) => l.product === 'M1')!; expect([line.got, line.leftForTick]).toEqual([line.wanted, 0]); }
   });
 
   it('takes at most a tenth of what is to spare in a tick, over all presses, and never past the line', () => {
@@ -290,7 +330,7 @@ describe('source now', () => {
     E.setAllowImport(near, 'M1', false);
     expect(E.sourceNow(near)).toBeNull();
     expect(near.early!.took.M1!.units).toBeGreaterThan(extra - 100);
-    expect(spareOf(near, 'M1')).toBeGreaterThanOrEqual(near.realmNeeds!.M1!);
+    expect(spareOf(near, 'M1')).toBeGreaterThanOrEqual(near.realmNeeds!.M1! * K.sourceNowScarceWeeks);
   });
 
   it('shares an order between sellers at equal value by what they have', () => {
@@ -350,7 +390,10 @@ describe('source now', () => {
     }
   });
   it('draws on the credit line no more than was allowed and no more than was needed', () => {
-    const base = poor(100_00), debt = E.debtOf(base), short = E.sourceNowPreview(base).cashShort, line = E.creditAvailable(base);
+    const base = poor(100_00);
+    // Its machines are in: of inputs any part can be bought.
+    base.facilities[0].machines = [{ n: 3, q: 50, v: 0, d: 0 }];
+    const debt = E.debtOf(base), short = E.sourceNowPreview(base).cashShort, line = E.creditAvailable(base);
     for (const [credit, room] of [[500_00, line], [short, line], [short + 5_000_00, line], [short, 700_00]]) {
       const s = copy(base);
       if (room < line) { E.borrow(s, line - room); E.post(s.ledger, { cash: room - line, paidIn: line - room }, s.cf, 'financing'); }
@@ -373,6 +416,44 @@ describe('source now', () => {
     const rich = mill();
     expect(E.sourceNow(rich, { credit: 50_000_00 })).toBeNull();
     expect(rich.ledger.revolver + 0).toBe(0);
+  });
+  it('leaves a crumb of an order to the tick, and does not list it', () => {
+    const s = mill();
+    s.facilities[0].machines = [{ n: 3, q: 50, v: 0, d: 0 }];
+    expect(E.sourceNow(s)).toBeNull();
+    E.takeBackBatches(s);
+    const week = E.weeklyNeeds(s, s.tick + 1).get('M1')!, order = (): number => E.inputOrders(s).orders.find((o) => o.id === 'M1')?.by.reduce((a, [, n]) => a + n, 0) ?? 0;
+    const lack = (n: number): void => { const h = s.inv.M1!, d = h.qty + order() - n - h.qty; h.qty += d; s.invAt!.M1![0] += d; expect(order()).toBe(n); };
+    lack(Math.floor(week * K.sourceNowMinShare) - 1);
+    const p = E.sourceNowPreview(s);
+    expect(p.lines.filter((l) => l.product === 'M1')).toEqual([]);
+    expect(E.inputOrders(s).orders.some((o) => o.id === 'M1')).toBe(true); // the tick still buys it
+    lack(Math.ceil(week * K.sourceNowMinShare));
+    expect(E.sourceNowPreview(s).lines.find((l) => l.product === 'M1')!.wanted).toBe(Math.ceil(week * K.sourceNowMinShare));
+  });
+  it('buys whole machines only when money runs short, and leaves the rest to the tick', () => {
+    const per = E.unitsPerMachine('M4', 1), one = E.machineQuote(mill(), mill().facilities[0])!.cost;
+    for (const [part, whole] of [[0.3, 0], [1.5, 1], [2.9, 2]]) {
+      const s = poor(Math.round(one * part)), p = E.sourceNowPreview(s), l = p.lines.find((x) => x.facility !== undefined)!;
+      expect(l.got / 1000 / per).toBeCloseTo(whole, 2);
+      expect(l.wanted).toBeGreaterThan(l.got);
+      expect(l.short.map((x) => x.reason)).toEqual(['cash', 'whole']);
+      expect(E.sourceNow(s)).toBe(p.refusal);
+      expect(E.machineCount(s.facilities[0])).toBeCloseTo(whole, 2);
+      sound(s);
+    }
+    // The tick is left as it was: it buys the part of a machine that cash covers.
+    const s = poor(Math.round(one * 1.5));
+    s.autoCredit = 0;
+    E.advanceTick(s);
+    expect(E.machineCount(s.facilities[0]) % 1).toBeGreaterThan(0.1);
+  });
+  it('buys a part of a machine when that is all a building lacks', () => {
+    const s = mill();
+    s.facilities[0].machines = [{ n: 2.6, q: 50, v: 0, d: 0 }];
+    const l = E.sourceNowPreview(s).lines.find((x) => x.facility !== undefined)!;
+    expect(l.got).toBe(l.wanted);
+    expect(l.got / 1000 / E.unitsPerMachine('M4', 1)).toBeCloseTo(0.4, 2);
   });
   it('refuses an amount of credit that is none', () => {
     const s = mill(), before = copy(s);

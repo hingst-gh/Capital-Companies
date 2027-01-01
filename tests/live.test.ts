@@ -241,6 +241,8 @@ describe('words and numbers', () => {
     expect(say('setAskPrice', { product: bread, price: null })).toBe(`Ask price for ${name}: follow the market`);
     expect(say('renameCompany', { name: 'Bakers & Co' })).toBe('Rename the company: Bakers & Co');
     expect(say('borrow', { amount: 120_000_00 })).toBe('Borrow on the credit line: $120.0k');
+    expect([null, 0, 50_000_00].map((cents) => say('setAutoCredit', { cents }))).toEqual(['all of it', 'none of it', 'up to $50.0k'].map((x) => `Credit line for the weekly automatic buying: ${x}`));
+    expect([{}, { credit: 0 }, { credit: 1200_00 }].map((a) => say('payTaxes', a))).toEqual(['', '', ', up to $1.2k from the credit line'].map((x) => `Pay the taxes that are due${x}`));
     expect(say('setSomethingNew', { id: 4 })).toBe('Set something new: 4');
     expect(say('constructor')).toBe('Constructor');
     // Every order the server takes, with arguments that work.

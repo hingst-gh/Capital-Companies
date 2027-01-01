@@ -73,6 +73,7 @@ const PHRASES: Record<string, Say> = {
   closeLane: () => 'Close a freight route',
   borrow: (a) => `Borrow on the credit line: ${cash(a.amount)}`,
   repay: (a) => `Pay back the credit line: ${cash(a.amount)}`,
+  setAutoCredit: (a) => `Credit line for the weekly automatic buying: ${a.cents === null ? 'all of it' : n(a.cents) === 0 ? 'none of it' : `up to ${cash(a.cents)}`}`,
   payTaxes: () => 'Pay the taxes that are due',
   inject: (a) => `Put your own cash into the company: ${cash(a.amount)}`,
   payDividend: (a) => `Pay a dividend: ${cash(a.amount)}`,
@@ -102,7 +103,9 @@ function unknown(name: string, args: Args): string {
   const words = name.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).trim(), first = Object.values(args).find((v) => typeof v === 'string' || typeof v === 'number');
   return words[0].toUpperCase() + words.slice(1) + (first === undefined ? '' : `: ${first}`);
 }
-export const orderText = (name: string, args: Args, v: PlayerView): string => (Object.hasOwn(PHRASES, name) ? PHRASES[name](args, namer(v)) : unknown(name, args));
+/** What a purchase may draw on the credit line, for every order that can say so. */
+const onCredit = (a: Args): string => (n(a.credit) > 0 ? `, up to ${cash(a.credit)} from the credit line` : '');
+export const orderText = (name: string, args: Args, v: PlayerView): string => (Object.hasOwn(PHRASES, name) ? PHRASES[name](args, namer(v)) + onCredit(args) : unknown(name, args));
 export const hasPhrase = (name: string): boolean => Object.hasOwn(PHRASES, name);
 
 /** What became of an order that waits no longer. */

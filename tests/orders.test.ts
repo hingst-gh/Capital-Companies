@@ -48,7 +48,7 @@ describe('the order registry', () => {
     expect(argList(ORDER_TYPES.resetCompany, reset)).toEqual([{ give: 0.5, weights: { workforce: 1 } }]);
     const bond = { face: 1, termTicks: 2, couponBp: 3, mode: 'all' };
     expect(argList(ORDER_TYPES.issueBond, { ...bond, budget: 9, 1: 9 })).toEqual([bond]);
-    for (const name of ['callBond', 'sellHeldBond']) expect(argList(ORDER_TYPES[name], { id: 1, face: 2, realm: {} })).toEqual(name === 'callBond' ? [1] : [1, 2]);
+    for (const name of ['callBond', 'sellHeldBond']) expect(argList(ORDER_TYPES[name], { id: 1, face: 2, realm: {} })).toEqual(name === 'callBond' ? [1, {}] : [1, 2]);
     const conditions = { minCouponBp: 1, worstGrade: 2, minFace: 3, maxFace: 4, maxTerm: 5, limit: 6, perIssuer: 7 };
     for (const get of [(a: Args) => argList(ORDER_TYPES.setBondOrder, a)[0], (a: Args) => (readArgs(ORDER_TYPES.setBondOrder, a) as Args).order]) {
       expect(get({ order: { ...conditions, spent: -9 } })).toEqual(conditions);
@@ -56,8 +56,8 @@ describe('the order registry', () => {
     }
     const takes = [{ id: 1, tenure: 'buy', fee: 9 }];
     expect(readArgs(ORDER_TYPES.reviewSurvey, { takes })).toEqual({ takes: [{ id: 1, tenure: 'buy' }] });
-    expect(argList(ORDER_TYPES.reviewSurvey, { takes })).toEqual([[{ id: 1, tenure: 'buy' }]]);
-    expect(argList(ORDER_TYPES.buyback, { n: 1, premium: 0.1, owner: {} })).toEqual([1, 0.1]);
+    expect(argList(ORDER_TYPES.reviewSurvey, { takes })).toEqual([[{ id: 1, tenure: 'buy' }], {}]);
+    expect(argList(ORDER_TYPES.buyback, { n: 1, premium: 0.1, owner: {} })).toEqual([1, 0.1, {}]);
     expect(argList(ORDER_TYPES.build, { recipe: 'F18' })).toEqual(['F18', undefined, {}]);
   });
 

@@ -27,12 +27,12 @@ function numbers(v: unknown, path = '', name = ''): string[] {
   const entries = Array.isArray(v) || BY_COMPANY.has(name) ? Object.values(v).map((x, i) => [String(i), x] as const) : Object.entries(v).filter(([k]) => !COUNTERS.has(k)).sort(([a], [b]) => (a < b ? -1 : 1));
   return entries.flatMap(([k, x]) => numbers(x, `${path}.${k}`, k));
 }
-/** A save without what is only kept for reading: sales by month, and more month ends of computer-run companies than 13 and the start of their books. */
+/** A save without what is only kept for reading: sales and purchases by month, and more month ends of computer-run companies than 13 and the start of their books. */
 function bare(s: GameState): GameState {
   const p = JSON.parse(JSON.stringify(packState(s))) as GameState;
-  for (const c of [p, ...(p.rivals ?? [])] as (GameState & { monthSales?: unknown })[]) {
-    delete c.monthSales;
-    for (const h of c.history as { sales?: unknown }[]) delete h.sales;
+  for (const c of [p, ...(p.rivals ?? [])] as (GameState & { monthSales?: unknown; monthBought?: unknown })[]) {
+    delete c.monthSales; delete c.monthBought;
+    for (const h of c.history as { sales?: unknown; bought?: unknown }[]) { delete h.sales; delete h.bought; }
     if (c.ai && c.history.length > 14) c.history.splice(1, c.history.length - 14);
   }
   return p;

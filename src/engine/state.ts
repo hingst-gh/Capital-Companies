@@ -243,7 +243,7 @@ export interface SaleWeek { tick: number; offset: number; price: number; market:
 
 /** What a company sold of each product over a month: milli-units, and whole cents. A store's sales stand under the store. */
 export type MonthSales = Partial<Record<ProductId, { units: number; revenue: number }>>;
-export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes and use of its terminals. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes and use of its terminals. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** What a person's company bought of each product in that month from companies and the exchange, in milli-units: not imports. Only the last two closes have it. */ bought?: Partial<Record<ProductId, number>>; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
 
 export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
 export interface Exception {
@@ -319,7 +319,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 12;
+export const SAVE_SCHEMA = 13;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -473,6 +473,8 @@ export interface GameState {
   history: Snapshot[];
   /** Sales since the last month end, which the next close takes. Nobody else sees them before. */
   monthSales?: MonthSales;
+  /** What a person's company has bought since the last month end (`Snapshot.bought`). Null until the next one in a save in which that month began uncounted. */
+  monthBought?: Partial<Record<ProductId, number>> | null;
   exceptions: Exception[];
   parTicks: number;
   /** Weeks of inputs to keep on hand, by building type (what the building makes). Falls back to parTicks. */

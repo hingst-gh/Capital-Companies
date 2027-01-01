@@ -327,6 +327,32 @@ describe('our own prices', () => {
   });
 });
 
+describe('what we buy', () => {
+  it('is told as a part of all that companies sold of it in the last closed month, and only to us', () => {
+    const s = E.newGame(1, { personalCash: 90_000_000_00, injection: 40_000_000_00, spans: 1000 });
+    expect(E.build(s, 'M17', 0)).toBeNull();
+    const weeks = (n: number): void => { for (let i = 0; i < n; i++) { for (const f of s.facilities) if (f.machines) f.machineWant = E.normalMachines(f.recipe, f.level); E.advanceTick(s); } };
+    const shares = (c = s) => Object.fromEntries(Object.entries(playerView(c).me.products).flatMap(([id, p]) => (p!.boughtShare ? [[id, p!.boughtShare]] : [])));
+    weeks(3);
+    expect(shares()).toEqual({});
+    weeks(21);
+    const end = s.history.at(-1)!, before = s.history.at(-2)!, got = shares(), sold = (id: string, tick: number): number => E.companiesOf(s).reduce((a, c) => a + (c.history.find((h) => h.tick === tick)?.sales?.[id as 'M1']?.units ?? 0), 0);
+    expect(s.tick).toBe(end.tick);
+    const ids = Object.keys(end.bought!).filter((id) => sold(id, end.tick) > 0);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(Object.keys(got).sort()).toEqual(ids.sort());
+    for (const id of ids as 'M1'[]) expect(got[id]).toEqual({ share: end.bought![id]! / sold(id, end.tick), was: sold(id, before.tick) ? (before.bought![id] ?? 0) / sold(id, before.tick) : null });
+    // The units are those of the weeks, imports and repairs by contract apart, and the running month changes nothing.
+    const sum: Record<string, number> = {};
+    for (let i = 0; i < 4; i++) { weeks(1); if (i < 3) expect(shares()).toEqual(got); for (const [id, f] of Object.entries(s.flows)) if (f!.bought) sum[id] = (sum[id] ?? 0) + f!.bought; }
+    for (const [id, n] of Object.entries(s.history.at(-1)!.bought!)) expect(n, id).toBeLessThanOrEqual(sum[id]);
+    expect(s.history.filter((h) => h.bought)).toHaveLength(2);
+    expect(E.computersOf(s).some((c) => c.monthBought || c.history.some((h) => h.bought))).toBe(false);
+    E.resetCompany(s);
+    expect([s.monthBought, shares()]).toEqual([{}, {}]);
+  });
+});
+
 describe('ME', () => {
   it('has the value of the company, listed or not, and how many were closed', () => {
     for (const c of [small(), fresh({ args: () => [], listed: true })]) expect(own(c).founder.wealth.companyValue).toBe(E.fairValue(c));
@@ -510,7 +536,7 @@ describe('the words players read', () => {
 
 describe('what is ours alone', () => {
   /** The names of the fields that only the owner gets. */
-  const OWN = ['spent', 'hoursPerUnit', 'space', 'staffHint', 'seatCost', 'nextSlotAt', 'climatePenalty', 'seasonDemand', 'unitCost', 'soilCare', 'wear', 'wearUndone', 'ratedHours', 'lineOn', 'overdue', 'goingShelf', 'shelf', 'margin', 'empty', 'mine', 'companyValue', 'closed', 'idleTax'];
+  const OWN = ['boughtShare', 'spent', 'hoursPerUnit', 'space', 'staffHint', 'seatCost', 'nextSlotAt', 'climatePenalty', 'seasonDemand', 'unitCost', 'soilCare', 'wear', 'wearUndone', 'ratedHours', 'lineOn', 'overdue', 'goingShelf', 'shelf', 'margin', 'empty', 'mine', 'companyValue', 'closed', 'idleTax'];
   const names = (v: unknown, out = new Set<string>()): Set<string> => { if (typeof v === 'object' && v !== null) for (const [k, x] of Object.entries(v)) { out.add(k); names(x, out); } return out; };
   it('is in no part that others get, whoever asks', () => {
     for (const listed of [true, false]) {
@@ -526,7 +552,7 @@ describe('what is ours alone', () => {
     }
   });
   it('nor is what a freeze did to a company, while it stands still or in its first week back', () => {
-    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), run = ann.founder!.run, gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan', 'paidFromCompany', 'paidFromPersonal', 'entryTaxPaid'];
+    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), run = ann.founder!.run, gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'earlierLoan', 'paidWhileAway', 'holdingsSold', 'govLoan', 'paidFromCompany', 'paidFromPersonal', 'entryTaxPaid'];
     // Ann's own cash pays a part of the debts, and tax on it, which the rules do not ask for now.
     const { freezeInjectionPaysEntryTax, freezeKeepsCompanyWeeks } = K; Object.assign(K, { freezeInjectionPaysEntryTax: true, freezeKeepsCompanyWeeks: 1e9 });
     onTestFinished(() => { Object.assign(K, { freezeInjectionPaysEntryTax, freezeKeepsCompanyWeeks }); });

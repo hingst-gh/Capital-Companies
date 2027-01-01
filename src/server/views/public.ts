@@ -50,7 +50,7 @@ function marketShareOf(c: GameState, end: number): Partial<Record<ProductId, num
   return out;
 }
 /** The engine gives units as of the last month end, so they wait with everything else when other companies' books are shown later. */
-const unitsShown = (): boolean => OTHER_BOOKS.monthsLate === 0;
+export const unitsShown = (): boolean => OTHER_BOOKS.monthsLate === 0;
 function unitSharesOf(c: GameState) {
   const v = unitsShown() ? E.companyShares(c, E.keyOf(c)) : null;
   return v && Object.fromEntries(v.rows.map((r) => [r.product, pick(r, 'share', 'was')]));

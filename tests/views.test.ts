@@ -487,7 +487,7 @@ describe('the shape of a view', () => {
       [made.ground!.unitCost!.inputs[0], 'product qty bid cost'],
       [made.ground!.unitCost!.labor, 'hours perHour cost'],
       [made.machines, 'count groups hours normal offers product quality quote ratedHours replaceBelow resale room unitsEach wear wearUndone working'],
-      [Object.values(v.me.products)[0], 'stock stockByCity inWork lastWeek soldDirect price priceByCity shelfPrice directPrice goingShelf ask shelf shipsHome bid settings sales marketing'],
+      [Object.values(v.me.products)[0], 'stock stockByCity inWork lastWeek soldDirect boughtShare price priceByCity shelfPrice directPrice goingShelf ask shelf shipsHome bid settings sales marketing'],
       [v.me.products.M17!.ask, 'quality now'],
       [Object.values(v.me.products).find((p) => p.shelf)!.shelf, 'basis basisOf markup'],
       [v.me.buying[0], 'building parWeeks stockBy deliveredTo inputs'],

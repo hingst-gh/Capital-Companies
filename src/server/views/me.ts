@@ -19,7 +19,7 @@ import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../
 import type { WaitingSetting } from '../../db/orders.ts';
 import { byCity, byProduct, num, pick, shown } from './plain.ts';
 import { plainWords, worded } from '../words.ts';
-import { ratingOf, refTo } from './public.ts';
+import { ratingOf, refTo, unitsShown } from './public.ts';
 import { allowed } from './rules.ts';
 import type { Period } from './rules.ts';
 import { closedStatements, fullStatement, lastMonthEnd, TICKS } from './statements.ts';
@@ -180,13 +180,15 @@ function shelfView(c: GameState, id: ProductId) {
 function productsView(c: GameState, staged: GameState) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
-  for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
+  for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand, c.history.at(-1)?.bought]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
   const view = (id: ProductId) => {
     const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), wait = E.policyOf(staged, id), q = h?.quality ?? K.marketQuality;
     const made = c.facilities.filter((f) => f.recipe === id), city = made[0]?.city ?? 0, going = isConsumerProduct(id) ? E.shelfGoing(c, id) * E.qualityMult(id, q) : null;
     return {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
       lastWeek: fl ? { ...pick(fl, 'produced', 'sold', 'bought', 'imported', 'revenue', 'avgPrice', 'direct', 'freightIn', 'gov', 'retail', 'retailRevenue'), /** For a store: what it kept of its sales after paying for the goods. */ margin: isStore(id) ? num(fl.norm ?? 0) : null } : null, soldDirect: num(c.lastLocal?.[`d:${id}`] ?? 0),
+      /** What we bought of it in the last closed month, imports apart, as a part of all that companies sold of it (the same total as `unitShare`), and the month before. Null when that was nothing. */
+      boughtShare: unitsShown() ? E.boughtShare(c, id) : null,
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),
       shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
@@ -393,6 +395,7 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
   const a = c.absence, loan = c.absenceLoan, pays = absencePayment(c, !!c.frozen, next);
   if (!a) return null;
   const sum = (xs: readonly { amount?: number; proceeds?: number }[]) => num(xs.reduce((n, x) => n + (x.amount ?? x.proceeds ?? 0), 0));
+  const costs = (x: typeof a.paid) => ({ total: num(x.lanes + x.terminals + x.tax), ...pick(x, 'lanes', 'terminals', 'tax') });
   const sold = (xs: E.SoldHolding[] = []) => ({ total: sum(xs), items: xs.map((x) => pick(x, 'kind', 'companyId', 'name', 'units', 'price', 'proceeds')) });
   return {
     frozenSinceWeek: num(a.since + 1),
@@ -400,12 +403,14 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
     resumesInWeek: num(a.back === undefined ? next : a.back + 1),
     findsReleased: num(a.finds),
     debtsReplaced: { total: sum(a.replaced), items: a.replaced.map((d) => pick(d, 'kind', 'amount', 'rate')) },
+    /** What was still owed then of the loan for an earlier absence: `debtsReplaced` and this are what the company, its founder and the loan paid between them. */
+    earlierLoan: num(a.before?.amount ?? 0),
     /** What the company's own cash paid of these debts at the freeze, before its founder's did. */
     paidFromCompany: num(a.company?.toDebts ?? 0),
     /** What the founder's own cash paid of them then, and the entry tax it paid on top, if any. The loan covers the rest. */
     paidFromPersonal: num(a.personal?.toDebts ?? 0), ...(a.personal?.entryTax ? { entryTaxPaid: num(a.personal.entryTax) } : {}),
-    /** What its freight lanes and its ports and airfields cost beyond the cash the company could spend, and its taxes. */
-    paidWhileAway: { total: num(a.paid.lanes + a.paid.terminals + a.paid.tax), ...pick(a.paid, 'lanes', 'terminals', 'tax') },
+    /** What the government lent for its freight lanes, its ports and airfields, and its taxes, beyond the cash the company could spend. `fromCash`: what that cash paid for the same. Of lanes and terminals it is what a week cost beyond the fees it brought. */
+    paidWhileAway: { ...costs(a.paid), fromCash: costs(a.spent) },
     /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
     holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },
     /** `firstPaymentWeek` goes by `resumesInWeek`. `weeklyPayment` is that first payment, with the interest of the weeks before it in the loan. A part of it follows the profit of the last closed month, so it is exact once no more months close before it. */

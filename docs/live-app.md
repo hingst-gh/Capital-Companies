@@ -133,6 +133,10 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
 - `paidWhileAway` is what the government lent for lanes, ports and airfields, and for taxes, beyond the cash the company could spend. It is part of `govLoan.balance`.
+  `paidWhileAway.fromCash` (`total`, `lanes`, `terminals`, `tax`) is what the company's own cash paid for the same before that: only from what it held beyond its reserve. Lanes and terminals count with what a
+  week cost beyond the fees it brought; a week that brought more adds to the cash and is in neither.
+- `earlierLoan`: what was still owed of the loan for an earlier absence, 0 without one. `debtsReplaced.total + earlierLoan` is `paidFromCompany + paidFromPersonal` and what the government lent at the
+  freeze, which is `govLoan.balance - paidWhileAway.total` while the company stands still (`govLoan` is null when nothing is owed).
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
@@ -366,6 +370,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
+- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month, imports apart, over all units companies sold of the product then, the total of `unitShare`; `was` is the month before, null if it is
+  not known. Null when we bought none, when nobody sold any, and until a month has been counted in full.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.

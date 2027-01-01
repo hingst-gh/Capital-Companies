@@ -295,6 +295,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     budget -= cost + carried; rest -= q; o.left -= q;
     if (carried > 0) { fl.freightIn = (fl.freightIn ?? 0) + carried; if (stat) stat.freight = (stat.freight ?? 0) + carried; }
     if (o.kind === 'import') fl.imported += q; else fl.bought += q;
+    if (!s.ai && o.kind !== 'import' && s.monthBought !== null) { const month = (s.monthBought ??= {}); month[id] = (month[id] ?? 0) + q; }
     if (early) {
       if (o.run) early.room -= q;
       const x = early.taken.get(o) ?? { offer: o, units: 0, cost: 0, premium: 0, freight: 0 };

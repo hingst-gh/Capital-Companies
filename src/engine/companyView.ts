@@ -183,6 +183,18 @@ export function companyShares(s: GameState, companyId: string): CompanyShares | 
   return { toTick, rows: rows.sort((a, b) => b.share - a.share) };
 }
 
+/**
+ * What a person's company bought of a product in the last closed month, as a part of all that companies sold of it then, and the same the month
+ * before. Null when it bought none or that month was not counted in full. Imports are not in it. The exchange can hold more than companies
+ * brought to it that month: a company that bought more than all of them sold has all of it, 1.
+ */
+export function boughtShare(s: GameState, product: ProductId): { share: number; was: number | null } | null {
+  const all = companiesOf(worldOf(s)), end = closedEnd(s);
+  const at = (tick: number): number | null => { const n = closeAt(s, tick)?.bought, part = n && over(n[product] ?? 0, soldBy(all, product, tick)); return part === undefined || part === null ? null : Math.min(1, part); };
+  const share = at(end);
+  return share ? { share, was: at(end - MONTH) } : null;
+}
+
 // --- the list of companies --------------------------------------------------------------------------------
 /** One line of the list of other companies. A private company has only its name, who runs it and its industry; the rest is null. */
 export interface RivalRow {

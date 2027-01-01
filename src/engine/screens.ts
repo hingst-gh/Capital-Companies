@@ -30,7 +30,7 @@ import { averageReserve } from './physical.ts';
 import { entryFree, entryTax, fatigueAt, resetPreview, restAt, restartAllowance, strainAt } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
-import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, listingOf, splitPayment } from './shares.ts';
+import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, isPublic, listingOf, splitPayment } from './shares.ts';
 import type { IpoGate, ShareDeal, TenderQuote } from './shares.ts';
 import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName, coursesOpen, enroll, industryRelief, newFounder, skillAt } from './skills.ts';
 import type { Founder, Span, Spans } from './skills.ts';
@@ -683,7 +683,11 @@ export function bondCallPreview(s: GameState, id: number, opts: Paying = {}): Bo
   return q && f && { ...q, ...fundsOf(f), refusal: callBond(t, id, opts), companyCashAfter: t.ledger.cash, fromCredit: s.ledger.revolver - t.ledger.revolver };
 }
 
+/** What others learn from a bond of a private company, which publishes no books. */
+const BOND_SHOWS = 'Your company is private. Offering a bond shows every player its credit grade and the terms of the offer, and nothing else from its books';
 export interface BondIssuePreview {
+  /** For a private company: what offering a bond shows to others. Null for a public one, whose books are published anyway. */
+  shows: string | null;
   /** The order as `issueBond` takes it. */
   order: BondOrder; refusal: string | null;
   /** Least and most yearly interest investors accept; null at a rating that cannot sell bonds. */
@@ -718,7 +722,7 @@ export function bondIssuePreview(s: GameState, amount: number, years: number, co
   const sells = q.sold >= (mode === 'all' ? amount : Math.min(F.bondMin, amount)) ? q.sold : 0, fee = sells ? q.fee : 0, perPayment = quarterCoupon({ face: sells, couponBp: order.couponBp });
   if (!refusal && sells) fillBond(t, t.capital!.offers!.at(-1)!, sells, sells, fee, t.tick + 1);
   return {
-    order, refusal, leastCoupon: floor === null ? null : floor / 10000, mostCoupon: floor === null ? null : (floor + F.maxPremiumBp) / 10000,
+    shows: isPublic(s) ? null : BOND_SHOWS, order, refusal, leastCoupon: floor === null ? null : floor / 10000, mostCoupon: floor === null ? null : (floor + F.maxPremiumBp) / 10000,
     canTake: q.most, buys: q.sold, soldInFull: q.sold > 0 && q.sold === amount, why: q.why, sells, fee, cash: sells - fee,
     perPayment, perYear: perPayment * (K.ticksPerYear / K.ticksPerQuarter), paymentWeeks: K.ticksPerQuarter, repaidTick, repaidOn: dateOf(repaidTick),
     debtBefore: debt(s), debtAfter: debt(t), debtCapAfter: Math.floor(termsOf(grade).debtCap * creditAssets(t)), creditBefore: creditAvailable(s), creditAfter: creditAvailable(t),

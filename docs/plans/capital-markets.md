@@ -19,6 +19,7 @@ This is the plan for credit ratings, bonds, the investor pool, shares, going pub
 | 17.4 to 17.6: bond offers, standing orders, bonds held by companies | BUILT. | `src/engine/offers.ts`; tests O1 to O10 |
 | 17.9: merging a company a player built, and several players in one world | BUILT, the three points it left open included. | `src/engine/takeover.ts`; tests P1 to P6, `tests/manyHumans.test.ts` |
 | Section 18: a private buyer buys out every shareholder for cash | BUILT. | `src/engine/takeover.ts`, `src/engine/brokerage.ts`; `tests/takeoverPaths.test.ts`, V3, V3b |
+| 18.8 and 18.9: entry tax at a takeover, privacy of private companies | BUILT. | `src/engine/brokerage.ts`, `src/engine/screens.ts`; `tests/takeoverPaths.test.ts`, T1a, T1c, `tests/privateBooks.test.ts` |
 | Screens | BUILT, though this plan left them out. | `src/app/Funding.tsx`, `src/app/MeScreens.tsx` |
 | Computer-run companies taking over players | NOT BUILT. `sellToBidder` exists, `F.aiTakeovers` is off and nothing triggers it. | |
 | Tender offers by computer-run companies, playable banks and credit funds, voting and dual-class shares, Sovereign Conduit, ABS/CLO, antitrust | NOT BUILT. | |
@@ -972,3 +973,28 @@ Limits: this is whether the deal can be paid on the day, not whether it pays ove
 ### 18.7 Tests
 
 `tests/takeoverPaths.test.ts`; V3 and V3b in `tests/capital.test.ts`. Older tests whose private buyer was listed by the deal now list the buyer first or expect cash: `capital` (T1, T2, O9, V3, stage P), `screens`, `quickstart`, `usedMachines`, `freeze`, `manyHumans`, `liveWindows`.
+
+### 18.8 The entry tax
+
+What the founder paid for their shares of the target, the crossing order included, counts as personal money put into their company at the merge and pays the entry tax (`entryTax`, `takeEntryTax` in `src/engine/founderTax.ts`). This is the same for A and B, and there is no other tax on the deal. Two purses therefore have to cover a takeover:
+
+| Purse | Pays | What happens when it is short |
+|---|---|---|
+| The buyer's founder, own cash | The crossing order and the entry tax | The order stops at half, for A and for B (`ownShort`) |
+| The buyer's company | The bill of 18.1 | B: the order stops at half (`short`). A: no limit, as before |
+
+- The company never pays the founder's tax, and room on its credit line does not count for it. That is the corporate veil.
+- An order the founder could not pay even without the tax is refused, as any other.
+- `ShareTradeQuote.stopped` is a `ControlStop`: the gap of 18.2 with `entryTax` and `ownShort`. Its message names every gap. The previews list the tax on its own line and everything together in `total` (order, tax and bill).
+- A larger order leaves less for the company to pay but costs the founder more. So the orders that pass half lie between a smallest and a largest one, and the preview's `most` is that largest one.
+
+### 18.9 What others see of a private company
+
+Drenin (2027-01-01): "hiding your books and assets are the best feature of being private".
+
+- The share list has public companies only. `shareView`, `shareQuote` and `sharesForMoney` now give nothing for a private company that is not the asker's own.
+- Of its bonds others see the issuer, the letter grade, coupon, yield, price, time left and the amount on offer. Bonds that wait for buyers are not listed for others until some are sold.
+- A takeover by a private company tells the other holders its name and the price they got. The record of the deal, with its cash, loan and ratings, is sent to nobody.
+- The bond window of a private company says what an offer shows to others (`BondIssuePreview.shows`).
+
+`tests/privateBooks.test.ts` changes a private company's cash and debt and checks that everything the other players are sent, and the answers to what they can ask, stay the same to the byte.

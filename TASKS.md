@@ -345,7 +345,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
   - Later: done (`src/app/MeScreens.tsx`).
 
 ### Taxes that could be avoided around a reset (2027-01-01)
-- [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order; the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
+- [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order (since stage 18: stops it at half); the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
 - [x] Dividends and buybacks: refused when less cash than the tax owed would be left (`taxOwedNow` in `src/engine/bonds.ts`), this year's tax so far included
 - [x] Reset, failure and wipe: income tax on profit since the last week closed is booked before debts are paid (`unbookedTax`, `bookIncomeTax` in `src/engine/periods.ts`)
 - [x] `scripts/grant-study.ts` measures each route: `node scripts/grant-study.ts buyin unpaid land`
@@ -500,6 +500,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Companies that an old takeover listed stay public; no change to saves
 - [x] Both apps, the server's previews, help and PRD
 - [x] Study of what each way costs (`scripts/buyout-study.ts`, plan 18.6)
+- [x] The entry tax at the merge is in what the previews say a takeover costs, and an order whose tax the founder cannot pay stops at half, for a public and a private buyer (plan 18.8)
+- [x] Nothing in shares, bonds and takeovers tells others about a private company's books (`tests/privateBooks.test.ts`, plan 18.9); the bond window says what an offer shows
+- [x] Help and PRD give privacy as the first reason to stay private
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate

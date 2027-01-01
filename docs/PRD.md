@@ -387,6 +387,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Coupons are paid each quarter. A company can repay early for a premium.
 - Founders can trade bonds at once with the investor pool, using personal cash.
 - Companies may hold each other's bonds, but not in a circle.
+- Of a private company's bond, other players see who issued it, its letter grade and the terms: coupon, yield, price, time left and the amount on offer. Nothing else from its books is shown, and the app says so before the bond is offered.
 
 **The investor pool**
 
@@ -396,6 +397,8 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 
 - A weekly **fair value** is worked out for every company from its assets, earnings, rating, cash and debt.
 - Founders buy and sell shares of public companies at once with the investor pool, in whole shares or fractions. An order moves the price. There is a limit on how much of a company one buyer can take in a week, and on how much of a computer-run company one player can own.
+- **Why stay private.** First of all for privacy: a private company does not publish its books or what it owns, while a public one publishes its statements every month (Drenin, 2027-01-01). Besides that, the founder keeps all of the profit.
+- **Why go public.** To raise cash without debt, to let the founder sell shares of their own, and to be able to pay the other shareholders of a company it takes over in its own shares. The founder who is bought out is always paid in cash.
 - To go public, the founder needs the Securities course. The company needs a minimum age, size and rating, a run of profitable quarters, and no overdue debt. It has to sell at least a minimum part of itself.
 - A public company can issue more shares, buy shares back from holders who accept its offer, and pay dividends. The founder can sell their own shares and is warned when that would cost them control.
 - **Not built:** share classes without votes, and funds that hold many shares (ETFs).

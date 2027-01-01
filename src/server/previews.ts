@@ -191,7 +191,7 @@ const bondIssue = (c: GameState, amount: number, years: number, coupon: number, 
     /** The limit that `why` is about, and the face in cents it leaves room for: `demand` (what investors hold of one company), `debtCap` (what the rating allows), `poolWeek` (their money for the week) or `poolShare` (their part in one issue). */
     limit: q.binding, limitRoom: cents(q.limits[q.binding]),
     order: pick(v.order, 'face', 'termTicks', 'couponBp', 'mode'), repaidOn: pick(v.repaidOn, 'year', 'month', 'week'),
-    ...pick(v, 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
+    ...pick(v, 'shows', 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
   };
 };
 const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };

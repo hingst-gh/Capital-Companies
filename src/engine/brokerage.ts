@@ -181,10 +181,10 @@ function carryOut(s: GameState, key: string, n: number, q: ShareTradeQuote): voi
   s.personal.cash -= mine.cost - takeEntryTax(s, mine.cost);
   closeSale(s, c);
 }
-/** The largest order in thousandths of a share that costs, or brings in, no more than this much money. Limits on the order are not looked at. */
+/** The largest order in thousandths of a share that costs, or brings in, no more than this much money. Limits on the order are not looked at. 0 for a private company, whose worth this would tell. */
 export function sharesForMoney(s: GameState, key: string, cents: number, side: 'buy' | 'sell'): number {
   const x = listingOf(s, key), c = companyOf(s, key), fair = c ? fairValue(c) : 0;
-  if (!x || fair <= 0 || !(cents > 0)) return 0;
+  if (!x?.public || fair <= 0 || !(cents > 0)) return 0;
   // Both ways a larger order moves more money, so halving steps find it.
   const most = side === 'buy' ? x.shares : sharesHeldBy(s, key), cash = (n: number) => (side === 'buy' ? fillPurchase(x, fair, n) : fillOrder(x, fair, n, 'sell')).cash;
   let n = 0;
@@ -274,10 +274,10 @@ export interface ShareView {
   /** It owes more than it is worth, so it has no price. */
   worthless: boolean;
 }
-/** One company's shares as a screen would show them. Changes nothing. */
+/** One company's shares as a screen would show them. Changes nothing. Null for a private company that is not the asker's own: what it is worth is its own business. */
 export function shareView(s: GameState, key: string): ShareView | null {
   const x = listingOf(s, key), c = companyOf(s, key);
-  if (!x || !c) return null;
+  if (!x || !c || (!x.public && key !== keyOf(s))) return null;
   const fair = fairValue(c), mid = perShare(fair, x.shares) * (1 + x.pressure), was = x.history.find((h) => h.tick >= s.tick - 48 && h.tick < s.tick)?.mid;
   const own = key === keyOf(s), mine = own ? x.held.founder : sharesHeldBy(s, key), capRoom = own ? null : ownershipRoom(s, x), sale = forSale(c, x);
   return {

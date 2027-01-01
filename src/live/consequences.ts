@@ -57,6 +57,7 @@ export function bondIssueStrip(p: Figures<'bondIssue'> | null, young: boolean): 
 export function bondIssueLines(p: Figures<'bondIssue'> | null, young: boolean): Item[] {
   const fee = rules()?.bonds.fee, face = p?.order.face ?? null;
   return list(
+    p?.shows && you(`${p.shows}.`),
     you("It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone."),
     row('Household savings can take, at most', of(p, (x) => x.canTake, usd)),
     row('Household savings buy', of(p, (x) => x.buys, (n) => (n <= 0 ? 'none of it' : p!.soldInFull ? `${usd(n)}, all of it` : `${usd(n)} of ${usd(face)}`)), { kind: 'b', tone: p ? (p.soldInFull ? 'good' : 'amber') : undefined }),

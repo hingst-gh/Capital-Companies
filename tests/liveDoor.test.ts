@@ -11,11 +11,12 @@ const clock = (o: Partial<Clock> = {}): Clock => ({ week: 105, status: 'open', o
 describe('what the server says about itself', () => {
   it('is taken only where it is whole, and never made up', () => {
     for (const raw of [null, undefined, 'no', [], {}, { signIn: 4, date: 'Mar', baseRate: '4%', companies: -1, clock: {} }, { date: { month: 13, year: 1 }, companies: 1.5 }]) {
-      expect(readInfo(raw), JSON.stringify(raw)).toEqual({ clock: null, date: null, baseRate: null, companies: null, methods: null, remember: false });
+      expect(readInfo(raw), JSON.stringify(raw)).toEqual({ clock: null, date: null, baseRate: null, companies: null, methods: null, remember: false, freezeAfterDays: null });
     }
     const c = clock();
-    expect(readInfo({ clock: c, date: { month: 3, year: 3, week: 1 }, baseRate: 0.0425, companies: 41, signIn: { methods: ['email', 'passkey', 'telepathy', 3], remember: true } }))
-      .toEqual({ clock: c, date: { month: 3, year: 3 }, baseRate: 0.0425, companies: 41, methods: ['email', 'passkey'], remember: true });
+    expect(readInfo({ clock: c, date: { month: 3, year: 3, week: 1 }, baseRate: 0.0425, companies: 41, signIn: { methods: ['email', 'passkey', 'telepathy', 3], remember: true }, freezeAfterDays: 10 }))
+      .toEqual({ clock: c, date: { month: 3, year: 3 }, baseRate: 0.0425, companies: 41, methods: ['email', 'passkey'], remember: true, freezeAfterDays: 10 });
+    for (const freezeAfterDays of ['10', 0, -1, 2.5, NaN]) expect(readInfo({ freezeAfterDays }).freezeAfterDays).toBeNull();
     expect(readInfo({ signIn: { methods: [], remember: 1 } })).toMatchObject({ methods: [], remember: false });
   });
 });

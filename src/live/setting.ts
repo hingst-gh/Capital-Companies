@@ -7,8 +7,7 @@
 import { rules } from './catalog.ts';
 import { sayError, sentence } from './client.ts';
 import { stageOf } from './clock.ts';
-import { timeOfDay } from './format.ts';
-import { freezeBlock, readFrozen } from './frozen.ts';
+import { freezeBlock, freezeMode, resumeTime } from './frozen.ts';
 import type { LiveState, Store } from './store.ts';
 import type { Args, Order, PlayerView } from './types.ts';
 
@@ -126,8 +125,8 @@ export const fromWeek = (order: number, open: number): string => (order <= open 
 
 /** What to know before ordering something for a company on its way back, or null. */
 export function resumeNote(s: LiveState, now: number): string | null {
-  const r = readFrozen(s.view?.me.company)?.rejoining, at = Date.parse(r?.resumesAt ?? '');
-  return r ? `Your company is on its way back. What you order applies when it resumes${Number.isNaN(at) ? '' : `, around ${timeOfDay(at - s.offset, now)}`}.` : null;
+  const company = s.view?.me.company;
+  return freezeMode(company) === 'rejoining' ? `Your company is on its way back. What you order applies when it resumes${resumeTime(company, { now, offset: s.offset })}.` : null;
 }
 /** Why settings cannot be changed right now, or null. */
 export function blocked(s: LiveState, now: number): string | null {
@@ -135,7 +134,7 @@ export function blocked(s: LiveState, now: number): string | null {
   const stage = stageOf(s.clock, now + s.offset);
   if (stage === 'held') return 'The game is paused while a problem is fixed. Settings can be changed again when the week is out.';
   if (stage === 'resolving') return 'The week is being resolved. Settings can be changed again in a moment.';
-  return freezeBlock(s.view.me.company);
+  return freezeBlock(s.view.me.company, false, { now, offset: s.offset });
 }
 /** What to know before changing something, when nothing keeps the player from it. */
 export const lateNote = (s: LiveState, now: number): string | null => resumeNote(s, now) ?? (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);

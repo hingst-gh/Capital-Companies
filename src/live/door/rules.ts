@@ -17,6 +17,8 @@ export interface Info {
   methods: Method[] | null;
   /** The server keeps a session only as long as the browser is open, when asked to. */
   remember: boolean;
+  /** After how many days without its player a company is frozen. */
+  freezeAfterDays: number | null;
 }
 type Loose = Record<string, unknown>;
 const object = (x: unknown): Loose => (typeof x === 'object' && x !== null ? (x as Loose) : {});
@@ -32,6 +34,7 @@ export function readInfo(raw: unknown): Info {
     companies: whole(r.companies, 0) ? r.companies : null,
     methods: Array.isArray(s.methods) ? METHODS.filter((m) => (s.methods as unknown[]).includes(m)) : null,
     remember: s.remember === true,
+    freezeAfterDays: whole(r.freezeAfterDays, 1) ? r.freezeAfterDays : null,
   };
 }
 

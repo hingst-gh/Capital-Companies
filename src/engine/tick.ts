@@ -1502,7 +1502,7 @@ function produce(run: Run, tick: number): void {
     if (f.buildTicksLeft === 0 && !f.paused && (f.laborFill ?? 1) < 0.98)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} short of Employees · ${Math.round((f.laborFill ?? 1) * 100)}% hired`,
-        note: `${s.cities?.[f.city ?? 0]?.name ?? 'The city'} has too few people free to hire. Build elsewhere or automate.` });
+        note: `${s.cities?.[f.city ?? 0]?.name ?? 'The city'} has too few people available to hire. Build elsewhere or automate.` });
     if (f.buildTicksLeft === 0 && usesMachines(f.recipe) && !f.machines && f.condition < f.maintFloor - 0.02)
       s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} cond. ${Math.round(f.condition * 100)}% < ${Math.round(f.maintFloor * 100)}% floor`,

@@ -47,7 +47,7 @@ export function makesText(recipe: string): string {
 }
 /** What is wanted of a product and what can be made already. */
 export function demandText(p: Figures<'build'>, cityName: string): string {
-  const m = p.market, here = p.cities.find((c) => c.city === p.city), people = `Wage and free people are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
+  const m = p.market, here = p.cities.find((c) => c.city === p.city), people = `Wage and people available to hire are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
   return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${qty(here?.capacity ?? null)}: ${supplyText(here?.room ?? null)}. ${people}`
     : `Across the realm homes want ${qty(m.households)} a week and companies use ${qty(m.business)}. All makers together can make ${qty(m.capacity)}: ${supplyText(m.room)}. ${people}`;
 }

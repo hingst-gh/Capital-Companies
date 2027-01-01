@@ -109,12 +109,12 @@ export function Cities({ v, first = null }: { v: PlayerView; first?: number | nu
   return (
     <Screen chosen={sel} dock={at && <CityPanel key={at.id} v={v} c={at} onClose={() => setSel(null)} />}>
       <Sec title="Cities" right="people · jobs · pay" />
-      <Table cols={[['City', 43], ['People', 18], ['Jobless', 17], ['Income/wk', 22]]}>
+      <Table cols={[['City', 43], ['People', 18], ['To hire', 17], ['Income/wk', 22]]}>
         {v.cities.map((c) => <Row key={c.id} sel={sel === c.id} tap={() => setSel(c.id)}
           head={{ text: <><b style={{ fontWeight: 600 }}>{c.name}</b> <span className="tag muted">{c.kind}</span></>, sub: `${c.climate ? `${climateName(c.climate)} · ` : ''}our sites ${v.me.facilities.filter((f) => f.city === c.id).length}` }}
           cells={[whole(sum(c.people)), c.economy ? pct(part(sum(c.economy.unemployed), sum(c.people)), 0) : NONE, c.economy ? { text: fit(money(c.economy.income), 9) } : NONE]} />)}
       </Table>
-      <p className="sub pad" style={{ margin: 0 }}>Every person works for us, for other employers, for the government, or is jobless and draws a benefit. Company owners come on top: they take no job and live off what investors are paid. Wages, benefits and that income are what households have to spend.</p>
+      <p className="sub pad" style={{ margin: 0 }}>Every person works for us, for other employers, for the government, or is available to hire and draws a benefit. Company owners come on top: they take no job and live off what investors are paid. Wages, benefits and that income are what households have to spend.</p>
       <Sec title="Realm population" right={`${whole(all)} people`} />
       <p className="sub pad" style={{ margin: 0 }}>People arrive as companies grow toward their Complexity cap and leave when they shrink or freeze. Newcomers spread over every city and are households too, so they bring demand with them.</p>
     </Screen>
@@ -130,11 +130,11 @@ function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => v
     <Panel tall title={c.name} onClose={onClose}>
       {!e ? <p className="sub" style={{ margin: 0 }}>The first week has not been resolved yet, so there are no figures for its people.</p> : <>
         <div className="lbl">Jobs · weekly pay</div>
-        {c.people.map((_, n) => <Kv key={n} label={`${laborTier(n)}: ${whole(c.people[n])} people, ${whole(e.unemployed[n])} free to hire${e.basketGap ? ` · ${pct(e.basketGap[n], 0)} of their shopping unmet` : ''}`}>{money(e.wage[n])}</Kv>)}
+        {c.people.map((_, n) => <Kv key={n} label={`${laborTier(n)}: ${whole(c.people[n])} people, ${whole(e.unemployed[n])} available to hire${e.basketGap ? ` · ${pct(e.basketGap[n], 0)} of their shopping unmet` : ''}`}>{money(e.wage[n])}</Kv>)}
         <Kv label="Working for us">{one(ours)}</Kv>
         <Kv label="Working for all companies, us included">{whole(sum(e.companyJobs))}</Kv>
         <Kv label="Other employers · government">{whole(sum(e.otherJobs))} · {whole(sum(e.governmentJobs))}</Kv>
-        <Kv label="Jobless benefit, a week">{money(e.benefit)}</Kv>
+        <Kv label="Benefit while available to hire, a week">{money(e.benefit)}</Kv>
         <Kv label={`Government bought here this week${bought.length ? `: ${bought.slice(0, 4).map(([id]) => product(id)).join(', ')}` : ''}`}>{money(sum(bought.map(([, x]) => x)))}</Kv>
         <Kv label="Company owners · their income a week">{whole(e.owners ?? 0)} · {money(e.ownerIncome ?? 0)}</Kv>
       </>}

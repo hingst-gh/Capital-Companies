@@ -81,7 +81,7 @@ const STEPS: TourStep[] = [
     what: 'The going price of every product on The OpsX, the market where companies trade, and where it has been heading.',
     why: 'Each week it is worth a look at what you sell and what you buy. A price that moved can be a reason to change your own.' },
   { chapter: 'MKTS', id: 'cities', title: 'CITIES: who lives where', when: 'sometimes', go: 'mkts/CITIES', at: ['tab:CITIES'], show: ['.body > .tw'],
-    what: 'The people of each city, what they earn, and how many of them look for work.',
+    what: 'The people of each city, what they earn, and how many are available to hire.',
     why: 'You come here before you choose a place to build: a shop needs customers, and every building needs people to hire.' },
   { chapter: 'MKTS', id: 'rivals', title: 'RIVALS: the other companies', when: 'visit', go: 'mkts/RIVALS', at: ['tab:RIVALS'], show: ['.body > .tw'],
     what: 'Every other company, with its sales, its profit and the price of a share.',

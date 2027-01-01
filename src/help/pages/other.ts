@@ -368,7 +368,7 @@ export const OTHER: HelpPage[] = [
       what: 'The product of this building, how much of it comes out in a week, and how many people that takes. A store makes nothing and sells on the goods of others.',
       why: 'There is nothing to tap. It tells you what you would have to sell, and how many wages to pay.' },
     { id: 'city', title: 'Where to build', at: ['.wb .tw', '.sheet .tw', '.tw'],
-      what: 'The cities side by side: how much people want (Want), how much is made already (Made), the pay, the people free to hire, and the return.',
+      what: 'The cities side by side: how much people want (Want), how much is made already (Made), the pay, the people available to hire (Free), and the return.',
       why: 'Tap a city to build there. All figures in this window then follow.' },
     { id: 'land', title: 'Land', at: ['section[aria-label="Land"]', 'sec:Land'],
       what: 'The parts of the city, with what the land costs there and what the building would return. The usual place suits the building; in others it may cost more to build.',
@@ -807,10 +807,10 @@ export const OTHER: HelpPage[] = [
   // --- markets ---
   page('window/city', 'A CITY', 'The people of one city: their work, their pay, and what they spend it on.', { ...SANDBOX, steps: [
     { id: 'jobs', title: 'Jobs and weekly pay', at: ['[data-help-page="window/city"]'],
-      what: 'People come in three groups: general, skilled and degreed. For each there is how many live here, how many are free to hire, and what they earn in a week.',
-      why: 'Buildings need certain groups to run. Where few are free, work goes undone or pay climbs.' },
+      what: 'People come in three groups: general, skilled and degreed. For each there is how many live here, how many are available to hire, and what they earn in a week.',
+      why: 'Buildings need certain groups to run. Where few are available, work goes undone or pay climbs.' },
     { id: 'work', title: 'Who employs them', at: ['[data-help-page="window/city"] ~ .kv ~ .kv ~ .kv ~ .kv'],
-      what: 'How many work for you, for the companies run by the computer, for other employers and for the government. People without a job live on a benefit.',
+      what: 'How many work for you, for the companies run by the computer, for other employers and for the government. People available to hire live on a benefit.',
       why: 'There is nothing to tap. Wages, benefits and the income of company owners are what this city has to spend.' },
     { id: 'climate', title: 'Climate', at: ['.kv:has(+ [aria-label="Districts"])'],
       what: 'The weather of this city, and the crops that grow in it.',

@@ -72,6 +72,7 @@ function complexityAfter(c: GameState, order: (x: GameState) => string | null, b
 const estimateOf = (e: E.Estimate) => ({
   ...pick(e, 'capex', 'machines', 'machineQ', 'landUnits', 'district', 'tenure', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax', 'roic', 'demandLimited'),
   stock: num(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  /** How many weeks a new one takes to gain its customers; not there for what sells in full at once. */ ...(e.opening ? { opening: pick(e.opening, 'weeks') } : {}),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */

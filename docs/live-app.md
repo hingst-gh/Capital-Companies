@@ -309,6 +309,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Building** (previews): `build`, `expand` and `automate` have `weeks` and `complexity`: the load `before`, `underWay` (a building under way has no crew) and `after` (open, with
   its machines and the whole crew at the staffing set), the `limit`, `over`, `dragBefore`/`dragAfter` (the admin rate) and `adminBefore`/`adminAfter` (that rate on the payroll, in cents
   a week, as the sandbox shows it for a takeover). Null where the building cannot go up whatever it costs. `expand` and `automate` also have `refusal`, `cost` and what is short.
+  `build` has `estimate.opening.weeks`, how long a new service takes to gain its customers, where the engine gives one.
 - **Terminals, lanes, surveys** (previews): `terminal.weeks`; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
 - **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
 - **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one

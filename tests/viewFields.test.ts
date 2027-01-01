@@ -384,6 +384,16 @@ describe('what is built', () => {
     expect(load(later)).toBeCloseTo(second.complexity!.after!, 9);
     expect(crews[0]).toBeGreaterThan(0); expect(crews[1]).toBeGreaterThan(crews[0] * 1.2);
   });
+  it('passes on how long a new service takes to gain its customers, and nothing where the engine gives nothing', () => {
+    const c = small(), seen = new Set<boolean>();
+    for (const recipe of ALL_PRODUCT_IDS) {
+      const v = ask(c, 'build', { recipe, city: 0 }), e = E.estimate(c, recipe, 1, 100, true, 0, 0, undefined, { tenure: E.defaultTenure() });
+      expect(v.estimate.opening, recipe).toEqual(e.opening);
+      expect('opening' in v.estimate, recipe).toBe(e.opening !== undefined);
+      seen.add(e.opening !== undefined);
+    }
+    expect(seen.size).toBe(2);
+  });
   it('says when the load goes over the limit', () => {
     const c = small(), over = new Set<boolean>();
     for (let i = 0; i < 40 && over.size < 2; i++) {

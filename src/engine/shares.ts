@@ -9,6 +9,7 @@
 import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES, MAX_SHARES, SHARE, onCurve, termsOf } from '../data/finance.ts';
 import { blockedGrowth, bondsIssuedBy, dividendRefusal, portfolioOf, quarterCoupon, shareholders, shareOf, splitAmong } from './bonds.ts';
+import { absenceBook, governmentSold, holdByGovernment } from './absence.ts';
 import type { CapitalBook, Listing } from './capital.ts';
 import { blockCost, countOf, heldBondsWorth, siteWorth } from './company.ts';
 import { computerRun, keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
@@ -16,10 +17,10 @@ import { equity, netIncome, post } from './ledger.ts';
 import { callOwners } from './owners.ts';
 import { badPaying, pay, payCheck } from './paying.ts';
 import type { Paying } from './paying.ts';
-import { companiesOf, computersOf } from './realm.ts';
+import { companiesOf, companyById, computersOf } from './realm.ts';
 import { hasClearance } from './skills.ts';
 import type { GameState, Snapshot } from './state.ts';
-import { statementsBetween, trailing } from './statements.ts';
+import { statementsBetween, trailing, working } from './statements.ts';
 import { badFields, badNumber } from './validate.ts';
 
 const QUARTER = K.ticksPerMonth * 3;
@@ -52,11 +53,11 @@ function cycleReturn(c: GameState, op: number, x: Listing | undefined): number {
  */
 export function equityValue(c: GameState, x = listingOf(c)): number {
   const l = c.ledger, op = siteWorth(c) + l.inventory, asked = termsOf(marketGrade(c)).returnBp / 10000;
-  const t = trailing(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
+  const t = working(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
   const profit = op <= 0 ? 0 : c.ai ? cycleReturn(c, op, x) * op : yearEbit(c, t, true) * (1 - K.corpTaxRate);
   const earnings = Math.min(F.capMultipleMax * op, Math.max(0, profit / asked));
   const w = c.ai ? F.earningsWeight : weeks < F.earningsFromWeeks ? 0 : F.earningsWeight * Math.min(1, weeks / F.scoreWeeks);
-  return Math.round((1 - w) * op * (F.assetReturn / asked) + w * earnings) + heldBondsWorth(c, 'price') + l.cash + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear + l.bonds + l.bondInterest + l.acquisitionLoan;
+  return Math.round((1 - w) * op * (F.assetReturn / asked) + w * earnings) + heldBondsWorth(c, 'price') + l.cash + l.revolver + l.overdraft + l.taxLoan + l.taxesPayable + l.taxesDuePriorYear + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan;
 }
 export const fairValue = (c: GameState, x = listingOf(c)): number => Math.max(0, equityValue(c, x));
 
@@ -116,10 +117,11 @@ export function endHoldings(c: GameState, amount: number): void {
 export function closeListing(s: GameState, outside: number): void {
   const book = s.capital, i = book?.listings.findIndex((x) => x.key === keyOf(s)) ?? -1;
   if (!book || i < 0) return;
-  const { pool, personal, others = 0 } = book.listings[i].held, all = pool + personal + others, away = shareOf(outside, others, all), toFounders = pool > 0 ? shareOf(outside, personal, all) : outside - away;
+  const { pool, personal, others = 0, gov = 0 } = book.listings[i].held, all = pool + personal + others + gov, away = shareOf(outside, others, all), toGov = personal + pool > 0 ? shareOf(outside, gov, all) : outside - away, toFounders = pool > 0 ? shareOf(outside, personal, all) : outside - away - toGov;
   endHoldings(s, toFounders);
-  book.pool.cash += outside - away - toFounders;
-  book.pool.income += outside - away - toFounders - book.listings[i].poolCost;
+  if (gov) governmentSold(s, keyOf(s), gov, toGov);
+  book.pool.cash += outside - away - toFounders - toGov;
+  book.pool.income += outside - away - toFounders - toGov - book.listings[i].poolCost;
   if (away) book.others = (book.others ?? 0) + away;
   book.listings[i] = blankListing(keyOf(s), F.privateShares, false);
 }
@@ -158,16 +160,17 @@ export function fillOrder(x: Listing, fair: number, n: number, side: 'buy' | 'se
  * Splits money between the holders of a company by their shares. Everyone's part is rounded down; the odd cents go to the
  * founder, or to the investors where no founder holds any.
  */
-export function splitPayment(x: Listing, amount: number): { founder: number; pool: number; personal: number; others: number } {
-  const { held } = x, personal = shareOf(amount, held.personal, x.shares), others = shareOf(amount, held.others ?? 0, x.shares);
-  const pool = held.founder > 0 ? shareOf(amount, held.pool, x.shares) : amount - personal - others;
-  return { founder: amount - pool - personal - others, pool, personal, others };
+export function splitPayment(x: Listing, amount: number): { founder: number; pool: number; personal: number; others: number; gov: number } {
+  const { held } = x, gov = shareOf(amount, held.gov ?? 0, x.shares), personal = shareOf(amount, held.personal, x.shares), others = shareOf(amount, held.others ?? 0, x.shares);
+  const pool = held.founder > 0 ? shareOf(amount, held.pool, x.shares) : amount - personal - others - gov;
+  return { founder: amount - pool - personal - others - gov, pool, personal, others, gov };
 }
 /** Pays the outside holders of `c` their parts of money that has just left its books. Returns its own founder's part, which the caller pays. */
 function payOut(c: GameState, x: Listing, amount: number): number {
   const part = splitPayment(x, amount), book = c.capital!;
   book.pool.cash += part.pool; book.pool.income += part.pool;
   if (part.others) book.others = (book.others ?? 0) + part.others;
+  if (part.gov) absenceBook(c).income += part.gov;
   const holders = part.personal ? shareholders(c, x.key) : [], parts = splitAmong(part.personal, holders);
   holders.forEach(({ c: h }, i) => { h.personal.cash += parts[i]; portfolioOf(h).dividends += parts[i]; });
   return part.founder;
@@ -215,10 +218,11 @@ export interface IpoPreview {
   quarters: number[];
   error: string | null;
 }
-/** Net profit of the last `n` closed quarters, or fewer if the books do not go back that far. */
+/** Net profit of the last `n` closed quarters, or fewer if the books do not go back that far. Quarters the company stood still in from end to end are passed over. */
 export function quarterProfits(s: GameState, n = F.ipoQuarters): number[] {
-  const ends = s.history.filter((h) => h.tick % QUARTER === 0).slice(-(n + 1));
-  return ends.slice(1).map((h, i) => netIncome(h.ledger) - netIncome(ends[i].ledger));
+  const ends = s.history.filter((h) => h.tick % QUARTER === 0);
+  const ran = ends.slice(1).map((h, i) => ({ from: ends[i], to: h })).filter(({ from, to }) => !s.rests?.some((r) => r.from <= from.tick && (r.to ?? s.tick) >= to.tick));
+  return ran.slice(-n).map(({ from, to }) => netIncome(to.ledger) - netIncome(from.ledger));
 }
 export function ipoGates(s: GameState): IpoGate[] {
   const grade = s.credit?.grade ?? F.ipoGrade, quarters = quarterProfits(s), left = F.provisionalWeeks - weeksOnBooks(s), c = K.securitiesCourse;
@@ -421,7 +425,7 @@ export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {})
     });
   }
   x.lastBuyback = c.tick;
-  if (!c.ai && x.held.pool + x.held.personal + (x.held.others ?? 0) === 0) { x.public = false; x.pressure = 0; }
+  if (!c.ai && x.held.pool + x.held.personal + (x.held.others ?? 0) + (x.held.gov ?? 0) === 0) { x.public = false; x.pressure = 0; }
   reprice(c, x);
   return null;
 }
@@ -452,6 +456,22 @@ export function payDividendProRata(s: GameState, amount: number): string | null 
   s.personal.dividends += mine;
   reprice(s, x);
   return null;
+}
+
+// --- shares the government holds ------------------------------------------------------------------------------
+/** One week: the government sells the investors a part of each holding it took over, at what anybody gets for as many. It waits while they have no cash for it, trading has pushed the price too far, or the company is worth nothing. */
+export function governmentSells(s: GameState): void {
+  const book = s.capital, held = s.gov?.absence?.shares;
+  if (!book || !held) return;
+  for (const x of book.listings) {
+    const mine = held[x.key], c = mine && companyById(s, x.key), fair = c ? fairValue(c, x) : 0;
+    if (!mine || fair <= 0) continue;
+    const n = Math.min(mine.step, mine.n), { cash, after } = fillOrder(x, fair, n, 'sell');
+    if (cash > book.pool.cash || after < -F.pressureMax) continue;
+    book.pool.cash -= cash; x.poolCost += cash;
+    x.held.pool += n; holdByGovernment(x.held, -n); x.pressure = after;
+    governmentSold(s, x.key, n, cash);
+  }
 }
 
 // --- computer-run companies --------------------------------------------------------------------------------

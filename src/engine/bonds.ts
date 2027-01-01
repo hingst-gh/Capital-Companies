@@ -9,6 +9,7 @@
 import { K } from '../data/constants.ts';
 import { BBB, CCC, D, F, GRADE_NAMES, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
+import { governmentPaidOnBond } from './absence.ts';
 import type { Bond, BondOffer, CapitalBook, Portfolio } from './capital.ts';
 import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom } from './company.ts';
 import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
@@ -114,14 +115,19 @@ export function recoveryShare(c: GameState): number {
 }
 
 // --- money to holders ----------------------------------------------------------------------------
-/** Splits a payment by face between founders, companies and the pool, which gets the odd cents. `closes` ends the issue; `principal` is then all that comes back for the face. */
-function payHolders(book: CapitalBook, b: Bond, interest: number, principal: number, closes: CapitalBook['closed'][number]['how'] | null, tick: number, lossFace = 0): void {
+/** Splits a payment by face between founders, companies, the government and the pool, which gets the odd cents. `closes` ends the issue; `principal` is then all that comes back for the face. */
+export function payHolders(book: CapitalBook, b: Bond, interest: number, principal: number, closes: CapitalBook['closed'][number]['how'] | null, tick: number, lossFace = 0): void {
   const coupon = shareOf(interest, b.held.personal, b.face), back = shareOf(principal, b.held.personal, b.face);
   let toPool = interest - coupon + (principal - back);
   for (const [to, face] of Object.entries(b.held.companies ?? {})) {
     const part = shareOf(interest, face, b.face), whole = shareOf(principal, face, b.face);
     toPool -= part + whole;
     book.dues.push({ bond: b.id, coupon: part, principal: whole, closes: closes !== null, to });
+  }
+  if (b.held.gov) {
+    const part = shareOf(interest, b.held.gov, b.face), whole = shareOf(principal, b.held.gov, b.face);
+    toPool -= part + whole;
+    book.dues.push({ bond: b.id, coupon: part, principal: whole, closes: closes !== null, gov: true });
   }
   book.pool.cash += toPool;
   book.pool.income += toPool - (closes ? b.poolCost : 0);
@@ -139,6 +145,7 @@ export function settleDues(s: GameState): void {
   const book = s.capital;
   if (!book?.dues.length) return;
   for (const d of book.dues) {
+    if (d.gov) { governmentPaidOnBond(s, d.bond, d.coupon, d.principal, d.closes); continue; }
     if (d.to !== undefined) {
       const c = companyOf(s, d.to)!, cost = d.closes ? c.bondsOwned![d.bond].cost : 0, gain = d.principal - cost;
       if (d.coupon) post(c.ledger, { cash: d.coupon, bondIncome: -d.coupon }, c.cf, 'operating');
@@ -344,11 +351,11 @@ export function dividendRefusal(s: GameState, amount: number, drawn = 0): string
   const grade = gradeOf(s), grant = s.founder?.run.grant ?? 0;
   if (grade === D) return 'A company in default cannot pay its owners';
   if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
-  const lender = s.ledger.bonds ? 'Bondholders do' : 'The takeover lender does';
-  if (!s.ledger.bonds && !s.ledger.acquisitionLoan) return null;
+  const lender = s.ledger.bonds ? 'Bondholders do' : s.ledger.acquisitionLoan ? 'The takeover lender does' : 'The government does';
+  if (!s.ledger.bonds && !s.ledger.acquisitionLoan && !s.ledger.absenceLoan) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';
   if (grade > 4) return `${lender} not allow payments to owners at a ${GRADE_NAMES[grade]} rating`;
-  const debt = drawn - (s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan);
+  const debt = drawn - (s.ledger.revolver + s.ledger.bonds + s.ledger.acquisitionLoan + s.ledger.absenceLoan);
   if (debt > termsOf(grade).debtCap * (creditAssets(s) + drawn - amount)) return `${lender} not allow it: debt would be too high for what is left in the company`;
   return null;
 }

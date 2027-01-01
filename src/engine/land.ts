@@ -204,6 +204,23 @@ export function settlePlot(s: GameState, p: Plot, need: number, tenure: Tenure):
 
 /** The week's tax on leaving a plot idle: on what it is worth, or on the price paid to another company for it when that is higher. */
 export function idleTax(s: GameState, p: Plot): number { return LAND.useIt ? Math.round(Math.max(p.paid ?? 0, landValue(s, p.city, p)) * LAND.holdingTax) : 0; }
+/** The week's rent for the land under a company's ports and airfields. */
+function terminalRents(s: GameState): number {
+  let rent = 0;
+  for (const t of terminalsOf(s)) {
+    const r = t.land ? weeklyRent(t.land.rented, t.land.rent) : Math.round(terminalRent(s, t.kind, terminalLevels(t), t.city));
+    rent += r;
+    if (t.last) t.last.rent = r;
+  }
+  return rent;
+}
+function payRent(s: GameState, rent: number): void {
+  if (rent <= 0) return;
+  post(s.ledger, { rent, cash: -rent }, s.cf, 'operating');
+  if (s.gov) s.gov.landRent = (s.gov.landRent ?? 0) + rent;
+}
+/** The part of `chargeLand` that a company pays while it stands still: others use what stands on it. */
+export function chargeTerminalLand(s: GameState): void { payRent(s, terminalRents(s)); }
 /** The week's cost of holding land: rent, property tax on empty land, and the tax on leaving it idle. Taxes accrue and take no cash. */
 export function chargeLand(s: GameState): void {
   let rent = 0, tax = 0;
@@ -214,19 +231,12 @@ export function chargeLand(s: GameState): void {
     const site = sitePnlOf(f);
     site.rent = (site.rent ?? 0) + r;
   }
-  for (const t of terminalsOf(s)) {
-    const r = t.land ? weeklyRent(t.land.rented, t.land.rent) : Math.round(terminalRent(s, t.kind, terminalLevels(t), t.city));
-    rent += r;
-    if (t.last) t.last.rent = r;
-  }
+  rent += terminalRents(s);
   for (const p of s.plots ?? []) {
     rent += weeklyRent(p.rented, p.rent);
     tax += Math.round((p.cost * K.propertyTaxRate) / K.ticksPerYear) + idleTax(s, p);
   }
-  if (rent > 0) {
-    post(s.ledger, { rent, cash: -rent }, s.cf, 'operating');
-    if (s.gov) s.gov.landRent = (s.gov.landRent ?? 0) + rent;
-  }
+  payRent(s, rent);
   if (tax > 0) post(s.ledger, { propertyTax: tax, taxesPayable: -tax });
 }
 /** Land left empty for a year goes back to the city, which pays part of the lower of its cost and its worth. */

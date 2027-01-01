@@ -16,6 +16,7 @@ import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
 import { claimCompany, joinAccount, nameReserved, opensAt } from '../join.ts';
+import { rejoin } from '../rejoin.ts';
 import { resolveHandles } from '../orders/handles.ts';
 import { orderType, ORDER_TYPES, readArgs } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
@@ -92,6 +93,8 @@ export interface JoinWaiting { waiting: true; name: string; opensAt: string | nu
 export type JoinAnswer = JoinOpened | JoinWaiting;
 /** The answer of `GET /me` to somebody who waits for their company. Anybody else without one gets the refusal `no_company`. */
 export interface MeWaiting { joining: { name: string; opensAt: string | null } }
+/** `resumesAt`: when the company goes on, null when that is not known yet. A company that does not stand still has nothing to rejoin. */
+export type RejoinAnswer = { rejoining: true; resumesAt: string | null } | { rejoining: false };
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
@@ -369,6 +372,12 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     if (r.ok) return c.json<JoinAnswer>({ companyId: r.companyId, name: r.name, week: r.week });
     if (r.cause !== undefined) log('join', r.cause);
     throw new ApiError(r.code, r.error);
+  });
+
+  /** Ends an absence. Only this does: looking around never lets a frozen company go on. It can be pressed at any time, and waits for the next week like an order. */
+  app.post('/rejoin', signedIn('order'), async (c) => {
+    const r = await rejoin(db, { ...(await player(c)), accountId: c.get('asker').accountId }, now?.());
+    return c.json<RejoinAnswer>(r.rejoining ? { rejoining: true, resumesAt: iso(r.resumesAt) } : { rejoining: false });
   });
 
   app.post('/orders', signedIn('order'), limitBody, async (c) => {

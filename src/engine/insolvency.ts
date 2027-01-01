@@ -7,6 +7,7 @@
  * This module must not import `tick.ts` or `carriers.ts`: `state.ts` loads it through `capital.ts`.
  */
 import { F } from '../data/finance.ts';
+import { governmentSold, settleLoan } from './absence.ts';
 import { settleBonds, shareOf, waterfallOf } from './bonds.ts';
 import { keyOf, newCreditFile, weeklyCosts } from './credit.ts';
 import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts';
@@ -38,16 +39,18 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
     if (owed <= 0) continue;
     if (paid) post(l, { [a]: paid, cash: -paid }, c.cf, a === 'taxesDuePriorYear' || a === 'taxesPayable' ? 'operating' : 'financing');
     if (owed > paid) post(l, { [a]: owed - paid, disposal: paid - owed });
-    if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
+    if (a === 'absenceLoan') settleLoan(c, paid, owed - paid);
+    else if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
   }
   // 3. Bondholders. 4. Shareholders.
   settleBonds(c);
-  const left = l.cash, { pool: toPool, personal: toFounders, others, founder } = splitPayment(x, left);
+  const left = l.cash, { pool: toPool, personal: toFounders, others, founder, gov } = splitPayment(x, left);
   if (left) post(l, { dividends: left, cash: -left }, c.cf, 'financing');
   book.pool.cash += toPool;
   book.pool.income += toPool - x.poolCost;
   if (others) book.others = (book.others ?? 0) + others;
   c.personal.cash += founder;
+  if (x.held.gov) governmentSold(c, x.key, x.held.gov, gov);
   endHoldings(c, toFounders);
   for (const a of [...ASSET_ACCOUNTS, ...LIABILITY_ACCOUNTS]) if (l[a] !== 0) throw new Error(`${name} was wound up with ${l[a]} left in ${a}`);
 

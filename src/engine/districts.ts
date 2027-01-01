@@ -151,7 +151,7 @@ export function defaultTenure(): Tenure { return LAND.allowBuy ? 'buy' : 'rent';
 export function marketPriceWithout(s: GameState, city: number, id: DistrictId): number {
   const d = districtOf(s, city, id);
   if (!d) return 0;
-  return Math.min(d.price, targetPrice(s, city, id, d.used - ownUnits(s, city, id)));
+  return Math.min(d.price, targetPrice(s, city, id, d.used - (s.frozen ? 0 : ownUnits(s, city, id))));
 }
 /** What the bought part of a holding would fetch, before the cost of selling it. */
 export function landValue(s: GameState, city: number, h: LandHolding | undefined): number {
@@ -176,14 +176,14 @@ export function trafficIn(recipe: ProductId, district?: DistrictId): number {
   return groupOf(recipe) === 'shop' ? LAND.districts[district ?? homeDistrict(recipe)].traffic : 1;
 }
 
-/** Counts the land every company in the realm uses. Computer-run blocks stand in their home district. */
+/** Counts the land every company that runs uses: one that stands still while its player is away is left out until it goes on. Computer-run blocks stand in their home district. */
 export function recountLand(any: GameState): void {
   const w = worldOf(any), s = w as GameState;
   ensureDistricts(s);
   const cities = s.cities ?? [];
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = 0;
   const add = (city: number, id: DistrictId, units: number): void => { const d = cities[city]?.districts?.[id]; if (d) d.used += units; };
-  for (const c of humansOf(w)) for (const h of holdingsOf(c)) add(h.city, h.land.district, h.land.owned + h.land.rented);
+  for (const c of humansOf(w)) if (!c.frozen) for (const h of holdingsOf(c)) add(h.city, h.land.district, h.land.owned + h.land.rented);
   for (const r of computersOf(w)) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
   for (const t of s.haul?.terminals ?? []) if (!t.land) add(t.city, TRANSPORT.terminals[t.kind].district, terminalUnits(t.kind, terminalLevels(t)));
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = roundUnits(d.used);

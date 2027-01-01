@@ -101,7 +101,7 @@ describe('screens change nothing', () => {
       for (const n of [0, 1000_00, NaN]) for (const id of [1, -1]) for (const side of ['buy', 'sell'] as const) E.bondOrderPreview(s, id, n, side);
       for (const d of FIELDS) E.courseView(s, d);
       E.bondIssuePreview(s, 100_000_00, 5, 0.07, 'all');
-      for (const n of [0, 1000_00, 1e13, NaN]) for (const kind of ['borrow', 'repay', 'repayTakeoverLoan'] as const) E.debtMovePreview(s, kind, n);
+      for (const n of [0, 1000_00, 1e13, NaN]) for (const kind of ['borrow', 'repay', 'repayTakeoverLoan', 'repayAbsenceLoan'] as const) E.debtMovePreview(s, kind, n);
       for (const b of E.bondsOf(s)) E.bondCallPreview(s, b.id);
       E.surveyPreview(s, 0, 'F1'); E.surveyPreview(s, 99, 'F1'); E.surveyPreview(s, 0, 'M1', 3);
       E.reviewPreview(s, []); E.reviewPreview(s, E.surveyFinds(s).map((x) => ({ id: x.id, tenure: 'buy' as const })));
@@ -378,7 +378,7 @@ describe('skills and courses', () => {
 describe('reset', () => {
   it('settles as shown, pays its bonus at any time and rests each span as shown', () => {
     const { listed: s } = games(), v = E.resetView(s, 0.2, { workforce: 2, footprint: 1, vertical: 1 });
-    expect(add([v.owed.creditLine, v.owed.takeoverLoan, v.owed.bonds, v.owed.taxesAndInterest], (x) => x)).toBe(v.debts);
+    expect(add([v.owed.creditLine, v.owed.takeoverLoan, v.owed.bonds, v.owed.absenceLoan, v.owed.taxesAndInterest], (x) => x)).toBe(v.debts);
     expect(v.assets + v.stock + v.heldBonds + v.cash - v.debts).toBe(v.proceeds - v.shortfall);
     expect(v.founderPart - v.grantBack - v.given - v.tax).toBe(v.payout);
     const r = on(s, (c) => E.resetCompany(c, { give: 0.2, weights: { workforce: 2, footprint: 1, vertical: 1 } }));
@@ -432,7 +432,7 @@ describe('funding', () => {
     const { listed, owner } = games();
     for (const s of [listed, owner, E.newGame(4)]) {
       const v = E.fundingView(s), l = s.ledger;
-      expect(v.debt).toBe(-(l.revolver + l.bonds + l.acquisitionLoan) || 0);
+      expect(v.debt).toBe(-(l.revolver + l.bonds + l.acquisitionLoan + l.absenceLoan) || 0);
       expect(add(v.borrowed, (r) => r.owed) - l.bondInterest).toBe(v.allDebt);
       expect(v.room).toBe(Math.max(0, v.debtCap - v.debt));
       expect(v.rate).toBeCloseTo(v.baseRate + v.spread, 12);
@@ -487,12 +487,13 @@ describe('funding', () => {
     loaned.takeoverLoan = { ticksLeft: 100, rate: 0.08 } as GameState['takeoverLoan'];
     // Little cash: calling a bond then has to draw on the credit line, or cannot be paid at all.
     E.post(poor.ledger, { cash: -(poor.ledger.cash - 1_000_00), sga: poor.ledger.cash - 1_000_00 }, poor.cf, 'operating');
-    const acts = { borrow: E.borrow, repay: E.repay, repayTakeoverLoan: E.repayTakeoverLoan };
+    E.lendToAbsent(loaned, 'debts', 70_000_00, loaned.tick, 0.08);
+    const acts = { borrow: E.borrow, repay: E.repay, repayTakeoverLoan: E.repayTakeoverLoan, repayAbsenceLoan: E.repayAbsenceLoan };
     for (const s of [listed, owner, loaned, poor]) {
-      for (const kind of ['borrow', 'repay', 'repayTakeoverLoan'] as const) {
+      for (const kind of ['borrow', 'repay', 'repayTakeoverLoan', 'repayAbsenceLoan'] as const) {
         const { most } = E.debtMovePreview(s, kind, 0);
         for (const n of [0, 1, 40_000_00, most, most + 1]) {
-          const p = E.debtMovePreview(s, kind, n), r = on(s, (c) => acts[kind](c, n)), owed = (c: GameState) => -(kind === 'repayTakeoverLoan' ? c.ledger.acquisitionLoan : c.ledger.revolver) || 0;
+          const p = E.debtMovePreview(s, kind, n), r = on(s, (c) => acts[kind](c, n)), owed = (c: GameState) => -(kind === 'repayTakeoverLoan' ? c.ledger.acquisitionLoan : kind === 'repayAbsenceLoan' ? c.ledger.absenceLoan : c.ledger.revolver) || 0;
           expect(p.refusal, `${kind} ${n}`).toBe(r.said);
           expect([p.owedAfter, p.unusedAfter, p.companyCashAfter]).toEqual([owed(r.c), E.creditAvailable(r.c), r.c.ledger.cash]);
           if (n === most && most > 0) expect(r.said).toBeNull();

@@ -425,7 +425,7 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
 export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null, settings: readonly WaitingSetting[] = [], /** For a company that stands still: the week it runs in next. */ next = published.tick + 1) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
-  return E.tryOn(company, (c) => E.tryOn(published, (asPublished) => ownView(c, asPublished, published, rejoining, settings, next)));
+  return E.tryOn(company, (c) => company === published && E.isSealed(company) ? ownView(c, c, published, rejoining, settings, next) : E.tryOn(published, (asPublished) => ownView(c, asPublished, published, rejoining, settings, next)));
 }
 /** `c` and `asPublished` are copies to read from; `published` is the world itself. */
 function ownView(c: GameState, asPublished: GameState, published: GameState, rejoining: { resumesAt: string | null } | null, settings: readonly WaitingSetting[], next: number) {

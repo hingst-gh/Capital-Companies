@@ -136,7 +136,7 @@ export interface DividendPreview {
 export function dividendPreview(s: GameState, amount: number): DividendPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
   const h = holdersOf(s), pay = Math.max(0, amount), outside = outsidePart(s, pay), cash = Math.max(0, s.ledger.cash);
-  const most = largest(cash, (n) => dividendRefusal(s, n) === null);
+  const most = mostDividend(s);
   return {
     amount, refusal: payDividend(trial(s), amount), toFounder: pay - outside, outside, perShare: (pay * SHARE) / (h?.shares ?? F.privateShares),
     companyCashAfter: s.ledger.cash - pay, ownCashAfter: s.personal.cash + pay - outside, most, limit: most < cash ? dividendRefusal(s, most + 1) : null,
@@ -152,6 +152,8 @@ export interface InjectPreview {
   /** Before this deposit: what may still go in untaxed, what has gone in, and the entry tax already paid on that. */
   freeLeft: number; putIn: number; taxPaid: number;
 }
+/** The most the company could pay its owners now. */
+const mostDividend = (s: GameState): number => largest(Math.max(0, s.ledger.cash), (n) => dividendRefusal(s, n) === null);
 /** What putting the founder's own cash into the company would do. */
 export function injectPreview(s: GameState, amount: number): InjectPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -237,7 +239,7 @@ export function wealthView(s: GameState): WealthView {
 }
 function movesOf(s: GameState, own: OwnStake): MoneyMove[] {
   const put = injectPreview(s, s.personal.cash), most = put.refusal ? 0 : put.amount;
-  const paying = dividendPreview(s, Math.max(1, dividendPreview(s, 0).most)), paid = paying.refusal ? 0 : paying.amount;
+  const paying = dividendPreview(s, Math.max(1, mostDividend(s))), paid = paying.refusal ? 0 : paying.amount;
   // Control needs more than half, so the last share that can go is the one that still leaves that.
   const spare = own.held - Math.floor(F.controlShare * own.shares) - 1;
   const n = largest(Math.min(spare, founderSaleQuote(s, 1).most), (k) => founderSaleQuote(s, k).error === null), one = founderSaleQuote(s, 1), sale = n > 0 ? founderSaleQuote(s, n) : null;

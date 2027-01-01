@@ -1,6 +1,6 @@
 /** The order queue: what players want done when the next week is resolved. */
 import type { GameState } from '../engine/index.ts';
-import { companyById, tryOn } from '../engine/realm.ts';
+import { companyById, isSealed, tryOn } from '../engine/realm.ts';
 import { makersOf, resolveHandles, withHandles } from '../server/orders/handles.ts';
 import type { Made } from '../server/orders/handles.ts';
 import { applyOrder, orderType, ORDER_TYPES, readArgs, replaceKey, SYSTEM_ORDERS } from '../server/orders/registry.ts';
@@ -191,7 +191,7 @@ export function cancelOrder(db: Db, o: { worldId: number; founderId: string; seq
 
 /** A setting that a waiting order changes: the order, what it is a setting of, and the value it will have under the name of each argument given. `key` tells one setting from another, as `replaceKey` does. */
 export interface WaitingSetting { order: number; week: number; name: string; key: string; of: Args; values: Record<string, SettingValue> }
-/** A company with its waiting orders carried out, in a world of its own, which orders those were, and the ones that would be refused as things stand. */
+/** A company with its waiting orders carried out, in a world of its own (without any, a sealed world itself), which orders those were, and the ones that would be refused as things stand. */
 export interface Staged {
   company: GameState; done: ReadonlySet<number>; refused: { seq: number; type: string; error: string }[];
   /** The same without the settings: every setting has the value in force. */
@@ -210,6 +210,7 @@ export async function stagedView(q: Queryable, state: GameState, o: { worldId: n
   const c = companyById(state, o.companyId);
   if (!c) throw new Error(`There is no company ${o.companyId}`);
   const orders = await select(q, `world_id = $1 and company_id = $2 and status = 'queued'`, [o.worldId, o.companyId]);
+  if (!orders.length && isSealed(c)) return { company: c, inForce: c, done: new Set(), refused: [], settings: [] }; // nobody can change it, so it needs no copy
   orders.sort((a, b) => a.forTick - b.forTick); // the sort is stable
   const threw = new Set<number>(), waiting = new Set(orders.map((x) => x.seq)), before = await madeBefore(q, o.worldId, orders, { ...players, ...SYSTEM_ORDERS });
   /** Carries out the orders that `some` lets through on a copy. */

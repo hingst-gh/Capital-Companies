@@ -184,23 +184,25 @@ export function sealWorld(c: GameState): void {
 /** A new object over the parts of a company in a sealed world or a light copy of it. What a light copy has put in place of a frozen part is not frozen, so it is copied. */
 export function overParts(c: GameState): GameState {
   const n = { ...c } as unknown as Record<string, unknown>;
-  for (const k in n) if (!isShared(k) && !Object.isFrozen(n[k])) n[k] = copyOf(n[k]);
+  for (const k in n) if (!Object.isFrozen(n[k]) && !isShared(k) && k !== 'rivals') n[k] = copyOf(n[k]);
   return n as unknown as GameState;
 }
+/** Whether nothing can change this company's world any more. */
+export const isSealed = (c: GameState): boolean => sealed.has(hostOf(c));
 /**
  * A copy of a sealed world with one company of its own. All other companies are new objects over the same frozen parts, so setting a whole field
  * of one works, and a write any deeper throws.
  */
 function lightWorld(c: GameState): GameState {
   const host = hostOf(c), world: Record<string, unknown> = {}, from = host as unknown as Record<string, unknown>;
-  for (const k of Object.keys(from)) if (isShared(k)) world[k] = k === 'capital' ? copyCapital(host.capital) : copyOf(from[k]);
+  // Plain values need no copy.
+  const parts = Object.keys(from).filter((k) => isShared(k) && typeof from[k] === 'object' && from[k] !== null);
+  for (const k of parts) world[k] = k === 'capital' ? copyCapital(host.capital) : copyOf(from[k]);
   const copy = (x: GameState): GameState => {
-    const own = x === c, n = { ...x } as unknown as Record<string, unknown>;
-    for (const k in n) {
-      // Every company has the world's parts as its own fields too, and they are the same objects.
-      if (isShared(k)) { if (n[k] === from[k]) n[k] = world[k]; }
-      else if (k !== 'rivals' && (own || !Object.isFrozen(n[k]))) n[k] = own && k === 'history' ? x.history.map((h) => ({ ...h })) : copyOf(n[k]);
-    }
+    const n = (x === c || !sealed.has(host) ? overParts(x) : { ...x }) as unknown as Record<string, unknown>;
+    if (x === c) for (const k in n) if (k !== 'rivals' && !isShared(k)) n[k] = k === 'history' ? x.history.map((h) => ({ ...h })) : copyOf(n[k]);
+    // Every company has the world's parts as its own fields too, and they are the same objects.
+    for (const k of parts) if (n[k] === from[k]) n[k] = world[k];
     return n as unknown as GameState;
   };
   const all = copy(host);

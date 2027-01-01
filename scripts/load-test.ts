@@ -221,6 +221,7 @@ try {
       phase = 'new week';
       // Nobody waits longer than a minute.
       while (!gone && Date.now() < cutoff + 60_000) { const at = performance.now(); await p.clock(); if (p.week > week) { if (!p.had.has(week)) await p.look(); firstPages.push(p.had.has(week) ? performance.now() - at : null); if (p.had.has(week)) seen.push(p.had.get(week)! - cutoff); return; } await sleep(2_000); }
+      firstPages.push(null);
     });
     const ran = await job.done;
     await Promise.all(playing);

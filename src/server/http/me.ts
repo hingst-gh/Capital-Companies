@@ -17,8 +17,8 @@ export const pageOf = (content: unknown): Page => tagged(JSON.stringify(content)
 function tagged(body: string): Page {
   return { body, etag: `"${createHash('sha256').update(body).digest('base64url')}"` };
 }
-/** The page for a browser that can unpack it: a player's is a quarter of the size then. */
-export const packedOf = (page: Page): Buffer<ArrayBuffer> => (page.packed ??= gzipSync(page.body));
+/** The page for a browser that can unpack it: a player's is a quarter of the size then. Packing harder takes twice as long and saves a twentieth. */
+export const packedOf = (page: Page): Buffer<ArrayBuffer> => (page.packed ??= gzipSync(page.body, { level: 3 }));
 /** How many players' views are kept. The one that was asked for longest ago goes first. */
 const MAX_PAGES = 200;
 

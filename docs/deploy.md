@@ -153,11 +153,12 @@ Results with 100 players, 112 companies and 529 buildings (2027-01-01, Node 22.2
 | Week resolved in | 1.3 to 4.4 s | 0.6 to 1.0 s |
 | Connections in use | 22 with the tick job's | 9 |
 
+- The first column was run again on the finished version: 28,770 requests, none failed, p95 4.5 s while open and 6.2 s after publishing, weeks resolved in 1.0 to 3.8 s, memory up to 407 MB.
 - The weeks are far shorter than six hours and have no half minute between the cutoff and the new week, in which the real server catches up.
 - One player's visit with its share of the two rushes takes 1.6 to 1.8 seconds of CPU, 175 for all a week. Spread over six hours that is under 1% of a CPU; it is the minute after a week is published that counts.
 - **300 players on at once are too many for one CPU**: at a visit each within five minutes most requests took longer than the 15 seconds the page waits, and at most 29 of the 300 had their new page a minute after the cutoff. Memory reached 609 MB. No week was lost.
 - A shared CPU of the cloud database cannot be imitated here. The database used 11 to 18 seconds of CPU a week, and the tick job 1 to 2.
-- The database grew by 1.1 MB a week, mostly orders and rows that Postgres has yet to clear away. Orders are never deleted. At four weeks a day that is about 1.6 GB a year at most.
+- The database grew by 1.1 to 1.5 MB a week, mostly orders and rows that Postgres has yet to clear away. Orders are never deleted. At four weeks a day that is about 2.2 GB a year at most.
 
 ## Known limits
 
@@ -169,11 +170,11 @@ the players. The size of the world also counts by itself: 300 companies are slow
 | | 100 on at once | 300 on at once |
 | --- | --- | --- |
 | Failed or too slow | none | most requests over 15 s |
-| Everybody has the new page after the cutoff | 14 to 20 s; 29 s on the small container | not within a minute: 17 and 29 of 300 had it |
+| Everybody has the new page after the cutoff | 12 to 20 s; 29 s on the small container | not within a minute: 17 and 29 of 300 had it |
 | Server CPU a week | about 175 s | about 450 to 467 s |
 | Memory | up to 420 MB | 609 MB |
 | Size of `GET /me`, before packing | 196 KB | 247 KB |
-| Database growth a week | 1.1 MB | 3.55 MB |
+| Database growth a week | 1.1 to 1.5 MB | 3.55 MB |
 
 Two costs make up most of this. Neither is fixed.
 

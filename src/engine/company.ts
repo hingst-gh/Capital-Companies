@@ -715,7 +715,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   materials += units * inboundFreight(s, recipe, city);
   // A store also ties money up in the goods on its shelves.
   const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
-  // Shippable consumer goods sell into every city in proportion to its demand; freight is the flat test fee.
+  // Shippable consumer goods sell into every city in proportion to its demand; freight is this week's price of the cheapest route.
   let freight = s.ai ? 0 : units * distanceDiscount(s, recipe, city);
   if (s.econ && s.cities && isConsumerProduct(recipe) && t.def.storable) {
     let total = 0, weighted = 0;

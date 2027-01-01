@@ -9,14 +9,11 @@ Checked against the code on 2027-01-01.
 
 **Built**
 - The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
-- What a player can do in a company: build, staff, equip, expand and upgrade buildings; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
+- What a player can do in a company: build, staff, equip, expand and upgrade buildings; change what a building makes, inside its building type; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 14, and older ones are brought up to date when they are loaded.
-
-**In progress**
-- Product switching (building type, then specialization, then product) is being built on another branch. It is not merged, and nothing in this file describes it as built.
+- Saved games are in shape 15, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -27,6 +24,7 @@ World and economy
 - Power traded between cities, fixed supply contracts, and solar or wind plants.
 - Research and development. Tech Blueprints are an ordinary product.
 - Real machines for computer-run companies, which still pay for upkeep in cash.
+- Two parts of product switching: a "Dedicated line" upgrade, and listing used machines for sale. The rest is built ("Changing what a building makes" below).
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
 Companies and careers

@@ -3,9 +3,9 @@
  * The same company (a well run one with two stores, a strained one with six, one with cafés) opens in the same realm with computer-run rivals under different ways to look after their stock
  * targets. A tick is six real hours, so four a day. On the way their own prices go up, then down, and another person opens stores beside them.
  * Each week is also played on a copy of the realm in which the company's stock has no end: what sells there and not here was missed for want of stock.
- * `--write` puts the tables into docs/stock-study.md.
+ * `--write` puts the tables into docs/stock-study.md, between its two marker comments. What is written by hand around them stays.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { K } from '../src/data/constants.ts';
 import { RECIPES } from '../src/data/recipes.ts';
@@ -17,6 +17,15 @@ import { shelfUnitPrice, mainCity, sellUnitPrice } from '../src/engine/tick.ts';
 
 const { values } = parseArgs({ options: { weeks: { type: 'string', default: '120' }, seeds: { type: 'string', default: '3,7,11' }, cases: { type: 'string', default: '0,1,2,3' }, write: { type: 'boolean', default: false } } });
 const WEEKS = Number(values.weeks), SEEDS = values.seeds.split(',').map(Number), WARM_UP = 60, PRICES_UP = 40, GROWTH = 56, RIVAL = 64, PRICES_DOWN = 88;
+/** Where the tables go. Read before the study runs, so that a document without its markers is found out at once. */
+const DOC = new URL('../docs/stock-study.md', import.meta.url), START = '<!-- made by scripts/stock-study.ts: start -->', END = '<!-- made by scripts/stock-study.ts: end -->';
+/** The document with `made` between its markers, and the rest untouched. */
+function withTables(doc: string, made: string): string {
+  const from = doc.indexOf(START), to = doc.indexOf(END);
+  if (from < 0 || to < from) throw new Error('docs/stock-study.md has lost its marker comments');
+  return `${doc.slice(0, from + START.length)}\n\n${made}\n\n${doc.slice(to)}`;
+}
+if (values.write) withTables(readFileSync(DOC, 'utf8'), '');
 const ok = (r: string | null): void => { if (r) throw new Error(r); };
 
 // --- the policies -----------------------------------------------------------------------------
@@ -187,9 +196,7 @@ for (const c of CASES.filter((_, i) => values.cases.split(',').map(Number).inclu
   if (METHODS_IN) say(`\n### Ways to forecast\n\nThe first policy's weeks, forecast by each method: how far the first and the fourth week ahead were off, as a share of what people wanted.\n\n${table([['Method', 'Off by'], ...METHODS.map(([name], i) => [name, pct(off[i] / asked)])])}`);
 }
 if (values.write) {
-  const file = new URL('../docs/stock-study.md', import.meta.url), HAND = '## What it shows';
-  const intro = `# Stock study\n\nMade by \`npm run study:stock -- --write\` (\`node scripts/stock-study.ts --write\`). Seeds ${SEEDS.join(', ')}, the mean of them; ${WEEKS} weeks (${WEEKS / 4} real days) from the opening. The company's own prices change in weeks ${PRICES_UP} and ${PRICES_DOWN}, by what each case says; another person opens the same buildings beside it from week ${RIVAL}.
+  const intro = `Made by \`npm run study:stock -- --write\` (\`node scripts/stock-study.ts --write\`). Seeds ${SEEDS.join(', ')}, the mean of them; ${WEEKS} weeks (${WEEKS / 4} real days) from the opening. The company's own prices change in weeks ${PRICES_UP} and ${PRICES_DOWN}, by what each case says; another person opens the same buildings beside it from week ${RIVAL}.
 Missed is what the same week sells on a copy of the realm where this company's stock has no end, as a share of both together. Gross margin is sales less what the goods cost. Twice and once a day are every 2 and 4 ticks of six hours. Return on capital is profit after tax a year over all it has but cash. Only the tables are written by the script; the last section is kept as it is.`;
-  const had = existsSync(file) ? readFileSync(file, 'utf8') : '', hand = had.includes(HAND) ? had.slice(had.indexOf(HAND)) : `${HAND}\n`;
-  writeFileSync(file, `${intro}\n${out.join('\n')}\n\n${hand}`);
+  writeFileSync(DOC, withTables(readFileSync(DOC, 'utf8'), `${intro}\n${out.join('\n')}`));
 }

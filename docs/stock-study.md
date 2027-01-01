@@ -12,8 +12,9 @@ This is a study with measured results, not a plan. It asks what automatic stocki
 | Policy g, "the rule before" | Kept in the code for computer-run companies and test bots. Players cannot choose it. |
 | Who may use automatic stocking | Everyone at present (`autoStockAllowed` in `src/engine/stock.ts`). |
 
-Running the script with `-- --write` replaces everything above "What it shows", this block included.
+Running the script with `-- --write` replaces only what stands between this block and "What it shows". Both of these are kept as they are, so bring them up to date by hand after a new run.
 
+<!-- made by scripts/stock-study.ts: start -->
 
 Made by `npm run study:stock -- --write` (`node scripts/stock-study.ts --write`). Seeds 3, 7, 11, the mean of them; 120 weeks (30 real days) from the opening. The company's own prices change in weeks 40 and 88, by what each case says; another person opens the same buildings beside it from week 64.
 Missed is what the same week sells on a copy of the realm where this company's stock has no end, as a share of both together. Gross margin is sales less what the goods cost. Twice and once a day are every 2 and 4 ticks of six hours. Return on capital is profit after tax a year over all it has but cash. Only the tables are written by the script; the last section is kept as it is.
@@ -139,6 +140,8 @@ The mean of the seeds, then the least and the most of them. Each seed compares t
 | e. Rare: copies it every 28 ticks | $104,382 ($93,101 to $125,228) | 8.63% (7.72% to 10.35%) | no profit | 17.84 (14.90 to 23.36) | $125,244 ($109,322 to $153,828) | 39.0% | 3 of 3 |
 | f. Never after the starting targets | -$38 (-$78 to $25) | -0.00% (-0.01% to 0.00%) | no profit | 1.14 (1.04 to 1.24) | -$32 (-$78 to $21) | -0.0% | 1 of 3 |
 | g. The rule before: stores follow sales, cafés as if full | -$119 (-$155 to -$53) | -0.01% (-0.01% to -0.00%) | no profit | 0.00 (-0.01 to 0.01) | -$117 (-$168 to -$34) | -0.0% | 0 of 3 |
+
+<!-- made by scripts/stock-study.ts: end -->
 
 ## What it shows
 

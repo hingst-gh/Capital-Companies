@@ -506,6 +506,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
+- [x] Taking out an upgrade shows what it does to cash, debt and the credit line (`removeLines` in `src/live/physical.ts`), and the government absence loan stands in FUNDING with "no end date"
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
 - [ ] What the previews still lack: the list in `docs/live-app.md`
 - [x] The build sheet: what can be built in which city, land to buy or rent, and cash or credit (`src/live/screens/Build.tsx`)

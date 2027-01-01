@@ -406,7 +406,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
 - Everything merges into the buyer: buildings, stock, debts and settings. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
 - Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
-- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code pays those shareholders in cash when the buyer is private. How they can sell such a stake later is not decided.
+- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code does it another way: the other shareholders receive shares in the buyer, and a private buyer is listed by that exchange, so it becomes public itself. How holders of a stake in a private company can sell it later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
 
 **Default and bankruptcy**

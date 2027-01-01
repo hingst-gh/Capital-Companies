@@ -4,6 +4,7 @@ export * from './market.ts';
 export * from './company.ts';
 export * from './tick.ts';
 export * from './realm.ts';
+export * from './world.ts';
 export * from './actions.ts';
 export * from './statements.ts';
 export * from './sites.ts';

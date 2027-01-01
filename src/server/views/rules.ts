@@ -20,7 +20,7 @@ export const OTHER_COMPANY = {
   /** Weeks since its books began. */
   age: 'always',
   rating: 'always',
-  /** Its share of the sales of each product in the last closed month. Null until a month has closed. */
+  /** Its share of the sales of each product, by money and by units, in the last closed month and the one before. Null until the month has closed. */
   marketShare: 'always',
   /** The average price its goods went for last week, on the product's page. */
   householdPrice: 'always',

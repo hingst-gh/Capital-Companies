@@ -7,7 +7,8 @@
  *   - the generator itself (`rng`), and the grade the next monthly rating will move towards.
  */
 import { K } from '../../data/constants.ts';
-import { F } from '../../data/finance.ts';
+import { FEATURE_IDS } from '../../data/features.ts';
+import { D, F } from '../../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
@@ -73,6 +74,16 @@ function siteResults(c: GameState, f: Facility) {
     return pick(r, 'output', 'materials', 'wages', 'maintenance', 'depreciation', 'propertyTax', 'rent', 'directCost', 'contribution', 'margin', 'returnOnBook', 'ticks');
   });
 }
+/** What can be done to a building costs, and what selling it pays: the shell at a discount, its machines and its land, less a survey that was saved. Null for what cannot be done to it at all. */
+function costsView(c: GameState, f: Facility) {
+  const v = E.marketValue(c, f), has = new Set((f.features ?? []).filter((x) => !x.leaving).map((x) => x.id));
+  return {
+    upgrade: num(E.upgradeCost(c, f) + E.upgradeLandCost(c, f)), automate: E.automationOf(f) < K.automationMaxLevel ? num(E.automationCost(f.recipe, f.level)) : null,
+    features: Object.fromEntries(FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !has.has(id)).map((id) => [id, num(E.featureCost(c, f, id))])),
+    search: E.isExtraction(f.recipe) && !E.isRenewable(f.recipe) ? num(E.prospectCost(f)) : null,
+    sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
+  };
+}
 function facilityView(c: GameState, f: Facility, /** The same building in the published week; undefined for one that is only ordered. */ was: Facility | undefined) {
   const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f);
   return {
@@ -88,7 +99,7 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
     value: pick(value, 'shell', 'machines', 'land', 'total'), land: f.land ? pick(f.land, 'district', 'owned', 'cost', 'rented', 'rent') : null,
-    results: siteResults(c, f),
+    costs: costsView(c, f), results: siteResults(c, f),
   };
 }
 
@@ -170,21 +181,25 @@ function fundBuys(c: GameState, o: E.OfferView): number {
 type Rest = E.SpanRest;
 const restView = (r: Rest) => pick(r, 'cleared', 'paceNow', 'paceAfter');
 const spans = (v: E.Spans) => pick(v, 'workforce', 'footprint', 'vertical');
-const studyView = (v: E.StudyView | null) => v && pick(v, 'domain', 'industry', 'level', 'name', 'weeks', 'weeksDone', 'weeksLeft', 'levels');
+export const studyView = (v: E.StudyView | null) => v && pick(v, 'domain', 'industry', 'level', 'name', 'weeks', 'weeksDone', 'weeksLeft', 'levels');
+/** The founder's own money put into this company, the tax paid on it, and what may still go in untaxed. */
+const entryView = (v: E.EntryTaxView) => pick(v, 'putIn', 'paid', 'free', 'left');
 function wealthView(c: GameState) {
   const v = E.wealthView(c);
   return {
-    ...pick(v, 'ownStakeAt', 'total', 'income', 'ownCash', 'cashShare', 'companyCash', 'gain', 'gainPct', 'grantOwed'),
+    ...pick(v, 'ownStakeAt', 'total', 'income', 'ownCash', 'cashShare', 'companyCash', 'gain', 'gainPct', 'grantOwed', 'dividendsHere'), entry: entryView(v.entry),
     rows: v.rows.map((r) => pick(r, 'kind', 'id', 'name', 'units', 'part', 'worth', 'book', 'share', 'income', 'yield', 'weeksLeft')),
-    moves: v.moves.map((m) => pick(m, 'id', 'most', 'ownCash', 'companyCash', 'partAfter', 'outsidePart', 'refusal')),
+    moves: v.moves.map((m) => pick(m, 'id', 'most', 'ownCash', 'companyCash', 'partAfter', 'outsidePart', 'tax', 'refusal')),
   };
 }
 function investingView(c: GameState) {
-  const v = E.brokerageView(c);
+  const v = E.brokerageView(c), p = E.portfolioView(c);
   return {
     ...pick(v, 'ownCash', 'holdings', 'cost', 'sellsFor', 'gain', 'gainPct', 'received', 'weeklyLimit', 'ownershipCap'),
     // Prices and ratings are on the public board; here is what only this founder sees.
     companies: v.companies.map((r) => pick(r, 'key', 'mine', 'part', 'canBuy', 'capRoom')), bonds: v.bonds.map((r) => pick(r, 'id', 'mine')),
+    /** What each holding cost, and what it would sell for now. */
+    held: { shares: p.shares.map((r) => pick(r, 'key', 'cost', 'worth')), bonds: p.bonds.map((r) => pick(r, 'id', 'cost', 'worth')) },
   };
 }
 function skillsView(c: GameState) {
@@ -202,6 +217,11 @@ function skillsView(c: GameState) {
     }),
   };
 }
+/** How near a default is, or how far out of one. The limits these count toward are in the catalog's rules. */
+function standingView(c: GameState) {
+  const v = E.creditView(c);
+  return { inDefault: v.grade === D, missed: v.missed ? pick(v.missed, 'bond', 'tick') : null, overdraftWeeks: v.overdraftWeeks, defaultWeeks: c.credit?.defaultWeeks ?? 0, cureWeeks: c.credit?.cureWeeks ?? 0 };
+}
 function fundingView(c: GameState) {
   const v = E.fundingView(c), step = (x: typeof v.up) => x && pick(x, 'gradeName', 'score');
   return {
@@ -211,6 +231,7 @@ function fundingView(c: GameState) {
     offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
     bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyById(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
     bondOrder: c.bondOrder ? pick(c.bondOrder, 'minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer', 'spent') : null,
+    standing: standingView(c),
     shares: {
       ...pick(v.shares, 'listed', 'total', 'price', 'change', 'changeWeeks', 'sinceListing', 'worth', 'paidYear', 'unmet'),
       holders: v.shares.holders.map((h) => pick(h, 'id', 'shares', 'part', 'worth', 'paidYear')), gates: v.shares.gates.map((g) => pick(g, 'id', 'ok', 'text')),
@@ -218,14 +239,14 @@ function fundingView(c: GameState) {
     drivers: v.drivers.map((d) => pick(d, 'id', 'name', 'value', 'unit', 'points', 'weight')), up: step(v.up), down: step(v.down), notches: v.notches.map((n) => pick(n, 'id', 'count', 'why')),
   };
 }
-/** What closing the company today would come to, with nothing given up and an even spread. Other choices are a preview's work. */
-function closingView(c: GameState) {
-  const v = E.resetView(c);
+/** What closing the company today would come to, with nothing given up and an even spread unless a preview asks for something else. */
+export function closingView(c: GameState, give?: number, weights?: Partial<E.Spans>) {
+  const v = E.resetView(c, give, weights);
   return {
     ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
     owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
-    rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
+    entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
   };
 }
 

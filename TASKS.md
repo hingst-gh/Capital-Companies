@@ -551,3 +551,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build sheet says about how many weeks a new service takes to gain its customers (`Estimate.opening`)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
+
+## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
+- [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)
+- [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
+- [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
+- [x] Reset the whole world, sign-ins kept
+- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
+- [ ] Report of who gains and who loses, run on a saved copy
+- [ ] Rebalance phased in over some weeks

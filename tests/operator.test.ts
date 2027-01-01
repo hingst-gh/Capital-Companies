@@ -31,7 +31,7 @@ import { restartEconomy } from '../src/server/operator/economy.ts';
 import { playersHold, removePlayers } from '../src/server/operator/players.ts';
 import { rejoin } from '../src/server/rejoin.ts';
 import { settingOf } from '../src/server/operator/trial.ts';
-import { emptyPlan, planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
+import { planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { byName, copy as copyOf, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';

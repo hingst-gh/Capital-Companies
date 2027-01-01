@@ -64,7 +64,7 @@ async function takeWorld(q: Queryable, worldId: number, at: Date): Promise<void>
 }
 
 /** What a command would do. `lines` say so; `apply` does it and adds what there is to say afterwards. Both are made from the same reading of the world. */
-interface Plan { lines: string[]; apply: (q: Queryable) => Promise<string[]>; /** For a dry run alone: who gains and who loses. It takes a while, so it is made once the database is let go. */ report?: () => string }
+interface Plan { lines: string[]; apply: (q: Queryable) => Promise<string[]>; /** For a dry run alone: who gains and who loses. It takes a while, so it is made once the database is let go. */ report?: () => string; /** There is nothing to do. */ nothing?: boolean }
 interface Change {
   plan: (q: Queryable, at: Date) => Promise<Plan>;
   /** The world stays as it is, so there is nothing to undo. */
@@ -80,12 +80,12 @@ const log = (q: Queryable, worldId: number, at: Date, command: string, tick: num
 
 async function change(db: Db, command: string, { plan, keepsWorld = false }: Change, { worldId, confirm, now = () => new Date() }: Options): Promise<Outcome> {
   if (confirm === undefined) {
-    const { name, lines, report, closed } = await db.tx(async (q) => {
+    const { name, lines, report, nothing, closed } = await db.tx(async (q) => {
       await q.query('set transaction isolation level repeatable read, read only'); // the database itself sees to it that nothing changes
       const name = await nameOfWorld(q, worldId), p = await plan(q, now()), [closed] = await q.query(`select 1 from game.ticks where world_id = $1 and status = 'closed'`, [worldId]);
       return { name, closed, ...p };
     });
-    return { done: false, text: [`${command}, world "${name}": this is what it would do. Nothing has changed.`, ...lines, ...(closed ? [BUSY + '.'] : []), ...(report ? ['', report(), ''] : []), `To do it: add --confirm ${name}`].join('\n') };
+    return { done: false, text: [`${command}, world "${name}": this is what it would do. Nothing has changed.`, ...lines, ...(closed ? [BUSY + '.'] : []), ...(report ? ['', report(), ''] : []), ...(nothing ? [] : [`To do it: add --confirm ${name}`])].join('\n') };
   }
   return db.tx(async (q) => {
     const name = await nameOfWorld(q, worldId), at = now();
@@ -240,7 +240,7 @@ function rebalance(worldId: number, { over = 4, seed, weeks = Math.max(WEEKS, ov
       const { state } = await readWorld(q, worldId), running = await rebalanceOf(q, worldId);
       if (running) throw new Refused(`A rebalance is under way: ${running.done} of ${running.weeks} steps are done. Wait for it, or end it with "rebalance stop"`);
       const from = await seedFor(q, worldId, state, seed), plan = planRebalance(state, from), note = from === null ? [NO_SEED] : [];
-      if (emptyPlan(plan)) return { lines: ['Nothing to do: what this world has saved is what today\'s settings give.', ...note], apply: () => { throw new Refused('There is nothing to rebalance. Nothing has changed'); } };
+      if (emptyPlan(plan)) return { lines: ['Nothing to do: what this world has saved is what today\'s settings give.', ...note], nothing: true, apply: () => { throw new Refused('There is nothing to rebalance. Nothing has changed'); } };
       const trial = cloneWorld(state);
       for (let k = 1; k <= over; k++) { rebalanceStep(trial, plan, k, over); assertSound(trial); }
       return {

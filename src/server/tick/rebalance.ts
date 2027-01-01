@@ -112,16 +112,22 @@ function planSites(w: GameState): RebalancePlan['sites'] {
 type Asks = Partial<Record<ProductId, { askPrice?: number; cityAsk?: Record<number, number>; shelfAdd?: number; shelfMarkup?: number }>>;
 const asksOf = (c: GameState): Asks => Object.fromEntries(Object.entries(c.policy).map(([id, p]) => [id, { askPrice: p!.askPrice, cityAsk: p!.cityAsk && { ...p!.cityAsk }, shelfAdd: p!.shelfAdd, shelfMarkup: p!.shelfMarkup }]));
 
+const tier = (rows: readonly (readonly number[])[], k: number): number => sum(rows.map((r) => r[k]));
+/** Jobs at other employers that a world should have, by tier: those it would open with, and for people who came with players' companies their share. */
+export function otherJobsAim(w: GameState, open: GameState): Tier3 {
+  const base = w.popBase ?? w.cities!.map((c) => c.people), all = sum(base.map(sum));
+  return TIERS.map((k) => tier(open.otherJobs!, k) + K.otherEmployersShare * (w.popExtra ?? 0) * (tier(base, k) / all)) as Tier3;
+}
+
 /** Everything that differs from what today's settings give. `seed` is that of the world; without one, what a new world would open with is not looked at. */
 export function planRebalance(w: GameState, seed: number | null): RebalancePlan {
   const plan: RebalancePlan = {}, off = (a: number, b: number): boolean => Math.abs(a - b) > 1e-6 * Math.max(1, Math.abs(b));
   if (seed !== null) {
-    const open = openingOf(seed), base = w.popBase ?? w.cities!.map((c) => [...c.people] as Tier3), tier = (rows: readonly (readonly number[])[], k: number): number => sum(rows.map((r) => r[k]));
+    const open = openingOf(seed), base = w.popBase ?? w.cities!.map((c) => [...c.people] as Tier3);
     const people = TIERS.map((k) => tier(open.cities!.map((c) => c.people), k) / tier(base, k)) as Tier3;
     if (people.some((f) => off(f, 1))) plan.people = people;
-    // People who came with players' companies brought their share of other jobs along.
     if (w.otherJobs && open.otherJobs) {
-      const aim = TIERS.map((k) => tier(open.otherJobs!, k) + K.otherEmployersShare * (w.popExtra ?? 0) * (tier(base, k) / sum(base.map(sum)))), has = TIERS.map((k) => tier(w.otherJobs!, k));
+      const aim = otherJobsAim(w, open), has = TIERS.map((k) => tier(w.otherJobs!, k));
       const grown = sum(TIERS.map((k) => (people[k] - 1) * tier(w.cities!.map((c) => c.people), k) * K.otherEmployersShare)); // comes with the people
       if (Math.abs(sum(aim) - sum(has) - grown) > BAND.jobs * sum(has)) {
         const gap = sum(aim) - sum(has) - grown, all = sum(w.cities!.map((c) => sum(c.people)));

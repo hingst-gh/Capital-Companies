@@ -22,7 +22,7 @@ import { realmSitesOf, seedRivals } from '../../engine/rivals.ts';
 import { newHaulBook } from '../../engine/routes.ts';
 import type { GameState } from '../../engine/state.ts';
 import { linkRealm } from '../../engine/tick.ts';
-import { openingOf } from '../tick/rebalance.ts';
+import { openingOf, otherJobsAim } from '../tick/rebalance.ts';
 
 const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 type Tier3 = [number, number, number];
@@ -94,8 +94,8 @@ export function restartEconomy(w: GameState, seed: number | null): EconomyAgain 
   }
   for (const c of old) removeCompany(w, c);
   // 3. People live where they did when the world opened, with those who came for players' companies among them.
-  const base = (w.popBase ??= w.cities!.map((c) => [...c.people] as Tier3)), was = w.cities!.map((c) => [...c.people]);
-  if (seed !== null) openingOf(seed).cities!.forEach((c, i) => { base[i] = [...c.people] as Tier3; delete w.cities![i].moved; });
+  const open = seed === null ? null : openingOf(seed), base = (w.popBase ??= w.cities!.map((c) => [...c.people] as Tier3)), was = w.cities!.map((c) => [...c.people]);
+  if (open) open.cities!.forEach((c, i) => { base[i] = [...c.people] as Tier3; delete w.cities![i].moved; });
   const all = sum(base.map(sum)), scale = (all + (w.popExtra ?? 0)) / all;
   w.cities!.forEach((c, i) => { c.people = base[i].map((n) => Math.round(n * scale)) as Tier3; });
   out.moved = Math.round(sum(w.cities!.flatMap((c, i) => c.people.map((n, k) => Math.abs(n - was[i][k])))) / 2);
@@ -113,12 +113,14 @@ export function restartEconomy(w: GameState, seed: number | null): EconomyAgain 
   seedRivals(w, made);
   linkRealm(w); // gives the new companies their listings
   out.come = computersOf(w).length; out.started = pool.contributed - brought;
+  // Other employers have as many jobs as `planRebalance` would want, so that there is nothing to rebalance afterwards.
+  if (open) { const aim = otherJobsAim(w, open), rows = w.otherJobs!, has = aim.map((_, k) => sum(rows.map((r) => r[k]))); for (const r of rows) for (const k of r.keys()) if (has[k]) r[k] = Math.round((r[k] * aim[k]) / has[k]); }
   w.realmSites = realmSitesOf(runningOf(w), w.cities!.length);
   recountLand(w);
   publishLand(w, { settle: true });
   // 6. The investors have at least the cash they open a world with, or the new companies would find no buyer for a bond.
-  const open = Math.floor(F.poolEndowmentWeeks * sum(w.econ!.map((e) => e.spending.saved)));
-  if (pool.cash < open) { out.poolTopUp = open - pool.cash; pool.contributed += out.poolTopUp; pool.cash = open; }
+  const least = Math.floor(F.poolEndowmentWeeks * sum(w.econ!.map((e) => e.spending.saved)));
+  if (pool.cash < least) { out.poolTopUp = least - pool.cash; pool.contributed += out.poolTopUp; pool.cash = least; }
   pool.weekLeft = Math.floor(F.poolWeeklyShare * pool.cash);
   ensureCapital(w);
   linkRealm(w);

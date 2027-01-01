@@ -1,6 +1,6 @@
 /**
  * Scripted players for headless playtests. Each strategy is a function called before every
- * tick; it may only use the same actions a human has.
+ * tick; it may only use the same actions a human has. They allow the whole credit line for every purchase.
  */
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
@@ -15,6 +15,7 @@ import type { Site } from './actions.ts';
 import { growTenure, landError, upgradeLandCost } from './land.ts';
 import { suitedDistricts } from '../data/land.ts';
 import { featureFits, featureSlots, bestCityFor, normalCrew, normalMachines, automationCost, automationOf, complexity, creditAvailable, estimate, founderNetWorth, shellCost, upgradeCost } from './company.ts';
+import { wholeLine } from './paying.ts';
 import { advanceTick } from './tick.ts';
 import { isCrop, isExtraction } from './physical.ts';
 
@@ -55,7 +56,7 @@ function sitesFor(s: GameState, recipe: ProductId, city: number): Site[] {
 /** Bots stop expanding when the build preview falls under this after-tax return. */
 const HURDLE = 0.1;
 const settleTaxes: Strategy = (s) => {
-  if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) payTaxes(s);
+  if (s.ledger.taxesDuePriorYear < 0 && s.tax.graceTicksLeft <= 2) payTaxes(s, wholeLine(s));
 };
 
 function unsoldWeeks(s: GameState, id: ProductId): number {
@@ -84,7 +85,7 @@ export const strategies = {
   standalone(recipe: ProductId, at = 0): Strategy {
     return (s) => {
       // `at` lets the building go up in a world that has already run for some years.
-      if (s.tick === at) build(s, recipe);
+      if (s.tick === at) build(s, recipe, undefined, wholeLine(s));
       settleTaxes(s);
       repriceOutputs(s);
     };
@@ -94,7 +95,7 @@ export const strategies = {
     return (s) => {
       settleTaxes(s);
       repriceOutputs(s);
-      if (freeCash(s, useCredit) >= buildNeed(s, recipe) && estimate(s, recipe, 1, 100, true, 0, bestCityFor(s, recipe)).roic > HURDLE) build(s, recipe);
+      if (freeCash(s, useCredit) >= buildNeed(s, recipe) && estimate(s, recipe, 1, 100, true, 0, bestCityFor(s, recipe)).roic > HURDLE) build(s, recipe, undefined, wholeLine(s));
     };
   },
   /** Builds a chain in order, then repeats it. */
@@ -104,7 +105,7 @@ export const strategies = {
       settleTaxes(s);
       repriceOutputs(s);
       const r = chain[i % chain.length];
-      if (freeCash(s, useCredit) >= buildNeed(s, r) && build(s, r) === null) i++;
+      if (freeCash(s, useCredit) >= buildNeed(s, r) && build(s, r, undefined, wholeLine(s)) === null) i++;
     };
   },
   /** Always buys whatever the build preview says has the best return. */
@@ -124,7 +125,7 @@ export const strategies = {
         const e = estimate(s, id, 1, 100, true, 0, city);
         if (e.roic > bestRoic) { bestRoic = e.roic; best = id; }
       }
-      if (best) build(s, best);
+      if (best) build(s, best, undefined, wholeLine(s));
     };
   },
   /** One site, grown by levels and extra Employees instead of new sites. */
@@ -132,13 +133,13 @@ export const strategies = {
     return (s) => {
       settleTaxes(s);
       repriceOutputs(s);
-      if (s.tick === 0) { build(s, recipe); return; }
+      if (s.tick === 0) { build(s, recipe, undefined, wholeLine(s)); return; }
       const f = s.facilities[0];
       if (!f || f.buildTicksLeft > 0) return;
       const e = estimate(s, recipe, f.level, f.staffPct, false, 0, f.city);
       if (e.roic < HURDLE) return;
       if (f.staffPct < 130 && f.lastUtil > 0.95 && s.tick % 12 === 0) configure(s, f.id, { staffPct: f.staffPct + 10 });
-      else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= growCost(s, f)) upgrade(s, f.id);
+      else if (f.staffPct >= 130 && f.lastUtil > 0.95 && freeCash(s, useCredit) >= growCost(s, f)) upgrade(s, f.id, wholeLine(s));
     };
   },
   /**
@@ -171,7 +172,7 @@ export const strategies = {
         for (const site of sitesFor(s, id, city)) {
           if (buildNeed(s, id, city, site) > cash) continue;
           const e = estimate(s, id, 1, 100, true, 0, city, undefined, site);
-          if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id, city, site); }
+          if (e.roic > bestRoic) { bestRoic = e.roic; act = () => build(s, id, city, { ...site, ...wholeLine(s) }); }
         }
       }
       for (const f of s.facilities) {
@@ -180,7 +181,7 @@ export const strategies = {
         if (cost > cash) continue;
         const gain = estimate(s, f.recipe, f.level + 1, f.staffPct, false, 0, f.city, undefined, siteOf(f)).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, 0, f.city, undefined, siteOf(f)).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
-        if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id); }
+        if (roic > bestRoic) { bestRoic = roic; act = () => upgrade(s, f.id, wholeLine(s)); }
       }
       for (const f of s.facilities) {
         if (f.buildTicksLeft > 0 || automationOf(f) >= K.automationMaxLevel) continue;
@@ -189,7 +190,7 @@ export const strategies = {
         const a = automationOf(f);
         const gain = estimate(s, f.recipe, f.level, f.staffPct, false, a + 1, f.city, undefined, siteOf(f)).afterTax - estimate(s, f.recipe, f.level, f.staffPct, false, a, f.city, undefined, siteOf(f)).afterTax;
         const roic = (gain * K.ticksPerYear) / cost;
-        if (roic > bestRoic) { bestRoic = roic; act = () => automate(s, f.id); }
+        if (roic > bestRoic) { bestRoic = roic; act = () => automate(s, f.id, wholeLine(s)); }
       }
       if (act) act();
     };
@@ -225,7 +226,7 @@ export const strategies = {
         for (const site of sitesFor(s, id, city)) {
           const e = estimate(s, id, 1, 100, true, 0, city, undefined, site);
           if (e.roic <= bestRoic || buildNeed(s, id, city, site) > spare(weekly(e))) continue;
-          bestRoic = e.roic; act = () => build(s, id, city, site);
+          bestRoic = e.roic; act = () => build(s, id, city, { ...site, ...wholeLine(s) });
         }
       }
       for (const f of s.facilities) {
@@ -234,7 +235,7 @@ export const strategies = {
         const cost = growCost(s, f);
         const roic = ((then.afterTax - now.afterTax) * K.ticksPerYear) / cost;
         if (roic <= bestRoic || cost > spare(weekly(then) - weekly(now))) continue;
-        bestRoic = roic; act = () => upgrade(s, f.id);
+        bestRoic = roic; act = () => upgrade(s, f.id, wholeLine(s));
       }
       if (act) { for (const f of padded) configure(s, f.id, { staffPct: 100 }); act(); }
     };
@@ -251,7 +252,7 @@ export const strategies = {
   taxDodger(recipe: ProductId): Strategy {
     return (s) => {
       repriceOutputs(s);
-      if (s.ledger.cash - 25_000_00 >= buildNeed(s, recipe)) build(s, recipe);
+      if (s.ledger.cash - 25_000_00 >= buildNeed(s, recipe)) build(s, recipe, undefined, wholeLine(s));
     };
   },
 };
@@ -285,12 +286,12 @@ export function rideCap(inner: Strategy, grow = true): Strategy {
     // With every crew full and still short of the edge, grow the cheapest building one level if the money is there.
     if (grow && live.length && complexity(s).ratio < K.resetGateRatio && complexity(s).ratio >= 0.6) {
       const f = [...live].sort((a, b) => growCost(s, a) - growCost(s, b))[0];
-      if (freeCash(s, true) >= growCost(s, f)) upgrade(s, f.id);
+      if (freeCash(s, true) >= growCost(s, f)) upgrade(s, f.id, wholeLine(s));
     }
   };
 }
 
-export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number; spans?: number } = {}): BotResult {
+export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number; spans?: number; autoCredit?: number } = {}): BotResult {
   const s = newGame(opts.seed ?? 1, opts);
   const start = founderNetWorth(s);
   const netWorth = [start];
@@ -302,7 +303,7 @@ export function runBot(name: string, strategy: Strategy, ticks: number, opts: { 
     // A bot keeps every building at its normal machine set, bought within whatever is on offer.
     for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
     // A maker of household goods ships to homes as soon as it can pay for the upgrade.
-    for (const f of s.facilities) if (f.features && f.buildTicksLeft === 0 && featureFits(f.recipe, 'shipHome') && !f.features.some((x) => x.id === 'shipHome') && f.features.length < featureSlots(f.level)) addFeature(s, f.id, 'shipHome');
+    for (const f of s.facilities) if (f.features && f.buildTicksLeft === 0 && featureFits(f.recipe, 'shipHome') && !f.features.some((x) => x.id === 'shipHome') && f.features.length < featureSlots(f.level)) addFeature(s, f.id, 'shipHome', undefined, wholeLine(s));
     // And looks after the land: soil is held where it was found, and a mine orders its next deposit in good time.
     for (const f of s.facilities) { if (isCrop(f.recipe)) f.soilFloor ??= f.site; if (isExtraction(f.recipe)) f.autoProspect ??= true; }
     advanceTick(s);

@@ -8,7 +8,7 @@ import {
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
+import { entrantPrice, soldAgainstImports, buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
 import { holdingsOf, keyOf, qualityMult } from '../src/engine/index.ts';
@@ -216,13 +216,16 @@ describe('balance', () => {
     const capex = RECIPES.M25.baseFacilityCapexCents, opts = { personalCash: capex * 3, injection: capex * 2, spans: 1000 };
     const base = strategies.standalone('M25');
     const ratios: number[] = [];
-    let before = 0, contested = 0, early: number | undefined;
+    let preview: ReturnType<typeof estimateOf> | undefined;
     const calm = runBot('calm', (s) => {
       if (s.tick === 0) {
-        const e = estimateOf(s, 'M25', 1, 100, true, 0, 0);
-        before = e.weeklyRevenue; early = e.earlyPremium;
+        preview = estimateOf(s, 'M25', 1, 100, true, 0, 0);
         const rival = estimateOf({ ...s, realmMakers: { ...s.realmMakers, M25: true } }, 'M25', 1, 100, true, 0, 0);
-        contested = rival.weeklyRevenue; expect(rival.earlyPremium).toBeUndefined();
+        expect(rival.early).toBeUndefined();
+        // A building that already stands earns the premium today, so it is judged on it and has nothing to name apart.
+        const standing = estimateOf(s, 'M25', 1, 100, false, 0, 0);
+        expect(standing.early).toBeUndefined();
+        expect(standing.weeklyRevenue).toBeGreaterThan(estimateOf({ ...s, realmMakers: { ...s.realmMakers, M25: true } }, 'M25', 1, 100, false, 0, 0).weeklyRevenue);
       }
       base(s);
       if (s.tick >= 6) ratios.push(priceOf(s, 'M25') / fundamental('M25', s.tick + 1));
@@ -230,15 +233,32 @@ describe('balance', () => {
     // Its own sales are not read as a shortage: the going price stays at the catalog price, where it used to climb a fifth.
     for (const r of ratios) { expect(r).toBeGreaterThan(0.95); expect(r).toBeLessThan(1.02); }
     expect(calm.facilities[0].lastUtil).toBeGreaterThan(0.95);
-    // The preview before building counts only that price, the same as when a rival makes the good, and names the passing premium apart.
-    expect(early).toBeCloseTo(K.importParityPremium, 9);
-    expect(before).toBe(contested);
-    const made = (tunedRecipes().M25.capacityMilli / 1000) * priceOf(calm, 'M25');
-    expect(before / made).toBeGreaterThan(0.95); expect(before / made).toBeLessThan(1.1);
+    // The preview before building is at the price a competitor would set, and names the better years before one opens apart.
+    expect(preview!.early!.premium).toBeCloseTo(K.importParityPremium, 9);
+    expect(preview!.early!.roic).toBeGreaterThan(preview!.roic);
+    expect(preview!.roic).toBeGreaterThan(0);
     // Asking half as much again used to sell everything; now it sells nothing.
     let sold = 0;
     runBot('greedy', (s) => { base(s); if (s.tick === 10) setAskOffset(s, 'M25', 0.5); if (s.tick >= 14) sold += s.flows.M25?.sold ?? 0; }, 24, opts);
     expect(sold).toBe(0);
+  });
+  it('flags the same goods as made by nobody at tick 0 as at tick 1', () => {
+    const s = newGame(1);
+    const open = () => ALL_PRODUCT_IDS.filter((id) => soldAgainstImports(s, id));
+    const before = open(), buses = soldAgainstImports(s, 'M30');
+    expect(s.realmMakers).toBeUndefined();
+    advanceTick(s);
+    // Computer-run companies make city buses, so week 0 must not call them an open field.
+    expect(buses).toBe(false); expect(soldAgainstImports(s, 'M30')).toBe(buses);
+    expect(before.length).toBeGreaterThan(0); expect(open()).toEqual(before);
+  });
+  it('entrantPrice quotes a good nobody makes without touching the realm, and is null where the computer runs nobody', () => {
+    const s = newGame(1), was = JSON.stringify(s);
+    expect(entrantPrice(s, 'M25', 0)).toBeGreaterThan(0);
+    expect(JSON.stringify(s)).toBe(was);
+    const alone = { ...s, rivals: [] };
+    expect(entrantPrice(alone, 'M25', 0)).toBeNull();
+    expect(estimateOf(alone, 'M25', 1, 100, true, 0, 0).early).toBeUndefined();
   });
   it('every recipe earns a positive, bounded return when run alone for five years', () => {
     const all: number[] = [];
@@ -268,7 +288,8 @@ describe('balance', () => {
     expect(spam.netWorth[10]).toBeGreaterThan(spam.netWorth[0]);
     // A neglected machine keeps its hours but not its quality, and is bought again at full price when it breaks.
     expect(neglect.netWorth[10]).toBeLessThan(spam.netWorth[10]);
-  });
+    // Slow on purpose: it plays three ten-year companies, in a world that now runs every human company's weekly loop.
+  }, 180_000);
   it('has the attentive player keep a store staffed: its trade follows its open shelf space', () => {
     // Cutting the crew because shelves are partly idle only makes the store sell less, and it is as idle as before.
     const r = runBot('store', strategies.manager(false, (id) => id === 'C3'), 96, { personalCash: 700_000_00, injection: 650_000_00 });

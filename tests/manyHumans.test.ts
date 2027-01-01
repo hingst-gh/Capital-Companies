@@ -14,6 +14,8 @@ import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, saveWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { PREVIEWS, runPreview, wrongArgs } from '../src/server/previews.ts';
+import { applyOrder } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
@@ -142,6 +144,73 @@ describe('limits that are each person\'s own', () => {
     for (const p of [a, b, c]) { E.dividendPreview(p, 1_000_00); E.injectPreview(p, 1_000_00); E.wealthView(p); E.brokerageView(p); E.resetView(p); E.landView(p, 0); E.surveyPreview(p, 0, 'M1'); }
     expect(E.dividendPreview(b, 1_000_00).refusal).toBeNull();
     expect(packed(s)).toBe(before);
+  });
+});
+
+describe('credit is each company\'s own', () => {
+  const order = (c: GameState, type: string, args: Args): string | null => applyOrder(c, { type, args });
+  /** What of a company the credit of another must not touch. */
+  const books = (c: GameState): string => JSON.stringify([c.ledger, c.cf, c.autoCredit, c.creditWeek, c.facilities]);
+
+  it('everyone starts with none for their automations, and the sandbox and computer-run companies are as they were', () => {
+    const s = threePeople();
+    expect(E.humansOf(s).map((c) => c.autoCredit)).toEqual([K.autoCreditStart, K.autoCreditStart, K.autoCreditStart]);
+    expect(E.computersOf(s).every((c) => c.autoCredit === undefined && c.creditWeek === undefined)).toBe(true);
+    expect(E.newGame(1).autoCredit).toBeUndefined();
+  });
+
+  it('a second person buys with as much as they allow, and it is their line that is drawn', () => {
+    const s = threePeople(), [a, b, c] = E.humansOf(s), others = [books(a), books(c)];
+    const rent = { recipe: 'F18', city: 0, tenure: 'rent' }, { payNow } = runPreview(PREVIEWS.build, E.cloneWorld(b), rent) as { payNow: number }, kept = payNow - 100_000_00;
+    E.post(b.ledger, { cash: kept - b.ledger.cash, inventory: b.ledger.cash - kept }); // the rest of the money is in goods
+    const ask = (credit?: unknown) => runPreview(PREVIEWS.build, E.cloneWorld(b), credit === undefined ? rent : { ...rent, credit }) as { refusal: string | null; cashShort: number };
+    expect(ask()).toMatchObject({ refusal: expect.stringMatching(/^Short \$100,000 of cash/), cashShort: 100_000_00 });
+    expect(ask(100_000_00).refusal).toBeNull();
+    expect(wrongArgs(PREVIEWS.build, b, { ...rent, credit: 0.5 })).toMatch(/whole cents/);
+    const before = packed(s);
+    for (const credit of [undefined, 100_000_00 - 1, -1, 0.5]) expect(order(b, 'build', credit === undefined ? rent : { ...rent, credit })).toEqual(expect.any(String));
+    expect(packed(s)).toBe(before);
+    expect(order(b, 'build', { ...rent, credit: 300_000_00 })).toBeNull();
+    expect([b.ledger.cash, b.ledger.revolver, b.facilities.length]).toEqual([0, -100_000_00, 1]); // only what was short
+    expect([books(a), books(c)]).toEqual(others);
+    E.assertSound(s);
+  });
+
+  it('a second person\'s limit holds their automations back, and nobody else\'s', () => {
+    const play = (cents: number | null): { s: GameState; people: GameState[] } => {
+      const s = threePeople(), people = E.humansOf(s);
+      // Each has a steel mill with its machines, nothing in stock and little cash.
+      for (const c of people) {
+        expect(E.build(c, 'M4', 0)).toBeNull();
+        Object.assign(c.facilities[0], { buildTicksLeft: 0, machines: [{ n: 3, q: 50, v: 0, d: 0 }], machineWant: 3, maintFloor: 0 });
+        E.post(c.ledger, { paidIn: c.ledger.cash - 1000_00, cash: 1000_00 - c.ledger.cash });
+      }
+      expect(order(people[1], 'setAutoCredit', { cents })).toBeNull();
+      E.advanceTick(s); E.assertSound(s);
+      return { s, people };
+    };
+    const none = play(0).people, some = play(3000_00).people, all = play(null).people;
+    expect(none.map((c) => c.creditWeek!.auto)).toEqual([0, 0, 0]);
+    for (const c of none) expect(c.creditWeek!.short).toBeGreaterThan(0);
+    expect(some[1].creditWeek!.auto).toBeGreaterThan(0);
+    expect(some[1].creditWeek!.owed).toBeLessThanOrEqual(3000_00);
+    expect([some[0], some[2]].map((c) => [c.autoCredit, c.creditWeek!.auto])).toEqual([[0, 0], [0, 0]]);
+    expect([all[1].autoCredit, all[1].creditWeek]).toEqual([undefined, undefined]);
+    // Each reads their own, and it stands in nobody else's view.
+    const [mine, theirs] = [some[1], some[0]].map((c) => playerView(c));
+    expect(mine.me.funding.autoCredit).toEqual({ ...E.autoCreditView(some[1]) });
+    expect(theirs.me.funding.autoCredit.allowed).toBe(0);
+    expect(JSON.stringify({ ...theirs, me: null })).not.toMatch(/autoCredit|creditWeek/);
+  });
+
+  it('a look at a repayment leaves the week\'s count of credit as it is', () => {
+    const s = threePeople(), b = E.humansOf(s)[1];
+    E.post(b.ledger, { cash: 50_000_00, revolver: -50_000_00 }, b.cf, 'financing');
+    b.creditWeek = { short: 0, auto: 50_000_00, fixed: 0, owed: 50_000_00 };
+    expect(E.debtMovePreview(b, 'repay', 40_000_00).refusal).toBeNull();
+    expect(b.creditWeek.owed).toBe(50_000_00);
+    expect(order(b, 'repay', { amount: 40_000_00 })).toBeNull();
+    expect(b.creditWeek.owed).toBe(10_000_00);
   });
 });
 

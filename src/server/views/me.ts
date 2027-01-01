@@ -231,6 +231,11 @@ function standingView(c: GameState) {
   const v = E.creditView(c);
   return { inDefault: v.grade === D, missed: v.missed ? pick(v.missed, 'bond', 'tick') : null, overdraftWeeks: v.overdraftWeeks, defaultWeeks: c.credit?.defaultWeeks ?? 0, cureWeeks: c.credit?.cureWeeks ?? 0 };
 }
+/** What automations may borrow (null: the whole line), and how much of that is used. */
+function autoCreditOf(c: GameState) {
+  const v = E.autoCreditView(c);
+  return { ...pick(v, 'allowed', 'drawn', 'used', 'left', 'owed', 'lineFree'), lastWeek: v.lastWeek && pick(v.lastWeek, 'short', 'auto', 'fixed') };
+}
 function fundingView(c: GameState) {
   const v = E.fundingView(c), step = (x: typeof v.up) => x && pick(x, 'gradeName', 'score');
   return {
@@ -240,7 +245,7 @@ function fundingView(c: GameState) {
     offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
     bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyById(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
     bondOrder: c.bondOrder ? pick(c.bondOrder, 'minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer', 'spent') : null,
-    standing: standingView(c),
+    standing: standingView(c), autoCredit: autoCreditOf(c),
     shares: {
       ...pick(v.shares, 'listed', 'total', 'price', 'change', 'changeWeeks', 'sinceListing', 'worth', 'paidYear', 'unmet'),
       holders: v.shares.holders.map((h) => pick(h, 'id', 'shares', 'part', 'worth', 'paidYear')), gates: v.shares.gates.map((g) => pick(g, 'id', 'ok', 'text')),

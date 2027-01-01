@@ -1,7 +1,8 @@
 /**
  * What a player may order. An order arrives as a name and a plain object of named arguments; the list the engine's function takes is
  * put together here, from the arguments described below and nothing else. So the arguments that are the engine's own cannot be sent:
- * `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond`, and `owner` of `buyback`. The values are the engine's to check.
+ * `forced` of `resetCompany`, and `realm` of `sellHeldBond`. The values are the engine's to check.
+ * `credit` is the most a purchase may draw on the credit line, in cents. Without it the order is paid in cash or refused.
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
@@ -47,15 +48,15 @@ const onPlot = <T extends OrderType>(type: T): T => ({ ...type, refers: { plotId
 
 const ORDERS = {
   // Buildings
-  build: onPlot(queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?'])),
-  upgrade: ofBuilding(queued(E.upgrade, 'id')),
-  automate: ofBuilding(queued(E.automate, 'id')),
-  addFeature: ofBuilding(queued(E.addFeature, 'id', 'feature', 'replace?')),
+  build: onPlot(queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?'])),
+  upgrade: ofBuilding(queued(E.upgrade, 'id', ['credit?'])),
+  automate: ofBuilding(queued(E.automate, 'id', ['credit?'])),
+  addFeature: ofBuilding(queued(E.addFeature, 'id', 'feature', 'replace?', ['credit?'])),
   removeFeature: ofBuilding(queued(E.removeFeature, 'id', 'feature')),
   divest: ofBuilding(queued(E.divest, 'id', 'count?')),
   configure: setting(['id'], ofBuilding(queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']))),
   setSoilCare: setting(['id'], ofBuilding(queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']))),
-  prospect: ofBuilding(queued(E.prospect, 'id', 'auto?')),
+  prospect: ofBuilding(queued(E.prospect, 'id', 'auto?', ['credit?'])),
   setPeaker: setting(['id'], ofBuilding(queued(E.setPeaker, 'id', 'on', 'minPrice?'))),
   setSaas: setting(['id'], ofBuilding(queued(E.setSaas, 'id', 'pct'))),
   // Machines
@@ -77,33 +78,34 @@ const ORDERS = {
   setSell: setting(['product'], queued(E.setSell, 'product', 'sell')),
   setAllowImport: setting(['product'], queued(E.setAllowImport, 'product', 'allow')),
   // Land and freight
-  buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?'),
+  buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?', ['credit?']),
   sellPlot: about('plot', queued(E.sellPlot, 'id')),
   askForPlot: setting(['id'], about('plot', queued(E.askForPlot, 'id', 'price'))),
-  buyOffer: queued(E.buyOffer, 'id'),
-  surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?'),
-  reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }),
-  takeListed: queued(E.takeListed, 'id', 'tenure?'),
-  openTerminal: onPlot(queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?'])),
-  expandTerminal: about('terminal', queued(E.expandTerminal, 'id', 'levels?', 'tenure?')),
+  buyOffer: queued(E.buyOffer, 'id', ['credit?']),
+  surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?', ['credit?']),
+  reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }, ['credit?']),
+  takeListed: queued(E.takeListed, 'id', 'tenure?', ['credit?']),
+  openTerminal: onPlot(queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?', 'credit?'])),
+  expandTerminal: about('terminal', queued(E.expandTerminal, 'id', 'levels?', 'tenure?', ['credit?'])),
   closeTerminal: about('terminal', queued(E.closeTerminal, 'id')),
-  openLane: queued(E.openLane, 'mode', 'a', 'b'),
+  openLane: queued(E.openLane, 'mode', 'a', 'b', ['credit?']),
   closeLane: about('lane', queued(E.closeLane, 'id')),
   // The company's money
   borrow: queued(E.borrow, 'amount'),
   repay: queued(E.repay, 'amount'),
-  payTaxes: queued(E.payTaxes),
+  setAutoCredit: setting([], queued(E.setAutoCredit, 'cents')),
+  payTaxes: queued(E.payTaxes, ['credit?']),
   inject: queued(E.inject, 'amount'),
   payDividend: queued(E.payDividend, 'amount'),
   issueBond: queued(E.issueBond, ['face', 'termTicks', 'couponBp', 'mode']),
   withdrawOffer: about('offer', queued(E.withdrawOffer, 'id')),
-  callBond: queued(E.callBond, 'id'),
+  callBond: queued(E.callBond, 'id', ['credit?']),
   setBondOrder: setting([], queued(E.setBondOrder, { is: 'orNull', name: 'order', fields: ['minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer'] })),
   sellHeldBond: queued(E.sellHeldBond, 'id', 'face'),
   goPublic: queued(E.goPublic, ['newShares', 'founderShares']),
   followOn: queued(E.followOn, 'n'),
   sellFounderShares: queued(E.sellFounderShares, 'n'),
-  buyback: queued(E.buyback, 'n', 'premium?'),
+  buyback: queued(E.buyback, 'n', 'premium?', ['credit?']),
   repayTakeoverLoan: queued(E.repayTakeoverLoan, 'amount'),
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
@@ -117,7 +119,7 @@ const ORDERS = {
   // The founder's own trades
   buyBond: immediate(E.buyBond, 'id', 'face'),
   sellBond: immediate(E.sellBond, 'id', 'face'),
-  buyShares: immediate(E.buyShares, 'key', 'n', ['confirmTakeover?']),
+  buyShares: immediate(E.buyShares, 'key', 'n', ['confirmTakeover?', 'credit?']),
   sellShares: immediate(E.sellShares, 'key', 'n'),
 } satisfies Registry;
 export const ORDER_TYPES: Registry = ORDERS;
@@ -188,12 +190,13 @@ export function argList(type: Pick<OrderType, 'args'>, args: Args): unknown[] {
 /**
  * The setting an order is for, as text, or null for an order that does something. What can be left out of a setting
  * then stays as it is, so the fields that are given are part of it: an order for the staff does not replace one for the pay.
+ * The credit a purchase may use is no setting, so it is never part of it.
  */
 export function replaceKey(name: string, type: OrderType, args: Args): string | null {
   // `prospect` with `auto` is a switch; without it, it orders a search.
   const of = type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
   if (!of) return null;
-  const fields = type.args.flatMap((a) => (Array.isArray(a) ? a.map((f) => plain(typeof f === 'string' ? f : f.name)) : typeof a === 'string' && a.endsWith('?') ? [plain(a)] : [])).filter((f) => args[f] !== undefined);
+  const fields = type.args.flatMap((a) => (Array.isArray(a) ? a.map((f) => plain(typeof f === 'string' ? f : f.name)) : typeof a === 'string' && a.endsWith('?') ? [plain(a)] : [])).filter((f) => f !== 'credit' && args[f] !== undefined);
   return JSON.stringify([name, ...of.map((a) => args[a]), ...fields]);
 }
 

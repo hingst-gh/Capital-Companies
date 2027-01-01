@@ -1,7 +1,7 @@
 /** The one way to the server. Every other file asks this one, and gets plain answers or a `LiveError` with a sentence for the player. */
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
-import type { Account, Args, Clock, ErrorCode, Me, Order, Sent } from './types.ts';
+import type { Account, Args, Clock, CompanyStatements, ErrorCode, Me, Order, Sent } from './types.ts';
 
 export class LiveError extends Error {
   readonly code: ErrorCode;
@@ -31,13 +31,20 @@ export interface Client {
   send(name: string, args?: Args): Promise<Sent>;
   cancel(id: number): Promise<Order>;
   account(): Promise<Account>;
+  /** The closed statements of a listed company, or null from a server that has no such route yet. */
+  statements(companyId: string): Promise<CompanyStatements | null>;
   /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
   signsInByEmail(): Promise<boolean>;
   signInCode(email: string): Promise<void>;
-  signIn(email: string, code: string): Promise<void>;
+  /** `remember`: stay signed in after the browser is closed. */
+  signIn(email: string, code: string, remember?: boolean): Promise<void>;
   signOut(everywhere?: boolean): Promise<void>;
   /** Development only: the account to be, or null to go by the cookie. */
   actAs(account: string | null): void;
+  /** Any other route, for `door/auth.ts`. */
+  request<T>(method: string, path: string, body?: unknown): Promise<T>;
+  /** The full address of a route, to open as a page. */
+  address(path: string): string;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -84,6 +91,12 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     },
     cancel: async (id) => (await read<{ order: Order }>(await call('DELETE', `/orders/${id}`))).order,
     account: () => get('/account'),
+    async statements(companyId) {
+      try { return await get<CompanyStatements>(`/companies/${encodeURIComponent(companyId)}/statements`); } catch (e) {
+        if (e instanceof LiveError && e.code === 'not_found') return null;
+        throw e;
+      }
+    },
     async signsInByEmail() {
       // No route tells. Without an address the sign-in route refuses, and a server that has no such route says that instead.
       try { await post('/sign-in/code', {}); } catch (e) {
@@ -94,11 +107,13 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
       return true;
     },
     signInCode: async (email) => { await post('/sign-in/code', { email }); },
-    signIn: async (email, code) => { await post('/sign-in', { email, code }); etag = null; },
+    signIn: async (email, code, remember = false) => { await post('/sign-in', { email, code, remember }); etag = null; },
     async signOut(everywhere = false) {
       if (!account) await call('POST', everywhere ? '/sign-out/everywhere' : '/sign-out');
       account = null; etag = null;
     },
     actAs(id) { account = id; etag = null; },
+    request: async (method, path, body) => read(await call(method, path, body)),
+    address: (path) => root + path,
   };
 }

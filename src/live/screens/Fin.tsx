@@ -1,0 +1,214 @@
+/** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
+import { useState } from 'react';
+import { MONTHS, bare, count, one, pct } from '../format.ts';
+import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
+import type { Cell } from '../figures.tsx';
+import { GLOSSARY } from '../glossary.ts';
+import { CATALOG } from '../names.ts';
+import type { PlayerView, Statement } from '../types.ts';
+import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
+import type { Line, Prefs } from '../ui.tsx';
+import { Funding } from './Funding.tsx';
+
+type Report = 'month' | 'quarter' | 'year';
+type Versus = NonNullable<Prefs['versus']>;
+const TABS = ['IS', 'BS', 'CF', 'FUNDING', 'TAX'] as const;
+type Tab = (typeof TABS)[number];
+type FinLine = Line & { /** Part of the line above. */ sub?: boolean };
+
+const LINES: Record<'IS' | 'BS' | 'CF', FinLine[]> = {
+  IS: [
+    { label: 'Revenue', get: (x) => x.income.revenue },
+    { label: 'Cost of goods sold', get: (x) => -x.income.cogs, costUp: true },
+    { label: 'Gross profit', get: (x) => x.income.grossProfit, bold: true },
+    { label: 'Wages', get: (x) => -x.income.wages, costUp: true, sub: true },
+    { label: 'Maintenance', get: (x) => -x.income.maintenance, costUp: true, sub: true },
+    { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
+    { label: 'Freight', get: (x) => -x.income.freight, costUp: true, sub: true, hideZero: true },
+    { label: 'Land rent', get: (x) => -x.income.rent, costUp: true, sub: true, hideZero: true },
+    { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
+    { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
+    { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
+    { label: 'Interest', get: (x) => -x.income.interest, costUp: true },
+    { label: 'Income from bonds held', get: (x) => x.income.bondIncome, hideZero: true },
+    { label: 'Loss on disposals', get: (x) => -x.income.disposal, costUp: true, hideZero: true },
+    { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
+    { label: 'Net income', get: (x) => x.income.netIncome, bold: true },
+  ],
+  BS: [
+    { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
+    { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true },
+    { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true }, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+    { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
+    { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true }, { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true },
+    { label: 'Bonds and interest owed', get: (x) => x.balance.bonds + x.balance.bondInterest, costUp: true, hideZero: true },
+    { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
+    { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
+    { label: 'Paid-in capital', get: (x) => x.balance.paidIn }, { label: 'Retained earnings', get: (x) => x.balance.retained }, { label: 'Total equity', get: (x) => x.balance.equity, bold: true },
+  ],
+  CF: [
+    { label: 'Cash from operations', get: (x) => x.cashFlow.operating }, { label: 'Cash from investing', get: (x) => x.cashFlow.investing },
+    { label: 'Cash from financing', get: (x) => x.cashFlow.financing }, { label: 'Net change in cash', get: (x) => x.cashFlow.net, bold: true },
+  ],
+};
+
+// --- periods --------------------------------------------------------------------------------
+function periodLabel(end: number, report: Report): string {
+  const d = monthOf(end);
+  return report === 'month' ? `${MONTHS[d.month - 1]} Y${d.year}` : report === 'quarter' ? `Q${Math.ceil(d.month / 3)} Y${d.year}` : `Y${d.year}`;
+}
+interface Period { cur: Statement; cmp: Statement | null; label: string; cmpLabel: string; closed: boolean; /** Against the last 12 months a change says nothing. */ longer: boolean }
+/** The last closed period and the one it is compared with, or the books to date while none has closed. */
+function periodOf(v: PlayerView, report: Report, versus: Versus): Period {
+  const { toDate, [report]: p, year } = v.me.money.statements;
+  if (!p.current) return { cur: toDate, cmp: null, label: 'to date', cmpLabel: '', closed: false, longer: false };
+  const cmp = versus === 'prior' ? p.prior : versus === 'yoy' ? p.yearAgo : year.current, longer = versus === 't12m';
+  return { cur: p.current, cmp, label: periodLabel(p.current.toTick, report), cmpLabel: !cmp ? '' : longer ? 'Last 12M' : periodLabel(cmp.toTick, report), closed: true, longer };
+}
+function cfoRead({ cur, cmp, longer }: Period): string {
+  const i = cur.income, p = cmp?.income;
+  if (i.revenue === 0) return 'No sales in this period yet, so there is nothing to read.';
+  const margin = `Net margin is ${pct(i.netIncome / i.revenue)}.`;
+  if (!p || longer || p.revenue === 0) return `${i.netIncome >= 0 ? 'We made' : 'We lost'} $${bare(Math.abs(i.netIncome))} on $${bare(i.revenue)} of sales. ${margin}`;
+  const moved = (x: number | null): string => (x === null ? 'changed' : `${x >= 0 ? 'grew' : 'fell'} ${pct(Math.abs(x), 0)}`);
+  return `Sales ${moved(change(i.revenue, p.revenue))} and costs ${moved(change(i.revenue - i.netIncome, p.revenue - p.netIncome))}, ${i.netIncome > p.netIncome ? 'so profit rose' : i.netIncome < p.netIncome ? 'so profit slipped' : 'so profit held'}. ${margin}`;
+}
+
+// --- what a line is made of -----------------------------------------------------------------
+interface Driver { name: string; sub: string; amount: number; /** The sub-tab that says more. */ go?: Tab }
+interface Parts { drivers: Driver[]; basis: string; /** By building or by product. */ switchable?: boolean }
+type Site = PlayerView['me']['facilities'][number];
+type Result = { [K in keyof Site['results']['month']]: number };
+/** The buildings, products or balances that make up most of a statement line, largest first. */
+function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | 'product', c: Period): Parts {
+  const { facilities, products, money } = v.me, now = money.statements.toDate.balance, product = (id: string): string => CATALOG[id]?.[0] ?? id;
+  const most = (rows: Driver[]): Driver[] => rows.filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3);
+  const bySite = (get: (r: Result, f: Site) => number, basis: string): Parts => {
+    const sites = facilities.map((f) => ({ f, amount: get(f.results[report] as Result, f) }));
+    if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${CATALOG[f.recipe]?.[1] ?? f.recipe} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount }))) };
+    const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: product(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0) }; });
+    return { basis, switchable: true, drivers: most(kinds) };
+  };
+  const list = (rows: [string, string, number | null, Tab?][], basis: string): Parts => ({ basis, drivers: most(rows.map(([name, sub, amount, go]) => ({ name, sub, amount: amount ?? 0, go }))) });
+  const at = c.label;
+  switch (line) {
+    case 'Revenue': return bySite((r) => r.output, `output at market price · ${at}`);
+    case 'Cost of goods sold': return bySite((r) => -r.materials, `inputs used, at market price · ${at}`);
+    case 'Gross profit': return bySite((r) => r.output - r.materials, `output less inputs · ${at}`);
+    case 'Wages': return bySite((r) => -r.wages, at);
+    case 'Maintenance': return bySite((r) => -r.maintenance, at);
+    case 'Depreciation': return bySite((r) => -r.depreciation, at);
+    case 'Land rent': return bySite((r) => -r.rent, at);
+    case 'Property tax': return bySite((r) => -r.propertyTax, at);
+    case 'Operating profit (EBIT)': case 'Net income': return bySite((r) => r.contribution, `building contribution, before company costs · ${at}`);
+    case 'Cash from operations': return bySite((r) => r.output - r.materials - r.wages - r.maintenance - r.propertyTax - r.rent, `output less cash costs, at market price · ${at}`);
+    case 'Land': return bySite((_, f) => f.land?.cost ?? 0, 'what the land under each building cost');
+    case 'Facilities (net)': case 'Total assets': return bySite((_, f) => f.book - f.accumDep, 'book value now');
+    case 'Cash from financing': {
+      const before = money.statements[report].prior, a = before?.toTick === c.cur.fromTick ? before.balance : null, b = c.cur.balance;
+      if (!a) break;
+      const debt = (who: string, d: number, go?: Tab): [string, string, number, Tab?] => [who, d >= 0 ? 'borrowed from them' : 'repaid to them', d, go];
+      return list([debt('The bank · credit line', b.revolver - a.revolver, 'FUNDING'), debt('The bank · overdraft', b.overdraft - a.overdraft, 'FUNDING'), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, 'FUNDING'),
+        ['You, the owner · money paid in', 'from your personal cash', b.paidIn - a.paidIn], ['The owners · dividends', 'paid out', b.retained - a.retained - c.cur.income.netIncome]], at);
+    }
+    case 'Net change in cash': return list([['Operations', 'selling less running costs', c.cur.cashFlow.operating], ['Investing', 'buildings and machines', c.cur.cashFlow.investing], ['Financing', 'debt and owner money', c.cur.cashFlow.financing]], at);
+    case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost]] : []))), 'stock at cost now');
+    case 'SG&A and admin': return list(Object.entries(products).map(([id, p]) => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick)]), `marketing budgets · ${at}`);
+    case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
+      return list([['Credit line', 'drawn', -now.revolver, 'FUNDING'], ['Overdraft', 'penalty rate', -now.overdraft, 'FUNDING'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, 'FUNDING'],
+        ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', -(now.taxesPayable + now.taxesDuePriorYear), 'TAX'] as [string, string, number, Tab]] : [])], 'balances now');
+    case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
+      return list([['Tax accrued this year', 'not yet due', -now.taxesPayable, 'TAX'], ['Tax due from last year', 'pay within the grace weeks', -now.taxesDuePriorYear, 'TAX'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX']], 'balances now');
+  }
+  return { drivers: [], basis: '' };
+}
+function LinePanel({ line, parts, by, setBy, go, onClose }: { line: string; parts: Parts; by: 'building' | 'product'; setBy: (x: 'building' | 'product') => void; go: (t: Tab) => void; onClose: () => void }) {
+  const { drivers, basis, switchable } = parts;
+  const row = (d: Driver) => <><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name} <span className="muted">· {d.sub}</span></span><span className={'mono ' + (d.amount < 0 ? 'bad' : '')}>{bare(d.amount)}</span></>;
+  return (
+    <Panel title={`Finance parallel · ${line}`} onClose={onClose}>
+      <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[line]}</span></div>
+      {(drivers.length > 0 || switchable) && <div style={{ marginTop: 8 }}>
+        <div className="lbl" style={{ marginBottom: 4 }}>Largest part{drivers.length > 1 ? 's' : ''} · {basis}</div>
+        {switchable && <Choice label="Largest parts by" value={by} set={setBy} options={[['building', 'BUILDING'], ['product', 'PRODUCT']]} />}
+        {drivers.map((d, n) => (d.go ? <button key={n} className="drv" style={{ minHeight: 44 }} aria-label={`Open ${d.go}`} onClick={() => go(d.go!)}>{row(d)}<span className="amber">›</span></button> : <div key={n} className="drv" style={{ cursor: 'default' }}>{row(d)}</div>))}
+        {!drivers.length && <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>Nothing in it for this period.</p>}
+      </div>}
+    </Panel>
+  );
+}
+
+// --- the screen -----------------------------------------------------------------------------
+/** Land with nothing on it: what it costs to hold and how long it can stay empty. */
+function EmptyLand({ v }: { v: PlayerView }) {
+  const plots = v.me.land.holdings.filter((h) => h.use.kind === 'empty');
+  if (!plots.length) return null;
+  return (
+    <>
+      <Sec title="Empty land" right={`${plots.length} plot${plots.length > 1 ? 's' : ''}`} />
+      {plots.map((p, n) => (
+        <div className="pad" key={n} style={{ borderBottom: '1px solid var(--line)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{p.districtName}, {p.cityName}</b><span className="mono" style={{ fontSize: 12 }}>{one(p.units).replace('.0', '')} units {p.bought > 0 ? 'bought' : 'rented'}</span></div>
+          {p.find && <div className="good" style={{ fontSize: 12.5 }}>{p.find.name}, grade {pct(p.find.grade, 0)}</div>}
+          <div className="mono muted" style={{ fontSize: 11, marginTop: 3 }}>{p.bought > 0 ? `worth $${bare(p.worth)} · tax $${bare(p.tax)}/wk` : `rent $${bare(p.rent)}/wk`}{typeof p.weeksLeft === 'number' && <> · <span className={p.weeksLeft <= 3 * MONTH ? 'bad' : ''}>back to the city in {p.weeksLeft} wk</span></>}</div>
+        </div>
+      ))}
+    </>
+  );
+}
+function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerView; tab: 'IS' | 'BS' | 'CF'; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; help: string | null; setHelp: (line: string) => void; c: Period }) {
+  const i = c.cur.income, p = c.cmp?.income, om = i.revenue ? i.ebit / i.revenue : null, before = p?.revenue ? p.ebit / p.revenue : null, names = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
+  const cols: [string, number][] = c.cmp ? [['Line', 35], ['Current', 23], [c.cmpLabel, 23], ['Δ', 19]] : [['Line', 60], [c.closed ? 'Current' : 'To date', 40]];
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
+        <div><div className="lbl" style={{ marginBottom: 4 }}>Report</div><Choice label="Report" value={prefs.report ?? 'month'} set={(report) => setPrefs({ report })} options={[['month', 'MONTH'], ['quarter', 'QTR'], ['year', 'YEAR']]} /></div>
+        <div><div className="lbl" style={{ marginBottom: 4 }}>Versus</div><Choice label="Versus" value={prefs.versus ?? 'prior'} set={(versus) => setPrefs({ versus })} options={[['prior', 'PRIOR'], ['t12m', 'T12M'], ['yoy', 'YR / YR']]} /></div>
+      </div>
+      <div className="kpis">
+        <Kpi label="ROIC" value={pct(v.me.money.returnOnCapital)} sub={`debt ${pct(v.me.funding.rate)}`} tone="good" />
+        <Kpi label="Op mgn" value={pct(om)} sub={om !== null && before !== null ? pct(om - before, 1).replace('%', ' pt') : undefined} tone={om !== null && before !== null && om < before ? 'bad' : ''} />
+        <Kpi label="Int cover" value={i.interest > 0 ? one(i.ebit / i.interest).replace('-', '−') + 'x' : 'n/a'} sub={i.interest > 0 ? undefined : 'no interest'} />
+        <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax) : 'n/a'} sub="accrued" />
+      </div>
+      <Sec title={`${names[tab]} · ${c.closed ? 'current' : 'to date'}`} right={<button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />
+      <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
+        const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = c.cmp && !c.longer ? change(a, b) : null;
+        if (hideZero && a === 0 && b === 0) return null;
+        const delta: Cell = { text: d === null ? '' : pct(d, 1, true), tone: d === null || Math.abs(d) < 0.0005 ? '' : (costUp ? Math.abs(a) > Math.abs(b) : a < b) ? 'bad' : 'good' };
+        return <Row key={label} bold={bold} sel={help === label} tap={GLOSSARY[label] ? () => setHelp(label) : undefined} head={sub ? { text: <span className="in">{label}</span> } : label} cells={c.cmp ? [bare(a), bare(b), delta] : [bare(a)]} />;
+      })}</Table></div>
+      {!c.cmp && <div className="pad muted" style={{ fontSize: 11.5 }}>No comparison period yet for this choice.</div>}
+      {tab === 'BS' && <EmptyLand v={v} />}
+      {tab === 'IS' && prefs.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
+    </>
+  );
+}
+function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
+  const { tax, cash } = v.me.money, due = tax.due ?? 0;
+  return (
+    <>
+      <Sec title="Tax float" right={due > 0 ? `${tax.graceWeeksLeft} wk to pay` : 'accruing'} />
+      <div className="kpis">
+        <Kpi label="This year" value={bare(tax.accrued)} sub="accrued" /><Kpi label="Due" value={bare(tax.due)} tone={due > 0 ? 'bad' : ''} sub={due > 0 ? `in ${tax.graceWeeksLeft}w` : 'none'} />
+        <Kpi label="Tax loan" value={bare(tax.loan)} sub={tax.loanWeeksLeft ? `${count(tax.loanWeeksLeft)}w left` : undefined} /><Kpi label="Cash" value={bare(cash)} />
+      </div>
+      <p className="pad muted" style={{ margin: 0 }}>Paying comes with the next update.</p>
+      {notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end. What is not paid within the weeks of grace that follow becomes a loan, with a fee.</div>}
+    </>
+  );
+}
+/** `first` is the line that is explained from the start. */
+export function Fin({ v, prefs, setPrefs, first = null }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null }) {
+  const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
+  const [help, setHelp] = useState(first), c = periodOf(v, report, prefs.versus ?? 'prior');
+  const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); };
+  return (
+    <>
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
+        {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
+      </Screen>}
+      <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />
+    </>
+  );
+}

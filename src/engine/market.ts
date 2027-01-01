@@ -11,7 +11,7 @@ import type { GameState } from './state.ts';
 import { buyDepth, householdDemand, sellDepth } from './economy.ts';
 import { GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { companiesOf, hasComputers, humansOf, worldOf } from './realm.ts';
+import { companiesOf, computersOf, hasComputers, humansOf, worldOf } from './realm.ts';
 
 export function macroWave(tick: number): number {
   return Math.sin((2 * Math.PI * tick) / K.macroPeriodTicks);
@@ -30,7 +30,9 @@ export function fundamental(id: ProductId, tick: number): number {
 /** True for a business good that can be shipped in and that no computer-run company in a realm that has them makes. A service cannot be imported. */
 export function soldAgainstImports(s: GameState, id: ProductId): boolean {
   // Computer-run companies do not ask the premium themselves.
-  return !s.ai && hasComputers(worldOf(s)) && !s.realmMakers?.[id] && !isConsumerProduct(id) && RECIPES[id].storable;
+  if (s.ai || isConsumerProduct(id) || !RECIPES[id].storable || !hasComputers(worldOf(s))) return false;
+  // A realm's list of makers is drawn up as its first week closes. Until then their buildings are looked through, so week 0 says what week 1 will.
+  return s.realmMakers ? !s.realmMakers[id] : !computersOf(worldOf(s)).some((c) => c.facilities.some((f) => f.recipe === id));
 }
 /**
  * What a maker's ask is multiplied by: a good sold against imports fetches the import-parity premium over the going price.

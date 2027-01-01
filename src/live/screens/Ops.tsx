@@ -1,0 +1,198 @@
+/** The OPS tab: our buildings, side by side too, land, prices and stock. Laid out as in the sandbox (`src/app/App.tsx` and `LandOps.tsx`); nothing here can be changed yet. */
+import { Fragment, useState } from 'react';
+import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
+import type { PlayerView } from '../types.ts';
+import { Badge, Chev, Choice, Held, Kpi, Sec, SubNav, opens, useKept } from '../ui.tsx';
+import { Facility } from './Facility.tsx';
+import { AskRow, BuyWindow, SalesByPrice, StockRow } from './Goods.tsx';
+import { Land } from './Land.tsx';
+import { cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable } from './look.ts';
+import type { Period, Site } from './look.ts';
+
+const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'] as const;
+export type OpsTab = (typeof TABS)[number];
+/** What is open first: a sub-tab, a building, and in either the row whose detail shows. Without them it is the sub-tab the player had open last. */
+export function Ops({ v, start, site, chosen }: { v: PlayerView; start?: OpsTab; site?: number; chosen?: string }) {
+  const [kept, setTab] = useKept<OpsTab>('ops', 'SITES'), [first, setFirst] = useState(start), [open, setOpen] = useState<number | null>(site ?? null), f = v.me.facilities.find((x) => x.id === open), tab = first ?? kept;
+  const go = (t: OpsTab) => { setFirst(undefined); setTab(t); };
+  if (f) return <Facility key={f.id} v={v} f={f} chosen={chosen} back={() => setOpen(null)} />;
+  return (
+    <>
+      {tab === 'LAND' ? <Land v={v} chosen={chosen} openSite={setOpen} /> : <div className="body">
+        {tab === 'SITES' && <Sites v={v} openSite={setOpen} compare={() => go('COMPARE')} />}
+        {tab === 'COMPARE' && <Compare v={v} openSite={setOpen} />}
+        {tab === 'PRICES' && <Prices v={v} />}
+        {tab === 'STOCK' && <Stock v={v} chosen={chosen} />}
+      </div>}
+      <SubNav tabs={TABS} value={tab} set={go} off={['BUILD']} />
+    </>
+  );
+}
+
+// --- sites ----------------------------------------------------------------------------------
+function Sites({ v, openSite, compare }: { v: PlayerView; openSite: (id: number) => void; compare: () => void }) {
+  const { facilities: all, company: { load } } = v.me, live = all.filter(running), sum = (of: (f: Site) => number | null): number => all.reduce((a, f) => a + (of(f) ?? 0), 0);
+  return (
+    <>
+      <div className="kpis">
+        <Kpi label="Sites" value={String(all.length)} sub={`${new Set(all.map((f) => f.recipe)).size} products`} />
+        <Kpi label="Avg util" value={live.length ? pct(live.reduce((a, f) => a + f.lastUtil, 0) / live.length, 0) : 'n/a'} />
+        <Kpi label="Employees" value={one(sum((f) => f.employees))} sub={`${count(sum((f) => f.hours))} h/wk`} />
+        <Kpi label="CU load" value={`${count(load.total)}/${one(load.cap)}`} sub={`drag ${pct(load.adminRate)}`} tone={load.ratio > 1 ? 'amber' : ''} />
+      </div>
+      {all.length > 0 && <div className="tw" style={{ paddingTop: 4 }}><table className="t">
+        <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>
+        <tbody>{all.map((f) => {
+          const tag = siteTag(v, f), r = f.results.month, run = running(f);
+          return (
+            <tr key={f.id} className="tap" {...opens(() => openSite(f.id))}>
+              <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{productOf(f.recipe)} · {cityOf(v, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+              <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil, 0) : '—'}</td>
+              <td className={failing(v, f) ? 'bad' : ''}>{condition(f)}</td>
+              <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? bare(r.contribution) : '—'}</td>
+              <td className="muted"><Chev /></td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>}
+      {all.length === 0 && <div className="pad sub">No sites yet.</div>}
+      <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {periodLabel(v, 'month')}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
+      <div className="acts"><button className="btn" disabled={all.length < 2} onClick={compare}>COMPARE P&L</button></div>
+    </>
+  );
+}
+
+// --- compare --------------------------------------------------------------------------------
+type Results = Site['results'][Period];
+const ROWS: [string, (r: Results, f: Site) => string, ((r: Results) => string)?, boolean?][] = [
+  ['Output value', (r) => bare(r.output)],
+  ['Materials', (r) => bare(-r.materials)], ['Wages', (r) => bare(-r.wages)], ['Upkeep', (r) => bare(-r.maintenance)],
+  ['Depreciation', (r) => bare(-r.depreciation)], ['Property tax', (r) => bare(-r.propertyTax)], ['Land rent', (r) => bare(-r.rent)],
+  ['Contribution', (r) => bare(r.contribution), (r) => (r.contribution < 0 ? 'bad' : 'good'), true],
+  ['Margin', (r) => pct(r.margin), (r) => (r.margin < 0 ? 'bad' : '')],
+  ['Return on book', (r) => pct(r.returnOnBook), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
+  ['Employees', (_, f) => one(f.employees)], ['Hours a week', (_, f) => count(f.hours)],
+  ['Machines', (_, f) => (f.machines ? one(f.machines.count).replace('.0', '') : 'none')],
+  ['Utilisation', (_, f) => pct(f.lastUtil, 0)], ['Machines Q', (_, f) => condition(f)],
+];
+/** Up to four buildings side by side, the weakest first until the player chooses. */
+function Compare({ v, openSite }: { v: PlayerView; openSite: (id: number) => void }) {
+  const [period, setPeriod] = useKept<Period>('compare-period', 'month'), [chosen, setChosen] = useKept<(number | null)[]>('compare-sites', []), all = v.me.facilities;
+  const worst = [...all].sort((a, b) => a.results[period].contribution - b.results[period].contribution).map((f) => f.id);
+  const slots = [0, 1, 2, 3].map((n) => { const id = chosen[n]; return id === null ? null : id !== undefined && all.some((f) => f.id === id) ? id : worst[n] ?? null; });
+  const cols = slots.flatMap((id) => all.find((f) => f.id === id) ?? []);
+  return (
+    <>
+      <Sec title="Compare buildings" right={periodLabel(v, period)} />
+      <div className="pad" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, paddingTop: 0 }}>
+        {slots.map((id, n) => (
+          <select key={n} className="inp" aria-label={`Building ${n + 1}`} value={id ?? ''} onChange={(e) => setChosen(slots.map((x, i) => (i === n ? (e.target.value === '' ? null : Number(e.target.value)) : x)))}>
+            <option value="">None</option>
+            {all.map((f) => <option key={f.id} value={f.id} disabled={slots.includes(f.id) && f.id !== id}>{`${siteName(f)} #${f.id}`}</option>)}
+          </select>
+        ))}
+      </div>
+      <div className="pad" style={{ paddingTop: 0 }}><Choice label="Period" value={period} set={setPeriod} options={[['month', 'MONTH'], ['quarter', 'QTR'], ['year', 'YEAR']]} /></div>
+      {cols.length === 0 ? <div className="pad sub">Build a facility to compare.</div> : (
+        <div className="tw wide"><table className="t">
+          <thead><tr><th scope="col">Line</th>{cols.map((f) => <th scope="col" key={f.id}><button className="co-name" onClick={() => openSite(f.id)}>{productOf(f.recipe).split(' ')[0].slice(0, 7)} #{f.id}</button></th>)}</tr></thead>
+          <tbody>{ROWS.map(([label, get, tone, bold]) => (
+            <tr key={label} className={bold ? 'b' : ''}><th scope="row">{label}</th>{cols.map((f) => <td key={f.id} className={tone?.(f.results[period])}>{get(f.results[period], f)}</td>)}</tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <div className="pad muted" style={{ fontSize: 11.5 }}>Output and materials are valued at market price, so a building that supplies your other buildings is judged as if it sold at market. Admin overhead, interest and income tax are not allocated.</div>
+    </>
+  );
+}
+
+// --- prices ---------------------------------------------------------------------------------
+const plus = (x: number): string => clean(pct(x, 1, true));
+/** One good on our store shelves: the going price, a markup on cost, or a fixed price. */
+function ShelfRow({ v, id }: { v: PlayerView; id: string }) {
+  const g = goodsOf(v, id), going = marketOf(v, id)?.shelfPrice ?? null;
+  if (!g) return null;
+  const p = g.settings, pend = p.pendingRetail, fixed = (pend?.shelfPrice !== undefined ? pend.shelfPrice : p.shelfPrice) ?? null, markup = (pend?.shelfMarkup !== undefined ? pend.shelfMarkup : p.shelfMarkup) ?? null;
+  const held = g.stock && g.stock.qty > 0 ? g.stock : null, rule = fixed !== null ? `Fixed price: stays at ${price(fixed)} whatever our cost or the market does.` : markup !== null ? 'Markup: it moves when that cost moves.' : 'Going: matches other stores for this quality, never below cost.';
+  return <Held name={productOf(id)} value={fixed !== null ? price(fixed) : markup !== null ? plus(markup) : 'GOING'} sub={fixed !== null ? 'FIXED' : markup !== null ? 'ON COST' : undefined} notes={[
+    <>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{held && ` · cost ${price((held.cost * 1000) / held.qty)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}{pend && (pend.shelfMarkup !== undefined || pend.shelfPrice !== undefined) && <span className="amber"> · publishes next cycle</span>}</>, rule,
+  ]} />;
+}
+/** A good we make, sold straight to households at a markup on our wholesale price. */
+function DirectRow({ v, id }: { v: PlayerView; id: string }) {
+  const g = goodsOf(v, id);
+  if (!g) return null;
+  const p = g.settings, pend = p.pendingRetail, on = (pend?.direct ?? p.direct) !== false && g.shipsHome, markup = pend?.directMarkup ?? p.directMarkup;
+  return <Held name={productOf(id)} value={!on ? 'OFF' : markup === undefined ? 'usual' : plus(markup)} sub={on && markup === undefined ? 'markup' : undefined} notes={[<>{on ? `direct ${price(g.directPrice)} · wholesale ${price(g.price)} · going shelf ${price(marketOf(v, id)?.shelfPrice ?? null)} · sold direct ${qty(g.soldDirect)}` : 'sold to companies only'}{pend && <span className="amber"> · publishes next cycle</span>}</>]} />;
+}
+function Prices({ v }: { v: PlayerView }) {
+  const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(v, id)))];
+  const direct = outputs.filter((id) => storable(id) && marketOf(v, id)?.shelfPrice != null), ads = [...new Set([...shelf, ...direct])], kept = outputs.filter(storable);
+  return (
+    <>
+      <Sec title="Ask vs market" right="prices publish next cycle" />
+      <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <Fragment key={id}><AskRow v={v} id={id} /><details className="lim"><summary>Past sales by price · {productOf(id)}</summary><SalesByPrice v={v} id={id} /></details></Fragment>)}</div>
+      {outputs.length > 0 && <div className="lbl" style={{ padding: '6px 12px' }}>Unit cost is last week's direct cost per unit made: inputs at market price, wages, upkeep, depreciation and property tax. Admin overhead, interest and income tax are not in it.</div>}
+      {stores.length > 0 && <>
+        <Sec title="Store shelves" right="going price, markup or fixed price" />
+        <div className="rows">
+          {stores.map((id) => { const room = v.me.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + (f.ground?.capacity ?? 0), 0), w = goodsOf(v, id)?.lastWeek; return <div className="kv" style={{ padding: '7px 12px' }} key={id}><span>{productOf(id)}<br /><span className="tag muted">{pct(room > 0 ? (w?.sold ?? 0) / room : 0, 0)} of shelf space used</span></span><span>sales {bare(w?.revenue ?? 0)}</span></div>; })}
+          {shelf.map((id) => <ShelfRow key={id} v={v} id={id} />)}
+        </div>
+        <p className="sub pad">A store buys these goods from any maker and resells them. Shoppers compare the price with the going price for that quality. Foot traffic comes from shelf space, store quality and marketing.</p>
+      </>}
+      {direct.length > 0 && <>
+        <Sec title="Direct to households" right="markup on our wholesale price" />
+        <div className="rows">{direct.map((id) => <DirectRow key={id} v={v} id={id} />)}</div>
+        <p className="sub pad">A store reaches the same shopper for less than a parcel does, so price direct well above wholesale or leave it to the stores.</p>
+      </>}
+      {ads.length > 0 && <>
+        <Sec title="Marketing" right="spend a week on ad campaigns" />
+        <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Held key={id} name={productOf(id)} value={`${usd(g?.settings.adBudget ?? 0)}/wk`} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
+        <p className="sub pad">Campaigns are bought each week and remembered for a while. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
+      </>}
+      {kept.length > 0 && <>
+        <Sec title="Unsold stock to hold" right="production stops at the limit" />
+        <div className="rows">{kept.map((id) => <StockRow key={id} v={v} id={id} />)}</div>
+      </>}
+    </>
+  );
+}
+
+// --- stock ----------------------------------------------------------------------------------
+/** `chosen` is a building and its input: M4 E3. */
+function Stock({ v, chosen }: { v: PlayerView; chosen?: string }) {
+  const [open, setOpen] = useState(chosen ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
+  return (
+    <>
+      <Sec title="Warehouse" right={`value ${money(v.me.money.inventory)}`} />
+      {held.length > 0 && <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
+        <tbody>{held.map(([id, g]) => <tr key={id}><th scope="row">{productOf(id)}<span className="muted" style={{ display: 'block', fontSize: 10 }}>{g.stockByCity.map((n, city) => ((n ?? 0) > 0 ? `${cityOf(v, city)} ${qty(n)}` : '')).filter(Boolean).join(' · ')}</span></th><td>{qty(g.stock!.qty)}</td><td>{count(g.stock!.quality)}</td><td>{bare(g.stock!.cost)}</td></tr>)}</tbody>
+      </table></div>}
+      {held.length === 0 && <div className="pad sub">Empty.</div>}
+      <Sec title="Buying" right="how much, at what price and Q" />
+      {v.me.buying.map((b) => {
+        const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));
+        return inputs.length > 0 && (
+          <div className="rows" key={b.building}>
+            <Held name={productOf(b.building)} value={stored ? `${b.parWeeks} wk` : ''} notes={[stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used']} />
+            {inputs.map((i) => {
+              const ok = i.offers.filter((o) => o.inReach).length;
+              return (
+                <button key={i.product} className="xrow" onClick={() => setOpen(`${b.building} ${i.product}`)} aria-label={`Price and quality limits for ${productOf(i.product)}`}>
+                  <Badge role="CPO" />
+                  <span style={{ minWidth: 0 }}><span className="t">{productOf(i.product)}</span><span className="n">max {i.maxPrice === undefined ? 'any price' : price(i.maxPrice)} · min {i.minQ === undefined ? 'any Q' : `Q${i.minQ}`}</span></span>
+                  <span className={'mono ' + (ok ? '' : 'bad')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{ok}/{i.offers.length}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>in reach</span></span>
+                  <Chev />
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">Tap an input to see who is offering it and the limits set for it.</p>}
+      {open && <BuyWindow v={v} building={building} input={input} onClose={() => setOpen(null)} />}
+    </>
+  );
+}

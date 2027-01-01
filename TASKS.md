@@ -473,7 +473,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Live web app (`docs/live-app.md`)
 - [x] The shell: a second build (`src/live`, `npm run build:live`) that talks to the server over HTTP and fails if it would load the engine, its tuning or the server (`tests/liveBundle.test.ts`); sign-in by emailed code or as a test account, the week clock with its cutoff, the navigation, the waiting orders with what became of the last ones, settings, and BRIEF read-only from the player view (`tests/live.test.ts`)
-- [ ] The other read-only screens
+- [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX without paying (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
+- [x] MKTS read-only: prices with the product panel, cities, rivals and freight (`src/live/screens/Mkts.tsx`), and the company page with its figures in total or per share (`src/live/screens/Company.tsx`)
+- [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
+- [ ] The route `GET /companies/:id/statements`; the page already asks for it and draws what `companyStatements` gives
+- [ ] What the view still lacks on FIN, MKTS and the company page: reference prices, recipes, last month's market shares, the month end before the first one
+- [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
+- [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
+- [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [ ] Plain settings: prices, staffing, stock and buying limits
 - [ ] Preview windows: orders that show what they would do before they are sent
 - [ ] The build sheet
@@ -509,5 +516,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Source Now: buys what the coming tick would, with rules for scarce goods and one company's share, a premium after the first days, and cash only unless the player allows an amount of credit
 - [x] Production starts as soon as Source Now has bought, at most a week ahead, and is made again in the ordinary way at the tick
 - [x] Complete wipe of the account, once in 120 ticks; saves of version 6
-- [ ] Screens for all of it
-- [ ] Other purchases between ticks still use the credit line without asking
+- [x] Screens for all of it (`src/app/Quickstart.tsx`, the wipe in Settings)
+- [x] Every purchase between ticks spends cash only unless the player allows an amount of credit (`src/engine/paying.ts`, `tests/paying.test.ts`)
+- [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 8
+- [x] Source Now holds back half a week of a scarce good, and imports in its place cover the coming week only
+- [x] Screens: ask for credit on every purchase, and set the automations' limit on the Funding screen
+
+### First day, smoothed after playing it (2026-12-31)
+- [x] The automations' credit limit counts only what they drew themselves and still owe; the player's own borrowing and fixed costs leave it alone, and repayments pay the player's own part first
+- [x] Source Now leaves orders under 2% of a week's need to the tick (`K.sourceNowMinShare`), and buys whole machines only when cash or the share limit cuts an order
+- [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
+- [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone
+- [x] Build preview for a good nobody makes yet: lasting return at the price an entrant will set, and the return while sole maker beside it; week-0 open-field check matches week 1

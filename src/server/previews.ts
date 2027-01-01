@@ -11,7 +11,7 @@ import type { DistrictId } from '../data/cities.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
-import { badChoice, badCents, badCity, badNumber, badProduct, badTenure } from '../engine/validate.ts';
+import { badChoice, badCents, badCity, badCredit, badNumber, badProduct, badTenure } from '../engine/validate.ts';
 import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut } from './orders/registry.ts';
@@ -39,22 +39,24 @@ const checked = <T extends PreviewType>(checks: Record<string, Check>, type: T):
 const about = <T extends PreviewType>(refers: Record<string, Kind>, type: T): T => ({ ...type, refers });
 
 const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 1000 ? null : 'Enter a whole number of levels'), city: Check = (x, c) => badCity(c, x);
+/** What a purchase needs beyond cash, and what there is to cover it. */
+const fundsOf = (v: E.Funds) => pick(v, 'cashShort', 'creditAvailable', 'canIssueBond');
 const terms = (v: E.LandQuote) => pick(v, 'units', 'price', 'cost', 'rent', 'weekly');
 
 // --- buildings and land -------------------------------------------------------------------------
 const estimateOf = (e: E.Estimate) => ({
   ...pick(e, 'capex', 'machines', 'machineQ', 'landUnits', 'district', 'tenure', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax', 'roic', 'demandLimited'),
-  stock: num(e.stock), earlyPremium: num(e.earlyPremium), runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  stock: num(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */
-function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number } = {}) {
+function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number } & E.Paying = {}) {
   const plot = site.plotId === undefined ? undefined : c.plots?.find((p) => p.id === site.plotId), where = plot?.city ?? city ?? E.bestCityFor(c, recipe);
   const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, spot), brief = E.buildBrief(c, recipe), need = landUnits(recipe, 1);
   const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.cloneWorld(c), recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
-    refusal, city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e),
+    refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e),
     /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. */
     market: pick(brief, 'local', 'tier', 'households', 'business', 'capacity', 'room'),
     cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'capacity', 'price', 'wage', 'free'), room: num(brief.roomByCity[i]), roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
@@ -66,25 +68,28 @@ const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
   const b = E.buildBrief(c, id), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
   return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), room: num(b.local ? b.roomByCity[where] : b.room) };
 });
-const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure) => ({ refusal: E.buyPlot(E.cloneWorld(c), where, district, units, tenure), ...terms(E.quoteLand(c, where, district, units)) });
+const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
+  const q = E.quoteLand(c, where, district, units);
+  return { refusal: E.buyPlot(E.cloneWorld(c), where, district, units, tenure, opts), ...fundsOf(E.payCheck(c, tenure === 'rent' ? 0 : q.cost)), ...terms(q) };
+};
 const askForPlot = (c: GameState, id: number, price: number) => {
   const p = c.plots?.find((x) => x.id === id);
   return { ...pick(E.askPreview(c, id, price), 'refusal', 'paid', 'fee', 'gain'), cityPays: p ? num(E.saleProceeds(E.landValue(c, p.city, p))) : null };
 };
-const survey = (c: GameState, where: number, product: ProductId, plots?: number) => {
-  const v = E.surveyPreview(c, where, product, plots);
-  return { ...pick(v, 'refusal', 'companyCashAfter', 'cost', 'weeks', 'size', 'average', 'bigOdds', 'climate'), grade: v.grade.map(num), reserve: v.reserve?.map(num) ?? null, land: terms(v.land) };
+const survey = (c: GameState, where: number, product: ProductId, plots?: number, opts: E.Paying = {}) => {
+  const v = E.surveyPreview(c, where, product, plots, opts);
+  return { ...fundsOf(v), ...pick(v, 'refusal', 'companyCashAfter', 'cost', 'weeks', 'size', 'average', 'bigOdds', 'climate'), grade: v.grade.map(num), reserve: v.reserve?.map(num) ?? null, land: terms(v.land) };
 };
-const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = []) => pick(E.reviewPreview(c, takes), 'refusal', 'cost', 'weekly', 'tax', 'kept', 'lost', 'passed', 'companyCashAfter');
+const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = [], opts: E.Paying = {}) => pick(E.reviewPreview(c, takes, opts), 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'cost', 'weekly', 'tax', 'kept', 'lost', 'passed', 'companyCashAfter');
 
 // --- freight ------------------------------------------------------------------------------------
-const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure) => {
-  const q = E.terminalQuote(c, kind, where, levels, tenure);
-  return { refusal: q.error ?? null, ...pick(q, 'cost', 'works', 'land', 'rent', 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom') };
+const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: E.Paying = {}) => {
+  const q = E.terminalQuote(c, kind, where, levels, tenure), funds = E.payCheck(c, q.cost, opts.credit);
+  return { refusal: q.error ?? funds.refusal, ...fundsOf(funds), ...pick(q, 'cost', 'works', 'land', 'rent', 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom') };
 };
-const lane = (c: GameState, mode: LaneMode, a: number, b: number) => {
-  const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.cloneWorld(c), mode, a, b);
-  return { refusal, ...pick(q, 'km', 'cost', 'capacity', 'traffic', 'reach', 'room', 'priceRatio') };
+const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying = {}) => {
+  const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.cloneWorld(c), mode, a, b, opts);
+  return { refusal, ...fundsOf(E.payCheck(c, q.cost)), ...pick(q, 'km', 'cost', 'capacity', 'traffic', 'reach', 'room', 'priceRatio') };
 };
 
 // --- money --------------------------------------------------------------------------------------
@@ -98,12 +103,12 @@ const bondIssue = (c: GameState, amount: number, years: number, coupon: number, 
     ...pick(v, 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
   };
 };
-const bondCall = (c: GameState, id: number) => { const v = E.bondCallPreview(c, id); return v ? pick(v, 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
+const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
 const heldBondSale = (c: GameState, id: number, face: number) => { const q = E.heldBondQuote(c, id, face); return { refusal: q.error, cash: num(q.cash), companyCashAfter: num(c.ledger.cash + q.cash) }; };
 const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pick(q, 'price', 'cash', 'fee', 'founderAfter', 'most', 'controlAtRisk', 'warning') });
 const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), companyCashAfter: num(q.companyCashAfter) }; };
 const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0) => { const q = E.tenderPreview(c, n, premium); return { ...deal(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
@@ -118,13 +123,14 @@ const listing = (c: GameState, plan: { newShares: number; founderShares: number 
  * with the company (buildings, cash, debts) and the load, rating and debt afterwards, from which that can be worked out: it is from books that
  * are still running, and others only see closed ones.
  */
-function shareOrder(c: GameState, key: string, n: number, side: Side) {
+function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Paying = {}) {
   const target = E.companyById(E.worldOf(c), key);
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
   return {
-    ...pick(v, 'key', 'name', 'side', 'shares', 'refusal', 'cash', 'average', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'),
-    takeover: t && pick(t, 'price', 'buyerPrice', 'bill', 'premium', 'newForYou', 'newForOthers', 'lists', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    ...pick(v, 'key', 'name', 'side', 'shares', 'cash', 'average', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'),
+    refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
+    takeover: t && pick(t, 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'newForYou', 'newForOthers', 'lists', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
   };
 }
 /** How many shares an amount of money buys, or has to be sold for it. */
@@ -167,27 +173,27 @@ function wipe(c: GameState) {
 }
 
 const PREVIEW_LIST = {
-  build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?']))),
+  build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?']))),
   buildList: checked({ city }, staged(buildList, 'city?')),
-  land: checked({ city, district: badChoice(DISTRICT_IDS), units: badNumber, tenure: badTenure }, staged(land, 'city', 'district', 'units', 'tenure?')),
+  land: checked({ city, district: badChoice(DISTRICT_IDS), units: badNumber, tenure: badTenure }, staged(land, 'city', 'district', 'units', 'tenure?', ['credit?'])),
   askForPlot: about({ id: 'plot' }, checked({ price: badCents }, staged(askForPlot, 'id', 'price'))),
-  survey: checked({ city, product: (x) => badProduct(x) ?? (E.canSurvey(x as ProductId) ? null : 'There is nothing to look for'), plots: (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 100 ? null : 'Enter how many plots') }, staged(survey, 'city', 'product', 'plots?')),
-  review: staged(review, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }),
-  takeListed: checked({ tenure: badTenure }, staged((c: GameState, id: number, tenure?: Tenure) => ({ refusal: E.listedRefusal(c, id, tenure ?? E.defaultTenure()) }), 'id', 'tenure?')),
-  buyOffer: staged((c: GameState, id: string) => ({ refusal: E.offerRefusal(c, id) }), 'id'),
-  terminal: checked({ kind: badChoice(['port', 'airport']), city, levels: level, tenure: badTenure }, staged(terminal, 'kind', 'city', 'levels?', 'tenure?')),
-  lane: checked({ mode: badChoice(['sea', 'air']), a: city, b: city }, staged(lane, 'mode', 'a', 'b')),
+  survey: checked({ city, product: (x) => badProduct(x) ?? (E.canSurvey(x as ProductId) ? null : 'There is nothing to look for'), plots: (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 100 ? null : 'Enter how many plots') }, staged(survey, 'city', 'product', 'plots?', ['credit?'])),
+  review: staged(review, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }, ['credit?']),
+  takeListed: checked({ tenure: badTenure }, staged((c: GameState, id: number, tenure?: Tenure, opts: E.Paying = {}) => ({ refusal: E.listedRefusal(c, id, tenure ?? E.defaultTenure(), opts) }), 'id', 'tenure?', ['credit?'])),
+  buyOffer: staged((c: GameState, id: string, opts: E.Paying = {}) => ({ refusal: E.offerRefusal(c, id, opts) }), 'id', ['credit?']),
+  terminal: checked({ kind: badChoice(['port', 'airport']), city, levels: level, tenure: badTenure }, staged(terminal, 'kind', 'city', 'levels?', 'tenure?', ['credit?'])),
+  lane: checked({ mode: badChoice(['sea', 'air']), a: city, b: city }, staged(lane, 'mode', 'a', 'b', ['credit?'])),
   dividend: checked({ amount: badCents }, staged(dividend, 'amount')),
   inject: checked({ amount: badCents }, staged(inject, 'amount')),
   debt: checked({ kind: badChoice(['borrow', 'repay', 'repayTakeoverLoan']), amount: badCents }, staged(debt, 'kind', 'amount')),
   bondIssue: checked({ amount: badCents, years: badNumber, coupon: badNumber, mode: badChoice(['all', 'partial']) }, staged(bondIssue, 'amount', 'years', 'coupon', 'mode')),
-  bondCall: staged(bondCall, 'id'),
+  bondCall: staged(bondCall, 'id', ['credit?']),
   heldBondSale: checked({ face: badCents }, staged(heldBondSale, 'id', 'face')),
   newShares: checked({ n: badNumber }, staged(newShares, 'n')),
   ownShareSale: checked({ n: badNumber }, staged(ownShareSale, 'n')),
-  tender: checked({ n: badNumber, premium: badNumber }, staged(tender, 'n', 'premium?')),
+  tender: checked({ n: badNumber, premium: badNumber }, staged(tender, 'n', 'premium?', ['credit?'])),
   listing: checked({ newShares: badNumber, founderShares: badNumber }, staged(listing, ['newShares', 'founderShares'])),
-  shareOrder: checked({ n: badNumber, side }, published(shareOrder, 'key', 'n', 'side')),
+  shareOrder: checked({ n: badNumber, side }, published(shareOrder, 'key', 'n', 'side', ['credit?'])),
   sharesFor: checked({ cents: badCents, side }, published(sharesFor, 'key', 'cents', 'side')),
   bondOrder: checked({ face: badCents, side }, published(bondOrder, 'id', 'face', 'side')),
   finishNow: published(finishNowView),
@@ -204,6 +210,8 @@ export type PreviewResults = { [N in keyof List]: List[N] extends { gives?: infe
 
 /** What an argument is wrong about, or null. */
 export function wrongArgs(type: PreviewType, c: GameState, args: Args): string | null {
+  const credit = args.credit === undefined ? null : badCredit(args.credit);
+  if (credit) return credit;
   for (const [name, check] of Object.entries(type.checks ?? {})) { const bad = args[name] === undefined ? null : check(args[name], c); if (bad) return bad; }
   return null;
 }

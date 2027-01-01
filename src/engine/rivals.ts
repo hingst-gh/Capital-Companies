@@ -17,7 +17,8 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { bookRights, ownersWillFund } from './shares.ts'; // capital-markets:
 import { blockRent, climateSuits, climateYield, fitOf, publishLand, recountLand } from './districts.ts';
-import { computersOf, humansOf } from './realm.ts';
+import { computersOf, humansOf, worldOf } from './realm.ts';
+import type { World } from './realm.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { rivalQualityGap, baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
@@ -359,64 +360,89 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
   return moved;
 }
 
+/**
+ * What a company asks for a product made in a city: full unit cost plus the target return on the building, at today's input
+ * prices and wages. `made` is what it makes itself, which costs it its own asking price.
+ */
+function costPrice(c: GameState, id: ProductId, city: number, made: ProductId[]): number {
+  const T = tunedRecipes();
+  const e = estimate(c, id, 1, 100, false, 0, city, 1);
+  // Farms from before climates counted still bring in full harvests.
+  const farm = c.facilities.find((x) => x.recipe === id && (x.city ?? 0) === city);
+  const units = (T[id].capacityMilli / 1000) * (farm ? fitOf(c, farm) : 1), lost = climateYield(c, id, city);
+  const mult = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, e.quality);
+  const assumed = e.weeklyRevenue / Math.max(1, priceIn(c, id, city) * mult);
+  const scale = assumed > 0 ? units / assumed : 1;
+  const admin = K.aiAdminRate;
+  // Materials and freight follow output; the rest is paid whether or not the building is full.
+  let materials = 0;
+  for (const i of T[id].inputs) {
+    if (i.optional) continue;
+    // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
+    const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - rivalQualityGap(i.productId))));
+    const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
+    // What it actually paid to have bought-in units carried here last week, spread over all that arrived: the freight counts
+    // imports too, so dividing by purchases alone priced a nearly all-imported input at thousands of times its cost.
+    const carried = c.flows[i.productId], arrived = (carried?.bought ?? 0) + (carried?.imported ?? 0);
+    let unit = bought + (carried?.freightIn && arrived > 0 ? (carried.freightIn * 1000) / arrived : 0);
+    const boughtIn = unit;
+    if (own !== undefined) {
+      // Part made in-house at its own price, part bought in: the cost is the mix it actually used last week.
+      const fl = c.flows[i.productId];
+      const inHouse = Math.max(0, (fl?.produced ?? 0) - (fl?.sold ?? 0));
+      const share = fl && fl.bought + inHouse > 0 ? fl.bought / (fl.bought + inHouse) : 0;
+      unit = own * (1 - share) + boughtIn * share;
+    }
+    materials += units * i.qty * unit;
+  }
+  // What the land takes follows output too: soil wears with each harvest and a deposit is used up as it is dug.
+  const base = baseCapex(id, 1);
+  const variable = materials + e.freight * scale + physicalUpkeep(id, (e.weeklyRevenue * scale) / (farm ? fitOf(c, farm) : 1), base, averageFind(c, id));
+  // Stores never run quite as full as a factory: shelf space only counts when it sells.
+  // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
+  // full its buildings really run, so that the price pays for the idle weeks too.
+  const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
+  const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue / lost, base, averageFind(c, id)) + e.depreciation + e.propertyTax + e.rent) / plan;
+  const want = Math.min(K.aiTargetReturnRange[1], Math.max(K.aiTargetReturnRange[0], K.aiTargetReturn + (RIVAL_RETURN_ADJ[id] ?? 0)));
+  const ret = ((want / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
+  const share = K.sgaRevenueShare * (1 + admin);
+  return Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
+}
+const entrantMemo = new WeakMap<World, { tick: number; asks: Map<string, number | null> }>();
+/**
+ * What a computer-run company would ask for a product in a city, were it to open there today. It is the company `entryStep` would
+ * send: the richest of that trade, or of all when the trade has none. Null in a realm without any. Kept for the week, because the
+ * build list asks for every product each time it is drawn.
+ */
+export function entrantPrice(s: GameState, id: ProductId, city: number): number | null {
+  const w = worldOf(s);
+  let memo = entrantMemo.get(w);
+  if (!memo || memo.tick !== w.tick) entrantMemo.set(w, memo = { tick: w.tick, asks: new Map() });
+  const key = `${id}:${city}`;
+  let ask = memo.asks.get(key);
+  if (ask === undefined) {
+    const all = computersOf(w), trade = all.filter((r) => r.ai!.domain === RECIPES[id].domain);
+    const pick = (trade.length ? trade : all).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
+    ask = pick ? costPrice(pick, id, city, [...new Set([...pick.facilities.map((f) => f.recipe), id])]) : null;
+    memo.asks.set(key, ask);
+  }
+  return ask;
+}
+
 /** Sets each product's asking price to full unit cost plus the target return on the building, at today's input prices and wages. */
 export function priceFromCost(c: GameState): void {
-  const T = tunedRecipes();
   const made = [...new Set(c.facilities.map((f) => f.recipe))];
   // What it makes itself costs it its own asking price, so a chain is priced stage by stage; a few passes settle the order.
-  const costPrice = (id: ProductId, city: number): number => {
-    const e = estimate(c, id, 1, 100, false, 0, city, 1);
-    // Farms from before climates counted still bring in full harvests.
-    const farm = c.facilities.find((x) => x.recipe === id && (x.city ?? 0) === city);
-    const units = (T[id].capacityMilli / 1000) * (farm ? fitOf(c, farm) : 1), lost = climateYield(c, id, city);
-    const mult = RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, e.quality);
-    const assumed = e.weeklyRevenue / Math.max(1, priceIn(c, id, city) * mult);
-    const scale = assumed > 0 ? units / assumed : 1;
-    const admin = K.aiAdminRate;
-    // Materials and freight follow output; the rest is paid whether or not the building is full.
-    let materials = 0;
-    for (const i of T[id].inputs) {
-      if (i.optional) continue;
-      // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
-      const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, Math.max(0, naturalQuality(i.productId) - rivalQualityGap(i.productId))));
-      const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;
-      // What it actually paid to have bought-in units carried here last week, spread over all that arrived: the freight counts
-      // imports too, so dividing by purchases alone priced a nearly all-imported input at thousands of times its cost.
-      const carried = c.flows[i.productId], arrived = (carried?.bought ?? 0) + (carried?.imported ?? 0);
-      let unit = bought + (carried?.freightIn && arrived > 0 ? (carried.freightIn * 1000) / arrived : 0);
-      const boughtIn = unit;
-      if (own !== undefined) {
-        // Part made in-house at its own price, part bought in: the cost is the mix it actually used last week.
-        const fl = c.flows[i.productId];
-        const inHouse = Math.max(0, (fl?.produced ?? 0) - (fl?.sold ?? 0));
-        const share = fl && fl.bought + inHouse > 0 ? fl.bought / (fl.bought + inHouse) : 0;
-        unit = own * (1 - share) + boughtIn * share;
-      }
-      materials += units * i.qty * unit;
-    }
-    // What the land takes follows output too: soil wears with each harvest and a deposit is used up as it is dug.
-    const base = baseCapex(id, 1);
-    const variable = materials + e.freight * scale + physicalUpkeep(id, (e.weeklyRevenue * scale) / (farm ? fitOf(c, farm) : 1), base, averageFind(c, id));
-    // Stores never run quite as full as a factory: shelf space only counts when it sells.
-    // A good whose makers cannot run flat out all year (a farm in winter, a pile nobody wants in summer) is priced on how
-    // full its buildings really run, so that the price pays for the idle weeks too.
-    const plan = isStore(id) ? K.aiStorePlanUtil : Math.min(K.aiPlanUtil, Math.max(K.aiPlanUtilFloor, c.market.runRate?.[id] ?? K.aiPlanUtil));
-    const fixed = (e.wages * (1 + admin) + e.maintenance - physicalUpkeep(id, e.weeklyRevenue / lost, base, averageFind(c, id)) + e.depreciation + e.propertyTax + e.rent) / plan;
-    const want = Math.min(K.aiTargetReturnRange[1], Math.max(K.aiTargetReturnRange[0], K.aiTargetReturn + (RIVAL_RETURN_ADJ[id] ?? 0)));
-    const ret = ((want / (1 - K.corpTaxRate)) * e.capex) / K.ticksPerYear;
-    const share = K.sgaRevenueShare * (1 + admin);
-    return Math.max(1, Math.round((variable + fixed + ret / plan) / (units * Math.max(0.05, 1 - share))));
-  };
   for (let pass = 0; pass < 3; pass++) for (const id of made) {
     const blocks = c.facilities.filter((x) => x.recipe === id);
     // The largest block's city stands for the company's cost of making it.
     const f = blocks.reduce((a, b) => (countOf(b) > countOf(a) ? b : a));
     const p = policyOf(c, id);
-    p.askPrice = costPrice(id, f.city ?? 0);
+    p.askPrice = costPrice(c, id, f.city ?? 0, made);
     // What is sold only where it is made is priced city by city, from what it costs to run there.
     if (pass === 2 && sellsLocally(id) && !isStore(id)) {
       p.cityAsk = {};
-      for (const b of blocks) p.cityAsk[b.city ?? 0] ??= costPrice(id, b.city ?? 0);
+      for (const b of blocks) p.cityAsk[b.city ?? 0] ??= costPrice(c, id, b.city ?? 0, made);
     }
   }
   // A store's price is the margin it needs on a batch of shelf space; that sets its markup on every good it carries.

@@ -22,6 +22,8 @@ import { portfolioWorth } from './brokerage.ts';
 import { capacityOf, creditAvailable } from './company.ts';
 import { debtOf } from './credit.ts';
 import { post } from './ledger.ts';
+import { badPaying } from './paying.ts';
+import type { Paying } from './paying.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
@@ -34,7 +36,7 @@ import type { AheadBatch, Facility, GameState } from './state.ts';
 import { betweenTicks, inWorkOrder, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
 import type { EarlyFill, InputOffer } from './tick.ts';
 import { isStore } from '../data/retail.ts';
-import { badCents, badFields } from './validate.ts';
+import { badFields } from './validate.ts';
 
 type Result = string | null;
 const OVER = 'The welcome boost has ended.';
@@ -87,13 +89,15 @@ export interface SourceOffer {
   /** All of it delivered, in cents, and what of that is the premium and the freight. */
   cost: number; premiumCost: number; freightCost: number;
 }
-export type ShortReason = 'limits' | 'scarce' | 'share' | 'cash' | 'none';
+export type ShortReason = 'limits' | 'scarce' | 'share' | 'cash' | 'whole' | 'none';
 export interface SourceLine {
   product: ProductId;
   /** The building type that uses it, and for machines the building they go into. */
   recipe: ProductId; facility?: number;
   /** Milli-units the coming tick would try to buy, and what is bought now. */
   wanted: number; got: number;
+  /** Milli-units it did not import because better goods are about that wait for the tick: only the coming week's need is imported then. */
+  leftForTick: number;
   offers: SourceOffer[]; cost: number;
   /** Companies have too little to spare of it, so it came from the import desk alone. */
   scarce: boolean;
@@ -120,8 +124,7 @@ export interface SourcePreview {
   cashAfter: number; debt: number; debtAfter: number;
 }
 /** `credit`: the most to draw from the credit line for this purchase, in cents. Without it only cash is spent. */
-export interface SourceOptions { credit?: number }
-const badSource = (o: SourceOptions): Result => badFields(o, { credit: (x) => badCents(x) ?? (Number.isInteger(x) && (x as number) >= 0 ? null : 'Enter the credit to use in whole cents, 0 or more') });
+export type SourceOptions = Paying;
 /** What one building makes ahead of the coming tick. */
 export interface BatchPreview {
   facility: number; recipe: ProductId;
@@ -160,21 +163,24 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
       if (!fill || fill.wanted <= 0) return;
       const local = fill.bought.reduce((a, x) => a + (x.offer.kind === 'company' ? x.units : 0), 0), got = fill.bought.reduce((a, x) => a + x.units, 0);
       if (local > 0) desk.took[product] = { spare: before?.spare ?? spare, units: (before?.units ?? 0) + local };
-      const short: SourceLine['short'] = [];
+      const short: SourceLine['short'] = [], left = fill.held;
+      const later = left > 0 ? `. Imports cover this week's work and ${Math.max(1, Math.round(left / 1000)).toLocaleString('en-US')} ${RECIPES[product].unitLabel} are left for the tick` : '';
       if (got < fill.wanted) {
         const why = (reason: ShortReason, text: string): void => { short.push({ reason, text }); };
         if (fill.ruledOut > 0) why('limits', `Our limits ruled out ${fill.ruledOut} offer${fill.ruledOut === 1 ? '' : 's'}`);
-        if (scarce) why('scarce', 'It is scarce this week, so what other companies have waits for the tick');
-        else if (spare > 0 && local >= room) why('share', 'We have taken all that one company may take of it before the tick');
+        if (scarce) why('scarce', `It is scarce this week, so what other companies have waits for the tick${later}`);
+        else if (spare > 0 && local + fill.parts >= room) why('share', `We have taken all that one company may take of it before the tick${later}`);
         if (fill.broke) why('cash', credit > 0 ? 'Not enough cash, even with the credit allowed for this order' : 'Not enough cash');
+        if (fill.parts > 0) why('whole', 'Only whole machines are bought early, the rest is left for the tick');
         if (!short.length) why('none', 'Nothing more is on offer');
       }
       const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
-      lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
+      lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, leftForTick: left, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
     };
     for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f.id);
-    const { orders, unstored } = inputOrders(s);
-    for (const { id, by } of orders) for (const [recipe, units] of by) place(id, recipe, () => desk.input(id, units, recipe));
+    const { orders, unstored } = inputOrders(s), week = weeklyNeeds(s, s.tick + 1);
+    // A crumb of an input is not worth a place on the list: the tick buys it.
+    for (const { id, by } of orders) for (const [recipe, units] of by) if (units >= K.sourceNowMinShare * (week.get(id) ?? 0)) place(id, recipe, () => desk.input(id, units, recipe));
     return { lines, atTick: unstored.map((product) => ({ product, text: `${RECIPES[product].name} is bought as it is used, at the tick` })) };
   });
 }
@@ -233,7 +239,7 @@ export function runSource(s: GameState, { credit = 0, start = true }: SourceOpti
 /** What Source Now would buy at this moment, from whom and for how much, what it could not, and what would be made at once. Changes nothing. */
 export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): SourcePreview {
   const wait = sourceWait(s), welcome = welcomeLeft(s), idle = s.ai || s.frozen, available = !idle && wait === 0;
-  const bad = badSource(opts), credit = bad ? 0 : opts.credit ?? 0, after = cloneWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
+  const bad = badPaying(opts), credit = bad ? 0 : opts.credit ?? 0, after = cloneWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
   const { lines, atTick, batches }: Sourced = idle ? { lines: [], atTick: [], batches: [] } : runSource(after, { credit });
   let premium = 0, freight = 0, total = 0;
   for (const l of lines) for (const o of l.offers) { total += o.cost; freight += o.freightCost; premium += o.premiumCost; }

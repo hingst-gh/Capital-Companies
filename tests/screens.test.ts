@@ -699,3 +699,44 @@ describe('company name and saved copies', () => {
     expect((E.importSave(change((x) => { delete x.state.name; })) as GameState).name).toBe(E.DEFAULT_COMPANY_NAME);
   });
 });
+
+describe('credit for automations', () => {
+  it('shows what another limit would leave them to draw, counting only what they drew themselves', () => {
+    const s = E.newGame(5, { autoCredit: 0 });
+    expect(E.build(s, 'F10')).toBeNull();
+    expect(E.borrow(s, 40_000_00)).toBeNull();
+    const before = packed(s);
+    const line = E.creditAvailable(s);
+    expect(E.autoCreditView(s, 0).left).toBe(0);
+    expect(E.autoCreditView(s, 30_000_00).left).toBe(Math.min(line, 30_000_00));
+    expect(E.autoCreditView(s, 1e12).left).toBe(line);
+    expect(packed(s)).toBe(before);
+    expect(E.setAutoCredit(s, 50_000_00)).toBeNull();
+    s.creditWeek = { short: 0, auto: 0, fixed: 0, owed: 12_000_00 };
+    expect(E.autoCreditView(s)).toMatchObject({ allowed: 50_000_00, drawn: 12_000_00, used: 0.24, left: Math.min(line, 38_000_00), owed: 40_000_00 });
+  });
+});
+describe('first steps', () => {
+  const done = (s: GameState): string => E.startSteps(s).filter((x) => x.done).map((x) => x.id).join(' ');
+  it('are ticked off by what the company has done', () => {
+    const s = E.newGame(5, { autoCredit: K.autoCreditStart });
+    E.refreshPrices(s);
+    expect(done(s)).toBe('');
+    expect(E.build(s, 'F10')).toBeNull();
+    const f = s.facilities[0];
+    expect(done(s)).toBe('');
+    expect(E.setMachineWant(s, f.id, E.normalMachines(f.recipe, 1))).toBeNull();
+    expect(done(s)).toBe('rules');
+    expect(E.finishNow(s, { kind: 'building', id: f.id })).toBeNull();
+    expect(done(s)).toBe('rules finish');
+    expect(E.sourceNow(s)).toBeNull();
+    expect(done(s)).toBe('rules source finish');
+    E.advance(s, 2);
+    expect(done(s)).toBe('rules source finish sale');
+    expect(E.build(s, 'F15')).toBeNull();
+    expect(done(s)).toBe('rules source sale');
+  });
+  it('change nothing in any company', () => {
+    for (const s of Object.values(games())) { const before = packed(s); E.startSteps(s); expect(packed(s)).toBe(before); }
+  });
+});

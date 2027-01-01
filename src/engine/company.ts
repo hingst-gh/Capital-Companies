@@ -17,7 +17,7 @@ import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from 
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
 import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
-import { makerPremium, priceIn, priceOf, qualityMult } from './market.ts';
+import { makerPremium, priceIn, priceOf, qualityMult, soldAgainstImports } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
@@ -202,6 +202,9 @@ export function setEquipQuote(fn: typeof equipQuote): void { equipQuote = fn; }
 /** Set by the tick module: what a player's store keeps on a unit of shelf space sold, from today's shelf prices and the goods on offer. */
 let storeMargin: ((s: GameState, store: ProductId, city: number) => number | null) | null = null;
 export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn; }
+/** Set by the tick module, which loads after this one and the rivals: what a computer-run company would ask for a good nobody makes yet, were it to open in a city today, or null with none in the realm. */
+let entrantQuote: ((s: GameState, id: ProductId, city: number) => number | null) | null = null;
+export function setEntrantQuote(fn: typeof entrantQuote): void { entrantQuote = fn; }
 export function seasonFactor(recipe: ProductId, tick: number): number {
   const ag = RECIPES[recipe].agriculture;
   return ag ? ag.seasonalYieldMultiplier[dateOf(tick).season] : 1;
@@ -527,16 +530,23 @@ export interface Estimate {
   stock?: number;
   /** Land it needs, in units, where, and how it is taken: the price to buy it (part of `capex`), or a week's rent. */
   landUnits: number; district: DistrictId; tenure: Tenure; land: number; rent: number;
+  /**
+   * At today's going price. For a player's good no computer-run company makes, a new site is at the going price once one has entered,
+   * and a building that stands at what it can ask today.
+   */
   weeklyRevenue: number; materials: number; wages: number; maintenance: number;
   depreciation: number; overhead: number; propertyTax: number; pretax: number; afterTax: number;
   /** Expected weekly freight to reach households in other cities. */
   freight: number;
-  /** After-tax annual return on the build cost. */
+  /** After-tax annual return on the build cost, on the same price as `weeklyRevenue`. */
   roic: number; quality: number;
   /** True when local household demand, not the building, limits what it can sell. */
   demandLimited: boolean;
-  /** For a player's good no computer-run company makes: the share over the going price it can ask until one does. Not in `weeklyRevenue`. */
-  earlyPremium?: number;
+  /**
+   * For a new site of a player's good no computer-run company makes: the share over today's going price it can ask until one does, and the
+   * return a year at that price. Neither is in the figures above.
+   */
+  early?: { premium: number; roic: number };
 }
 /** Steady-state weekly economics of one facility at today's prices, full utilisation, for a staffing percent. */
 /** Last week's sales, from the flows the tick recorded. */
@@ -558,6 +568,10 @@ export function naturalQuality(recipe: ProductId): number {
   const w = qualityWeightsOf(recipe);
   return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
+}
+/** What a computer-run maker's quality is worth over the going price, which is for standard quality. Same rule as `costPrice` in the rivals module. */
+function makerMult(id: ProductId): number {
+  return RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, Math.max(0, naturalQuality(id) - rivalQualityGap(id)));
 }
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
@@ -605,24 +619,30 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   // what all its stores kept, computer-run ones on their thinner markup included, and a store's own quality draws shoppers
   // but adds nothing to the price of the goods, so neither is a guide to it.
   const kept = isStore(recipe) && !s.ai ? storeMargin?.(s, recipe, city) ?? null : null;
-  // The premium a player can ask while no computer-run company makes the good ends when one enters, long before the building
-  // has paid for itself. So revenue here is at the going price, the lasting return, and the premium is only reported beside it.
-  // Before a realm's first week closes its list of makers is not drawn up yet, so the computer-run companies are looked through instead.
-  const early = s.ai || (!s.realmMakers && companiesOf(worldOf(s)).some((c) => c.ai && c.facilities.some((f) => f.recipe === recipe))) ? 0 : makerPremium(s, recipe) - 1;
-  const weeklyRevenue = kept !== null ? units * kept : units * priceIn(s, recipe, city) * (t.def.qualityModel === 'QUALITYLESS_CAPACITY' || isStore(recipe) ? 1 : qualityMult(recipe, quality));
+  const flat = t.def.qualityModel === 'QUALITYLESS_CAPACITY';
+  // A good nobody else makes sells at a premium over a going price that is itself only the catalog's. Both end when a computer-run
+  // company enters and prices from its cost, long before the building has paid for itself. So the figures for a new site are at the
+  // price that entrant would set. It asks for goods of its own quality, and a going price is for standard quality, so its ask is restated.
+  // A building that already stands is judged on what it earns today, premium and all.
+  const entrant = extraSite && soldAgainstImports(s, recipe) ? entrantQuote?.(s, recipe, city) ?? null : null;
+  const premium = makerPremium(s, recipe) - 1;
+  const going = priceIn(s, recipe, city);
+  const lasting = entrant !== null ? entrant / makerMult(recipe) : extraSite ? going : going * (1 + premium);
+  const revenueAt = (price: number): number => (kept !== null ? units * kept : units * price * (flat || isStore(recipe) ? 1 : qualityMult(recipe, quality)));
   let materials = 0;
-  for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (1 + K.defaultBidPremium / 2);
+  // The entrant's ask covers inputs of the quality makers really sell, so beside that ask ours are costed the same way: at standard
+  // quality they looked cheaper than any on offer, and the return too good.
+  for (const i of t.inputs) if (!i.optional) materials += units * i.qty * priceOf(s, i.productId) * (entrant !== null ? makerMult(i.productId) : 1 + K.defaultBidPremium / 2);
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
-  // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
-  let maintenance = (usesMachines(recipe) && s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base : 0) + physicalUpkeep(recipe, weeklyRevenue / harvest, base, averageFind(s, recipe));
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
   const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;
   const machines = s.ai ? 0 : mq ? mq.cost : machinePart(recipe, capexFor(recipe, level, kth));
   // A player's machines are written down on their own clock below, so upkeep here is the parts alone. Counting the wearing
   // out as well, as the rate for a pooled set does, charged for the same machine twice.
-  if (!s.ai && usesMachines(recipe)) maintenance += K.wearPerShiftTick * K.defaultUpkeep * K.machineUpkeepMaxUndo * K.machineRepairCostShare * out * machines;
+  const machineUpkeep = !usesMachines(recipe) ? 0 : s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base
+    : K.wearPerShiftTick * K.defaultUpkeep * K.machineUpkeepMaxUndo * K.machineRepairCostShare * out * machines;
   // The land is bought at today's price or rented by the week. A building we already run holds its land, so nothing is added to our share.
   const need = landUnits(recipe, level);
   const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need : 0);
@@ -633,14 +653,14 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const now = complexity(s).adminRate;
   const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }).adminRate : now;
-  let overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin;
+  let overCap = 0;
   // A new building that pushes the company past its Complexity cap raises the admin rate on everything it already runs.
   if (admin > now) {
     let payroll = 0;
     for (const f of s.facilities) payroll += weeklyWages(f);
     for (const t of terminalsOf(s)) payroll += terminalWages(t);
     const last = trailingRevenue(s);
-    overhead += (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
+    overCap = (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
   // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
   materials += units * inboundFreight(s, recipe, city);
@@ -659,10 +679,17 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const vol = t.def.freightWeightPer100 / 100;
     freight += units * vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
   }
-  const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
-  const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
-  return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, weeklyRevenue, materials, wages, maintenance, depreciation, overhead, propertyTax, pretax, afterTax, freight,
-    stock, roic: (afterTax * K.ticksPerYear) / (capex + stock), quality, demandLimited, ...(early > 0 ? { earlyPremium: early } : {}) };
+  // What is left of a week's revenue, with the costs that move with it: the selling and admin share, what the land takes, and tax.
+  const earn = (weeklyRevenue: number) => {
+    // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
+    const maintenance = machineUpkeep + physicalUpkeep(recipe, weeklyRevenue / harvest, base, averageFind(s, recipe));
+    const overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin + overCap;
+    const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
+    const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
+    return { weeklyRevenue, maintenance, overhead, pretax, afterTax, roic: (afterTax * K.ticksPerYear) / (capex + stock) };
+  };
+  return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, materials, wages, depreciation, propertyTax, freight,
+    stock, quality, demandLimited, ...earn(revenueAt(lasting)), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}) };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

@@ -129,6 +129,10 @@ describe('the wide pages', () => {
     expect(heads(shown({ share: 0.123, was: 0.1 }))).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share', 'We bought', 'City low–high']); expect(say(shown({ share: 0.123, was: 0.1 }))).toMatch(/\n12\.3%\n/);
     expect(heads(shown(null))).not.toContain('We bought');
     expect(say(shown({ share: 0.123, was: 0.1 }, 'F12'))).toMatch(/We bought, of all sold in Mar Y2\n12\.3% · \+2\.3 pt/); expect(say(shown({ share: 0.123, was: null }, 'F12'))).toMatch(/Mar Y2\n12\.3%\n[^ ]/); expect(say(shown(null, 'F12'))).not.toContain('We bought');
+    for (const share of [1, 0.9995]) { expect(say(shown({ share, was: 0.5 }))).toMatch(/\nonly buyer\n/); expect(say(shown({ share, was: 0.5 }))).not.toContain('100.0%'); }
+    expect(say(shown({ share: 0.9994, was: 0.5 }))).toMatch(/\n99\.9%\n/); expect(say(shown({ share: 0.9994, was: 0.5 }))).not.toContain('only buyer');
+    for (const was of [1, 0.9996, null]) expect(say(shown({ share: 1, was }, 'F12'))).toMatch(/We bought, of all sold in Mar Y2\nonly buyer\n[^ ]/);
+    expect(say(shown({ share: 1, was: 0.9 }, 'F12'))).toMatch(/Mar Y2\nonly buyer · \+10\.0 pt\n/); expect(say(shown({ share: 0.9, was: 1 }, 'F12'))).toMatch(/Mar Y2\n90\.0% · [−-]10\.0 pt\n/);
   });
   it('gives the lowest and highest price of a city, and a dash where there is one price', () => {
     const shown = (range: { low: number; high: number } | null, product: string | null = null): string => say(createElement(Mkts, { v: { ...v, market: { ...v.market, products: { F18: { ...v.market.products.F18, cityRange: range } } } }, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES', product }));

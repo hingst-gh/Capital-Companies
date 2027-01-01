@@ -11,13 +11,8 @@ import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
-<<<<<<< HEAD
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
-import { equipNow } from './equip.ts';
-import type { EquipJob } from './equip.ts';
-=======
 import { equipNow, loadJobs, saveJobs } from './equip.ts';
->>>>>>> b13ba9c91d926858d82a865ffc0da8a6640d61a1
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
 import { Orders } from './Orders.tsx';
 import { remember } from './orders.ts';

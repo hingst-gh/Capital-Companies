@@ -119,9 +119,13 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
-  month, if there was one. It moves with the profit: "about". The loan has no last week.
+  month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
+  app names an end or a number of payments. `graceWeeks` and `profitShare` are read if they are there; without them the notice says "part of your average weekly profit".
+- FUNDING says the same in its row (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+  `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
 - `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
-  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
+  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
+  the row would then say so.
 
 **Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
 `resumesInWeek` and `govLoan.firstPaymentWeek` are right, also while a week is held. `resumesWith` in `frozen.ts` works out from the clock whether it is this week or the

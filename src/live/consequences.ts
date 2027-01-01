@@ -37,6 +37,15 @@ export function debtLines(p: Figures<'debt'> | null, kind: 'borrow' | 'repay' | 
     row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd), { kind: 'b' }),
   );
 }
+/** Paying back the government loan early. `asked`: what was entered; the server takes no more than is owed. */
+export function earlyLines(p: Figures<'debt'> | null, asked: number): Item[] {
+  return list(
+    row('You pay, from company cash', usd(asked)),
+    p !== null && p.refusal === null && p.accepted < asked && row('Accepted', usd(p.accepted), { kind: 's', tone: 'amber' }),
+    row('Interest saved over a year', of(p, (x) => x.interestSaved, usd), { tone: 'good' }),
+    row('Owed afterwards', of(p, (x) => x.owedAfter, usd), { kind: 'b' }),
+  );
+}
 export function bondIssueStrip(p: Figures<'bondIssue'> | null, young: boolean): Cell4[] {
   const none = p?.leastCoupon === null;
   return [

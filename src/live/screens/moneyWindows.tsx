@@ -1,7 +1,7 @@
 /** The windows of FUNDING and of moving money between the founder and the company. The controls and words are the sandbox's (`src/app/Funding.tsx`), the figures the server's. */
 import { useState } from 'react';
 import { gradeAt, gradePlace, rules } from '../catalog.ts';
-import { bondCallLines, bondIssueLines, bondIssueMissing, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
+import { bondCallLines, bondIssueLines, bondIssueMissing, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, earlyLines, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
 import { YEAR_WEEKS, gradeTone, many, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { effect, emptyRefusal, isEffect, niceStep, orEffect, preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
@@ -40,6 +40,18 @@ export function LoanWindow({ v, row, onClose, done }: Base & { row: Funding['bor
       missing={base.current ? emptyRefusal(n, most, ENTER, `There is nothing to pay it with. The company has ${usd(v.me.money.cash)} in cash.`) : null}>
       <Stepper label="Pay some of it early" note={base.figures ? `at most ${dollars(most)}` : 'at most –'} off={!base.figures} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
       <Items items={debtLines(p.figures, kind)} dim={p.figures !== null && !p.current} />
+    </ActionWindow>
+  );
+}
+/** The government's loan for an absence. It has no last week, so the window tells what paying early saves, not when the loan ends. */
+export function AbsenceLoanWindow({ v, row, onClose, done }: Base & { row: Funding['borrowed'][number] }) {
+  const [typed, setTyped] = useState<number | null>(null), kind = 'repayAbsenceLoan' as const;
+  const base = useAsk(preview('debt', { kind, amount: 100 })), all = base.figures?.most ?? 0, most = Math.floor(all / 100), n = typed ?? Math.min(100_000, most), amount = n === most ? all : n * 100, p = useAsk(!base.figures ? 'soon' : n > 0 ? preview('debt', { kind, amount }) : null);
+  return (
+    <ActionWindow title="Government absence loan" cue={`${pct(row.rate)} a year`} onClose={onClose} done={done} answer={following(base, p)} order={{ name: kind, args: { amount } }} label={`REPAY ${usd(amount)} EARLY`}
+      missing={base.current ? emptyRefusal(n, most, ENTER, `There is nothing to pay it with. The company has ${usd(v.me.money.cash)} in cash.`) : null}>
+      <Stepper label="Repay early" note={base.figures ? `at most ${dollars(most)}` : 'at most –'} off={!base.figures} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
+      <Items items={earlyLines(p.figures, amount)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
 }

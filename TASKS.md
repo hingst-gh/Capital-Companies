@@ -501,8 +501,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
 - [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
 - [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
-- [ ] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts. The notice has its row already (`frozenRows` in `src/live/frozen.ts`)
-- [ ] Paying back the government absence loan early from FUNDING (`repayAbsenceLoan`): the server takes it, and the live app has no window for it
+- [x] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts, in the notice (`frozenRows` in `src/live/frozen.ts`), and the loan's terms in words: each week's interest and a part of the profit, without an end
+- [x] Paying back the government absence loan early from FUNDING (`AbsenceLoanWindow` in `src/live/screens/moneyWindows.tsx`)
+- [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)

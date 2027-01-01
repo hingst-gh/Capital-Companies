@@ -539,7 +539,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           {e.rent > 0 && <div className="kv"><span>Land rent</span><span>{k(-e.rent)}</span></div>}
           <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
           <div className="kv"><span>Return on what it costs, a year</span><span>{pct(e.roic, 1)}</span></div>
-          {e.earlyPremium ? <p className="sub" style={{ margin: '6px 0 0' }}>Nobody else in the realm makes this yet. Until a competitor opens, usually about two years after the first sale, you can ask about {pct(e.earlyPremium)} more than this preview assumes.</p> : null}
+          {e.early ? <p className="sub" style={{ margin: '6px 0 0' }}>Nobody else in the realm makes this yet. While you are the only maker it returns about {pct(e.early.roic)} a year. The figure above is what to expect once a competitor opens, usually about two years after your first sale.</p> : null}
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
           <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>

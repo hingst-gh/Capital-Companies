@@ -46,7 +46,7 @@ const terms = (v: E.LandQuote) => pick(v, 'units', 'price', 'cost', 'rent', 'wee
 // --- buildings and land -------------------------------------------------------------------------
 const estimateOf = (e: E.Estimate) => ({
   ...pick(e, 'capex', 'machines', 'machineQ', 'landUnits', 'district', 'tenure', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax', 'roic', 'demandLimited'),
-  stock: num(e.stock), earlyPremium: num(e.earlyPremium), runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  stock: num(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */

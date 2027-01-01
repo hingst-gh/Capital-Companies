@@ -8,7 +8,7 @@ import type { BondView } from './bonds.ts';
 import { computerRun, debtOf, keyOf, ratingOf } from './credit.ts';
 import type { Grade } from '../data/finance.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, weeklyWages } from './company.ts';
-import { cloneWorld, nameOf } from './realm.ts';
+import { nameOf, trialWorld } from './realm.ts';
 import type { Listing } from './capital.ts';
 import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, fillPurchase, forSale, issueOnDemand, listingOf, perShare, reprice, sharesText } from './shares.ts';
 import { closeSale, takeoverRefusal } from './takeover.ts';
@@ -185,7 +185,7 @@ export function takeoverPreview(s: GameState, key: string, n: number): TakeoverP
   const grade = s.credit?.grade ?? 3, load = complexity(s).ratio, q = shareTradeQuote(s, key, n, 'buy');
   const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : 'This order does not take you past half'), order: q.cash, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
   if (out.error) return out;
-  const c = cloneWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
+  const c = trialWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
   carryOut(c, key, n, q);
   const deal = c.capital!.takeovers!.at(-1)!, { ratio: after, adminRate } = complexity(c);
   return { ...out, deal, cashShort: deal.credit + deal.loan, bill: deal.toFounder, gradeAfter: deal.gradeAfter, debtAfter: debtOf(c), ownAfter: listingOf(c)!.held.founder / listingOf(c)!.shares, loadAfter: after, workAfter: laborValueAt(after), overheadAfter: Math.round(adminRate * c.facilities.reduce((a, f) => a + weeklyWages(f), 0)), buildings };

@@ -11,7 +11,7 @@ import type { Order, Taken } from '../../db/orders.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
-import { trialWorld, companyById, runningOf } from '../../engine/realm.ts';
+import { companyById, runningOf, tryOn } from '../../engine/realm.ts';
 import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
@@ -434,7 +434,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
 
     if (orderType(name, registry)?.when === 'immediate') {
       count(c.get('asker').accountId, 'trade');
-      return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false, wouldRefuse: null, held: [] });
+      return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry, worlds.kept))), appliesNextWeek: false, wouldRefuse: null, held: [] });
     }
     const done = taken(await submitOrder(db, order, now?.(), registry)), w = await week(), later = done.status === 'queued' && done.forTick > w.number;
     // Orders are taken all the time, also while the week is resolved and while it is held. `submitOrder` refuses those of a frozen company until its player rejoins.
@@ -454,13 +454,16 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     const mine = await mineOf(c), made = await madeBefore(db, worldId, [{ type, args: read }]), staged = 'on' in type ? type.on === 'staged' : type.when === 'queued';
     const from = staged ? mine.staged.company : mine.published, args = resolveHandles(type, read, (seq) => (staged && mine.staged.done.has(seq) ? null : made(companyId, seq)));
     if (typeof args === 'string') return c.json({ result: { refusal: args } });
-    const copy = trialWorld(from);
-    copy.rng = 1; // the published world knows how the next roll comes out
-    const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
-    if (wrong) throw new ApiError('bad_arguments', wrong);
-    let result: unknown;
-    try { result = 'on' in type ? runPreview(type, copy, args) : orderEffect(type, copy, args); } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
-    return c.json({ result });
+    let said: { wrong: string } | { result: unknown };
+    try {
+      said = tryOn(from, (copy) => {
+        copy.rng = 1; // the published world knows how the next roll comes out
+        const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
+        return wrong ? { wrong } : { result: 'on' in type ? runPreview(type, copy, args) : orderEffect(type, copy, args) };
+      });
+    } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
+    if ('wrong' in said) throw new ApiError('bad_arguments', said.wrong);
+    return c.json(said);
   });
 
   app.delete('/orders/:id', signedIn('order'), async (c) => {

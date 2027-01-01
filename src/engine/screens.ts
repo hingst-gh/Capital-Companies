@@ -42,7 +42,7 @@ import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
-import { companiesOf, nameOfId, replaceCompanies, worldOf } from './realm.ts';
+import { companiesOf, copyCapital, copyOf, nameOfId, overParts, replaceCompanies, worldOf } from './realm.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -66,15 +66,17 @@ const founderIn = (s: GameState): Founder => s.founder ?? newFounder('');
 const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder('') });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it, except the books of those that hold bonds, which a repayment pays: only actions that leave the rest alone may run on it. */
 function trial(s: GameState): GameState {
-  const host = worldOf(s) as GameState, capital = structuredClone(s.capital), at = companiesOf(host).indexOf(s);
+  const host = worldOf(s) as GameState, capital = copyCapital(s.capital), at = companiesOf(host).indexOf(s);
   const own = (c: GameState): GameState => ({
-    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov, ...(c.gov.absence ? { absence: structuredClone(c.gov.absence) } : {}) }, capital,
-    personal: structuredClone(c.personal), credit: structuredClone(c.credit), founder: structuredClone(founderIn(c)), bondsOwned: structuredClone(c.bondsOwned), creditWeek: c.creditWeek && { ...c.creditWeek },
+    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov, ...(c.gov.absence ? { absence: copyOf(c.gov.absence) } : {}) }, capital,
+    personal: copyOf(c.personal), credit: copyOf(c.credit), founder: copyOf(founderIn(c)), bondsOwned: copyOf(c.bondsOwned), creditWeek: c.creditWeek && { ...c.creditWeek },
     history: [...c.history], exceptions: [...c.exceptions],
   });
   // Every founder is copied, as a payment to holders reaches each of them.
   const t = own(host);
-  replaceCompanies(t, (c) => (!c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
+  // In a sealed world a write to any part of another company throws, and `tryOn` does it again on a full copy. So whoever holds nothing of ours needs no copy.
+  const away = (c: GameState): boolean => { const p = c.personal.portfolio; return Object.isFrozen(c.ledger) && !p?.shares[keyOf(s)] && !Object.keys(p?.bonds ?? {}).length && !c.bondsOwned; };
+  replaceCompanies(t, (c) => (c !== s && !c.ai && away(c) ? { ...overParts(c), capital } : !c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: copyOf(c.bondsOwned), exceptions: [...c.exceptions] } : c));
   return companiesOf(t)[at];
 }
 /** A copy on which the founder can take a course: it moves only their cash, their studies and what the government has received. `trial` copies every founder in the world, which is far too much for each course on a list. */

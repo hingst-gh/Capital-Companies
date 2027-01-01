@@ -394,6 +394,11 @@ describe('what is private about another company', () => {
         freezeBooks(s);
         const before = text(E.packState(s));
         for (const [name, args] of all) for (const a of args) expect(text(runPreview(PREVIEWS[name], E.trialWorld(s), a as Args)), name).toBe(text(runPreview(PREVIEWS[name], E.cloneWorld(s), a as Args)));
+        // As the server has them: on a copy that shares all but the player's own company with the sealed world. A full copy is the way out for those that need one.
+        const sealed = E.cloneWorld(s), whole = E.cloneWorld(s);
+        E.sealWorld(sealed);
+        for (const [name, args] of all) for (const a of args) expect(text(E.tryOn(sealed, (c) => runPreview(PREVIEWS[name], c, a as Args))), name).toBe(text(runPreview(PREVIEWS[name], E.cloneWorld(whole), a as Args)));
+        expect(text(E.packState(sealed))).toBe(before);
         expect(text(E.packState(s))).toBe(before);
       }
     });

@@ -3,8 +3,9 @@ import type { Db, Queryable } from '../../db/client.ts';
 import { admitOrder, madeBefore, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
 import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';
 import { currentWeek, keepWeek, lockWorld } from '../../db/ticks.ts';
-import { readWorld, writeWorld } from '../../db/worldRows.ts';
-import { companyById } from '../../engine/realm.ts';
+import { KeptRows, readKept, writeWorld } from '../../db/worldRows.ts';
+import { companyById, sealWorld, tryOn, worldOf } from '../../engine/realm.ts';
+import type { GameState } from '../../engine/state.ts';
 import { assertSound } from '../../engine/guard.ts';
 import { resolveHandles } from './handles.ts';
 import { carryOut, ORDER_TYPES } from './registry.ts';
@@ -39,9 +40,10 @@ export async function betweenWeeks(q: Queryable, worldId: number, now?: () => Da
 
 /**
  * Carries out a trade on the published world and saves it. It is written down with the orders, so sent again with the same `clientId` it is
- * not done twice. A trade that is refused leaves nothing behind.
+ * not done twice. A trade that is refused leaves nothing behind. It is done on a copy that shares every company it does not touch, so only the
+ * rows that change are worked out and written. `kept` is what this program has read of the world before.
  */
-export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Registry = ORDER_TYPES): Promise<Taken> {
+export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Registry = ORDER_TYPES, kept: KeptRows = new KeptRows()): Promise<Taken> {
   const read = readOrder(o, 'immediate', registry);
   if (!read.ok) return Promise.resolve(read);
   return db.tx(async (q) => {
@@ -50,19 +52,24 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
     const week = await betweenWeeks(q, o.worldId, now, NO_TRADE.has(o.type) ? RESOLVING : undefined);
     if (typeof week !== 'number') return week;
 
-    const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);
+    const { state, saved, parts } = await readKept(q, o.worldId, kept), company = companyById(state, o.companyId);
     if (!company || company.ai) return refuse('not_your_company', 'This is not your company');
     // The player has rejoined, or the order would not have come this far. What happens at once cannot wait, so it is for when the company goes on.
     if (company.frozen) return refuse('frozen', 'The company goes on with the new week. This can be done after that');
     // The building may have been ordered last week and still go by its handle on the player's screen.
     const made = await madeBefore(q, o.worldId, [{ type: read.type, args: read.args }]), args = resolveHandles(read.type, read.args, (seq) => made(o.companyId, seq));
     if (typeof args === 'string') return refuse('order_refused', args);
+    let done: GameState | string;
     try {
-      const error = carryOut(read.type, company, args);
-      if (error !== null) return refuse('order_refused', error);
-      assertSound(state);
+      sealWorld(state);
+      done = tryOn(company, (c) => {
+        const error = carryOut(read.type, c, args), world = worldOf(c) as GameState;
+        if (error === null) assertSound(world);
+        return error ?? world;
+      });
     } catch (cause) { return refuse('order_failed', THREW, { cause }); }
-    await writeWorld(q, state, saved);
+    if (typeof done === 'string') return refuse('order_refused', done);
+    await writeWorld(q, done, saved, parts);
     return { ok: true, order: await storeOrder(q, o, read.text, week, 'applied', now?.()) };
   });
 }

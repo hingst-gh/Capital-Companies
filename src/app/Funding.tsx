@@ -313,7 +313,7 @@ export function DividendWindow({ s, act, onClose }: { s: GameState; act: Act; on
       <Stepper label="Amount" note={`at most ${dollars(most)} now`} value={n} set={setTyped} step={Math.max(100, niceStep(most))} max={Math.max(0, Math.floor(s.ledger.cash / 100))} most={most} show={dollars} />
       {p.limit && most > 0 && n <= most && <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>What stops more: {p.limit.replace(/^./, (c) => c.toLowerCase())}.</p>}
       <Ln kind="b" label="You get">{usd(p.toFounder)}</Ln><Ln label="Outside holders get">{usd(p.outside)}</Ln>
-      <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln><Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
+      <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>{p.taxOwed > 0 && <Ln kind="s" label="of that, kept for tax owed">{usd(p.taxOwed)}</Ln>}<Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
       <p className="sub" style={{ margin: '8px 0' }}>Every share gets the same. You pay no tax on it until you close the company.</p>
     </Window>
   );

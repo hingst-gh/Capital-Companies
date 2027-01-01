@@ -34,9 +34,13 @@ import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
 import { clearance, complexity, countOf, headcount, stockClearance } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
+import { exitTax, restartAllowance, takeEntryTax } from './founderTax.ts';
+import { bookIncomeTax, unbookedTax } from './periods.ts';
 import { SPANS, baseCap, founderOf, newRun, tuitionPaid } from './skills.ts';
 import type { Spans } from './skills.ts';
 import { badFields, badNumber, badSwitch } from './validate.ts';
+
+export { entryFree, entryTax, exitKeep, exitTax, restartAllowance, takeEntryTax } from './founderTax.ts';
 
 /** Share of the full learning rate earned at a load against the cap. */
 export function strainAt(ratio: number): number {
@@ -95,45 +99,6 @@ export function learningStep(s: GameState, tick: number): void {
   run.weeks = 0; run.loadSum = 0; run.strain = { workforce: 0, footprint: 0, vertical: 0 }; run.strainBy = {};
 }
 
-/** Cash a founder with these skills may take through an exit untaxed: what everyone starts with, more for a larger cap. */
-export function restartAllowance(skills: Spans): number {
-  return Math.round(K.startingPersonalCash * Math.pow(Math.max(1, baseCap(skills) / K.cuCap), K.exitFreeCapPower));
-}
-/** What a founder keeps of this much cash at an exit: all of it up to the allowance, then less and less of each further dollar. */
-export function exitKeep(cash: number, free: number = K.startingPersonalCash): number {
-  const over = cash - free;
-  if (over <= 0) return Math.max(0, cash);
-  return free + Math.min(over, K.exitKeepScale * Math.pow(over / 1_000_000_00, K.exitKeepPower));
-}
-/** Exit tax on the cash a founder would hold after a reset. `taxed` is cash that already passed an exit and is not taxed again. */
-export function exitTax(cash: number, free: number = K.startingPersonalCash, taxed = 0): number {
-  return Math.max(0, Math.round(cash - Math.max(Math.min(taxed, cash), exitKeep(cash, free))));
-}
-/** Personal money that may go into the company untaxed over its life: the restart allowance, or the cash that already passed an exit tax if that is more. */
-export function entryFree(s: GameState): number {
-  const fo = founderOf(s);
-  return Math.max(restartAllowance(fo.skills), fo.run.freeIn ?? 0);
-}
-/**
- * The tax on putting `amount` of personal money into the company now. Everything put in over the company's life is
- * counted together, so many small deposits pay what one large one would, and the part above the free amount is taxed
- * on the exit tax curve wherever the money came from. Money taken out and put back counts again.
- */
-export function entryTax(s: GameState, amount: number): number {
-  if (!s.founder || amount <= 0) return 0;
-  const free = entryFree(s), was = s.founder.run.putIn ?? 0;
-  const due = (x: number) => x - exitKeep(x, free);
-  return Math.max(0, Math.min(amount, Math.round(due(was + amount) - due(was))));
-}
-/** Counts a deposit of personal money, sends its entry tax to the government and returns what reaches the company. */
-export function takeEntryTax(s: GameState, amount: number): number {
-  if (!s.founder || amount <= 0) return Math.max(0, amount);
-  const tax = entryTax(s, amount);
-  s.founder.run.putIn = (s.founder.run.putIn ?? 0) + amount;
-  if (tax) s.founder.run.entryTaxPaid = (s.founder.run.entryTaxPaid ?? 0) + tax;
-  if (tax && s.gov) s.gov.taxesReceived += tax;
-  return amount - tax;
-}
 /** How much of a span's slowdown a reset clears, for its growth since it last rested. */
 export function restAt(growth: number): number {
   const g = Math.max(0, growth);
@@ -155,6 +120,8 @@ export function spreadOf(weights: Partial<Spans>): Spans {
 export interface ResetPreview {
   /** Winding up: what the buildings, land, freight lanes, terminals and stock fetch, what is owed, and debt the lenders lose if it falls short. */
   assets: number; /** The part of `assets` that is land, sold back to the cities. */ land: number; stock: number; cash: number; debts: number; shortfall: number;
+  /** The part of `debts` that is income tax on this year's profit not in the books yet: what was earned since the last week closed. Negative when a loss since then lowers the tax owed. */
+  unbookedTax: number;
   /** Left for the founder before the choice of how much to give up. */
   proceeds: number;
   given: number; tax: number;
@@ -183,7 +150,8 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const { total: assets, land } = clearance(s, forced);
   const stock = stockClearance(s, forced);
   const cash = l.cash;
-  const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
+  const unbooked = unbookedTax(s); // profit since the last week closed is taxed like the rest
+  const debts = unbooked - (l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const heldBonds = heldBondsBid(s); // capital-markets: investors buy the bonds the company holds
   const gross = assets + stock + heldBonds + cash;
@@ -205,7 +173,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const points = eligible && !forced ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, land, stock, cash, debts, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds };
+  return { assets, land, stock, cash, debts, unbookedTax: unbooked, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds };
 }
 
 /** What is wrong with the choices for a reset, or null. */
@@ -215,6 +183,8 @@ function badReset(opts: unknown): string | null {
 /** The first half of every wind-up: sells all the company has, pays everyone in order and gives the founder what `p` leaves them. */
 function payOut(s: GameState, p: ResetPreview): void {
   const fo = founderOf(s), l = s.ledger;
+  // 0. Income tax on the year so far, the week in progress included, joins the debts. What the sale below brings is not part of it.
+  bookIncomeTax(s);
   // 1. Buildings and stock clear at the audited floor, land goes back to the cities, and the freight lanes and terminals are closed.
   // Surveys and finds not built on are worth nothing to a buyer.
   const net = l.ppe + l.accumDep + l.land + l.surveys;

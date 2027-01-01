@@ -344,6 +344,12 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
   - Later: done (`src/app/MeScreens.tsx`).
 
+### Taxes that could be avoided around a reset (2027-01-01)
+- [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order; the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
+- [x] Dividends and buybacks: refused when less cash than the tax owed would be left (`taxOwedNow` in `src/engine/bonds.ts`), this year's tax so far included
+- [x] Reset, failure and wipe: income tax on profit since the last week closed is booked before debts are paid (`unbookedTax`, `bookIncomeTax` in `src/engine/periods.ts`)
+- [x] `scripts/grant-study.ts` measures each route: `node scripts/grant-study.ts buyin unpaid land`
+
 ### Restart grant on any reset (Drenin, 2026-12-31)
 - [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus

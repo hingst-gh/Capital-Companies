@@ -10,34 +10,35 @@ import type { Client } from '../src/live/client.ts';
 import { Brief } from '../src/live/Brief.tsx';
 import { ourGoods } from '../src/live/BriefTables.tsx';
 import { Desk, doneWith } from '../src/live/Desk.tsx';
-import { DESKTOP, ROOMY, keyAct } from '../src/live/desktop.ts';
+import { DESKTOP, LARGE, ROOMY, keyAct, roomOf } from '../src/live/desktop.ts';
 import type { Pressed } from '../src/live/desktop.ts';
 import { readInfo, yearWeek } from '../src/live/door/rules.ts';
 import { bare, usd } from '../src/live/format.ts';
 import { placeOf } from '../src/live/notice.ts';
-import { Fin } from '../src/live/screens/Fin.tsx';
+import { askPast, pastKnown } from '../src/live/past.ts';
+import { Fin, LineBars, besides, pastFit, periodOf } from '../src/live/screens/Fin.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
 import type { LiveState } from '../src/live/store.ts';
-import type { Clock, Order, PlayerView } from '../src/live/types.ts';
+import type { Clock, Order, PastStatements, PlayerView, Statement } from '../src/live/types.ts';
 import { catalogOf } from '../src/server/catalog.ts';
-import { playerView } from '../src/server/views/index.ts';
+import { pastStatements, playerView } from '../src/server/views/index.ts';
 
 // There is no window here to measure, so the page is told that it is wide.
-vi.mock('../src/live/desktop.ts', async (original) => ({ ...(await original<typeof import('../src/live/desktop.ts')>()), useDesktop: () => true, useRoomy: () => true, useTap: () => 'Click' }));
+vi.mock('../src/live/desktop.ts', async (original) => ({ ...(await original<typeof import('../src/live/desktop.ts')>()), useDesktop: () => true, useRoomy: () => true, useRoom: () => 972, useTap: () => 'Click' }));
 
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T, nothing = (): void => {};
 const say = (x: ReactNode): string => { const t = renderToStaticMarkup(x).replace(/<[^>]*>/g, '\n').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\n+/g, '\n'); expect(t).not.toMatch(/\bNaN\b|undefined|\bnull\b|Infinity|\[object/); return t; };
 const heads = (x: ReactNode): string[] => [...renderToStaticMarkup(x).matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) => m[1]);
 const PREFS = { exact: false, notes: true, devAccount: '', devIn: false, remember: false }, HOUR = 3600e3;
-let v: PlayerView, young: PlayerView;
+let v: PlayerView, young: PlayerView, past: Record<PastStatements['report'], PastStatements>;
 beforeAll(() => {
   setCatalog(plain(catalogOf(E.worldOf(E.newGame(1)))));
   const s = E.upgradeSave(E.newGame(5, { personalCash: 60_000_000_00, injection: 30_000_000_00, spans: 200 }));
   E.refreshPrices(s); young = plain(playerView(s));
   for (const id of ['M17', 'E3', 'F18'] as const) expect(E.build(s, id, 0)).toBeNull();
   for (const f of s.facilities) if (f.machines) expect(E.setMachineWant(s, f.id, Math.min(2, E.machineRoom(f)))).toBeNull();
-  E.advance(s, 60); v = plain(playerView(s));
+  E.advance(s, 60); v = plain(playerView(s)); past = plain({ month: pastStatements(s, 'month'), quarter: pastStatements(s, 'quarter'), year: pastStatements(s, 'year') });
 });
 const clock = (o: Partial<Clock> = {}): Clock => ({ week: 61, status: 'open', ordersCloseAt: new Date(Date.now() + 2 * HOUR + 30_500).toISOString(), resolvesAt: new Date(Date.now() + 3 * HOUR).toISOString(), serverTime: '', ...o }) as Clock;
 const order = (id: number, o: Partial<Order>): Order => ({ id, name: 'borrow', args: { amount: 1000_00 * id }, week: 61, status: 'queued', reason: null, ...o }) as Order;
@@ -121,7 +122,12 @@ describe('the wide pages', () => {
   });
   it('adds the week, the volume, our price and our share to the prices', () => {
     const prices = createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES' });
-    expect(heads(prices)).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share']); expect(say(prices)).toMatch(/\nask \$/); expect(say(prices)).toMatch(/\nbid \$/);
+    expect(heads(prices)).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share', 'City low–high']); expect(say(prices)).toMatch(/\nask \$/); expect(say(prices)).toMatch(/\nbid \$/);
+  });
+  it('gives the lowest and highest price of a city, and a dash where there is one price', () => {
+    const shown = (range: { low: number; high: number } | null, product: string | null = null): string => say(createElement(Mkts, { v: { ...v, market: { ...v.market, products: { F18: { ...v.market.products.F18, cityRange: range } } } }, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES', product }));
+    expect(shown({ low: 410, high: 485 })).toContain('\n$4.10–$4.85\n'); expect(shown(null)).toMatch(/sold\n–\nPRICES/);
+    expect(shown({ low: 410, high: 485 }, 'F18')).toContain('City low–high\n$4.10–$4.85\nHouseholds buy'); expect(shown(null, 'F18').match(/City low–high/g)).toHaveLength(1);
   });
   it('puts the strip of buildings over an open one, with the sub-tabs', () => {
     const html = renderToStaticMarkup(createElement(Ops, { v, site: v.me.facilities[1].id })), strip = html.slice(html.indexOf('class="sites-strip"'));
@@ -130,6 +136,31 @@ describe('the wide pages', () => {
   it('draws the year only when the date and the week agree', () => {
     const of = (week: number, month: number, year: number) => yearWeek(readInfo({ date: { month, year, week: 1 } }), { week } as Clock);
     expect(of(158, 4, 4)).toBe(14); expect(of(48, 12, 1)).toBe(48); expect(of(49, 1, 2)).toBe(1); expect(of(158, 5, 4)).toBeNull(); expect(of(158, 4, 3)).toBeNull(); expect(yearWeek(readInfo(null), null)).toBeNull();
+  });
+  it('asks for the earlier periods once a week, and again after a failure', async () => {
+    const asked: string[] = [], client = { pastStatements: async (report: PastStatements['report']) => { asked.push(report); if (asked.length === 1) throw new Error('no'); return past[report]; } } as Client;
+    const html = (): string[] => heads(createElement(Fin, { v, client, prefs: { ...PREFS, fin: 'IS' }, setPrefs: nothing })), before = heads(fin({ fin: 'IS' }));
+    await askPast(client, v, 'month'); expect(pastKnown(client, v, 'month')).toEqual([]); expect(html()).toEqual(before);
+    await Promise.all([askPast(client, v, 'month'), askPast(client, v, 'month')]); await askPast(client, v, 'month'); expect(asked).toEqual(['month', 'month']);
+    expect(pastKnown(client, v, 'month')).toEqual(past.month.past); expect(past.month.past[0]).toEqual(v.me.money.statements.month.prior); expect(pastKnown(client, v, 'quarter')).toEqual([]);
+    expect(html().slice(0, 11)).toEqual(['Line', 'Current', 'vs FEB Y2', 'FEB Y2', 'JAN Y2', 'DEC Y1', 'NOV Y1', 'OCT Y1', 'SEP Y1', 'Last 12M', '% of sales']);
+    const other = { ...v, me: { ...v.me, company: { ...v.me.company, id: 'c99' } } }, later = { ...v, tick: v.tick + 1 };
+    expect(pastKnown(client, other, 'month')).toEqual([]); expect(pastKnown(client, later, 'month')).toEqual([]);
+    await askPast(client, later, 'month'); expect(asked).toHaveLength(3); expect(pastKnown(client, later, 'month')).toEqual(past.month.past);
+  });
+  it('shows as many periods as have room, and always the one that VERSUS asks for', () => {
+    const c = periodOf(v, 'month', 'yoy'), list = past.month.past, ends = (most: number) => besides(v, 'month', 'BS', list, most, c.cmp).map((x) => x.label);
+    expect(ends(3)).toEqual(['FEB Y2', 'JAN Y2', 'MAR Y1']); expect(ends(6)).toHaveLength(6); expect(besides(v, 'month', 'BS', [], 6, c.cmp).map((x) => x.label)).toEqual(['FEB Y2', 'MAR Y1']);
+    expect([LARGE, ROOMY, ROOMY - 1, DESKTOP].map(roomOf)).toEqual([972, 812, 632, 632]);
+    for (const tab of ['IS', 'BS', 'CF'] as const) { const fit = [632, 812, 972].map((room) => pastFit(tab, c, list, room)); expect(fit).toEqual([...fit].sort((a, b) => a - b)); expect(fit[0]).toBeGreaterThanOrEqual(2); expect(fit[2]).toBeLessThanOrEqual(6); }
+  });
+  it('draws a line over its periods, with what is below zero under the base line', () => {
+    const at = (toTick: number, netIncome: number) => ({ toTick, income: { netIncome } }) as unknown as Statement, bars = (periods: Statement[]) => renderToStaticMarkup(createElement(LineBars, { line: 'Net income', periods, report: 'month' }));
+    const html = bars([at(12, -100_00), at(8, 300_00), at(4, 0)]);
+    expect(html).toContain('3 months · JAN Y1 to MAR Y1'); expect(html).toContain('aria-label="JAN Y1 0, FEB Y1 300, MAR Y1 −100"');
+    expect([...html.matchAll(/<i style="top:([\d.]+)%;height:([\d.]+)%"/g)].map((m) => [Number(m[1]), Number(m[2])])).toEqual([[75, 0], [0, 75], [75, 25]]); expect(html).toContain('<u style="top:75%"');
+    expect(bars([at(4, 5)])).toBe(''); expect(bars([at(8, 0), at(4, 0)])).toBe('');
+    expect(bars(Array.from({ length: 13 }, (_, n) => at(4 * (20 - n), 1))).match(/<i /g)).toHaveLength(12);
   });
   it('keeps every rule of the desktop styles behind its widths, and to the live app', () => {
     const css = readFileSync(new URL('../src/live/desktop.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), from = [...css.matchAll(/^@media \(min-width: (\d+)px\)/gm)].map((m) => Number(m[1]));

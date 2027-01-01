@@ -344,6 +344,12 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
   - Later: done (`src/app/MeScreens.tsx`).
 
+### Taxes that could be avoided around a reset (2027-01-01)
+- [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order; the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
+- [x] Dividends and buybacks: refused when less cash than the tax owed would be left (`taxOwedNow` in `src/engine/bonds.ts`), this year's tax so far included
+- [x] Reset, failure and wipe: income tax on profit since the last week closed is booked before debts are paid (`unbookedTax`, `bookIncomeTax` in `src/engine/periods.ts`)
+- [x] `scripts/grant-study.ts` measures each route: `node scripts/grant-study.ts buyin unpaid land`
+
 ### Restart grant on any reset (Drenin, 2026-12-31)
 - [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
@@ -674,7 +680,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
 - [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them and does not yet. Resets, grants, takeovers and payments for absent players are recorded
 - [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
-- [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
+- [x] The 10% return is judged after tax and before the admin charge that grows with company size, built up from the ledger (owner: before overhead, 2027-01-01; the reading is the coordinator's); the figure after everything is shown beside it
+- [ ] Owner to confirm the numbers marked as stand-ins
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
 - [x] Calibration with the five government goods (median 10.0%, 95 of 95 within 2 points); build preview shows the lasting return for a good nobody makes yet and names the early premium apart

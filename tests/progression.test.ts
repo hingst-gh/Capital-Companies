@@ -4,6 +4,7 @@ import {
   ACCOUNTS, advance, assertBalanced, baseCap, entryFree, entryTax, inject, build as buildEmpty, complexity, estimate, exitTax, founderOf, laborSkill, newGame, normalMachines,
   CONTINUING, coursesOpen, enroll, industryRelief, payDividend, priceRelief, resetCompany, reliefAt, resetPreview, resistanceAt, restAt, restartAllowance, fatigueAt, setMachineWant, skillAt, spreadOf, strainAt,
 } from '../src/engine/index.ts';
+import { dividendPreview, post, resetView, startAgain, taxOwedNow, windUpPlayer } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { rideCap, strategies } from '../src/engine/bots.ts';
 import { founderNetWorth, furtherStepLoad } from '../src/engine/company.ts';
@@ -409,6 +410,81 @@ describe('restart grant on a chosen reset', () => {
     expect(gave.grant).toBe(keep.grant);
     expect(gave.cash).toBe(keep.cash - gave.given);
   }, 60_000);
+});
+
+describe('taxes before the owner is paid', () => {
+  /** A company with a cash profit of this much since the last week closed. Nothing is booked for its tax yet. */
+  const earned = (profit: number, after = 0) => {
+    const g = newGame(1);
+    if (after) advance(g, after);
+    post(g.ledger, { cash: profit, revenue: -profit }, g.cf, 'operating');
+    g.tax.ytdPretax += profit;
+    return g;
+  };
+  const owed = (g: GameState) => Math.round(Math.max(0, g.tax.ytdPretax) * K.corpTaxRate);
+
+  it('keeps what the company owes in tax out of a dividend, whether booked yet, billed or lent', () => {
+    const g = earned(400_000_00), tax = owed(g);
+    expect(tax).toBe(100_000_00);
+    expect(taxOwedNow(g)).toBe(tax);
+    const room = g.ledger.cash - tax;
+    expect(dividendPreview(g, g.ledger.cash)).toMatchObject({ most: room, taxOwed: tax, limit: expect.stringMatching(/less cash than the \$100,000 of tax/) });
+    expect(payDividend(g, room + 1)).toMatch(/tax the company owes/);
+    expect(payDividend(g, room)).toBeNull();
+    expect(g.ledger.cash).toBe(tax);
+    assertBalanced(g.ledger);
+    const h = newGame(1);
+    post(h.ledger, { incomeTax: 50_000_00, taxesDuePriorYear: -20_000_00, taxLoan: -30_000_00 });
+    expect(payDividend(h, h.ledger.cash - 50_000_00 + 1)).toMatch(/\$50,000 of tax/);
+    expect(payDividend(h, h.ledger.cash - 50_000_00)).toBeNull();
+    // No tax owed: all the cash may go, as before.
+    const free = newGame(1);
+    expect(dividendPreview(free, 0)).toMatchObject({ most: free.ledger.cash, limit: null, taxOwed: 0 });
+    expect(payDividend(free, free.ledger.cash)).toBeNull();
+  });
+
+  it('taxes profit of the week in progress at a reset, before the founder is paid', () => {
+    const g = earned(400_000_00), cash = g.ledger.cash, p = resetPreview(g), taxes = g.gov!.taxesReceived;
+    expect(p).toMatchObject({ unbookedTax: 100_000_00, debts: 100_000_00, proceeds: cash - 100_000_00, shortfall: 0 });
+    expect(resetView(g).owed.taxesAndInterest).toBe(100_000_00);
+    expect(resetCompany(g, { injection: 0 })).toBeNull();
+    expect(g.gov!.taxesReceived).toBe(taxes + 100_000_00 + p.tax);
+    expect(g.tax).toMatchObject({ ytdPretax: 0, ytdAccrued: 0 });
+    assertBalanced(g.ledger);
+  });
+
+  it('gives back tax already booked when the week has lost money since, and changes nothing for a loss or a break-even', () => {
+    const g = earned(400_000_00);
+    post(g.ledger, { incomeTax: 100_000_00, taxesPayable: -100_000_00 });
+    g.tax.ytdAccrued = 100_000_00;
+    expect(resetPreview(g)).toMatchObject({ unbookedTax: 0, debts: 100_000_00 });
+    g.tax.ytdPretax -= 200_000_00;
+    expect(resetPreview(g)).toMatchObject({ unbookedTax: -50_000_00, debts: 50_000_00 });
+    const was = g.gov!.taxesReceived, p = resetPreview(g);
+    expect(resetCompany(g)).toBeNull();
+    expect(g.gov!.taxesReceived).toBe(was + 50_000_00 + p.tax);
+    for (const loss of [0, -300_000_00]) {
+      const h = newGame(1);
+      h.tax.ytdPretax = loss;
+      expect(Object.is(resetPreview(h).unbookedTax, 0)).toBe(true);
+      expect(resetPreview(h).debts).toBe(0);
+    }
+  });
+
+  it('never stops a failed company or a wipe: tax it cannot pay is written off', () => {
+    const broke = () => { const g = earned(400_000_00), c = g.ledger.cash - 30_000_00; post(g.ledger, { disposal: c, cash: -c }, g.cf, 'operating'); return g; };
+    const a = broke(), was = a.gov!.taxesReceived;
+    expect(resetPreview(a, 0, {}, true)).toMatchObject({ unbookedTax: 100_000_00, shortfall: 70_000_00, proceeds: 0 });
+    windUpPlayer(a);
+    expect(a.gov!.taxesReceived - was).toBe(30_000_00);
+    assertBalanced(a.ledger);
+    advance(a, 2);
+    const b = broke(), had = b.gov!.taxesReceived;
+    startAgain(b);
+    expect(b.gov!.taxesReceived - had).toBeGreaterThanOrEqual(30_000_00);
+    assertBalanced(b.ledger);
+    advance(b, 2);
+  });
 });
 
 describe('failing on purpose', () => {

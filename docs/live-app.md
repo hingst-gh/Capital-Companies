@@ -28,13 +28,32 @@ so make the world in a throwaway test. What does not last (a course, a survey, a
 
 **Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
 be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
-company, and the page asks for a name and founds one. To hand it the test company instead:
+company, and the page asks for a name and founds one (`POST /join`, see "Joining the world"). To hand it the test company instead:
 
 ```sql
 -- the founder's old test account first, as a founder has one account
 update game.accounts set world_id = null, founder_id = null where founder_id = 'f1';
 update game.accounts set world_id = 1, founder_id = 'f1' where id = (select id from auth."user" where email = 'you@example.com');
 ```
+
+## Joining the world
+
+`POST /join` with `{"name": "..."}` works at any time, for an account without a company.
+
+- **While the week is open** the company is there at once: `{ companyId, name, week }`, where `week` is the first week it takes part in.
+- **From the cutoff until the week is published, and while a week is held**, the request is taken and kept: `{ waiting: true, name, opensAt }`. `opensAt`
+  is the time announced for the new week, the same as `resolvesAt` of `GET /clock`; it is null while a week is held, and can have passed when the tick
+  job is late. The tick job founds the company in the transaction that publishes the week, in the order people asked. The first days count from then.
+- Sent again while waiting, the answer is the same and **the first name stays**, also when another was sent. (A name that is no name is still `bad_name`.)
+- The name is kept from that moment: other joins, and orders to rename a company, get `name_taken`. So does a join that asks for the name a waiting
+  rename is about to take. If a name is gone after all when the company opens, a number is added to it (`Ann & Co 2`).
+- The refusals are `bad_name`, `name_taken`, `already_playing` and, when the engine fails, `order_failed`.
+
+`GET /me` of a waiting account has status 200 and only `{ joining: { name, opensAt } }`, without `view`. An account with neither a company nor a request still
+gets 409 `no_company`. Once the company is open it is the page every player gets.
+
+`GET /info` has `start: { ownCash, forCourses }` in cents, what a founder begins with and the part of it that stays out of the company for courses, and
+`freezeAfterDays`, the days without its player after which a company is frozen. Both are there without a world too.
 
 ## Landing and sign-in
 
@@ -73,11 +92,12 @@ fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` 
 
 **Naming the company** (`door/Join.tsx`, its rules and words in `door/join.ts`). An account without a company gets this page. The back button signs out.
 It checks only the length of the name; the server judges the rest. Signed in as a test account it also has a button for `POST /dev/claim`.
-The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. **The server does not send it yet**, so the page shows dashes.
+The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes. Nothing reads `freezeAfterDays` yet.
 
 **The wait** (`door/SettingUp.tsx`). While a week is resolved, `POST /join` answers `{ waiting: true, name, opensAt }`, and `GET /me` then
 `{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
 four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
+The page does not show `opensAt` yet, so nothing on it says how long the wait is, or that a week is held.
 
 **A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
 
@@ -92,8 +112,8 @@ session, and a line on the Brief opens it again. After the press the view has `c
 `company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
 left out.
 
-`tests/liveJoin.test.ts` covers all of it. **Waiting on the server:** the waiting answer, `/rejoin` and the details of a freeze. Until then a
-join during that time is refused with the server's sentence, and a freeze is of the `old` kind.
+`tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
+details of a freeze. Until then a freeze is of the `old` kind.
 
 ## What the owner sets up for sign-in
 

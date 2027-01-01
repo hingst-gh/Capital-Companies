@@ -210,7 +210,16 @@ describe('standing still', () => {
     freeze(s);
     week(s); week(twin);
     for (const k of ['lanes', 'terminals', 'cityTerminals', 'public'] as const) expect(s.haul!.last![k], k).toBe(twin.haul!.last![k]);
-    week(s, 79);
+    // From then on the two worlds drift apart a little: a founder's shares are sold, and nobody draws its land, people and prices. The room never does, and nor do fees by much.
+    const own = (w: GameState): number => [...Object.values(w.laneFees ?? {}), ...E.terminalsOf(w).map((t) => t.last?.fee ?? 0)].reduce((a, x) => a + x, 0), room = (w: GameState): number[] => [...E.lanesOf(w).map((l) => l.level), ...E.terminalsOf(w).map(E.roomOfTerminal)];
+    const paid = (w: GameState): number => w.haul!.last!.lanes + w.haul!.last!.terminals, sums = [0, 0];
+    for (let i = 0; i < 79; i++) {
+      week(s); week(twin);
+      expect(room(s)).toEqual(room(twin));
+      expect(Math.abs(paid(s) / paid(twin) - 1)).toBeLessThan(0.01);
+      sums[0] += own(s); sums[1] += own(twin);
+    }
+    expect(Math.abs(sums[0] / sums[1] - 1)).toBeLessThan(0.001);
     expect(E.lanesOf(s).length + E.terminalsOf(s).length).toBe(3);
     expect(E.terminalsOf(s).every((t) => (t.last?.wages ?? 0) > 0)).toBe(true);
   });

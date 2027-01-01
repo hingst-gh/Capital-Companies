@@ -28,7 +28,7 @@ describe('the name', () => {
     expect(joinRefusal(new LiveError('name_taken', 'A company has that name.'))).toEqual({ text: 'Another company has that name.', name: true });
     expect(joinRefusal(new LiveError('already_playing', 'You have a company already.'))).toBeNull();
     expect(joinRefusal(new LiveError('offline', 'The game cannot be reached.'))).toEqual({ text: 'The game cannot be reached.', name: false });
-    expect(joinRefusal(new LiveError('joining_paused', 'Wait for the week.', { reopensAt: at(0) }))).toEqual({ text: 'Wait for the week.', name: false });
+    expect(joinRefusal(new LiveError('market_paused', 'Wait for the week.', { reopensAt: at(0) }))).toEqual({ text: 'Wait for the week.', name: false });
     expect(joinRefusal(new TypeError('x'))).toMatchObject({ name: false });
   });
 });

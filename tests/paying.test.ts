@@ -73,12 +73,17 @@ const ORDERS: Record<string, (s: GameState, o?: Paying) => string | null> = {
   payTaxes: (s, o) => { if (!s.ledger.taxesDuePriorYear) throw new Error('no tax to pay'); return E.payTaxes(s, o); },
   callBond: (s, o) => E.callBond(s, E.bondsOf(s)[0].id, o),
   buyback: (s, o) => E.buyback(s, 1000 * SHARE, 0.2, o),
+  unlistMachines: (s, o) => E.unlistMachines(s, s.usedMachines![0].id, s.facilities.at(-1)!.id, o),
   buyShares: (s, o) => E.buyShares(s, QUIET, 2, { confirmTakeover: true, ...o }),
 };
 const start = (name: string): GameState => {
   const s = copy(world);
   if (name === 'payTaxes') E.post(s.ledger, { incomeTax: 50_000_00, taxesDuePriorYear: -50_000_00 });
   if (name === 'surveyLand' || name === 'takeListed') expect(E.reviewSurvey(s)).toBeNull(); // passes the finds on, which costs nothing
+  if (name === 'unlistMachines') { // only the freight to another city costs anything
+    expect(E.build(s, 'M17', 1, { tenure: 'rent' })).toBeNull(); s.facilities.at(-1)!.buildTicksLeft = 0;
+    expect(E.listMachines(s, at(s, 'M17'), 1)).toBeNull();
+  }
   if (name === 'buyOffer') {
     const c = s.rivals![0];
     expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull();

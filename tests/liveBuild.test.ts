@@ -6,10 +6,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { setCatalog } from '../src/live/catalog.ts';
+import { costShareOf } from '../src/data/features.ts';
+import { addedShare, setCatalog } from '../src/live/catalog.ts';
 import type { Item } from '../src/live/consequences.ts';
 import { equipNow, loadJobs, saveJobs } from '../src/live/equip.ts';
 import { pct, usd } from '../src/live/format.ts';
+import { placeOf } from '../src/live/notice.ts';
 import { orderText, remember } from '../src/live/orders.ts';
 import * as P from '../src/live/physical.ts';
 import { effect, gateOf, payOf, preview } from '../src/live/preview.ts';
@@ -185,14 +187,35 @@ describe('what is done to a building', () => {
     const f = siteOf(rich, 'F18'), m = does(rich, 'divest', { id: f.id }), items = P.divestLines(m, f, null); expect(m.refusal).toBeNull();
     sound(items); expect(line(items, 'It pays')).toBe(usd(f.costs.sale)); expect(m.after!.companyCash! - m.before.companyCash!).toBe(f.costs.sale);
     expect(line(P.divestLines(null, { ...f, count: 10 }, 5), 'Sold')).toBe('5 of 10 buildings');
-    const g = siteOf(rich, 'M17'), sale = does(rich, 'sellMachine', { id: g.id }); expect(sale.refusal).toBeNull(); sound(P.sellMachineLines(sale, g)); expect(sale.after!.companyCash! - sale.before.companyCash!).toBe(g.machines!.resale);
+    const g = siteOf(rich, 'M17'), sale = does(rich, 'sellMachine', { id: g.id }); expect(sale.refusal).toBeNull(); expect(sale.after!.companyCash! - sale.before.companyCash!).toBe(g.machines!.resale);
+  });
+  it('what an upgrade adds to an expansion, as it is for the building in view', () => {
+    for (const f of v.me.facilities) for (const id of ['dedicatedLine', 'computerization'] as const) expect(addedShare(id, f.recipe)).toBe(costShareOf(id, f.recipe));
+    const shop = siteOf(rich, 'F18'); expect(line(P.upgradeLines(null, shop, 'dedicatedLine', null, 0), 'Added to the price')).toBe('18%');
+    if ('dedicatedLine' in shop.costs.features) expect(inside(createElement(Ops, { v, site: shop.id }))).toContain('adds 18% to each expansion');
+  });
+  it('selling machines out of it, and those on the market', () => {
+    const s = E.cloneWorld(rich), f = s.facilities.find((x) => x.recipe === 'M17')!;
+    f.machines = [{ n: 2.4, q: 50 }, { n: 1, q: 33.3 }]; E.poolMachines(f);
+    for (const n of [1, 2, 3, 4]) { const e = E.machineSale(s, f, n), c = P.sellOffer(siteOf(s, 'M17').machines!.groups, n); expect([c.ask, c.tradeIn]).toEqual([e.market, e.dealer]); expect([c.n, c.quality]).toEqual([expect.closeTo(e.n, 2), expect.closeTo(e.quality, 0)]); }
+    expect(P.sellOffer([], 1)).toMatchObject({ n: 0, ask: null }); expect(P.sellOffer([{ n: 1, q: 50, ratedHours: 1, tradeIn: 5 } as never], 1)).toMatchObject({ ask: null, tradeIn: 5 }); // an older server
+    expect(E.listMachines(s, f.id, 2)).toBeNull(); s.tick += 13; E.usedNotes(s);
+    const view = plain(playerView(s)), all = view.me.usedMachines, x = all[0], note = view.me.notices.find((e) => e.listing === x.id)!;
+    expect(placeOf(view, note)).toEqual({ ops: 'STOCK', chosen: `used:${x.id}` });
+    const sale = does(s, 'sellListedNow', { listing: x.id }); expect(sale.after!.companyCash! - sale.before.companyCash!).toBe(x.tradeIn); sound(P.sellListedLines(sale, x));
+    const back = does(s, 'unlistMachines', { listing: x.id, id: x.into[0].id }); expect(back.refusal).toBeNull(); expect(back.before.companyCash! - back.after!.companyCash!).toBe(x.into[0].freight); sound(P.takeBackLines(back, x.into[0], 0));
+    for (const take of [true, false]) { const html = inside(createElement(SiteWindow, { v: view, f: siteOf(s, 'M17'), act: { do: 'listed', listing: x.id, take }, onClose: () => {} })); expect(html).not.toMatch(/NaN|undefined|\[object|—/); expect(confirmOf(html)).toContain('disabled'); }
+    const sell = inside(createElement(SiteWindow, { v: view, f: siteOf(s, 'M17'), act: { do: 'sellMachine' }, onClose: () => {} }));
+    for (const t of ['LIST ON THE MARKET', 'sells when a buyer takes it', 'SELL NOW', '30% less, paid at once']) expect(sell).toContain(t);
+    const stock = inside(createElement(Ops, { v: view, start: 'STOCK' })), none = inside(createElement(Ops, { v, start: 'STOCK' }));
+    expect(stock).toContain('Listed machines'); expect(stock).toContain('listed 13 wk'); expect(none).not.toContain('Listed machines');
   });
   it('a new deposit replaces the old one, better or worse', () => {
     const f = siteOf(rich, 'M1'), m = does(rich, 'prospect', { id: f.id }), items = P.searchLines(m, f, 0, v.market.finds.M1); expect(m.refusal).toBeNull();
     sound(items); expect(line(items, 'The search costs')).toBe(usd(f.costs.search)); expect(text(items)).toContain('better or worse');
   });
   it('a window for each, off until the server has answered', () => {
-    for (const act of [{ do: 'expand' }, { do: 'automate' }, { do: 'search' }, { do: 'sellMachine' }, { do: 'divest' }, { do: 'add', upgrade: 'computerization' }, { do: 'remove', upgrade: 'shipHome' }] as const) {
+    for (const act of [{ do: 'expand' }, { do: 'automate' }, { do: 'search' }, { do: 'divest' }, { do: 'add', upgrade: 'computerization' }, { do: 'remove', upgrade: 'shipHome' }] as const) {
       const html = inside(createElement(SiteWindow, { v, f: siteOf(rich, act.do === 'search' ? 'M1' : 'M17'), act, onClose: () => {} }));
       expect(html, act.do).not.toMatch(/NaN|undefined|\[object/); expect(confirmOf(html), act.do).toContain('disabled'); expect(html).toContain('CANCEL');
     }

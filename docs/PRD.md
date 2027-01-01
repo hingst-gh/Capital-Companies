@@ -262,7 +262,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
 - Pay follows one of three stances: budget, standard or elite.
 - Automation has a limited number of levels, and each cuts the hours of work a unit takes.
-- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats.
+- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 5% for a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
 
 ### Changing what a building makes
 

@@ -11,7 +11,7 @@ import { D, F, GRADE_NAMES, MAX_SHARES, SHARE, onCurve, termsOf } from '../data/
 import { blockedGrowth, bondsIssuedBy, dividendRefusal, portfolioOf, quarterCoupon, shareholders, shareOf, splitAmong } from './bonds.ts';
 import { absenceBook, governmentSold, holdByGovernment } from './absence.ts';
 import type { CapitalBook, Listing } from './capital.ts';
-import { blockCost, countOf, heldBondsWorth, siteWorth } from './company.ts';
+import { blockCost, countOf, heldBondsWorth, siteWorth, stockWorth } from './company.ts';
 import { computerRun, keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
 import { equity, netIncome, post } from './ledger.ts';
 import { callOwners } from './owners.ts';
@@ -52,7 +52,7 @@ function cycleReturn(c: GameState, op: number, x: Listing | undefined): number {
  * the value by exactly what it pays.
  */
 export function equityValue(c: GameState, x = listingOf(c)): number {
-  const l = c.ledger, op = siteWorth(c) + l.inventory, asked = termsOf(marketGrade(c)).returnBp / 10000;
+  const l = c.ledger, op = siteWorth(c) + stockWorth(c), asked = termsOf(marketGrade(c)).returnBp / 10000;
   const t = working(c, F.scoreWeeks), weeks = t.toTick - t.fromTick;
   const profit = op <= 0 ? 0 : c.ai ? cycleReturn(c, op, x) * op : yearEbit(c, t, true) * (1 - K.corpTaxRate);
   const earnings = Math.min(F.capMultipleMax * op, Math.max(0, profit / asked));

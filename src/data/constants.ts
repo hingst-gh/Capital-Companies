@@ -163,6 +163,8 @@ export const K = {
   defaultUpkeep: 1,
   /** What a dealer keeps when a machine is traded in or sold: the rest of its market value at its quality is paid. */
   machineTradeInFee: 0.3,
+  /** Machines a player has put on the market: weeks without selling out before the COO offers the instant sale (13 weeks are a little over three days). */
+  usedMachines: { nudgeTicks: 13 },
   /** A new building replaces machines that fall under this quality, when it can buy better within its limits. 0 = never. */
   machineReplaceBelow: 30,
   /** A machine this close to worn out raises a warning. At zero it expires and leaves the building. */

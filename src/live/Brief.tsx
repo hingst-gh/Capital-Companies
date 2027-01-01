@@ -1,5 +1,5 @@
 /** The executive brief, from the player's view alone. Laid out as in the sandbox (`src/app/App.tsx`, Brief). */
-import { MONTHS, bare, one, pct, short } from './format.ts';
+import { MONTHS, bare, one, pct, short, usd } from './format.ts';
 import { BriefTables } from './BriefTables.tsx';
 import { useDesktop } from './desktop.ts';
 import { aboutAutoCredit } from './notice.ts';
@@ -65,7 +65,7 @@ export function Brief({ v, prefs, setPrefs, open, openSite }: { v: PlayerView; p
         {notices.map((e, n) => (
           <button key={n} className="xrow whole" onClick={() => open?.(e)}>
             <Badge role={e.role} />
-            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{prefs.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}</span>
+            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{prefs.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}{e.listing !== undefined && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Sell them now for {usd(e.amount ?? null)}</span>}</span>
             <span className={'mono ' + (e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : '')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{e.amount !== undefined ? bare(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</span>
             <Chev />
           </button>

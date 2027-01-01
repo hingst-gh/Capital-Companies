@@ -4,7 +4,7 @@ import type { PlayerView } from './types.ts';
 
 export type Notice = PlayerView['me']['notices'][number];
 /** `row` is the row of FUNDING that is open first. */
-export type Place = Exclude<Jump, { fin: unknown }> | { fin: 'FUNDING' | 'TAX'; row?: string };
+export type Place = Exclude<Jump, { fin: unknown }> | { fin: 'FUNDING' | 'TAX'; row?: string } | { ops: 'STOCK'; chosen: string };
 
 /** Lines whose fix is the limit on what automations may borrow. */
 export const aboutAutoCredit = (e: Notice): boolean => e.role === 'CFO' && /^(Buying cut|Automations have used)/.test(e.text);
@@ -14,6 +14,7 @@ const aboutStock = (e: Notice): boolean => /^(Starting stock targets set|Ran out
 const aboutLand = (e: Notice): boolean => /^(Survey (found|of|finds)|Idle |The city took back)/.test(e.text);
 
 export function placeOf(v: PlayerView, e: Notice): Place {
+  if (e.listing !== undefined) return { ops: 'STOCK', chosen: `used:${e.listing}` };
   if (e.facilityId !== undefined && v.me.facilities.some((f) => f.id === e.facilityId)) return { site: e.facilityId };
   if (aboutAutoCredit(e)) return { fin: 'FUNDING', row: 'auto' };
   if (aboutStock(e)) return { ops: 'STOCK' };

@@ -1,6 +1,6 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { FEATURES, FEATURE_RULES, RESTAURANTS } from '../data/features.ts';
+import { FEATURES, FEATURE_RULES, RESTAURANTS, costShareOf } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isStore } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt } from '../data/constants.ts';
@@ -8,10 +8,10 @@ import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf } from '..
 import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf };
-import { dateOf } from './ledger.ts';
+import { dateOf, valueOf } from './ledger.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, runningOf, worldOf } from './realm.ts';
-import type { Facility, GameState, Tenure } from './state.ts';
+import type { Facility, GameState, Tenure, UsedMachines } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
@@ -68,12 +68,12 @@ export function featureFits(recipe: ProductId, id: FeatureId): boolean {
 }
 /** Cost shares of the upgrades a building holds, being taken out or not. */
 export function featureShare(f: Facility): number {
-  return (f.features ?? []).reduce((a, x) => a + (x.leaving ? 0 : FEATURES[x.id].costShare), 0);
+  return (f.features ?? []).reduce((a, x) => a + (x.leaving ? 0 : costShareOf(x.id, f.recipe)), 0);
 }
 /** What an upgrade costs this building today: its share of the shell at the building's level, counted with its land so that land prices do not move it. */
 export function featureCost(s: GameState, f: Facility, id: FeatureId): number {
   const k = Math.max(1, s.facilities.indexOf(f) + 1);
-  return Math.round((shellCost(f.recipe, f.level, k) + landRef(f.recipe) * f.level) * FEATURES[id].costShare);
+  return Math.round((shellCost(f.recipe, f.level, k) + landRef(f.recipe) * f.level) * costShareOf(id, f.recipe));
 }
 /** Machines a building has room for. */
 export function machineRoom(f: Facility): number {
@@ -176,10 +176,32 @@ export function wearMachines(f: Facility, util: number): void {
  */
 export function tradeInValue(s: GameState, f: Facility, q: number): number {
   if (q <= K.machineBrokenQ) return 0;
-  const oem = RECIPES[f.recipe].maintenanceOemId;
-  const ref = RECIPES[oem].referenceUnitPriceCents;
-  const unit = Math.min(priceOf(s, oem), ref * K.importMarkup) * qualityMult(oem, q);
-  return Math.round(unitsPerMachine(f.recipe, f.level) * unit * (1 - K.machineTradeInFee));
+  return Math.round(unitsPerMachine(f.recipe, f.level) * machineWorth(s, RECIPES[f.recipe].maintenanceOemId, q) * (1 - K.machineTradeInFee));
+}
+/** The market's price for one unit of a machine product at a quality, in (fractional) cents: what a used one is offered at, and what a dealer's price is worked out from. */
+export function machineWorth(s: GameState, product: ProductId, q: number): number {
+  return Math.min(priceOf(s, product), RECIPES[product].referenceUnitPriceCents * K.importMarkup) * qualityMult(product, q);
+}
+/** What one machine of a building's would be offered at on the market. */
+export function machineAsk(s: GameState, f: Facility, q: number): number {
+  return valueOf(Math.max(1, Math.round(unitsPerMachine(f.recipe, f.level) * 1000)), usedAsk(s, RECIPES[f.recipe].maintenanceOemId, q));
+}
+/** The asking price for a unit of used machines, in whole cents. */
+export const usedAsk = (s: GameState, product: ProductId, q: number): number => Math.max(1, Math.round(machineWorth(s, product, q)));
+/** What a dealer pays at once for what is left of machines on the market. */
+export function usedTradeIn(s: GameState, x: UsedMachines): number {
+  return x.q <= K.machineBrokenQ ? 0 : Math.round((x.units / 1000) * machineWorth(s, x.product, x.q) * (1 - K.machineTradeInFee));
+}
+/**
+ * A company's stock as lenders and investors count it: goods at cost, and machines on the market as they count them in a building (`marketValue`):
+ * at the dealer's price and never at more than was paid. So nobody is worth more for listing machines.
+ */
+export function stockWorth(s: GameState): number { return s.ledger.inventory + (s.usedMachines ?? []).reduce((a, x) => a + usedFloor(s, x) - x.cost, 0); }
+const usedFloor = (s: GameState, x: UsedMachines): number => Math.min(x.cost + x.dep, usedTradeIn(s, x));
+/** What winding a player's company up brings in for its stock: goods at a share of their cost, and machines on the market what they would have in their building. */
+export function stockClearance(s: GameState, failed = false): number {
+  const used = s.usedMachines ?? [], listed = used.reduce((a, x) => a + x.cost, 0), machines = used.reduce((a, x) => a + usedFloor(s, x), 0);
+  return Math.round((s.ledger.inventory - listed) * K.resetInventoryFloor) + Math.round(machines * K.resetAssetFloor * (failed ? F.distressFactor : 1));
 }
 /** The quality under which this building trades its machines in. */
 export function replaceBelowOf(f: Facility): number { return f.replaceBelowQ ?? K.machineReplaceBelow; }
@@ -515,7 +537,7 @@ function ownHeldBonds(s: GameState): number {
 }
 /** capital-markets: the borrowing limit before the credit rating moves it (the limit of a BBB company). */
 export function borrowingBase(s: GameState): number {
-  return K.ltvPpe * siteWorth(s) + K.ltvInventory * s.ledger.inventory + F.heldBondLtv * Math.max(0, ownHeldBonds(s)); // capital-markets: the last one
+  return K.ltvPpe * siteWorth(s) + K.ltvInventory * stockWorth(s) + F.heldBondLtv * Math.max(0, ownHeldBonds(s)); // capital-markets: the last one
 }
 export function creditLimit(s: GameState): number {
   return Math.max(0, Math.round(ltvMult(s.credit?.grade) * borrowingBase(s))); // capital-markets: scaled by the rating
@@ -529,7 +551,7 @@ export function creditAvailable(s: GameState): number {
 }
 /** capital-markets: what lenders count as the company's assets: buildings at what they would fetch, stock and cash. */
 export function creditAssets(s: GameState): number {
-  return siteWorth(s) + s.ledger.inventory + Math.max(0, s.ledger.cash) + Math.max(0, ownHeldBonds(s));
+  return siteWorth(s) + stockWorth(s) + Math.max(0, s.ledger.cash) + Math.max(0, ownHeldBonds(s));
 }
 /** capital-markets: how far the credit line, bonds, takeover loan and absence loan together are below the most the rating allows. Negative when over it. */
 export function debtRoom(s: GameState): number {
@@ -707,7 +729,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const lot = s.ai ? null : quoteLand(s, city, district, need, extraSite ? need - held : 0);
   const land = lot && tenure === 'buy' ? lot.cost : 0, rent = !lot ? blockRent(s, recipe, level, city) : tenure === 'rent' ? lot.weekly : 0;
   const capex = (s.ai ? blockCost(recipe, level, kth) : shellCost(recipe, level, kth, district) + machines + land) + automation * automationCost(recipe, level)
-    + (site.dedicated ? Math.round((shellCost(recipe, level, kth) + landRef(recipe) * level) * FEATURES.dedicatedLine.costShare) : 0);
+    + (site.dedicated ? Math.round((shellCost(recipe, level, kth) + landRef(recipe) * level) * costShareOf('dedicatedLine', recipe)) : 0);
   // The shell is written down over twenty years, the machines on their own five-year clock. Land is not written down.
   const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines - land) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;

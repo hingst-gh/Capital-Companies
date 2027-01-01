@@ -32,7 +32,7 @@ import type { GameState } from './state.ts';
 import { ensureCapital } from './capital.ts';
 import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
-import { clearance, complexity, countOf, headcount } from './company.ts';
+import { clearance, complexity, countOf, headcount, stockClearance } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { SPANS, baseCap, founderOf, newRun, tuitionPaid } from './skills.ts';
 import type { Spans } from './skills.ts';
@@ -181,7 +181,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const fo = founderOf(s);
   const l = s.ledger;
   const { total: assets, land } = clearance(s, forced);
-  const stock = Math.round(l.inventory * K.resetInventoryFloor);
+  const stock = stockClearance(s, forced);
   const cash = l.cash;
   const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
@@ -257,7 +257,7 @@ function emptyCompany(s: GameState): void {
   s.surveys = [];
   delete s.laneFees; delete s.hauled; delete s.haulPlan;
   recountLand(s);
-  s.inv = {}; s.invAt = {}; s.wip = {};
+  s.inv = {}; s.invAt = {}; s.wip = {}; delete s.usedMachines;
   s.policy = {}; s.flows = {};
   s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 };
   s.taxLoan = { ticksLeft: 0, rate: 0 };

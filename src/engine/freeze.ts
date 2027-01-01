@@ -261,6 +261,7 @@ export function frozenWeek(run: StillRun, tick: number): void {
   surveyStep(c);
   if (c.absence) c.absence.finds += (w.nextListedId ?? 1) - listed;
   for (const p of c.plots ?? []) p.since++;
+  for (const x of c.usedMachines ?? []) x.since++; // they are off the market meanwhile
   // What keeps its lanes, ports and airfields working for the others. Running costs of a lane and upkeep of a terminal went off with the fees.
   let wages = 0;
   for (const t of terminalsOf(c)) { const w = terminalWages(t); wages += w; if (t.last) t.last.wages = w; }

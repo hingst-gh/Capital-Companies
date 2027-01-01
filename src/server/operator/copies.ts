@@ -2,11 +2,13 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Queryable } from '../../db/client.ts';
-import { readWorld, writeWorld } from '../../db/worldRows.ts';
+import { fromRows, readWorld, writeWorld } from '../../db/worldRows.ts';
 import { humansOf } from '../../engine/realm.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
+import { rebalanceOf, startRebalance } from '../tick/rebalance.ts';
+import type { Running } from '../tick/rebalance.ts';
 import { MIN_LEAD_MS, nextTimes, WEEK_MS } from '../tick/run.ts';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -18,7 +20,7 @@ const PAST_ORDERS = 100;
 const FORMAT = 1;
 /** Every value is what the database gives as text, so that nothing is rounded on the way. */
 type Row = Record<string, string | number | boolean | null>;
-interface Packed { format: number; world: { tick: number; schema: number; text: string; hash: string; engineSha: string | null }; companies: Row[]; founders: Row[]; ticks: Row[]; orders: Row[]; accounts: Row[] }
+interface Packed { format: number; world: { tick: number; schema: number; text: string; hash: string; engineSha: string | null }; companies: Row[]; founders: Row[]; ticks: Row[]; orders: Row[]; accounts: Row[]; /** The rebalance that was under way. */ rebalance?: Running }
 
 /** The columns of each table as they go into a copy, with the type they come back as. */
 const COLUMNS = {
@@ -63,6 +65,8 @@ export async function saveCopy(q: Queryable, worldId: number, name: string, reas
     orders: await read(q, 'orders', worldId, `and (status = 'queued' or created is not null or seq in (select seq from (select seq, row_number() over (partition by founder_id order by seq desc) as n from game.orders where world_id = $1 and status <> 'queued') x where n <= ${PAST_ORDERS})) order by seq`),
     accounts: await read(q, 'accounts', worldId, 'order by id'),
   };
+  const rebalance = await rebalanceOf(q, worldId);
+  if (rebalance) packed.rebalance = rebalance;
   const text = JSON.stringify(packed), data = gzipSync(text);
   await q.query(
     `insert into game.world_copies (world_id, name, saved_at, reason, tick, schema_no, engine_sha, world_hash, text_bytes, sha256, data) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -78,6 +82,16 @@ async function unpack(q: Queryable, worldId: number, name: string): Promise<Pack
   const packed = JSON.parse(text) as Packed;
   if (packed.format !== FORMAT) throw new Error(`The copy ${name} was made by another version of this command`);
   return packed;
+}
+
+/** The world in a copy, brought up to date. Nothing is put back. */
+export async function worldOfCopy(q: Queryable, worldId: number, name: string): Promise<GameState> {
+  const p = await unpack(q, worldId, name), active = p.companies.filter((c) => c.status === 'active'), ids = new Set(active.map((c) => c.id));
+  const part = (r: Row): { id: string; text: string; hash: string } => ({ id: r.id as string, text: r.state as string, hash: r.hash as string });
+  return fromRows({
+    world: p.world, companies: active.map((c) => ({ ...part(c), founderId: c.founder_id as string | null, kind: c.kind as 'human' | 'computer', name: c.name as string })),
+    founders: p.founders.filter((f) => ids.has(f.company_id)).map((f) => ({ ...part(f), companyId: f.company_id as string })),
+  });
 }
 
 /** What today's accounts have in common with a copy. */
@@ -117,7 +131,7 @@ export async function openTimes(q: Queryable, worldId: number, at: Date): Promis
 }
 /** Empties a world down to its own row, which keeps its version: whoever has read the world sees that it has changed. */
 export async function clearWorld(q: Queryable, worldId: number): Promise<number> {
-  for (const table of ['orders', 'founders', 'companies', 'ticks', 'snapshots']) await q.query(`delete from game.${table} where world_id = $1`, [worldId]);
+  for (const table of ['orders', 'founders', 'companies', 'ticks', 'snapshots', 'rebalances']) await q.query(`delete from game.${table} where world_id = $1`, [worldId]);
   return (await q.query<{ version: number }>('select version from game.worlds where id = $1', [worldId]))[0].version;
 }
 export async function openWeek(q: Queryable, worldId: number, number: number, times: { cutoffAt: Date; resolvesAt: Date }): Promise<void> {
@@ -135,6 +149,7 @@ export async function restoreCopy(q: Queryable, worldId: number, name: string, p
   // Nobody is there to take an order back, and the company's player has not asked for anything.
   await put(q, 'orders', worldId, players === 'keep' ? p.orders : p.orders.map((o) => (o.status === 'queued' ? { ...o, status: 'cancelled' } : o)));
   await openWeek(q, worldId, p.world.tick + 1, times);
+  if (p.rebalance) await startRebalance(q, worldId, p.rebalance.plan, p.rebalance.weeks, p.rebalance.done);
   if (players === 'keep') {
     const kept = new Set([...ties.back, ...ties.waiting]), rows = p.accounts.filter((a) => kept.has(a.id as string)), cols = Object.entries(COLUMNS.accounts).filter(([c]) => c !== 'id');
     // When somebody was last here is true whatever the world is. The week they were last here is one of this world.

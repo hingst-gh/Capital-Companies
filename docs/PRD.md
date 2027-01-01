@@ -59,7 +59,7 @@ Both have the same five main tabs:
 
 ## 2. The five invariants
 
-[CLAUDE.md](../CLAUDE.md) sets five rules that every change to the engine has to keep. This is how the code holds them.
+[CLAUDE.md](../CLAUDE.md) sets the rules that every change to the engine has to keep. This is how the code holds them.
 
 1. **No random events.** There are no event cards or surprise disasters. Dice are thrown in one place only: what prospecting and land surveys find. Everything else follows from the state of the world, so the same world with the same orders gives the same week. Two other things look random and are not: cities are generated from the world's seed, and the order in which companies take their turn each week is worked out from the week and the company.
 2. **Double-entry books.** Every company's ledger is kept in whole cents. A journal entry that does not net to zero is refused, and every company's books are checked when its week closes. A second check covers the whole capital market: the shares, the bonds and the investors' cash. On the server, a week that fails a check is not published.
@@ -137,7 +137,7 @@ Both have the same five main tabs:
 - A founder can put money in at any time. In a public company that money buys new shares at their fair value.
 - Dividends in a public company go to every shareholder in proportion.
 - A dividend is refused when it would break a promise to lenders, or would pay out the government's restart grant.
-- **Not built:** the executive salary that CLAUDE.md lists as a way to take money out.
+- **Not built:** an executive salary as a way to take money out. The original spec had one.
 
 ## 6. Onboarding, skills and education
 

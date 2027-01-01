@@ -100,13 +100,19 @@ describe('what is private about another company', () => {
   });
 
   it.each(['listed', 'private'] as const)('is nowhere in the view of any player, when the company is %s', (how) => {
-    const later = midMonth();
-    // Today one person plays in a world. Once there can be more, each looks and each is looked at.
-    for (let a = 0; a < E.humansOf(played).length; a++) for (let i = 0; i < E.companiesOf(played).length; i++) {
-      if (E.companiesOf(played)[i] === E.humansOf(played)[a]) continue;
+    // A second person plays too. Each looks and each is looked at, with shares and bonds of their own.
+    const start = world();
+    expect(E.joinWorld(start, { name: 'Second Street' })).toEqual(expect.any(Object));
+    for (const c of E.humansOf(start)) expect(E.build(c, 'F18')).toBeNull();
+    E.advance(start, 6);
+    const later = start, third = E.computersOf(start)[3], people = E.humansOf(start).length, all = E.companiesOf(start).length;
+    expect([people, all]).toEqual([2, E.companiesOf(played).length + 1]);
+    for (const [n, c] of E.humansOf(start).entries()) { c.personal.cash += 1_000_000_00; expect(E.buyShares(c, E.keyOf(third), 1_000 * (n + 2))).toBeNull(); }
+    for (let a = 0; a < people; a++) for (let i = 0; i < all; i++) {
+      if (i === a) continue; // people come first in the list of companies
       const s = E.cloneWorld(later), asker = E.humansOf(s)[a], other = E.companiesOf(s)[i];
       listing(other).public = how === 'listed';
-      expect(plantAll(other).count).toBeGreaterThan(500);
+      expect(plantAll(other).count).toBeGreaterThan(other.ai || i === 0 ? 500 : 200); // a young company has less to hide
       const view = playerView(asker);
       expectClean(view);
       expectClean(opened(asker, other));

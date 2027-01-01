@@ -243,6 +243,8 @@ export const finishLines = (p: Figures<'finishNow'> | null, t: { kind: Target['k
 type Source = Figures<'sourceNow'>;
 /** What the whole of it found. */
 export function foundText(p: Source): string {
+  const open = p.lines.some((l) => l.got === null);
+  if (p.upTo) return `${open ? 'Some orders may not be filled. ' : ''}Sellers keep their stock to themselves, so some costs are the most it can be. You pay only for what you get. Nothing is bought until you confirm.`;
   const full = p.lines.filter((l) => (l.got ?? 0) >= (l.wanted ?? 0)).length;
   return `${!p.lines.length ? 'Nothing has to be bought.' : full === p.lines.length ? 'Found everything your buildings ask for, inside your buying rules.' : `Found ${full} of ${many(p.lines.length, 'order')} in full, inside your buying rules.`} Nothing is bought until you confirm.`;
 }
@@ -250,17 +252,17 @@ export const lackText = (p: Source): string => {
   const inputs = new Set(p.lines.filter((l) => l.facility === null).map((l) => l.product)).size, sites = new Set(p.lines.filter((l) => l.facility !== null).map((l) => l.facility)).size;
   return [(inputs > 0 || !sites) && `${many(inputs, 'input')} short`, sites > 0 && `machines for ${many(sites, 'building')}`].filter(Boolean).join(' · ');
 };
-export const sourceLabel = (p: Source | null): string => (p && !(p.total ?? 0) && p.batches.length ? 'START PRODUCTION' : p ? `BUY NOW · ${usd(p.total)}` : 'BUY NOW');
+export const sourceLabel = (p: Source | null): string => (p && !(p.total ?? 0) && p.batches.length ? 'START PRODUCTION' : p ? `BUY NOW · ${p.upTo ? 'UP TO ' : ''}${usd(p.total)}` : 'BUY NOW');
 /** `left`: the weeks of the welcome boost that are left. `part`: only what cash covers is bought. */
 export const sourceLines = (p: Source | null, left: number, part: boolean): Item[] => list(
-  { head: 'To pay' }, row('Goods', of(p, (x) => x.goods, usd)), row('Freight', of(p, (x) => x.freight, usd)), row('Extra for speed', left > 0 ? '$0 during the welcome boost' : of(p, (x) => x.premium, usd), { tone: left > 0 ? 'good' : undefined }), row('In all', of(p, (x) => x.total, usd), { kind: 'b' }),
-  part && row('the whole order would cost', of(p, (x) => x.fullCost, usd), { kind: 's' }), p && (p.creditUsed ?? 0) > 0 && row('of that, from the credit line', usd(p.creditUsed), { kind: 's', tone: 'amber' }),
-  row('Company cash', of(p, (x) => x.cashAfter, usd), { from: of(p, (x) => x.cash, usd) }), p && p.debtAfter !== p.debt && row('All debt', usd(p.debtAfter), { from: usd(p.debt), tone: 'amber' }),
+  { head: 'To pay' }, row('Goods', of(p, (x) => x.goods, usd)), row('Freight', of(p, (x) => x.freight, usd)), row('Extra for speed', left > 0 ? '$0 during the welcome boost' : of(p, (x) => x.premium, usd), { tone: left > 0 ? 'good' : undefined }), row(p?.upTo ? 'In all, at most' : 'In all', of(p, (x) => x.total, usd), { kind: 'b' }),
+  part && row(p?.upTo ? 'the whole order would cost at most' : 'the whole order would cost', of(p, (x) => x.fullCost, usd), { kind: 's' }), p && (p.creditUsed ?? 0) > 0 && row('of that, from the credit line', usd(p.creditUsed), { kind: 's', tone: 'amber' }),
+  row(p?.upTo ? 'Company cash, at least' : 'Company cash', of(p, (x) => x.cashAfter, usd), { from: of(p, (x) => x.cash, usd) }), p && p.debtAfter !== p.debt && row(p.upTo ? 'All debt, at most' : 'All debt', usd(p.debtAfter), { from: usd(p.debt), tone: 'amber' }),
   left > 0 ? row('Welcome boost left', many(left, 'week'), { tone: 'amber' }) : you('This uses up Source Now until it is ready again. Starting production alone does not.'),
 );
 /** Milli-units of a product, in words. */
 export const amount = (milli: number | null, id: string): string => `${qty(milli)} ${unitOf(id)}`;
-export const startItems = (p: Source): Item[] => p.batches.map((b) => row(`${buildingName(b.recipe)}, ${productName(b.recipe)}`, `${amount(b.units, b.recipe)} · Q${count(b.quality)} · ${price(b.unitCost)} a unit`));
+export const startItems = (p: Source): Item[] => p.batches.map((b) => row(`${buildingName(b.recipe)}, ${productName(b.recipe)}`, b.upTo ? `up to ${amount(b.units, b.recipe)}` : `${amount(b.units, b.recipe)} · Q${count(b.quality)} · ${price(b.unitCost)} a unit`));
 
 // --- starting over --------------------------------------------------------------------------
 export function wipeSteps(p: Figures<'wipe'> | null): [head: string, note: string][] {

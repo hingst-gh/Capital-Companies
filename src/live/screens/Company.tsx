@@ -275,17 +275,17 @@ export function StatementTab({ tab, st, s, b, ...taps }: { tab: Exclude<Tab, 'SU
 }
 
 // --- a company that is not listed -----------------------------------------------------------
-function Private({ v, c }: { v: PlayerView; c: Company }) {
-  const city = c.mainCity === null ? undefined : v.cities.find((x) => x.id === c.mainCity)?.name;
+function Private({ v, c: shown }: { v: PlayerView; c: Company }) {
+  // Others are told neither our home city nor what we sell. We are.
+  const mine = shown.id === v.me.company.id, c = mine ? { ...shown, ...v.me.about } : shown, city = c.mainCity === null ? undefined : v.cities.find((x) => x.id === c.mainCity)?.name;
   return (
     <>
       <Strip cells={[
         ['Industry', c.industry ? shortIndustry(c.industry) : 'none yet', c.unitShare ? many(Object.keys(c.unitShare).length, 'product') : ''], ['Age', c.ageWeeks === null ? '–' : `${c.ageWeeks} wk`, c.ageWeeks === null ? '' : `since ${monthYear(v.tick - c.ageWeeks + 1)}`],
-        ['City', city ?? 'none yet', 'home city'], ['Shares', 'Private', 'not listed'],
+        mine ? ['City', city ?? 'none yet', 'home city'] : c.rating ? ['Rating', c.rating.grade, 'has bonds', '', gradeTone(c.rating.grade)] : ['Books', 'Hidden', 'not published'], ['Shares', 'Private', 'not listed'],
       ]} />
       <div className="body">
-        {c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}
-        <ShareTable v={v} c={c} />
+        {mine && <>{c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}<ShareTable v={v} c={c} /></>}
         <p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them.</span></p>
       </div>
     </>

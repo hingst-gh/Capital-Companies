@@ -17,7 +17,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding, Trade } from './state.ts';
-import { isEquipment, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
+import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput, governmentBudget } from './economy.ts';
@@ -46,7 +46,7 @@ import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, world
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, usesMachines, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -791,8 +791,19 @@ export function equipmentQuote(s: GameState, recipe: ProductId, level: number, c
 setEquipQuote(equipmentQuote);
 const marginMemo = new WeakMap<GameState, { tick: number; kept: Map<string, number | null> }>();
 /**
- * What a store with nothing set keeps on a unit of shelf space sold in a city: for each good it carries, the going shelf
- * price for the quality on offer less what that offer costs delivered. Null when a good has nobody offering it.
+ * What a store with nothing set can expect to keep on a unit of one good, in cents. This judges a building that stands for years, so a week
+ * in which the realm's makers have nothing left does not count: the good is then priced as bought from one of them, at the quality they
+ * make, carried as far as an import. Null when nobody offers the good and nobody makes it.
+ */
+export function goodMarginQuote(s: GameState, g: ProductId, city: number): number | null {
+  const o = inputOffers(s, g, city).find((x) => x.left > 0), going = shelfGoing(s, g);
+  if ((!o || o.kind === 'import') && madeByComputers(s, g)) return Math.max(0, (going - priceOf(s, g)) * makerMult(g) - freightForKm(g, K.importFreightKm, s));
+  // A store never asks less than the goods cost it (`shelfUnitPrice`), so the worst a good does is sell slowly and add nothing.
+  return o ? Math.max(0, going * stdMult(g, o.quality) - (o.unit + o.freight)) : null;
+}
+/**
+ * What a store with nothing set keeps on a unit of shelf space sold in a city, with its goods counted alike. Null when a good can be had
+ * from nobody.
  */
 export function storeMarginQuote(s: GameState, store: ProductId, city: number): number | null {
   let memo = marginMemo.get(s);
@@ -804,11 +815,11 @@ export function storeMarginQuote(s: GameState, store: ProductId, city: number): 
     let sum = 0;
     kept = goods.length ? 0 : null;
     for (const g of goods) {
-      const o = inputOffers(s, g, city).find((x) => x.left > 0);
-      if (!o) { kept = null; break; }
-      sum += (shelfGoing(s, g) * stdMult(g, o.quality) - (o.unit + o.freight)) / shelfRef(g);
+      const margin = goodMarginQuote(s, g, city);
+      if (margin === null) { kept = null; break; }
+      sum += margin / shelfRef(g);
     }
-    if (kept !== null) kept = Math.max(0, (sum / goods.length) * storeThroughput(store));
+    if (kept !== null) kept = (sum / goods.length) * storeThroughput(store);
     memo.kept.set(key, kept);
   }
   return kept;

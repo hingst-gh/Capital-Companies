@@ -61,7 +61,7 @@
   .app.live .desk .left { font: 600 30px/1.2 var(--mono); letter-spacing: -0.02em; } .app.live .desk .left small { margin-left: 12px; font: 400 13px var(--sans); letter-spacing: 0; color: var(--sub); }
   .app.live .desk .left.said { font: 600 17px/1.35 var(--sans); letter-spacing: 0; color: var(--amber); margin-bottom: 8px; }
   .app.live .desk .bar { height: 4px; margin: 10px 0 12px; background: var(--line); } .app.live .desk .bar i { display: block; height: 4px; background: var(--amber); }
-  .app.live .desk .order { min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 0; } .app.live .desk .order:last-child { margin-bottom: -8px; }
+  .app.live .desk .order { min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 0; } .app.live .desk button.order { width: 100%; border-width: 1px 0 0; background: none; color: inherit; font: inherit; text-align: left; } .app.live .desk .order:last-child { margin-bottom: -8px; }
   .app.live .desk em { flex: none; font: 600 12px/1.4 var(--mono); text-align: right; }
   .app.live .desk .cancel { flex: none; padding: 6px 0; font: 600 11px/1.5 var(--mono); letter-spacing: 0.04em; color: var(--sub); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
   .app.live .desk .cancel:hover { color: var(--amber); }
@@ -108,6 +108,7 @@
 
   /* What can be clicked. */
   @media (hover: hover) {
+    .app.live .desk button.order:hover { background: var(--hover); box-shadow: -8px 0 var(--hover), 8px 0 var(--hover); }
     .app.live .t tbody tr.tap:not(.sel):hover > *, .app.live :is(button.xrow, .xrow.tap, .ctl.held.tap, .sites-strip button, .drv):not(:disabled):hover { background: var(--hover); }
     .app.live.playing :is(.btn, .step, .seg button):not(.on, .go, :disabled):hover { background: var(--hover); } .app.live .btn.go:not(:disabled):hover, .app.live .wide.pri:not(:disabled):hover { background: #ffc862; }
     .app.live :is(.nav, .subnav) button:not(.on):hover, .app.live .top .icon-btn:hover { color: var(--text); }

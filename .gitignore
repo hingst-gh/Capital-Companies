@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-live
+dist-sample
 *.log
 .preview-shots/
 /snapshots

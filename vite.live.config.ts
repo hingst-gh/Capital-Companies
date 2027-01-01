@@ -30,11 +30,13 @@ const liveAtRoot = (): Plugin => {
   return { name: 'live-at-root', configureServer: (s) => { s.middlewares.use(middleware); }, configurePreviewServer: (s) => { s.middlewares.use(middleware); } };
 };
 
+/** `vite build --mode sample` makes the preview with sample data instead, a page of its own. */
+const PAGES = { live: { outDir: 'dist-live', rollupOptions: { input: 'live.html' } }, sample: { outDir: 'dist-sample', rollupOptions: { input: 'sample.html' } } };
 // The address has to be the one the server allows (ALLOWED_ORIGIN), so another port is no help when this one is taken.
 const at = { port: 5173, strictPort: true };
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [noEngine(), liveAtRoot(), react(), tailwindcss(), viteSingleFile()],
-  build: { outDir: 'dist-live', rollupOptions: { input: 'live.html' } },
+  build: mode === 'sample' ? PAGES.sample : PAGES.live,
   server: at,
   preview: at,
-});
+}));

@@ -1,7 +1,7 @@
 /** The desktop layout of the live app: what the desk says from a view, what its keys do, and the columns that only a wide page has. */
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as E from '../src/engine/index.ts';
@@ -14,6 +14,7 @@ import { DESKTOP, ROOMY, keyAct } from '../src/live/desktop.ts';
 import type { Pressed } from '../src/live/desktop.ts';
 import { readInfo, yearWeek } from '../src/live/door/rules.ts';
 import { bare, usd } from '../src/live/format.ts';
+import { placeOf } from '../src/live/notice.ts';
 import { Fin } from '../src/live/screens/Fin.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
@@ -64,6 +65,17 @@ describe('the desk', () => {
     expect(desk(state(done), false, needy)).toMatch(/Needs you · 1\nCFO\nTax is due\n500\n/); expect(desk(state(done), false, needy)).not.toContain('Done with');
     const brief = desk(state(done), true, needy); expect(brief).not.toContain('Needs you'); expect(brief).toContain('Done with · week 60'); expect(brief).toContain('Refused in week 60: Too late.'); expect(brief).not.toContain('week 59');
     expect(doneWith(done.slice(0, 1), 61)).toMatchObject({ title: 'Done with', list: [{ id: 3 }] }); expect(desk(state(), true)).not.toContain('Done with');
+  });
+
+  it('leads from what needs the player to its place, as the lines of the Brief do', () => {
+    const notices = [{ role: 'CFO', level: 'bad', text: 'Income tax is due', note: '' }, { role: 'COO', level: 'warn', text: 'Out of inputs', note: '', facilityId: v.me.facilities[0].id }] as unknown as PlayerView['me']['notices'], needy = { ...v, me: { ...v.me, notices } };
+    const went: unknown[] = [], rows: { onClick: () => void }[] = [];
+    const look = (x: unknown): void => { if (Array.isArray(x)) return x.forEach(look); const e = x as ReactElement<{ className?: string; onClick: () => void; children?: unknown }> | null; if (!e || typeof e !== 'object') return; if (e.type === 'button' && e.props.className === 'order') rows.push(e.props); look(e.props?.children); };
+    const Seen = (): ReactNode => { const tree = Desk({ s: state(), v: needy, brief: false, cancel: async () => {}, open: (e) => went.push(placeOf(needy, e)) }); look(tree); return tree; };
+    renderToStaticMarkup(createElement(Seen));
+    expect(rows).toHaveLength(2);
+    for (const b of rows) b.onClick();
+    expect(went).toEqual([{ fin: 'TAX' }, { site: v.me.facilities[0].id }]);
   });
 
   it('gives the cash, and only the lines that the view can back', () => {

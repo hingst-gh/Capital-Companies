@@ -62,6 +62,14 @@ describe('the client of the preview', () => {
     expect(store.get().phase).toBe('playing');
     store.stop();
   });
+  it('has our earlier periods, which go on from the current ones', async () => {
+    const client = sampleClient(recording), { statements } = recording.world.me.view.me.money;
+    for (const [report, most] of [['month', 12], ['quarter', 8], ['year', 2]] as const) {
+      const { report: named, past } = await client.pastStatements(report);
+      expect([named, past.length]).toEqual([report, most]); expect(past[0]).toEqual(statements[report].prior); expect(past.map((x) => x.toTick)).toEqual(past.map((x) => x.toTick).sort((a, b) => b - a));
+    }
+    await client.signOut(); expect((await fails(client.pastStatements('month'))).code).toBe('not_signed_in');
+  });
   it('answers the questions that were recorded, and refuses the others without asking for another try', async () => {
     const client = sampleClient(recording), { result } = await client.preview({ args: { amount: 100, kind: 'borrow' }, preview: 'debt' });
     expect(result).toMatchObject({ kind: 'borrow', refusal: null });

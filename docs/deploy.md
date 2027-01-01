@@ -105,7 +105,7 @@ if it changes, `EMAIL_FROM`, and start a new version of the service. Accounts an
 
 The plan is PostgreSQL 16 in the smallest shared size (about 0.6 GB, 25 connections), with daily backups turned on.
 
-There are 11 migrations, `src/db/migrations/001_world.sql` to `011_rebalance.sql`. `node scripts/db-migrate.ts` (on one's own machine `npm run db:migrate`) runs those the database has not had, all of them or none, and notes them in
+There are 12 migrations, `src/db/migrations/001_world.sql` to `012_week_records.sql`. `node scripts/db-migrate.ts` (on one's own machine `npm run db:migrate`) runs those the database has not had, all of them or none, and notes them in
 `public.schema_migrations`. A file that was changed after it ran is refused. The game's tables are in the schema `game`, and those for signing in are in `auth`.
 
 Connections, at most:
@@ -121,8 +121,9 @@ That is 21 of 25, and Postgres keeps 3 back for its own administrator. So do not
 ## First start
 
 1. Make the database, a user and the secrets.
-2. Run the migrations as a one-off job with the image, and again before each new version that has new files in `src/db/migrations`. Running them twice does no harm. Do not count on the server to notice a missing one:
-   when it starts it only looks for the tables up to `008_google_and_passkeys.sql`.
+2. Run the migrations as a one-off job with the image, and again before each new version that has new files in `src/db/migrations`. Running them twice does no harm. The server compares
+   `public.schema_migrations` with the files it comes with: it does not start when one of them has not run, or when one has run that it does not know, and says which. The operator's commands do the same.
+   The tick job refuses only when one has not run, so that the old job can resolve a week between the migrations of a new version and its own image.
 3. Make the world, once: run the tick job with `--new --now`. It makes world 1 and resolves its first week at once. The server does not start without a world.
 4. Create the service, then the job and its schedule.
 
@@ -138,11 +139,11 @@ These are the planned settings. None has been tried on Cloud Run.
 | Instances | least 0, most 1 | None is kept warm to start with (a decision, see above). Not more than one, because the process itself counts how often somebody asks and keeps the world ready. Two would also need twice the connections |
 | Requests at once | 250 | One player's page sends several together, and there is no second instance to take the rest |
 | Timeout | 30 s | The page gives up after 15 |
-| Startup probe | `GET /ready` | 200 when the database answers, 503 when not |
+| Startup probe | `GET /ready` | 200 when the database answers and has had exactly the migrations of this version, 503 when not. Not for the liveness probe: once the migrations of a new version have run, the old one says it is not ready while it still serves players |
 | Liveness probe | `GET /health` | 200 while the process answers. It does not ask the database, so an outage there does not restart the server |
 | Who may call it | everybody | The server does its own sign-in |
 
-Neither address needs a sign-in or counts toward a limit, and they say `ok` or `not ready`. They do not end in `z`, because
+Neither address needs a sign-in or counts toward a limit, and they say `ok` or `not ready`, with the migration that is missing or unknown if that is why. They do not end in `z`, because
 Cloud Run keeps some such paths for itself.
 
 **Stopping.** On SIGTERM the server takes no new connections, finishes what is under way for up to 8 seconds, closes the database connections and exits with 0. Whatever

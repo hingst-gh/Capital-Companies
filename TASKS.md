@@ -40,7 +40,6 @@ Finance
 Live game
 - Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
 - Google's own mark on the sign-in button.
-- Trade, loan and share events for the exploit report, so its detectors for deals between players have nothing to read yet.
 - Android and iOS apps, leaderboards and payments.
 
 The smaller open points are the unchecked boxes in the sections below.
@@ -355,7 +354,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
 - [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
 - [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
-- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which still lacks the events it reads
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which now gets its events
 - [x] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
   - Later: closed by the entry tax, which counts personal money wherever it came from.
 
@@ -689,7 +688,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
-- [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them and does not yet. Resets, grants, takeovers and payments for absent players are recorded
+- [x] Deals between players (goods, used machines, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included
+- [x] The tick job stores a record of each week (`game.week_records`, migration 012), and `npm run operator -- report` makes the report from them (`tests/records.test.ts`)
+- [x] Detector for land, used machines, shares and bonds far from their price, also by way of the investors (`offMarketAssets`)
+- [ ] 'Explained' events, so that the detector for unexplained wealth has less to guess. Services, freight and money founders put into their own company are not recorded as deals
 - [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
 - [x] The 10% return is judged after tax and before the admin charge that grows with company size, built up from the ledger (owner: before overhead, 2027-01-01; the reading is the coordinator's); the figure after everything is shown beside it
 - [ ] Owner to confirm the numbers marked as stand-ins
@@ -748,6 +750,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
 - [x] Requests and trades on a copy that shares every company they do not touch (`tryOn`), the same to the byte as a full copy and a full write (`tests/sealedWorld.test.ts`), and `--arrive` in the load test
+- [x] The server and the operator's commands start only on a database that has had exactly the migrations they come with, and `GET /ready` says so too; the tick job refuses one that is behind (`migrationRefusal` in `src/db/migrate.ts`)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [ ] Put it in the cloud
 

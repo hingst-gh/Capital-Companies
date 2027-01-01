@@ -49,7 +49,7 @@ describe('the live build', () => {
   });
 
   it('stops at a file of the engine, its tuning, the server or the database', async () => {
-    for (const path of ['src/engine/index.ts', 'src/data/recipes.ts', 'src/server/views/index.ts', 'src/db/orders.ts']) {
+    for (const path of ['src/engine/index.ts', 'src/data/recipes.ts', 'src/server/views/index.ts', 'src/db/orders.ts', 'src/ops/record.ts']) {
       expect(offLimits(ROOT + path)).toBe(path.split('/').slice(0, 2).join('/') + '/');
       expect(offLimits(`/@fs${ROOT}${path}?v=1`)).not.toBeNull();
     }

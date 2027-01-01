@@ -90,7 +90,7 @@ export const moneyRows = (p: OrderEffect | null, credit: number): Item[] => list
   row('Company cash', of(p, (x) => x.after?.companyCash, usd), { from: of(p, (x) => x.before.companyCash, usd) }), row('All debt', of(p, (x) => x.after?.debt, usd), { from: of(p, (x) => x.before.debt, usd) }),
   row('Credit line left to draw', of(p, (x) => x.after?.creditLeft, usd), { from: of(p, (x) => x.before.creditLeft, usd) }),
 );
-/** `due` is from the view: paying taxes has no preview of its own, only what any order does to the money. */
+/** `p` is what the order does to the money. */
 export const taxLines = (p: OrderEffect | null, due: number, credit: number): Item[] => [row("Last year's taxes, paid in full", usd(due), { kind: 'b' }), ...moneyRows(p, credit)];
 
 // --- shares of the own company --------------------------------------------------------------
@@ -99,9 +99,11 @@ export function saleStrip(p: Deal | null, fresh: boolean, f: Funding): Cell4[] {
   const risk = p?.controlAtRisk, bad = risk ? 'bad' : '';
   return [['Price', price(f.shares.price), 'today'], ['Buyers pay', of(p, (x) => x.price || null, price), 'a share'], ['Raises', of(p, (x) => x.cash, money), fresh ? 'to company' : 'to you'], ['You hold', of(p, (x) => x.founderAfter, pct), risk ? 'half or less' : 'afterwards', bad, bad]];
 }
+/** All shares there are, before and after. A server from before `sharesAfter` leaves today's number. */
+const allShares = (p: { sharesAfter?: number | null } | null, f: Funding): Item => (p && p.sharesAfter == null ? row('All shares, today', shares(f.shares.total)) : row('All shares', of(p, (x) => x.sharesAfter, shares), { from: shares(f.shares.total) }));
 export const newSharesLines = (p: Figures<'newShares'> | null, f: Funding): Item[] => list(
   row('Average price per share', of(p, (x) => x.price || null, price)), row('Selling fee', of(p, (x) => -x.fee, usd)), row('Cash the company gets', of(p, (x) => x.cash, usd), { kind: 'b' }), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)),
-  row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: p?.controlAtRisk ? 'bad' : 'amber' }), row('All shares, today', shares(f.shares.total)),
+  row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: p?.controlAtRisk ? 'bad' : 'amber' }), allShares(p, f),
   you("The cash goes to the company. Everyone's part, yours too, gets smaller."), control(p),
 );
 export const ownSaleLines = (p: Figures<'ownShareSale'> | null, f: Funding): Item[] => list(
@@ -126,7 +128,7 @@ export function tenderStrip(p: Figures<'tender'> | null): Cell4[] {
 /** `n` is how many shares the offer is for. */
 export const tenderLines = (p: Figures<'tender'> | null, n: number, f: Funding): Item[] => list(
   row('Holders would hand in', of(p, (x) => x.offered, manyShares)), row('The company buys', of(p, (x) => x.taken, (x) => `${shares(x)} of ${shares(n)}`), { kind: 'b' }), row('Costs the company', of(p, (x) => x.cash, usd), { kind: 'b' }),
-  row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd), { tone: tone(p !== null && p.companyCashAfter < 0, 'bad') }), row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: 'good' }), row('All shares, today', shares(f.shares.total)),
+  row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd), { tone: tone(p !== null && p.companyCashAfter < 0, 'bad') }), row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: 'good' }), allShares(p, f),
   you('The shares handed in are cancelled, so everyone else owns a larger part. The more you offer, the more they hand in.'),
 );
 

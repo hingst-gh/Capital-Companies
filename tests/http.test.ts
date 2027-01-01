@@ -18,7 +18,8 @@ import { createApp, MAX_BODY } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
 import { readConfig } from '../src/server/http/config.ts';
-import { ORDER_TYPES } from '../src/server/orders/registry.ts';
+import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
+import { SETTING_VALUES } from '../src/server/orders/settings.ts';
 import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
@@ -136,12 +137,12 @@ describe('the player\'s own view', () => {
   });
 
   it('shows a waiting order at once, and the company without it after cancelling', async () => {
-    const before = await ask('GET', '/me'), name = async () => (await ask('GET', '/me')).body.view.me.company.name;
+    const before = await ask('GET', '/me'), name = async () => (await ask('GET', '/me')).body.view.me.waiting.map((w: { values: { name: string } }) => w.values.name).join();
     const sent = await send('renameCompany', { name: 'Bakers & Co' });
     expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false, wouldRefuse: null });
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false, wouldRefuse: null, held: [] });
     const staged = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
-    expect([staged.status, staged.body.view.me.company.name]).toEqual([200, 'Bakers & Co']);
+    expect([staged.status, staged.body.view.me.company.name, await name()]).toEqual([200, before.body.view.me.company.name, 'Bakers & Co']);
     expect((await world()).name).not.toBe('Bakers & Co');
 
     expect((await ask('DELETE', '/orders/1')).body.order.status).toBe('cancelled');
@@ -228,7 +229,7 @@ describe('orders', () => {
     expect((await ask('DELETE', `/orders/${other.body.order.id}`)).body.order.status).toBe('cancelled');
     expect((await tick()).applied).toEqual([1]);
     expect((await world()).name).toBe('Early');
-    expect((await ask('GET', '/me')).body.view.me.company.name).toBe('Late');
+    expect((await ask('GET', '/me')).body.view.me).toMatchObject({ company: { name: 'Early' }, waiting: [{ order: late.body.order.id, week: 2, name: 'renameCompany', of: {}, values: { name: 'Late' } }] });
   });
 
   it('that are no good are refused with a code that stays the same, and change nothing', async () => {
@@ -280,6 +281,8 @@ describe('the founder\'s own trades', () => {
     const paused = await trade();
     expect(code(paused)).toEqual([409, 'market_paused']);
     expect(paused.body.error.reopensAt).toBe(new Date(T0).toISOString());
+    // What a company does between two weeks is no trade, so the answer does not speak of the market.
+    for (const a of [await send('sourceNow'), await send('finishNow', { kind: 'building', id: 1 })]) expect(a.body.error).toMatchObject({ code: 'market_paused', message: 'This week is being resolved. Try again in a moment.' });
     await raw.query("update game.ticks set status = 'closed' where status = 'open'");
     clock = CUTOFF - 1000; // closed is closed, whatever the clock says
     expect(code(await trade())).toEqual([409, 'market_paused']);
@@ -319,10 +322,10 @@ describe('every order there is', () => {
     expect((type.act as (...a: unknown[]) => unknown)(twin, ...good)).toBeNull();
     const sent = await send(name, args);
     expect(sent.status, sent.text).toBe(200);
-    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false, wouldRefuse: null });
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false, wouldRefuse: null, held: [] });
     const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: E.keyOf(published) });
     expect(packed(published) === packed(now ? twin : s)).toBe(true);
-    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company)), refused: [] });
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company, null, staged)), refused: [] });
 
     expect((await tick()).applied).toEqual(now ? [] : [1]);
     E.advanceTick(twin);
@@ -330,6 +333,77 @@ describe('every order there is', () => {
     expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(twin)), refused: [] });
     expect(faults).toEqual([]);
   });
+
+  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did, and still do. */
+  const settled = (me: any): unknown => {
+    const { waiting: _, ...rest } = plain(me) as any;
+    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; for (const part of [p.ask, p.shelf]) if (part) delete part.next; }
+    return rest;
+  };
+  const settings = cases.filter(([, name, o]) => replaceKey(name, ORDER_TYPES[name], named(ORDER_TYPES[name], o.args(fresh(o)))) !== null);
+  it('knows where the value of each setting is', () => { expect([...new Set(settings.map(([, name]) => name))].sort()).toEqual(Object.keys(SETTING_VALUES).sort()); });
+  it.each(settings)('%s: a second session of the account sees the value in force and the one that waits', async (_, name, o) => {
+    const s = fresh(o), args = plain(named(ORDER_TYPES[name], o.args(s))) as Args;
+    await start(s);
+    const before = (await ask('GET', '/me')).body.view.me, first = await send(name, args), elsewhere = make();
+    expect(before.waiting).toEqual([]);
+    const { me: seen } = (await ask('GET', '/me', { of: elsewhere })).body.view;
+    expect(settled(seen)).toEqual(settled(before));
+    const of = ORDER_TYPES[name].sets ?? ['id'], set = Object.fromEntries(Object.entries(args).filter(([k]) => !of.includes(k) && k !== 'credit'));
+    expect(seen.waiting).toEqual([{ order: first.body.order.id, week: s.tick + 1, name, key: replaceKey(name, ORDER_TYPES[name], args), of: Object.fromEntries(of.map((k) => [k, args[k]])), values: set }]);
+    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect([p.settings.pendingAskOffset ?? p.settings.pendingAskPrice, typeof p.ask.next]).toEqual([args.offset ?? args.price, 'number']); }
+    // The handle takes it back, from the other session too.
+    expect((await ask('DELETE', `/orders/${seen.waiting[0].order}`, { of: elsewhere })).body.order.status).toBe('cancelled');
+    expect((await ask('GET', '/me')).body.view.me).toEqual(before);
+  });
+  it('a later order for the same thing comes after, one that would be refused is not listed, and other orders still show', async () => {
+    const s = fresh({ args: () => [] }), id = s.facilities.find((f) => f.recipe === 'M17')!.id, staff = E.staffPctOf(s.facilities.find((f) => f.id === id)!);
+    await start(s);
+    await send('configure', { id, staffPct: 70 }); await send('borrow', { amount: 500_00 }); await send('configure', { id, staffPct: 60, stance: 'elite' });
+    const no = await send('setMachineWant', { id, want: 1e9 });
+    expect([no.body.wouldRefuse.code, no.body.held]).toEqual(['order_refused', []]);
+    const { view, refused } = (await ask('GET', '/me')).body, f = view.me.facilities.find((x: { id: number }) => x.id === id);
+    expect(view.me.waiting.map((w: { order: number; values: unknown }) => [w.order, w.values])).toEqual([[1, { staffPct: 70 }], [3, { staffPct: 60, stance: 'elite' }]]);
+    expect([f.staffPct, refused.map((r: { id: number }) => r.id), view.me.money.cash]).toEqual([staff, [4], s.ledger.cash + 500_00]);
+  });
+  it('a second person sees nothing of what waits', async () => {
+    const s = fresh({ args: () => [] });
+    expect(E.joinWorld(s, { name: 'Second Street' })).toEqual(expect.any(Object));
+    await start(s);
+    const other = (await accountsForFounders(raw, 1))[1].id, before = (await ask('GET', '/me', { as: other })).text;
+    await send('setStockWeeks', { product: 'M17', weeks: 9 }); await send('renameCompany', { name: 'Secret Plans' });
+    expect((await ask('GET', '/me', { as: other })).text).toBe(before);
+  });
+  it('says when a value is held to its limit, and takes every limit the catalog gives', async () => {
+    const s = fresh({ args: () => [] }), site = (r: string) => s.facilities.find((f) => f.recipe === r)!.id, mill = site('M17'), farm = site('F1');
+    await start(s);
+    const { settings: r, work } = (await ask('GET', '/catalog')).body.rules;
+    type Case = [string, Args, string, { least: number; most: number; refused?: boolean }, number];
+    const cases: Case[] = [
+      ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks, 1], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks, 1],
+      ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset, 0.01], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset, 0.01],
+      ['setShelf', { good: 'M17' }, 'markup', r.shelfMarkup, 0.01], ['setDirect', { good: 'M17' }, 'markup', r.directMarkup, 0.01],
+      ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'minQ', r.quality, 1], ['setMachineLimits', { id: mill }, 'minQ', r.quality, 1], ['setReplaceBelow', { id: mill }, 'q', r.replaceBelow, 1],
+      ['setAskPrice', { product: 'M17' }, 'price', r.unitPrice, 1], ['setShelf', { good: 'M17' }, 'price', r.unitPrice, 1], ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'maxPrice', r.unitPrice, 1],
+      ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice, 1], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing, 1], ['setSoilCare', { id: farm }, 'cap', r.soilSpend, 1],
+      ['configure', { id: mill }, 'staffPct', { least: 0, most: work.staffMaxPct }, 1], ['configure', { id: mill }, 'maintFloor', { least: 0, most: 1 }, 0.1], ['setSoilCare', { id: farm }, 'floor', { least: 0, most: 1 }, 0.1],
+    ];
+    expect(new Set(cases.map(([, , , x]) => x)).size).toBeGreaterThanOrEqual(Object.keys(r).length);
+    for (const key of Object.keys(r)) expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
+    for (const [name, of, field, limit, step] of cases) {
+      const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body;
+      for (const x of [limit.least, limit.most]) expect(await give(x), say).toMatchObject({ wouldRefuse: null, held: [] });
+      const over = await give(limit.most + step);
+      if (limit.refused) expect(over, say).toMatchObject({ wouldRefuse: { code: 'order_refused' }, held: [] }); else {
+        expect(over, say).toMatchObject({ wouldRefuse: null, held: [{ field, to: limit.most }] });
+        expect((await ask('GET', '/me')).body.view.me.waiting.find((w: { order: number }) => w.order === over.order.id).values, say).toEqual({ [field]: limit.most });
+      }
+      // Below the least: a limit that is off at zero comes out as none.
+      if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
+    }
+    // Rounding to whole weeks is no limit.
+    expect((await send('setStockWeeks', { product: 'M17', weeks: 7.4 })).body.held).toEqual([]);
+  }, 60_000);
 
   it('what a survey will find is in no answer until the survey is over', async () => {
     const s = fresh([ORDERS.surveyLand].flat()[0]);

@@ -13,7 +13,7 @@ import type { OrderArgs, PlayerView } from '../types.ts';
 import { Chev } from '../ui.tsx';
 import { Acting, ActionWindow, Items, Window, useAsk, useFunded } from '../window.tsx';
 import { AskRow } from './Goods.tsx';
-import { cityOf, goodsOf, marketOf, siteName } from './look.ts';
+import { cityOf, goodsOf, machinesWanted, marketOf, siteName } from './look.ts';
 import type { Site } from './look.ts';
 
 type Source = Figures<'sourceNow'>;
@@ -50,7 +50,7 @@ export function BoostLines({ v }: { v: PlayerView }) { const t = boostText(v.me.
 
 // --- source now -----------------------------------------------------------------------------
 /** Buildings that run on machines, hold none and are not told to buy any: they make nothing, and nothing is bought for them. */
-export const withoutMachines = (v: PlayerView): Site[] => v.me.facilities.filter((f) => f.machines && (f.machines.count ?? 0) < 0.01 && !f.machineWant && !f.paused);
+export const withoutMachines = (v: PlayerView): Site[] => v.me.facilities.filter((f) => f.machines && (f.machines.count ?? 0) < 0.01 && !machinesWanted(v, f) && !f.paused);
 /** The line above the buildings, and the windows behind it. */
 export function SourceBar({ v }: { v: PlayerView }) {
   const settings = useContext(Changing), acts = useContext(Acting), p = useAsk(preview('sourceNow', {})), x = p.figures, [open, setOpen] = useState(false), [result, setResult] = useState<Source | null>(null), q = v.me.quickStart, s = q.sourceNow;

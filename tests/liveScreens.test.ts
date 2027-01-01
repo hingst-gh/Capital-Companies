@@ -73,7 +73,7 @@ describe('the figure screens', () => {
     Object.assign(m, { cashLastWeek: null, returnOnCapital: null, tax: { accrued: null, due: null, graceWeeksLeft: 0, loan: null, loanWeeksLeft: 0 }, creditLimit: null });
     for (const p of ['month', 'quarter', 'year'] as const) m.statements[p] = { current: null, prior: null, yearAgo: null };
     for (const c of v.cities) Object.assign(c, { economy: null, climate: null });
-    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false, weeks: null }, lastMonth: null });
+    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false }, lastMonth: null });
     for (const x of Object.values(v.market.finds)) Object.assign(x, { size: null, grade: null });
     v.freight = { ...v.freight, lastWeek: null, index: null, publicPrice: null } as unknown as PlayerView['freight'];
     v.companies.forEach((c, n) => Object.assign(c, n % 3 === 0 ? { name: null, rating: null, industry: null, mainCity: null, ageWeeks: null, marketShare: null, unitShare: null, summary: null }
@@ -98,10 +98,10 @@ describe('the figure screens', () => {
     expect(funding).not.toContain('Income statement');
     expect(funding.trim().split('\n').slice(-5)).toEqual(['IS', 'BS', 'CF', 'FUNDING', 'TAX']);
   });
-  it('say of a product without a computer maker that one may follow, and never when', () => {
-    const v = sent(at[60]), panel = (made: boolean, weeks: number | null): string => { v.market.products.M17.computerMakers = { made, weeks }; return shown(createElement(screens.Prices, { v, open: nothing, first: 'M17' }), 'M17'); };
-    for (const weeks of [null, 7]) expect(panel(false, weeks)).toMatch(/Rivals\nNone yet · a competitor is likely to follow\n/);
-    expect(panel(true, 7)).not.toContain('None yet');
+  it('say of a product whether a computer-run company makes it, and nothing of one that may follow', () => {
+    const v = sent(at[60]), panel = (made: boolean): string => { v.market.products.M17.computerMakers = { made }; return shown(createElement(screens.Prices, { v, open: nothing, first: 'M17' }), 'M17'); };
+    expect(panel(false)).toMatch(/Rivals\nNo computer-run company makes it yet\n/);
+    expect(panel(true)).not.toContain('No computer-run company');
   });
   it('say what a statement line is made of, from the results of the buildings', () => {
     const text = shown(createElement(Fin, { v: at[60], prefs: PREFS, setPrefs: nothing, first: 'Wages' }), 'Wages');

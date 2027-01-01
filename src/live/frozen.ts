@@ -88,7 +88,7 @@ export function readFrozen(company: unknown): Frozen | null {
 
 const DEBTS: Record<string, [one: string, more: string]> = {
   creditLine: ['credit line', 'credit lines'], bond: ['bond', 'bonds'], takeoverLoan: ['takeover loan', 'takeover loans'], taxLoan: ['government tax loan', 'government tax loans'], overdraft: ['overdraft', 'overdrafts'],
-  bondInterest: ['unpaid bond interest', 'unpaid bond interest'],
+  bondInterest: ['unpaid bond interest', 'unpaid bond interest'], taxBill: ['tax bill', 'tax bills'],
 };
 const COSTS: Record<string, string> = { lanes: 'freight lanes', lane: 'freight lanes', terminals: 'ports and airfields', terminal: 'ports and airfields', tax: 'taxes', taxes: 'taxes' };
 const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,10 +98,10 @@ export const debtName = (kind: string): string => upper(DEBTS[kind]?.[0] ?? 'oth
 export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'own' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }
 /**
  * The rows, without those that have nothing to say. `week` is the coming week, `cash` what the player and the company have now, `days` how long one is away
- * before a freeze, if that is known. `stage`: the server counts the first payment as if the player came back for the coming week, and once its orders have closed that is a week later.
+ * before a freeze, if that is known. The server counts the week of the first payment from the week the company resumes with, or would if its player came back now.
  */
-export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null, stage: Stage = 'open'): FrozenRow[] {
-  const back = f.rejoining ? resumesWith(f.rejoining, stage) : stage === 'open' ? 'this' : 'next', { lanes = 0, terminals = 0 } = Object.fromEntries(f.paid.split);
+export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null): FrozenRow[] {
+  const { lanes = 0, terminals = 0 } = Object.fromEntries(f.paid.split);
   const rows: FrozenRow[] = [], { debts, loan, paid } = f, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
   if (f.sinceWeek !== null) { const ago = week - f.sinceWeek; rows.push({ id: 'frozen', title: 'The company was frozen.', note: days === null ? '' : `You had been away for ${many(days, 'day')}.`, value: ago > 0 ? `${many(ago, 'week')} ago` : 'this week' }); }
   if (f.finds > 0) rows.push({ id: 'finds', title: 'Survey finds were released.', note: 'They went on the public list.', value: count(f.finds) });
@@ -111,8 +111,8 @@ export function frozenRows(f: Frozen, week: number, cash: { own: number | null; 
   }
   if (f.fromOwn > 0) rows.push({ id: 'own', title: `You paid ${usd(f.fromOwn)} of your company's debts from your own cash.`, note: '', value: '' });
   if (loan) {
-    // The interest of the first weeks joins the loan, so the payments are a little more than the server's figure, and then fall week by week.
-    const a = loan.weekly && `about ${usd(loan.weekly)} a week`, pays = !a ? '' : loan.firstWeek === null || back === 'unknown' ? ` Payments of ${a} start some weeks later.` : ` You pay ${a} from week ${loan.firstWeek + (back === 'next' ? 1 : 0)}.`;
+    // The server's figure is the first payment. Later ones follow the interest and the company's profit.
+    const a = loan.weekly && `about ${usd(loan.weekly)} a week`, pays = !a ? '' : loan.firstWeek === null ? ` Payments of ${a} start some weeks later.` : ` You pay ${a} from week ${loan.firstWeek}.`;
     rows.push({ id: 'loan', title: f.fromOwn > 0 && f.fromOwn < debts.total ? 'You owe a government loan for the rest.' : debts.total > 0 && !(f.fromOwn > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes.${pays}`, value: usd(loan.balance) });
     rows.push({ id: 'interest', title: 'No interest built up while away.', note: 'The loan is frozen with the company.', value: usd(0) });
   }

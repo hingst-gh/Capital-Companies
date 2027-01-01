@@ -8,8 +8,9 @@ import { rules } from './catalog.ts';
 import { sayError, sentence } from './client.ts';
 import { stageOf } from './clock.ts';
 import { freezeBlock, freezeMode, inTime, resumeTime } from './frozen.ts';
+import type { Rules } from './catalog.ts';
 import type { LiveState, Store } from './store.ts';
-import type { Args, Order, PlayerView } from './types.ts';
+import type { Args, Order, PlayerView, Sent } from './types.ts';
 
 export type Value = string | number | boolean | null | { readonly [k: string]: string | number | boolean | null };
 /** What tells one setting from another. */
@@ -25,10 +26,22 @@ export interface Setting<T extends Value = Value> extends Kind {
   readonly to: (value: T) => Args;
   /** What an order that was sent sets. */
   readonly from: (args: Args) => T | undefined;
-  /** What the view says. The server gives the view with the waiting orders carried out, so this is the waiting value when one waits. */
+  /** What the view says: the value in force. A server from before `me.waiting` gives the view with the waiting orders carried out, and then this is the waiting value when one waits. */
   readonly view: (v: PlayerView) => T | undefined;
-  /** What the view says is in force now, for the few settings where it tells that as well. */
+  /** What is in force, for the few settings where `view` is the price that waits to be published. */
   readonly now?: (v: PlayerView) => T | undefined;
+  /** What the server means by null, where that is no value of its own here: off, or back to what it is for everybody. */
+  readonly off?: () => T | undefined;
+  /** Which limits of the catalog hold for it. */
+  readonly range?: Range;
+}
+type Limits = Rules['settings'];
+export type Range = keyof Limits;
+/** The limits of a setting. A server from before they were in the catalog gives none: then nothing goes below nothing, and the server holds the rest. */
+export function limitsOf(range: Range | undefined): { least?: number; most?: number } {
+  const all = (rules() as { settings?: Limits } | null)?.settings;
+  if (!range) return {};
+  return all?.[range] ?? { least: range === 'askOffset' || range === 'shelfMarkup' || range === 'directMarkup' ? undefined : range === 'inputWeeks' || range === 'unitPrice' || range === 'machinePrice' ? 1 : 0 };
 }
 
 // --- every plain setting --------------------------------------------------------------------
@@ -60,39 +73,39 @@ export const SETTINGS = {
   stance: (id: number) => site(id)<Stance>('configure', 'stance', (f) => f.stance),
   upkeep: (id: number) => site(id)('configure', 'maintFloor', (f) => f.maintFloor),
   optional: (id: number) => site(id)('configure', 'useOptional', (f) => f.useOptional),
-  software: (id: number) => site(id)('setSaas', 'pct', (f) => f.saasPct ?? 0),
-  soil: (id: number) => site(id)('setSoilCare', 'floor', (f) => f.soilFloor ?? 0),
-  soilSpend: (id: number) => site(id)<number | null>('setSoilCare', 'cap', (f) => f.chemCap ?? null),
-  winterRest: (id: number) => site(id)('setSoilCare', 'winterFallow', (f) => f.winterFallow ?? false),
-  searchByItself: (id: number) => site(id)('prospect', 'auto', (f) => f.autoProspect ?? false),
+  software: (id: number) => site(id)('setSaas', 'pct', (f) => f.saasPct ?? 0, { off: () => 0 }),
+  soil: (id: number) => site(id)('setSoilCare', 'floor', (f) => f.soilFloor ?? 0, { off: () => 0 }),
+  soilSpend: (id: number) => site(id)<number | null>('setSoilCare', 'cap', (f) => f.chemCap ?? null, { range: 'soilSpend' }),
+  winterRest: (id: number) => site(id)('setSoilCare', 'winterFallow', (f) => f.winterFallow ?? false, { off: () => false }),
+  searchByItself: (id: number) => site(id)('prospect', 'auto', (f) => f.autoProspect ?? false, { off: () => false }),
   // Both at once, as an order for the price has to say that the reserve is on.
   peaker: (id: number): Setting<Peaker> => ({
-    ...site(id)<Peaker>('setPeaker', 'on', (f) => ({ on: f.peaker?.on ?? false, minPrice: f.peaker?.minPrice ?? null })), fields: ['on', 'minPrice'],
+    ...site(id)<Peaker>('setPeaker', 'on', (f) => ({ on: f.peaker?.on ?? false, minPrice: f.peaker?.minPrice ?? null })), fields: ['on', 'minPrice'], range: 'unitPrice',
     to: ({ on, minPrice }) => ({ on, ...(minPrice === null ? {} : { minPrice }) }), from: (a) => ({ on: a.on === true, minPrice: limit(a.minPrice) ?? null }),
   }),
   // Its machines
   machines: (id: number) => site(id)('setMachineWant', 'want', (f) => f.machineWant ?? (f.machines?.count == null ? undefined : Math.round(f.machines.count))),
-  machineQuality: (id: number) => site(id)<number | null>('setMachineLimits', 'minQ', (f) => f.machineMinQ ?? null, { from: (a) => limit(a.minQ) }),
-  machinePrice: (id: number) => site(id)<number | null>('setMachineLimits', 'maxPrice', (f) => f.machineMaxPrice ?? null, { from: (a) => limit(a.maxPrice) }),
-  replaceBelow: (id: number) => site(id)('setReplaceBelow', 'q', (f) => known(f.machines?.replaceBelow), { from: (a) => known(a.q as number | null) }),
+  machineQuality: (id: number) => site(id)<number | null>('setMachineLimits', 'minQ', (f) => f.machineMinQ ?? null, { from: (a) => limit(a.minQ), range: 'quality' }),
+  machinePrice: (id: number) => site(id)<number | null>('setMachineLimits', 'maxPrice', (f) => f.machineMaxPrice ?? null, { from: (a) => limit(a.maxPrice), range: 'machinePrice' }),
+  replaceBelow: (id: number) => site(id)('setReplaceBelow', 'q', (f) => known(f.machines?.replaceBelow), { from: (a) => known(a.q as number | null), range: 'replaceBelow', off: () => rules()?.settings?.replaceBelow.start }),
   // What we buy
-  parWeeks: (recipe: string) => plain<number>('setParWeeks', { recipe }, 'weeks', (v) => v.me.buying.find((b) => b.building === recipe)?.parWeeks),
-  maxPrice: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'maxPrice', (v) => { const i = inputOf(v, recipe, input); return i && (i.maxPrice ?? null); }),
-  minQuality: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'minQ', (v) => { const i = inputOf(v, recipe, input); return i && (i.minQ ?? null); }, { from: (a) => limit(a.minQ) }),
+  parWeeks: (recipe: string) => plain<number>('setParWeeks', { recipe }, 'weeks', (v) => v.me.buying.find((b) => b.building === recipe)?.parWeeks, { range: 'inputWeeks' }),
+  maxPrice: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'maxPrice', (v) => { const i = inputOf(v, recipe, input); return i && (i.maxPrice ?? null); }, { range: 'unitPrice' }),
+  minQuality: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'minQ', (v) => { const i = inputOf(v, recipe, input); return i && (i.minQ ?? null); }, { from: (a) => limit(a.minQ), range: 'quality' }),
   // What we sell
-  ask: (product: string) => plain<number>('setAskOffset', { product }, 'offset', (v) => { const p = policy(v, product); return p && (p.pendingAskOffset ?? p.askOffset); }, { now: (v) => policy(v, product)?.askOffset }),
-  askFixed: (product: string) => plain<number | null>('setAskPrice', { product }, 'price', (v) => { const p = policy(v, product); return p && (next(p.pendingAskPrice, p.askPrice) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.askPrice ?? null); } }),
-  askInCity: (product: string, city: number) => plain<number | null>('setCityAskOffset', { product, city }, 'offset', (v) => { const p = policy(v, product); return p && (next(p.pendingCityOffset[city], p.cityOffset[city]) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.cityOffset[city] ?? null); } }),
-  stockWeeks: (product: string) => plain<number>('setStockWeeks', { product }, 'weeks', (v) => { const p = policy(v, product); return p && (p.stockWeeks ?? rules()?.selling.stockWeeks); }),
+  ask: (product: string) => plain<number>('setAskOffset', { product }, 'offset', (v) => { const p = policy(v, product); return p && (p.pendingAskOffset ?? p.askOffset); }, { now: (v) => policy(v, product)?.askOffset, range: 'askOffset' }),
+  askFixed: (product: string) => plain<number | null>('setAskPrice', { product }, 'price', (v) => { const p = policy(v, product); return p && (next(p.pendingAskPrice, p.askPrice) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.askPrice ?? null); }, range: 'unitPrice' }),
+  askInCity: (product: string, city: number) => plain<number | null>('setCityAskOffset', { product, city }, 'offset', (v) => { const p = policy(v, product); return p && (next(p.pendingCityOffset[city], p.cityOffset[city]) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.cityOffset[city] ?? null); }, range: 'askOffset' }),
+  stockWeeks: (product: string) => plain<number>('setStockWeeks', { product }, 'weeks', (v) => { const p = policy(v, product); return p && (p.stockWeeks ?? rules()?.selling.stockWeeks); }, { range: 'stockWeeks', off: () => rules()?.selling.stockWeeks }),
   // Both at once: a fixed price hides a markup, and following the market means neither.
   shelf: (good: string): Setting<Shelf> => ({
     order: 'setShelf', of: { good }, fields: ['markup', 'price'], to: (x) => ({ ...x }), from: (a) => shelf(a.markup as number | null | undefined, a.price as number | null | undefined),
     view: (v) => { const p = policy(v, good), w = p?.pendingRetail; return p && shelf(next(w?.shelfMarkup, p.shelfMarkup), next(w?.shelfPrice, p.shelfPrice)); },
     now: (v) => { const p = policy(v, good); return p && shelf(p.shelfMarkup, p.shelfPrice); },
   }),
-  direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); } }),
-  directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); } }),
-  marketing: (good: string) => plain<number>('setMarketing', { good }, 'weeklyCents', (v) => { const p = policy(v, good); return p && (p.adBudget ?? 0); }),
+  direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); }, off: () => true }),
+  directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); }, range: 'directMarkup', off: () => rules()?.selling.directMarkup }),
+  marketing: (good: string) => plain<number>('setMarketing', { good }, 'weeklyCents', (v) => { const p = policy(v, good); return p && (p.adBudget ?? 0); }, { range: 'marketing', off: () => 0 }),
   // Whether others can buy what we make, and whether we buy from the import desk
   sell: (product: string) => plain<boolean>('setSell', { product }, 'sell', (v) => policy(v, product)?.sell),
   allowImport: (product: string) => plain<boolean>('setAllowImport', { product }, 'allow', (v) => policy(v, product)?.allowImport),
@@ -120,6 +133,25 @@ export function waitingFor(orders: readonly Order[], x: Kind): Order[] {
   for (const o of orders) if (o.status === 'queued' && named(o, x)) byKind.set(JSON.stringify([o.week, Object.keys(o.args).sort()]), o);
   return [...byKind.values()].sort((a, b) => a.week - b.week || a.id - b.id);
 }
+
+// --- what waits, as the server says it ------------------------------------------------------
+type Served = PlayerView['me']['waiting'][number];
+/** The settings that wait, or null from a server that puts them in the settings themselves. */
+export const served = (v: PlayerView | null): readonly Served[] | null => (v?.me as { waiting?: readonly Served[] } | undefined)?.waiting ?? null;
+const about = (w: Served, x: Kind): boolean => w.name === x.order && Object.entries(x.of).every(([k, value]) => w.of[k] === value) && x.fields.some((f) => w.values[f] !== undefined);
+/** A served value as the control has it. Undefined where the server says "back to the default" and nobody here knows what that is. */
+function readAs<T extends Value>(x: Setting<T>, values: Args): T | undefined { const a = x.from(values); return a === null && x.off ? x.off() : a; }
+/** The value a setting will have once the waiting orders are carried out. What a screen shows and hides goes by this. */
+export function chosen<T extends Value>(v: PlayerView, x: Setting<T>): T | undefined {
+  const w = served(v)?.filter((o) => about(o, x)).at(-1);
+  const to = w && readAs(x, w.values as Args);
+  return to === undefined ? x.view(v) : to;
+}
+/** The same for the settings that are changed in a window or by a button of their own: the value that waits under `field`, or undefined when none does. */
+export const waitingValue = (v: PlayerView, order: string, of: Args, field: string): Served['values'][string] | undefined => served(v)?.filter((o) => about(o, { order, of, fields: [field] })).at(-1)?.values[field];
+/** One order that waits to change a setting. */
+interface Wait<T> { id: number; week: number; /** What was asked for, and what the server makes of it. */ asked: T | undefined; value: T | undefined; /** It sets nothing else. */ only: boolean }
+
 /** When an order counts, next to the week that is open now. */
 export const fromWeek = (order: number, open: number): string => (order <= open ? 'from next week' : order === open + 1 ? 'from the week after' : `from week ${order}`);
 
@@ -189,11 +221,11 @@ interface Surroundings { now(): number; later(work: () => void, ms: number): () 
 const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, storage: typeof localStorage === 'undefined' ? null : localStorage };
 /** A change that the server does not have yet. */
 interface Draft { x: Setting; value: Value; /** Being typed. */ typing: boolean; /** Not a value of its own: whatever can be taken back is. */ back: boolean; busy: Promise<void> | null; callOff: () => void }
-/** The value in force when a setting was first changed in a week: the view has only the waiting one from then on. */
+/** The value in force when a setting was first changed in a week, for a server without `me.waiting`: its view has only the waiting one from then on. */
 type InForce = Record<string, { week: number; value: Value }>;
 
 export function createSettings(store: Store, { now, later, storage }: Surroundings = BROWSER): Settings {
-  const drafts = new Map<string, Draft>(), errors = new Map<string, string>(), refusals = new Map<number, string>(), listeners = new Set<() => void>();
+  const drafts = new Map<string, Draft>(), errors = new Map<string, string>(), refusals = new Map<number, string>(), held = new Map<number, Sent['held']>(), listeners = new Set<() => void>();
   let version = 0, kept: InForce = {};
   try { kept = JSON.parse(storage?.getItem(IN_FORCE_KEY) ?? '{}') as InForce; } catch { /* storage may be unavailable */ }
   const keep = (next: InForce): void => { kept = next; try { storage?.setItem(IN_FORCE_KEY, JSON.stringify(kept)); } catch { /* the same */ } };
@@ -201,9 +233,24 @@ export function createSettings(store: Store, { now, later, storage }: Surroundin
   /** Two accounts on one device have companies of their own. */
   const keptKey = (x: Kind): string => `${store.get().view?.me.company.id} ${keyOf(x)}`;
 
-  const refusalOf = (s: LiveState, o: Order): string | null => s.refused.find((r) => r.id === o.id)?.reason ?? (s.fresh ? null : refusals.get(o.id) ?? null);
-  function inForce<T extends Value>(s: LiveState, x: Setting<T>, waiting: Order[]): T | undefined {
+  const refusalOf = (s: LiveState, id: number): string | null => s.refused.find((r) => r.id === id)?.reason ?? (s.fresh ? null : refusals.get(id) ?? null);
+  /** The orders that wait for a setting, the one that counts last. What the server says of them goes before what was asked; those it would refuse, or has only just taken, are in the list of orders alone. */
+  function waits<T extends Value>(s: LiveState, x: Setting<T>): Wait<T>[] {
+    if (!s.view || !s.clock) return [];
+    const all = served(s.view), sent = (o: Order): Wait<T> => {
+      const asked = x.from(o.args), to = held.get(o.id)?.filter((h) => x.fields.includes(h.field));
+      return { id: o.id, week: o.week, asked, value: to?.length ? readAs(x, { ...o.args, ...Object.fromEntries(to.map((h) => [h.field, h.to])) }) ?? asked : asked, only: only(o, x) };
+    };
+    if (!all || !s.fresh) return waitingFor(s.orders, x).map(sent);
+    const there = all.filter((w) => about(w, x)).map((w): Wait<T> => {
+      const o = s.orders.find((y) => y.id === w.order), asked = o && x.from(o.args), value = readAs(x, w.values as Args);
+      return { id: w.order, week: w.week, asked: asked ?? value, value: value === undefined ? asked : value, only: Object.keys(w.values).every((k) => x.fields.includes(k)) };
+    });
+    return [...there, ...waitingFor(s.orders, x).filter((o) => s.refused.some((r) => r.id === o.id) && !there.some((w) => w.id === o.id)).map(sent)].sort((a, b) => a.week - b.week || a.id - b.id);
+  }
+  function inForce<T extends Value>(s: LiveState, x: Setting<T>, waiting: Wait<T>[]): T | undefined {
     if (x.now) return x.now(s.view!);
+    if (served(s.view)) return x.view(s.view!);
     const had = kept[keptKey(x)], own = had && had.week <= s.clock!.week ? had : undefined;
     // The view has nothing of an order that would be refused, so it still has the value in force.
     if (s.fresh ? waiting.every((o) => s.refused.some((r) => r.id === o.id)) : !waiting.length && !own) return x.view(s.view!);
@@ -211,14 +258,14 @@ export function createSettings(store: Store, { now, later, storage }: Surroundin
     return done && (!own || done.week >= own.week) ? x.from(done.args) : (own?.value as T | undefined);
   }
   function look<T extends Value>(x: Setting<T>): Look<T> {
-    const s = store.get(), key = keyOf(x), waiting = s.view && s.clock ? waitingFor(s.orders, x) : [], last = waiting.at(-1), draft = drafts.get(key);
-    const force = s.view && s.clock ? inForce(s, x, waiting) : undefined, refusal = last ? refusalOf(s, last) : null;
+    const s = store.get(), key = keyOf(x), waiting = waits(s, x), last = waiting.at(-1), draft = drafts.get(key);
+    const force = s.view && s.clock ? inForce(s, x, waiting) : undefined, refusal = last ? refusalOf(s, last.id) : null;
     let value = force, capped = false;
     if (last) {
-      const asked = x.from(last.args), held = s.fresh && refusal === null ? x.view(s.view!) : asked;
-      value = held ?? asked; capped = !same(value, asked);
+      const inView = !served(s.view) && s.fresh && refusal === null ? x.view(s.view!) : undefined;
+      value = inView ?? last.value; capped = refusal === null && !same(value, last.asked);
     }
-    const earlier = waiting.at(-2), from = last ? fromWeek(last.week, s.clock!.week) : '', was = earlier && earlier.week < last!.week ? x.from(earlier.args) : undefined;
+    const earlier = waiting.at(-2), from = last ? fromWeek(last.week, s.clock!.week) : '', was = earlier && earlier.week < last!.week ? earlier.value : undefined;
     return {
       now: force, value: draft ? (draft.value as T) : value, state: draft ? 'saving' : last ? 'waiting' : 'still', from, before: was === undefined ? null : { value: was, from: fromWeek(earlier!.week, s.clock!.week) },
       capped: !draft && capped, refusal: draft || refusal === null ? null : sentence(refusal), error: errors.get(key) ?? null, undo: !!draft || (!!last && last.week >= openWeek(s)),
@@ -231,13 +278,14 @@ export function createSettings(store: Store, { now, later, storage }: Surroundin
   async function bring(x: Setting, value: Value | undefined): Promise<void> {
     const s = store.get();
     if (!s.view || !s.clock) return;
-    const waiting = waitingFor(s.orders, x), open = waiting.filter((o) => o.week >= openWeek(s)), closed = waiting.filter((o) => o.week < openWeek(s)).at(-1), last = waiting.at(-1);
-    const force = inForce(s, x, waiting), without = closed ? x.from(closed.args) : force;
-    if (value !== undefined && same(value, last ? x.from(last.args) : force)) return;
-    if (value === undefined || (same(value, without) && open.every((o) => only(o, x)))) { for (const o of open) await store.cancel(o.id); return; }
-    if (!x.now && force !== undefined && !waiting.length) keep({ ...kept, [keptKey(x)]: { week: s.clock.week, value: force } });
+    const waiting = waits(s, x), open = waiting.filter((o) => o.week >= openWeek(s)), closed = waiting.filter((o) => o.week < openWeek(s)).at(-1), last = waiting.at(-1);
+    const force = inForce(s, x, waiting), without = closed ? closed.value : force;
+    if (value !== undefined && same(value, last ? last.asked : force)) return;
+    if (value === undefined || (same(value, without) && open.every((o) => o.only))) { for (const o of open) await store.cancel(o.id); return; }
+    if (!served(s.view) && !x.now && force !== undefined && !waiting.length) keep({ ...kept, [keptKey(x)]: { week: s.clock.week, value: force } });
     const sent = await store.send(x.order, { ...x.of, ...x.to(value as never) });
     if (sent.wouldRefuse) refusals.set(sent.order.id, sent.wouldRefuse.text);
+    if (sent.held?.length) held.set(sent.order.id, sent.held);
   }
   /** Sends a draft. If the player goes on meanwhile, what they chose then is sent after that. */
   function push(key: string, d: Draft): Promise<void> {
@@ -266,8 +314,9 @@ export function createSettings(store: Store, { now, later, storage }: Surroundin
 
   store.subscribe(() => {
     const s = store.get();
-    if (s.phase === 'signedOut' || s.phase === 'noCompany') { for (const d of drafts.values()) d.callOff(); drafts.clear(); errors.clear(); refusals.clear(); }
-    if (s.fresh && s.view) {
+    if (s.phase === 'signedOut' || s.phase === 'noCompany') { for (const d of drafts.values()) d.callOff(); drafts.clear(); errors.clear(); refusals.clear(); held.clear(); }
+    if (served(s.view)) { if (Object.keys(kept).length) keep({}); } // the server says both, so nothing has to be remembered
+    else if (s.fresh && s.view) {
       // What nothing waits for any more is in the view again, unless its order is on its way right now.
       const mine = `${s.view.me.company.id} `, gone = Object.keys(kept).filter((k) => {
         if (!k.startsWith(mine) || drafts.has(k.slice(mine.length))) return false;
@@ -285,8 +334,8 @@ export function createSettings(store: Store, { now, later, storage }: Surroundin
     type: (x, value) => choose(x as unknown as Setting, value, { typing: true }),
     settle: (x) => { if (drafts.get(keyOf(x))?.typing) sendNow(x); },
     undo(x) {
-      const s = store.get(), waiting = s.view && s.clock ? waitingFor(s.orders, x) : [], closed = waiting.filter((o) => o.week < openWeek(s)).at(-1), all = x as unknown as Setting;
-      if (s.view) choose(all, (closed ? x.from(closed.args) : inForce(s, x, waiting)) ?? look(x).value ?? null, { back: true });
+      const s = store.get(), waiting = waits(s, x), closed = waiting.filter((o) => o.week < openWeek(s)).at(-1), all = x as unknown as Setting;
+      if (s.view) choose(all, (closed ? closed.value : inForce(s, x, waiting)) ?? look(x).value ?? null, { back: true });
     },
     leave(x) { sendNow(x); errors.delete(keyOf(x)); },
     async flush() { await Promise.all([...drafts].map(([key, d]) => push(key, d))); },

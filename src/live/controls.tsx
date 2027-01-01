@@ -4,8 +4,8 @@
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { stepped } from './setting.ts';
-import type { Look, Setting, Settings, Value } from './setting.ts';
+import { chosen, limitsOf, stepped } from './setting.ts';
+import type { Look, Range, Setting, Settings, Value } from './setting.ts';
 import type { PlayerView } from './types.ts';
 import { Choice, Held } from './ui.tsx';
 
@@ -23,7 +23,7 @@ export function SettingsNote({ inset }: { inset?: boolean }) {
 interface Base<T extends Value> { v: PlayerView; of: Setting<T>; name: ReactNode; /** The name in words, where `name` is not text or says too little by itself. */ label?: string; notes?: ReactNode[] }
 /** What a control needs of its setting. `s` is null where nothing can be changed. */
 function useSetting<T extends Value>(v: PlayerView, of: Setting<T>): { s: Settings | null; look: Look<T>; off: boolean } {
-  const s = useSettings(), key = JSON.stringify([of.order, of.of, of.fields]), value = of.view(v);
+  const s = useSettings(), key = JSON.stringify([of.order, of.of, of.fields]), value = chosen(v, of);
   useEffect(() => (s ? () => s.leave(of) : undefined), [s, key]);
   return { s, off: !s || s.blocked() !== null, look: s ? s.look(of) : { now: value, value, state: 'still', from: '', before: null, capped: false, refusal: null, error: null, undo: false } };
 }
@@ -47,8 +47,12 @@ const nameOf = (name: ReactNode, label?: string): string => label ?? String(name
 interface StepProps<T extends Value> extends Base<T> {
   /** How a number reads, and the small line under it. */
   show: (x: number) => string; sub?: (x: number) => string;
-  /** What one tap adds or takes away. */
-  step: number; min?: number; max?: number;
+  /** What one tap adds or takes away. The catalog has no steps, so they are chosen here. */
+  step: number;
+  /** Which limits of the catalog hold, where the setting does not say. */
+  range?: Range;
+  /** Limits that are not in the catalog's list of settings. */
+  min?: number; max?: number;
   /** For a limit that may be off: what it reads then, where the first tap starts, and the words that take it off again. */
   none?: string; start?: number | null; clear?: string;
   /** At this number or below, the limit is off. */
@@ -65,8 +69,9 @@ interface StepProps<T extends Value> extends Base<T> {
 }
 /** A number with a button on either side. */
 export function Step<T extends Value>(p: StepProps<T>) {
-  const { v, of, name, notes, show, sub, step, min, max, none = 'none', start = null, clear, offAt, typed, quiet, idle } = p;
+  const { v, of, name, notes, show, sub, step, none = 'none', start = null, clear, offAt, typed, quiet, idle } = p;
   const get = p.get ?? ((x: T) => x as number | null), put = p.put ?? ((n: number | null) => n as T);
+  const limits = limitsOf(p.range ?? of.range), min = p.min ?? limits.least, max = p.max ?? limits.most;
   const { s, look, off } = useSetting(v, of), [text, setText] = useState<string | null>(null), label = nameOf(name, p.label);
   const value = look.value === undefined ? undefined : get(look.value), still = off || idle || look.value === undefined, reads = value === undefined ? 'n/a' : value === null ? none : show(value), faint = idle || p.faint ? { opacity: 0.5 } : undefined;
   if (!s) return <Held name={name} notes={notes} value={reads} sub={value == null ? undefined : sub?.(value)} faint={idle || p.faint} />;

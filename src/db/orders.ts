@@ -5,6 +5,8 @@ import { makersOf, resolveHandles, withHandles } from '../server/orders/handles.
 import type { Made } from '../server/orders/handles.ts';
 import { applyOrder, orderType, ORDER_TYPES, readArgs, replaceKey, SYSTEM_ORDERS } from '../server/orders/registry.ts';
 import type { Args, OrderType, Registry } from '../server/orders/registry.ts';
+import { settingNow } from '../server/orders/settings.ts';
+import type { SettingValue } from '../server/orders/settings.ts';
 import type { Db, Queryable } from './client.ts';
 
 /** How many orders a company can have waiting. */
@@ -187,8 +189,16 @@ export function cancelOrder(db: Db, o: { worldId: number; founderId: string; seq
   });
 }
 
+/** A setting that a waiting order changes: the order, what it is a setting of, and the value it will have under the name of each argument given. `key` tells one setting from another, as `replaceKey` does. */
+export interface WaitingSetting { order: number; week: number; name: string; key: string; of: Args; values: Record<string, SettingValue> }
 /** A company with its waiting orders carried out, in a world of its own, which orders those were, and the ones that would be refused as things stand. */
-export interface Staged { company: GameState; done: ReadonlySet<number>; refused: { seq: number; type: string; error: string }[] }
+export interface Staged {
+  company: GameState; done: ReadonlySet<number>; refused: { seq: number; type: string; error: string }[];
+  /** The same without the settings: every setting has the value in force. */
+  inForce: GameState;
+  /** The settings that were left out there, in the order they are carried out: where two set the same thing, the later one counts. */
+  settings: WaitingSetting[];
+}
 
 /**
  * What a company looks like with its own waiting orders carried out, as far as can be told before the week is resolved. Neither the state
@@ -202,20 +212,26 @@ export async function stagedView(q: Queryable, state: GameState, o: { worldId: n
   const orders = await select(q, `world_id = $1 and company_id = $2 and status = 'queued'`, [o.worldId, o.companyId]);
   orders.sort((a, b) => a.forTick - b.forTick); // the sort is stable
   const threw = new Set<number>(), waiting = new Set(orders.map((x) => x.seq)), before = await madeBefore(q, o.worldId, orders, { ...players, ...SYSTEM_ORDERS });
-  for (;;) {
-    const company = cloneWorld(c), refused: Staged['refused'] = [], done = new Set<number>();
+  /** Carries out the orders that `some` lets through on a copy. */
+  const carry = (some: (o: Order) => boolean): Omit<Staged, 'inForce'> => { for (;;) {
+    const company = cloneWorld(c), refused: Staged['refused'] = [], done = new Set<number>(), settings: WaitingSetting[] = [];
     let again = false;
     if (dice === 'fixed') company.rng = 1;
-    for (const { seq, type, args: sent, source } of orders) {
+    for (const { seq, type, args: sent, forTick, source } of orders.filter(some)) {
       const registry = source === 'system' ? SYSTEM_ORDERS : players;
       const args = resolveHandles(orderType(type, registry), sent, (maker) => (waiting.has(maker) ? (done.has(maker) ? null : undefined) : before(o.companyId, maker)));
       let error: string | null = THREW;
       if (typeof args === 'string') error = args;
       else if (!threw.has(seq)) try { error = withHandles(company, seq, () => applyOrder(company, { type, args }, registry)); } catch { threw.add(seq); again = true; break; }
-      if (error !== null) refused.push({ seq, type, error }); else done.add(seq);
+      if (error !== null || typeof args === 'string') { refused.push({ seq, type, error: error ?? THREW }); continue; }
+      done.add(seq);
+      const t = orderType(type, registry)!, set = settingNow(type, t, company, args);
+      if (set) settings.push({ order: seq, week: forTick, name: type, key: replaceKey(type, t, sent)!, ...set });
     }
-    if (!again) return { company, done, refused };
-  }
+    if (!again) return { company, done, refused, settings };
+  } };
+  const all = carry(() => true), set = new Set(all.settings.map((x) => x.order));
+  return { ...all, inForce: set.size ? carry((o) => all.done.has(o.seq) && !set.has(o.seq)).company : all.company };
 }
 /** What a player reads about an order that made the engine throw. */
 export const THREW = 'This order could not be carried out';

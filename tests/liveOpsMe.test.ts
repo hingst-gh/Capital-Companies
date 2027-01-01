@@ -66,7 +66,7 @@ describe('the OPS, ME and FUNDING screens', () => {
     const v = played[week], all = expectSound(v);
     expect(v.tick).toBe(week);
     expect(v.me.facilities.length).toBeGreaterThan(0);
-    for (const f of v.me.facilities) expect(all['OPS SITES']).toContain(f.recipe in RECIPES ? RECIPES[f.recipe].facilityName.replace(/&/g, '&amp;') : f.recipe);
+    for (const f of v.me.facilities) expect(all['OPS SITES']).toContain(f.recipe in RECIPES ? RECIPES[f.recipe].facilityName.replace(/ \(\w+\)$/, '').replace(/&/g, '&amp;') : f.recipe);
     expect(all['OPS SITES']).toContain(`CONTRIB · ${week === 4 ? 'JAN Y1' : 'MAR Y2'}`);
     expect(all['OPS COMPARE']).toContain('Return on book');
     expect(all['ME WEALTH']).toContain('Net worth');
@@ -138,7 +138,7 @@ describe('the OPS, ME and FUNDING screens', () => {
     Object.assign(s, { inDefault: true, defaultWeeks: 1, cureWeeks: 0 }); expect(text()).toContain('Company closes in ');
     Object.assign(s, { inDefault: true, cureWeeks: 2 }); expect(text()).toContain('Recovering from default.');
     // The loan of an absence: nothing is paid in its first weeks.
-    const loan = (weeks: number): string => { late.me.funding.borrowed = [{ kind: 'absenceLoan', owed: 100_000_00, rate: 0.07, weeksLeft: 95 + weeks, capped: true, next: { amount: 1_100_00, principal: 1_000_00, weeks } }]; return text(); };
+    const loan = (weeks: number): string => { late.me.funding.borrowed = [{ kind: 'absenceLoan', owed: 100_000_00, rate: 0.07, weeksLeft: 95 + weeks, capped: true, next: { amount: 1_100_00, principal: 1_000_00, weeks }, overdue: null }]; return text(); };
     expect(loan(4)).toMatch(/Government absence loan.*in 4 wk/); expect(loan(4)).not.toContain('each wk'); expect(loan(1)).toMatch(/Government absence loan.*each wk/);
   });
   it('draw before the catalog has come, with ids for names', () => {

@@ -9,6 +9,7 @@ import { K } from '../data/constants.ts';
 import type { CapitalBook } from './capital.ts';
 import { post } from './ledger.ts';
 import { companiesOf, worldOf } from './realm.ts';
+import { working } from './statements.ts';
 import type { GameState } from './state.ts';
 import { badNumber } from './validate.ts';
 
@@ -28,7 +29,7 @@ export interface AbsenceBook {
   week: { tick: number; advances: Advance[] };
 }
 /** A debt the government took over, with the yearly rate it stood at. */
-export interface ReplacedDebt { kind: 'creditLine' | 'overdraft' | 'takeoverLoan' | 'taxLoan' | 'bond' | 'bondInterest'; amount: number; rate: number }
+export interface ReplacedDebt { kind: 'creditLine' | 'overdraft' | 'takeoverLoan' | 'taxLoan' | 'taxBill' | 'bond' | 'bondInterest'; amount: number; rate: number }
 /** Something the government bought: `units` in thousandths of a share or cents of face, `price` in cents for a whole share or for $100 of face. */
 export interface SoldHolding { kind: 'share' | 'bond'; companyId: string; name: string; units: number; price: number; proceeds: number }
 /** What happened to a company while its player was away. Kept until the first week after they are back. */
@@ -39,15 +40,41 @@ export interface AbsenceRecord {
   finds: number;
   paid: Record<Exclude<AdvanceKind, 'debts'>, number>;
   replaced: ReplacedDebt[];
+  /** What was still owed of the loan for an earlier absence. Absent when nothing was. */
+  before?: { amount: number; rate: number };
+  /** The founder's own cash that went to these debts, and the entry tax on it. Absent when there was none. */
+  personal?: { toDebts: number; entryTax: number };
   /** What the government bought of the founder and of the company. Absent until the first frozen week. */
   sold?: { personal: SoldHolding[]; company: SoldHolding[] };
 }
 /** The loan's terms. Its balance is in the ledger. */
-export interface AbsenceTerms { /** Yearly. */ rate: number; /** Weeks before the first payment, and payments to come. */ graceLeft: number; ticksLeft: number }
+export interface AbsenceTerms { /** Yearly. */ rate: number; /** Weeks before the first payment. */ graceLeft: number }
 
 /** What a week's payment on an amortising loan is: interest on what is owed, and an equal part of it for each week left. */
 export function loanWeek(owed: number, t: { rate: number; ticksLeft: number }): { interest: number; principal: number } {
   return { interest: Math.round((owed * t.rate) / K.ticksPerYear), principal: t.ticksLeft <= 1 ? owed : Math.round(owed / t.ticksLeft) };
+}
+
+/**
+ * What a company pays back of an absence loan in a week, beside the interest: a part of what it earned in an average week of its last
+ * closed month, after all interest and before tax. Nothing when it earned nothing, so the loan never asks for more than was there before
+ * the company went away. Weeks it stood still are not counted, nor is what it made or lost on buildings sold.
+ */
+export function absencePrincipal(c: GameState, owed: number): number {
+  const rests = c.rests ?? [], last = c.history.filter((h) => !rests.some((r) => h.tick > r.from && h.tick < (r.to ?? Infinity))).at(-1);
+  if (!last) return 0;
+  const t = working({ ...c, tick: last.tick, ledger: last.ledger, history: c.history.filter((h) => h.tick <= last.tick), rests: rests.filter((r) => r.to !== undefined && r.to <= last.tick) }, K.ticksPerMonth);
+  const earned = (t.income.ebit - t.income.disposal - t.income.interest) / Math.max(1, t.toTick - t.fromTick);
+  return Math.min(owed, Math.max(0, Math.round(earned * K.absenceLoanProfitShare)));
+}
+/** What is to come on an absence loan if `principal` is paid back each week: the first payment, after the interest of the weeks of grace has joined the loan, and the interest of `weeks` weeks. */
+export function loanAhead(owed: number, t: AbsenceTerms, principal: number, weeks: number = K.ticksPerYear): { first: number; firstPrincipal: number; interest: number } {
+  let left = owed, total = 0;
+  const week = (): number => Math.round((left * t.rate) / K.ticksPerYear);
+  for (let n = 0; n < t.graceLeft; n++) { const interest = week(); left += interest; if (n < weeks) total += interest; }
+  const firstPrincipal = Math.min(left, principal), first = week() + firstPrincipal;
+  for (let n = t.graceLeft; n < weeks && left > 0; n++) { total += week(); left -= Math.min(left, principal); }
+  return { first, firstPrincipal, interest: total };
 }
 
 export const newAbsenceBook = (): AbsenceBook => ({
@@ -67,7 +94,7 @@ export const taxLoanRate = (): number => K.baseRate + K.taxLoanSpread;
 /** The government lends a company money, in the week `tick`. The loan has one rate: the average of everything in it. Without `rate` it is the loan's own, and at least that of a tax loan. */
 export function lendToAbsent(c: GameState, why: AdvanceKind, amount: number, tick: number, rate?: number): void {
   if (amount <= 0) return;
-  const l = c.ledger, book = absenceBook(c), owed = -l.absenceLoan, t = (c.absenceLoan ??= { rate: 0, graceLeft: K.absenceGraceTicks, ticksLeft: K.absenceLoanTicks });
+  const l = c.ledger, book = absenceBook(c), owed = -l.absenceLoan, t = (c.absenceLoan ??= { rate: 0, graceLeft: K.absenceGraceTicks });
   t.rate = (owed * t.rate + amount * (rate ?? Math.max(t.rate, taxLoanRate()))) / (owed + amount);
   post(l, { cash: amount, absenceLoan: -amount }, c.cf, 'financing');
   book.lent[why] += amount;
@@ -75,11 +102,22 @@ export function lendToAbsent(c: GameState, why: AdvanceKind, amount: number, tic
   if (book.week.tick !== tick) book.week = { tick, advances: [] };
   book.week.advances.push({ company: c.id, why, amount });
 }
-/** One week of the loan of a company that runs again: interest joins it until the first payment is due, and is paid with a part of the loan from then on. */
+/**
+ * The founder's own money has paid `paid` of the debts, so the government never lent that part. `old` of it was a loan from an earlier
+ * absence, which is paid back instead. `rate` is what the rest costs. The caller has put the money into the company.
+ */
+export function foundersShare(c: GameState, paid: number, old: number, rate: number): void {
+  const book = absenceBook(c), fresh = paid - old, at = book.week.advances.findIndex((a) => a.company === c.id && a.why === 'debts');
+  post(c.ledger, { absenceLoan: paid, cash: -paid }, c.cf, 'financing');
+  book.repaid += old; book.lent.debts -= fresh;
+  if (fresh && (book.week.advances[at].amount -= fresh) === 0) book.week.advances.splice(at, 1);
+  if (c.ledger.absenceLoan === 0) delete c.absenceLoan; else c.absenceLoan!.rate = rate;
+}
+/** One week of the loan of a company that runs again: interest joins it until the first payment is due, and is paid with a part of the loan from then on. It has no last week. What cash does not cover goes to the credit line and the overdraft, and from there to default, like any other payment. */
 export function absenceWeek(c: GameState): void {
   const l = c.ledger, t = c.absenceLoan;
   if (!t || l.absenceLoan >= 0) return;
-  const book = absenceBook(c), { interest, principal } = loanWeek(-l.absenceLoan, t);
+  const book = absenceBook(c), interest = Math.round((-l.absenceLoan * t.rate) / K.ticksPerYear);
   book.interest += interest;
   if (t.graceLeft > 0) {
     if (interest) post(l, { interest, absenceLoan: -interest });
@@ -87,9 +125,9 @@ export function absenceWeek(c: GameState): void {
     return;
   }
   if (interest) post(l, { interest, cash: -interest }, c.cf, 'operating');
-  post(l, { absenceLoan: principal, cash: -principal }, c.cf, 'financing');
+  const principal = absencePrincipal(c, -l.absenceLoan);
+  if (principal) post(l, { absenceLoan: principal, cash: -principal }, c.cf, 'financing');
   book.repaid += interest + principal;
-  t.ticksLeft--;
   if (l.absenceLoan === 0) delete c.absenceLoan;
 }
 /** Pays off part or all of the loan early, from cash. */
@@ -175,7 +213,7 @@ export function holdByGovernment(held: { gov?: number }, by: number): void {
   const n = (held.gov ?? 0) + by;
   if (n) held.gov = n; else delete held.gov;
 }
-/** A company whose debts the government has just paid is no longer late with any of them. What it is rated stays. */
+/** A company whose debts the government has just paid is no longer late with any of them. */
 export function clearArrears(c: GameState): void {
   if (!c.credit) return;
   delete c.credit.missed;

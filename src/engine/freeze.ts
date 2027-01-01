@@ -1,9 +1,11 @@
 /**
  * Freezing the company of a player who stays away, and waking it when they rejoin. The server decides when; only it may call these.
  *
- * At the freeze the government lends the company what it takes to pay off every debt it has, so that nobody waits for money of a player
- * who is not there, and the company owes only the government. At the start of the first frozen week the government buys what the founder
- * and the company hold of others: the cash waits for the player, and somebody else can own it (`governmentSells`).
+ * At the freeze every debt of the company is paid off, so that nobody waits for money of a player who is not there. The government buys what
+ * the founder and the company hold of others, and sells it on (`governmentSells`). Then the founder's own cash pays the debts, and the
+ * government lends only the rest. All of it happens before the first frozen week begins. The steps run in another order, so that two who
+ * freeze together and hold each other's paper come out the same: the government puts up the money first (`freezeCompany`), and the part
+ * the founders pay comes off its loans when everybody's holdings are sold (`sellHoldingsOfFrozen`). The company's cash is left alone.
  *
  * A frozen company stands still. It makes, buys, sells and hires nothing, so it pays no wages, and nothing that running it would cost comes
  * due: no overhead, upkeep, wear, depreciation, property tax or rent. Building works, courses and the year an empty plot may stand idle wait
@@ -15,15 +17,16 @@
 import { K } from '../data/constants.ts';
 import { F, revolverSpread } from '../data/finance.ts';
 import { TRANSPORT } from '../data/transport.ts';
-import { clearArrears, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent } from './absence.ts';
+import { clearArrears, foundersShare, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent, taxLoanRate } from './absence.ts';
 import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
 import { bondsIssuedBy, companyOf, payHolders, portfolioOf, settleDues } from './bonds.ts';
-import { keyOf } from './credit.ts';
+import { endNotches, keyOf } from './credit.ts';
 import { recountLand } from './districts.ts';
 import { chargeTerminalLand } from './land.ts';
 import { post, pretaxIncome } from './ledger.ts';
 import { heldBondValue, dropOffers } from './offers.ts';
 import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
+import { entryTax, takeEntryTax } from './progression.ts';
 import { companyById, humansOf, nameOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
@@ -51,6 +54,7 @@ export function debtsToReplace(c: GameState): ReplacedDebt[] {
   add('overdraft', -l.overdraft, K.baseRate + K.overdraftSpread);
   add('takeoverLoan', -l.acquisitionLoan, c.takeoverLoan?.rate ?? 0);
   add('taxLoan', -l.taxLoan, c.taxLoan.rate);
+  add('taxBill', -l.taxesDuePriorYear, taxLoanRate());
   for (const b of c.capital ? bondsIssuedBy(c.capital, keyOf(c)) : []) add('bond', b.face, b.couponBp / 10_000);
   add('bondInterest', -l.bondInterest, 0);
   return out;
@@ -59,12 +63,14 @@ export function debtsToReplace(c: GameState): ReplacedDebt[] {
 function replaceDebts(c: GameState, record: AbsenceRecord): void {
   const l = c.ledger, book = c.capital, tick = c.tick + 1;
   record.replaced = debtsToReplace(c);
+  if (l.absenceLoan) record.before = { amount: -l.absenceLoan, rate: c.absenceLoan!.rate };
   const owed = record.replaced.reduce((a, d) => a + d.amount, 0);
   if (owed > 0) {
     // The rate at which one loan costs in a year what all of them together did.
     lendToAbsent(c, 'debts', owed, tick, record.replaced.reduce((a, d) => a + d.amount * d.rate, 0) / owed);
     for (const a of ['revolver', 'overdraft', 'acquisitionLoan'] as const) if (l[a]) post(l, { [a]: -l[a], cash: l[a] }, c.cf, 'financing');
     if (l.taxLoan) { if (c.gov) c.gov.taxesReceived -= l.taxLoan; post(l, { taxLoan: -l.taxLoan, cash: l.taxLoan }, c.cf, 'financing'); }
+    payTaxBill(c);
     for (const b of book ? bondsIssuedBy(book, keyOf(c)) : []) {
       if (b.accrued) post(l, { bondInterest: b.accrued, cash: -b.accrued }, c.cf, 'operating');
       post(l, { bonds: b.face, cash: -b.face }, c.cf, 'financing');
@@ -75,14 +81,18 @@ function replaceDebts(c: GameState, record: AbsenceRecord): void {
     c.taxLoan = { ticksLeft: 0, rate: 0 };
   }
   clearArrears(c);
-  lendTax(c, tick);
-}
-/** A tax bill goes to the government and comes back as a part of the loan. */
-function lendTax(c: GameState, tick: number): void {
-  const due = -c.ledger.taxesDuePriorYear;
+  endNotches(c, c.tick);
   c.tax.graceTicksLeft = 0;
+}
+/** The tax of a year that ended goes to the government and comes back as a part of the loan. */
+function lendTax(c: GameState, tick: number): void {
+  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear, tick);
+  payTaxBill(c);
+  c.tax.graceTicksLeft = 0;
+}
+function payTaxBill(c: GameState): void {
+  const due = -c.ledger.taxesDuePriorYear;
   if (due <= 0) return;
-  lendToAbsent(c, 'tax', due, tick);
   post(c.ledger, { taxesDuePriorYear: due, cash: -due }, c.cf, 'operating');
   if (c.gov) c.gov.taxesReceived += due;
 }
@@ -110,7 +120,7 @@ export function wakeCompany(w: World, companyId: string): Result {
   delete c.frozen;
   endRest(c);
   if (c.absence) c.absence.back = c.tick;
-  if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks, ticksLeft: K.absenceLoanTicks });
+  if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks });
   recountLand(c);
   return null;
 }
@@ -171,8 +181,36 @@ export function sellHoldings(s: GameState, c: GameState): void {
 }
 const bondSold = (s: GameState, b: { issuer: string }, face: number, cash: number): SoldHolding =>
   ({ kind: 'bond', companyId: b.issuer, name: nameOf(companyOf(s, b.issuer)!), units: face, price: Math.round((cash / face) * 10_000), proceeds: cash });
-/** Before the week begins: sells what newly frozen companies and their founders hold, in the order of the realm. By now every debt among them is paid. */
-export function sellHoldingsOfFrozen(s: GameState): void { for (const c of humansOf(s)) if (c.frozen) sellHoldings(s, c); }
+/** What a founder's cash can pay of `debts`: the part that reaches the company, and the entry tax on it, which comes out of the same cash. */
+export function foundersPart(c: GameState, debts: number): { toDebts: number; entryTax: number } {
+  const most = Math.max(0, c.personal.cash - K.freezeKeepsPersonal), tax = (n: number): number => (K.freezeInjectionPaysEntryTax ? entryTax(c, n) : 0);
+  // The least that leaves enough for all of them after the tax, or everything there is.
+  let low = 0, high = most;
+  while (low < high) { const n = Math.floor((low + high) / 2); if (n - tax(n) >= debts) high = n; else low = n + 1; }
+  const entry = tax(low);
+  return { toDebts: low - entry, entryTax: entry };
+}
+/** The founder's own cash pays the debts, those with the highest rate first. It is a gift to the company: no new shares, and nothing owed back. */
+function payFromPersonal(c: GameState): void {
+  const a = c.absence!, debts = [...a.replaced, ...(a.before ? [a.before] : [])].sort((x, y) => y.rate - x.rate), owed = debts.reduce((n, d) => n + d.amount, 0);
+  const { toDebts, entryTax: tax } = foundersPart(c, owed), all = toDebts + tax;
+  if (!all) return;
+  // Untaxed, it does not count towards what the founder has put in over the company's life either, so it makes no later deposit dearer.
+  if (K.freezeInjectionPaysEntryTax) takeEntryTax(c, all);
+  c.personal.cash -= all; c.personal.invested += toDebts;
+  a.personal = { toDebts, entryTax: tax };
+  if (!toDebts) return;
+  post(c.ledger, { cash: toDebts, paidIn: -toDebts }, c.cf, 'financing');
+  let left = toDebts, old = 0, year = 0;
+  for (const d of debts) { const part = Math.min(left, d.amount); left -= part; year += (d.amount - part) * d.rate; if (d === a.before) old = part; }
+  foundersShare(c, toDebts, old, owed > toDebts ? year / (owed - toDebts) : 0);
+}
+/** Before the week begins: sells what newly frozen companies and their founders hold, in the order of the realm, and then lets the founders pay. By now every debt among them is paid. */
+export function sellHoldingsOfFrozen(s: GameState): void {
+  const fresh = humansOf(s).filter((c) => c.frozen && c.absence && !c.absence.sold);
+  for (const c of fresh) sellHoldings(s, c);
+  for (const c of fresh) payFromPersonal(c);
+}
 
 // --- a week of standing still ----------------------------------------------------------------------
 /** A frozen company's week: what it was paid for the freight its lanes and terminals moved, and the profit in its books before it. */

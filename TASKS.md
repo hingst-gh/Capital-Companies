@@ -461,6 +461,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] 6. Freeze a company after 40 ticks away, until its player rejoins
   - [x] Version 1: a company with no debt, outside shareholders, lanes or terminals stands still (`src/engine/freeze.ts`) until the week after its player is back
   - [x] Version 2, for every company (`src/engine/freeze.ts`, `absence.ts`): one government loan at matching rates pays all debts at once, without interest until the player is back; the founder's holdings in others and the bonds the company holds go to the government, which sells the shares on by a twentieth a week; lanes and terminals work on, paid from the company's cash and then the loan; nothing it owns counts in the realm, and wages follow its jobs over four weeks when it returns (`K.absencePhaseTicks`). `gov.absence` is the government's ledger, checked by `assertCapitalConserved`. `tests/freeze.test.ts`; `scripts/absence-study.ts` measures whether going away pays
+  - [x] The founder's own cash pays the debts first (`payFromPersonal` in `src/engine/freeze.ts`), after their holdings are sold and down to what is kept for courses (`K.freezeKeepsPersonal`), and the loan covers the rest: no new shares, and by Drenin's ruling no entry tax, nor does it count towards it (`K.freezeInjectionPaysEntryTax`). `/me` has `paidFromPersonal`, and `entryTaxPaid` if the tax is on. Save shape 10. `node scripts/absence-study.ts own` measures it
+  - [x] After the live app's trial: the week of the return and of the first payment are right after the cutoff and while a week is held (`src/server/http/reader.ts`), that payment is exact (`loanAhead`), a rating loses what was taken off for debts the freeze paid (`endNotches`), and the preview `debt` tells what paying the absence loan early saves
+  - [x] The loan is paid back at a pace the company can meet: after four weeks the interest each week and a quarter of last month's profit (`K.absenceLoanProfitShare`), without a last week. `node scripts/absence-study.ts terms` compares it with level payments and with the debts before
   - [x] Only `POST /rejoin` ends a freeze (`src/server/rejoin.ts`): looking around does not, and orders are refused with `frozen` before it
 - [ ] 7. World stored in Postgres as rows
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
@@ -481,7 +484,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [x] The company page's statements from `GET /companies/:id/statements`, with a sentence for a company that is private or gone
 - [x] The screens show what the server now serves: costs of a building, recipes, last month's market shares, default standing, credit for automations, entry tax, cost and gain of holdings, and the public rules in their sentences
-- [ ] What the view still lacks: the list by screen in `docs/live-app.md`
+- [x] What the view still lacked: the figures of each screen (`tests/viewFields.test.ts`), what is not served and why, and no word of when a computer-run rival will enter a product
+- [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
+- [x] Previews of building, expansion and automation with the Complexity load once open, weeks, and one more survey plot; refusals in plain words (`src/server/words.ts`, `tests/viewFields.test.ts`)
+- [x] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device, takes limits from the catalog and shows `held`; the old shape still works (`tests/liveSettings.test.ts`)
+- [x] The windows for building, expanding and automating show the weeks, the complexity load and the admin drag, with a warning past the limit; PAY TAXES and the share windows use the server's figures (`tests/liveBuild.test.ts`, `tests/liveWindows.test.ts`)
+- [x] A new building's machines are still ordered after a reload (`src/live/equip.ts`)
+- [ ] Take out what `src/live` keeps for a server without `me.waiting` and `rules.settings`, once none runs
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
 - [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
@@ -547,6 +556,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
 - [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone
 - [x] Build preview for a good nobody makes yet: lasting return at the price an entrant will set, and the return while sole maker beside it; week-0 open-field check matches week 1
+
 - [x] Build preview for another site of a service: idle hours of a site still gaining customers no longer count against it, and a service sold to households is held back by our sites in the same city only (`idleService`)
 - [x] Build sheet says about how many weeks a new service takes to gain its customers (`Estimate.opening`)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
@@ -560,3 +570,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
 - [ ] Report of who gains and who loses, run on a saved copy
 - [ ] Rebalance phased in over some weeks
+
+## Help and tour (`src/help`, `tests/help.test.ts`)
+- [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
+- [x] Tour of the game, offered once and started again from the settings
+- [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)

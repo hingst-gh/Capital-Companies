@@ -7,15 +7,18 @@
  *   - the generator itself (`rng`), and the grade the next monthly rating will move towards.
  */
 import { K } from '../../data/constants.ts';
-import { FEATURE_IDS } from '../../data/features.ts';
+import { FEATURE_IDS, FEATURE_RULES } from '../../data/features.ts';
 import { D, F } from '../../data/finance.ts';
+import { isConsumerProduct } from '../../data/households.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
-import { byCity, byProduct, num, pick } from './plain.ts';
+import type { WaitingSetting } from '../../db/orders.ts';
+import { byCity, byProduct, num, pick, shown } from './plain.ts';
+import { plainWords, worded } from '../words.ts';
 import { ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
 import type { Period } from './rules.ts';
@@ -49,29 +52,47 @@ const offerView = (c: GameState, id: ProductId, limits: BuyLimit) => (o: InputOf
 };
 const offersFor = (c: GameState, id: ProductId, city: number, limits: BuyLimit) => E.inputOffers(c, id, city).map(offerView(c, id, limits));
 
+/** What working a field does to its soil, and what holding it where it is takes. */
+function soilCare(c: GameState, f: Facility) {
+  const grown = E.soilYield(f), whole = { ...f, resting: false, paused: false };
+  return {
+    wearYear: shown(E.soilWearPerWeek(f.recipe, f.site) * K.ticksPerYear, 3), yieldLost: grown < 0.999 ? shown(1 - grown, 2) : 0,
+    holdCost: num(Math.round(E.soilUpkeepShare(f.recipe) * (f.site / K.typicalSoil) * (E.capacityOf(whole, c.tick + 1) / 1000) * E.priceOf(c, f.recipe))),
+  };
+}
 /** What is known of the ground under a building, or of its site. */
-function groundView(f: Facility) {
+function groundView(c: GameState, f: Facility) {
   const crop = E.isCrop(f.recipe), digs = E.isExtraction(f.recipe) && f.reserve !== undefined;
   return {
-    found: num(f.site), now: num(E.siteGrade(f)), soil: crop ? num(E.soilOf(f)) : null,
+    found: num(f.site), now: num(E.siteGrade(f)), soil: crop ? num(E.soilOf(f)) : null, soilCare: crop ? soilCare(c, f) : null,
     deposit: digs ? { left: num(E.reserveLeft(f)), weeks: num(E.reserveWeeks(f)), grade: num(E.depositGrade(f)), renewable: E.isRenewable(f.recipe) } : null,
   };
 }
 function machinesView(c: GameState, f: Facility) {
   if (!E.usesMachines(f.recipe)) return null;
-  const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(c, f);
+  const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(c, f), any = E.machineCount(f) >= 0.01;
+  /** The part of a rated machine's hours that one of this quality carries. */
+  const rated = (q: number): number => shown(E.machineHours(q), 2);
   return {
     product: oem, count: num(E.machineCount(f)), working: num(E.workingMachines(f)), normal: num(E.normalMachines(f.recipe, f.level) * E.countOf(f)), room: num(E.machineRoom(f)),
     hours: num(E.machineHoursCap(f)), quality: num(f.machineQ ?? K.marketQuality), replaceBelow: num(E.replaceBelowOf(f)), unitsEach: num(E.unitsPerMachine(f.recipe, f.level)), resale: num(E.machineResaleValue(c, f)),
-    groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), tradeIn: num(E.tradeInValue(c, f, m.q)) })),
-    quote: quote && pick(quote, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f)),
+    ratedHours: any ? shown(E.machineHoursFactor(f), 2) : null,
+    /** Quality points lost in a week at full use before upkeep, and the part of each week's wear that the upkeep set undoes. */
+    wear: any ? shown(E.weeklyWear(f, 1) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
+    groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), ratedHours: rated(m.q), tradeIn: num(E.tradeInValue(c, f, m.q)) })),
+    quote: quote && pick(quote, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f)).map((o) => ({ ...o, ratedHours: o.quality === null ? null : rated(o.quality) })),
   };
+}
+/** What went into a building, its upgrades and machines between two weeks: what its cost on the books rose by. Null where a save did not keep that. */
+function spentOn(c: GameState, f: Facility, from: number, to: number): number | null {
+  const at = (tick: number) => c.history.reduce((a, h) => (h.tick <= tick ? h : a), c.history[0]), first = at(from), start = first.books ?? (first.tick === 0 ? {} : undefined), end = to === c.tick ? f.book : at(to).books && (at(to).books![f.id] ?? 0);
+  return start === undefined || end === undefined ? null : num(end - (start[f.id] ?? 0));
 }
 function siteResults(c: GameState, f: Facility) {
   const end = lastMonthEnd(c);
   return perPeriod((period) => {
-    const n = TICKS[period], r = end >= n ? E.siteResult(c, f, end - n, end) : E.siteResult(c, f, 0, c.tick);
-    return pick(r, 'output', 'materials', 'wages', 'maintenance', 'depreciation', 'propertyTax', 'rent', 'directCost', 'contribution', 'margin', 'returnOnBook', 'ticks');
+    const n = TICKS[period], [from, to] = end >= n ? [end - n, end] : [0, c.tick], r = E.siteResult(c, f, from, to);
+    return { spent: spentOn(c, f, from, to), ...pick(r, 'output', 'materials', 'wages', 'maintenance', 'depreciation', 'propertyTax', 'rent', 'directCost', 'contribution', 'margin', 'returnOnBook', 'ticks') };
   });
 }
 /** What can be done to a building costs, and what selling it pays: the shell at a discount, its machines and its land, less a survey that was saved. Null for what cannot be done to it at all. */
@@ -84,15 +105,50 @@ function costsView(c: GameState, f: Facility) {
     sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
   };
 }
+/** What one unit takes and costs to make at today's bids and this building's crew, and what is left of our price. Null for a store, which makes nothing. */
+function unitCostView(c: GameState, f: Facility) {
+  if (isStore(f.recipe)) return null;
+  const units = E.capacityOf(f, c.tick + 1) / 1000, wages = E.weeklyWages(f), hours = E.weeklyHours(f), some = (x: number): number => shown(x, x >= 100 ? 1 : x >= 1 ? 2 : 3);
+  const parts = tunedRecipes()[f.recipe].inputs.filter((i) => !i.optional || f.useOptional).map((i) => { const bid = E.buyUnitPrice(c, i.productId); return { id: i.productId, qty: i.qty, bid, cost: i.qty * bid }; });
+  const materials = parts.reduce((a, p) => a + p.cost, 0), labor = units > 0 ? wages / units : null, price = E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
+  return {
+    inputs: parts.map((p) => ({ product: p.id, qty: some(p.qty), bid: num(p.bid), cost: num(Math.round(p.cost)) })), materials: num(Math.round(materials)),
+    labor: { hours: units > 0 ? some(hours / units) : null, perHour: hours > 0 ? num(Math.round(wages / hours)) : null, cost: labor === null ? null : num(Math.round(labor)) },
+    total: labor === null ? null : num(Math.round(materials + labor)), price: num(price), left: labor === null ? null : num(Math.round(price - materials - labor)),
+  };
+}
+/** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
+function staffHint(c: GameState, f: Facility): 'more' | 'fewer' | 'right' {
+  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0).pretax, now = pay(staff);
+  return pay(staff + 10) > now ? 'more' : pay(staff - 10) > now ? 'fewer' : 'right';
+}
+/** The level at which a building gets its next upgrade slot. Null once it has all it can have. */
+function nextSlotAt(level: number): number | null {
+  const slots = E.featureSlots(level);
+  if (slots >= FEATURE_RULES.slotsMax) return null;
+  let at = level;
+  while (E.featureSlots(at) <= slots) at++;
+  return at;
+}
 function facilityView(c: GameState, f: Facility, /** The same building in the published week; undefined for one that is only ordered. */ was: Facility | undefined) {
-  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f);
+  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f), perUnit = E.hoursPerUnit(f.recipe, E.automationOf(f));
   return {
     ...pick(f, 'id', 'recipe', 'level', 'stance', 'paused', 'buildTicksLeft', 'book', 'accumDep', 'machineWant', 'replaceNow', 'machineMinQ', 'machineMaxPrice', 'saasPct', 'saasLive', 'aiLive', 'compLive',
       'maintFloor', 'useOptional', 'lastUtil', 'lastQuality', 'lastNote', 'laborValue', 'soilFloor', 'chemCap', 'winterFallow', 'resting', 'autoProspect', 'peaking'),
     city: f.city ?? 0, count: E.countOf(f), staffPct: num(E.staffPctOf(f)), automation: num(E.automationOf(f)), normalCrew: num(E.crewOf(f)), employees: num(E.headcount(f)), hours: num(E.weeklyHours(f)), wages: num(E.weeklyWages(f)),
-    upgrades: (f.features ?? []).map((x) => pick(x, 'id', 'ticksLeft', 'leaving')), upgradeSlots: num(E.featureSlots(f.level)),
+    upgrades: (f.features ?? []).map((x) => pick(x, 'id', 'ticksLeft', 'leaving')), upgradeSlots: num(E.featureSlots(f.level)), nextSlotAt: nextSlotAt(f.level),
+    /** Work hours for a unit with its automation: now, and `normal` when the company is not over its Complexity cap. */
+    hoursPerUnit: { now: shown(perUnit / (f.laborValue ?? 1), 1), normal: shown(perUnit, 1) },
+    /** Its floor in m², and the most Employees and work hours a week there is room for. */
+    space: { floor: shown(E.floorAreaM2(f.recipe, f.level) * E.countOf(f), 1), employees: shown(E.maxEmployees(f), 1), hours: shown(E.maxWeeklyHours(f), 0) }, staffHint: staffHint(c, f),
+    /** Cents a week for one seat of rented software, where the machines are computers. */
+    seatCost: E.usesComputers(f.recipe) ? num(Math.round(E.buyUnitPrice(c, 'T13') / 100)) : null,
+    /** The part of a full harvest this city's climate takes off. A farm that stood here before climates counted loses nothing in one that does not suit it. */
+    climate: crop && { suits: E.climateSuits(c, f.recipe, f.city ?? 0), penalty: shown(1 - E.fitOf(c, f), 2) },
+    /** What households want of power this season, against the year's average. */
+    seasonDemand: f.recipe === E.POWER ? shown(E.seasonalDemand(E.POWER, c.tick + 1), 2) : null,
     // Everything that follows from the roll of the dice stands together, so that it is there or not as a whole.
-    ground: was ? { ...groundView(was), capacity: num(E.capacityOf(f, c.tick + 1)) } : null,
+    ground: was ? { ...groundView(c, was), capacity: num(E.capacityOf(f, c.tick + 1)), unitCost: unitCostView(c, f) } : null,
     crop: crop && { ...pick(crop, 'qty', 'cost'), weeksToHarvest: num(E.weeksToHarvest(f)) },
     // A search under way: when it ends, never what it will find.
     search: f.prospect ? { weeksLeft: f.prospect.ticksLeft } : null,
@@ -104,21 +160,43 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
 }
 
 // --- goods ----------------------------------------------------------------------------------
-function productsView(c: GameState) {
+/** The quality our price for a product is quoted at on the sandbox's price rows: what the first building that made some made last. */
+const quotedQuality = (c: GameState, id: ProductId): number => c.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality || K.marketQuality;
+/** Our price to companies at the quality we make, and the one that waits for the next cycle: null when none does, or it would be the same. */
+function askView(c: GameState, staged: GameState, id: ProductId) {
+  const p = E.policyOf(staged, id), quality = quotedQuality(c, id), now = E.sellUnitPrice(c, id, quality), fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null;
+  const next = fixed ?? E.askPriceAt(c, id, quality, p.pendingAskOffset ?? p.askOffset);
+  return { quality: num(quality), now: num(now), next: (p.pendingAskOffset !== null || p.pendingAskPrice !== undefined) && next !== now ? num(next) : null };
+}
+/** How a good on our own shelves is priced: what a markup is taken on (`wholesale`: our own price for what we make, `stock`: what the goods cost us, `market`: none in stock yet), what the price of today comes to as a markup, and where the setting leads. */
+function shelfView(c: GameState, staged: GameState, id: ProductId, going: number) {
+  const p = E.policyOf(staged, id), h = c.inv[id], cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, own = c.facilities.some((f) => f.recipe === id), wait = p.pendingRetail;
+  const fixed = wait && wait.shelfPrice !== undefined ? wait.shelfPrice : p.shelfPrice ?? null, set = wait && wait.shelfMarkup !== undefined ? wait.shelfMarkup : p.shelfMarkup ?? null;
+  const basis = own ? E.sellUnitPrice(c, id, h?.quality ?? K.marketQuality) : cost > 0 ? cost : E.priceOf(c, id);
+  return {
+    basis: num(Math.round(basis)), basisOf: own ? 'wholesale' as const : cost > 0 ? 'stock' as const : 'market' as const,
+    markup: num(set ?? (basis > 0 && (own || cost > 0) ? Math.round((E.shelfUnitPrice(c, id) / basis - 1) * 100) / 100 : null)),
+    next: num(fixed !== null ? fixed : set !== null ? Math.round(basis * (1 + set)) : Math.round(Math.max(going, cost))),
+  };
+}
+/** `staged` has what waits to be published: the fields called `pending` and `next`. Everything else is as it is in `c`. */
+function productsView(c: GameState, staged: GameState) {
+  const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
   for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
   const view = (id: ProductId) => {
-    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), q = h?.quality ?? K.marketQuality;
-    const made = c.facilities.filter((f) => f.recipe === id), city = made[0]?.city ?? 0;
+    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), wait = E.policyOf(staged, id), q = h?.quality ?? K.marketQuality;
+    const made = c.facilities.filter((f) => f.recipe === id), city = made[0]?.city ?? 0, going = isConsumerProduct(id) ? E.shelfGoing(c, id) * E.qualityMult(id, q) : null;
     return {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
-      lastWeek: fl ? pick(fl, 'produced', 'sold', 'bought', 'imported', 'revenue', 'avgPrice', 'direct', 'freightIn', 'gov', 'retail', 'retailRevenue') : null, soldDirect: num(c.lastLocal?.[`d:${id}`] ?? 0),
+      lastWeek: fl ? { ...pick(fl, 'produced', 'sold', 'bought', 'imported', 'revenue', 'avgPrice', 'direct', 'freightIn', 'gov', 'retail', 'retailRevenue'), /** For a store: what it kept of its sales after paying for the goods. */ margin: isStore(id) ? num(fl.norm ?? 0) : null } : null, soldDirect: num(c.lastLocal?.[`d:${id}`] ?? 0),
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),
-      shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
+      shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
+      ask: made.length && !isStore(id) ? askView(c, staged, id) : null, shelf: shelves.has(id) ? shelfView(c, staged, id, going ?? 0) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
       settings: {
-        ...pick(p, 'sell', 'askOffset', 'pendingAskOffset', 'allowImport', 'askPrice', 'pendingAskPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'),
-        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(p.pendingCityOffset), pendingRetail: p.pendingRetail ? pick(p.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
+        ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'), ...pick(wait, 'pendingAskOffset', 'pendingAskPrice'),
+        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset), pendingRetail: wait.pendingRetail ? pick(wait.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
       },
       sales: (c.salesLog?.[id] ?? []).map((w) => pick(w, 'tick', 'offset', 'price', 'market', 'made', 'sold', 'cost')),
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },
@@ -142,17 +220,28 @@ function buyingView(c: GameState) {
 }
 
 // --- land and freight -----------------------------------------------------------------------
-function landView(c: GameState) {
+/** Offers on the public list as the one who asks sees them: whether it is their own, which nobody else is told, and for the others the tax a week until something is built there. */
+function offersView(published: GameState) {
+  // A company that is frozen has none of its land on the list.
+  const own = (published.frozen ? [] : published.plots ?? []).flatMap((p) => (p.ask === undefined || p.offerId === undefined ? [] : [{ id: p.offerId, mine: true, idleTax: null }]));
+  return [...own, ...E.landView(published, 0).offers.map((o) => ({ id: o.id, mine: false, idleTax: num(o.idleTax) }))];
+}
+/** Of land with nothing on it: what it cost, what the city pays for it now, and for it once the weeks are up, and the survey fee that is lost then. */
+function emptyPlot(c: GameState, r: E.LandRow) {
+  const p = r.use.kind === 'empty' ? c.plots?.find((x) => x.id === r.use.id) : undefined;
+  return p ? { cost: num(p.cost), cityPays: r.bought > 0 ? num(E.saleProceeds(r.worth)) : null, refund: r.bought > 0 ? num(r.refund) : null, fee: num(r.fee), deposit: p.find?.reserve === undefined ? null : num(p.find.reserve / E.averageReserve(p.find.recipe, 1)) } : null;
+}
+function landView(c: GameState, published: GameState) {
   const v = E.landView(c, 0); // the city only chooses the district prices, which everybody sees
   return {
     ...pick(v, 'units', 'cities', 'worth', 'weekly', 'idleUnits', 'idleWeeksLeft'),
     holdings: v.holdings.map((r) => ({
       ...pick(r, 'city', 'cityName', 'district', 'districtName', 'units', 'bought', 'rented', 'worth', 'rent', 'tax', 'weekly', 'weeksLeft', 'ask'),
-      use: pick(r.use, 'kind', 'id', 'name', 'building'), find: r.find ? pick(r.find, 'product', 'name', 'grade') : null,
+      use: { ...pick(r.use, 'kind', 'id', 'building'), name: plainWords(r.use.name) }, empty: emptyPlot(c, r), find: r.find ? pick(r.find, 'product', 'name', 'grade') : null,
     })),
-    found: v.found.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'grade', 'deposit', 'units', 'claimCost', 'claimRent')),
+    found: v.found.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'grade', 'deposit', 'units', 'claimCost', 'claimRent', 'idleTax')),
     /** What the land of each find on the public list would cost us. The finds themselves are in the part everybody sees. */
-    listed: v.listed.map((r) => pick(r, 'id', 'units', 'claimCost', 'claimRent')),
+    listed: v.listed.map((r) => pick(r, 'id', 'units', 'claimCost', 'claimRent', 'idleTax')), offers: offersView(published),
     searching: v.searching.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'weeksLeft', 'paid')),
     survey: { ...pick(v.survey, 'weeks', 'from', 'limit', 'blocked'), options: v.survey.options.map((o) => pick(o, 'product', 'name', 'cost')) },
   };
@@ -196,6 +285,8 @@ const entryView = (v: E.EntryTaxView) => pick(v, 'putIn', 'paid', 'free', 'left'
 function wealthView(c: GameState) {
   const v = E.wealthView(c);
   return {
+    /** What the whole company is worth, as shares are priced by it: all holders' parts together. */
+    companyValue: num(E.shareView(c, E.keyOf(c))?.fair),
     ...pick(v, 'ownStakeAt', 'total', 'income', 'ownCash', 'cashShare', 'companyCash', 'gain', 'gainPct', 'grantOwed', 'dividendsHere'), entry: entryView(v.entry),
     rows: v.rows.map((r) => pick(r, 'kind', 'id', 'name', 'units', 'part', 'worth', 'book', 'share', 'income', 'yield', 'weeksLeft')),
     moves: v.moves.map((m) => pick(m, 'id', 'most', 'ownCash', 'companyCash', 'partAfter', 'outsidePart', 'tax', 'refusal')),
@@ -240,7 +331,11 @@ function fundingView(c: GameState) {
   const v = E.fundingView(c), step = (x: typeof v.up) => x && pick(x, 'gradeName', 'score');
   return {
     ...pick(v, 'gradeName', 'provisional', 'score', 'ratedScore', 'rate', 'baseRate', 'spread', 'unused', 'limit', 'debt', 'debtCap', 'room', 'allDebt', 'sizeCap'),
-    borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), next: b.next && pick(b.next, 'amount', 'principal', 'weeks') })),
+    /** What the credit line is drawn on: what the buildings, machines and land would fetch, and the stock. Only a part of each counts. */
+    lineOn: { assets: num(Math.round(E.siteWorth(c))), stock: num(c.ledger.inventory) },
+    /** What household savings still have for new bonds and shares this week. */
+    savingsLeft: num(E.poolView(c)?.weekLeft),
+    borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), next: b.next && pick(b.next, 'amount', 'principal', 'weeks'), /** Interest on a bond that was not paid on its day. */ overdue: b.kind === 'bond' ? num(E.bondsOf(c).find((x) => x.id === b.id)?.overdue) : null })),
     /** Bonds on offer. `fundBuys` is what the savings fund alone would take: the engine's own forecast counts other companies' standing orders, which are theirs to know. */
     offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
     bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyById(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
@@ -265,24 +360,26 @@ export function closingView(c: GameState, give?: number, weights?: Partial<E.Spa
 }
 
 /** What happened to the company while its player was away, or null: served while it stands still and in the first week after they are back. Money in cents, rates yearly. */
-function absenceView(c: GameState) {
+function absenceView(c: GameState, /** The week it runs in next, or would if its player rejoined now. */ next: number) {
   const a = c.absence, loan = c.absenceLoan, owed = -c.ledger.absenceLoan;
   if (!a) return null;
   const sum = (xs: readonly { amount?: number; proceeds?: number }[]) => num(xs.reduce((n, x) => n + (x.amount ?? x.proceeds ?? 0), 0));
   const sold = (xs: E.SoldHolding[] = []) => ({ total: sum(xs), items: xs.map((x) => pick(x, 'kind', 'companyId', 'name', 'units', 'price', 'proceeds')) });
-  const wait = loan ? (c.frozen ? K.absenceGraceTicks : loan.graceLeft) + 1 : 0, due = loan && E.loanWeek(owed, { ...loan, ticksLeft: c.frozen ? K.absenceLoanTicks : loan.ticksLeft });
+  const terms = loan && (c.frozen ? { rate: loan.rate, graceLeft: K.absenceGraceTicks } : loan);
   return {
     frozenSinceWeek: num(a.since + 1),
-    /** The week the company runs in again, or did. While it stands still: if the player rejoins for the coming week. */
-    resumesInWeek: num((a.back ?? c.tick) + 1),
+    /** The week the company runs in again, or did. While it stands still and its player has not rejoined: if they do so now. */
+    resumesInWeek: num(a.back === undefined ? next : a.back + 1),
     findsReleased: num(a.finds),
     debtsReplaced: { total: sum(a.replaced), items: a.replaced.map((d) => pick(d, 'kind', 'amount', 'rate')) },
+    /** What the founder's own cash paid of these debts at the freeze, and the entry tax it paid on top, if any. The loan covers the rest. */
+    paidFromPersonal: num(a.personal?.toDebts ?? 0), ...(a.personal?.entryTax ? { entryTaxPaid: num(a.personal.entryTax) } : {}),
     /** What its freight lanes and its ports and airfields cost beyond the company's cash, and its taxes. */
     paidWhileAway: { total: num(a.paid.lanes + a.paid.terminals + a.paid.tax), ...pick(a.paid, 'lanes', 'terminals', 'tax') },
     /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
     holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },
-    /** `firstPaymentWeek` while the company stands still: if the player rejoins for the coming week. */
-    govLoan: loan && due ? { balance: num(owed), rate: num(loan.rate), firstPaymentWeek: num(c.tick + wait), weeklyPayment: num(due.interest + due.principal) } : null,
+    /** `firstPaymentWeek` goes by `resumesInWeek`. `weeklyPayment` is that first payment, with the interest of the weeks before it in the loan. A part of it follows the profit of the last closed month, so it is exact once no more months close before it. */
+    govLoan: terms ? { balance: num(owed), rate: num(terms.rate), firstPaymentWeek: num((c.frozen ? next : c.tick + 1) + terms.graceLeft), weeklyPayment: num(E.loanAhead(owed, terms, E.absencePrincipal(c, owed)).first) } : null,
   };
 }
 
@@ -290,7 +387,8 @@ function absenceView(c: GameState) {
  * A player's own company and purse. `c` may be the copy that `stagedView` gives, with the waiting orders carried out; `published` is then
  * the company as it stands in the published week, which tells what the player already knows.
  */
-export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null) {
+/** `staged`: the company with the settings that wait carried out as well, when `company` has them as they are in force and `settings` says what waits. */
+export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null, staged: GameState = company, settings: readonly WaitingSetting[] = [], /** For a company that stands still: the week it runs in next. */ next = published.tick + 1) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
@@ -302,17 +400,19 @@ export function meView(company: GameState, published: GameState = company, rejoi
       /** They have rejoined: when it goes on, if that is known. */
       rejoining: published.frozen && rejoining ? { resumesAt: rejoining.resumesAt } : null,
       /** What happened meanwhile, while it is frozen and in the first week back. Otherwise these fields are not there. */
-      ...absenceView(published),
+      ...absenceView(published, next),
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
-    notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
+    /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
+    waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
+    notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product'))),
     money: moneyView(c),
     quickStart: quickStartView(E.cloneWorld(published)),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
-    products: productsView(c),
+    products: productsView(c, staged === company ? c : E.cloneWorld(staged)),
     buying: buyingView(c),
-    land: landView(c),
+    land: landView(c, E.cloneWorld(published)),
     freight: freightView(c),
     funding: fundingView(c),
-    founder: { wealth: wealthView(c), investing: investingView(c), skills: skillsView(c), closing: closingView(c), paidIn: num(c.personal.invested), takenOut: num(c.personal.dividends) },
+    founder: { wealth: wealthView(c), investing: investingView(c), skills: skillsView(c), closing: closingView(c), /** How many companies were closed before this one. */ closed: E.founderOf(c).resets.length, paidIn: num(c.personal.invested), takenOut: num(c.personal.dividends) },
   };
 }

@@ -3,15 +3,17 @@
  * so that importing it brings no code of the engine or the server into the browser. A test sees to that.
  */
 import type { Catalog } from '../server/catalog.ts';
-import type { ClockAnswer, InfoAnswer, JoinAnswer, OrderAnswer, OrderRow, OrdersAnswer, WouldRefuse } from '../server/http/app.ts';
+import type { AccountAnswer, ClockAnswer, InfoAnswer, JoinAnswer, OrderAnswer, OrderRow, OrdersAnswer, PasskeysAnswer, WouldRefuse } from '../server/http/app.ts';
 import type { ErrorCode } from '../server/http/errors.ts';
 import type { MePage } from '../server/http/me.ts';
+import type { PasskeyRow } from '../server/http/passkeys.ts';
+import type { Method } from '../server/http/signIn.ts';
 import type { OrderArgs } from '../server/orders/registry.ts';
 import type { Held, SettingValue } from '../server/orders/settings.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
 import type { companyStatements, PlayerView } from '../server/views/index.ts';
 
-export type { Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
+export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
 
 /** One company in the list everyone sees. */
 export type CompanySummary = PlayerView['companies'][number];
@@ -38,5 +40,14 @@ export interface PreviewAnswer<N extends PreviewName> { result: PreviewResults[N
 export interface OrderPreviewAnswer { result: OrderEffect | { refusal: string } }
 /** The body of `POST /join`. */
 export interface JoinRequest { name: string }
+/** How one can sign in, as `GET /info` lists it. `dev` is there on a development server only. */
+export type SignInMethod = Method | 'dev';
+/** The body of `POST /sign-in`. `remember`: stay signed in on this device, for 30 days from the last visit; true when left out. `keep`: `token` gives a program without cookies a token. */
+export interface SignInRequest { email: string; code: string; remember?: boolean; keep?: 'cookie' | 'token' }
+/** The body of `POST /sign-in/passkey/finish`. `response` is the credential the browser gave, with its bytes as base64url. */
+export interface PasskeySignInRequest { response: object; remember?: boolean }
+/** The body of `POST /passkeys/register/finish`, and its answer. */
+export interface PasskeyRegisterRequest { response: object }
+export interface PasskeyRegisterAnswer { id: string }
 /** What comes with every status that is not a success. */
 export interface ErrorAnswer { error: { code: ErrorCode; message: string } }

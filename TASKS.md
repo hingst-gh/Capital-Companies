@@ -467,13 +467,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
   - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
   - [x] Sign-in by emailed code (local; no email provider chosen, so production does not start yet): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
+  - [x] More ways in (local; the owner has yet to make the OAuth client, `docs/live-app.md`): staying signed in or not, Google (`src/server/http/google.ts`), passkeys (`src/server/http/passkeys.ts`), tables in `008_google_and_passkeys.sql`, tested against stand-ins in `tests/signInWays.test.ts`
   - [x] Interface for the browser app (local): `/catalog` (only what the screens show), `/companies/:id/statements`, `/preview` (`src/server/previews.ts`), `wouldRefuse` on a waiting order, `/dev/claim` in development, and `src/shared/api.ts` with the types and no code; market shares by units and by money for two closed months; a setting given again replaces the one that waits, and what is only ordered has a stable id (`src/server/orders/handles.ts`); `tests/iface.test.ts`. Real joining is `joinAccount`
 - [ ] 9. Cloud setup
 
 
 ## Live web app (`docs/live-app.md`)
 - [x] The shell: a second build (`src/live`, `npm run build:live`) that talks to the server over HTTP and fails if it would load the engine, its tuning or the server (`tests/liveBundle.test.ts`); sign-in by emailed code or as a test account, the week clock with its cutoff, the navigation, the waiting orders with what became of the last ones, settings, and BRIEF read-only from the player view (`tests/live.test.ts`)
-- [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX without paying (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
+- [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
 - [x] MKTS read-only: prices with the product panel, cities, rivals and freight (`src/live/screens/Mkts.tsx`), and the company page with its figures in total or per share (`src/live/screens/Company.tsx`)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [x] The company page's statements from `GET /companies/:id/statements`, with a sentence for a company that is private or gone
@@ -482,12 +483,20 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
 - [ ] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
-- [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
+- [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
+- [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
+- [ ] Google's mark and button by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
-- [ ] Preview windows: orders that show what they would do before they are sent
+- [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
+- [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
+- [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
+- [ ] Preview windows for building, upgrades, land, surveys and freight, on the same window
+- [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
+- [ ] What the previews still lack: the list in `docs/live-app.md`
 - [ ] The build sheet
-- [ ] Trades and quick start: what happens at once
+- [x] Share and bond trades, which happen at once
+- [ ] Quick start: what else happens at once
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
 

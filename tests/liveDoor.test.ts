@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createClient, LiveError } from '../src/live/client.ts';
 import { createAuth, fromBase64url, toBase64url, toCreateOptions, toGetOptions } from '../src/live/door/auth.ts';
-import { codeLeft, dayText, keyNote, newCodeWait, readInfo, sayDoor, stayNote, waysIn, weekGone, worldCells, wrongCode } from '../src/live/door/rules.ts';
+import { codeLeft, dayText, googleReturn, googleRow, keyNote, newCodeWait, readInfo, sayAdd, sayDoor, stayNote, waysIn, weekGone, worldCells, wrongCode } from '../src/live/door/rules.ts';
 import type { Clock } from '../src/live/types.ts';
 
 const T = Date.parse('2030-01-01T06:00:00Z'), at = (ms: number): string => new Date(T + ms).toISOString(), M = 60_000, H = 60 * M;
@@ -80,13 +80,37 @@ describe('what the pages say', () => {
     expect(say('too_many_requests', { retryAfter: 720 })).toBe('Too many tries. You can go on in 12 m.');
     expect(say('origin_not_allowed')).toMatch(/usual address/);
     expect(say('offline')).toBe('From the server.');
+    expect(say('passkey_refused')).toBe('That fingerprint or face sign-in was not accepted. Use your email instead.');
+    expect(say('too_many_passkeys')).toBe('You have 10 already. Remove one first.');
     const dom = (name: string) => sayDoor(new DOMException('NotAllowed: see w3.org', name));
     expect(dom('NotAllowedError')).toBe('Nothing was checked. Try again, or use your email address.');
     expect(dom('InvalidStateError')).toMatch(/already/);
     expect(dom('SecurityError')).toBe('This device could not do that. Use your email address.');
     expect(sayDoor(new Error('x is undefined'))).toBe('Something went wrong in the app. Try again.');
   });
-  it('promises about staying signed in only what the server does', () => {
+  it('does not send somebody who is signed in to their email when adding a fingerprint fails', () => {
+    const add = (code: string) => sayAdd(new LiveError(code as never, 'From the server.'));
+    expect(add('passkey_refused')).toBe('It was not added. You can try again.');
+    expect(add('too_many_passkeys')).toBe('You have 10 already. Remove one first.');
+    expect(add('offline')).toBe('From the server.');
+    expect(sayAdd(new DOMException('', 'NotAllowedError'))).toBe('It was not added. You can try again.');
+    expect(sayAdd(new DOMException('', 'InvalidStateError'))).toMatch(/already/);
+  });
+  it('says for the Google row what is linked and what can be done', () => {
+    const account = (google?: unknown, email: string | null = 'a@b.co') => ({ email, joinedAt: at(0), passkeys: 2, ...(google === undefined ? {} : { google }) });
+    expect(googleRow(account(true), true)).toEqual({ note: 'Linked, a@b.co', act: 'UNLINK' });
+    expect(googleRow(account(true), false)).toEqual({ note: 'Linked, a@b.co', act: 'UNLINK' }); // the server unlinks even after Google was turned off
+    expect(googleRow(account(true, null), true)).toEqual({ note: 'Linked', act: 'UNLINK' });
+    expect(googleRow(account(false), true)).toEqual({ note: 'Not linked. Use the Google account for a@b.co.', act: 'LINK' });
+    expect(googleRow(account(false, null), true)).toEqual({ note: 'Not linked', act: 'LINK' });
+    expect(googleRow(account(false), false)).toEqual({ note: 'Not linked', act: null });
+    for (const unknown of [null, account(), account('a@b.co'), account(null)]) expect(googleRow(unknown, true)).toBeNull();
+  });
+  it('promises about staying signed in only what /info says the server does', () => {
+    const note = (on: boolean, signIn: object) => stayNote(on, readInfo({ signIn }).remember), methods = ['email'];
+    expect([note(true, { methods, remember: true }), note(false, { methods, remember: true })]).toEqual(['Ends after 30 days away. Not for shared devices.', 'Left off, you are signed out when the browser closes.']);
+    for (const signIn of [{ methods }, { methods, remember: false }]) expect(note(false, signIn)).toBe('For now, you stay signed in until you sign out.');
+
     expect(stayNote(true, true)).toBe('Ends after 30 days away. Not for shared devices.');
     expect(stayNote(false, true)).toBe('Left off, you are signed out when the browser closes.');
     expect(stayNote(true, false)).toBe('Ends after 30 days away. Not for shared devices.');
@@ -99,6 +123,17 @@ describe('what the pages say', () => {
     expect(keyNote({ addedAt: day(12, 1, 2025), usedAt: day(28, 4, 2025) }, now)).toBe('added 12 Feb 2025, used 28 May 2025');
     expect(keyNote({ addedAt: day(30), usedAt: null }, now)).toBe('added today, not used yet');
     expect(dayText('nonsense', now)).toBe('');
+  });
+});
+
+describe('coming back from Google', () => {
+  it('reads how it went, and takes only that out of the address', () => {
+    expect(googleReturn('http://localhost:5173/?signin=ok')).toEqual({ came: 'ok', address: '/' });
+    expect(googleReturn('https://play.example.com/?signin=failed')).toEqual({ came: 'failed', address: '/' });
+    expect(googleReturn('https://play.example.com/live.html?a=1&signin=ok&b=2#x')).toEqual({ came: 'ok', address: '/live.html?a=1&b=2#x' });
+  });
+  it('leaves every other address alone', () => {
+    for (const href of ['http://localhost:5173/', 'http://localhost:5173/?signin=', 'http://localhost:5173/?signin=maybe', 'http://localhost:5173/?signing=ok', 'http://localhost:5173/#signin=ok']) expect(googleReturn(href), href).toBeNull();
   });
 });
 
@@ -116,11 +151,16 @@ describe('what is sent', () => {
     expect(asked.map(([, url, body]) => [url, body])).toEqual([['http://game/sign-in', { email: 'a@b.co', code: '123456', remember: true }], ['http://game/sign-in', { email: 'a@b.co', code: '123456', remember: false }]]);
     expect([auth.googleAddress(true), auth.googleAddress(false)]).toEqual(['http://game/sign-in/google/start?remember=1', 'http://game/sign-in/google/start?remember=0']);
   });
+  it('unlinks Google', async () => {
+    const { client, asked } = served({ google: false });
+    await createAuth(client).unlinkGoogle();
+    expect(asked).toEqual([['DELETE', 'http://game/account/google', undefined]]);
+  });
   it('signs in with the fingerprint and adds and removes one', async () => {
     const bytes = new Uint8Array([251, 255, 0]).buffer, key = { id: 'cred', rawId: bytes, type: 'public-key', authenticatorAttachment: 'platform', getClientExtensionResults: () => ({}) };
     const got = { ...key, response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null } }, made = { ...key, response: { clientDataJSON: bytes, attestationObject: bytes, getTransports: () => ['internal'] } };
     const seen: any[] = [], device = { get: async (o: unknown) => { seen.push(o); return got; }, create: async (o: unknown) => { seen.push(o); return made; } } as unknown as CredentialsContainer;
-    const { client, asked } = served({ challenge: '-_8A' }, {}, { challenge: '-_8A', user: { id: 'AQ', name: 'n', displayName: 'd' }, excludeCredentials: [{ id: 'Ag', type: 'public-key' }] }, { id: 'k1' }, { passkeys: [{ id: 'k1', addedAt: at(0), usedAt: null }] }, {});
+    const { client, asked } = served({ challenge: '-_8A' }, { signedIn: true }, { challenge: '-_8A', user: { id: 'AQ', name: 'n', displayName: 'd' }, excludeCredentials: [{ id: 'Ag', type: 'public-key' }] }, { id: 'k1' }, { passkeys: [{ id: 'k1', addedAt: at(0), usedAt: null }] }, { removed: true });
     const auth = createAuth(client, () => device);
     await auth.passkeySignIn(true);
     expect(await auth.addPasskey()).toEqual({ id: 'k1' });

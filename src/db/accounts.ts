@@ -17,8 +17,12 @@ export async function createAccount(q: Queryable, id: string): Promise<void> {
   await q.query('insert into game.accounts (id) values ($1::uuid) on conflict (id) do nothing', [id]);
 }
 /** What a person may read about their own account, and nobody else. An account made for development has no email address. */
-export async function ownAccount(q: Queryable, id: string): Promise<{ email: string | null; joinedAt: Date } | undefined> {
-  return (await q.query<{ email: string | null; joinedAt: Date }>('select u."email", coalesce(a.joined_at, a.created_at) as "joinedAt" from game.accounts a left join auth."user" u on u."id" = a.id where a.id = $1::uuid', [id]))[0];
+export async function ownAccount(q: Queryable, id: string): Promise<{ email: string | null; joinedAt: Date; google: boolean; passkeys: number } | undefined> {
+  return (await q.query<{ email: string | null; joinedAt: Date; google: boolean; passkeys: number }>(
+    `select u."email", coalesce(a.joined_at, a.created_at) as "joinedAt",
+       exists (select 1 from auth."account" g where g."userId" = a.id and g."providerId" = 'google') as google,
+       (select count(*)::int from auth.passkeys p where p.user_id = a.id) as passkeys
+     from game.accounts a left join auth."user" u on u."id" = a.id where a.id = $1::uuid`, [id]))[0];
 }
 /** The founder who runs a company. */
 export async function founderOf(q: Queryable, worldId: number, companyId: string): Promise<string | undefined> {

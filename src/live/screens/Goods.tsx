@@ -4,7 +4,8 @@ import { SettingsNote, Step } from '../controls.tsx';
 import { clean, count, pct, price, qty, usd } from '../format.ts';
 import { SETTINGS } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
-import { Badge, Sec, Window } from '../ui.tsx';
+import { Badge, Sec } from '../ui.tsx';
+import { Window } from '../window.tsx';
 import { cityOf, goodsOf, graded, marketOf, productOf, sellerOf, storable } from './look.ts';
 import type { Offer } from './look.ts';
 

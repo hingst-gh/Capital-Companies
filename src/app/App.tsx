@@ -21,14 +21,15 @@ import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
 import { GearIcon, Settings } from './Settings.tsx';
-import { Badge, Chev, Choice, ExecRead, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
+import { AskFirst, Badge, Chev, Choice, ExecRead, Ln, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
 import type { Bill } from './kit.tsx';
 import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quickstart.tsx';
 import { Freight } from './Freight.tsx';
 import { Rivals } from './Rivals.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
-import { homeDistrict } from '../data/land.ts';
+import { LAND, homeDistrict } from '../data/land.ts';
+import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
 // Keeps the game's working title on purpose, so stored games and settings survive the rename.
 const UI_KEY = 'capital-companies-ui-v1';
@@ -163,7 +164,8 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   return (
     <Spending.Provider value={{ toFunding, ask: setBill }}>
     <div className="app">
-      <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
+      <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
+      <HelpLayer app="sandbox" />
       <div className="clock">
         <span className="lbl amber" style={{ width: 34 }}>SBX</span>
         {([[1, '+1W'], [4, '+4W'], [12, '+12W'], [48, '+48W']] as [number, string][]).map(([n, l]) => <button key={n} className={'cbtn' + (n === 1 ? ' on' : '')} onClick={() => step(n)}>{l}</button>)}
@@ -403,7 +405,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
         {cur === 'STOCK' && <Stock s={s} act={act} />}
       </div>}
       {sourcing && cur === 'SITES' && <SourceWindow s={s} act={act} rev={rev} setPrice={setPricing} onClose={() => (pricing ? setPricing(null) : setSourcing(false))} />}
-      {pricing && <Sheet title={`${RECIPES[pricing].name} · selling`} onClose={() => setPricing(null)}><div className="rows"><AskStepper s={s} id={pricing} act={act} /></div><div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle.</div></Sheet>}
+      {pricing && <Sheet title={`${RECIPES[pricing].name} · selling`} onClose={() => setPricing(null)}><div className="rows"><AskStepper s={s} id={pricing} act={act} /></div><div className="lbl" style={{ paddingTop: 8 }}>The price publishes next week.</div></Sheet>}
       <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setOnPlot(null); setUi({ ops: t }); }}>{t}</button>)}</div>
     </>
   );
@@ -473,7 +475,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
     const b = E.buildBrief(s, id);
     const best = where ?? b.cities.reduce((a, c) => (c.roic > a.roic + 1e-12 ? c : a), b.cities[0]).city;
     return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best), room: b.local ? b.roomByCity[best] : b.room };
-  }).sort((a, b) => (where === null ? a.e.capex - b.e.capex : b.e.roic - a.e.roic)), [s, s.tick, s.facilities.length, where]);
+  }).sort((a, b) => b.e.roic - a.e.roic), [s, s.tick, s.facilities.length, where]);
   // Land surveyed for this product decides the city, unless the player picked one.
   const city = cityPick ?? where ?? (sel ? s.plots?.find((p) => p.find?.recipe === sel)?.city ?? E.bestCityFor(s, sel) : 0);
   const brief = sel ? E.buildBrief(s, sel) : null;
@@ -494,7 +496,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
         <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
         {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}
       </div>
-      <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · ranks by return when a city is picked</div>
+      <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · best return first</div>
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}>
         <button className={'btn sm' + (where === null ? ' on' : '')} onClick={() => setWhere(null)}>BEST CITY</button>
         {cities.map((c) => <button key={c.id} className={'btn sm' + (where === c.id ? ' on' : '')} onClick={() => setWhere(c.id)}>{c.name.toUpperCase()}</button>)}
@@ -511,7 +513,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
       </table></div>
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
-          <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
+          <p className="sub" data-help-page="window/build" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
           <div className="lbl">Where to build · tap a city</div>
           {brief && <div className="tw" style={{ margin: '4px 0 6px' }}><table className="t">
             <thead><tr><th scope="col">City</th><th scope="col">Want</th><th scope="col">Made</th><th scope="col">Wage</th><th scope="col">Free</th><th scope="col">ROI</th></tr></thead>
@@ -539,20 +541,20 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           {e.freight > 0 && <div className="kv"><span>Freight to other cities</span><span>{k(-e.freight)}</span></div>}
           <div className="kv"><span>Upkeep, depreciation, overhead, property tax</span><span>{k(-(e.maintenance + e.depreciation + e.overhead + e.propertyTax))}</span></div>
           {e.rent > 0 && <div className="kv"><span>Land rent</span><span>{k(-e.rent)}</span></div>}
-          <div className="kv" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
+          <div className="kv" data-help="build-profit" style={{ fontWeight: 600 }}><span>After-tax profit</span><span className={e.afterTax < 0 ? 'bad' : 'good'}>{k(e.afterTax)}</span></div>
           <div className="kv"><span>Return on what it costs, a year</span><span>{pct(e.roic, 1)}</span></div>
           {e.early ? <p className="sub" style={{ margin: '6px 0 0' }}>Nobody else in the realm makes this yet. While you are the only maker it returns about {pct(e.early.roic)} a year. The figure above is what to expect once a competitor opens, usually about two years after your first sale.</p> : null}
           {e.opening ? <p className="sub" style={{ margin: '6px 0 0' }}>A new one gains customers over about {e.opening.weeks} weeks. The figure above is once it is full.</p> : null}
           <div className="lbl" style={{ marginTop: 10 }}>What it costs</div>
-          <div className="kv"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
+          <div className="kv" data-help="build-cost"><span>Building, paid now</span><span>{k(E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           <div className="kv"><span>{spot.plot ? 'More land for the plot' : `Land in ${DISTRICT_NAME[spot.district]}`}{spot.tenure === 'buy' ? ', paid now' : ''}</span><span>{spot.tenure === 'rent' && !(spot.plot && spot.plot.owned + spot.plot.rented >= e.landUnits) ? 'rented' : k(now - E.shellCost(sel, 1, s.facilities.length + 1, spot.district))}</span></div>
           {e.stock ? <div className="kv"><span>Goods on the shelves, bought as it opens</span><span>{k(e.stock)}</span></div> : null}
           {E.usesMachines(sel) ? <>
           <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the best value on offer</span><span>{k(e.machines)}</span></div>
           <div style={{ margin: '8px 0 6px' }}>Order its normal {E.normalMachines(sel, 1).toLocaleString()} machines when it opens</div>
           <Choice label="Order its normal machines when it opens" value={equip} set={setEquip} options={[['yes', 'ORDER THEM'], ['no', 'NOT YET']]} />
-          <p className="sub" style={{ margin: '6px 0 0' }}>{equip === 'yes' ? `About ${k(e.machines)}, on top of the price of the building. They are bought at the week's close once it is open, or sooner with Source Now. Their number, quality and max price can be set on the building's screen.`
-            : "It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close."}</p>
+          <p className="sub" style={{ margin: '6px 0 0' }}>{equip === 'yes' ? `About ${k(e.machines)}, on top of the price of the building. They are bought once it is open, or sooner with Source Now. Their number, quality and max price can be set on the building's screen.`
+            : "It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them next week."}</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
           <div className="kv"><span>Company cash afterwards</span><span>{k(Math.max(0, s.ledger.cash - now))}</span></div>
           {pay.block && <div style={{ marginTop: 12 }}>{pay.block}</div>}
@@ -584,7 +586,7 @@ function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; 
   return (
     <>
       <div className="ctl">
-        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{waiting && <span className="amber"> → {px(next)} next cycle</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} made{last?.cost ? ` · cost ${px(last.cost)}` : ''}</span></span>
+        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">our price {px(now)}{waiting && <span className="amber"> → {px(next)} next week</span>} · mkt {px(E.priceOf(s, id))}</span><span className="t2">Q{quality.toFixed(0)} · sold {qty(s.flows[id]?.sold ?? 0)} of {qty(s.flows[id]?.produced ?? 0)} made{last?.cost ? ` · cost ${px(last.cost)}` : ''}</span></span>
         <button className="step" disabled={fixed !== null} aria-label={`Lower ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown - 0.01))}>−</button>
         <span className="v" style={fixed !== null ? { opacity: 0.4 } : undefined}>{shown > 0 ? '+' : ''}{pct(shown)}</span>
         <button className="step" disabled={fixed !== null} aria-label={`Raise ${RECIPES[id].name} ask`} onClick={() => act(E.setAskOffset(s, id, shown + 0.01))}>+</button>
@@ -601,7 +603,7 @@ function AskStepper({ s, id, act, q }: { s: GameState; id: ProductId; act: Act; 
         const v = own ?? shown;
         return (
           <div className="ctl" key={city}>
-            <span><span className="t1">{cityName(s, city)}</span><span className="t2">our price there {px(E.sellUnitPriceIn(s, id, quality, city))} · going {px(E.priceIn(s, id, city))}{own === null ? ' · same as company' : ''}{pend !== undefined && <span className="amber"> · next cycle</span>}{own !== null && <button className="lnk" style={{ marginLeft: 6 }} onClick={() => act(E.setCityAskOffset(s, id, city, null))}>same as company</button>}</span></span>
+            <span><span className="t1">{cityName(s, city)}</span><span className="t2">our price there {px(E.sellUnitPriceIn(s, id, quality, city))} · going {px(E.priceIn(s, id, city))}{own === null ? ' · same as company' : ''}{pend !== undefined && <span className="amber"> · next week</span>}{own !== null && <button className="lnk" style={{ marginLeft: 6 }} onClick={() => act(E.setCityAskOffset(s, id, city, null))}>same as company</button>}</span></span>
             <button className="step" aria-label={`Lower ${RECIPES[id].name} price in ${cityName(s, city)}`} onClick={() => act(E.setCityAskOffset(s, id, city, v - 0.01))}>−</button>
             <span className="v" style={own === null ? { opacity: 0.5 } : undefined}>{v > 0 ? '+' : ''}{pct(v)}</span>
             <button className="step" aria-label={`Raise ${RECIPES[id].name} price in ${cityName(s, city)}`} onClick={() => act(E.setCityAskOffset(s, id, city, v + 0.01))}>+</button>
@@ -639,12 +641,12 @@ function SalesByPrice({ s, id }: { s: GameState; id: ProductId }) {
     </>
   );
 }
-function StockStepper({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
+function StockStepper({ s, id, act, name = RECIPES[id].name }: { s: GameState; id: ProductId; act: Act; name?: string }) {
   const weeks = E.policyOf(s, id).stockWeeks ?? K.finishedStockWeeks;
   const cap = s.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + E.capacityOf(f, s.tick + 1), 0);
   return (
     <div className="ctl">
-      <span><span className="t1">{RECIPES[id].name}</span><span className="t2">in stock {qty(s.inv[id]?.qty ?? 0)} · stops at {qty(weeks * cap)} unsold</span></span>
+      <span><span className="t1">{name}</span><span className="t2">in stock {qty(s.inv[id]?.qty ?? 0)} · stops at {qty(weeks * cap)} unsold</span></span>
       <button className="step" aria-label={`Hold less ${RECIPES[id].name} stock`} onClick={() => act(E.setStockWeeks(s, id, weeks - 1))}>−</button>
       <span className="v">{weeks} wk</span>
       <button className="step" aria-label={`Hold more ${RECIPES[id].name} stock`} onClick={() => act(E.setStockWeeks(s, id, weeks + 1))}>+</button>
@@ -684,7 +686,7 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const next = () => act(fixed !== null ? E.setShelf(s, id, { price: null, markup: null }) : set !== null ? E.setShelf(s, id, { price: unit }) : E.setShelf(s, id, { markup }));
   return (
     <div className="ctl">
-      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)}{target !== unit && <span className="amber"> → {px(target)} next cycle</span>} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && target === unit && <span className="amber"> · publishes next cycle</span>}<span style={{ display: 'block' }}>{rule}{set !== null && going > 0 && ` That is ${target >= going ? '+' : ''}${pct(target / going - 1)} against the going price.`}</span></span></span>
+      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)}{target !== unit && <span className="amber"> → {px(target)} next week</span>} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && target === unit && <span className="amber"> · publishes next week</span>}<span style={{ display: 'block' }}>{rule}{set !== null && going > 0 && ` That is ${target >= going ? '+' : ''}${pct(target / going - 1)} against the going price.`}</span></span></span>
       <button className="step" aria-label={`Lower ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 0.98 }) : E.setShelf(s, id, { markup: markup - 0.01 }))}>−</button>
       <button className="v lnk" aria-label={`${name}: switch between going price, markup and fixed price`} onClick={next}>{fixed !== null ? <>{px(fixed)}<br /><small>FIXED</small></> : set !== null ? <>{set >= 0 ? '+' : ''}{pct(set)}<br /><small>ON COST</small></> : 'GOING'}</button>
       <button className="step" aria-label={`Raise ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 1.02 }) : E.setShelf(s, id, { markup: markup + 0.01 }))}>+</button>
@@ -693,7 +695,7 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
 }
 /** A building's upgrade slots: what is installed, what is being built or taken out, and what could go in a free slot. */
 function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][number]; act: Act }) {
-  const spend = useSpend(s, act);
+  const spend = useSpend(s, act), [taking, setTaking] = useState<(typeof FEATURE_IDS)[number] | null>(null);
   if (!f.features) return null;
   const slots = E.featureSlots(f.level), held = f.features;
   const can = FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !held.some((x) => x.id === id && !x.leaving));
@@ -707,7 +709,7 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
         {held.map((x) => (
           <Fragment key={x.id + (x.leaving ? 'x' : '')}><div className="ctl">
             <span><span className="t1">{FEATURES[x.id].name}</span><span className="t2">{x.leaving ? `Being taken out, slot free in ${x.ticksLeft} wk` : x.ticksLeft > 0 ? `Being built, works in ${x.ticksLeft} wk` : x.id === 'aiIntegration' ? `Software did ${Math.round((f.aiLive ?? 0) * 100)}% of the crew's hours last week. ${(f.aiLive ?? 0) <= 0 ? 'No seats were bought: check the Enterprise SaaS buying limits.' : ''}` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : FEATURES[x.id].blurb}</span></span>
-            {!x.leaving && <button className="lnk" onClick={() => act(E.removeFeature(s, f.id, x.id))}>remove</button>}
+            {!x.leaving && <button className="lnk" onClick={() => setTaking(x.id)}>remove</button>}
           </div>
           {x.ticksLeft > 0 && !x.leaving && <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer s={s} act={act} target={{ kind: 'feature', id: f.id, feature: x.id }} left={x.ticksLeft} word="Works" total={FEATURE_RULES.buildTicks} /></div>}</Fragment>
         ))}
@@ -719,6 +721,12 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
         ))}
       </div>
       <div className="lbl pad">{nextAt ? `The next slot comes at level ${nextAt}.` : `A building holds at most ${FEATURE_RULES.slotsMax} upgrades.`} Removing one takes {FEATURE_RULES.buildTicks} wk and what it cost is written off.</div>
+      {taking && held.some((x) => x.id === taking && !x.leaving) && (
+        <AskFirst s={s} act={act} title={`Take out ${FEATURES[taking].name}`} pays="You get for it" label={() => 'TAKE IT OUT'} order={(x) => E.removeFeature(x, f.id, taking)} onClose={() => setTaking(null)}>
+          <Ln label="It stops working">at once</Ln><Ln label="Its slot is free after">{FEATURE_RULES.buildTicks} weeks</Ln>
+          <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>What it cost is written off. That is a loss on the books, not cash. It cannot be taken back.</p>
+        </AskFirst>
+      )}
     </>
   );
 }
@@ -733,7 +741,7 @@ function DirectRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const name = RECIPES[id].name;
   return (
     <div className="ctl">
-      <span><span className="t1">{name}</span><span className="t2">{on ? <>direct {px(unit)} · wholesale {px(E.sellUnitPrice(s, id, q))} · going shelf {px(going)} · sold direct {qty(s.lastLocal?.[`d:${id}`] ?? 0)}<PriceRead id={id} unit={unit} going={going} /></> : 'sold to companies only'}{pend && <span className="amber"> · publishes next cycle</span>}</span></span>
+      <span><span className="t1">{name}</span><span className="t2">{on ? <>direct {px(unit)} · wholesale {px(E.sellUnitPrice(s, id, q))} · going shelf {px(going)} · sold direct {qty(s.lastLocal?.[`d:${id}`] ?? 0)}<PriceRead id={id} unit={unit} going={going} /></> : 'sold to companies only'}{pend && <span className="amber"> · publishes next week</span>}</span></span>
       <button className="step" disabled={!on} aria-label={`Lower ${name} direct markup`} onClick={() => act(E.setDirect(s, id, { markup: markup - 0.01 }))}>−</button>
       <button className="v lnk" aria-label={`${name}: turn direct sales ${on ? 'off' : 'on'}`} onClick={() => act(E.setDirect(s, id, { on: !on }))}>{on ? `+${pct(markup)}` : 'OFF'}</button>
       <button className="step" disabled={!on} aria-label={`Raise ${name} direct markup`} onClick={() => act(E.setDirect(s, id, { markup: markup + 0.01 }))}>+</button>
@@ -762,7 +770,7 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
   const ads = [...new Set([...shelf, ...direct])];
   return (
     <>
-      <Sec title="Ask vs market" right="prices publish next cycle" />
+      <Sec title="Ask vs market" right="prices publish next week" />
       <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <Fragment key={id}><AskStepper s={s} id={id} act={act} /><details className="lim"><summary>Past sales by price · {RECIPES[id].name}</summary><SalesByPrice s={s} id={id} /></details></Fragment>)}</div>
       {outputs.length > 0 && <div className="lbl" style={{ padding: '6px 12px' }}>Unit cost is last week's direct cost per unit made: inputs at market price, wages, upkeep, depreciation and property tax. Admin overhead, interest and income tax are not in it.</div>}
       {stores.length > 0 && <>
@@ -771,7 +779,7 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
           {stores.map((id) => { const cap = s.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + E.capacityOf(f, s.tick + 1), 0); const fl = s.flows[id]; return <div className="kv" style={{ padding: '7px 12px' }} key={id}><span>{RECIPES[id].name}<br /><span className="tag muted">{pct(cap > 0 ? (fl?.sold ?? 0) / cap : 0)} of shelf space used</span></span><span style={{ textAlign: 'right' }}>sales {k(fl?.revenue ?? 0)}<br /><span className="tag muted">margin {k(fl?.norm ?? 0)}</span></span></div>; })}
           {shelf.map((id) => <ShelfRow key={id} s={s} id={id} act={act} />)}
         </div>
-        <p className="sub pad" style={{ paddingBottom: 0 }}>Three ways to price a shelf. GOING follows other stores. Press − or + to switch to a markup on what the goods cost us: the percentage shown is always price over cost, and it starts at whatever the going price works out to, so the price does not jump. Tap the value to cycle to a fixed price and back to GOING. Changes publish next cycle; the amber arrow shows where the price is heading.</p>
+        <p className="sub pad" style={{ paddingBottom: 0 }}>Three ways to price a shelf. GOING follows other stores. Press − or + to switch to a markup on what the goods cost us: the percentage shown is always price over cost, and it starts at whatever the going price works out to, so the price does not jump. Tap the value to cycle to a fixed price and back to GOING. Changes publish next week; the amber arrow shows where the price is heading.</p>
         <p className="sub pad">A store buys these goods from any maker (set the most you will pay and the lowest Q under STOCK) and resells them. Shoppers compare the price with the going price for that quality. Foot traffic comes from shelf space, store quality and marketing. Above each product's limit nothing sells. A store follows the going price until you set a markup on cost or a fixed price: tap a value to move between the three.</p>
       </>}
       {direct.length > 0 && <>
@@ -893,18 +901,18 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
   );
 }
 function Stock({ s, act }: { s: GameState; act: Act }) {
-  const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0);
+  const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0), buyers = [...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional));
   return (
     <>
       <Sec title="Warehouse" right={`value ${k(s.ledger.inventory)}`} />
-      <div className="tw"><table className="t">
+      {ids.length > 0 && <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
         <tbody>{ids.map((id) => <tr key={id}><th scope="row">{RECIPES[id].name}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>{(s.invAt?.[id] ?? []).map((n, city) => (n > 0 ? `${cityName(s, city)} ${qty(n)}` : '')).filter(Boolean).join(' · ')}</span></th><td>{qty(s.inv[id]!.qty)}</td><td>{s.inv[id]!.quality.toFixed(0)}</td><td>{k(s.inv[id]!.cost)}</td></tr>)}</tbody>
-      </table></div>
-      {ids.length === 0 && <div className="pad sub">Empty.</div>}
+      </table></div>}
+      {ids.length === 0 && <div className="pad sub">{s.facilities.length ? 'Empty.' : 'Stock appears here once a building is open.'}</div>}
       <Sec title="Buying" right="how much, at what price and Q" />
-      {[...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional)).map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
-      <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p>
+      {buyers.map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
+      {buyers.length > 0 ? <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p> : <div className="pad sub">Nothing is bought until there is a building that needs it.</div>}
     </>
   );
 }
@@ -970,6 +978,8 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
   const [edit, setEdit] = useState<ProductId | 'out' | null>(null);
   const [mach, setMach] = useState(false);
+  /** What is asked about before it is sold: a machine, or the building. `part`: that many of a block. */
+  const [selling, setSelling] = useState<'machine' | { part?: number } | null>(null);
   const pendingAsk = E.policyOf(s, f.recipe).pendingAskOffset;
   const tap = (v: ProductId | 'out') => ({ role: 'button', tabIndex: 0, style: { cursor: 'pointer' }, onClick: () => setEdit(v), onKeyDown: (e: { key: string }) => { if (e.key === 'Enter') setEdit(v); } });
   const per = sitePeriod(s, 4);
@@ -989,7 +999,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         const norm = E.normalMachines(f.recipe, f.level) * E.countOf(f), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
         return (
           <>
-            <Sec title="Fix it here" right="buys at the week's close" />
+            <Sec title="Fix it here" right="buys next week" />
             <div className="rows">
               <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">holds {Math.round(E.machineCount(f) * 10) / 10} · {norm} carry a normal crew</span>{quote ? <span className="cost">each costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within this building's target quality and max price, set below</span>}</span>
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= 0} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
@@ -1001,7 +1011,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       })()}
       {ex && ex.role === 'CMO' && ex.text.includes('weak demand') && (
         <>
-          <Sec title="Fix it here" right="applies next cycle" />
+          <Sec title="Fix it here" right="applies next week" />
           <div className="rows">
             <AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />
             <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
@@ -1044,13 +1054,13 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           return (
             <>
               <div className="ctl" role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label="Manage machines" onClick={() => setMach(true)} onKeyDown={(e) => { if (e.key === 'Enter') setMach(true); }}>
-                <span><span className="t1">Machines · {RECIPES[oem].name} <span className="amber">›</span></span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)} of {want}{all >= 0.01 ? ` · Q${mq.toFixed(0)} on average` : ''} · carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}{weakest && weakest.q < below ? <span className="amber"> · {fmtN(groups.filter((m) => m.q < below).reduce((a, m) => a + m.n, 0))} due for replacement</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the buying limits</span>) : null}</span>
+                <span><span className="t1">Machines · {RECIPES[oem].name} <span className="amber">›</span></span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)} of {want}{all >= 0.01 ? ` · Q${mq.toFixed(0)} on average` : ''} · carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}{weakest && weakest.q < below ? <span className="amber"> · {fmtN(groups.filter((m) => m.q < below).reduce((a, m) => a + m.n, 0))} due for replacement</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} next week · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the buying limits</span>) : null}</span>
                 <span /><span className="v">{fmtN(all)} of {want}</span><span /></div>
-              {mach && (
+              {mach && selling !== 'machine' && (
                 <Sheet title={`Machines · ${RECIPES[oem].name}`} onClose={() => setMach(false)}>
                   <div className="lbl" style={{ padding: '10px 0 4px' }}>Holding</div>
                   <div className="rows">
-              <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">{norm} carry a normal crew · room for {E.machineRoom(f)} · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} at the week's close · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
+              <div className="ctl"><span><span className="t1">Machines to hold</span><span className="t2">{norm} carry a normal crew · room for {E.machineRoom(f)} · working machines carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} next week · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the limits below</span>) : quote ? <span className="cost">+ costs ${k(quote.cost)} · Q{quote.quality.toFixed(0)}</span> : null}</span>
                 <button className="step" aria-label="Hold fewer machines" disabled={want <= Math.ceil(all - 0.01)} onClick={() => act(E.setMachineWant(s, f.id, want - 1))}>−</button><span className="v">{want}</span>
                 <button className="step" aria-label="Hold more machines" disabled={want >= E.machineRoom(f)} onClick={() => act(E.setMachineWant(s, f.id, want + 1))}>+</button></div>
               {want < norm && <div className="pad" style={{ paddingTop: 0 }}><button className="lnk" onClick={() => act(E.setMachineWant(s, f.id, norm))}>set to the normal {norm}</button></div>}
@@ -1067,10 +1077,10 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                   <div className="lbl" style={{ padding: '10px 0 4px' }}>Replacing</div>
                   <div className="rows">
               {all >= 0.01 && weakest && <div className="pad" style={{ paddingTop: 0 }}>
-                {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} at the week's close · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
+                {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : quote && quote.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{quote.quality.toFixed(0)} for about ${k(quote.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
                   : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}
-                {' · '}<button className="lnk" onClick={() => act(E.sellMachine(s, f.id))}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
+                {' · '}<button className="lnk" onClick={() => setSelling('machine')}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
               {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
@@ -1135,7 +1145,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         )}
         <LandControls s={s} f={f} act={act} />
       </div>
-      <Sec title="Inputs and output" right="prices publish next cycle" />
+      <Sec title="Inputs and output" right="prices publish next week" />
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
         <tbody>
@@ -1151,20 +1161,41 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       {edit && edit !== 'out' && <BuyCard s={s} id={f.recipe} inp={edit} act={act} onClose={() => setEdit(null)} />}
       {edit === 'out' && (
         <Sheet title={`${def.name} · selling`} onClose={() => setEdit(null)}>
-          <div className="rows"><AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />{def.storable && <StockStepper s={s} id={f.recipe} act={act} />}</div>
+          <div className="rows"><AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />{def.storable && <StockStepper s={s} id={f.recipe} act={act} name="Unsold stock to hold" />}</div>
           <SalesByPrice s={s} id={f.recipe} />
-          <div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle and applies to every {def.facilityName}. This building made Q{(f.lastQuality || K.marketQuality).toFixed(0)}, which sells at {px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}.</div>
+          <div className="lbl" style={{ paddingTop: 8 }}>The price publishes next week and applies to every {def.facilityName}. This building made Q{(f.lastQuality || K.marketQuality).toFixed(0)}, which sells at {px(E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality))}.</div>
         </Sheet>
       )}
       <SalesByPrice s={s} id={f.recipe} />
       <FacilityLand s={s} f={f} />
       <Upgrades s={s} f={f} act={act} />
       <div className="acts">
-        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => act(E.divest(s, f.id, n))}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => spend({ title: `Expand the ${def.facilityName}`, label: `EXPAND TO L${f.level + 1}`, cost: () => E.upgradeCost(s, f) + E.upgradeLandCost(s, f), run: (credit) => E.upgrade(s, f.id, { credit }) })}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
+        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => setSelling({ part: n })}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => spend({ title: `Expand the ${def.facilityName}`, label: `EXPAND TO L${f.level + 1}`, cost: () => E.upgradeCost(s, f) + E.upgradeLandCost(s, f), run: (credit) => E.upgrade(s, f.id, { credit }) })}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
-        <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
+        <button className="btn" onClick={() => setSelling({})}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
+      {selling === 'machine' && (
+        <AskFirst s={s} act={act} title="Sell a machine" pays="The weakest machine sells for" label={(pays) => `SELL IT · ${usd(pays)}`} order={(x) => E.sellMachine(x, f.id)} onClose={() => setSelling(null)}>
+          <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>The building is then set to hold one machine fewer, so that it is not bought again. Hours of the crew without a machine are lost. It cannot be taken back.</p>
+        </AskFirst>
+      )}
+      {selling && selling !== 'machine' && <Divest s={s} f={f} part={selling.part} act={act} onClose={() => setSelling(null)} done={selling.part === undefined ? back : undefined} />}
     </div>
+  );
+}
+
+/** Asks before a building is sold, or `part` of a block. */
+function Divest({ s, f, part, act, onClose, done }: { s: GameState; f: Facility; part?: number; act: Act; onClose: () => void; done?: () => void }) {
+  const all = E.countOf(f), name = RECIPES[f.recipe].facilityName;
+  return (
+    <AskFirst s={s} act={act} title={`Sell the ${name}`} cue="for good" label={(pays) => `SELL${part !== undefined ? ` ${part.toLocaleString()} OF ${all.toLocaleString()}` : f.land?.owned ? ' WITH LAND' : ''} · ${usd(pays)}`} order={(x) => E.divest(x, f.id, part)} onClose={onClose} done={done}>
+      <Ln label="Sold">{part !== undefined ? `${part.toLocaleString()} of ${all.toLocaleString()} buildings` : all > 1 ? `all ${all.toLocaleString()} buildings` : 'the whole building'}</Ln>
+      {E.machineCount(f) > 0 && <Ln label="Machines">go with it, at their resale value</Ln>}
+      {!!f.land?.owned && <Ln label="Land">goes back to the city, less {pct(LAND.sellFee)}</Ln>}{!!f.land?.rented && <Ln label="Lease">ends</Ln>}
+      {f.reserve !== undefined && <Ln label={E.isRenewable(f.recipe) ? 'Living stock' : 'Deposit'} tone="amber">goes with it</Ln>}
+      {E.isCrop(f.recipe) && E.cropInGround(f).qty > 0 && <Ln label="Crop in the ground" tone="amber">goes with it</Ln>}
+      <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>A sale pays {pct(K.divestRecovery)} of what the building itself is worth. It happens at once and cannot be taken back.</p>
+    </AskFirst>
   );
 }
 
@@ -1190,7 +1221,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
   const TIERS = TIER_NAMES;
   return (
     <div className="body">
-      <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
+      <div className="pad" data-help-nav style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
         {(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
       </div>
       {view === 'FREIGHT' && <Freight s={s} act={act} />}
@@ -1220,7 +1251,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
       {view === 'RIVALS' && <Rivals s={s} openCompany={openCompany} />}
       {oc && oe && (
         <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
-          <div className="lbl">Jobs · weekly pay</div>
+          <div className="lbl" data-help-page="window/city">Jobs · weekly pay</div>
           {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire{oe.basketGap ? ` · ${pct(oe.basketGap[i])} of their shopping unmet` : ''}</span><span>{k(oe.wage[i])}</span></div>)}
           <div className="kv"><span>Working for us</span><span>{(oe.playerJobs[0] + oe.playerJobs[1] + oe.playerJobs[2]).toFixed(1)}</span></div>
           <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
@@ -1252,7 +1283,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
       </>}
       {sel && (
         <Sheet title={RECIPES[sel].name} onClose={() => setSel(null)}>
-          <div className="kv"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
+          <div className="kv" data-help-page="window/product"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
           <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
@@ -1381,14 +1412,14 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe, fundingAt, open
               <Kpi label="This year" value={k(-s.ledger.taxesPayable)} sub="accrued" /><Kpi label="Due" value={k(due)} tone={due > 0 ? 'bad' : ''} sub={due > 0 ? `in ${s.tax.graceTicksLeft}w` : 'none'} />
               <Kpi label="Tax loan" value={k(-s.ledger.taxLoan)} sub={s.taxLoan.ticksLeft ? `${s.taxLoan.ticksLeft}w left` : undefined} /><Kpi label="Cash" value={k(s.ledger.cash)} />
             </div>
-            <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={() => spend({ title: 'Pay the taxes due', label: 'PAY', cost: () => -s.ledger.taxesDuePriorYear, run: (credit) => E.payTaxes(s, { credit }) })}>PAY {k(due)} NOW</button></div>
+            <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={() => spend({ title: 'Pay the taxes due', label: 'PAY', cost: () => -s.ledger.taxesDuePriorYear, run: (credit) => E.payTaxes(s, { credit }) })}>{due > 0 ? `PAY ${k(due)} NOW` : 'NOTHING DUE'}</button></div>
             {ui.notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end, then you have {K.taxGraceTicks} weeks to pay before it becomes a loan at {pct(K.baseRate + K.taxLoanSpread, 1)} with a {pct(K.taxLoanFee)} fee.</div>}
           </>
         )}
       </div>}
       {help && statement && (
         <div className="panel">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>Finance parallel · {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}><span className="lbl amber" style={{ fontWeight: 600 }}>What makes up {help}</span><button className="btn sm" aria-label="Close" onClick={() => setHelp(null)}>✕</button></div>
           <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[help]}</span></div>
           {(top.drivers.length > 0 || top.switchable) && (
             <div style={{ marginTop: 8 }}>
@@ -1417,7 +1448,7 @@ function Tuning({ onClose }: { onClose: () => void }) {
   const keys = (Object.keys(K) as (keyof typeof K)[]).filter((key) => typeof K[key] === 'number');
   return (
     <Sheet title="Dev tuning · constants.ts" onClose={onClose}>
-      <p className="sub" style={{ margin: '0 0 8px' }}>Changes apply from the next tick and are not saved with the game.</p>
+      <p className="sub" style={{ margin: '0 0 8px' }}>Changes apply from next week and are not saved with the game.</p>
       {keys.map((key) => (
         <label key={key} className="kv" style={{ alignItems: 'center' }}><span>{key}</span>
           <input defaultValue={String(K[key])} inputMode="decimal" className="inp" style={{ height: 36, textAlign: 'right' }}

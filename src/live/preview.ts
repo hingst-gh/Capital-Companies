@@ -13,13 +13,16 @@ import type { Args, OrderArgs, OrderEffect, OrderName, PreviewArgs, PreviewName,
 
 // --- questions ------------------------------------------------------------------------------
 /** The body of a question. `gives` is never there: it carries the type of the answer. */
-export interface Ask<R> { body: { preview: string; args: Args } | { order: string; args: Args }; gives?: R }
+export interface Ask<R> { body: { preview: string; args: Args } | { order: string; args: Args }; /** What to ask instead of a server that does not have this preview. */ or?: Ask<unknown>['body']; gives?: R }
 /** An answer with its figures. Where something cannot be looked up at all, the server sends a refusal alone. */
 type Full<R> = R extends unknown ? (Exclude<keyof R, 'refusal'> extends never ? never : R) : never;
 export type Figures<N extends PreviewName> = Full<PreviewResults[N]>;
 export const preview = <N extends PreviewName>(name: N, args: PreviewArgs[N]): Ask<Figures<N>> => ({ body: { preview: name, args: args as Args } });
 /** What any order would do to the money, for those without a preview of their own. */
 export const effect = <N extends OrderName>(name: N, args: OrderArgs[N]): Ask<OrderEffect> => ({ body: { order: name, args: args as Args } });
+/** A preview that older servers lack. They are asked for what the order does to the money instead, and `isEffect` tells the two answers apart. */
+export const orEffect = <R>(ask: Ask<R>, old: Ask<OrderEffect>): Ask<R | OrderEffect> => ({ body: ask.body, or: old.body });
+export const isEffect = (x: object): x is OrderEffect => 'before' in x;
 /** `null`: nothing to ask. `'soon'`: something, once another answer is there. */
 export type Wanted<R> = Ask<R> | null | 'soon';
 
@@ -64,7 +67,7 @@ export function createAsker(send: (body: Ask<unknown>['body']) => Promise<{ resu
   function go(): void {
     const ask = wanted!, key = keyOf(ask), at = moment, mine = ++question;
     const answered = (figures: unknown, refusal: string | null): void => { if (mine === question) settle({ key, kind: kindOf(ask), moment: at, figures, refusal }); };
-    send(ask.body).then(({ result }) => {
+    send(ask.body).catch((e: unknown) => { if (ask.or && e instanceof LiveError && e.code === 'unknown_preview') return send(ask.or); throw e; }).then(({ result }) => {
       const r = result as { refusal?: string | null }, alone = typeof r === 'object' && r !== null && Object.keys(r).every((k) => k === 'refusal');
       answered(alone ? null : r, r?.refusal ?? null);
     }, (e: unknown) => {

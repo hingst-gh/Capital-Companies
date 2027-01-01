@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { gradeAt, gradePlace, rules } from '../catalog.ts';
 import { bondCallLines, bondIssueLines, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
 import { YEAR_WEEKS, gradeTone, many, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
-import { effect, emptyRefusal, niceStep, preview } from '../preview.ts';
+import { effect, emptyRefusal, isEffect, niceStep, orEffect, preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice, ExecRead, Setting, Strip } from '../ui.tsx';
-import { ActionWindow, Items, ShareStepper, Stepper, dollarText as dollars, following, useAsk, useFunded } from '../window.tsx';
+import { ActionWindow, Items, ShareStepper, Stepper, dollarText as dollars, following, leftAfter, shortOf, useAsk, useFunded, useMoney } from '../window.tsx';
+import { standingOrder } from './look.ts';
 
 interface Base { v: PlayerView; onClose: () => void; done?: () => void }
 type Funding = PlayerView['me']['funding'];
@@ -42,14 +43,15 @@ export function LoanWindow({ v, row, onClose, done }: Base & { row: Funding['bor
     </ActionWindow>
   );
 }
-/** Taxes are paid in full or not at all. The preview of an order names no shortage, so it is what is due beyond the cash the server says is there. */
+/** Taxes are paid in full or not at all. A server without the preview tells what the order does to the money, and what is short is then what is due beyond the cash it says is there. */
 export function TaxWindow({ v, onClose, done }: Base) {
-  const { due: owed, graceWeeksLeft } = v.me.money.tax, due = owed ?? 0;
-  const p = useFunded((credit) => (due > 0 ? effect('payTaxes', credit ? { credit } : {}) : null), ({ before: b }) => ({ funds: { cashShort: Math.max(0, due - (b.companyCash ?? 0)), creditAvailable: b.creditLeft ?? 0, canIssueBond: false } }));
+  const { due: owed, graceWeeksLeft } = v.me.money.tax, known = owed ?? 0;
+  const p = useFunded((credit) => { const args = credit ? { credit } : {}; return known > 0 ? orEffect(preview('payTaxes', args), effect('payTaxes', args)) : null; }, (x) => ({ funds: isEffect(x) ? shortOf(x, known) : x }));
+  const m = useMoney('payTaxes', {}, p), x = p.figures && !isEffect(p.figures) ? p.figures : null, due = x?.due ?? known;
   return (
-    <ActionWindow title="Pay the taxes due" cue={due > 0 ? `${many(graceWeeksLeft, 'week')} left` : undefined} onClose={onClose} done={done} answer={p} pay={{ ...p, rate: v.me.funding.rate }} missing={due > 0 ? null : 'No taxes are due.'}
+    <ActionWindow title="Pay the taxes due" cue={due > 0 ? `${many(graceWeeksLeft, 'week')} left` : undefined} onClose={onClose} done={done} answer={p} pay={{ ...leftAfter(p, m), rate: v.me.funding.rate }} missing={due > 0 ? null : 'No taxes are due.'}
       label={`PAY ${usd(due)}`} order={{ name: 'payTaxes', args: p.pay.credit > 0 ? { credit: p.pay.credit } : {} }}>
-      <Items items={taxLines(p.figures, due, p.pay.need)} dim={p.figures !== null && !p.current} />
+      <Items items={taxLines(m.figures, due, p.pay.need)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
 }
@@ -97,7 +99,7 @@ export function HeldSaleWindow({ held: h, onClose, done }: Omit<Base, 'v'> & { h
 }
 /** What the company buys by itself. The filters choose the bonds, the limits how much of them. */
 export function StandingWindow({ v, onClose, done }: Base) {
-  const w = v.me.funding.bondOrder, R = rules()?.bonds, lot = lotOf(), worstOf = gradePlace('D') - 1, terms = R?.termWeeks ?? [w?.maxTerm ?? 5 * YEAR_WEEKS], cash = v.me.money.cash;
+  const w = standingOrder(v), R = rules()?.bonds, lot = lotOf(), worstOf = gradePlace('D') - 1, terms = R?.termWeeks ?? [w?.maxTerm ?? 5 * YEAR_WEEKS], cash = v.me.money.cash;
   const [on, setOn] = useState<'on' | 'off'>('on'), [minCouponBp, setRate] = useState(w?.minCouponBp ?? 600), [worst, setWorst] = useState<number>(w?.worstGrade ?? 3), [maxTerm, setTerm] = useState(w?.maxTerm ?? terms[0]);
   const [least, setLeast] = useState((w?.minFace ?? R?.min ?? lot * 100) / 100), [largest, setLargest] = useState((w?.maxFace ?? 10_000_000_00) / 100), [limit, setLimit] = useState((w?.limit ?? 500_000_00) / 100), [each, setEach] = useState((w?.perIssuer ?? 100_000_00) / 100);
   const terms_ = { minCouponBp, worstGrade: worst, minFace: least * 100, maxFace: largest * 100, maxTerm, limit: limit * 100, perIssuer: each * 100 }, order = (on === 'off' ? null : terms_) as Extract<Parameters<typeof effect<'setBondOrder'>>[1], object>['order'], p = useAsk(effect('setBondOrder', { order }));

@@ -78,7 +78,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}
-      {rivals && !p.computerMakers.made && <Kv label="Rivals">None yet · a competitor is likely to follow</Kv>}
+      {rivals && !p.computerMakers.made && <Kv label="Rivals">No computer-run company makes it yet</Kv>}
       <Kv label="Made in">{buildingName(id)}</Kv>
       {entry && <><Kv label="Made from">{names(entry.inputs.map((i) => i.product)) || 'no inputs'}</Kv><Kv label="Used in">{names(usedIn(id)) || 'end customers'}</Kv></>}
     </Panel>

@@ -1,0 +1,82 @@
+# Help over the game
+
+The "?" in the header turns help on. Boxes are drawn around the parts of the page, a tap on one explains it, and NEXT walks through them and on to the
+next page. The tour (`pages/welcome.ts`) does the same for the game as a whole. Help only explains: while it is on, no tap reaches the game.
+
+Both apps use this folder. It may import React and itself, nothing else. The code is in `HelpLayer.tsx` (what is drawn), `find.ts` (which page is open,
+where a step is), `guard.ts` (stops the taps), `walk.ts` (the order) and `state.ts` (on or off, and the offer of the tour). Where the panel stands is
+decided in `help.css` alone. Writing texts needs `pages/` only.
+
+## Writing a page
+
+Each page is a `HelpPage` in `pages/`. `brief.ts` is the pattern. The keys, titles and introductions are all there; fill in `steps`.
+
+```ts
+{ id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'],
+  what: 'A switch for the short explanation under each exception.',                     // what it is
+  why: 'Tap it to hide the explanations once you know them, or to bring them back.' }   // what a tap does, and why you would
+```
+
+- The order of the steps is the order of NEXT: from the top of the page to the bottom.
+- `at` is a list of places, tried in order. The first that finds something visible wins.
+  - `'sec:Warehouse'`: the section whose heading begins with that (`.sec`, `.co-sec`, or `.grp` in a window), down to the next heading. Case does not count,
+    so leave out what changes, such as a number: `'sec:Exceptions'` finds "Exceptions · 3 · by severity".
+  - `'text:+ BUILD'`: the button with that text, or else the first that begins with it.
+  - `'.kpis .kpi:nth-child(5)'`: any CSS selector. The first visible match counts. `'[aria-label="Period"]'` is a good one for rows of choices.
+  - `'help:id'`: an element with `data-help="id"`. Add that attribute only where nothing else holds still.
+- `missing` is said instead of `what`, without a box, when nothing is found: on an empty page, or before a row has been chosen. Say what will be there.
+  Without `missing` the step is skipped. `why` is still shown, so it has to make sense in both cases.
+- `only: 'live'` or `only: 'sandbox'` for what one app has, or does differently. Two steps with the same place and different ids are fine.
+- Boxes may lie within each other. A tap takes the smallest. About four to ten steps are enough for a page.
+- Statement lines explain themselves when tapped, from the glossary. Give the statement a step, not its lines.
+- A panel that opens when a row is tapped (`.panel.dock`) belongs to the page. It is there only if it was open before help came on.
+
+## The rules for the texts
+
+- Short plain sentences for somebody new to finance. Say what it is, then what a tap does and why one would. If there is nothing to tap, say what it tells.
+- Inform, never direct: no "you should", no advice on what to buy.
+- No digits at all, and no rates, limits, prices or numbers of weeks in words either. The live app may not give away how the game is tuned.
+- No em-dashes. Names as the screens print them: BRIEF, OPS, MKTS, FIN, ME, The OpsX, EXEC NOTES.
+- Do not say where on the screen something is ("at the bottom", "the row below"). A layout for wide screens is coming, and the box shows it anyway.
+- Look the facts up in the code before writing them. The two apps differ in places: a list may open something in one and only be read in the other.
+
+`tests/help.test.ts` checks digits, dashes, empty texts and doubled keys and ids.
+
+## Checking a page
+
+```
+npm run dev -- --port 5174
+node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --page ops/PRICES --shots          # a new game
+node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --page ops/PRICES --shots --full   # a company after two years
+node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --at ops/BUILD --click '.body tr.tap' --shots   # a page or window behind a tap
+```
+
+It lists which steps found their place, which say their `missing` text and which were skipped, taps everything to see that nothing happens, and saves a
+picture of each step. Look at the pictures. The same works at http://localhost:5173/ with the live app running (`docs/live-app.md`); give `--account <id>`
+once a company has been claimed. `--make-world pglite:<folder>` makes a live world whose company has buildings.
+
+## Page keys
+
+Found in this order:
+
+1. An open window (`.sheet`): the `data-help-page` inside it, else the first page whose `window` fits its title, else `window`.
+2. A page over a tab: a visible `data-help-page`, else the marks in `find.ts`. If it has tabs of its own, `key/TAB` is used when there is such a page.
+3. The tabs: `brief`, `ops/SITES`. They are known by the classes `.nav` and `.subnav`. The sandbox draws the parts of MKTS out of ordinary buttons, and
+   that row carries `data-help-nav`.
+
+`window` patterns: `'Buying ·'` begins with it, `'… · selling'` ends with it, `'cue:for good'` is the small text beside the title. The first that fits
+wins, so a narrow pattern stands before a wide one. NEXT PAGE goes only to pages that the tabs reach, in the order of `PAGES`.
+
+| Keys | Live | Sandbox |
+| --- | --- | --- |
+| `welcome` (the tour) | yes | yes |
+| `brief` | yes | yes |
+| `ops/` SITES, COMPARE, BUILD, LAND, PRICES, STOCK | yes | yes |
+| `mkts/` PRICES, CITIES, RIVALS, FREIGHT | yes | yes |
+| `fin/` IS, BS, CF, FUNDING, TAX | yes | yes |
+| `me/` WEALTH, INVEST, SKILLS, RESET | yes | yes |
+| `building`, `company`, `company/INCOME`, `company/BALANCE`, `company/CASH FLOW`, `settings` | yes | yes |
+| `sign-in`, `frozen` | yes | |
+| `window/` build, source, buying, selling, machines, survey, finds, ask-land, issue-bond, auto-bonds, sell-shares, go-public, buy-back, dividend, trade-shares, trade-bond, close, erase, sell-machine, take-out, divest, return-land, close-lane, close-terminal, and `window` for any other | yes | yes |
+| `window/` google, sign-out, orders, away, finish, expand, automate, deposit, listed, offered, take-land, lane, terminal, credit-line, takeover-loan, pay-tax, repay-bond, withdraw-bond, held-bond, put-in | yes | |
+| `window/` tuning, pay, auto-credit, city, product | | yes |

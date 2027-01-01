@@ -4,6 +4,7 @@ import { version } from '../../package.json';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
 import { K } from '../data/constants.ts';
+import { startTour } from '../help/state.ts';
 import { Choice, Ln, Setting, Window, briefName, many, monthYear, realTime, usd } from './kit.tsx';
 import type { Act, KitPrefs, SetUi } from './kit.tsx';
 
@@ -35,6 +36,7 @@ export function Settings({ s, ui, setUi, act, load, newGame, wiped, onClose }: {
       <Setting label="Executive notes" note="one-line reads under the numbers"><button className={'switch' + (ui.notes ? ' on' : '')} role="switch" aria-checked={ui.notes} aria-label="Executive notes" onClick={() => setUi({ notes: !ui.notes })}><u /></button></Setting>
       <Setting label="Number size" note="$396.6k or $396,600"><Choice label="Number size" value={ui.exact ? 'exact' : 'compact'} set={(v) => setUi({ exact: v === 'exact' })} options={[['compact', 'COMPACT'], ['exact', 'EXACT']]} /></Setting>
       <Setting label="Color scheme"><Choice label="Color scheme" value="dark" set={() => {}} options={[['dark', 'DARK'], ['light', 'LIGHT, LATER', true]]} /></Setting>
+      <Setting label="Tour of the game" note="shows what every part is for"><button className="btn" onClick={() => { onClose(); startTour(); }}>START</button></Setting>
       <div className="grp" style={PAD}>Game</div>
       {draft === null ? <Setting label="Company name" note={name}><button className="btn" onClick={() => { setDraft(name); setSaid(null); }}>RENAME</button></Setting>
         : <form onSubmit={(e) => { e.preventDefault(); rename(); }}><div className="set"><input className="inp" style={{ flex: 1, width: 0, fontFamily: 'var(--sans)' }} aria-label="Company name" autoFocus maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} /><button className="btn" type="button" onClick={() => { setDraft(null); setSaid(null); }}>CANCEL</button><button className="btn go" type="submit">SAVE</button></div>{said && <Refused text={said} />}</form>}
@@ -61,7 +63,7 @@ function WipeWindow({ s, act, wiped, onClose }: { s: GameState; act: Act; wiped:
     ['The company is wound up', `${many(p.buildings, 'building')} sold; lenders are paid first, then shareholders`],
     ['Your own money is erased', `personal cash ${usd(p.cash)} and investments ${usd(p.investments)}`],
     ['Your record is erased', `skills, ${study || p.study ? 'courses, ' : ''}experience and past results${p.resets ? `, ${p.resets} closed compan${p.resets === 1 ? 'y' : 'ies'}` : ''}`],
-    ['You start as a new founder', `${usd(p.start.company + p.start.personal)} and a new ${realTime(p.start.welcome).replace(/ d$/, '-day')} welcome boost`],
+    ['You start as a new founder', `${usd(p.start.company + p.start.personal)} and a new welcome boost of ${many(p.start.welcome, 'week')}`],
   ];
   return (
     <Window title="Start over completely?" cue="cannot be undone" onClose={onClose} confirm={{ label: 'ERASE AND START OVER', danger: true, refusal: p.refusal ?? (typed === p.company ? null : ''), run: () => { const r = E.wipeAccount(s, { confirmName: typed }); if (r === null) wiped(); else act(r); } }}>

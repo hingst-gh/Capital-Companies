@@ -5,6 +5,7 @@ import { sayError } from './client.ts';
 import type { Client } from './client.ts';
 import { createAuth } from './door/auth.ts';
 import { SignInSettings } from './door/SignInSettings.tsx';
+import { startTour } from '../help/state.ts';
 import type { Account } from './types.ts';
 import { Choice, Setting } from './ui.tsx';
 import { Window, useGive } from './window.tsx';
@@ -45,6 +46,7 @@ export function Settings({ client, prefs, setPrefs, account, loadAccount, dev, c
       {said && <p className="amber" role="alert" style={{ margin: '10px 0 0' }}>{said}</p>}
       <div className="grp" style={PAD}>Display</div>
       <Setting label="Number size" note="$396.6k or $396,600"><Choice label="Number size" value={prefs.exact ? 'exact' : 'compact'} set={(x) => setPrefs({ exact: x === 'exact' })} options={[['compact', 'COMPACT'], ['exact', 'EXACT']]} /></Setting>
+      <Setting label="Tour of the game" note="shows what every part is for"><button className="btn" onClick={() => { onClose(); startTour(); }}>START</button></Setting>
       <div className="grp" style={PAD}>Account</div>
       <Setting label="Sign-in" note={<span style={{ overflowWrap: 'anywhere' }}>{dev ?? account?.email ?? (account ? 'none' : 'loading')}</span>}><button className="btn" aria-label="Open sign-in settings" onClick={() => { setSaid(''); setSignIn(true); }}>OPEN</button></Setting>
       <form onSubmit={(e) => { e.preventDefault(); rename.give({ name: 'renameCompany', args: { name: name.trim() } }); }}>

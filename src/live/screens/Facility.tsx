@@ -3,7 +3,7 @@ import { Fragment, useContext, useState } from 'react';
 import { climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
 import { Changing, Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { bare, clean, count, many, money, one, pct, price, qty, timeLeft, usd } from '../format.ts';
-import { SETTINGS } from '../setting.ts';
+import { SETTINGS, chosen, waitingValue } from '../setting.ts';
 import type { Peaker, Stance } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
@@ -13,7 +13,7 @@ import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { SiteWindow } from './siteWindows.tsx';
 import type { SiteAct } from './siteWindows.tsx';
-import { buildingOf, cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
+import { buildingOf, cityOf, condition, failing, goodsOf, isStore, machinesWanted, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
 import type { Site } from './look.ts';
 
 type Machines = NonNullable<Site['machines']>;
@@ -54,7 +54,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <Switch v={v} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
         <Step v={v} of={SETTINGS.staff(f.id)} name="Employees" step={10} min={0} max={R?.work.staffMaxPct} show={(x) => (f.normalCrew === null ? pct(x / 100, 0) : one((f.normalCrew * x) / 100))} sub={(x) => pct(x / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
         <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} act={<button className="step" aria-label="Add automation" disabled={maxed || busy || f.costs.automate === null} onClick={() => setAct({ do: 'automate' })}>+</button>} />
-        {m && <MachineRow f={f} m={m} open={() => setEdit('machines')} />}
+        {m && <MachineRow v={v} f={f} m={m} open={() => setEdit('machines')} />}
         {computers && <Step v={v} of={SETTINGS.software(f.id)} name="Enterprise SaaS seats" step={10} min={0} max={most} show={(x) => `${x}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
         <Pick<Stance> v={v} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" step={0.05} min={0} max={1} show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
@@ -141,13 +141,13 @@ function Upgrades({ v, f, act, finish }: { v: PlayerView; f: Site; act: (a: Site
 
 // --- machines -------------------------------------------------------------------------------
 const due = (m: Machines): number => m.groups.filter((x) => x.q < (m.replaceBelow ?? 0)).reduce((a, x) => a + x.n, 0);
-/** What it will buy at the week's close to hold as many as it is set to. */
-function buys(f: Site, m: Machines): string | null {
-  const lack = (f.machineWant ?? 0) - (m.count ?? 0);
+/** What it will buy at the week's close to hold as many as it is set to, with the change that waits. */
+function buys(v: PlayerView, f: Site, m: Machines): string | null {
+  const lack = (machinesWanted(v, f) ?? 0) - (m.count ?? 0);
   return lack <= 0.01 ? null : m.quote ? `buys ${some(lack)} at the week's close · about ${usd(m.quote.cost * lack)} · Q${count(m.quote.quality)}` : 'no machine on offer within the buying limits';
 }
-function MachineRow({ f, m, open }: { f: Site; m: Machines; open: () => void }) {
-  const all = m.count ?? 0, broken = all - (m.working ?? 0), want = f.machineWant ?? Math.round(all), idle = (f.hours ?? 0) - (m.hours ?? 0), old = due(m), buy = buys(f, m);
+function MachineRow({ v, f, m, open }: { v: PlayerView; f: Site; m: Machines; open: () => void }) {
+  const all = m.count ?? 0, broken = all - (m.working ?? 0), want = machinesWanted(v, f) ?? Math.round(all), idle = (f.hours ?? 0) - (m.hours ?? 0), old = due(m), buy = buys(v, f, m);
   return (
     <button className="ctl held tap" onClick={open} aria-label="Machines of this building">
       <span><span className="t1">Machines · {productOf(m.product)} <span className="amber">›</span></span>
@@ -159,28 +159,28 @@ function MachineRow({ f, m, open }: { f: Site; m: Machines; open: () => void }) 
 }
 function MachineWindow({ v, f, m, onClose, sell }: { v: PlayerView; f: Site; m: Machines; onClose: () => void; sell: () => void }) {
   const settings = useContext(Changing), { off, give } = useGive(), normal = Math.round(m.normal ?? 0), weakest = [...m.groups].sort((a, b) => a.q - b.q)[0], better = m.quote && weakest && (m.quote.quality ?? 0) > weakest.q + 1;
-  const all = m.count ?? 0, buy = buys(f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality, dearest = topOffer(m.offers);
+  const all = m.count ?? 0, buy = buys(v, f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality, dearest = topOffer(m.offers), swap = waitingValue(v, 'replaceMachines', { id: f.id }, 'count'), trading = swap === undefined ? f.replaceNow : swap as number | null;
   return (
     <Window title={`Machines · ${productOf(m.product)}`} onClose={onClose}>
       <SettingsNote inset />
       <div className="grp">Holding</div>
       <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.machines(f.id)} name="Machines to hold" step={1} min={Math.max(0, Math.ceil(all - 0.01))} max={m.room === null ? undefined : Math.floor(m.room)} typed={1} show={count} notes={[`${m.normal === null ? 'n/a' : some(m.normal)} carry a normal crew · room for ${m.room === null ? 'n/a' : some(m.room)} · working machines carry ${count(m.hours)} h a week`, buy ? <span className="amber">{buy}</span> : m.quote && `one more costs ${usd(m.quote.cost)} · Q${count(m.quote.quality)}`]} /></div>
-      {settings && (f.machineWant ?? 0) < normal && <button className="lnk" disabled={settings.blocked() !== null} onClick={() => settings.set(SETTINGS.machines(f.id), normal)}>set to the normal {count(normal)}</button>}
+      {settings && (machinesWanted(v, f) ?? 0) < normal && <button className="lnk" disabled={settings.blocked() !== null} onClick={() => settings.set(SETTINGS.machines(f.id), normal)}>set to the normal {count(normal)}</button>}
       {all >= 0.01 && <>
         <Ln label="Working, of those it holds">{some(Math.min(m.working ?? 0, all))} of {some(all)}</Ln><Ln label="Quality, on average">Q{count(m.quality)}{failing(f) && <span className="bad"> · some near their end</span>}</Ln>
         {m.groups.map((x, n) => <Ln key={n} kind="s" label={<>{some(x.n)} at Q{count(x.q)}{x.q < below && <span className="amber"> · due for replacement</span>}</>}>trade-in {usd(x.tradeIn)} each</Ln>)}
         {m.resale !== null && <Ln label="The weakest would sell for">{usd(m.resale)}</Ln>}
         <div className="grp">Replacing</div>
-        {f.replaceNow ? <p className="amber" style={{ margin: '8px 0 0', fontSize: 12.5 }}>Trading in {f.replaceNow} at the week's close. <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 0 } })}>cancel</button></p>
+        {trading ? <p className="amber" style={{ margin: '8px 0 0', fontSize: 12.5 }}>Trading in {trading} at the week's close. <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 0 } })}>cancel</button></p>
           : better && <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 1 } })}>replace the weakest (Q{count(weakest.q)}): a Q{count(m.quote!.quality)} costs {usd(m.quote!.cost)}, trade-in pays {usd(weakest.tradeIn)}</button>}
-        <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" step={5} min={0} show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
+        <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" step={5} show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
       </>}
       {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} onClick={sell}>SELL A MACHINE · {usd(m.resale)}</button>}
       <div className="grp">Buying</div>
       <p className="sub" style={{ fontSize: 12, margin: '8px 0 4px' }}>Machines on offer, delivered to {cityOf(v, f.city)}, best value first. A better machine carries more hours and lasts longer.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={m.offers} maxPrice={f.machineMaxPrice} q each={m.unitsEach ?? 1} />
         <div className="rows"><Step v={v} of={SETTINGS.machineQuality(f.id)} name="Machine target Q" step={5} none="any" start={5} offAt={0} show={(x) => `Q${count(x)}`} notes={[`lowest quality of machine or part this building buys · ${ok} of ${m.offers.length} offers in reach${standard === undefined ? '' : ` · standard is Q${standard}`}`]} />
-          <Step v={v} of={SETTINGS.machinePrice(f.id)} name="Machine max price" step={priceStep(dearest)} min={1} none="any" start={dearest} clear="no limit" typed={100} show={price} notes={[`most this building pays per unit of ${productOf(m.product)}, delivered`]} /></div></div>
+          <Step v={v} of={SETTINGS.machinePrice(f.id)} name="Machine max price" step={priceStep(dearest)} none="any" start={dearest} clear="no limit" typed={100} show={price} notes={[`most this building pays per unit of ${productOf(m.product)}, delivered`]} /></div></div>
     </Window>
   );
 }
@@ -195,7 +195,7 @@ function LandSettings({ v, f, search }: { v: PlayerView; f: Site; search: () => 
         <Kv label="Crop in the ground">{f.crop.qty > 0 ? `${count(f.crop.qty / 1000)} ${unit} · harvest in ${f.crop.weeksToHarvest ?? 'some'} wk` : f.resting ? 'fields resting for the winter' : 'nothing sown yet'}</Kv>
         <Kv muted label={`${grown ? `Grows ${many(grown.weeks, 'week')}, then the` : 'The'} whole harvest comes in at once`}>cost so far {usd(f.crop.cost)}</Kv>
         <Step v={v} of={SETTINGS.soil(f.id)} name="Hold soil at" step={0.05} min={0} max={1} get={(x) => x || null} put={(n) => n ?? 0} none="off" offAt={0} start={g?.soil == null ? 0.05 : Math.max(0.05, Math.round(g.soil * 20) / 20)} show={(x) => pct(x, 0)} notes={[g ? `soil now ${pct(g.soil, 0)}, found at ${pct(g.found, 0)}` : null, 'a year of full work wears it, and worn soil gives a poorer crop']} />
-        {!!f.soilFloor && <Step v={v} of={SETTINGS.soilSpend(f.id)} name="Soil spend cap" step={100_00} min={0} none="none" start={1000_00} clear="no cap" typed={100} show={usd} notes={['most to spend on soil chemicals in a week']} />}
+        {!!chosen(v, SETTINGS.soil(f.id)) && <Step v={v} of={SETTINGS.soilSpend(f.id)} name="Soil spend cap" step={100_00} none="none" start={1000_00} clear="no cap" typed={100} show={usd} notes={['most to spend on soil chemicals in a week']} />}
         <Switch v={v} of={SETTINGS.winterRest(f.id)} name="Rest fields in winter" notes={[`${grown ? `winter yield is ${clean(pct(grown.winterYield))} of normal · ` : ''}a resting field wins back some of its soil`]} />
       </>
     );
@@ -217,7 +217,7 @@ function LandSettings({ v, f, search }: { v: PlayerView; f: Site; search: () => 
     return (
       <>
         <Switch<Peaker> v={v} of={SETTINGS.peaker(f.id)} name="Peaker reserve" get={(x) => x.on} put={(on, x) => ({ on, minPrice: x.minPrice ?? first })} show={(x) => (x.on ? `on, from ${price(x.minPrice)}` : 'off')} notes={[<>{f.peaker?.on && f.peaking && <span className="good">switched in this week · </span>}adds {R ? `${clean(pct(R.peakerExtra))} ` : ''}output while the city's going price is at or above a set price · the extra burns {R ? `${R.peakerFuel}x the` : 'more'} fuel</>]} />
-        {f.peaker?.on && <Step<Peaker> v={v} of={SETTINGS.peaker(f.id)} name="Switch in at" label="Price the reserve switches in at" quiet step={priceStep(going)} min={1} typed={100} get={(x) => x.minPrice} put={(minPrice, x) => ({ on: x.on, minPrice })} show={price} notes={[`going price here is ${price(going)} per ${unit}`]} />}
+        {chosen(v, SETTINGS.peaker(f.id))?.on && <Step<Peaker> v={v} of={SETTINGS.peaker(f.id)} name="Switch in at" label="Price the reserve switches in at" quiet step={priceStep(going)} typed={100} get={(x) => x.minPrice} put={(minPrice, x) => ({ on: x.on, minPrice })} show={price} notes={[`going price here is ${price(going)} per ${unit}`]} />}
       </>
     );
   }

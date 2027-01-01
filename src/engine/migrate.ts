@@ -17,6 +17,7 @@ import { seedRivals } from './rivals.ts';
 import { ensureGround } from './survey.ts';
 import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
 import { founderOf } from './skills.ts';
+import { adoptTargets } from './stock.ts';
 import { linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
@@ -207,8 +208,13 @@ function upgradeFreezeShare(s: GameState): void {
   for (const c of humansOf(s)) if (c.absenceLoan) delete (c.absenceLoan as { ticksLeft?: number }).ticksLeft;
 }
 
+/** Shape 10 to 11: stock targets. Each player's stores and services start with exactly what they held by the rule until now, and their last week as the history the forecast begins with. */
+function upgradeStockTargets(s: GameState): void {
+  for (const c of humansOf(s)) adoptTargets(c);
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

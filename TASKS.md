@@ -506,6 +506,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
+- [x] Taking out an upgrade shows what it does to cash, debt and the credit line (`removeLines` in `src/live/physical.ts`), and the government absence loan stands in FUNDING with "no end date"
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
 - [ ] What the previews still lack: the list in `docs/live-app.md`
 - [x] The build sheet: what can be built in which city, land to buy or rent, and cash or credit (`src/live/screens/Build.tsx`)
@@ -574,12 +575,26 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
 - [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
 - [x] Reset the whole world, sign-ins kept
-- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
-- [ ] Report of who gains and who loses, run on a saved copy
-- [ ] Rebalance phased in over some weeks
+- [x] Who gains and who loses by a change, run on a saved copy or the world as it is (`compare`, `src/ops/who.ts`)
+- [x] Rebalance in place, phased in by the tick job from the operator's own table (`rebalance`, `011_rebalance.sql`)
+- [x] Economy-only reset: new computer-run companies, prices and wages around the players (`reset economy`)
+- [x] Tried and left out: sending players out over several weeks. It softens nothing (`docs/operator-tools.md`)
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings
 - [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)
+- [x] The tour follows the round of a visit, explains every sub-tab in working order (land, building, staff first), and draws examples where a new player has nothing; "?" on a page shows only what is there
 - [x] The sandbox screens ask before something is sold, closed or taken out (`AskFirst` in `src/app/kit.tsx`), say "next week" everywhere, and the confusing spots the help writers found are cleared up
+
+## Stock targets and automatic stocking (`src/engine/stock.ts`, `src/engine/stockView.ts`, `tests/stock.test.ts`)
+- [x] Stores hold each good to a target the player sets (buy below `min`, up to `max`); targets never follow sales by themselves. Computer-run companies and bots keep the rule from before (`stocksBySales`), proven with `scripts/parity.ts`
+- [x] Cafés, restaurants, filling stations and the supplies of stores hold targets too; weeks of capacity stay for factories, farms, mines and power plants, and `setParWeeks` is refused for the others
+- [x] Starting targets once, when a building type opens, with a Brief note; saves of version 11 fill in what each company held until now
+- [x] Forecast from the company's own last twelve weeks, a suggestion, and both risks of a target (missed sales, money tied up), shown to everyone
+- [x] Automatic stocking: sets every target to the suggestion each tick and nothing else. One gate for a later premium check (`autoStockAllowed`), open to everyone now
+- [x] Orders `setStockTarget` and `setStockAuto`, `me.stock`, the preview `stockTarget`, limits in the catalog; own sales and forecast are in no other player's view
+- [x] Brief notes: ran out with a target below the forecast, and far more stock than sells
+- [x] Study of what automatic stocking is worth (`npm run study:stock`, `docs/stock-study.md`)
+- [x] Screens in both apps for targets, forecast, both risks and the switch, on OPS · STOCK and the page of a store or café, with their help; drawn from shared parts (`src/stock/parts.tsx`, `src/app/Targets.tsx`, `src/live/screens/Targets.tsx`, `tests/stockScreens.test.ts`)
+- [ ] Owner to decide who gets automatic stocking

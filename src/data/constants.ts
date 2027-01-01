@@ -215,6 +215,30 @@ export const K = {
   defaultBidPremium: 0.05,
   parTicks: 2,
   maxParWeeks: 8,
+  // --- Stock targets and the sales forecast behind them (stock.ts) ---
+  /** The highest stock target, in weeks of what the buildings could sell at most. */
+  stockMaxWeeks: 8,
+  /** A new café's first supplies last through the week its customers have had this many weeks to build up. For as long the forecast expects no less than a new building usually sells. */
+  stockOpeningWeeks: 4,
+  /** Weeks of own sales kept, and weeks looked ahead: enough for a night. */
+  stockLogWeeks: 12,
+  stockForecastWeeks: 4,
+  /** How far one week moves the level and the trend, and how much of the trend is left a week later. */
+  stockLevelWeight: 0.8,
+  stockTrendWeight: 0.15,
+  stockTrendFade: 0.6,
+  /** In a week that ran out, customers wanted about this times what was sold. */
+  stockOutLift: 1.25,
+  /** The suggestion: buy for so many weeks of forecast and a margin, once less than so many are left (measured in docs/stock-study.md). */
+  stockCoverWeeks: 2,
+  stockReorderWeeks: 1.5,
+  stockMargin: 0.1,
+  /** The least that is suggested, as a share of what a new building starts with. */
+  stockLeast: 0.1,
+  /** A note comes when more than this many weeks of sales are in stock, worth at least this many cents, in a building with this many weeks on record. */
+  stockOverWeeks: 6,
+  stockOverCents: 1000_00,
+  stockOverAfterWeeks: 4,
   macroAmplitude: 0.06,
   macroPeriodTicks: 144,
 

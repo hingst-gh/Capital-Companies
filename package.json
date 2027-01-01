@@ -16,6 +16,7 @@
     "gen:returns": "sh scripts/gen-returns.sh",
     "playtest:reset": "node scripts/progression.ts",
     "gen:labor": "node scripts/gen-labor.ts",
+    "study:stock": "node scripts/stock-study.ts",
     "watch:report": "node scripts/watch.ts",
     "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.ts",
     "tick": "node --env-file-if-exists=.env src/server/tick/main.ts",

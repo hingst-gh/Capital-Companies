@@ -5,6 +5,8 @@ import type { Box } from './walk.ts';
 
 /** What the help itself draws. It is never explained, and never blocked. */
 export const OURS = '[data-help-layer]';
+/** An example of the tour lies over the page. It is explained like a page, and is never taken for one. */
+export const EXAMPLE = '[data-help-example]';
 /** The tabs of a tab. The sandbox draws those of MKTS at the top, out of ordinary buttons, and marks them. */
 const SUB_ROW = '.subnav, [data-help-nav]';
 export const WAYS = '.nav button, .subnav button, [data-help-nav] button, .help-btn';
@@ -12,7 +14,10 @@ export const WAYS = '.nav button, .subnav button, [data-help-nav] button, .help-
 export const MARKS: [selector: string, key: string][] = [['.door-set', 'sign-in'], ['.frozen', 'frozen'], ['.co-head', 'company'], ['[aria-label="Back to sites"]', 'building']];
 
 export const isVisible = (el: Element): boolean => el.getClientRects().length > 0;
-const all = (root: ParentNode, selector: string): Element[] => [...root.querySelectorAll(selector)].filter((el) => isVisible(el) && !el.closest(OURS));
+const all = (root: ParentNode, selector: string): Element[] => {
+  const within = (root as Partial<Element>).closest?.(EXAMPLE) ?? null;
+  return [...root.querySelectorAll(selector)].filter((el) => isVisible(el) && !el.closest(OURS) && el.closest(EXAMPLE) === within);
+};
 const last = <T,>(xs: T[]): T | null => xs[xs.length - 1] ?? null;
 const textOf = (el: Element | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
@@ -22,6 +27,7 @@ export function tabKey(app: ParentNode): string {
   const tab = /^[a-z]+/i.exec(textOf(all(app, '.nav button.on')[0]))?.[0].toLowerCase() ?? '', sub = subTab(app);
   return sub ? `${tab}/${sub}` : tab;
 }
+const subTabs = (app: ParentNode): Element[] => all(app, SUB_ROW.split(', ').map((r) => r + ' button').join(', '));
 const subTab = (app: ParentNode): string => textOf(last(all(app, SUB_ROW).flatMap((row) => all(row, 'button.on'))));
 
 export interface Place { key: string; /** Where its steps are looked for. */ root: ParentNode; /** A window lies over everything else. */ window: boolean }
@@ -59,8 +65,13 @@ function section(root: ParentNode, title: string): Element[] | null {
 /** What the first anchor that finds anything has found, in the order of the page. */
 export function findAnchor(root: ParentNode, at: Anchor[]): Element[] | null {
   for (const a of at) {
-    const [, kind, rest] = /^(help|sec|text):([^]*)$/.exec(a) ?? [], want = rest?.trim().toLowerCase() ?? '';
+    const [, kind, rest] = /^(help|sec|text|tab|row):([^]*)$/.exec(a) ?? [], want = rest?.trim().toLowerCase() ?? '';
     if (kind === 'sec') { const found = section(root, rest); if (found) return found; continue; }
+    if (kind === 'tab' || kind === 'row') {
+      const hit = kind === 'tab' ? subTabs(root).find((el) => textOf(el).toLowerCase() === want) : all(root, 'tbody tr').find((el) => textOf(el).toLowerCase().startsWith(want));
+      if (hit) return [hit];
+      continue;
+    }
     if (kind === 'text') {
       const buttons = all(root, 'button').map((el) => ({ el, text: textOf(el).toLowerCase() })), hit = buttons.find((b) => b.text === want) ?? buttons.find((b) => b.text.startsWith(want));
       if (hit) return [hit.el];
@@ -101,19 +112,43 @@ export function bring(els: Element[]): void {
 
 // --- going somewhere ---------------------------------------------------------------------------
 const frame = (): Promise<void> => new Promise((done) => setTimeout(done, 30));
-/** Goes to a page by pressing its tab and sub-tab, as the player would. False when there is no such tab. */
-export async function goTo(app: ParentNode, key: string): Promise<boolean> {
+let pressing: Element | null = null;
+/** Whether a press is the help's own, on its way to another page. Such a press reaches the game. */
+export const isOurPress = (target: EventTarget | null): boolean => target !== null && target === pressing;
+function pressOn(el: Element): void { pressing = el; try { (el as HTMLElement).click(); } finally { pressing = null; } }
+
+/** The page of one building. It has no tab: it is opened from the list under OPS, SITES. */
+export const BUILDING = 'building';
+const atBuilding = (app: ParentNode): boolean => placeOf(app, []).key === BUILDING;
+/** The first building in the list, when SITES is open. */
+export const firstBuilding = (app: ParentNode): Element | null => all(app, '.body > .tw tr.tap')[0] ?? null;
+/** Goes back from a building to where it was opened. */
+export function leaveBuilding(app: ParentNode): void { const back = atBuilding(app) && all(app, '[aria-label="Back to sites"]')[0]; if (back) pressOn(back); }
+
+/** Goes to a page by pressing its tab and sub-tab, as the player would. False when there is no such tab, or no building. Stops as soon as `still` is not so. */
+export async function goTo(app: ParentNode, key: string, still: () => boolean = () => true): Promise<boolean> {
   const [tab, sub] = key.split('/'), press = (selector: string, fits: (text: string) => boolean): boolean => {
     const b = all(app, selector).find((el) => fits(textOf(el))) as HTMLButtonElement | undefined;
     if (!b || b.disabled) return false;
-    b.click();
+    pressOn(b);
     return true;
   };
+  if (key === BUILDING) {
+    if (atBuilding(app)) return true;
+    if (!(await goTo(app, 'ops/SITES', still)) || !still()) return false;
+    const row = firstBuilding(app);
+    if (!row) return false;
+    pressOn(row);
+    for (let n = 0; n < 20 && !atBuilding(app); n++) await frame();
+    return atBuilding(app);
+  }
+  if (atBuilding(app)) { leaveBuilding(app); await frame(); if (!still()) return false; }
   if (tabKey(app) === key && placeOf(app, []).key === key) return true;
   if (!press('.nav button', (t) => t.toLowerCase().replace(/[^a-z].*$/, '') === tab)) return false;
   if (!sub) return true;
   for (let n = 0; n < 20; n++) {
     await frame();
+    if (!still()) return false;
     if (press(SUB_ROW.split(', ').map((r) => r + ' button').join(', '), (t) => t === sub)) { await frame(); return tabKey(app) === key; }
   }
   return false;

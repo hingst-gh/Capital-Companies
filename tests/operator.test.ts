@@ -490,6 +490,7 @@ describe('reset economy', () => {
     expect(out.paid.government).toBeGreaterThan(0);
     expect(Object.keys(g.shares).filter((k) => old.includes(k))).toEqual([]);
     expect(byName(w, 'Ann').frozen).toBe(true);
+    expect(planRebalance(w, seed)).toEqual({});
     restartEconomy(again, seed);
     expect(worldHash(again)).toBe(worldHash(w));
     for (let i = 0; i < 24; i++) { E.advanceTick(w); E.assertSound(w); }

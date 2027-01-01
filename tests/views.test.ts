@@ -79,6 +79,8 @@ function privateDealings(c: GameState): void {
   (w.capital!.offers ??= []).push({ id: 999, issuer: key, size: 1, face: 1, couponBp: 1, termTicks: 1, mode: 'all', posted: 1 });
   for (const b of w.capital!.bonds) if (b.issuer === key) b.held.companies = { somebody: 1 };
   listing(c).held.others = 1;
+  // What it sells, and what it means to hold of it.
+  c.stockTargets = { 'F18:F8': { min: 1000, max: 2000 } }; c.stockLog = { 'F18:F8': { sold: [1000, 1200], out: [0, 1] } }; c.stockAuto = true;
 }
 /** Marks all that is private about a company, in its own state and in the books it shares with others. */
 function plantAll(c: GameState): Planted {
@@ -144,7 +146,7 @@ describe('what is private about another company', () => {
     // Where its stock is and what it keeps for itself or for homes decide which offers it makes.
     const offers = ['invAt', 'lastLocal', 'parTicks', 'parByType', 'nextFacilityId'];
     const quiet = [...names].filter((k) => !seen.includes(k) && !offers.includes(k));
-    expect(quiet).toEqual(expect.arrayContaining(['rng', 'personal', 'exceptions', 'tax', 'bondsOwned', 'bondOrder', 'surveys', 'surveyLimit', 'plots']));
+    expect(quiet).toEqual(expect.arrayContaining(['rng', 'personal', 'exceptions', 'tax', 'bondsOwned', 'bondOrder', 'surveys', 'surveyLimit', 'plots', 'stockTargets', 'stockLog', 'stockAuto']));
     for (const k of quiet) {
       const s = E.cloneWorld(start);
       // An asking price is what makes land public: these plots have none.
@@ -329,6 +331,7 @@ describe('what is private about another company', () => {
       shareOrder: () => [{ key: QUIET, n: 100, side: 'buy' }, { key: QUIET, n: 1e9, side: 'buy' }, { key: QUIET, n: 50, side: 'sell' }, { key: 'nobody', n: 1, side: 'buy' }], sharesFor: () => [{ key: QUIET, cents: 1000_00, side: 'buy' }],
       bondOrder: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00, side: 'buy' }], finishNow: () => [{}], sourceNow: () => [{}, { credit: 1000_00 }],
       reset: () => [{}, { give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 } }], course: () => [{ domain: 'MANUFACTURING_LOGISTICS' }, { domain: 'MANUFACTURING_LOGISTICS', level: 1 }], wipe: () => [{}],
+      stockTarget: () => [{ user: 'C5', good: 'M22', min: 1000, max: 20_000 }, { user: 'F18', good: 'F8', min: 0, max: 1000 }, { user: 'F18', good: 'M1', min: 0, max: 1 }, { user: 'C5', good: 'M22', min: 9, max: 1 }],
     };
     it.each(Object.keys(PREVIEWS) as (keyof PreviewArgs)[])('%s: plain JSON, every number a number, and nothing of another company\'s', (name) => {
       for (const listed of [true, false]) {
@@ -469,7 +472,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company waiting notices money quickStart facilities products buying land freight funding founder'],
+      [v.me, 'company waiting notices money quickStart facilities products buying stock land freight funding founder'],
       [v.me.company, 'id name rating load frozen rejoining'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
       [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
@@ -487,7 +490,12 @@ describe('the shape of a view', () => {
       [Object.values(v.me.products)[0], 'stock stockByCity inWork lastWeek soldDirect price priceByCity shelfPrice directPrice goingShelf ask shelf shipsHome bid settings sales marketing'],
       [v.me.products.M17!.ask, 'quality now next'],
       [Object.values(v.me.products).find((p) => p.shelf)!.shelf, 'basis basisOf markup next'],
-      [v.me.buying[0], 'building parWeeks deliveredTo inputs'],
+      [v.me.buying[0], 'building parWeeks stockBy deliveredTo inputs'],
+      [v.me.stock, 'auto autoAllowed rows'],
+      [v.me.stock.rows[0], 'user good kind target most onHand history forecast suggestion risk'],
+      [v.me.stock.rows[0].target, 'min max'], [v.me.stock.rows[0].suggestion, 'min max'],
+      [v.me.stock.rows[0].history[0], 'units ranOut'],
+      [v.me.stock.rows[0].risk[0], 'week stock forecast missed missedValue tied cover'],
       [v.me.quickStart, 'welcomeLeft finishNow sourceNow'],
       [v.me.quickStart.finishNow, 'refusal left items'],
       [v.me.quickStart.sourceNow, 'available wait free'],

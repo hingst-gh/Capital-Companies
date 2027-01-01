@@ -119,6 +119,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   configure: ['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: true })),
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),
+  setStockTarget: [plain('C5', 'M22', { min: 1000, max: 20_000 }), plain('F18', 'F8', { min: 0, max: 5000 })], setStockAuto: [plain(true), plain(false)],
   setBuyLimit: [plain('M17', 'M4', { maxPrice: 1000, minQ: 20 }), plain('C5', 'M17', { maxPrice: 1000, minQ: 20 })], setStockWeeks: plain('M17', 3),
   setShelf: [plain('M17', { markup: 0.3 }), plain('M17', { price: 9000 })], setMarketing: plain('M17', 500_00), setDirect: plain('M17', { on: true, markup: 0.3 }),
   setSell: plain('M17', true), setAllowImport: plain('M17', true),

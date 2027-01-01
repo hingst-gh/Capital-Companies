@@ -1990,7 +1990,7 @@ describe('stage P: taking over a company a player really built', () => {
       ok(E.setSaas(s, of('T13').id, 20));
       ok(E.setMachineLimits(s, of('F15').id, { minQ: 31, maxPrice: 90_000_00 }));
       ok(E.prospect(s, of('M1').id, true));
-      ok(E.setParWeeks(s, 'F15', 5)); ok(E.setParWeeks(s, 'F18', 6)); ok(E.setBuyLimit(s, 'F15', 'M10', { minQ: 12 })); ok(E.setBuyLimit(s, 'F18', 'F10', { minQ: 13 }));
+      ok(E.setParWeeks(s, 'F15', 5)); ok(E.setParWeeks(s, 'M17', 6)); ok(E.setBuyLimit(s, 'F15', 'M10', { minQ: 12 })); ok(E.setBuyLimit(s, 'F18', 'F10', { minQ: 13 }));
       ok(E.setAskOffset(s, 'F15', 0.04)); ok(E.setAskOffset(s, 'F18', 0.07)); ok(E.setStockWeeks(s, 'F1', 7)); ok(E.setAllowImport(s, 'M10', false));
       advance(s, 2);
       ok(E.surveyLand(s, 0, 'F1', 2)); // comes back
@@ -2031,7 +2031,7 @@ describe('stage P: taking over a company a player really built', () => {
     x.public = true; x.held = { founder: x.shares - pool, pool, personal: 0 };
     // The buyer is a going concern too, with some things of the same kinds.
     ok(build(s, 'F18', 0, { tenure: 'buy' })); ok(build(s, 'F1', 1, { tenure: 'rent' }));
-    ok(E.setParWeeks(s, 'F18', 3)); ok(E.setAskOffset(s, 'F18', -0.02)); ok(E.setBuyLimit(s, 'F18', 'F8', { minQ: 40 }));
+    ok(E.setStockTarget(s, 'F18', 'F8', { min: 3000, max: 4000 })); ok(E.setAskOffset(s, 'F18', -0.02)); ok(E.setBuyLimit(s, 'F18', 'F8', { minQ: 40 }));
     ok(buyPlot(s, 0, 'industrial', 2)); ok(E.surveyLand(s, 0, 'M1', 1)); ok(borrow(s, 10_000_00));
     s.capital!.pool.weekLeft = 0;
     E.holdingOf(s, 'F10').qty = 2_000; E.holdingOf(s, 'F10').cost = 500_00; s.invAt = { F10: s.cities!.map((_, i) => (i === 1 ? 2_000 : 0)) };
@@ -2217,7 +2217,9 @@ describe('stage P: taking over a company a player really built', () => {
     expect(s.policy.F18).toEqual(own.policy.F18);
     expect(s.policy.F15).toEqual(had.policy.F15); expect(s.policy.M10).toEqual(had.policy.M10);
     expect(s.policy.F1).toEqual(own.policy.F1);
-    expect([s.parByType!.F18, s.parByType!.F15]).toEqual([3, 5]);
+    expect([s.parByType!.M17, s.parByType!.F15]).toEqual([6, 5]);
+    // The stock its cafés held comes on top of the buyer's own.
+    expect(s.stockTargets!['F18:F8'].max).toBeGreaterThan(4000); expect(s.stockTargets!['F18:F8'].max - s.stockTargets!['F18:F8'].min).toBe(1000);
     expect(s.buyLimits).toEqual({ 'F18:F8': { minQ: 40 }, 'F15:M10': { minQ: 12 } });
     expect(s.salesLog!.F15).toEqual(had.salesLog!.F15); expect(s.salesLog!.F18).toBeUndefined();
     // Customers and marketing.

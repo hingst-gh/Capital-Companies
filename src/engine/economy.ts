@@ -308,6 +308,15 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
   });
 }
 
+/** What each income group of a city has to spend on every product in a whole week. During a week `groups` counts down, so between weeks it says what was left over. */
+export function weekBudgets(s: GameState, city: number): Pick<HouseholdGroup, 'wealth' | 'budget'>[] {
+  const costs = livingCosts(s, s.cities![city]);
+  return (economyOf(s)[city].groups ?? []).map(({ people, wealth }) => {
+    const budget: HouseholdGroup['budget'] = {};
+    addDemand(budget, householdSpending(wealth * costs.survival, costs), people, wealth, s.adLift);
+    return { wealth, budget };
+  });
+}
 export function economyOf(s: GameState): CityEconomy[] {
   if (!s.econ || !s.cities || s.econ.length !== s.cities.length) refreshEconomy(s, false);
   return s.econ!;

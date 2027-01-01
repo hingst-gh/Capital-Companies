@@ -446,6 +446,34 @@ describe('the company\'s own cash', () => {
     expect(packed(a)).toBe(packed(play(['Ben', 'Ann'])));
     for (const c of E.humansOf(a)) expect(c.absence!.company!.toDebts).toBeGreaterThanOrEqual(120_000_00);
   }, 60_000);
+  it('adds up in what the player is told, with an earlier loan and with what its cash paid while away', () => {
+    const debt = (c: GameState, n: number): void => E.post(c.ledger, { cash: n, revolver: -n }, c.cf, 'financing');
+    for (const [old, fresh, beyond, own] of [[0, 0, 50_000_00, 0], [1, 0, 300_000_00, 0], [1, 0, 0, 0], [1, 200_000_00, 300_000_00, 0], [1, 200_000_00, 300_000_00, KEEP + 90_000_00], [1, 200_000_00, 50_000_000_00, 0], [0, 200_000_00, 120_000_00, KEEP + 10_000_01], [0, 200_000_00, 0, 0]]) {
+      const s = plain();
+      if (!old) expect(E.repayAbsenceLoan(s, 1e15)).toBeNull();
+      if (fresh) debt(s, fresh);
+      const owes = old ? owed(s) : 0;
+      broke(s, kept(s) + beyond); s.personal.cash = own; idleField(s);
+      freeze(s); E.sellHoldingsOfFrozen(s);
+      const lent = owed(s), cash = s.ledger.cash;
+      let more = 0;
+      for (let i = 0; i < 60; i++) {
+        const before = s.ledger.cash, { lanes, terminals, tax } = s.absence!.spent;
+        week(s);
+        const now = s.absence!.spent, spent = now.lanes + now.terminals + now.tax - lanes - terminals - tax;
+        more += Math.max(0, s.ledger.cash - before + spent); // a week that brought more than it cost
+        if (i % 20 > 0) continue;
+        const c = meView(s).company as AbsenceView, away = c.paidWhileAway, say = `${old} ${fresh} ${beyond} ${own} week ${i}`;
+        expect([c.earlierLoan, c.debtsReplaced.total], say).toEqual([owes, fresh]);
+        expect(c.debtsReplaced.total! + c.earlierLoan!, say).toBe(c.paidFromCompany! + c.paidFromPersonal! + (c.govLoan?.balance ?? 0) - away.total!);
+        expect((c.govLoan?.balance ?? 0) - away.total!, say).toBe(lent);
+        expect(away.fromCash.total, say).toBe(away.fromCash.lanes! + away.fromCash.terminals! + away.fromCash.tax!);
+        expect(cash - away.fromCash.total! + more, say).toBe(s.ledger.cash);
+        if (!beyond) expect(away.fromCash.total, say).toBeLessThanOrEqual(more); // its reserve is not touched
+      }
+      if (!fresh && !old) expect(s.absence!.spent.terminals).toBeGreaterThan(0);
+    }
+  }, 120_000);
   it('is told to the player, while frozen and in the first week back', () => {
     const { s } = fresh(), told = (): AbsenceView => meView(s).company as AbsenceView;
     leave(s, kept(s) + 250_000_00);
@@ -684,7 +712,7 @@ describe('two at once, records and saves', () => {
     // The browser app finds all of it under these names.
     expect(readFrozen(v)).toMatchObject({ mode: 'frozen', sinceWeek: s.tick, debts: { total: v.debtsReplaced.total }, paid: { total: v.paidWhileAway.total }, loan: { balance: owed(s), firstWeek: s.tick + 5 }, sold: { personal: { total: v.holdingsSold.personal.total } } });
     expect([Object.keys(v).filter((k) => !['frozen', 'id', 'load', 'name', 'rating', 'rejoining'].includes(k)), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
-      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidFromCompany paidFromPersonal paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek graceWeeks profitShare rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
+      'debtsReplaced earlierLoan findsReleased frozenSinceWeek govLoan holdingsSold paidFromCompany paidFromPersonal paidWhileAway resumesInWeek', 'fromCash lanes tax terminals total', 'balance firstPaymentWeek graceWeeks profitShare rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
     wake(s);
     const back = s.tick;
     week(s);

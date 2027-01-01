@@ -47,7 +47,7 @@ export const freezeRefusal = (c: GameState): string | null => c.ai ? 'Only a pla
 
 /** Starts the record of an absence. */
 export function beginAbsence(c: GameState): AbsenceRecord {
-  return (c.absence = { since: c.tick, finds: 0, paid: { lanes: 0, terminals: 0, tax: 0 }, replaced: [] });
+  return (c.absence = { since: c.tick, finds: 0, paid: { lanes: 0, terminals: 0, tax: 0 }, spent: { lanes: 0, terminals: 0, tax: 0 }, replaced: [] });
 }
 /** Every debt the company has, at the rate it stands at. Interest on a bond that is not paid yet is a debt of its own, without a rate. */
 export function debtsToReplace(c: GameState): ReplacedDebt[] {
@@ -88,7 +88,9 @@ function replaceDebts(c: GameState, record: AbsenceRecord): void {
 }
 /** The tax of a year that ended is paid from what the company has beyond the cash it was left with. The rest comes back from the government as a part of the loan. */
 function lendTax(c: GameState, tick: number): void {
-  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear - Math.max(0, c.ledger.cash - (c.absence?.company?.kept ?? 0)), tick);
+  const due = -c.ledger.taxesDuePriorYear, own = Math.min(due, Math.max(0, c.ledger.cash - (c.absence?.company?.kept ?? 0)));
+  lendToAbsent(c, 'tax', due - own, tick);
+  if (c.absence) c.absence.spent.tax += own;
   payTaxBill(c);
   c.tax.graceTicksLeft = 0;
 }
@@ -233,20 +235,21 @@ export function sellHoldingsOfFrozen(s: GameState): void {
 }
 
 // --- a week of standing still ----------------------------------------------------------------------
-/** A frozen company's week: what it was paid for the freight its lanes and terminals moved, and the profit in its books before it. */
-export interface StillRun extends CarrierRun { pretaxBefore: number }
+/** A frozen company's week: what it was paid for the freight its lanes and terminals moved, and its cash and the profit in its books before it. */
+export interface StillRun extends CarrierRun { pretaxBefore: number; cashBefore: number }
 /** Starts the week of a frozen company, with what others bought of it since the last one. */
 export function standStill(c: GameState): StillRun {
   const e = c.early;
   c.flows = e?.flows ?? {};
   delete c.early; delete c.haulPlan; delete c.hauled;
-  return { c, pool: new Map(), revenue: e?.revenue ?? 0, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0) };
+  return { c, pool: new Map(), revenue: e?.revenue ?? 0, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0), cashBefore: c.ledger.cash };
 }
-/** Lends what a week of its lanes and terminals cost beyond the cash the company may spend, told apart by what each of the two cost in that week. */
-function lendServices(c: GameState, short: number, tick: number): void {
+/** Books what a week of its lanes and terminals cost beyond their fees: what the company's cash paid, and what the government lends as it was `short`. Both are told apart by what each of the two cost in that week. */
+function payServices(c: GameState, own: number, short: number, tick: number): void {
   const lanes = lanesOf(c).reduce((a, x) => a + Math.round((c.laneFees?.[x.id] ?? 0) * (TRANSPORT.lanes[x.mode].runningShare + K.sgaRevenueShare)), 0);
   const terminals = terminalsOf(c).reduce((a, t) => a + (t.last ? t.last.upkeep + t.last.wages + t.last.rent + Math.round(t.last.fee * K.sgaRevenueShare) : 0), 0);
-  const part = lanes ? Math.floor((short * lanes) / (lanes + terminals)) : 0;
+  const forLanes = (n: number): number => (lanes ? Math.floor((n * lanes) / (lanes + terminals)) : 0), part = forLanes(short);
+  if (c.absence) { c.absence.spent.lanes += forLanes(own); c.absence.spent.terminals += own - forLanes(own); }
   lendToAbsent(c, 'lanes', part, tick);
   lendToAbsent(c, 'terminals', short - part, tick);
 }
@@ -267,8 +270,8 @@ export function frozenWeek(run: StillRun, tick: number): void {
   chargeTerminals(c);
   chargeTerminalLand(c);
   // What it was left with to start again stays there.
-  const kept = c.absence?.company?.kept ?? 0;
-  if (l.cash < kept) lendServices(c, kept - l.cash, tick);
+  const short = Math.max(0, (c.absence?.company?.kept ?? 0) - l.cash);
+  payServices(c, Math.max(0, run.cashBefore - l.cash - short), short, tick);
   accrueIncomeTax(c, run.pretaxBefore);
   c.tick = tick;
   closeTaxYear(c, tick);

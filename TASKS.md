@@ -519,6 +519,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 - [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
+- [x] `/me`: the freeze figures add up to the cent (`earlierLoan`), what the company's own cash paid while away (`paidWhileAway.fromCash`), and the share of a product's sales the company bought (`products[].boughtShare`, kept at month close); save 13
 - [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
 - [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
 - [x] A player's bond offer is refused when the company owes more than its rating allows, as the sandbox's window did; `weeksBetweenWipes` in the `wipe` preview
@@ -620,4 +621,5 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Starting targets are four weeks of a new building's expected sales (`K.stockStartWeeks`), with the suggestion's own ratio between the two numbers; equal to the shelf stock the build window counts, and checked against a newcomer's cash. Weeks before a building has worked are not on record, so nothing is suggested from them
 - [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [x] The build preview of a store judges it over the years: a good its makers are out of this week is priced as bought from them, and one that could only be sold at a loss counts for nothing, as stores never sell below cost (`goodMarginQuote`). Preview only, play is unchanged
+- [x] Store preview: a new store's shelf mix and fill come from the week's own shopping rule with one more store in the city, computer-run stores resized to their custom; the "full stores" cliff is gone (error against year 2: 5.1 to 2.3 points, 1.5 from week 36)
 - [ ] Owner to decide who gets automatic stocking

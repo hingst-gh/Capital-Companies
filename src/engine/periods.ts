@@ -24,4 +24,9 @@ export function closeMonth(s: GameState, tick: number): void {
   if (tick % K.ticksPerMonth !== 0) return;
   s.history.push({ tick, ledger: { ...s.ledger }, cf: { ...s.cf }, sales: s.monthSales ?? {}, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])), books: Object.fromEntries(s.facilities.map((f) => [f.id, f.book])) });
   s.monthSales = {};
+  if (s.ai) return;
+  if (s.monthBought !== null) s.history.at(-1)!.bought = s.monthBought ?? {};
+  s.monthBought = {};
+  const old = s.history.at(-3);
+  if (old) delete old.bought;
 }

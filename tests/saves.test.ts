@@ -1,4 +1,4 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen; v9: the last in which a founder's own cash paid none of them; v10: the last in which stores followed sales and cafés held weeks of supplies; v11: the last in which the company's own cash paid none of its debts), and must stay as it is. */
+/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen; v9: the last in which a founder's own cash paid none of them; v10: the last in which stores followed sales and cafés held weeks of supplies; v11: the last in which the company's own cash paid none of its debts; v12: the last that did not count what a person's company bought), and must stay as it is. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz', 'v12-late.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(/^v(\d+)/.exec(file)![1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
@@ -66,6 +66,15 @@ describe('numbered saves', () => {
     expect(last.founder!.welcomeUntil).toBe(K.welcomeTicks);
     expect(last.account).toEqual({ wipes: 0 });
   });
+
+  it('counts purchases from the first month that begins after the change', () => {
+    const s = E.upgradeSave(read('v12-late.json.gz')), c = E.humansOf(s)[0];
+    expect([s.tick % 4 > 0, c.monthBought, c.absence!.spent]).toEqual([true, null, { lanes: 0, terminals: 0, tax: 0 }]);
+    while (s.tick % 4) E.advance(s, 1);
+    expect([c.history.at(-1)!.bought, c.monthBought]).toEqual([undefined, {}]);
+    E.advance(s, 4);
+    expect(c.history.at(-1)!.bought).toEqual({}); // it stands still
+  }, 60_000);
 
   it('leaves automations the whole credit line in a save from before there was a limit', () => {
     const last = E.newGame(1);

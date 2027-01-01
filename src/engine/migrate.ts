@@ -201,9 +201,14 @@ function upgradeAbsence(s: GameState): void {
   for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) l.absenceLoan ??= 0;
   for (const c of humansOf(s)) if (c.frozen && !c.absence) { beginAbsence(c); beginRest(c); }
 }
+/** Shape 9 to 10: what a founder's own cash paid of the debts at a freeze. A company that is frozen already was frozen under the rules of its day, and its founder pays nothing now. */
+function upgradeFreezeShare(s: GameState): void {
+  // The loan had a last week then. Now it is paid back out of profit.
+  for (const c of humansOf(s)) if (c.absenceLoan) delete (c.absenceLoan as { ticksLeft?: number }).ticksLeft;
+}
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -198,6 +198,23 @@ export function rerate(s: GameState, tick: number): void {
   if (file.history.length > F.ratingHistory) file.history.splice(0, file.history.length - F.ratingHistory);
 }
 
+/**
+ * The debts the last rating was marked down for have all been paid off (a freeze, `freeze.ts`), so what was taken off for them comes back at
+ * once: as many grades as it was, and no more than the figures of that rating earn. A company in default stays there.
+ */
+export function endNotches(s: GameState, tick: number): void {
+  const file = s.credit;
+  if (!file) return;
+  const off = file.notches.overdraft + file.notches.taxDue + file.notches.taxLoan;
+  file.notches = { overdraft: 0, taxDue: 0, taxLoan: 0 };
+  if (!off) return;
+  const target = (file.provisional ? BBB : Math.min(CCC, Math.max(sizeCeiling(creditAssets(s)), gradeFrom(file.score)))) as Grade;
+  file.target = target;
+  if (file.grade === D || file.grade <= target) return;
+  file.grade = Math.max(target, file.grade - off) as Grade;
+  file.since = tick;
+}
+
 export interface RatingView { key: string; grade: Grade; name: string; provisional: boolean }
 /** The published rating of a company in the realm, by its key. */
 export function ratingOf(s: GameState, key = keyOf(s)): RatingView | null {

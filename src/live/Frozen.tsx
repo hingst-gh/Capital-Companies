@@ -27,7 +27,7 @@ export function FrozenNotice({ v, s, client, store, facts, close }: { v: PlayerV
   const now = useNow() + s.offset, [list, setList] = useState<'debts' | 'sold' | null>(null), [busy, setBusy] = useState(false), [refusal, setRefusal] = useState('');
   /** What the button brought, until the view says it too. */
   const [answer, setAnswer] = useState<Rejoining | null>(null), f: Facts = { ...facts, rejoining: facts.rejoining ?? answer };
-  const stage = stageOf(s.clock!, now), rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash }, useInfo(client)?.freezeAfterDays ?? null, stage);
+  const stage = stageOf(s.clock!, now), rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash }, useInfo(client)?.freezeAfterDays ?? null);
   const rejoin = async (): Promise<void> => { setBusy(true); setRefusal(''); try { setAnswer(await store.rejoin()); } catch (e) { setRefusal(sayError(e)); } setBusy(false); };
   return (
     <>

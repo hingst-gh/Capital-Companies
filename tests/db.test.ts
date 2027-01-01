@@ -384,6 +384,7 @@ describe('the browser game', () => {
     const src = new URL('../src/', import.meta.url).pathname;
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    expect(files.filter((f) => /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    // `shared/api.ts` names their types and has no code (`iface.test.ts`).
+    expect(files.filter((f) => f !== 'shared/api.ts' && /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
   });
 });

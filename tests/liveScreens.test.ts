@@ -19,7 +19,7 @@ import type { Prefs } from '../src/live/ui.tsx';
 import { companyStatements, playerView } from '../src/server/views/index.ts';
 import { fresh } from './orderCases.ts';
 
-const PREFS: Prefs = { exact: false, notes: true, devAccount: '', devIn: false }, client = {} as Client, nothing = (): void => {};
+const PREFS: Prefs = { exact: false, notes: true, devAccount: '', devIn: false, remember: false }, client = {} as Client, nothing = (): void => {};
 /** As it arrives: what JSON cannot carry is gone. */
 const sent = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, '\n').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\n+/g, '\n');

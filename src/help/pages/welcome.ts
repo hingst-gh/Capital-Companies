@@ -67,7 +67,7 @@ const STEPS: TourStep[] = [
     what: 'Each product you make, with your price against the going price, and how much of it was sold last week.',
     why: 'This is where you would change a price, from next week on. A lower one sells more, and a higher one earns more on each unit that still sells.' },
   { chapter: 'OPS', id: 'stock', title: 'STOCK: what you hold', when: 'visit', go: 'ops/STOCK', at: ['tab:STOCK'], show: ['help:ex-buying', 'sec:Buying'], example: 'stock', real: ['.rows > .xrow', '.body > .tw tbody tr'],
-    what: 'The goods in your warehouse, and the rules by which your buildings buy supplies: how much to keep, the most to pay and the lowest quality to take.',
+    what: 'The goods your stores hold and those in your warehouse, and the rules by which your buildings buy: how much to keep, the most to pay and the lowest quality to take.',
     why: 'Your buildings buy by themselves each week. A visit here shows whether a limit keeps them from finding what they need, and the limits are set here too.' },
   { chapter: 'OPS', id: 'compare', title: 'COMPARE: side by side', when: 'sometimes', go: 'ops/COMPARE', at: ['tab:COMPARE'], show: ['help:ex-compare', '.body > .tw'], example: 'compare', real: ['.body > .tw'],
     what: 'The results of a few buildings next to each other, line by line.',

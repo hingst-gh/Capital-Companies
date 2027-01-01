@@ -33,10 +33,10 @@ const debt = (s: GameState): number => E.debtsToReplace(s).reduce((a, d) => a + 
 const perYear = (s: GameState): number => E.debtsToReplace(s).reduce((a, d) => a + d.amount * d.rate, 0);
 
 const cafes = E.strategies.horizontal('F18'), manager = E.strategies.manager(true);
-function small(): GameState { return run(E.newGame(42), 144, cafes); }
-function mid(): GameState { return run(E.newGame(42), 144, manager); }
+function small(): GameState { return run(E.newGame(42, { stockBySales: true }), 144, cafes); }
+function mid(): GameState { return run(E.newGame(42, { stockBySales: true }), 144, manager); }
 function large(): GameState {
-  const s = E.newGame(42, { personalCash: 90_000_000_00, injection: 12_000_000_00, spans: 1000 });
+  const s = E.newGame(42, { personalCash: 90_000_000_00, injection: 12_000_000_00, spans: 1000, stockBySales: true });
   ok('depot', E.build(s, E.FREIGHT, 0));
   run(s, 30, manager);
   for (const city of [0, 1]) ok('airfield', E.openTerminal(s, 'airport', city));
@@ -224,6 +224,7 @@ if (wanted('jolt')) {
   const people = 250, t0 = Date.now(), w = E.newGame(42, { cities: 40, personalCash: 90_000_000_00, injection: 6_000_000_00 }), kinds = ['F18', 'M1', 'F1', 'M12', 'R2', 'M17', 'C5', 'M28'] as const, spread = w.cities!.length;
   for (let i = 1; i < people; i++) { const r = E.joinWorld(w, { name: `Company ${i}` }); if (typeof r === 'string') throw new Error(r); }
   E.humansOf(w).forEach((c, i) => {
+    c.stockBySales = true;
     if (i) E.post(c.ledger, { cash: i === 1 ? 60_000_000_00 : 6_000_000_00, paidIn: i === 1 ? -60_000_000_00 : -6_000_000_00 }, c.cf, 'financing');
     for (let k = 0; k < (i === 1 ? 40 : 3); k++) { E.build(c, kinds[(i + k) % kinds.length], (i + (i === 1 ? k % 2 : 0)) % spread); }
     for (const f of c.facilities) if (f.machines) f.machineWant = normalMachines(f.recipe, f.level);

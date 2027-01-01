@@ -467,7 +467,7 @@ describe('staying away', () => {
       for (const path of ['/clock', '/orders', '/account', '/catalog']) expect((await ask('GET', path, { as })).status, path).toBe(200);
       expect((await ask('POST', '/preview', { as, body: { preview: 'bondIssue', args: { face: 100_000_00, years: 5, coupon: 0.07, mode: 'all' } } })).status).toBeLessThan(500);
       expect((await ask('POST', '/preview', { as, body: { order: 'renameCompany', args: { name: 'Back Again' } } })).status).toBe(200);
-      for (const [name, args] of [['renameCompany', { name: 'Back Again' }], ['sourceNow', {}], ['buyShares', { key: 'c2', n: 1000 }], ['wipeAccount', { confirmName: 'Ann & Co' }]] as const) expect(code(await order({ as }, name, args)), name).toEqual([409, 'frozen']);
+      for (const [name, args] of [['renameCompany', { name: 'Back Again' }], ['sourceNow', {}], ['setStockTarget', { user: 'F18', good: 'F1', min: 0, max: 1000 }], ['setStockAuto', { on: true }], ['buyShares', { key: 'c2', n: 1000 }], ['wipeAccount', { confirmName: 'Ann & Co' }]] as const) expect(code(await order({ as }, name, args)), name).toEqual([409, 'frozen']);
       expect(await row(as)).toMatchObject({ last_seen_tick, last_seen_at });
       expect((await tick()).absent).toEqual({ frozen: [], woken: [] });
       expect((await company(companyId)).ledger).toEqual(books);

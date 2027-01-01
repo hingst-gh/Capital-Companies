@@ -210,13 +210,31 @@ function buyingView(c: GameState) {
   return ALL_PRODUCT_IDS.filter((id) => kinds.has(id)).map((id) => {
     const city = E.mainCity(c, id), weeks = E.parWeeksOf(c, id), inputs: ProductId[] = [...T[id].inputs.map((x) => x.productId), ...(isStore(id) ? merchOf(id) : [])];
     return {
-      building: id, parWeeks: weeks, deliveredTo: city,
+      building: id, parWeeks: weeks, /** `targets`: it holds stock to the targets in `me.stock`, and its weeks count for nothing. */ stockBy: E.holdsByTarget(id) && !E.stocksBySales(c) ? 'targets' as const : 'weeks' as const, deliveredTo: city,
       inputs: [...new Set(inputs)].map((input) => {
         const limits = E.buyLimitOf(c, id, input);
-        return { product: input, ...pick(limits, 'maxPrice', 'minQ'), need: num(Math.round((parts.get(input)?.get(id) ?? 0) / Math.max(1, weeks))), needOfAll: num(needs.get(input) ?? 0), offers: offersFor(c, input, city, limits) };
+        return { product: input, ...pick(limits, 'maxPrice', 'minQ'), need: num(E.isShelfGood(id, input) ? 0 : E.holdsByTarget(id) ? E.weeklyRoom(c, id, input) : Math.round((parts.get(input)?.get(id) ?? 0) / Math.max(1, weeks))), needOfAll: num(needs.get(input) ?? 0), offers: offersFor(c, input, city, limits) };
       }),
     };
   });
+}
+
+/** A week that lies ahead if nobody touches the target again. Quantities in milli-units, money in cents. */
+export const stockWeekView = (w: E.StockWeek) => ({ ...pick(w, 'week', 'stock', 'forecast', 'missed', 'missedValue', 'tied'), cover: w.cover === null ? null : shown(w.cover, 1) });
+/**
+ * Stock targets of our stores and services, with our own sales, the forecast made from them and what it suggests. Nobody else sees any of it.
+ * `target` and `auto` are in force; what waits is in `me.waiting`. While `auto` is on, the week begins by setting every target to its suggestion.
+ */
+function stockView(c: GameState) {
+  const v = E.stockView(c);
+  return {
+    auto: v.auto, autoAllowed: v.autoAllowed,
+    rows: v.rows.map((r) => ({
+      ...pick(r, 'user', 'good', 'kind', 'most', 'onHand'), target: pick(r.target, 'min', 'max'), suggestion: pick(r.suggestion, 'min', 'max'),
+      /** Oldest first. `ranOut`: the stock was gone before the week was over. */
+      history: r.history.map((h) => pick(h, 'units', 'ranOut')), forecast: r.forecast.map(num), risk: r.risk.map(stockWeekView),
+    })),
+  };
 }
 
 // --- land and freight -----------------------------------------------------------------------
@@ -412,6 +430,7 @@ export function meView(company: GameState, published: GameState = company, rejoi
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     products: productsView(c, staged === company ? c : E.cloneWorld(staged)),
     buying: buyingView(c),
+    stock: stockView(c),
     land: landView(c, E.cloneWorld(published)),
     freight: freightView(c),
     funding: fundingView(c),

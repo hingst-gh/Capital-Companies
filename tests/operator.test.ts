@@ -53,6 +53,8 @@ const order = async (a: { id: string; companyId: string }, type: string, args: R
   const r = await submitOrder(db, { worldId: 1, founderId: f.id, companyId: a.companyId, clientId: randomUUID(), type, args }, now());
   if (!r.ok) throw new Error(r.error);
 };
+/** Leaves a company without cash, so that the government lends for its debts when it freezes. */
+const spend = (c: GameState): void => E.post(c.ledger, { paidIn: c.ledger.cash, cash: -c.ledger.cash }, c.cf, 'financing');
 
 /** Ann and Ben, whose companies and founders hold each other's shares and bonds and some of a computer-run company's. Made once, for it takes two years of the game. */
 let PAIR: GameState;
@@ -179,7 +181,7 @@ describe('reset players', () => {
 
   it('winds up a frozen company like the others, pays the government for what it holds of players, and leaves it what it holds of computer-run companies', () => {
     const w = copyOf(PAIR), ann = byName(w, 'Ann'), ben = { id: byName(w, 'Ben').id }, held = (k: 'n' | 'face', of: Record<string, { n?: number; face?: number }>, key: string): number => of[key]?.[k] ?? 0;
-    ann.personal.cash = 0;
+    ann.personal.cash = 0; spend(ann);
     expect(E.freezeCompany(w, ann.id)).toBeNull();
     for (let i = 0; i < 2; i++) E.advanceTick(w);
     const a = w.gov!.absence!, his = w.capital!.bonds.find((b) => b.issuer === ben.id)!.id, hold = playersHold(w);
@@ -204,7 +206,7 @@ describe('reset players', () => {
 
   it('shows what becomes of a frozen world, cancels a rejoin that waits, and is undone to the same world and government record', async () => {
     const w = copyOf(PAIR);
-    byName(w, 'Ann').personal.cash = 0;
+    byName(w, 'Ann').personal.cash = 0; spend(byName(w, 'Ann'));
     expect(E.freezeCompany(w, byName(w, 'Ann').id)).toBeNull();
     E.advanceTick(w);
     const [ann] = await start(w), [{ founder }] = await db.query<{ founder: string }>('select founder_id as founder from game.accounts where id = $1', [ann.id]);

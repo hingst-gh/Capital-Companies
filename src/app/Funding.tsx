@@ -19,7 +19,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
   const row = v.borrowed.find((r) => idOf(r) === sel), holder = v.shares.holders.find((h) => h.id === sel);
   const names: Record<E.BorrowedRow['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', absenceLoan: 'Government absence loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
   const nameOf = (r: E.BorrowedRow): string => (r.kind === 'bond' ? `Bond, ${one((r.term ?? 0) / K.ticksPerYear).replace('.0', '')} years` : names[r.kind]);
-  const subOf = (r: E.BorrowedRow): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(E.dateOf(r.issued ?? 0))}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
+  const subOf = (r: E.BorrowedRow): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(E.dateOf(r.issued ?? 0))}` : r.kind === 'overdraft' ? 'at a penalty rate' : r.kind === 'absenceLoan' ? 'interest + profit share' : 'repaid weekly';
   const value = (d: E.RatingDriver): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value)}x` : d.value > 96 ? 'over 2 yr' : `${one(d.value)} wk`;
   const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
   const weakest = [...v.drivers].sort((a, b) => a.points - b.points)[0], pool = E.poolView(s);
@@ -49,7 +49,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
         <Sec title="Money borrowed" right={v.allDebt > v.debt ? `${money(v.allDebt)} in all` : undefined} />
         <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
           {v.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-            cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+            cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? (r.kind === 'absenceLoan' ? 'no end date' : 'open') : timeLeft(r.weeksLeft)]} />)}
         </Table>
         <Sec title="Credit for automations" right="for weekly buying" />
         <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>

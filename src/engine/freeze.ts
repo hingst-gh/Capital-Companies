@@ -193,14 +193,14 @@ export function foundersPart(c: GameState, debts: number): { toDebts: number; en
   return { toDebts: low - entry, entryTax: entry };
 }
 /**
- * What a week of running the company costs in cash, as it was set when its player left: wages, goods bought, upkeep, overhead, freight, rent
+ * What a week of running the company costs in cash, as it was set when its player left: wages, goods used, upkeep, overhead, freight, rent
  * and property tax, but no interest. It ran on with those settings until now, so this is what its last weeks cost, back to the last month
  * close at least four weeks ago. If its people had too little to do in them, it is at least the payroll they come back to.
  */
 export function weeklyRunningCosts(c: GameState): number {
   const from = workedFrom(c, K.ticksPerMonth), weeks = Math.max(1, c.tick - from.tick);
-  // Stock that was used is in these accounts as well, so with the change in what is in store they come to what was paid.
-  const spent = (['inventory', 'cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
+  // Goods count as they are used and sold. What is bought comes in lumps: a store with a wide stock target buys nothing for weeks, and then weeks of it.
+  const spent = (['cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
   const payroll = c.facilities.reduce((a, f) => a + weeklyWages(f), 0) + terminalsOf(c).reduce((a, t) => a + terminalWages(t), 0);
   return Math.max(0, payroll, Math.ceil(spent / weeks));
 }

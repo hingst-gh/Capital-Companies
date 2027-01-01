@@ -5,6 +5,7 @@
  * nothing matches a bad one.
  */
 import { RECIPES } from '../data/recipes.ts';
+import { K } from '../data/constants.ts';
 import type { GameState } from './state.ts';
 
 type Check = (x: unknown) => string | null;
@@ -27,6 +28,9 @@ export const badCents = upTo(MAX_ORDER_CENTS);
 /** Credit a purchase or a setting allows: whole cents, 0 or more. */
 export const badCredit: Check = (x) => badCents(x) ?? (Number.isInteger(x) && (x as number) >= 0 ? null : 'Enter the credit to use in whole cents, 0 or more');
 export const badUnitPrice = upTo(MAX_UNIT_CENTS);
+/** What a stock target may be: milli-units, up to so many weeks of what the buildings could sell at most (`mostStock`). */
+export const STOCK_TARGET = { least: 0, mostWeeks: K.stockMaxWeeks };
+export const badStock: Check = (x) => badNumber(x) ?? ((x as number) < STOCK_TARGET.least ? 'Enter the stock to hold, 0 or more' : null);
 export const badSwitch: Check = (x) => (typeof x === 'boolean' ? null : 'Choose on or off');
 export const badChoice = (among: readonly unknown[]): Check => (x) => (among.includes(x) ? null : 'No such choice');
 /** How land is taken. */

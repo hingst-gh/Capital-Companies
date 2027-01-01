@@ -4,6 +4,8 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { F } from '../src/data/finance.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import { normalMachines } from '../src/engine/company.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { recordTick } from '../src/ops/record.ts';
@@ -358,9 +360,9 @@ describe('the company\'s own cash', () => {
     expect(ben.absence!.company).toEqual({ toDebts: sale, kept: kept(ben) });
     expect({ ppe: l.ppe, land: l.land, inventory: l.inventory }).toEqual(assets);
   });
-  it('measures a week by what was paid in the last ones, with the goods bought, and by the payroll when that is more', () => {
+  it('measures a week by what was paid in the last ones, with the goods used, and by the payroll when that is more', () => {
     const { s } = fresh();
-    // What left the company's cash in those weeks, but for interest, tax and the property tax, which is paid later.
+    // What left the company's cash in those weeks or its stock, but for interest, tax and the property tax, which is paid later.
     while (s.tick % 4) week(s);
     const at = { ...s.ledger }, flow = s.cf.operating;
     week(s, 4);
@@ -368,12 +370,33 @@ describe('the company\'s own cash', () => {
     const taxPaid = d('incomeTax') + d('propertyTax') + d('taxesPayable') + d('taxesDuePriorYear');
     const paid = -d('revenue') - (s.cf.operating - flow) - (d('interest') + d('bondInterest')) - d('bondIncome') - taxPaid;
     expect(paid).toBeGreaterThan(0);
-    expect(E.weeklyRunningCosts(s)).toBe(Math.ceil((paid + d('propertyTax')) / 4));
+    expect(E.weeklyRunningCosts(s)).toBe(Math.ceil((paid - d('inventory') + d('propertyTax')) / 4));
     for (const f of s.facilities) delete f.machines; // now they have a crew
     const crews = s.facilities.reduce((a, f) => a + E.weeklyWages(f), 0);
     expect(crews).toBeGreaterThan(0);
     E.post(s.ledger, { wages: -9_000_000_00, cash: 9_000_000_00 }); // as if next to nothing had been paid
     expect(E.weeklyRunningCosts(s)).toBe(crews + E.terminalsOf(s).reduce((a, t) => a + E.terminalWages(t), 0));
+  });
+  it('is the same for a café that buys for many weeks at once, whose targets wait for the return', () => {
+    const s = E.newGame(42, { personalCash: 100_000_000_00, injection: 50_000_000_00, spans: 1000 });
+    expect(E.build(s, 'F18', 0)).toBeNull();
+    const weeks = (n: number, look: () => void = () => {}): void => { for (let i = 0; i < n; i++) { for (const f of s.facilities) if (f.machines) f.machineWant = normalMachines(f.recipe, f.level); week(s); look(); } };
+    weeks(40);
+    for (const key of Object.keys(s.stockTargets!)) {
+      const [store, good] = key.split(':') as [ProductId, ProductId], most = E.mostStock(s, store, good);
+      expect(E.setStockTarget(s, store, good, { min: Math.floor(most * 0.05), max: Math.floor(most * 0.5) })).toBeNull();
+    }
+    weeks(20); // it sells more with more in stock, until its customers have found it
+    const costs: number[] = [], stock: number[] = [];
+    weeks(16, () => { costs.push(E.weeklyRunningCosts(s)); stock.push(s.ledger.inventory); });
+    expect(Math.max(...stock) / Math.min(...stock)).toBeGreaterThan(3);
+    expect(Math.max(...costs) / Math.min(...costs)).toBeLessThan(1.1);
+    expect(E.setStockAuto(s, true)).toBeNull();
+    const was = structuredClone([s.stockTargets, s.stockLog, s.inv]);
+    freeze(s); week(s, 60);
+    expect([s.stockTargets, s.stockLog, s.inv]).toEqual(was);
+    wake(s); week(s);
+    expect([s.stockTargets, s.stockLog]).not.toEqual(was.slice(0, 2));
   });
   it('is still there on the return: lanes, airfields and tax are lent for beyond it, and paid from cash above it', () => {
     const { s } = fresh();
@@ -434,7 +457,7 @@ describe('the company\'s own cash', () => {
     expect(told().paidFromCompany).toBeUndefined();
   });
   it('asks nothing of a company that a save from before had frozen', () => {
-    for (const file of ['v9-late', 'v10-late']) {
+    for (const file of ['v9-late', 'v11-late']) {
       const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/saves/${file}.json.gz`, import.meta.url))).toString()) as GameState), was = owed(s), cash = s.ledger.cash;
       expect([s.frozen, was > 0, cash > 0]).toEqual([true, true, true]);
       week(s, 3);

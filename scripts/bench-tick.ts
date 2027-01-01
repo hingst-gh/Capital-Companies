@@ -14,8 +14,9 @@ import { joinWorld } from '../src/engine/world.ts';
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { people: { type: 'string', default: '0' } } });
 const ticks = Number(positionals[0] ?? 100), sizes = positionals.slice(1).map(Number), people = Number(values.people), WARM_UP = people ? 60 : 20;
 for (const cities of [undefined, ...sizes]) {
-  const s = newGame(42, { cities });
+  const s = newGame(42, { cities, stockBySales: true });
   for (let i = 2; i <= people; i++) joinWorld(s, { name: `Company ${i}` });
+  for (const c of humansOf(s)) c.stockBySales = true; // bots do not set stock targets
   const bot = strategies.manager(true), ms: number[] = [];
   for (let i = 0; i < WARM_UP + ticks; i++) {
     if (people) for (const c of humansOf(s)) bot(c);

@@ -292,7 +292,7 @@ export function rideCap(inner: Strategy, grow = true): Strategy {
 }
 
 export function runBot(name: string, strategy: Strategy, ticks: number, opts: { seed?: number; personalCash?: number; injection?: number; expertise?: number; spans?: number; autoCredit?: number } = {}): BotResult {
-  const s = newGame(opts.seed ?? 1, opts);
+  const s = newGame(opts.seed ?? 1, { ...opts, stockBySales: true });
   const start = founderNetWorth(s);
   const netWorth = [start];
   const yearlyIncome: number[] = [];

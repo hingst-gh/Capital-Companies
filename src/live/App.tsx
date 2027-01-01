@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Brief } from './Brief.tsx';
+import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
@@ -35,7 +36,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [toast, setToast] = useState('');
   const setPrefs = (patch: Partial<Prefs>) => setAllPrefs((p) => { const next = { ...p, ...patch }; savePrefs(next); return next; });
-  setExact(prefs.exact);
+  setExact(prefs.exact); setCatalog(s.catalog);
 
   /** Starts as a test account, or as whoever the cookie says with null. */
   const enter = (account: string | null, unknown = '') => { client.actAs(account); setDev(account); setPrefs(account ? { devAccount: account, devIn: true } : { devIn: false }); setOpen(null); setTab('brief'); store.start(unknown); };
@@ -59,7 +60,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
       <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
         <h1>Your account has no company yet</h1>
         <p>You are signed in. Founding a company is still being built, and it will start from this screen.</p>
-        {(dev || import.meta.env.DEV) && <p className="muted">Development only: the server has no route that gives an account a company. Sign in as a test account that it lists when it starts, or follow docs/live-app.md.</p>}
+        {(dev || import.meta.env.DEV) && <p className="muted">Development only: sign out, open Developer sign-in and press START A TEST COMPANY. If somebody plays the company of this world already, sign in with an id that the server lists when it starts.</p>}
         <button className="btn go" onClick={store.poke}>LOOK AGAIN</button>
         <button className="btn" onClick={() => void signOut(false).catch(() => setToast('You are still signed in, because the game does not answer.'))}>SIGN OUT</button>
       </main>{toast && <div className="toast">{toast}</div>}</div>

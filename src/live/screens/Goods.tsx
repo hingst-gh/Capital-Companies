@@ -1,4 +1,5 @@
 /** What OPS and the building page both show of goods: the price asked and how it sold, the stock held, and what is on offer of an input. */
+import { rules } from '../catalog.ts';
 import { clean, count, pct, price, qty, usd } from '../format.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Held, Sec, Window } from '../ui.tsx';
@@ -54,15 +55,15 @@ export function SalesByPrice({ v, id }: { v: PlayerView; id: string }) {
 }
 /** How many weeks of output we let pile up unsold. */
 export function StockRow({ v, id }: { v: PlayerView; id: string }) {
-  const g = goodsOf(v, id), weeks = g?.settings.stockWeeks, room = v.me.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + (f.ground?.capacity ?? 0), 0);
+  const g = goodsOf(v, id), weeks = g?.settings.stockWeeks ?? rules()?.selling.stockWeeks, room = v.me.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + (f.ground?.capacity ?? 0), 0);
   return <Held name={productOf(id)} value={weeks === undefined ? 'usual' : `${weeks} wk`} notes={[`in stock ${qty(g?.stock?.qty ?? 0)}${weeks === undefined || room <= 0 ? '' : ` · stops at ${qty(weeks * room)} unsold`}`]} />;
 }
 
 const landed = (o: Offer): number => o.unit + o.freight;
 /** One input of one kind of building: what we need, who offers it, and the limits set against them. */
 export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; building: string; input: string; onClose: () => void }) {
-  const rules = v.me.buying.find((b) => b.building === building), i = rules?.inputs.find((x) => x.product === input);
-  if (!rules || !i) return null;
+  const mine = v.me.buying.find((b) => b.building === building), i = mine?.inputs.find((x) => x.product === input);
+  if (!mine || !i) return null;
   const ok = i.offers.filter((o) => o.inReach), q = graded(input), need = i.need ?? 0, name = productOf(building), good = productOf(input), best = ok.length ? Math.min(...ok.map(landed)) : 0;
   const read = need === 0 ? 'This building is not running yet, so nothing is being bought.' : ok.length === 0 ? `Nothing on offer passes these limits. ${name} will run short of ${good}.`
     : `${ok.length} of ${i.offers.length} offers ${ok.length === 1 ? 'is' : 'are'} in reach, from ${price(best)} delivered. We need ${qty(need)} a week.`;
@@ -71,7 +72,7 @@ export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; buil
       <p className="sub" style={{ fontSize: 12, margin: '8px 0' }}>for {name} · need {qty(need)} a week{i.needOfAll !== null && i.needOfAll > need ? ` · ${qty(i.needOfAll)} for all our buildings` : ''}</p>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6 }}><Badge role="CPO" /><span style={{ fontSize: 13, fontWeight: 600 }} className={need > 0 && ok.length === 0 ? 'amber' : ''}>{read}</span></div>
       <p className="sub" style={{ fontSize: 12.5, margin: '0 0 10px' }}>{i.maxPrice === undefined && i.minQ === undefined ? 'No limits are set, so we take the best value for the quality.' : 'We buy the best value for the quality first.'}</p>
-      <p className="sub" style={{ fontSize: 12, margin: '0 0 6px' }}>Delivered to {cityOf(v, rules.deliveredTo)}. We pay the freight from where each seller makes it, so a nearer seller can beat a cheaper one. Limits apply to the delivered price.</p>
+      <p className="sub" style={{ fontSize: 12, margin: '0 0 6px' }}>Delivered to {cityOf(v, mine.deliveredTo)}. We pay the freight from where each seller makes it, so a nearer seller can beat a cheaper one. Limits apply to the delivered price.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={i.offers} maxPrice={i.maxPrice} q={q} /></div>
       <div className="rows" style={{ margin: '0 -12px' }}>
         <Held name="Max price" notes={['skip any offer above this']} value={i.maxPrice === undefined ? 'any' : price(i.maxPrice)} />

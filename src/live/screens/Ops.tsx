@@ -1,6 +1,7 @@
 /** The OPS tab: our buildings, side by side too, land, prices and stock. Laid out as in the sandbox (`src/app/App.tsx` and `LandOps.tsx`); nothing here can be changed yet. */
 import { Fragment, useState } from 'react';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
+import { rules } from '../catalog.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Chev, Choice, Held, Kpi, Sec, SubNav, opens, useKept } from '../ui.tsx';
 import { Facility } from './Facility.tsx';
@@ -43,12 +44,12 @@ function Sites({ v, openSite, compare }: { v: PlayerView; openSite: (id: number)
       {all.length > 0 && <div className="tw" style={{ paddingTop: 4 }}><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>
         <tbody>{all.map((f) => {
-          const tag = siteTag(v, f), r = f.results.month, run = running(f);
+          const tag = siteTag(f), r = f.results.month, run = running(f);
           return (
             <tr key={f.id} className="tap" {...opens(() => openSite(f.id))}>
               <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{productOf(f.recipe)} · {cityOf(v, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
               <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil, 0) : '—'}</td>
-              <td className={failing(v, f) ? 'bad' : ''}>{condition(f)}</td>
+              <td className={failing(f) ? 'bad' : ''}>{condition(f)}</td>
               <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? bare(r.contribution) : '—'}</td>
               <td className="muted"><Chev /></td>
             </tr>
@@ -94,7 +95,7 @@ function Compare({ v, openSite }: { v: PlayerView; openSite: (id: number) => voi
       </div>
       <div className="pad" style={{ paddingTop: 0 }}><Choice label="Period" value={period} set={setPeriod} options={[['month', 'MONTH'], ['quarter', 'QTR'], ['year', 'YEAR']]} /></div>
       {cols.length === 0 ? <div className="pad sub">Build a facility to compare.</div> : (
-        <div className="tw wide"><table className="t">
+        <div className="tw sideways"><table className="t">
           <thead><tr><th scope="col">Line</th>{cols.map((f) => <th scope="col" key={f.id}><button className="co-name" onClick={() => openSite(f.id)}>{productOf(f.recipe).split(' ')[0].slice(0, 7)} #{f.id}</button></th>)}</tr></thead>
           <tbody>{ROWS.map(([label, get, tone, bold]) => (
             <tr key={label} className={bold ? 'b' : ''}><th scope="row">{label}</th>{cols.map((f) => <td key={f.id} className={tone?.(f.results[period])}>{get(f.results[period], f)}</td>)}</tr>
@@ -122,12 +123,13 @@ function ShelfRow({ v, id }: { v: PlayerView; id: string }) {
 function DirectRow({ v, id }: { v: PlayerView; id: string }) {
   const g = goodsOf(v, id);
   if (!g) return null;
-  const p = g.settings, pend = p.pendingRetail, on = (pend?.direct ?? p.direct) !== false && g.shipsHome, markup = pend?.directMarkup ?? p.directMarkup;
+  const p = g.settings, pend = p.pendingRetail, on = (pend?.direct ?? p.direct) !== false && g.shipsHome, markup = pend?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup;
   return <Held name={productOf(id)} value={!on ? 'OFF' : markup === undefined ? 'usual' : plus(markup)} sub={on && markup === undefined ? 'markup' : undefined} notes={[<>{on ? `direct ${price(g.directPrice)} · wholesale ${price(g.price)} · going shelf ${price(marketOf(v, id)?.shelfPrice ?? null)} · sold direct ${qty(g.soldDirect)}` : 'sold to companies only'}{pend && <span className="amber"> · publishes next cycle</span>}</>]} />;
 }
 function Prices({ v }: { v: PlayerView }) {
-  const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(v, id)))];
+  const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(id)))];
   const direct = outputs.filter((id) => storable(id) && marketOf(v, id)?.shelfPrice != null), ads = [...new Set([...shelf, ...direct])], kept = outputs.filter(storable);
+  const r = rules()?.selling;
   return (
     <>
       <Sec title="Ask vs market" right="prices publish next cycle" />
@@ -144,12 +146,12 @@ function Prices({ v }: { v: PlayerView }) {
       {direct.length > 0 && <>
         <Sec title="Direct to households" right="markup on our wholesale price" />
         <div className="rows">{direct.map((id) => <DirectRow key={id} v={v} id={id} />)}</div>
-        <p className="sub pad">A store reaches the same shopper for less than a parcel does, so price direct well above wholesale or leave it to the stores.</p>
+        <p className="sub pad">{r && `Selling direct costs ${clean(pct(r.directHandling))} of the sale in order handling, returns and service, plus parcels at ${usd(r.parcelFeePerM3)} a m³ and ${r.parcelHoursPerM3} work hours a m³, plus freight. `}A store reaches the same shopper for less, so price direct well above wholesale or leave it to the stores.</p>
       </>}
       {ads.length > 0 && <>
         <Sec title="Marketing" right="spend a week on ad campaigns" />
         <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Held key={id} name={productOf(id)} value={`${usd(g?.settings.adBudget ?? 0)}/wk`} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
-        <p className="sub pad">Campaigns are bought each week and remembered for a while. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
+        <p className="sub pad">Campaigns are bought each week and remembered for a while{r && `, fading ${clean(pct(r.marketingFadeAWeek))} a week`}. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
       </>}
       {kept.length > 0 && <>
         <Sec title="Unsold stock to hold" right="production stops at the limit" />

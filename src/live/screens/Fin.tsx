@@ -1,14 +1,15 @@
 /** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
-import { MONTHS, bare, count, one, pct } from '../format.ts';
+import { buildingName, productName, rules } from '../catalog.ts';
+import { MONTHS, bare, clean, count, many, one, pct } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
 import { GLOSSARY } from '../glossary.ts';
-import { CATALOG } from '../names.ts';
 import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
 import { Funding } from './Funding.tsx';
+import { emptyRule } from './Land.tsx';
 
 type Report = 'month' | 'quarter' | 'year';
 type Versus = NonNullable<Prefs['versus']>;
@@ -81,11 +82,11 @@ type Site = PlayerView['me']['facilities'][number];
 type Result = { [K in keyof Site['results']['month']]: number };
 /** The buildings, products or balances that make up most of a statement line, largest first. */
 function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | 'product', c: Period): Parts {
-  const { facilities, products, money } = v.me, now = money.statements.toDate.balance, product = (id: string): string => CATALOG[id]?.[0] ?? id;
+  const { facilities, products, money } = v.me, now = money.statements.toDate.balance, product = (id: string): string => productName(id);
   const most = (rows: Driver[]): Driver[] => rows.filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3);
   const bySite = (get: (r: Result, f: Site) => number, basis: string): Parts => {
     const sites = facilities.map((f) => ({ f, amount: get(f.results[report] as Result, f) }));
-    if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${CATALOG[f.recipe]?.[1] ?? f.recipe} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount }))) };
+    if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${buildingName(f.recipe)} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount }))) };
     const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: product(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0) }; });
     return { basis, switchable: true, drivers: most(kinds) };
   };
@@ -153,6 +154,7 @@ function EmptyLand({ v }: { v: PlayerView }) {
           <div className="mono muted" style={{ fontSize: 11, marginTop: 3 }}>{p.bought > 0 ? `worth $${bare(p.worth)} · tax $${bare(p.tax)}/wk` : `rent $${bare(p.rent)}/wk`}{typeof p.weeksLeft === 'number' && <> · <span className={p.weeksLeft <= 3 * MONTH ? 'bad' : ''}>back to the city in {p.weeksLeft} wk</span></>}</div>
         </div>
       ))}
+      {emptyRule() && <p className="sub pad" style={{ margin: 0 }}>{emptyRule()}</p>}
     </>
   );
 }
@@ -185,7 +187,7 @@ function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerVi
   );
 }
 function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
-  const { tax, cash } = v.me.money, due = tax.due ?? 0;
+  const { tax, cash } = v.me.money, due = tax.due ?? 0, R = rules();
   return (
     <>
       <Sec title="Tax float" right={due > 0 ? `${tax.graceWeeksLeft} wk to pay` : 'accruing'} />
@@ -194,7 +196,7 @@ function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
         <Kpi label="Tax loan" value={bare(tax.loan)} sub={tax.loanWeeksLeft ? `${count(tax.loanWeeksLeft)}w left` : undefined} /><Kpi label="Cash" value={bare(cash)} />
       </div>
       <p className="pad muted" style={{ margin: 0 }}>Paying comes with the next update.</p>
-      {notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end. What is not paid within the weeks of grace that follow becomes a loan, with a fee.</div>}
+      {notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end. {R ? `You then have ${many(R.tax.graceWeeks, 'week')} to pay before it becomes a loan at ${pct(R.credit.baseRate + R.tax.loanSpread)} with a ${clean(pct(R.tax.loanFee))} fee.` : 'What is not paid within the weeks of grace that follow becomes a loan, with a fee.'}</div>}
     </>
   );
 }

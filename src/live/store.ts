@@ -5,7 +5,7 @@
 import { LiveError } from './client.ts';
 import type { Client } from './client.ts';
 import { clockOffset, pollDelay } from './clock.ts';
-import type { Account, Args, Clock, Me, Order, Refused, Sent } from './types.ts';
+import type { Account, Args, Catalog, Clock, Me, Order, Refused, Sent } from './types.ts';
 
 /** `starting`: nothing heard yet. `notReady`: the world has no first week yet. */
 export type Phase = 'starting' | 'signedOut' | 'noCompany' | 'notReady' | 'playing';
@@ -17,13 +17,15 @@ export interface LiveState {
   view: Me['view'] | null;
   refused: Refused[];
   orders: Order[];
+  /** The names and public rules. Null until they come: the screens then show ids. */
+  catalog: Catalog | null;
   account: Account | null;
   /** Something that will be tried again by itself at `retryAt`, by this device's clock. With `wait` it must not be tried earlier. */
   trouble: { text: string; retryAt: number; wait: boolean } | null;
   /** Shown on the sign-in screen. */
   said: string;
 }
-const EMPTY: LiveState = { phase: 'starting', clock: null, offset: 0, view: null, refused: [], orders: [], account: null, trouble: null, said: '' };
+const EMPTY: LiveState = { phase: 'starting', clock: null, offset: 0, view: null, refused: [], orders: [], catalog: null, account: null, trouble: null, said: '' };
 
 export interface Surroundings { now(): number; /** Calls back later, and gives a function that calls it off. */ later(work: () => void, ms: number): () => void; /** Nobody is looking at the page. */ hidden(): boolean }
 const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, hidden: () => document.hidden };
@@ -63,6 +65,8 @@ export function createStore(client: Client, { now, later, hidden }: Surroundings
     else set({ trouble: { text: e.message, retryAt, wait } });
     schedule(ms);
   }
+  /** Asked for once. The game goes on without it, and the next round asks again. */
+  const catalog = async (): Promise<Catalog | null> => state.catalog ?? client.catalog().catch(() => null);
   async function round(): Promise<void> {
     const mine = run;
     busy = true;
@@ -74,10 +78,14 @@ export function createStore(client: Client, { now, later, hidden }: Surroundings
       if (stale || !state.view) {
         stale = false;
         try {
-          const [me, orders] = await Promise.all([client.me(state.view !== null), client.orders()]);
+          const [me, orders, names] = await Promise.all([client.me(state.view !== null), client.orders(), catalog()]);
           if (mine !== run) return;
-          set({ phase: 'playing', orders, ...(me === 'unchanged' ? {} : me) });
+          set({ phase: 'playing', orders, catalog: names, ...(me === 'unchanged' ? {} : me) });
         } catch (e) { stale = true; throw e; }
+      } else if (!state.catalog) {
+        const names = await catalog();
+        if (mine !== run) return;
+        set({ catalog: names });
       }
       failures = 0;
       if (state.trouble) set({ trouble: null });

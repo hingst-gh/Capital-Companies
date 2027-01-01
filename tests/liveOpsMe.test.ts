@@ -3,19 +3,18 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { tunedRecipes } from '../src/data/balance.ts';
-import { GRADE_NAMES as GRADES } from '../src/data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import { merchOf, STORE_RECIPES } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { setCatalog } from '../src/live/catalog.ts';
 import * as F from '../src/live/format.ts';
-import { CLIMATE_NAMES, GRADE_NAMES, SERVICES, STORES, UNITS } from '../src/live/names.ts';
 import { Funding } from '../src/live/screens/Funding.tsx';
-import { graded, optional, periodLabel, shelfOf } from '../src/live/screens/look.ts';
+import { graded, periodLabel, shelfOf } from '../src/live/screens/look.ts';
 import { Me } from '../src/live/screens/Me.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
-import type { PlayerView } from '../src/live/types.ts';
+import type { Catalog, PlayerView } from '../src/live/types.ts';
+import { catalogOf } from '../src/server/catalog.ts';
 import { playerView } from '../src/server/views/index.ts';
 import { fresh } from './orderCases.ts';
 
@@ -51,8 +50,10 @@ function expectSound(v: PlayerView): Record<string, string> {
 }
 
 const played: Record<number, PlayerView> = {};
-let rich: PlayerView;
+let rich: PlayerView, catalog: Catalog;
 beforeAll(() => {
+  catalog = JSON.parse(JSON.stringify(catalogOf(E.worldOf(E.newGame(1)))));
+  setCatalog(catalog);
   const manager = E.strategies.manager(true);
   played[4] = sent(E.runBot('Manager', manager, 4, { seed: 1 }).state);
   played[60] = sent(E.runBot('Manager', manager, 60, { seed: 1 }).state);
@@ -92,7 +93,7 @@ describe('the OPS, ME and FUNDING screens', () => {
     for (const from of [rich, played[60]]) {
       const v = structuredClone(from) as unknown as { [k: string]: any };
       for (const f of v.me.facilities) {
-        Object.assign(f, { ground: null, search: null, peaker: null, land: null, staffPct: null, automation: null, normalCrew: null, employees: null, hours: null, wages: null, upgradeSlots: null });
+        Object.assign(f, { ground: null, search: null, peaker: null, land: null, costs: { automate: null, search: null, upgrade: null, sale: null, features: {} }, staffPct: null, automation: null, normalCrew: null, employees: null, hours: null, wages: null, upgradeSlots: null });
         if (f.crop) f.crop.weeksToHarvest = null;
         if (f.machines) Object.assign(f.machines, { quote: null, resale: null, count: null, working: null, hours: null, normal: null, room: null, quality: null, replaceBelow: null, unitsEach: null, offers: [], groups: [] });
         for (const r of Object.values<any>(f.results)) Object.assign(r, { margin: null, returnOnBook: null });
@@ -119,6 +120,29 @@ describe('the OPS, ME and FUNDING screens', () => {
     }
   });
 
+  it('show what the server now says: costs, limits, default standing, what was put in', () => {
+    const all = expectSound(rich), v = played[60], drawn = everything(v), usd = (x: number) => '$' + Math.round(x / 100).toLocaleString('en-US');
+    for (const f of v.me.facilities) {
+      const html = drawn[`OPS building ${f.id} `];
+      if (f.costs.sale !== null) expect(html).toContain(usd(f.costs.sale));
+      if (f.costs.automate !== null) expect(html).toContain(`the next level costs ${usd(f.costs.automate)}`);
+      for (const cost of Object.values(f.costs.features)) if (cost !== null) expect(html).toContain(usd(cost));
+    }
+    expect(all['FUNDING ']).toContain('Credit for automations');
+    expect(all['ME WEALTH']).toMatch(/tax-free|taxed on the way in/);
+    expect(all['ME RESET']).toContain(usd(rich.me.founder.closing.entry.putIn));
+    for (const h of rich.me.founder.investing.held.shares) expect(all[`ME WEALTH share${h.key}`]).toContain(usd(h.cost));
+    const late = structuredClone(rich), s = late.me.funding.standing as unknown as Record<string, unknown>, text = () => words(draw(createElement(Funding, { v: late, notes: true })));
+    Object.assign(s, { inDefault: false, overdraftWeeks: 1, cureWeeks: 0 }); expect(text()).toContain('Default in ');
+    Object.assign(s, { inDefault: true, defaultWeeks: 1, cureWeeks: 0 }); expect(text()).toContain('Company closes in ');
+    Object.assign(s, { inDefault: true, cureWeeks: 2 }); expect(text()).toContain('Recovering from default.');
+  });
+  it('draw before the catalog has come, with ids for names', () => {
+    setCatalog(null);
+    try { for (const v of [rich, played[60]]) { const all = expectSound(v); expect(all['OPS SITES']).toContain(v.me.facilities[0].recipe); } }
+    finally { setCatalog(catalog); }
+  });
+
   it('offer nothing that would send an order', () => {
     for (const html of Object.values(everything(rich))) {
       expect(html).not.toContain('class="step" aria-label="Raise');
@@ -134,21 +158,11 @@ describe('the OPS, ME and FUNDING screens', () => {
 });
 
 describe('what the screens know by themselves', () => {
-  it('agrees with the catalog of the game', () => {
-    expect(STORES).toEqual(STORE_RECIPES);
-    expect([...SERVICES].sort()).toEqual(ALL_PRODUCT_IDS.filter((id) => !RECIPES[id].storable).sort());
+  it('knows the one product without a quality, which the catalog does not mark', () => {
     expect(ALL_PRODUCT_IDS.filter((id) => !graded(id))).toEqual(ALL_PRODUCT_IDS.filter((id) => RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY'));
-    for (const id of ALL_PRODUCT_IDS) expect([id, UNITS[id]]).toEqual([id, RECIPES[id].unitLabel]);
-    expect(GRADE_NAMES).toEqual(GRADES);
-    expect(CLIMATE_NAMES).toEqual(E.CLIMATE_NAMES);
-    for (const id of ALL_PRODUCT_IDS) for (const i of tunedRecipes()[id].inputs) expect(optional(id, i.productId), `${id} ${i.productId}`).toBe(!!i.optional);
   });
   it('tells the goods on a store\'s shelves from what the store runs on', () => {
-    for (const store of STORE_RECIPES) {
-      const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 30_000_000_00 });
-      expect(E.build(s, store, 0)).toBeNull();
-      expect(shelfOf(sent(s), store)).toEqual(merchOf(store));
-    }
+    for (const store of STORE_RECIPES) expect(shelfOf(store)).toEqual(merchOf(store));
   });
   it('names the period that the results are over, as the calendar does', () => {
     for (const tick of [0, 3, 4, 13, 50, 97]) {

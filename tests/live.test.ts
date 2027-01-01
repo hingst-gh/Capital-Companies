@@ -1,17 +1,20 @@
 /** The live app without a browser: how it talks to the server, what its clock says, when it asks again, and how it words orders. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { tunedRecipes } from '../src/data/balance.ts';
 import { FEATURE_IDS, FEATURES } from '../src/data/features.ts';
-import { SHARE } from '../src/data/finance.ts';
+import { GRADE_NAMES, SHARE } from '../src/data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import { STORE_RECIPES } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
+import * as C from '../src/live/catalog.ts';
 import { createClient, LiveError, sayError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
 import { clockOffset, clockText, pollDelay, stageOf, timeText } from '../src/live/clock.ts';
 import { bare, money, rate, setExact, shares } from '../src/live/format.ts';
-import { CATALOG, CLIMATE_NAMES, INDUSTRY_NAMES, UNITS, UPGRADE_NAMES, industryOf } from '../src/live/names.ts';
 import { hasPhrase, orderText, resultText } from '../src/live/orders.ts';
 import { createStore } from '../src/live/store.ts';
-import type { Clock, Me, Order } from '../src/live/types.ts';
+import type { Catalog, Clock, Me, Order } from '../src/live/types.ts';
+import { catalogOf } from '../src/server/catalog.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
 import { playerView } from '../src/server/views/index.ts';
 import { fresh, named, ORDERS } from './orderCases.ts';
@@ -85,6 +88,18 @@ describe('the client', () => {
     expect(asked[0].body).toEqual({}); // no address, so no code goes out
     await fails(client.signsInByEmail());
   });
+
+  it('starts a test company where the server gives them out', async () => {
+    const mine = '11111111-1111-4111-8111-111111111111', given = { accountId: mine, companyId: 'c1' };
+    const { client, asked } = served(error(404, 'not_found', 'There is nothing here'), error(401, 'not_signed_in', "Send an account's id"), new Error('offline'), json(given), json(given), error(409, 'no_free_company', 'Somebody plays the company of this world already'));
+    expect([await client.offersTestCompany(), await client.offersTestCompany()]).toEqual([false, true]);
+    expect(asked.map((a) => [a.method, a.path, a.headers['x-dev-account']])).toEqual([['POST', 'http://game/dev/claim', undefined], ['POST', 'http://game/dev/claim', undefined]]); // no id, so nothing is made
+    await fails(client.offersTestCompany());
+    expect(await client.startTestCompany(mine)).toEqual(given); // the account this browser had before keeps its company
+    await client.startTestCompany('f1');
+    expect(asked.slice(3).map((a) => a.headers['x-dev-account'])).toEqual([mine, 'id-1']);
+    expect((await fails(client.startTestCompany(mine))).message).toBe('Somebody plays the company of this world already.');
+  });
 });
 
 // --- the clock ------------------------------------------------------------------------------
@@ -125,12 +140,13 @@ describe('the clock line', () => {
 const settle = async (): Promise<void> => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 /** A store over a made-up server, with time in our hands. */
 function stored() {
-  const world = { week: 1, tag: 0, orders: [] as Order[], fail: null as LiveError | null, meFail: null as LiveError | null, hidden: false, calls: [] as string[] };
+  const world = { catalog: 0, catalogFail: false, week: 1, tag: 0, orders: [] as Order[], fail: null as LiveError | null, meFail: null as LiveError | null, hidden: false, calls: [] as string[] };
   let time = T - 3600e3, timer: { at: number; work: () => void } | null = null, sentTag = -1;
   const say = (what: string): void => { world.calls.push(what); if (world.fail) throw world.fail; };
   const client = {
     clock: async () => { say('clock'); return week({ week: world.week, serverTime: new Date(time + 7000).toISOString() }); },
     me: async (had: boolean) => { say('me'); if (world.meFail) throw world.meFail; if (had && sentTag === world.tag) return 'unchanged'; sentTag = world.tag; return { view: { tick: world.tag }, refused: [] } as unknown as Me; },
+    catalog: async () => { world.catalog++; if (world.catalogFail) throw new LiveError('server_down', 'The game does not answer.'); return { grades: [`asked ${world.catalog}`] } as unknown as Catalog; },
     orders: async () => { say('orders'); return [...world.orders]; },
     send: async (name: string) => { say('send'); const order = { id: world.orders.length + 1, name, args: {}, week: world.week, status: 'queued' } as Order; world.orders.push(order); world.tag++; return { order, appliesNextWeek: false }; },
     signOut: async () => { say('signOut'); },
@@ -220,6 +236,26 @@ describe('keeping up with the server', () => {
     b.store.start(); await settle();
     expect([b.store.get().phase, b.due()]).toEqual(['notReady', 20_000]);
   });
+  it('asks for the catalog once, after signing in', async () => {
+    const { world, store, next } = stored();
+    store.start(); await settle();
+    expect(store.get().catalog?.grades).toEqual(['asked 1']);
+    world.week = 2; world.tag = 1; await next(); await next();
+    expect(world.catalog).toBe(1);
+    store.start(); await settle(); // somebody else, perhaps in another world
+    expect([world.catalog, store.get().catalog?.grades]).toEqual([2, ['asked 2']]);
+    await store.signOut();
+    expect(store.get().catalog).toBeNull();
+  });
+  it('plays on without the catalog, and asks for it again', async () => {
+    const { world, store, next } = stored();
+    world.catalogFail = true;
+    store.start(); await settle();
+    expect(store.get()).toMatchObject({ phase: 'playing', catalog: null, trouble: null });
+    world.catalogFail = false;
+    expect(await next()).toEqual(['clock']);
+    expect(store.get()).toMatchObject({ phase: 'playing', catalog: { grades: ['asked 2'] } });
+  });
   it('throws away an answer that comes after signing out', async () => {
     const { store } = stored();
     store.start();
@@ -230,15 +266,32 @@ describe('keeping up with the server', () => {
 
 // --- words ----------------------------------------------------------------------------------
 describe('words and numbers', () => {
-  it('names things as the game does', () => {
-    expect(CATALOG).toEqual(Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, [RECIPES[id].name, RECIPES[id].facilityName]])));
-    expect(UPGRADE_NAMES).toEqual(Object.fromEntries(FEATURE_IDS.map((id) => [id, FEATURES[id].name])));
-    expect(INDUSTRY_NAMES).toEqual(E.INDUSTRY_NAMES);
-    expect(CLIMATE_NAMES).toEqual(E.CLIMATE_NAMES);
-    for (const id of ALL_PRODUCT_IDS) expect([id, UNITS[id], industryOf(id)]).toEqual([id, RECIPES[id].unitLabel, RECIPES[id].domain]);
-    expect(Object.keys(UNITS)).toHaveLength(ALL_PRODUCT_IDS.length);
+  afterEach(() => C.setCatalog(null));
+  const known = (): void => C.setCatalog(JSON.parse(JSON.stringify(catalogOf(E.worldOf(E.newGame(1))))) as Catalog);
+  it('names things as the catalog of the server does', () => {
+    known();
+    for (const id of ALL_PRODUCT_IDS) {
+      const r = RECIPES[id], inputs = tunedRecipes()[id].inputs;
+      expect([C.productName(id), C.buildingName(id), C.unitOf(id), C.industryOf(id), C.storable(id), C.isStore(id)]).toEqual([r.name, r.facilityName, r.unitLabel, r.domain, r.storable, STORE_RECIPES.includes(id)]);
+      for (const i of inputs) { expect(C.optional(id, i.productId), `${id} ${i.productId}`).toBe(!!i.optional); expect(C.usedIn(i.productId)).toContain(id); }
+    }
+    expect(C.productIds()).toEqual(ALL_PRODUCT_IDS);
+    for (const id of FEATURE_IDS) expect([C.upgradeName(id), C.upgradeOf(id)?.blurb]).toEqual([FEATURES[id].name, FEATURES[id].blurb]);
+    for (const [id, name] of Object.entries(E.INDUSTRY_NAMES)) expect(C.industryName(id)).toBe(name);
+    for (const [id, name] of Object.entries(E.CLIMATE_NAMES)) expect(C.climateName(id)).toBe(name);
+    expect(GRADE_NAMES.map((_, n) => C.gradeAt(n))).toEqual([...GRADE_NAMES]);
+    expect(C.rules()?.tax.graceWeeks).toBeGreaterThan(0);
+  });
+  it('calls what the catalog does not know by its id', () => {
+    for (const load of [known, () => C.setCatalog(null)]) {
+      load();
+      expect([C.productName('X9'), C.buildingName('X9'), C.upgradeName('x'), C.industryName('X'), C.climateName('X'), C.districtName('x'), C.gradeAt(99), C.industryOf('X9'), C.unitOf('X9')]).toEqual(['X9', 'X9', 'x', 'X', 'X', 'x', '99', '', 'unit']);
+      expect([C.productOf('X9'), C.upgradeOf('x'), C.optional('X9', 'E3'), C.isStore('X9'), C.storable('X9'), C.usedIn('X9')]).toEqual([undefined, undefined, false, false, true, []]);
+    }
+    expect([C.rules(), C.productName('E3'), C.productIds()]).toEqual([null, 'E3', []]);
   });
   it('says in plain words what an order does', () => {
+    known();
     const s = fresh({ args: () => [] }), v = playerView(s), say = (name: string, args = {}) => orderText(name, args, v), bread = ALL_PRODUCT_IDS[10], name = RECIPES[bread].name;
     expect(say('setAskOffset', { product: bread, offset: 0.04 })).toBe(`Ask price for ${name}: +4%`);
     expect(say('setAskPrice', { product: bread, price: null })).toBe(`Ask price for ${name}: follow the market`);

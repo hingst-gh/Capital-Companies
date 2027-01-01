@@ -56,7 +56,7 @@ function Wealth({ v, notes, chosen, openInvest, openCompany }: { v: PlayerView; 
       </Table></div>
       <TightSec title="Move money across" right={`company cash ${money(w.companyCash)}`} />
       <Table cols={[['Action', 31], ['Most now', 23], ['Your cash', 27], ['You hold', 19]]}>
-        {inject && <Row head={{ text: 'Put cash in', sub: 'yours to the company' }} cells={[money(inject.most), moved(inject), pct(inject.partAfter)]} />}
+        {inject && <Row head={{ text: 'Put cash in', sub: w.entry.left > 0 ? `$${short(w.entry.left)} tax-free` : 'taxed on the way in' }} cells={[{ text: money(inject.most), sub: (inject.tax ?? 0) > 0 ? `tax $${short(inject.tax)}` : undefined, subTone: 'amber' }, moved(inject), pct(inject.partAfter)]} />}
         {dividend && <Row head={{ text: 'Pay a dividend', sub: dividend.outsidePart > 0 ? `${pct(dividend.outsidePart)} goes outside` : 'all of it is yours' }} cells={[money(dividend.most), moved(dividend), pct(dividend.partAfter)]} />}
         {sell && <Row head={{ text: 'Sell your shares', sub: listed ? 'and still keep control' : 'once it is public' }} cells={[fewShares(sell.most), moved(sell), pct(sell.partAfter)]} />}
       </Table>
@@ -66,20 +66,28 @@ function Wealth({ v, notes, chosen, openInvest, openCompany }: { v: PlayerView; 
   );
 }
 function HoldingPanel({ v, row, name, listed, onClose, openInvest, openCompany }: { v: PlayerView; row: WealthRow; name: string; listed: boolean; onClose: () => void; openInvest: () => void; openCompany?: OpenCompany }) {
-  const s = v.me.funding.shares, mine = s.holders.find((h) => h.id === 'founder');
+  const s = v.me.funding.shares, mine = s.holders.find((h) => h.id === 'founder'), { wealth: w, investing: { held } } = v.me.founder;
+  const lot = row.kind === 'share' ? held.shares.find((x) => x.key === row.id) : row.kind === 'bond' ? held.bonds.find((x) => String(x.id) === row.id) : undefined;
   return (
     <Dock title={row.kind === 'own' ? `${name} stake` : row.name} cue={`${pct(row.share)} of your wealth`} onClose={onClose} foot={row.kind !== 'own' && <button className="btn" onClick={openInvest}>OPEN INVEST</button>}>
       {(row.kind === 'share' || (row.kind === 'own' && listed)) && <CompanyButton id={row.id} open={openCompany} />}
-      {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into companies so far, in all">{usd(v.me.founder.paidIn)}</Ln><Ln label="Dividends paid to you so far, in all">{usd(v.me.founder.takenOut)}</Ln></>}
+      {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into this company so far">{usd(w.entry.putIn)}</Ln><Ln kind="s" label="of that, tax on the way in">{usd(w.entry.paid)}</Ln><Ln label="May still go in tax-free">{usd(w.entry.left)}</Ln><Ln label="Dividends it paid you so far">{usd(w.dividendsHere)}</Ln></>}
       {row.kind === 'own' && <>
         <Ln label="You hold">{listed && mine ? `${shares(mine.shares)} of ${shares(s.total)} shares` : 'all of it'}</Ln>
         {listed && mine && <Ln label={`Worth at ${price(s.price)} a share`}>{usd(mine.worth)}</Ln>}
         <Ln label="Your part of its book value">{usd(row.book ?? null)}</Ln><Ln label="Dividends to you, last year">{usd(row.income)}</Ln>
       </>}
-      {row.kind === 'share' && <><Ln label="You hold">{manyShares(row.units)}</Ln><Ln label="Would sell for">{usd(row.worth)}</Ln><Ln label="Dividends to you, last year">{usd(row.income)}</Ln></>}
-      {row.kind === 'bond' && <><Ln label="Lent">{usd(row.units)}</Ln><Ln label="Would sell for">{usd(row.worth)}</Ln><Ln label={`Interest a year, paid back in ${timeLeft(row.weeksLeft ?? null)}`}>{usd(row.income)}</Ln></>}
+      {row.kind === 'share' && <><Ln label="You hold">{manyShares(row.units)}</Ln><Sale lot={lot} worth={row.worth} /><Ln label="Dividends to you, last year">{usd(row.income)}</Ln></>}
+      {row.kind === 'bond' && <><Ln label="Lent">{usd(row.units)}</Ln><Sale lot={lot} worth={row.worth} /><Ln label={`Interest a year, paid back in ${timeLeft(row.weeksLeft ?? null)}`}>{usd(row.income)}</Ln></>}
     </Dock>
   );
+}
+
+/** What a holding cost, what it would sell for, and the gain. */
+function Sale({ lot, worth }: { lot?: { cost: number; worth: number }; worth: number }) {
+  if (!lot) return <Ln label="Would sell for">{usd(worth)}</Ln>;
+  const gain = lot.worth - lot.cost;
+  return <><Ln label="Cost you">{usd(lot.cost)}</Ln><Ln label="Would sell for">{usd(lot.worth)}</Ln><Ln label="Gain" tone={gainTone(gain)}>{usd(gain, true)}{lot.cost > 0 && ` · ${pct(gain / lot.cost, 1, true)}`}</Ln></>;
 }
 
 // --- investing ------------------------------------------------------------------------------
@@ -121,7 +129,7 @@ function Invest({ v, chosen, openCompany }: { v: PlayerView; chosen?: string; op
 }
 const TRADES = <><button className="btn" disabled>BUY</button><button className="btn" disabled>SELL</button></>;
 function CompanyPanel({ v, c, onClose, openCompany }: { v: PlayerView; c: Listed; onClose: () => void; openCompany?: OpenCompany }) {
-  const mine = v.me.founder.wealth.rows.find((r) => r.kind === 'share' && r.id === c.key), cap = v.me.founder.investing.ownershipCap;
+  const mine = v.me.founder.investing.held.shares.find((x) => x.key === c.key), cap = v.me.founder.investing.ownershipCap;
   return (
     <Dock title={c.company?.name ?? 'A company'} cue={<>rated <Grade name={c.rating} /></>} onClose={onClose} foot={TRADES}>
       <CompanyButton id={c.key} open={openCompany} />
@@ -129,19 +137,19 @@ function CompanyPanel({ v, c, onClose, openCompany }: { v: PlayerView; c: Listed
       {c.worthless && <Ln label="The whole company is worth">less than it owes</Ln>}
       <Ln label="You could buy, this week">{manyShares(c.canBuy)}</Ln>
       {c.capRoom !== null && <Ln label={`Left for you under the ${pct(cap, 0)} limit`}>{c.capRoom > 0 ? manyShares(c.capRoom) : 'none'}</Ln>}
-      {mine ? <><Ln label="You hold">{manyShares(c.mine)}</Ln><Ln label="They would sell for">{usd(mine.worth)}</Ln></> : <Ln label="You hold">none</Ln>}
+      {mine ? <><Ln label={`Your ${manyShares(c.mine)} cost`}>{usd(mine.cost)}</Ln><Ln label="They would sell for" tone={gainTone(mine.worth - mine.cost)}>{usd(mine.worth)}</Ln></> : <Ln label="You hold">none</Ln>}
       <Later>Trading comes with the next update.</Later>
     </Dock>
   );
 }
 function BondPanel({ v, b, onClose, openCompany }: { v: PlayerView; b: Bond; onClose: () => void; openCompany?: OpenCompany }) {
-  const mine = v.me.founder.wealth.rows.find((r) => r.kind === 'bond' && r.id === String(b.id));
+  const mine = v.me.founder.investing.held.bonds.find((x) => x.id === b.id);
   return (
     <Dock title={`${b.issuer?.name ?? 'A company'} bond`} cue={<>rated <Grade name={b.rating} /></>} onClose={onClose} foot={TRADES}>
       {b.issuer && <CompanyButton id={b.issuer.id} open={openCompany} />}
       <Ln label="Yearly interest on each $100">{rate(b.coupon)}</Ln><Ln label="Earns a year, bought now and held to the end">{rate(b.yield)}</Ln>
       <Ln label="Paid back in">{timeLeft(b.weeksLeft)}</Ln><Ln label="On offer">{usd(b.onOffer)}</Ln>
-      {mine ? <Ln label={`Your ${usd(b.mine)} would sell for`}>{usd(mine.worth)}</Ln> : <Ln label="You hold">none</Ln>}
+      {mine ? <Ln label={`Your ${usd(b.mine)} cost · would sell for`}>{usd(mine.cost)} · <span className={gainTone(mine.worth - mine.cost)}>{usd(mine.worth)}</span></Ln> : <Ln label="You hold">none</Ln>}
       <Later>Trading comes with the next update.</Later>
     </Dock>
   );
@@ -240,6 +248,12 @@ function Reset({ v }: { v: PlayerView }) {
         <Row head="Cash given up for bonus" cells={[{ text: '0%', tone: 'muted' }, minus(r.given)]} />
         <Row head="Exit tax on all your cash" cells={[{ text: `over $${short(r.taxFree)}`, tone: 'muted' }, minus(r.tax)]} />
         <Row bold head="Take home" cells={[{ text: 'to own cash', tone: 'muted' }, { text: usd(r.payout), tone: r.payout < 0 ? 'bad' : 'good' }]} />
+      </Table>
+      <TightSec title="Cash you put in" right="over this company's life" />
+      <Table low cols={[['', 60], ['', 40]]}>
+        <Row head="Put in so far" cells={[usd(r.entry.putIn)]} />
+        <Row head="Tax paid on the way in" cells={[{ text: usd(r.entry.paid), tone: r.entry.paid > 0 ? 'amber' : '' }]} />
+        <Row head="May still go in tax-free" cells={[usd(r.entry.left)]} />
       </Table>
       <div className="pad lbl" style={{ padding: '8px 12px 4px' }}>After</div>
       <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln kind="s" label="and your investments">{usd(r.investments)}</Ln><Ln label="New company starts with">{usd(r.nextInjection)} of your cash</Ln><Ln kind="s" label="Your own cash after that">{usd(r.ownCashAfter)}</Ln></div>

@@ -45,6 +45,7 @@ export function Settings({ client, prefs, setPrefs, account, loadAccount, dev, c
     <Window title="Settings" onClose={onClose}>
       {said && <p className="amber" role="alert" style={{ margin: '10px 0 0' }}>{said}</p>}
       <div className="grp" style={PAD}>Display</div>
+      <Setting label="Executive notes" note="one-line reads under the numbers"><button className={'switch' + (prefs.notes ? ' on' : '')} role="switch" aria-checked={prefs.notes} aria-label="Executive notes" onClick={() => setPrefs({ notes: !prefs.notes })}><u /></button></Setting>
       <Setting label="Number size" note="$396.6k or $396,600"><Choice label="Number size" value={prefs.exact ? 'exact' : 'compact'} set={(x) => setPrefs({ exact: x === 'exact' })} options={[['compact', 'COMPACT'], ['exact', 'EXACT']]} /></Setting>
       <Setting label="Tour of the game" note="shows what every part is for"><button className="btn" onClick={() => { onClose(); startTour(); }}>START</button></Setting>
       <div className="grp" style={PAD}>Account</div>

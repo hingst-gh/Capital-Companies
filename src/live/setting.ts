@@ -63,8 +63,12 @@ const site = (id: number) => <T extends Value>(order: string, field: string, of:
 const policy = (v: PlayerView, id: string): Policy | undefined => v.me.products[id]?.settings;
 const inputOf = (v: PlayerView, recipe: string, input: string) => v.me.buying.find((b) => b.building === recipe)?.inputs.find((i) => i.product === input);
 const shelf = (markup: number | null | undefined, price: number | null | undefined): Shelf => (price != null ? { markup: null, price } : { markup: markup ?? null, price: null });
+/** The prices that wait to be published, as the settings themselves had them before `me.waiting`. */
+interface Pending { pendingAskOffset?: number | null; pendingAskPrice?: number | null; pendingCityOffset?: Record<number, number | null>; pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number | null } | null }
+/** Those of a server without `me.waiting`. From any other they are not read: what waits stands in `me.waiting`, so the fields may go. */
+const pending = (v: PlayerView, id: string): Pending => (served(v) ? {} : (policy(v, id) as Pending | undefined) ?? {});
 /** The value that waits to be published, or else the one that is. */
-const next = <T>(pending: T | undefined, set: T): T => (pending !== undefined ? pending : set);
+const next = <T>(waits: T | undefined, set: T): T => (waits !== undefined ? waits : set);
 
 export const SETTINGS = {
   // A building
@@ -93,18 +97,18 @@ export const SETTINGS = {
   maxPrice: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'maxPrice', (v) => { const i = inputOf(v, recipe, input); return i && (i.maxPrice ?? null); }, { range: 'unitPrice' }),
   minQuality: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'minQ', (v) => { const i = inputOf(v, recipe, input); return i && (i.minQ ?? null); }, { from: (a) => limit(a.minQ), range: 'quality' }),
   // What we sell
-  ask: (product: string) => plain<number>('setAskOffset', { product }, 'offset', (v) => { const p = policy(v, product); return p && (p.pendingAskOffset ?? p.askOffset); }, { now: (v) => policy(v, product)?.askOffset, range: 'askOffset' }),
-  askFixed: (product: string) => plain<number | null>('setAskPrice', { product }, 'price', (v) => { const p = policy(v, product); return p && (next(p.pendingAskPrice, p.askPrice) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.askPrice ?? null); }, range: 'unitPrice' }),
-  askInCity: (product: string, city: number) => plain<number | null>('setCityAskOffset', { product, city }, 'offset', (v) => { const p = policy(v, product); return p && (next(p.pendingCityOffset[city], p.cityOffset[city]) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.cityOffset[city] ?? null); }, range: 'askOffset' }),
+  ask: (product: string) => plain<number>('setAskOffset', { product }, 'offset', (v) => { const p = policy(v, product); return p && (pending(v, product).pendingAskOffset ?? p.askOffset); }, { now: (v) => policy(v, product)?.askOffset, range: 'askOffset' }),
+  askFixed: (product: string) => plain<number | null>('setAskPrice', { product }, 'price', (v) => { const p = policy(v, product); return p && (next(pending(v, product).pendingAskPrice, p.askPrice) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.askPrice ?? null); }, range: 'unitPrice' }),
+  askInCity: (product: string, city: number) => plain<number | null>('setCityAskOffset', { product, city }, 'offset', (v) => { const p = policy(v, product); return p && (next(pending(v, product).pendingCityOffset?.[city], p.cityOffset[city]) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.cityOffset[city] ?? null); }, range: 'askOffset' }),
   stockWeeks: (product: string) => plain<number>('setStockWeeks', { product }, 'weeks', (v) => { const p = policy(v, product); return p && (p.stockWeeks ?? rules()?.selling.stockWeeks); }, { range: 'stockWeeks', off: () => rules()?.selling.stockWeeks }),
   // Both at once: a fixed price hides a markup, and following the market means neither.
   shelf: (good: string): Setting<Shelf> => ({
     order: 'setShelf', of: { good }, fields: ['markup', 'price'], to: (x) => ({ ...x }), from: (a) => shelf(a.markup as number | null | undefined, a.price as number | null | undefined),
-    view: (v) => { const p = policy(v, good), w = p?.pendingRetail; return p && shelf(next(w?.shelfMarkup, p.shelfMarkup), next(w?.shelfPrice, p.shelfPrice)); },
+    view: (v) => { const p = policy(v, good), w = pending(v, good).pendingRetail; return p && shelf(next(w?.shelfMarkup, p.shelfMarkup), next(w?.shelfPrice, p.shelfPrice)); },
     now: (v) => { const p = policy(v, good); return p && shelf(p.shelfMarkup, p.shelfPrice); },
   }),
-  direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); }, off: () => true }),
-  directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); }, range: 'directMarkup', off: () => rules()?.selling.directMarkup }),
+  direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (pending(v, good).pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); }, off: () => true }),
+  directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (pending(v, good).pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); }, range: 'directMarkup', off: () => rules()?.selling.directMarkup }),
   marketing: (good: string) => plain<number>('setMarketing', { good }, 'weeklyCents', (v) => { const p = policy(v, good); return p && (p.adBudget ?? 0); }, { range: 'marketing', off: () => 0 }),
   // Whether others can buy what we make, and whether we buy from the import desk
   sell: (product: string) => plain<boolean>('setSell', { product }, 'sell', (v) => policy(v, product)?.sell),

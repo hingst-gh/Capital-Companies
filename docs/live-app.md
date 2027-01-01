@@ -121,11 +121,16 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
-  month, if there was one. It moves with the profit: "about". The loan has no last week. `govLoan.graceWeeks` (4) and `govLoan.profitShare` (0.25) are those two numbers.
+  month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
+  app names an end or a number of payments. `graceWeeks` and `profitShare` are read if they are there; without them the notice says "part of your average weekly profit".
+  The server sends both: 4 and 0.25.
 - The same loan is the row of the kind `absenceLoan` in `funding.borrowed[]`, which stays as long as it is owed, with `graceWeeks` and `profitShare` as well. Its `next` is the payment of the notice: week
   `tick + next.weeks` is `govLoan.firstPaymentWeek`, and `next.amount` is `govLoan.weeklyPayment`. Only a repayment that waits for the week shows in the row at once, and not in the notice.
-- `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
-  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
+- FUNDING says the same in its row (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+  `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
+- `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
+  lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
+  the row would then say so.
 
 **Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
 `resumesInWeek` and `govLoan.firstPaymentWeek` are right, also while a week is held. `resumesWith` in `frozen.ts` works out from the clock whether it is this week or the
@@ -205,7 +210,10 @@ place that looks things up in it. What it does not have shows as its id, and a s
 - `screens/` has one file for each tab, and others for the larger parts of a tab: the company page, FUNDING, a building, land and goods. FIN, MKTS and the
   company page take their tables and number formats from `figures.tsx`, OPS, ME and FUNDING theirs from `ui.tsx` and `format.ts`, and `glossary.ts` the
   notes on statement lines. The company page asks for `GET /companies/:id/statements` when one of its statement tabs is opened, and `sayStatements` has the sentences
-  for a company that is private or gone. A private company's page has no such tabs.
+  for a company that is private or gone. A private company's page has no such tabs. A line of either statement opens its note from `glossary.ts`.
+- A part of a statement line under FIN leads somewhere (`Jump` in `screens/Fin.tsx`): a building's page, a product's panel under MKTS, PRICES, a sub-tab of
+  OPS or FIN, or ME. `App.tsx` opens the other tab there, and a tap on the navigation forgets it.
+- `Prefs.notes` is the one switch for the officers' notes. It is in the settings, on BRIEF and on the income statement, and every `ExecRead` goes by it.
 
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
@@ -292,8 +300,8 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   `DELETE /orders/:id`), `week`, `name` and `of` (what it is a setting of), `key` (orders with the same key replace each other) and `values` by the name of the
   argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
-  `POST /preview` with the order tells what it changes. The older fields with both values (`pendingAskOffset`, `pendingAskPrice`, `pendingCityOffset`,
-  `pendingRetail`, `ask.next`, `shelf.next`) stay.
+  `POST /preview` with the order tells what it changes. Of the older fields with the waiting value `settings.pendingAskOffset`, `pendingAskPrice`
+  and `pendingCityOffset` are still served, as `AskRow` in `screens/Goods.tsx` reads them; nothing new should.
 - **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused above `most`, the others held to it.
   Below `least` a value is held, or the limit is taken off; only `autoCredit` is refused there. `step` is one press of the sandbox's buttons. `stepShare` is that as a part of the product's
   `market.products[].reference`, or of the price itself for a fixed shelf price. For `soilSpend` and `autoCredit` the sandbox's step grows with the amount, and `step` is the least. `staff` (percent of the normal crew),
@@ -330,7 +338,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
-- **Our prices** (own): `products[id].ask` (`next` is the price a waiting setting leads to), `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
+- **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
 

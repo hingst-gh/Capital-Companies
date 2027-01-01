@@ -672,9 +672,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
-- [x] Deals between players (goods, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included
+- [x] Deals between players (goods, used machines, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included
 - [x] The tick job stores a record of each week (`game.week_records`, migration 012), and `npm run operator -- report` makes the report from them (`tests/records.test.ts`)
-- [x] Detector for land, shares and bonds far from their price, also by way of the investors (`offMarketAssets`)
+- [x] Detector for land, used machines, shares and bonds far from their price, also by way of the investors (`offMarketAssets`)
 - [ ] 'Explained' events, so that the detector for unexplained wealth has less to guess. Services, freight and money founders put into their own company are not recorded as deals
 - [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax

@@ -138,6 +138,8 @@ describe('who buys them', () => {
     expect(E.machineCount(g)).toBeCloseTo(3); expect(g.machineQ).toBeCloseTo(45, 0);
     expect(left.units).toBe(5 * E.milliPerMachine(f) - sold); expect(left.cost).toBe(stood - Math.round((stood * sold) / (5 * E.milliPerMachine(f))));
     expect(sale).toMatchObject({ seller: E.keyOf(s), buyer: E.keyOf(c), units: sold, price: ask });
+    // The operator's report hears of it, with who, which machine and both prices.
+    expect(s.deals!.list).toEqual([{ kind: 'trade', tick: s.tick, seller: E.keyOf(s), buyer: E.keyOf(c), product: x.product, units: sold, price: ask, market: ask, used: true }]);
     const paid = E.valueOf(sold, ask), hauled = E.valueOf(sold, freight);
     expect(Math.abs(g.machines![0].v! * 3 - paid - hauled)).toBeLessThanOrEqual(2);
     expect(s.ledger.disposal).toBe(stood - left.cost - paid); // the seller's cash less what they stood at
@@ -162,6 +164,7 @@ describe('who buys them', () => {
     expect(p.lines[0].offers).toEqual([o]); expect(o.seller).toBe(E.keyOf(s)); expect(o.freightCost).toBeGreaterThan(0);
     expect(got).toBe(o.cost - o.freightCost); expect(got).toBe(E.valueOf(p.lines[0].got, o.unit));
     expect(units - x.units).toBe(p.lines[0].got);
+    expect(s.deals!.list).toEqual([expect.objectContaining({ kind: 'trade', tick: s.tick, seller: E.keyOf(s), buyer: E.keyOf(c), product: 'M26', units: p.lines[0].got, price: o.unit, used: true })]);
     // The seller's gain or loss waits for the week's tax, though no goods were sold.
     expect(s.early!.pretax).toBe(-s.ledger.disposal);
     E.advanceTick(s); sound(s);

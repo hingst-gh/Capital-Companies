@@ -207,12 +207,19 @@ describe('what the engine writes down', () => {
 describe('the detector for land, shares and bonds', () => {
   const at = (events: OpsEvent[]): TickRecord[] => [{ tick: 10, companies: [], buildings: [], products: [], events, founders: [] }];
   const flags = (events: OpsEvent[]) => runExploitChecks(at(events), DEFAULT_RULES).filter((f) => f.id === 'off-market-assets');
+  const machine = (price: number): OpsEvent => ({ kind: 'trade', tick: 9, seller: 'c1', buyer: 'c2', product: 'M26', units: 2_000, price, market: 50_000_00, used: true });
   const land = (price: number, market: number): OpsEvent => ({ kind: 'land', tick: 9, seller: 'c1', buyer: 'c2', city: 0, district: 'outskirts', units: 20, price, market });
   const security = (o: { seller?: string; buyer?: string; price: number; tick?: number }): OpsEvent => ({ kind: 'security', tick: 9, what: 'bond', issuer: 'c9', bond: 1, units: 1_000, market: 1_000_000_00, fraction: 0.1, ...o });
   it('names who lost and who gained', () => {
     expect(flags([land(900_000_00, 100_000_00)])).toMatchObject([{ severity: 'likely', who: ['c2', 'c1'], evidence: { moved: 800_000_00 } }]);
     expect(flags([land(1, 100_000_00)])).toMatchObject([{ who: ['c1', 'c2'] }]);
     expect(flags([land(110_000_00, 100_000_00), land(1, 100_00)])).toEqual([]); // near enough, and too little
+  });
+  it('has one sale of used machines far from their price, which is no sale of goods', () => {
+    expect(flags([machine(400_000_00)])).toMatchObject([{ severity: 'likely', who: ['c2', 'c1'], evidence: { deals: 1, direct: 1, moved: 700_000_00, what: 'used machines' } }]);
+    expect(flags([machine(1_00)])).toMatchObject([{ who: ['c1', 'c2'] }]);
+    expect(flags([machine(50_000_00)])).toEqual([]);
+    expect(runExploitChecks(at([machine(400_000_00), machine(400_000_00), machine(400_000_00)]), DEFAULT_RULES).map((f) => f.id)).toEqual(['off-market-assets']);
   });
   it('follows value by way of the investors in either direction, and only in that order, soon after, and between two people', () => {
     const cheap = [security({ seller: 'f1', price: 850_000_00 }), security({ buyer: 'f2', price: 800_000_00, tick: 10 })], dear = [security({ buyer: 'f1', price: 1_200_000_00 }), security({ seller: 'f2', price: 1_100_000_00 })];

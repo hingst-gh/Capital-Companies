@@ -374,7 +374,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     offerIndex?.refresh(id, o.run!.at);
     if (o.own) continue;
     tradeLog.push({ tick: s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, quality: o.quality, market: priceOf(s, id) });
-    if (!s.ai && !o.run!.c.ai) noteDeal(s, { kind: 'trade', tick: early ? s.tick : s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, market: Math.round(priceOf(s, id) * stdMult(id, o.quality)) });
+    if (!s.ai && !o.run!.c.ai) noteDeal(s, { kind: 'trade', tick: early ? s.tick : s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, ...(o.used ? { used: true as const, market: usedAsk(s, id, o.quality) } : { market: Math.round(priceOf(s, id) * stdMult(id, o.quality)) }) });
   }
   const paid = got.cost - (got.own ?? 0);
   if (paid > 0) post(s.ledger, { inventory: paid, cash: -paid }, s.cf, 'operating');

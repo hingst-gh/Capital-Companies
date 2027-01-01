@@ -283,6 +283,7 @@ output. A record holds each company, product and founder, and what happened in t
 | Deal | Price and market price | Parties |
 | --- | --- | --- |
 | Goods sold by one player's company to another's, Source Now included | For one unit; the market price is the week's price for that quality | Both companies |
+| Used machines, from one player's building to another's | For one unit; the market price is what used ones of that quality go for. Players cannot set this price, so a sale far from it points to a fault in the game | Both companies |
 | Land | For the plot; the market price is what it is worth | Both companies |
 | New bond taken by a standing order, and shares a company buys back from another founder | For the lot; the market price is the fair price | Both |
 | Shares and bonds traded with the investors | For the lot; the market price is the fair price | One player. Players cannot trade these with each other, but one can sell cheap to the investors what another then buys cheap, so the report pairs such trades when they follow within a few weeks |

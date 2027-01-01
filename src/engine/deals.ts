@@ -17,7 +17,7 @@ import type { GameState } from './state.ts';
 /** `tick`: the last week that was over when the deal was struck, or for what the week itself settles that week. */
 export type Deal = { tick: number } & (
   /** Goods from one player's company to another's: milli-units, and both prices per unit, at the quality that was sold and before freight. */
-  | { kind: 'trade'; seller: string; buyer: string; product: ProductId; units: number; price: number; market: number }
+  | { kind: 'trade'; seller: string; buyer: string; product: ProductId; units: number; price: number; market: number; /** Machines out of the seller's building (`usedMachines.ts`), whose going price is that for used ones. */ used?: true }
   /** An empty plot from one player's company to another's. Both prices are for all of it. What was found there is in neither. */
   | { kind: 'land'; seller: string; buyer: string; city: number; district: DistrictId; units: number; price: number; market: number }
   /**

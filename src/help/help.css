@@ -56,3 +56,8 @@
 }
 /* A tap on a field would open the keyboard or a list before the page can be asked. It lands on what is behind. */
 .app[data-help-on] :is(input, select, textarea) { pointer-events: none; }
+/* On a wide screen the text of a page starts 20px in, and so does that of an example over it. */
+@media (min-width: 1280px) {
+  .app.live .help-example { padding-inline: 8px; } .app.live .help-example-tag { margin-inline: -8px; padding-inline: 20px; }
+  .app.live .help-example .kpis { margin-inline: -8px; } .app.live .help-example .kpis > .kpi:first-child { padding-left: 20px; }
+}

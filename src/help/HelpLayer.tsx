@@ -158,7 +158,7 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
   const among = step?.chapter ? shown.filter((s) => s.chapter === step.chapter) : shown;
   return (
     <>
-      {scene.example && <Example key={scene.example.name} name={scene.example.name} style={{ left: scene.example.left, top: scene.example.top, width: scene.example.width, height: scene.example.height }} />}
+      {scene.example && <Example key={scene.example.name} name={scene.example.name} say={say} style={{ left: scene.example.left, top: scene.example.top, width: scene.example.width, height: scene.example.height }} />}
       {scene.boxes.map((b) => {
         const n = among.findIndex((s) => s.id === b.id), on = b.id === step?.id;
         // The places of the tour lie within each other, so only the one it speaks of is drawn.

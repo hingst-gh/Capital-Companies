@@ -83,7 +83,9 @@ const Sites = () => {
   );
 };
 
-const Building = () => (
+/** `say` turns "tap" into "click" where a mouse is used, as in the texts of the help. */
+interface Body { say: (text: string) => string }
+const Building = ({ say }: Body) => (
   <>
     <Part id="ex-figures">
       <div className="pad" style={{ borderBottom: '1px solid var(--line)' }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › Bread · Example City</span><span style={{ fontSize: 15, fontWeight: 600 }}>Example Bakery L1</span></div>
@@ -98,7 +100,7 @@ const Building = () => (
       <Setting name="Pay stance" note="pays what others pay" value="standard" />
       <Setting name="Upkeep" note="slows the wear of the machines" value="80%" />
     </div>
-    <Part id="ex-goods"><Sec title="Inputs and output" right="tap a line for its limits or price" />
+    <Part id="ex-goods"><Sec title="Inputs and output" right={say('tap a line for its limits or price')} />
       <div className="tw"><table className="t">
         <thead><tr>{['Item', 'Stock', 'Need/w', 'Bid', 'Mkt'].map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
         <tbody>
@@ -190,10 +192,10 @@ const Wealth = () => (
 );
 
 /** By the name a step of the tour gives. */
-export const EXAMPLES: Record<string, () => ReactNode> = { exceptions: Exceptions, land: Land, sites: Sites, building: Building, prices: Prices, stock: Stock, compare: Compare, bond: Bond, shares: Shares, wealth: Wealth };
+export const EXAMPLES: Record<string, (p: Body) => ReactNode> = { exceptions: Exceptions, land: Land, sites: Sites, building: Building, prices: Prices, stock: Stock, compare: Compare, bond: Bond, shares: Shares, wealth: Wealth };
 
 /** An example in its place over the page, marked so that nobody takes it for their own company. */
-export function Example({ name, style }: { name: string; style: CSSProperties }) {
-  const Body = EXAMPLES[name];
-  return <div data-help-example={name} className="help-example" role="group" aria-label="An example, not your own company" style={style}><div className="help-example-tag"><b>EXAMPLE</b><span>made up, not your company</span></div><Body /></div>;
+export function Example({ name, style, say = (text) => text }: { name: string; style: CSSProperties; say?: Body['say'] }) {
+  const Shown = EXAMPLES[name];
+  return <div data-help-example={name} className="help-example" role="group" aria-label="An example, not your own company" style={style}><div className="help-example-tag"><b>EXAMPLE</b><span>made up, not your company</span></div><Shown say={say} /></div>;
 }

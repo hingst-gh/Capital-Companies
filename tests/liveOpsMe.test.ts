@@ -143,11 +143,12 @@ describe('the OPS, ME and FUNDING screens', () => {
     finally { setCatalog(catalog); }
   });
 
-  it('offer nothing that would send an order', () => {
-    for (const html of Object.values(everything(rich))) {
-      expect(html).not.toContain('class="step" aria-label="Raise');
-      for (const [, attributes, label] of html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)) if (/^(BUY|SELL|BUILD|BORROW|REPAY|ENROLL|CLOSE COMPANY)/.test(label)) expect(attributes, label).toContain('disabled');
-    }
+  it('do nothing by themselves: money and ownership go through a window, and building is still to come', () => {
+    const all = everything(rich);
+    for (const [name, html] of Object.entries(all)) for (const [, attributes, label] of html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)) if (name.startsWith('OPS') && /^(BUY|SELL|BUILD)/.test(label)) expect(attributes, label).toContain('disabled');
+    for (const [name, html] of Object.entries(all)) if (!name.startsWith('OPS')) expect(html.includes('role="dialog"'), name).toBe(false);
+    for (const label of ['BORROW', 'REPAY', 'ISSUE BOND', 'DIVIDEND', 'BUY BACK', 'PUT CASH IN']) expect(all['FUNDING ']).toContain(`>${label}</button>`);
+    expect(Object.entries(all).filter(([name]) => !name.startsWith('OPS')).map(([, html]) => html).join('')).not.toMatch(/comes? with (a later|the next) update/);
   });
 
   it('open a company\'s figures only where the app has such a page', () => {

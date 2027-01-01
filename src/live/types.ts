@@ -1,7 +1,7 @@
 /** What the server answers, by the names the live app uses. The types come from `src/shared/api.ts`, which has no code, and from nowhere else. */
 import type { ClockAnswer, CompanySummary, ErrorCode as ServerCode, MePage, OrderAnswer, OrderRow, OwnView, PlayerView } from '../shared/api.ts';
 
-export type { Catalog, CompanyStatements, PlayerView } from '../shared/api.ts';
+export type { Catalog, CompanyStatements, OrderArgs, OrderEffect, OrderName, PlayerView, PreviewArgs, PreviewName, PreviewResults } from '../shared/api.ts';
 /** The server's words for what went wrong, and two of our own for when it does not answer, or something else answers in its place. */
 export type ErrorCode = ServerCode | 'offline' | 'server_down';
 

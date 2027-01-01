@@ -1,0 +1,20 @@
+/* Naming the company and the moment until it is ready. The rest of their look is the sign-in pages' (door.css). */
+.door p.hint { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.door form .wrong { margin-top: 8px; line-height: 1.45; }
+.door form.join { gap: 18px; }
+.app .door form.join > div > input[aria-invalid='true'] { padding: 0 13px; border: 2px solid var(--bad); }
+.join ul { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+.join li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--sub); }
+.join li b { font-weight: 500; white-space: nowrap; color: var(--text); }
+.door .wide.dev-claim { height: 44px; font-size: 12px; }
+
+.door .setting-up p { margin-bottom: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.35; letter-spacing: 0.08em; color: #8a98a8; }
+.setting-up h1 { overflow-wrap: anywhere; }
+.steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid #1e2933; }
+.steps li { display: flex; align-items: center; gap: 12px; min-height: 49px; box-sizing: border-box; border-bottom: 1px solid #1e2933; font-size: 15px; color: #8a98a8; }
+.steps li.now { color: var(--text); } .steps li.later { color: #56636f; }
+.steps i { width: 18px; text-align: center; font-family: var(--mono); font-style: normal; }
+.steps .done i { color: #4fc38a; } .steps .now i { color: var(--amber); animation: step-pulse 1.2s ease-in-out infinite; }
+.door p.soon { font-size: 13px; color: #8a98a8; }
+@keyframes step-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .steps .now i { animation: none; } }

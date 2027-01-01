@@ -474,7 +474,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Live web app (`docs/live-app.md`)
 - [x] The shell: a second build (`src/live`, `npm run build:live`) that talks to the server over HTTP and fails if it would load the engine, its tuning or the server (`tests/liveBundle.test.ts`); sign-in by emailed code or as a test account, the week clock with its cutoff, the navigation, the waiting orders with what became of the last ones, settings, and BRIEF read-only from the player view (`tests/live.test.ts`)
-- [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX without paying (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
+- [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
 - [x] MKTS read-only: prices with the product panel, cities, rivals and freight (`src/live/screens/Mkts.tsx`), and the company page with its figures in total or per share (`src/live/screens/Company.tsx`)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [x] The company page's statements from `GET /companies/:id/statements`, with a sentence for a company that is private or gone
@@ -486,9 +486,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Google's mark and button by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
-- [ ] Preview windows: orders that show what they would do before they are sent
+- [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
+- [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
+- [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
+- [ ] Preview windows for building, upgrades, land, surveys and freight, on the same window
+- [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
+- [ ] What the previews still lack: the list in `docs/live-app.md`
 - [ ] The build sheet
-- [ ] Trades and quick start: what happens at once
+- [x] Share and bond trades, which happen at once
+- [ ] Quick start: what else happens at once
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
 

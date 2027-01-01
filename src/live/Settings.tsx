@@ -6,7 +6,8 @@ import type { Client } from './client.ts';
 import { createAuth } from './door/auth.ts';
 import { SignInSettings } from './door/SignInSettings.tsx';
 import type { Account, Args } from './types.ts';
-import { Choice, Setting, Window } from './ui.tsx';
+import { Choice, Setting } from './ui.tsx';
+import { Window } from './window.tsx';
 import type { Prefs } from './ui.tsx';
 
 const PAD = { margin: '0 -12px', padding: '10px 12px 4px' };

@@ -66,7 +66,7 @@ export function Brief({ v, prefs, setPrefs }: { v: PlayerView; prefs: Prefs; set
       </div>
       <Sec title="P&L · current month" right={c.closed ? `${c.curLabel}, closed` : 'first month in progress'} />
       <StatementTable lines={LINES} c={c} />
-      <ExecRead role="CFO" text={cfoRead(c)} />
+      {prefs.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
     </div>
   );
 }

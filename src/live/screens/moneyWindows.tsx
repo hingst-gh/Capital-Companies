@@ -1,7 +1,7 @@
 /** The windows of FUNDING and of moving money between the founder and the company. The controls and words are the sandbox's (`src/app/Funding.tsx`), the figures the server's. */
 import { useState } from 'react';
 import { gradeAt, gradePlace, rules } from '../catalog.ts';
-import { bondCallLines, bondIssueLines, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
+import { bondCallLines, bondIssueLines, bondIssueMissing, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, earlyLines, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
 import { YEAR_WEEKS, gradeTone, many, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { effect, emptyRefusal, isEffect, niceStep, orEffect, preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
@@ -43,6 +43,18 @@ export function LoanWindow({ v, row, onClose, done }: Base & { row: Funding['bor
     </ActionWindow>
   );
 }
+/** The government's loan for an absence. It has no last week, so the window tells what paying early saves, not when the loan ends. */
+export function AbsenceLoanWindow({ v, row, onClose, done }: Base & { row: Funding['borrowed'][number] }) {
+  const [typed, setTyped] = useState<number | null>(null), kind = 'repayAbsenceLoan' as const;
+  const base = useAsk(preview('debt', { kind, amount: 100 })), all = base.figures?.most ?? 0, most = Math.floor(all / 100), n = typed ?? Math.min(100_000, most), amount = n === most ? all : n * 100, p = useAsk(!base.figures ? 'soon' : n > 0 ? preview('debt', { kind, amount }) : null);
+  return (
+    <ActionWindow title="Government absence loan" cue={`${pct(row.rate)} a year`} onClose={onClose} done={done} answer={following(base, p)} order={{ name: kind, args: { amount } }} label={`REPAY ${usd(amount)} EARLY`}
+      missing={base.current ? emptyRefusal(n, most, ENTER, `There is nothing to pay it with. The company has ${usd(v.me.money.cash)} in cash.`) : null}>
+      <Stepper label="Repay early" note={base.figures ? `at most ${dollars(most)}` : 'at most –'} off={!base.figures} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
+      <Items items={earlyLines(p.figures, amount)} dim={p.figures !== null && !p.current} />
+    </ActionWindow>
+  );
+}
 /** Taxes are paid in full or not at all. A server without the preview tells what the order does to the money, and what is short is then what is due beyond the cash it says is there. */
 export function TaxWindow({ v, onClose, done }: Base) {
   const { due: owed, graceWeeksLeft } = v.me.money.tax, known = owed ?? 0;
@@ -63,7 +75,7 @@ export function BondWindow({ v, notes, onClose, done }: Base & { notes: boolean 
   const n = typed ?? (q ? Math.min(200_000, top) : 0), p = useAsk(!q || !probe.current ? 'soon' : n > 0 ? preview('bondIssue', { amount: n * 100, years, coupon: floor + extra / 10_000, mode }) : null), x = p.figures;
   const advice = `The credit line costs ${pct(f.rate)} and can be repaid any week, but its rate moves with the rating.${x ? ` This bond costs ${rate(x.order.couponBp / 10_000)} for ${years} years, plus the selling fee, and leaves the line free for a bad month.` : ''}`;
   return (
-    <ActionWindow title="Issue a bond" cue={`rated ${f.gradeName}`} onClose={onClose} done={done} answer={following(probe, p)} missing={q && n <= 0 ? ENTER : null} strip={<Strip cells={bondIssueStrip(x, f.provisional)} />}
+    <ActionWindow title="Issue a bond" cue={`rated ${f.gradeName}`} onClose={onClose} done={done} answer={following(probe, p)} missing={q && n <= 0 ? ENTER : p.current ? bondIssueMissing(x) : null} strip={<Strip cells={bondIssueStrip(x, f.provisional)} />}
       label={`OFFER ${usd(n * 100)} BOND`} order={{ name: 'issueBond', args: x?.order ?? { face: n * 100, termTicks: years * YEAR_WEEKS, couponBp: 0, mode } }}>
       <Stepper label="Amount" note={`steps of ${dollars(lot)}, from ${dollars(least)}`} off={!q} value={n} set={setTyped} step={n >= 1_000_000 ? 100_000 : 10_000} show={dollars} width={90} />
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={terms.map((t) => [t, `${t} YEARS`])} /></Setting>

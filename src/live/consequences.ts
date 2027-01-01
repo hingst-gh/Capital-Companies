@@ -60,7 +60,7 @@ export function bondIssueLines(p: Figures<'bondIssue'> | null, young: boolean): 
     you("It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone."),
     row('Household savings can take, at most', of(p, (x) => x.canTake, usd)),
     row('Household savings buy', of(p, (x) => x.buys, (n) => (n <= 0 ? 'none of it' : p!.soldInFull ? `${usd(n)}, all of it` : `${usd(n)} of ${usd(face)}`)), { kind: 'b', tone: p ? (p.soldInFull ? 'good' : 'amber') : undefined }),
-    p && p.refusal === null && p.sells > 0 && !p.soldInFull && you(`${p.why ? `${p.why} ` : ''}So it sells up to ${usd(p.sells)} to household savings. Other players may buy more, within what the rating allows. What nobody takes stays on offer until you withdraw it.`),
+    p && p.refusal === null && p.sells > 0 && !p.soldInFull && you(`${p.why ? `${p.why} ` : ''}So it sells up to ${usd(p.limitRoom)} to household savings. Other players may buy more, within what the rating allows. What nobody takes stays on offer until you withdraw it.`),
     p && unsold(p),
     row(`Selling fee${fee === undefined ? '' : `, ${pct(fee)}`}`, of(p, (x) => -x.fee, usd)), row('Cash the company gets, next week', of(p, (x) => x.cash, usd), { kind: 'b' }),
     row(p ? `Interest, every ${p.paymentWeeks} weeks` : 'Interest', of(p, (x) => x.perPayment, usd)), row('Paid back in full', of(p, (x) => x.sells, (n) => `${usd(n)} in ${monthYear(p!.repaidTick)}`)),

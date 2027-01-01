@@ -128,7 +128,7 @@ to held (`update game.ticks set status = 'held' where number = ...`) and start i
 In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
 session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details stand beside
-`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
+`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `earlierLoan`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
 without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
@@ -137,6 +137,9 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
   week cost beyond the fees it brought; a week that brought more adds to the cash and is in neither.
 - `earlierLoan`: what was still owed of the loan for an earlier absence, 0 without one. `debtsReplaced.total + earlierLoan` is `paidFromCompany + paidFromPersonal` and what the government lent at the
   freeze, which is `govLoan.balance - paidWhileAway.total` while the company stands still (`govLoan` is null when nothing is owed).
+  Above zero it has a row right after the debts, and the loan is "for the rest" when the two come to more than the company and its owner paid.
+- `fromCash` above zero has a row of its own with the kinds it paid for, and the line of the company's cash names them too. What the government lent after it is then "the rest of these costs".
+  Without `fromCash` or `earlierLoan` (an older server) the notice leaves these out and does not guess; "for the rest" then goes by the balance of the loan.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
@@ -377,7 +380,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
-  `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`.
+  `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`. The window shows `why` and then "So it sells up to" `limitRoom`.
 - **Money in a preview** is in whole cents, also where the engine reckons in parts of one.
 
 ## What is not served, and why

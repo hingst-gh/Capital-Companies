@@ -451,6 +451,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] `joinWorld` and `newWorld` (`src/engine/world.ts`) give everybody the same start; `tests/manyHumans.test.ts` plays three people for 200 weeks with every feature on, through the database and the tick job too
   - [ ] Top-level shape of the state: the first player's company is still the world's root
   - [x] `POST /join`: a signed-in person founds a company at once, between two weeks (`src/server/join.ts`, `tests/join.test.ts`); a complete wipe ties the account to the new founder, limited by the accounts table
+  - [x] Joining never pauses: from the cutoff until the week is published, and while one is held, the request and its name wait on the account (`009_waiting_joins.sql`) and the tick job founds the company with the new week
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither

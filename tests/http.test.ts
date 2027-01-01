@@ -88,10 +88,11 @@ describe('what a page may know before anyone signs in', () => {
   const info = (of = app) => ask('GET', '/info', { as: null, of });
   it('is the clock, a few public figures and how to sign in', async () => {
     const r = await info(make({ development: true })), s = await world(), { month, year } = E.dateOf(1), signIn = { methods: ['email'], remember: false };
+    const always = { start: { ownCash: 700_000_00, forCourses: 60_000_00 }, freezeAfterDays: 10 };
     expect([r.status, r.headers.get('cache-control')]).toEqual([200, 'public, max-age=5']);
     expect(r.body).toEqual({
       clock: (await ask('GET', '/clock')).body, date: { month, year }, baseRate: playerView(s).market.baseRate, companies: E.companiesOf(s).length,
-      signIn: { methods: ['dev'], remember: false }, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)),
+      ...always, signIn: { methods: ['dev'], remember: false }, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)),
     });
     await tick();
     const next = (await info(make({ development: false }))).body;
@@ -99,12 +100,12 @@ describe('what a page may know before anyone signs in', () => {
     await raw.query('delete from game.ticks');
     expect((await info()).body).toMatchObject({ clock: null, companies: next.companies });
     await raw.query('delete from game.worlds');
-    expect((await info(make({ development: false }))).body).toEqual({ clock: null, date: null, baseRate: null, companies: 0, signIn, version: null });
+    expect((await info(make({ development: false }))).body).toEqual({ clock: null, date: null, baseRate: null, companies: 0, ...always, signIn, version: null });
   });
   it('tells of nobody: no ids, names or emails', async () => {
     await raw.query(`insert into auth."user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values (gen_random_uuid(), 'Someone', 'someone@players.example', true, now(), now())`);
     const { text, body } = await info(), s = await world();
-    expect(Object.keys(body).sort()).toEqual(['baseRate', 'clock', 'companies', 'date', 'signIn', 'version']);
+    expect(Object.keys(body).sort()).toEqual(['baseRate', 'clock', 'companies', 'date', 'freezeAfterDays', 'signIn', 'start', 'version']);
     const strings: string[] = [];
     JSON.parse(text, (_, v: unknown) => { if (typeof v === 'string') strings.push(v); return v; });
     const { clock: c, version, signIn } = body;

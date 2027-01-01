@@ -1,22 +1,24 @@
 /** Coming into the shared world, beginning again, and staying away: over HTTP and across weeks. `Date` is moved by the tests, as the sign-in library reads it. */
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomInt, randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountsForFounders } from '../src/db/accounts.ts';
-import { pgliteDb } from '../src/db/client.ts';
+import { openPg, pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, saveWorld } from '../src/db/worldRows.ts';
 import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
+import { humanNameRefusal } from '../src/engine/realm.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { joinAccount, nameKey } from '../src/server/join.ts';
 import { AWAY_TICKS } from '../src/server/tick/absence.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import type { TickOptions, TickRun } from '../src/server/tick/run.ts';
@@ -107,23 +109,6 @@ describe('joining', () => {
     expect(code(r.find((a) => a.status === 409)!)).toEqual([409, 'name_taken']);
   });
 
-  it('waits from the cutoff until the week is published, and while one is held', async () => {
-    const as = await newcomer(), before = await counts();
-    vi.setSystemTime(CUTOFF);
-    const no = await enter(as, 'Late');
-    expect(code(no)).toEqual([409, 'joining_paused']);
-    expect(no.body.error.reopensAt).toBe(new Date(T0).toISOString());
-    for (const status of ['closed', 'held']) {
-      await db.query('update game.ticks set status = $1', [status]);
-      expect(code(await enter(as, 'Late'))).toEqual([409, 'joining_paused']);
-    }
-    expect(await counts()).toEqual(before);
-    await db.query("update game.ticks set status = 'open'");
-    await tick();
-    expect((await enter(as, 'Late')).body.week).toBe(2);
-    expect((await row(as)).welcome_until).toBe(1 + K.welcomeTicks);
-  });
-
   it('is for who has signed in, and only so often', async () => {
     expect(code(await ask('POST', '/join', { body: { name: 'X' } }))).toEqual([401, 'not_signed_in']);
     expect(code(await ask('POST', '/dev/claim', { as: await newcomer(), of: make({ development: false }) }))).toEqual([404, 'not_found']);
@@ -131,6 +116,240 @@ describe('joining', () => {
     for (let i = 0; i < 2; i++) expect(code(await enter(as, '', of))).toEqual([400, 'bad_name']);
     expect(code(await enter(as, 'Fine', of))).toEqual([429, 'too_many_requests']);
   });
+});
+
+const queue = async (): Promise<string[]> => (await db.query<{ name: string }>('select join_name as name from game.accounts where join_name is not null order by join_asked_at, id')).map((r) => r.name);
+const names = async (): Promise<string[]> => E.humansOf(await world()).map((c) => E.nameOf(c));
+const OPENS = new Date(T0).toISOString();
+
+describe('what /info promises a newcomer', () => {
+  it('is the money they start with', async () => {
+    const { start } = (await ask('GET', '/info')).body, as = await newcomer();
+    const c = await company((await enter(as, 'Ann & Co')).body.companyId);
+    expect(start).toEqual({ ownCash: c.personal.cash + c.ledger.cash, forCourses: c.personal.cash });
+    expect(start).toEqual({ ownCash: 700_000_00, forCourses: 60_000_00 });
+  });
+
+  it('is the time after which their company is frozen', async () => {
+    const { freezeAfterDays } = (await ask('GET', '/info')).body, as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body;
+    expect(freezeAfterDays).toBe(10);
+    await db.query('update game.accounts set last_seen_tick = $2 where id = $1', [as, -freezeAfterDays * 4]); // four weeks a day
+    expect((await tick()).absent.frozen).toEqual([]);
+    expect((await tick()).absent.frozen).toEqual([companyId]);
+  });
+});
+
+describe('joining while the week is resolved', () => {
+  it('takes the request, keeps the name, and opens the company with the new week', async () => {
+    const as = await newcomer(), before = await counts();
+    vi.setSystemTime(CUTOFF);
+    const r = await enter(as, ' Late & Co ');
+    expect([r.status, r.body]).toEqual([200, { waiting: true, name: 'Late & Co', opensAt: OPENS }]);
+    expect(await counts()).toEqual(before);
+    expect(await row(as)).toMatchObject({ founder_id: null, joined_at: null, welcome_until: null, join_name: 'Late & Co', join_asked_at: now() });
+    const me = await ask('GET', '/me', { as });
+    expect([me.status, me.body]).toEqual([200, { joining: { name: 'Late & Co', opensAt: OPENS } }]);
+    expect(code(await order({ as }, 'payTaxes'))).toEqual([409, 'no_company']);
+    expect((await ask('GET', '/me', { as: await newcomer() })).body).toEqual({ error: { code: 'no_company', message: expect.any(String) } });
+
+    const run = await tick(), account = await row(as), c = await company(run.joined[0]);
+    expect(run).toMatchObject({ joined: [expect.any(String)], notes: [] });
+    expect(c.founder).toMatchObject({ id: account.founder_id, welcomeUntil: 1 + K.welcomeTicks });
+    expect(account).toMatchObject({ world_id: 1, joined_at: new Date(T0), welcome_until: 1 + K.welcomeTicks, last_seen_tick: 1, last_seen_at: new Date(CUTOFF), join_name: null, join_asked_at: null });
+    const { body } = await ask('GET', '/me', { as });
+    expect(Object.keys(body).sort()).toEqual(['refused', 'view']);
+    expect(body.view.me.company).toMatchObject({ id: c.id, name: 'Late & Co' });
+    expect(body.view.me.quickStart.welcomeLeft).toBe(K.welcomeTicks);
+    expect(code(await enter(as, 'Another'))).toEqual([409, 'already_playing']);
+    expect((await tick()).joined).toEqual([]);
+    expect(faults).toEqual([]);
+  });
+
+  it('gives the same world as joining right after the week', async () => {
+    const as = await newcomer();
+    vi.setSystemTime(CUTOFF);
+    await enter(as, 'Ann & Co');
+    await tick();
+    const twin = E.newGame(1);
+    E.advanceTick(twin);
+    E.companyById(twin, (E.joinWorld(twin, { name: 'Ann & Co' }) as { companyId: string }).companyId)!.founder!.welcomeUntil = 1 + K.welcomeTicks;
+    expect(JSON.stringify(E.packState(await world()))).toBe(JSON.stringify(E.packState(twin)));
+  });
+
+  it('answers the same when asked again, and keeps the first name', async () => {
+    const as = await newcomer();
+    vi.setSystemTime(CUTOFF);
+    const all = await Promise.all([enter(as, 'First'), enter(as, 'First'), enter(as, 'Second')]);
+    for (const r of [...all, await enter(as, 'Third')]) expect([r.status, r.body]).toEqual([200, { waiting: true, name: 'First', opensAt: OPENS }]);
+    expect(await queue()).toEqual(['First']);
+    expect(code(await enter(as, ''))).toEqual([400, 'bad_name']);
+    await tick();
+    expect((await names()).slice(1)).toEqual(['First']);
+  });
+
+  it('keeps the name from every other join and rename', async () => {
+    const [old, a, b, c] = [await newcomer(), await newcomer(), await newcomer(), await newcomer()];
+    await enter(old, 'Old Hand');
+    expect((await order({ as: old }, 'renameCompany', { name: 'New Hand' })).status).toBe(200);
+    vi.setSystemTime(CUTOFF);
+    const two = await Promise.all([enter(a, 'Same Name'), enter(b, ' same name')]);
+    expect(two[0].body).toMatchObject({ waiting: true, name: 'Same Name' });
+    expect(code(two[1])).toEqual([409, 'name_taken']);
+    for (const name of ['Old Hand', 'new hand', E.nameOf(await world())]) expect(code(await enter(b, name)), name).toEqual([409, 'name_taken']);
+    expect(code(await order({ as: old }, 'renameCompany', { name: 'SAME NAME' }))).toEqual([409, 'name_taken']);
+    vi.setSystemTime(CUTOFF + 1000);
+    expect((await enter(c, 'Third')).body.waiting).toBe(true);
+    await tick();
+    expect((await names()).slice(1)).toEqual(['New Hand', 'Same Name', 'Third']);
+    expect((await enter(b, 'Old Hand')).body).toMatchObject({ name: 'Old Hand', week: 2 }); // given up by now
+  });
+
+  it('opens them by the time they asked, then by account', async () => {
+    const ids = [await newcomer(), await newcomer(), await newcomer()].sort();
+    vi.setSystemTime(CUTOFF + 1000);
+    await enter(ids[2], 'Ccc'); await enter(ids[0], 'Aaa');
+    vi.setSystemTime(CUTOFF);
+    await enter(ids[1], 'Bbb');
+    await tick();
+    expect((await names()).slice(1)).toEqual(['Bbb', 'Aaa', 'Ccc']);
+  });
+
+  it('founds exactly one company when the job dies before publishing and runs again', async () => {
+    const as = await newcomer(), before = await counts();
+    vi.setSystemTime(CUTOFF);
+    await enter(as, 'Late');
+    let founded = 0;
+    const dying: Db = { ...db, tx: (work) => db.tx((q) => work({ query: async (sql, params) => {
+      if (sql.includes("status = 'published', engine_ms")) { founded = (await q.query("select 1 from game.companies where name = 'Late'")).length; throw new Error('killed'); }
+      return q.query(sql, params);
+    } })) };
+    await expect(runTick(dying, now, { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: null })).rejects.toThrow('killed');
+    expect(founded).toBe(1); // it was written, and is gone with the rest
+    expect(await counts()).toEqual(before);
+    expect(await queue()).toEqual(['Late']);
+    expect((await enter(as, 'Late')).body.waiting).toBe(true);
+    await tick();
+    expect((await names()).slice(1)).toEqual(['Late']);
+    expect(await queue()).toEqual([]);
+    expect((await row(as)).welcome_until).toBe(1 + K.welcomeTicks);
+  });
+
+  it('waits on while a week is held, without a time', async () => {
+    const [a, b] = [await newcomer(), await newcomer()];
+    vi.setSystemTime(CUTOFF);
+    await enter(a, 'Early');
+    await db.query("update game.ticks set status = 'held' where number = 1");
+    vi.setSystemTime(T0 + 86_400_000);
+    for (const [as, name] of [[a, 'Early'], [b, 'During']]) {
+      expect((await enter(as, name)).body).toEqual({ waiting: true, name, opensAt: null });
+      expect((await ask('GET', '/me', { as })).body.joining).toEqual({ name, opensAt: null });
+    }
+    await tick();
+    expect((await names()).slice(1)).toEqual(['Early', 'During']);
+    expect(await row(a)).toMatchObject({ joined_at: new Date(T0 + 86_400_000), welcome_until: 1 + K.welcomeTicks });
+  });
+
+  it('opens at the next press who was missed by the week, under the first name', async () => {
+    const [a, b] = [await newcomer(), await newcomer()];
+    await db.query("update game.accounts set world_id = 1, join_name = 'Missed', join_asked_at = now() where id = $1", [a]);
+    expect(code(await enter(b, 'missed'))).toEqual([409, 'name_taken']);
+    expect((await enter(a, 'Other')).body).toEqual({ companyId: expect.any(String), name: 'Missed', week: 1 });
+  });
+
+  it('answers with the company when the job opens it before the answer is out', async () => {
+    const as = await newcomer();
+    vi.setSystemTime(CUTOFF);
+    let looked = 0;
+    // The look at the clock after the request is written down comes when the job has just finished.
+    const racing: Db = { ...db, query: async (sql, params) => { if (sql.includes('clock_timestamp') && !looked++) await tick(); return db.query(sql, params); } };
+    expect(await joinAccount(racing, 1, as, 'Quick', now)).toEqual({ ok: true, waiting: false, companyId: E.humansOf(await world())[1].id, name: 'Quick', week: 2 });
+  });
+
+  it('adds a number when the name is gone after all, and never stops the week', async () => {
+    const as = await newcomer(), long = 'L'.repeat(32);
+    await enter(await newcomer(), long);
+    await db.query('update game.accounts set world_id = 1, join_name = $2, join_asked_at = now() where id = $1', [as, long]);
+    await tick();
+    expect((await names()).slice(1)).toEqual([long, `${'L'.repeat(30)} 2`]);
+  });
+
+  it('is the same for an account whose old company was wiped', async () => {
+    const as = await newcomer();
+    await db.query(`update game.accounts set world_id = 1, wipe_count = 1, last_wipe_at = now(), last_wipe_tick = 0, joined_at = $2, boost_used = '{"finishNow": 1}' where id = $1`, [as, new Date(T0 - 1e9)]);
+    vi.setSystemTime(CUTOFF);
+    expect((await enter(as, 'Again')).body).toEqual({ waiting: true, name: 'Again', opensAt: OPENS });
+    await tick();
+    expect(await row(as)).toMatchObject({ wipe_count: 1, joined_at: new Date(T0 - 1e9), welcome_until: 1 + K.welcomeTicks, boost_used: {}, join_name: null });
+    expect((await ask('GET', '/me', { as })).body.view.me.company.name).toBe('Again');
+  });
+
+  it('compares names as the engine does, and no longer knows a pause', async () => {
+    const all = ['Straße', 'STRASSE', 'İzmir Co', 'izmir co', 'Σας', 'σασ', 'Cafe\u0301', 'CAFÉ', 'Ann', 'Ann B'];
+    const w = E.newGame(1);
+    for (const a of all) for (const b of all) {
+      w.name = a;
+      expect(nameKey(a) === nameKey(b), `${a} / ${b}`).toBe(/already/.test(humanNameRefusal(w, b.normalize('NFC')) ?? ''));
+    }
+    for (const at of ['../src/server', '../src/shared', '../src/db']) for (const f of readdirSync(new URL(at, import.meta.url), { recursive: true, withFileTypes: true })) {
+      if (f.isFile()) expect(readFileSync(join(f.parentPath, f.name), 'utf8'), f.name).not.toContain('joining_paused');
+    }
+  });
+});
+
+/** Against a real server: TEST_DATABASE_URL=... npx vitest run tests/join.test.ts. It must be a database for tests; the world is removed again. */
+describe.skipIf(!process.env.TEST_DATABASE_URL)('joining on a real Postgres', () => {
+  it('answers at once while the job has its transaction open, and misses nobody', async () => {
+    vi.useRealTimers();
+    const pg = openPg(process.env.TEST_DATABASE_URL!, { max: 10 }), id = randomInt(1_000_000, 2_000_000_000), people: string[] = [];
+    const stop = () => { let go!: () => void, there!: () => void; const gate = new Promise<void>((r) => { go = r; }), reached = new Promise<void>((r) => { there = r; }); return { go, reached, wait: async () => { there(); await gate; } }; };
+    const saved = stop(), publishing = stop();
+    const slow: Db = { query: pg.query, tx: (work) => pg.tx((q) => work({ query: async (sql, params) => { if (sql.includes("status = 'published', engine_ms")) await publishing.wait(); return q.query(sql, params); } })) };
+    const press = async (as: string, name: string): Promise<any> => {
+      const t = performance.now(), r = await joinAccount(pg, id, as, name);
+      expect(performance.now() - t).toBeLessThan(1000);
+      return r;
+    };
+    try {
+      await migrate(pg);
+      for (let i = 0; i < 4; i++) people.push((await pg.query<{ id: string }>('insert into game.accounts default values returning id'))[0].id);
+      const [a, b, c, d] = people;
+      await createWorld(pg, id, E.newGame(1));
+      await openFirstTick(pg, id, { cutoffAt: new Date(Date.now() - 1000), resolvesAt: new Date(Date.now() + 3000) });
+      const week = runTick(slow, now, { worldId: id, snapshotDir: dir, engineSha: 'abc', waitUntil: saved.wait });
+      await saved.reached; // the week is worked out and saved, and waits for its time
+      const two = await Promise.all([press(a, 'Same'), press(b, 'same')]);
+      expect(two.map((r) => r.waiting ?? r.code).sort()).toEqual(['name_taken', true].sort());
+      const first = two[0].ok ? a : b, second = first === a ? b : a;
+      saved.go();
+      await publishing.reached; // those who waited have their companies, unseen: their rows are locked
+      expect(await press(first, 'Other')).toMatchObject({ waiting: true });
+      expect(await press(second, 'Same')).toMatchObject({ code: 'name_taken' });
+      expect(await press(c, 'Just Missed')).toMatchObject({ waiting: true, name: 'Just Missed' });
+      publishing.go();
+      const r = await week;
+      expect(r).toMatchObject({ status: 'published', notes: [] });
+      expect(r.status === 'published' && r.joined).toHaveLength(2); // the second by the look after publishing
+      expect(await press(d, 'Afterwards')).toMatchObject({ waiting: false, week: 2 });
+      expect(E.humansOf((await loadWorld(pg, id)).state).map((x) => E.nameOf(x).toLowerCase()).slice(1)).toEqual(['same', 'just missed', 'afterwards']);
+
+      // Pressing all the time while weeks go by: everybody gets one company.
+      const many = await Promise.all(Array.from({ length: 24 }, async () => (await pg.query<{ id: string }>('insert into game.accounts default values returning id'))[0].id));
+      people.push(...many);
+      const weeks = (async () => { for (let i = 0; i < 6; i++) await runTick(pg, now, { worldId: id, snapshotDir: dir, engineSha: 'abc', waitUntil: null }); })();
+      await Promise.all(many.map(async (as, i) => { await new Promise((done) => setTimeout(done, i * 25)); expect(await joinAccount(pg, id, as, `Player ${i}`)).toMatchObject({ ok: true }); }));
+      await weeks;
+      const { state } = await loadWorld(pg, id);
+      E.assertSound(state);
+      expect(E.humansOf(state)).toHaveLength(4 + many.length);
+      expect(await pg.query('select 1 from game.accounts where world_id = $1 and (join_name is not null or founder_id is null)', [id])).toEqual([]);
+    } finally {
+      saved.go(); publishing.go();
+      await pg.query('delete from game.accounts where id = any($1::uuid[])', [people]);
+      for (const t of ['orders', 'snapshots', 'ticks', 'founders', 'companies']) await pg.query(`delete from game.${t} where world_id = $1`, [id]).catch(() => {});
+      await pg.query('delete from game.worlds where id = $1', [id]).catch((e) => { console.error(e); });
+      await pg.close();
+    }
+  }, 60_000);
 });
 
 /** Signs in as a browser does, by a code from an email. */

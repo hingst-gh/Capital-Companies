@@ -38,6 +38,31 @@ export async function markSeen(q: Queryable, id: string, at: Date): Promise<void
      from (select b.id, w.tick from game.accounts b left join game.worlds w on w.id = b.world_id where b.id = $1::uuid for update of b skip locked) s
      where a.id = s.id and (a.last_seen_at is null or a.last_seen_at <= $3 or a.last_seen_tick is distinct from s.tick)`, [id, at, new Date(+at - SEEN_EVERY_MS)]);
 }
+/** Somebody who has asked for a company that is not founded yet. */
+export interface WaitingJoin { accountId: string; name: string; askedAt: Date }
+/** Who waits for a company, in the order the companies open. With `lock`, their rows are kept until the transaction ends. */
+export const waitingJoins = (q: Queryable, worldId: number, lock = false): Promise<WaitingJoin[]> => q.query(
+  `select id as "accountId", join_name as name, join_asked_at as "askedAt" from game.accounts
+   where world_id = $1 and join_name is not null and founder_id is null order by join_asked_at, id${lock ? ' for update' : ''}`, [worldId]);
+/** The founder an account plays, and the name it waits with. It does not wait for anybody who is changing the row. */
+export async function joinStateOf(q: Queryable, id: string): Promise<{ founderId: string | null; waiting: string | null }> {
+  const [a] = await q.query<{ founderId: string | null; waiting: string | null }>('select founder_id as "founderId", join_name as waiting from game.accounts where id = $1::uuid', [id]);
+  if (!a) throw new Error(`There is no account ${id}`);
+  return a;
+}
+/** Writes down that an account waits for a company. False when it has one, or waits already. */
+export async function keepJoin(q: Queryable, worldId: number, w: WaitingJoin): Promise<boolean> {
+  return (await q.query(
+    `update game.accounts set world_id = $2, join_name = $3, join_asked_at = $4, last_seen_at = greatest(last_seen_at, $4)
+     where id = $1::uuid and founder_id is null and join_name is null returning id`, [w.accountId, worldId, w.name, w.askedAt])).length > 0;
+}
+/** Ties an account to the founder it has just been given. `at` is when the company opened, `askedAt` when its player was last surely here. */
+export async function linkFounder(q: Queryable, worldId: number, w: WaitingJoin, founder: { id: string; welcomeUntil: number }, tick: number, at: Date): Promise<void> {
+  await q.query(
+    `update game.accounts set world_id = $2, founder_id = $3, joined_at = coalesce(joined_at, $4), welcome_until = $5, boost_used = '{}',
+       last_seen_at = greatest(last_seen_at, $6), last_seen_tick = $7, away = false, join_name = null, join_asked_at = null where id = $1::uuid`,
+    [w.accountId, worldId, founder.id, at, founder.welcomeUntil, w.askedAt, tick]);
+}
 /**
  * Puts each player's record of wipes into the world as the accounts have it. The engine counts its limit from there, so what a world holds
  * from elsewhere does not matter.

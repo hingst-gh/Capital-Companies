@@ -345,7 +345,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
       const weeks = await pg.query<{ for_tick: number; status: string }>(`select for_tick, status from game.orders where world_id = $1 and type = 'setStockWeeks'`, [id]);
       expect(rush[0].status).toBe('published');
       expect(weeks).toHaveLength(20);
-      for (const w of weeks) expect(w.status === 'queued').toBe(w.for_tick === 3);
+      // All set the same thing, so the last of each week takes the place of those before it.
+      const inWeek = (n: number): string[] => weeks.filter((w) => w.for_tick === n).map((w) => w.status).sort(), last = (n: number, status: string): string[] => (n ? [status, ...Array<string>(n - 1).fill('replaced')] : []);
+      expect(inWeek(2).length + inWeek(3).length).toBe(20);
+      expect(inWeek(2)).toEqual(last(inWeek(2).length, 'applied'));
+      expect(inWeek(3)).toEqual(last(inWeek(3).length, 'queued'));
     } finally {
       await pg.query('delete from game.worlds where id = $1', [id]);
       await pg.close();

@@ -7,7 +7,7 @@ import type { Db, Queryable } from './client.ts';
 export interface TickRow { number: number; status: 'open' | 'closed' | 'published' | 'held'; cutoffAt: Date | null; resolvesAt: Date | null }
 
 /** The first number of the advisory lock that whoever changes a world holds; the second is the world's id. */
-const WORLD_LOCK = 4201;
+export const WORLD_LOCK = 4201;
 /** Takes the lock on a world until the transaction ends, after whoever has it now. */
 export async function lockWorld(q: Queryable, worldId: number): Promise<void> {
   await q.query('select pg_advisory_xact_lock($1::int, $2::int)', [WORLD_LOCK, worldId]);

@@ -58,8 +58,16 @@ settings are there, and `passkey` unless the game's address is a bare number; on
 - **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
 - `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
 
-**Waiting on the page:** `SignInSettings.tsx` was written for `google` as an address or null, and shows "linked, false" for what the server sends. It has
-no button to unlink. Nothing reads `?signin=failed` yet. Google's mark is an empty square; Google's branding rules for the button apply before launch.
+**What the page does with them.** `App.tsx` reads `?signin=` once when it opens and takes it out of the address bar (`backFromGoogle`). After `ok` it asks
+who is signed in; after `failed` the sign-in page says so, or a short message does for a player who was signed in and wanted to link. The Google row of
+the settings shows the account's own address, as only a Google account with that address gets linked by LINK. LINK is the sign-in with Google and
+nothing else: a Google account with another address leads to another account of the game, which is why the row names the one to use. UNLINK asks first.
+
+**Trying Google without Google.** `signInFrom` takes a stand-in provider (`standInProvider` in `tests/standIns.ts`). A throwaway script that starts the
+server with it, and sends the browser back to `/sign-in/google/callback` with what its `visit` gives, runs the whole way on your own machine. For
+fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` over CDP).
+
+**Still to do:** Google's mark is an empty square; Google's branding rules for the button apply before launch.
 
 ## What the owner sets up for sign-in
 

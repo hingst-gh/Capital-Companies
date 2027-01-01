@@ -482,7 +482,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] What the view still lacks: the list by screen in `docs/live-app.md`
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
-- [ ] The page's side: `google` in `GET /account` is true or false, a button to unlink, a word for `?signin=failed`, and Google's mark by its branding rules
+- [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
+- [ ] Google's mark and button by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
 - [ ] Preview windows: orders that show what they would do before they are sent

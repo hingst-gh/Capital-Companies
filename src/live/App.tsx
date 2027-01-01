@@ -5,6 +5,8 @@ import { Brief } from './Brief.tsx';
 import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
+import { backFromGoogle } from './door/auth.ts';
+import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
@@ -43,8 +45,9 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   /** Starts as a test account, or as whoever the cookie says with null. */
   const enter = (account: string | null, unknown = '') => { client.actAs(account); setDev(account); setPrefs(account ? { devAccount: account, devIn: true } : { devIn: false }); setOpen(null); setTab('brief'); store.start(unknown); };
   useEffect(() => {
-    const account = firstAccount || (prefs.devIn ? prefs.devAccount : '');
-    enter(account || null, account ? ACCOUNT_GONE : '');
+    const back = backFromGoogle(), account = firstAccount || (prefs.devIn && !back ? prefs.devAccount : '');
+    enter(account || null, account ? ACCOUNT_GONE : back === 'ok' ? COOKIE_GONE : back ? GOOGLE_FAILED : '');
+    if (back === 'failed') setToast(LINK_FAILED); // seen only by somebody who is signed in
     const look = () => { if (!document.hidden) store.poke(); else void settings.flush(); }, leave = () => void settings.flush();
     document.addEventListener('visibilitychange', look); window.addEventListener('online', look); window.addEventListener('pagehide', leave);
     return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); window.removeEventListener('pagehide', leave); };

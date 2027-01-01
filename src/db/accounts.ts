@@ -33,8 +33,10 @@ export function accountsForFounders(db: Db, worldId: number): Promise<{ id: stri
       `insert into game.accounts (world_id, founder_id) select f.world_id, f.id from game.founders f
        join game.companies c on c.world_id = f.world_id and c.id = f.company_id and c.status = 'active' where f.world_id = $1
        on conflict (world_id, founder_id) do nothing`, [worldId]);
-    return q.query(
-      `select a.id, f.company_id as "companyId" from game.accounts a join game.founders f on f.world_id = a.world_id and f.id = a.founder_id
-       where a.world_id = $1 order by a.created_at, a.id`, [worldId]);
+    return linkedAccounts(q, worldId);
   });
 }
+/** The accounts that play in a world, and which company each has. */
+export const linkedAccounts = (q: Queryable, worldId: number): Promise<{ id: string; companyId: string }[]> => q.query(
+  `select a.id, f.company_id as "companyId" from game.accounts a join game.founders f on f.world_id = a.world_id and f.id = a.founder_id
+   where a.world_id = $1 order by a.created_at, a.id`, [worldId]);

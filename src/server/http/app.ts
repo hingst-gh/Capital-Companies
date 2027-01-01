@@ -3,19 +3,28 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
-import { founderOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
+import { createAccount, founderOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
-import { cancelOrder, ordersOf, submitOrder } from '../../db/orders.ts';
+import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
 import { currentWeek } from '../../db/ticks.ts';
-import { orderType, ORDER_TYPES } from '../orders/registry.ts';
+import { cloneWorld, companyById } from '../../engine/realm.ts';
+import { catalogOf } from '../catalog.ts';
+import { joinAccount } from '../join.ts';
+import { resolveHandles } from '../orders/handles.ts';
+import { orderType, ORDER_TYPES, readArgs } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { tradeNow } from '../orders/trade.ts';
+import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
+import { companyStatements } from '../views/index.ts';
+import { DEV_HEADER, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
 import { ApiError, STATUS } from './errors.ts';
 import { LIMITS, rateLimiter } from './limits.ts';
 import type { Kind, Limits } from './limits.ts';
-import { mePages } from './me.ts';
+import { mePages, pageOf } from './me.ts';
+import type { Page } from './me.ts';
+import { reader } from './reader.ts';
 import { normalEmail } from './signIn.ts';
 import type { SignIn } from './signIn.ts';
 
@@ -28,6 +37,8 @@ export interface AppOptions {
   resolveAccount: ResolveAccount;
   /** Without it there are no routes for signing in. */
   signIn?: SignIn | null;
+  /** Whether whoever asks is believed (`signInFrom`). Only then is there a `/dev/claim`. */
+  development?: boolean;
   allowedOrigin: string | null;
   /** Where a request comes from, for limiting callers who are not signed in. */
   addressOf?: (c: Context) => string;
@@ -41,14 +52,21 @@ export interface AppOptions {
 type Vars = { Variables: { asker: Asker } };
 type Ctx = Context<Vars>;
 
-const orderView = (o: Order) => ({ id: o.seq, clientId: o.clientId, name: o.type, args: o.args, week: o.forTick, status: o.status, reason: o.reason, receivedAt: o.receivedAt.toISOString() });
+export const orderView = (o: Order) => ({ id: o.seq, clientId: o.clientId, name: o.type, args: o.args, week: o.forTick, status: o.status, reason: o.reason, receivedAt: o.receivedAt.toISOString(), ...(o.replacedBy === null ? {} : { replacedBy: o.replacedBy }) });
+/** An order as its founder sees it. `replacedBy` is there only when a newer one took its place. */
+export type OrderRow = ReturnType<typeof orderView>;
+export interface OrdersAnswer { orders: OrderRow[] }
+/** The engine's sentence on why an order would be refused as things stand. */
+export interface WouldRefuse { code: 'order_refused' | 'order_failed'; text: string }
+export interface OrderAnswer { order: OrderRow; appliesNextWeek: boolean; wouldRefuse: WouldRefuse | null; message?: string }
+export interface ClockAnswer { week: number; status: 'held' | 'open' | 'resolving'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
 const iso = (d: Date | null): string | null => d && d.toISOString();
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
 
 export function createApp(opts: AppOptions): Hono<Vars> {
-  const { db, worldId, resolveAccount, signIn, allowedOrigin, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
-  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), page = mePages(db, worldId), seen = new Map<string, number>();
+  const { db, worldId, resolveAccount, signIn, development = false, allowedOrigin, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
+  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry), page = mePages(worlds), seen = new Map<string, number>();
 
   const fail = (c: Ctx, e: ApiError): Response => {
     if (e.more.retryAfter) c.header('Retry-After', String(e.more.retryAfter));
@@ -107,9 +125,20 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return w;
   };
 
+  const sendPage = (c: Ctx, page: Page, cache: string): Response => {
+    c.header('ETag', page.etag);
+    c.header('Cache-Control', cache);
+    if (matches(c.req.header('if-none-match'), page.etag)) return c.body(null, 304);
+    c.header('Content-Type', 'application/json');
+    return c.body(page.body);
+  };
+  const ASK_EVERY_TIME = 'private, no-cache'; // to be kept, and asked about every time
+  /** The asker's company, as published and with its waiting orders. */
+  const mineOf = async (c: Ctx) => { const { companyId } = c.get('asker'), mine = companyId === null ? null : await worlds.mine(companyId); if (!mine) throw noCompany(); return mine; };
+
   app.get('/clock', signedIn('read'), async (c) => {
     const w = await week();
-    return c.json({
+    return c.json<ClockAnswer>({
       week: w.number, status: w.status === 'held' ? 'held' : w.open ? 'open' : 'resolving',
       ordersCloseAt: w.open ? iso(w.cutoffAt) : null, resolvesAt: w.status === 'held' ? null : iso(w.resolvesAt), serverTime: w.now.toISOString(),
     });
@@ -123,14 +152,22 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       seen.set(accountId, +at);
     }
     if (!mine) throw noCompany();
-    c.header('ETag', mine.etag);
-    c.header('Cache-Control', 'private, no-cache'); // to be kept, and asked about every time
-    if (matches(c.req.header('if-none-match'), mine.etag)) return c.body(null, 304);
-    c.header('Content-Type', 'application/json');
-    return c.body(mine.body);
+    return sendPage(c, mine, ASK_EVERY_TIME);
   });
 
-  app.get('/orders', signedIn('read'), async (c) => c.json({ orders: (await ordersOf(db, worldId, (await player(c)).founderId)).map(orderView) }));
+  /** The same until the game itself changes, so it is made once. A browser may use it for a day, and for a week more while it asks for a new one. */
+  let catalog: Page | null = null;
+  app.get('/catalog', signedIn('read'), async (c) => sendPage(c, catalog ??= pageOf(catalogOf((await worlds.world()).state)), 'private, max-age=86400, stale-while-revalidate=604800'));
+
+  app.get('/companies/:id/statements', signedIn('read'), async (c) => {
+    const { companyId } = await player(c), { state } = await worlds.world(), asker = companyById(state, companyId);
+    if (!asker || asker.ai) throw noCompany();
+    const r = companyStatements(state, asker, c.req.param('id'));
+    if (r.code) throw new ApiError(r.code, r.refusal);
+    return sendPage(c, pageOf(r), ASK_EVERY_TIME);
+  });
+
+  app.get('/orders', signedIn('read'), async (c) => c.json<OrdersAnswer>({ orders: (await ordersOf(db, worldId, (await player(c)).founderId)).map(orderView) }));
 
   const limitBody = bodyLimit({ maxSize: MAX_BODY, onError: () => { throw new ApiError('body_too_large', 'The request is too large'); } });
   /** What was sent, as an object. `shape` says what it should have been. */
@@ -142,6 +179,19 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) throw new ApiError('bad_request', shape);
     return sent as Record<string, unknown>;
   };
+
+  if (development && !signIn) {
+    /** For development only: gives the account in the header the world's company, and makes the account if there is none with that id. */
+    app.post('/dev/claim', async (c) => {
+      const id = c.req.header(DEV_HEADER) ?? '';
+      count(addressOf(c), 'signedOut');
+      if (!UUID.test(id)) throw new ApiError('not_signed_in', `Send an account's id as ${DEV_HEADER}`);
+      await createAccount(db, id);
+      const r = await joinAccount(db, worldId, id);
+      if (!r.ok) throw new ApiError(r.code, r.error);
+      return c.json({ accountId: id.toLowerCase(), companyId: r.companyId });
+    });
+  }
 
   if (signIn) {
     const anyone: MiddlewareHandler<Vars> = async (c, next) => { count(addressOf(c), 'signedOut'); await next(); };
@@ -186,10 +236,32 @@ export function createApp(opts: AppOptions): Hono<Vars> {
 
     if (orderType(name, registry)?.when === 'immediate') {
       count(c.get('asker').accountId, 'trade');
-      return c.json({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false });
+      return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false, wouldRefuse: null });
     }
     const done = taken(await submitOrder(db, order, now?.(), registry)), w = await week(), later = done.status === 'queued' && done.forTick > w.number;
-    return c.json({ order: orderView(done), appliesNextWeek: later, ...(later ? { message: `Orders for week ${w.number} have closed. This one applies next week, in week ${done.forTick}` } : {}) });
+    // A look ahead and no more: the order waits whatever this says, because the world may be different when the week is resolved.
+    const no = done.status === 'queued' ? (await worlds.mine(order.companyId))?.staged.refused.find((r) => r.seq === done.seq) : undefined;
+    const wouldRefuse: WouldRefuse | null = no ? { code: no.error === THREW ? 'order_failed' : 'order_refused', text: no.error } : null;
+    return c.json<OrderAnswer>({ order: orderView(done), appliesNextWeek: later, wouldRefuse, ...(later ? { message: `Orders for week ${w.number} have closed. This one applies next week, in week ${done.forTick}` } : {}) });
+  });
+
+  app.post('/preview', signedIn('read'), limitBody, async (c) => {
+    const SHAPE = 'Send "args" with either "preview" or "order", the name of one', { preview: name, order, args: sent = {} } = await sentObject(c, SHAPE), { companyId } = await player(c);
+    if ((typeof name === 'string') === (typeof order === 'string')) throw new ApiError('bad_request', SHAPE);
+    const type = typeof name === 'string' ? (Object.hasOwn(PREVIEWS, name) ? PREVIEWS[name] : undefined) : orderType(order as string, registry);
+    if (!type) throw name === undefined ? new ApiError('unknown_order', 'There is no such order') : new ApiError('unknown_preview', 'There is no such preview');
+    const read = readArgs(type, sent);
+    if (typeof read === 'string') throw new ApiError('bad_arguments', read);
+    const mine = await mineOf(c), made = await madeBefore(db, worldId, [{ type, args: read }]), staged = 'on' in type ? type.on === 'staged' : type.when === 'queued';
+    const from = staged ? mine.staged.company : mine.published, args = resolveHandles(type, read, (seq) => (staged && mine.staged.done.has(seq) ? null : made(companyId, seq)));
+    if (typeof args === 'string') return c.json({ result: { refusal: args } });
+    const copy = cloneWorld(from);
+    copy.rng = 1; // the published world knows how the next roll comes out
+    const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
+    if (wrong) throw new ApiError('bad_arguments', wrong);
+    let result: unknown;
+    try { result = 'on' in type ? runPreview(type, copy, args) : orderEffect(type, copy, args); } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
+    return c.json({ result });
   });
 
   app.delete('/orders/:id', signedIn('order'), async (c) => {

@@ -7,7 +7,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { Db, Queryable } from '../../db/client.ts';
-import { ordersFor, settleOrders } from '../../db/orders.ts';
+import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
 import { keyOf } from '../../engine/credit.ts';
@@ -92,14 +92,14 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(keyOf), tick);
     let first: typeof before | null = before;
     const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; return w; };
-    const week = await resolveWeek(load, orders, registry);
+    const week = await resolveWeek(load, orders, registry, await madeBefore(q, worldId, orders, registry));
     const engineMs = +now() - +engineStart;
     if (!week.ok) { await holdTick(q, worldId, tick, week.error); return { status: 'held', tick, error: week.error }; }
-    const { state, saved, applied, rejected, notes } = week;
+    const { state, saved, applied, rejected, created, notes } = week;
     await opts.onResolved?.(q, { state, tick, engineMs });
     await writeWorld(q, state, saved);
     await q.query('update game.worlds set engine_sha = $2 where id = $1', [worldId, opts.engineSha]);
-    await settleOrders(q, tick, applied, rejected);
+    await settleOrders(q, tick, applied, rejected, created);
     const totalMs = +now() - +start;
 
     if (waitUntil && now() < resolvesAt) await waitUntil(resolvesAt);

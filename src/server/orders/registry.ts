@@ -5,11 +5,13 @@
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
+import type { ArgsOf } from './args.ts';
+import type { Kind } from './handles.ts';
 
 /** A named value. A question mark after the name says that it can be left out. */
 type Name = string;
 /** An object of named values inside a settings object. */
-interface Group { name: Name; fields: Name[] }
+export interface Group { readonly name: Name; readonly fields: readonly Name[] }
 /** An argument sent under a name of its own: a list of objects with these fields, or one such object or null, which clears the setting. */
 interface Whole extends Group { is: 'list' | 'orNull' }
 /** One argument of the engine's function: a value by itself, a settings object that takes its fields from the order's arguments, or a `Whole`. */
@@ -20,58 +22,73 @@ export interface OrderType {
   /** `queued` orders wait for the week to be resolved; `immediate` ones happen at once: the founder's own trades, and what a company does between two weeks. */
   when: 'queued' | 'immediate';
   /** The arguments after the company, in the engine's order. */
-  args: Arg[];
+  args: readonly Arg[];
   act: (c: GameState, ...args: never[]) => string | null;
+  /**
+   * On an order that only sets something: the names of the arguments that say what is set. A new one takes the place of the one that waits for
+   * the same thing. Orders that do something (build, buy, sell, pay) never have it: two of them are two.
+   */
+  sets?: readonly string[];
+  /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is. */
+  refers?: Readonly<Record<string, Kind | ((args: Args) => Kind)>>;
 }
 export type Registry = Readonly<Record<string, OrderType>>;
 
-const queued = (act: OrderType['act'], ...args: Arg[]): OrderType => ({ when: 'queued', args, act });
-const immediate = (act: OrderType['act'], ...args: Arg[]): OrderType => ({ when: 'immediate', args, act });
+type Act = OrderType['act'];
+/** An order that remembers the type of its arguments, for `OrderArgs`. Nothing stands in `sent`. */
+type Typed<S> = OrderType & { sent?: S };
+const queued = <F extends Act, const A extends readonly Arg[]>(act: F, ...args: A): Typed<ArgsOf<F, A>> => ({ when: 'queued', args, act });
+const immediate = <F extends Act, const A extends readonly Arg[]>(act: F, ...args: A): Typed<ArgsOf<F, A>> => ({ when: 'immediate', args, act });
+/** A setting, and the arguments that say of what. */
+const setting = <T extends OrderType>(of: string[], type: T): T => ({ ...type, sets: of });
+const about = <T extends OrderType>(kind: Kind, type: T): T => ({ ...type, refers: { id: kind } });
+const ofBuilding = <T extends OrderType>(type: T): T => about('building', type);
+const onPlot = <T extends OrderType>(type: T): T => ({ ...type, refers: { plotId: 'plot' } });
 
-export const ORDER_TYPES: Registry = {
+const ORDERS = {
   // Buildings
-  build: queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?']),
-  upgrade: queued(E.upgrade, 'id'),
-  automate: queued(E.automate, 'id'),
-  addFeature: queued(E.addFeature, 'id', 'feature', 'replace?'),
-  removeFeature: queued(E.removeFeature, 'id', 'feature'),
-  divest: queued(E.divest, 'id', 'count?'),
-  configure: queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']),
-  setSoilCare: queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']),
-  prospect: queued(E.prospect, 'id', 'auto?'),
-  setPeaker: queued(E.setPeaker, 'id', 'on', 'minPrice?'),
-  setSaas: queued(E.setSaas, 'id', 'pct'),
+  build: onPlot(queued(E.build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?'])),
+  upgrade: ofBuilding(queued(E.upgrade, 'id')),
+  automate: ofBuilding(queued(E.automate, 'id')),
+  addFeature: ofBuilding(queued(E.addFeature, 'id', 'feature', 'replace?')),
+  removeFeature: ofBuilding(queued(E.removeFeature, 'id', 'feature')),
+  divest: ofBuilding(queued(E.divest, 'id', 'count?')),
+  configure: setting(['id'], ofBuilding(queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']))),
+  setSoilCare: setting(['id'], ofBuilding(queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']))),
+  prospect: ofBuilding(queued(E.prospect, 'id', 'auto?')),
+  setPeaker: setting(['id'], ofBuilding(queued(E.setPeaker, 'id', 'on', 'minPrice?'))),
+  setSaas: setting(['id'], ofBuilding(queued(E.setSaas, 'id', 'pct'))),
   // Machines
-  setMachineWant: queued(E.setMachineWant, 'id', 'want'),
-  setMachineLimits: queued(E.setMachineLimits, 'id', ['minQ?', 'maxPrice?']),
-  setReplaceBelow: queued(E.setReplaceBelow, 'id', 'q'),
-  replaceMachines: queued(E.replaceMachines, 'id', 'count'),
-  sellMachine: queued(E.sellMachine, 'id'),
+  setMachineWant: setting(['id'], ofBuilding(queued(E.setMachineWant, 'id', 'want'))),
+  setMachineLimits: setting(['id'], ofBuilding(queued(E.setMachineLimits, 'id', ['minQ?', 'maxPrice?']))),
+  setReplaceBelow: setting(['id'], ofBuilding(queued(E.setReplaceBelow, 'id', 'q'))),
+  replaceMachines: setting(['id'], ofBuilding(queued(E.replaceMachines, 'id', 'count'))),
+  sellMachine: ofBuilding(queued(E.sellMachine, 'id')),
   // Buying and selling goods
-  setCityAskOffset: queued(E.setCityAskOffset, 'product', 'city', 'offset'),
-  setAskPrice: queued(E.setAskPrice, 'product', 'price'),
-  setAskOffset: queued(E.setAskOffset, 'product', 'offset'),
-  setParWeeks: queued(E.setParWeeks, 'recipe', 'weeks'),
-  setBuyLimit: queued(E.setBuyLimit, 'recipe', 'input', ['maxPrice?', 'minQ?']),
-  setStockWeeks: queued(E.setStockWeeks, 'product', 'weeks'),
-  setShelf: queued(E.setShelf, 'good', ['markup?', 'price?']),
-  setMarketing: queued(E.setMarketing, 'good', 'weeklyCents'),
-  setDirect: queued(E.setDirect, 'good', ['on?', 'markup?']),
-  setSell: queued(E.setSell, 'product', 'sell'),
-  setAllowImport: queued(E.setAllowImport, 'product', 'allow'),
+  setCityAskOffset: setting(['product', 'city'], queued(E.setCityAskOffset, 'product', 'city', 'offset')),
+  setAskPrice: setting(['product'], queued(E.setAskPrice, 'product', 'price')),
+  setAskOffset: setting(['product'], queued(E.setAskOffset, 'product', 'offset')),
+  setParWeeks: setting(['recipe'], queued(E.setParWeeks, 'recipe', 'weeks')),
+  setBuyLimit: setting(['recipe', 'input'], queued(E.setBuyLimit, 'recipe', 'input', ['maxPrice?', 'minQ?'])),
+  setStockWeeks: setting(['product'], queued(E.setStockWeeks, 'product', 'weeks')),
+  setShelf: setting(['good'], queued(E.setShelf, 'good', ['markup?', 'price?'])),
+  setMarketing: setting(['good'], queued(E.setMarketing, 'good', 'weeklyCents')),
+  setDirect: setting(['good'], queued(E.setDirect, 'good', ['on?', 'markup?'])),
+  setSell: setting(['product'], queued(E.setSell, 'product', 'sell')),
+  setAllowImport: setting(['product'], queued(E.setAllowImport, 'product', 'allow')),
   // Land and freight
   buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?'),
-  sellPlot: queued(E.sellPlot, 'id'),
-  askForPlot: queued(E.askForPlot, 'id', 'price'),
+  sellPlot: about('plot', queued(E.sellPlot, 'id')),
+  askForPlot: setting(['id'], about('plot', queued(E.askForPlot, 'id', 'price'))),
   buyOffer: queued(E.buyOffer, 'id'),
   surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?'),
   reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }),
   takeListed: queued(E.takeListed, 'id', 'tenure?'),
-  openTerminal: queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?']),
-  expandTerminal: queued(E.expandTerminal, 'id', 'levels?', 'tenure?'),
-  closeTerminal: queued(E.closeTerminal, 'id'),
+  openTerminal: onPlot(queued(E.openTerminal, 'kind', 'city', ['levels?', 'tenure?', 'plotId?'])),
+  expandTerminal: about('terminal', queued(E.expandTerminal, 'id', 'levels?', 'tenure?')),
+  closeTerminal: about('terminal', queued(E.closeTerminal, 'id')),
   openLane: queued(E.openLane, 'mode', 'a', 'b'),
-  closeLane: queued(E.closeLane, 'id'),
+  closeLane: about('lane', queued(E.closeLane, 'id')),
   // The company's money
   borrow: queued(E.borrow, 'amount'),
   repay: queued(E.repay, 'amount'),
@@ -79,9 +96,9 @@ export const ORDER_TYPES: Registry = {
   inject: queued(E.inject, 'amount'),
   payDividend: queued(E.payDividend, 'amount'),
   issueBond: queued(E.issueBond, ['face', 'termTicks', 'couponBp', 'mode']),
-  withdrawOffer: queued(E.withdrawOffer, 'id'),
+  withdrawOffer: about('offer', queued(E.withdrawOffer, 'id')),
   callBond: queued(E.callBond, 'id'),
-  setBondOrder: queued(E.setBondOrder, { is: 'orNull', name: 'order', fields: ['minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer'] }),
+  setBondOrder: setting([], queued(E.setBondOrder, { is: 'orNull', name: 'order', fields: ['minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer'] })),
   sellHeldBond: queued(E.sellHeldBond, 'id', 'face'),
   goPublic: queued(E.goPublic, ['newShares', 'founderShares']),
   followOn: queued(E.followOn, 'n'),
@@ -89,20 +106,23 @@ export const ORDER_TYPES: Registry = {
   buyback: queued(E.buyback, 'n', 'premium?'),
   repayTakeoverLoan: queued(E.repayTakeoverLoan, 'amount'),
   // The founder and the company as a whole
-  renameCompany: queued(E.renameCompany, 'name'),
+  renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
   resetCompany: queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
   wipeAccount: queued(E.wipeAccount, ['confirmName']),
   // Between two weeks
-  finishNow: immediate(E.finishNow, ['kind', 'id', 'feature?']),
+  finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : 'building') } },
   sourceNow: immediate(E.sourceNow, ['credit?']),
   // The founder's own trades
   buyBond: immediate(E.buyBond, 'id', 'face'),
   sellBond: immediate(E.sellBond, 'id', 'face'),
   buyShares: immediate(E.buyShares, 'key', 'n', ['confirmTakeover?']),
   sellShares: immediate(E.sellShares, 'key', 'n'),
-};
+} satisfies Registry;
+export const ORDER_TYPES: Registry = ORDERS;
+/** What each order takes, by its name. Derived from the list above and the engine's own types. */
+export type OrderArgs = { [N in keyof typeof ORDERS]: (typeof ORDERS)[N] extends { sent?: infer S } ? NonNullable<S> : never };
 
 export const orderType = (name: string, registry: Registry = ORDER_TYPES): OrderType | undefined => (Object.hasOwn(registry, name) ? registry[name] : undefined);
 
@@ -114,9 +134,9 @@ const read = (from: Args, name: Name): unknown => (Object.hasOwn(from, plain(nam
  * The described arguments of an order and no others, ready to be stored. Gives a sentence instead when one is missing or is something no
  * order takes. A number too large for JSON is refused here: stored, it would turn into null, which clears a setting.
  */
-export function readArgs(type: OrderType, sent: unknown): Args | string {
+export function readArgs(type: Pick<OrderType, 'args'>, sent: unknown): Args | string {
   if (!isObject(sent)) return 'The arguments of an order come as an object';
-  const take = (from: Args, names: Name[]): Args | string => {
+  const take = (from: Args, names: readonly Name[]): Args | string => {
     const out: Args = {};
     for (const name of names) {
       const v = read(from, name);
@@ -143,8 +163,8 @@ export function readArgs(type: OrderType, sent: unknown): Args | string {
 }
 
 /** The arguments as the engine's function takes them. Reads only what is described, whatever else `args` holds. */
-export function argList(type: OrderType, args: Args): unknown[] {
-  const pick = (from: Args, fields: (Name | Group)[]): Args => {
+export function argList(type: Pick<OrderType, 'args'>, args: Args): unknown[] {
+  const pick = (from: Args, fields: readonly (Name | Group)[]): Args => {
     const out: Args = {};
     for (const f of fields) {
       const name = typeof f === 'string' ? f : f.name, v = read(from, name);
@@ -158,6 +178,18 @@ export function argList(type: OrderType, args: Args): unknown[] {
     const v = read(args, a.name), one = (x: unknown): unknown => (isObject(x) ? pick(x, a.fields) : x);
     return Array.isArray(v) ? v.map(one) : one(v);
   });
+}
+
+/**
+ * The setting an order is for, as text, or null for an order that does something. What can be left out of a setting
+ * then stays as it is, so the fields that are given are part of it: an order for the staff does not replace one for the pay.
+ */
+export function replaceKey(name: string, type: OrderType, args: Args): string | null {
+  // `prospect` with `auto` is a switch; without it, it orders a search.
+  const of = type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
+  if (!of) return null;
+  const fields = type.args.flatMap((a) => (Array.isArray(a) ? a.map((f) => plain(typeof f === 'string' ? f : f.name)) : typeof a === 'string' && a.endsWith('?') ? [plain(a)] : [])).filter((f) => args[f] !== undefined);
+  return JSON.stringify([name, ...of.map((a) => args[a]), ...fields]);
 }
 
 /** Does what an order of this type says. The company's world may be half changed when it throws. */

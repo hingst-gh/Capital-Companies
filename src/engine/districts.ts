@@ -11,7 +11,7 @@ import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, roundUnits, useFa
 import { TRANSPORT } from '../data/transport.ts';
 import type { TerminalKind } from '../data/transport.ts';
 import { isCoastal, terminalLevels, terminalUnits, terminalsOf } from './routes.ts';
-import { computersOf, worldOf } from './realm.ts';
+import { computersOf, humansOf, worldOf } from './realm.ts';
 import type { Facility, GameState, LandHolding, Tenure } from './state.ts';
 
 /** A fixed number from 0 to 1 for a city and a purpose. It comes from the city itself, so new realms and old saves agree. */
@@ -177,13 +177,14 @@ export function trafficIn(recipe: ProductId, district?: DistrictId): number {
 }
 
 /** Counts the land every company in the realm uses. Computer-run blocks stand in their home district. */
-export function recountLand(s: GameState): void {
+export function recountLand(any: GameState): void {
+  const w = worldOf(any), s = w as GameState;
   ensureDistricts(s);
   const cities = s.cities ?? [];
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = 0;
   const add = (city: number, id: DistrictId, units: number): void => { const d = cities[city]?.districts?.[id]; if (d) d.used += units; };
-  for (const h of holdingsOf(s)) add(h.city, h.land.district, h.land.owned + h.land.rented);
-  for (const r of computersOf(s)) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
+  for (const c of humansOf(w)) for (const h of holdingsOf(c)) add(h.city, h.land.district, h.land.owned + h.land.rented);
+  for (const r of computersOf(w)) for (const f of r.facilities) add(f.city ?? 0, homeDistrict(f.recipe), blockUnits(f));
   for (const t of s.haul?.terminals ?? []) if (!t.land) add(t.city, TRANSPORT.terminals[t.kind].district, terminalUnits(t.kind, terminalLevels(t)));
   for (const c of cities) for (const d of Object.values(c.districts!)) d.used = roundUnits(d.used);
 }
@@ -200,7 +201,7 @@ export function terminalRent(s: GameState, kind: TerminalKind, levels: number, c
   return (terminalUnits(kind, levels) * landPrice(s, city, TRANSPORT.terminals[kind].district) * LAND.rentYield) / K.ticksPerYear;
 }
 
-/** Publishes next week's land prices, part of the way to what today's use asks for (all of the way with `settle`), and reprices the player's leases. */
+/** Publishes next week's land prices, part of the way to what today's use asks for (all of the way with `settle`), and reprices the players' leases. */
 export function publishLand(s: GameState, opts: { settle?: boolean } = {}): void {
   s.cities?.forEach((c, city) => {
     for (const [id, d] of Object.entries(c.districts ?? {}) as [DistrictId, District][]) {
@@ -208,9 +209,9 @@ export function publishLand(s: GameState, opts: { settle?: boolean } = {}): void
       d.price = opts.settle ? target : Math.round(d.price + LAND.smooth * (target - d.price));
     }
   });
-  for (const { city, land } of holdingsOf(s)) {
+  for (const c of humansOf(s)) for (const { city, land } of holdingsOf(c)) {
     if (land.rented <= 0) continue;
-    const fair = quoteLand(s, city, land.district, land.rented, 0).rent;
+    const fair = quoteLand(c, city, land.district, land.rented, 0).rent;
     // A landlord can raise the rent only a little each week; it falls at once.
     land.rent = land.rent > 0 ? Math.min(fair, Math.floor(land.rent * (1 + LAND.rentRiseCap))) : fair;
   }

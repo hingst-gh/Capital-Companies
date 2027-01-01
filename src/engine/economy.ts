@@ -22,7 +22,7 @@ import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewKept, crewOf, staffPctOf } from './company.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf } from './realm.ts';
+import { companiesOf, humansOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 
 type Tier3 = [number, number, number];
@@ -35,7 +35,7 @@ export interface CityEconomy {
   wage: Tier3;
   /** Share of each tier's shopping it could not do here lately (missing or priced out of reach), smoothed. */
   basketGap?: Tier3;
-  /** The player's Employees, by the tier of the work. */
+  /** Employees of the companies people run, by the tier of the work. */
   playerJobs: Tier3;
   /** People working for any company (player and computer-run), by the tier they were hired from. */
   companyJobs: Tier3;
@@ -196,10 +196,11 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const mine = all.flatMap((c) => c.facilities.filter((f) => (f.city ?? 0) === city.id));
     const playerWant: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
-    for (const f of s.facilities) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
+    const people = humansOf(s), theirs = new Set(people.map(keyOf));
+    for (const f of people.flatMap((c) => c.facilities)) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
     // Ports and airfields that companies run hire general labor.
     const docks = (s.haul?.terminals ?? []).filter((t) => t.city === city.id);
-    for (const t of docks) { want[0] += terminalCrew(t); if (t.owner === keyOf(s)) playerWant[0] += terminalCrew(t); }
+    for (const t of docks) { want[0] += terminalCrew(t); if (theirs.has(t.owner)) playerWant[0] += terminalCrew(t); }
     const gov = city.people.map((p) => Math.floor(p * K.governmentShare)) as Tier3;
     const other = (s.otherJobs?.[city.id] ?? city.people.map((p) => Math.floor(p * K.otherEmployersShare))) as Tier3;
     const spare = city.people.map((p, k) => p - gov[k] - other[k]) as Tier3;

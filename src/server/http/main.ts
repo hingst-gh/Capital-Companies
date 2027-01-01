@@ -7,7 +7,7 @@
  */
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { accountsForFounders } from '../../db/accounts.ts';
+import { linkedAccounts } from '../../db/accounts.ts';
 import { openDb } from '../../db/client.ts';
 import { clientAddress } from './address.ts';
 import { createApp } from './app.ts';
@@ -24,7 +24,11 @@ try {
   if (!ready.ok) throw new Error('The database is not up to date. Run: npm run db:migrate');
   const [world] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
   if (!world) throw new Error(`There is no world ${worldId}. Make one: npm run tick -- --new --now`);
-  if (signIn.development) for (const a of await accountsForFounders(db, worldId)) console.log(`Development sign-in for company "${a.companyId}": ${DEV_HEADER}: ${a.id}`);
+  if (signIn.development) {
+    const accounts = await linkedAccounts(db, worldId);
+    for (const a of accounts) console.log(`Development sign-in for company "${a.companyId}": ${DEV_HEADER}: ${a.id}`);
+    if (!accounts.length) console.log(`Nobody plays this world yet. Make up a UUID, send it as the header ${DEV_HEADER}, and POST /dev/claim gives it the company`);
+  }
 } catch (e) { await db.close(); fail((e as Error).message); }
 
 const app = createApp({ db, worldId, allowedOrigin, ...signIn.connect(db, worldId), addressOf: (c) => clientAddress(getConnInfo(c).remote.address, c.req.header('x-forwarded-for'), trustedProxies) });

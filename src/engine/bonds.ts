@@ -14,7 +14,7 @@ import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom } fr
 import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
-import { companyById, computersOf, nameOfId, worldOf } from './realm.ts';
+import { companyById, computersOf, humansOf, nameOfId, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { badChoice, badFields } from './validate.ts';
 
@@ -31,6 +31,23 @@ export const bondsIssuedBy = (book: CapitalBook, key: string): Bond[] => book.bo
 export const companyOf = (s: GameState, key: string): GameState | undefined => companyById(worldOf(s), key);
 export function portfolioOf(s: GameState): Portfolio {
   return (s.personal.portfolio ??= { shares: {}, bonds: {}, bought: 0, sold: 0, coupons: 0, dividends: 0, gains: 0, ownSales: 0 });
+}
+
+/** What the founder of a company holds themselves: thousandths of a share of another company, or cents of a bond's face. */
+export const sharesHeldBy = (c: GameState, key: string): number => c.personal.portfolio?.shares[key]?.n ?? 0;
+export const bondsHeldBy = (c: GameState, id: number): number => c.personal.portfolio?.bonds[id]?.face ?? 0;
+/** A founder, named by the company they run, and what they hold of something. */
+export interface Stake { c: GameState; n: number }
+const stakes = (s: GameState, held: (c: GameState) => number): Stake[] => humansOf(worldOf(s)).map((c) => ({ c, n: held(c) })).filter((x) => x.n > 0);
+/** Every founder who holds shares of another person's or a computer-run company, or a bond, in the order of the realm. Together they hold its `held.personal`. */
+export const shareholders = (s: GameState, key: string): Stake[] => stakes(s, (c) => sharesHeldBy(c, key));
+export const bondholders = (s: GameState, id: number): Stake[] => stakes(s, (c) => bondsHeldBy(c, id));
+/** Shares an amount out by what each holds, to the last cent: everyone's part is rounded down, and the odd cents go one each from the first on. */
+export function splitAmong(amount: number, holders: Stake[]): number[] {
+  const all = holders.reduce((a, x) => a + x.n, 0), parts = holders.map((x) => shareOf(amount, x.n, all));
+  let odd = all > 0 ? amount - parts.reduce((a, b) => a + b, 0) : 0;
+  holders.forEach((x, i) => { if (odd > 0 && BigInt(parts[i]) * BigInt(all) < BigInt(amount) * BigInt(x.n)) { parts[i]++; odd--; } });
+  return parts;
 }
 
 // --- price ----------------------------------------------------------------------------------
@@ -97,7 +114,7 @@ export function recoveryShare(c: GameState): number {
 }
 
 // --- money to holders ----------------------------------------------------------------------------
-/** Splits a payment by face between the founder, companies and the pool, which gets the odd cents. `closes` ends the issue; `principal` is then all that comes back for the face. */
+/** Splits a payment by face between founders, companies and the pool, which gets the odd cents. `closes` ends the issue; `principal` is then all that comes back for the face. */
 function payHolders(book: CapitalBook, b: Bond, interest: number, principal: number, closes: CapitalBook['closed'][number]['how'] | null, tick: number, lossFace = 0): void {
   const coupon = shareOf(interest, b.held.personal, b.face), back = shareOf(principal, b.held.personal, b.face);
   let toPool = interest - coupon + (principal - back);
@@ -117,11 +134,10 @@ function payHolders(book: CapitalBook, b: Bond, interest: number, principal: num
   book.closed.push({ id: b.id, issuer: b.issuer, how: closes, tick, lossFace });
   if (book.closed.length > F.closedKept) book.closed.splice(0, book.closed.length - F.closedKept);
 }
-/** Pays the founder and companies what bonds brought in. One company's books close without sight of another's, so payments wait here. `s` is the realm. */
+/** Pays founders and companies what bonds brought in. One company's books close without sight of another's, so payments wait here. What founders get of a bond waits in one sum and is shared out by what each holds. */
 export function settleDues(s: GameState): void {
   const book = s.capital;
   if (!book?.dues.length) return;
-  const p = portfolioOf(s);
   for (const d of book.dues) {
     if (d.to !== undefined) {
       const c = companyOf(s, d.to)!, cost = d.closes ? c.bondsOwned![d.bond].cost : 0, gain = d.principal - cost;
@@ -135,13 +151,17 @@ export function settleDues(s: GameState): void {
       c.tax.ytdPretax += d.coupon + gain;
       continue;
     }
-    s.personal.cash += d.coupon + d.principal;
+    const holders = bondholders(s, d.bond), coupons = splitAmong(d.coupon, holders), principals = splitAmong(d.principal, holders);
     book.personalDue -= d.coupon + d.principal;
-    p.coupons += d.coupon;
-    if (!d.closes) continue;
-    p.sold += d.principal;
-    p.gains += d.principal - (p.bonds[d.bond]?.cost ?? 0);
-    delete p.bonds[d.bond];
+    holders.forEach(({ c }, i) => {
+      const p = portfolioOf(c);
+      c.personal.cash += coupons[i] + principals[i];
+      p.coupons += coupons[i];
+      if (!d.closes) return;
+      p.sold += principals[i];
+      p.gains += principals[i] - p.bonds[d.bond].cost;
+      delete p.bonds[d.bond];
+    });
   }
   book.dues = [];
 }
@@ -287,20 +307,20 @@ export function callQuote(s: GameState, id: number): { principal: number; intere
   return { principal: b.face, interest: b.accrued, premium, total: b.face + b.accrued + premium };
 }
 /** Repays a whole issue early. It is the only way a company can retire its own bonds. */
-export function callBond(s: GameState, id: number, realm = s): string | null {
+export function callBond(s: GameState, id: number): string | null {
   const q = callQuote(s, id);
   if (!q) return 'No such bond';
   const book = s.capital!, b = book.bonds.find((x) => x.id === id)!;
   if (!payFromFunds(s, q.interest, q.principal, q.premium)) return `Not enough cash or credit: needs ${usd(q.total)}`;
   s.tax.ytdPretax -= q.premium;
   payHolders(book, b, q.interest, q.principal + q.premium, 'called', s.tick);
-  settleDues(realm);
+  settleDues(s);
   if (s.credit?.missed && !bondsIssuedBy(book, keyOf(s)).some((x) => x.overdue > 0 || s.tick >= x.matures)) delete s.credit.missed;
   return null;
 }
 
-/** Pays bondholders from what is left in a wound-up company, all in the same proportion, and writes off the rest. `founder` holds the founder's own bonds. */
-export function settleBonds(s: GameState, founder: GameState = s): void {
+/** Pays bondholders from what is left in a wound-up company, all in the same proportion, and writes off the rest. */
+export function settleBonds(s: GameState): void {
   const book = s.capital, l = s.ledger;
   if (!book || !l.bonds) return;
   const mine = bondsIssuedBy(book, keyOf(s)), owed = -(l.bonds + l.bondInterest), pot = Math.min(owed, Math.max(0, l.cash));
@@ -316,7 +336,7 @@ export function settleBonds(s: GameState, founder: GameState = s): void {
     if (loss) post(l, { bonds: b.face - principal, bondInterest: b.accrued - interest, disposal: -loss });
     payHolders(book, b, interest, principal, loss ? 'defaulted' : 'repaid', s.tick, b.face - principal);
   });
-  settleDues(founder);
+  settleDues(s);
 }
 
 /** Why a payment to owners would break a promise to bondholders or to the government, or null. `drawn` is the part of it that would first be drawn on the credit line. */
@@ -370,7 +390,7 @@ export interface BondView {
   issued: number; matures: number; weeksLeft: number; accrued: number; overdue: number;
   /** Middle price per $100 of face, and the yearly yield it gives. */
   price: number; yieldBp: number;
-  /** Face held by investors, which is what the founder can buy, and by the founder. */
+  /** Face held by investors, which is what the founder can buy, and by the founder who looks. */
   pool: number; mine: number;
 }
 function viewOf(s: GameState, b: Bond): BondView {
@@ -378,7 +398,7 @@ function viewOf(s: GameState, b: Bond): BondView {
   return {
     id: b.id, issuer: b.issuer, name: `${b.issuer === keyOf(s) ? 'Your company' : nameOfId(worldOf(s), b.issuer)} ${(b.couponBp / 100).toFixed(2)}%`, grade, gradeName: GRADE_NAMES[grade],
     couponBp: b.couponBp, face: b.face, issued: b.issued, matures: b.matures, weeksLeft, accrued: b.accrued, overdue: b.overdue,
-    price: price * 100, yieldBp: weeksLeft > 0 ? yieldAt(b.couponBp, weeksLeft, price) : 0, pool: b.held.pool, mine: b.held.personal,
+    price: price * 100, yieldBp: weeksLeft > 0 ? yieldAt(b.couponBp, weeksLeft, price) : 0, pool: b.held.pool, mine: bondsHeldBy(s, b.id),
   };
 }
 export const bondsOf = (s: GameState, key = keyOf(s)): BondView[] => (s.capital ? bondsIssuedBy(s.capital, key).map((b) => viewOf(s, b)) : []);

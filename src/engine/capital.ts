@@ -8,13 +8,13 @@
 import { K } from '../data/constants.ts';
 import { CCC, D, F, SHARE } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
-import { midPrice, poolAssets, portfolioOf, rivalIssues, settleDues } from './bonds.ts';
+import { bondsHeldBy, midPrice, poolAssets, portfolioOf, rivalIssues, settleDues, sharesHeldBy } from './bonds.ts';
 import { portfolioWorth } from './brokerage.ts';
 import { creditAssets, creditAvailable, setPortfolioWorth } from './company.ts';
 import { computerRun, keyOf, newCreditFile, rerate } from './credit.ts';
 import { ACCOUNTS, assertBalanced } from './ledger.ts';
 import { ownersOff, payOwners } from './owners.ts';
-import { companiesOf } from './realm.ts';
+import { companiesOf, humansOf, worldOf } from './realm.ts';
 import { windUpRival } from './insolvency.ts';
 import { lendsTo, markBonds, settleOffers, withdrawComputerOffers } from './offers.ts';
 import { ensureListings, fadePressure, repriceAll, rivalPayouts } from './shares.ts';
@@ -30,7 +30,7 @@ export interface Bond {
   /** Unpaid interest, cents, and the part of it that was due and not paid. */
   accrued: number; overdue: number;
   /** Face by holder; sums to `face`. */
-  held: { pool: number; personal: number; /** Players' companies, by key. Absent when none hold it. */ companies?: Record<string, number> };
+  held: { pool: number; /** All founders together: each one's part is in their own portfolio. */ personal: number; /** Players' companies, by key. Absent when none hold it. */ companies?: Record<string, number> };
   poolCost: number; pressure: number;
   /** The issuer's rating and the price per cent of face, before trading, as of the last week. */
   grade?: Grade; mark?: number;
@@ -49,7 +49,7 @@ export interface Listing {
   /** In thousandths of a share, like every count here. */
   shares: number;
   /** Sums to `shares`. */
-  held: { founder: number; pool: number; personal: number; /** Held by other players' own accounts. Absent while the realm has one player. */ others?: number };
+  held: { founder: number; pool: number; /** All other founders together: each one's part is in their own portfolio. */ personal: number; /** Held by people outside this realm. Absent while nobody does. */ others?: number };
   poolCost: number; pressure: number;
   /** Published equity value in cents, and price per whole share in cents. */
   fair: number; mid: number;
@@ -70,13 +70,13 @@ export interface CapitalBook {
   offers?: BondOffer[]; nextOfferId?: number;
   closed: { id: number; issuer: string; how: 'repaid' | 'called' | 'defaulted'; tick: number; lossFace: number }[];
   listings: Listing[];
-  /** Cash paid to other players' own accounts, which this realm does not hold. Absent while there are none. */
+  /** Cash paid to people outside this realm, which it does not hold. Absent while there are none. */
   others?: number;
   /** Every takeover so far. */
   takeovers?: TakeoverRecord[];
-  /** Cash owed to the founder inside a tick, and the bond payments it is made of; 0 and empty outside it. */
+  /** Cash owed to founders inside a tick, and the bond payments it is made of; 0 and empty outside it. */
   personalDue: number;
-  /** `to` is the company that is paid; without it, the founder. */ dues: { bond: number; coupon: number; principal: number; closes: boolean; to?: string }[];
+  /** `to` is the company that is paid; without it, the founders who hold the bond. */ dues: { bond: number; coupon: number; principal: number; closes: boolean; to?: string }[];
 }
 /** The founder's own securities. */
 export interface Portfolio {
@@ -94,12 +94,13 @@ const weekSaving = (s: GameState): number => (s.econ ?? []).reduce((a, e) => a +
 /** Gives every company in the realm whatever capital records it lacks. Safe to call at any time. */
 export function ensureCapital(s: GameState): void {
   setPortfolioWorth(portfolioWorth);
-  for (const c of companiesOf(s)) {
+  const companies = companiesOf(worldOf(s));
+  for (const c of companies) {
     c.credit ??= newCreditFile(c.tick);
     if (ACCOUNTS.some((a) => c.ledger[a] === undefined))
       for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) for (const a of ACCOUNTS) l[a] ??= 0;
   }
-  portfolioOf(s);
+  for (const c of humansOf(worldOf(s))) portfolioOf(c);
   // A save on its way through its upgrades (migrate.ts) gets a book and listings only after the last one: made now, they would be in
   // today's shape, and a later upgrade would convert them as if they were in the old one.
   const old = (s.schema ?? 0) < SAVE_SCHEMA;
@@ -110,7 +111,7 @@ export function ensureCapital(s: GameState): void {
       bonds: [], nextBondId: 1, closed: [], listings: [], personalDue: 0, dues: [],
     };
   }
-  for (const r of companiesOf(s)) r.capital = s.capital;
+  for (const r of companies) r.capital = s.capital;
   if (!old) ensureListings(s);
 }
 
@@ -154,7 +155,7 @@ export function defaultCheck(c: GameState, tick: number): boolean {
   return false;
 }
 
-/** Warns the player while a bond that falls due within a quarter is not covered. */
+/** Warns a player while a bond that falls due within a quarter is not covered. */
 function warnMaturities(s: GameState): void {
   for (const b of s.capital!.bonds) {
     const left = b.matures - s.tick;
@@ -163,7 +164,7 @@ function warnMaturities(s: GameState): void {
   }
 }
 
-/** One week of capital markets, after every company has closed its books. The order is fixed: see the plan, section 7. `windUpPlayer` resets a failed player company. */
+/** One week of capital markets, after every company has closed its books. The order is fixed: see the plan, section 7. `windUpPlayer` resets a failed company of a player. */
 export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameState) => void): void {
   const companies = companiesOf(s), book = s.capital;
   settleDues(s);
@@ -175,7 +176,7 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
   if (tick % K.ticksPerMonth === 0) for (const c of companies) rerate(c, tick);
   for (const c of companies) {
     if (!defaultCheck(c, tick)) continue;
-    if (c.ai) { if (book) windUpRival(s, c, tick); } else windUpPlayer?.(s);
+    if (c.ai) { if (book) windUpRival(s, c, tick); } else windUpPlayer?.(c);
   }
   if (book) {
     markBonds(s);
@@ -189,24 +190,23 @@ export function capitalStep(s: GameState, tick: number, windUpPlayer?: (s: GameS
     }
     repriceAll(s, tick);
     book.pool.weekLeft = Math.floor(F.poolWeeklyShare * book.pool.cash);
-    warnMaturities(s);
+    for (const c of humansOf(s)) warnMaturities(c);
   }
   const rank = { bad: 0, warn: 1, info: 2 };
-  s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
+  for (const c of humansOf(s)) c.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   if (F.checks) assertCapitalConserved(s);
 }
 
-/** Throws unless every bond, the pool, the founder's portfolio and every ledger agree to the cent. */
+/** Throws unless every bond, the pool, every founder's portfolio and every ledger agree to the cent. */
 export function assertCapitalConserved(s: GameState): void {
   const fail = (what: string): never => { throw new Error(`Capital book, week ${s.tick}: ${what}`); };
   const whole = (n: number) => Number.isSafeInteger(n) && n >= 0;
-  const companies = companiesOf(s), book = s.capital;
+  const companies = companiesOf(s), founders = humansOf(s), book = s.capital;
   for (const c of companies) assertBalanced(c.ledger);
   if (ownersOff(s)) fail(`the purse of company owners in city ${ownersOff(s)} does not add up`);
   if (!book) return;
   const face = new Map<string, number>(), accrued = new Map<string, number>();
   let costs = 0;
-  const p = s.personal.portfolio;
   for (const b of book.bonds) {
     if (![b.face, b.accrued, b.overdue, b.held.pool, b.held.personal, b.poolCost].every(whole)) fail(`bond ${b.id} has a bad amount`);
     const lent = Object.entries(b.held.companies ?? {});
@@ -218,7 +218,7 @@ export function assertCapitalConserved(s: GameState): void {
     }
     if (b.held.pool + b.held.personal + lent.reduce((a, [, n]) => a + n, 0) !== b.face) fail(`bond ${b.id} is not fully held`);
     if (b.overdue > b.accrued) fail(`bond ${b.id} has more overdue than owed`);
-    if ((p?.bonds[b.id]?.face ?? 0) !== b.held.personal) fail(`the founder's holding of bond ${b.id} differs`);
+    if (founders.reduce((a, c) => a + bondsHeldBy(c, b.id), 0) !== b.held.personal) fail(`founders' holding of bond ${b.id} differs`);
     face.set(b.issuer, (face.get(b.issuer) ?? 0) + b.face);
     accrued.set(b.issuer, (accrued.get(b.issuer) ?? 0) + b.accrued);
     costs += b.poolCost;
@@ -248,19 +248,25 @@ export function assertCapitalConserved(s: GameState): void {
     if (x.held.founder + x.held.pool + x.held.personal + others !== x.shares) fail(`the shares of ${x.key} are not fully held`);
     if (!x.public && x.held.pool + x.held.personal + others > 0) fail(`${x.key} is private and has outside shareholders`);
     if (x.held.founder > 0 && computerRun(companies.find((c) => keyOf(c) === x.key)!)) fail(`${x.key} is held by the wrong founder`);
-    if (x.held.personal > F.controlShare * x.shares) fail(`${x.key} has a majority holder who has not taken it over`);
-    if ((p?.shares[x.key]?.n ?? 0) !== x.held.personal) fail(`the founder's holding of ${x.key} differs`);
+    if (founders.some((c) => sharesHeldBy(c, x.key) > F.controlShare * x.shares)) fail(`${x.key} has a majority holder who has not taken it over`);
+    if (founders.reduce((a, c) => a + sharesHeldBy(c, x.key), 0) !== x.held.personal) fail(`founders' holding of ${x.key} differs`);
     costs += x.poolCost;
   }
   const { pool } = book;
   if (![pool.cash, pool.contributed, pool.distributed, pool.weekLeft].every(whole)) fail('the pool has a bad amount');
   if (pool.cash + costs !== pool.contributed - pool.distributed + pool.income) fail(`the pool is off by ${pool.cash + costs - (pool.contributed - pool.distributed + pool.income)}`);
-  if (book.personalDue !== 0 || book.dues.length) fail('money owed to the founder was not paid');
-  if (p) {
+  if (book.personalDue !== 0 || book.dues.length) fail('money owed to founders was not paid');
+  for (const c of founders) {
+    const p = c.personal.portfolio, who = c.founder?.id ?? keyOf(c);
+    if (!p) continue;
+    if (c.personal.cash < 0) fail(`founder ${who} has less than no cash`);
+    if (sharesHeldBy(c, keyOf(c))) fail(`founder ${who} holds shares of their own company twice`);
+    for (const h of Object.values(p.shares)) if (!whole(h.n) || h.n === 0 || !whole(h.cost)) fail(`founder ${who} has a bad share holding`);
+    for (const h of Object.values(p.bonds)) if (!whole(h.face) || h.face === 0 || !whole(h.cost)) fail(`founder ${who} has a bad bond holding`);
     const held = [...Object.values(p.bonds), ...Object.values(p.shares)].reduce((a, x) => a + x.cost, 0);
-    if (held !== p.bought - p.sold + p.gains) fail('the founder\'s portfolio does not add up');
-    for (const id of Object.keys(p.bonds)) if (!book.bonds.some((b) => b.id === Number(id))) fail(`the founder holds bond ${id}, which no longer exists`);
-    for (const key of Object.keys(p.shares)) if (!names.has(key)) fail(`the founder holds shares of ${key}, which no longer exists`);
+    if (held !== p.bought - p.sold + p.gains) fail(`the portfolio of founder ${who} does not add up`);
+    for (const id of Object.keys(p.bonds)) if (!book.bonds.some((b) => b.id === Number(id))) fail(`founder ${who} holds bond ${id}, which no longer exists`);
+    for (const key of Object.keys(p.shares)) if (!names.has(key)) fail(`founder ${who} holds shares of ${key}, which no longer exists`);
   }
 }
 

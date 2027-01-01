@@ -11,7 +11,7 @@ import type { GameState } from './state.ts';
 import { buyDepth, householdDemand, sellDepth } from './economy.ts';
 import { GOVERNMENT_SUPPLIED } from '../data/government.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { companiesOf, computersOf, hasComputers, worldOf } from './realm.ts';
+import { companiesOf, computersOf, hasComputers, humansOf, worldOf } from './realm.ts';
 
 export function macroWave(tick: number): number {
   return Math.sin((2 * Math.PI * tick) / K.macroPeriodTicks);
@@ -74,7 +74,7 @@ export function refreshPrices(s: GameState): void {
   for (const id of ALL_PRODUCT_IDS) {
     let sold = 0, bought = 0;
     // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
-    for (const c of [s]) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought; } }
+    for (const c of humansOf(s)) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought; } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
     const joint = companies.length > 1 && !!s.offered;
     if (joint && s.realmMakers?.[id]) {

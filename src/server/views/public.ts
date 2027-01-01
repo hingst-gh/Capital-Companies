@@ -38,15 +38,27 @@ function mostOf<T extends string | number>(c: GameState, of: (f: GameState['faci
 /** The last month end others may see the books of. */
 const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
 /**
- * Its part, from 0 to 1, of the money all companies together took for each product in the last closed month, by the closes alone. Only what
- * it sold is listed. Null until it has closed a month. A company that has ended since is in nobody's sum.
+ * Its part, from 0 to 1, of the money all companies together took for each product in the month that closed at `end`, by the closes alone. Only
+ * what it sold is listed. Null when it has not closed that month. A company that has ended since is in nobody's sum. The same by units comes
+ * from the engine (`companyShares`, `marketShares`), as on the sandbox's screens.
  */
-function marketShareOf(c: GameState): Partial<Record<ProductId, number>> | null {
-  const end = booksEnd(c), salesOf = (x: GameState) => x.history.find((h) => h.tick === end)?.sales, mine = salesOf(c);
+function marketShareOf(c: GameState, end: number): Partial<Record<ProductId, number>> | null {
+  const salesOf = (x: GameState) => x.history.find((h) => h.tick === end)?.sales, mine = salesOf(c);
   if (!mine) return null;
   const all = E.companiesOf(E.worldOf(c)).map(salesOf), out: Partial<Record<ProductId, number>> = {};
   for (const id of ALL_PRODUCT_IDS) if (mine[id]?.revenue) out[id] = mine[id].revenue / all.reduce((a, x) => a + (x?.[id]?.revenue ?? 0), 0);
   return out;
+}
+/** The engine gives units as of the last month end, so they wait with everything else when other companies' books are shown later. */
+const unitsShown = (): boolean => OTHER_BOOKS.monthsLate === 0;
+function unitSharesOf(c: GameState) {
+  const v = unitsShown() ? E.companyShares(c, E.keyOf(c)) : null;
+  return v && Object.fromEntries(v.rows.map((r) => [r.product, pick(r, 'share', 'was')]));
+}
+/** Who sold a product in the last closed month, the largest first, and all of it together, in milli-units. `was` is the share the month before, `avgPrice` what a unit went for. */
+function soldOf(w: World, id: ProductId) {
+  const v = unitsShown() ? E.marketShares(host(w), id) : null;
+  return v && { toTick: v.toTick, units: num(v.rows.reduce((a, r) => a + r.units, 0)), rows: v.rows.map((r) => ({ company: { id: r.key, name: r.name }, ...pick(r, 'units', 'share', 'was', 'avgPrice') })) };
 }
 /** A company's main figures. Its shares and their price are today's, as on the board; all else is as of a closed month. */
 function summaryOf(c: GameState) {
@@ -70,7 +82,10 @@ export function companyView(c: GameState) {
     industry: show('industry', () => mostOf(c, (f) => RECIPES[f.recipe].domain)),
     mainCity: show('mainCity', () => mostOf(c, (f) => f.city ?? 0)),
     ageWeeks: show('age', () => num(E.weeksOnBooks(c))),
-    marketShare: show('marketShare', () => marketShareOf(c)),
+    /** By the money taken in the last closed month, and in the one before; then by units. */
+    marketShare: show('marketShare', () => marketShareOf(c, booksEnd(c))),
+    marketShareBefore: show('marketShare', () => marketShareOf(c, booksEnd(c) - TICKS.month)),
+    unitShare: show('marketShare', () => unitSharesOf(c)),
     summary: summaryShown(listed) ? summaryOf(c) : null,
   };
 }
@@ -81,12 +96,14 @@ export function companyView(c: GameState) {
 export function companyStatements(w: World, asker: GameState, companyId: string) {
   if (asker.ai || !E.companiesOf(w).includes(asker)) throw new Error('Only a person in this world can ask for statements');
   const c = E.companyById(w, companyId);
-  if (!c) return { refusal: 'There is no such company' };
-  if (!statementsShown(E.isPublic(c))) return { refusal: 'A private company does not publish its statements' };
+  if (!c) return { refusal: 'There is no such company', code: 'no_such_company' as const };
+  if (!statementsShown(E.isPublic(c))) return { refusal: 'A private company does not publish its statements', code: 'statements_private' as const };
   const end = booksEnd(c), statements: Partial<Record<Period, ReturnType<typeof closedStatements>>> = {};
   for (const period of OTHER_BOOKS.periods) statements[period] = closedStatements(c, period, end);
   return { company: refTo(c), toTick: end, statements };
 }
+
+export type StatementsRefusal = NonNullable<ReturnType<typeof companyStatements>['code']>;
 
 // --- markets --------------------------------------------------------------------------------
 /** Weeks until a computer-run company starts to make what none makes yet; null when one does, or before anyone has sold it. */
@@ -105,6 +122,7 @@ export function marketView(w: World) {
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
       volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),
+      lastMonth: allowed('marketShare', false) ? soldOf(w, id) : null,
       computerMakers: rivalIn(w, id),
       sellers: isConsumerProduct(id) ? sellers.filter((c) => (c.flows[id]?.sold ?? 0) > 0 && allowed('householdPrice', E.isPublic(c))).map((c) => ({ ...refTo(c), price: num(c.flows[id]!.avgPrice) })) : [],
     }])),

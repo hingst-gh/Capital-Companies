@@ -13,7 +13,7 @@ import { K } from '../data/constants.ts';
 import { BBB, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
-import { companyOf } from './bonds.ts';
+import { companyOf, sharesHeldBy } from './bonds.ts';
 import { countOf } from './company.ts';
 import { computerRun, keyOf, weeksOnBooks } from './credit.ts';
 import { dateOf } from './ledger.ts';
@@ -135,7 +135,7 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
   const books = booksOf(c, x.shares), worthless = equityValue(c, x) <= 0, mid = worthless ? 0 : perShare(fairValue(c, x), x.shares) * (1 + x.pressure), ago = x.history.find((h) => h.tick === s.tick - MONTH)?.mid || null;
   const worth = (price: number | null) => ((price ?? 0) * x.shares) / SHARE, scale = books ? YEAR_MONTHS / books.monthsCovered : 0, base = books && (books.priorYear ?? books.year);
   const yieldAt = (f: Flows | null, price: number | null) => f && over(f.dividends, worth(price)), earningsAt = (f: Flows | null, price: number | null) => (f && price ? over(worth(price), f.netIncome * scale) : null);
-  const grades = c.credit?.history ?? [], was = grades.filter((h) => h.tick <= s.tick - MONTH).at(-1), mine = c === s ? x.held.founder : x.held.personal;
+  const grades = c.credit?.history ?? [], was = grades.filter((h) => h.tick <= s.tick - MONTH).at(-1), mine = c === s ? x.held.founder : sharesHeldBy(s, x.key);
   return {
     ...who, shares: x.shares, books,
     market: {

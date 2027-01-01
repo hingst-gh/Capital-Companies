@@ -10,6 +10,7 @@ import type { NewOrder, Order, Taken } from '../src/db/orders.ts';
 import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { handleOf } from '../src/server/orders/handles.ts';
 import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { fresh, named, NOT_ORDERS, ORDERS } from './orderCases.ts';
@@ -106,7 +107,7 @@ describe('sending an order', () => {
     const o = order('build', { recipe: 'F18', city: 0, tenure: 'rent', forced: true });
     expect(taken(await submitOrder(db, o, BEFORE))).toEqual({
       seq: 1, worldId: 1, founderId: founder, companyId: you, clientId: o.clientId, forTick: 1, type: 'build', args: { recipe: 'F18', city: 0, tenure: 'rent' },
-      source: 'player', status: 'queued', reason: null, receivedAt: BEFORE, appliedTick: null,
+      source: 'player', status: 'queued', reason: null, receivedAt: BEFORE, appliedTick: null, replacedBy: null,
     });
   });
 
@@ -195,6 +196,8 @@ describe('the staged view', () => {
     expect(E.renameCompany(direct, 'Later Name')).toBeNull();
     const view = await stagedView(db, state, { worldId: 1, companyId: you });
     expect(view.refused).toEqual([{ seq: no.seq, type: 'borrow', error: why }]);
+    // The building that is only ordered goes by a handle, so the company's own count does not move.
+    direct.facilities.at(-1)!.id = handleOf(1); direct.nextFacilityId = state.nextFacilityId;
     expect(view.company).toEqual(direct);
     expect(state).toEqual(before);
     expect(await db.query("select 1 from game.orders where status = 'queued'")).toHaveLength(3);

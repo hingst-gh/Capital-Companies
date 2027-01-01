@@ -402,7 +402,7 @@ export interface GameState {
   owners?: OwnerCity[];
   /** Set on computer-run companies. */
   ai?: { domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
-  /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
+  /** The other companies in the realm: the computer-run ones, and those of other people, which have no `ai`. They live inside the first player's state and share its cities and markets. */
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */
   /** The going shelf price of each household good at standard quality, averaged from what stores and makers actually charged. */
@@ -512,10 +512,10 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
 }
 /**
  * Puts a new founder behind an empty company: beginner's skills, the starting money in their own pocket (`personal.cash`), the founding
- * deposit out of it, and the first days' boost. A new game and a complete wipe both start here.
+ * deposit out of it, and the first days' boost. A new game, a joiner and a complete wipe all start here.
  */
-export function startFounder(s: GameState, opts: { injection?: number; expertise?: number; spans?: number } = {}): void {
-  s.founder = newFounder(takeFounderId(worldOf(s)));
+export function startFounder(s: GameState, opts: { injection?: number; expertise?: number; spans?: number; /** Somebody who already has an id. */ founder?: Founder } = {}): void {
+  s.founder = opts.founder ?? newFounder(takeFounderId(worldOf(s)));
   s.founder.welcomeUntil = s.tick + K.welcomeTicks;
   s.founder.run.startTick = s.tick;
   s.account ??= { wipes: 0 };

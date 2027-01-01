@@ -5,7 +5,9 @@ import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
 import { companyById } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
-import { applyOrder } from '../orders/registry.ts';
+import { noting, resolveHandles } from '../orders/handles.ts';
+import type { Made } from '../orders/handles.ts';
+import { applyOrder, orderType } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 
 /** How many orders are looked for one by one when the engine refuses a week. With more, all players' orders are left out: each search resolves the week about ten times. */
@@ -15,9 +17,9 @@ export const ALL_LEFT_OUT = 'The week could not be resolved with the orders it h
 
 interface Loaded { state: GameState; saved: SavedWorld }
 export type Resolved =
-  | { ok: true; state: GameState; saved: SavedWorld; applied: number[]; rejected: { seq: number; reason: string }[]; /** For the owner: what went wrong on the way. */ notes: string[] }
+  | { ok: true; state: GameState; saved: SavedWorld; applied: number[]; rejected: { seq: number; reason: string }[]; /** What each order made. */ created: Map<number, Made>; /** For the owner: what went wrong on the way. */ notes: string[] }
   | { ok: false; error: string };
-type Attempt = { ok: true; state: GameState; saved: SavedWorld; refused: Map<number, string> } | { ok: false; error: string; /** The order that threw. Without it, the engine refused the week. */ threw?: number };
+type Attempt = { ok: true; state: GameState; saved: SavedWorld; refused: Map<number, string>; created: Map<number, Made> } | { ok: false; error: string; /** The order that threw. Without it, the engine refused the week. */ threw?: number };
 
 /** The orders as they are carried out: those of the system, then each company's own in turn. Another company starts each week, so that being first brings nobody an edge. */
 export function inTurn(orders: Order[], companies: string[], tick: number): Order[] {
@@ -28,19 +30,21 @@ export function inTurn(orders: Order[], companies: string[], tick: number): Orde
 
 /**
  * Carries out the orders, which come in their turn, and resolves the week. `load` gives the world fresh from its rows each time: an order that throws may have left the state half changed, and a week always starts
- * from rows, so that it can be run again and give the same.
+ * from rows, so that it can be run again and give the same. `madeBefore` says what an order of an earlier week made, for those that refer to it.
  */
-export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], registry: Registry): Promise<Resolved> {
+export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], registry: Registry, madeBefore: (companyId: string, seq: number) => Made | undefined = () => undefined): Promise<Resolved> {
   const attempt = async (list: Order[]): Promise<Attempt> => {
-    const { state, saved } = await load(), refused = new Map<number, string>();
+    const { state, saved } = await load(), refused = new Map<number, string>(), created = new Map<number, Made>(), owner = new Map(list.map((o) => [o.seq, o.companyId]));
     for (const o of list) {
       try {
-        const error = applyOrder(companyById(state, o.companyId), o, registry);
-        if (error !== null) refused.set(o.seq, error);
+        const args = resolveHandles(orderType(o.type, registry), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
+        const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, registry));
+        const error = c ? noting(c, made, apply) : apply();
+        if (error !== null) refused.set(o.seq, error); else created.set(o.seq, made);
       } catch (e) { return { ok: false, threw: o.seq, error: e instanceof Error ? e.message : String(e) }; }
     }
     const r = tryAdvanceTick(state);
-    return r.ok ? { ok: true, state: r.state, saved, refused } : r;
+    return r.ok ? { ok: true, state: r.state, saved, refused, created } : r;
   };
 
   const out = new Map<number, string>(), notes: string[] = [];
@@ -54,7 +58,7 @@ export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], 
     const all = await attempt(live);
     if (all.ok) {
       const rejected = new Map([...out, ...all.refused]);
-      return { ok: true, state: all.state, saved: all.saved, notes, applied: live.filter((o) => !rejected.has(o.seq)).map((o) => o.seq), rejected: [...rejected].map(([seq, reason]) => ({ seq, reason })) };
+      return { ok: true, state: all.state, saved: all.saved, created: all.created, notes, applied: live.filter((o) => !rejected.has(o.seq)).map((o) => o.seq), rejected: [...rejected].map(([seq, reason]) => ({ seq, reason })) };
     }
     if (all.threw !== undefined) { leaveOut(live.find((o) => o.seq === all.threw)!, THREW, all.error); continue; }
     // The engine refused the week. The system's orders stay in; if it fails with those alone, no player is to blame.

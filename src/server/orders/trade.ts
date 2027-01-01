@@ -1,11 +1,12 @@
 /** The orders the registry marks `immediate`, which happen at once: the founder's own trades, Source Now and Finish now. */
 import type { Db, Queryable } from '../../db/client.ts';
-import { admitOrder, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
+import { admitOrder, madeBefore, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
 import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';
 import { currentWeek, keepWeek, lockWorld } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
 import { companyById } from '../../engine/realm.ts';
 import { assertSound } from '../../engine/guard.ts';
+import { resolveHandles } from './handles.ts';
 import { carryOut, ORDER_TYPES } from './registry.ts';
 import type { Registry } from './registry.ts';
 
@@ -40,8 +41,11 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
 
     const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);
     if (!company || company.ai) return refuse('not_your_company', 'This is not your company');
+    // The building may have been ordered last week and still go by its handle on the player's screen.
+    const made = await madeBefore(q, o.worldId, [{ type: read.type, args: read.args }]), args = resolveHandles(read.type, read.args, (seq) => made(o.companyId, seq));
+    if (typeof args === 'string') return refuse('order_refused', args);
     try {
-      const error = carryOut(read.type, company, read.args);
+      const error = carryOut(read.type, company, args);
       if (error !== null) return refuse('order_refused', error);
       assertSound(state);
     } catch (cause) { return refuse('order_failed', THREW, { cause }); }

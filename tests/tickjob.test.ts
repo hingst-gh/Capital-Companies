@@ -90,7 +90,9 @@ describe('a week', () => {
     await lite.exec('delete from game.worlds');
     await createWorld(db, 1, s);
     await openFirstTick(db, 1, { cutoffAt: new Date(T0 - LEAD), resolvesAt: new Date(T0) });
-    const no = await send('renameCompany', { name: 'second STREET' }), yes = await send('renameCompany', { name: 'Third Street' });
+    const no = await send('renameCompany', { name: 'second STREET' });
+    await db.query('update game.orders set replace_key = null'); // or the next name would take its place
+    const yes = await send('renameCompany', { name: 'Third Street' });
     const r = published(await run());
     expect([r.applied, r.rejected]).toEqual([[yes], [{ seq: no, reason: 'Another company already has this name' }]]);
     expect(E.humansOf(await world()).map(E.nameOf)).toEqual(['Third Street', 'Second Street']);
@@ -155,6 +157,7 @@ describe('whose turn it is', () => {
 
   it('orders of the system go before those that came in earlier', async () => {
     await send('renameCompany', { name: 'By Player' });
+    await db.query('update game.orders set replace_key = null');
     const second = await send('renameCompany', { name: 'By System' });
     await db.query("update game.orders set source = 'system' where seq = $1", [second]);
     await run();

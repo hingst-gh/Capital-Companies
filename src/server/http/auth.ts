@@ -11,12 +11,12 @@ import type { SignIn } from './signIn.ts';
 /** `companyId` is null for a person who has no company in this world. `cookies` are `Set-Cookie` lines to send along with the answer. */
 export interface Asker { accountId: string; companyId: string | null; cookies?: string[] }
 export type ResolveAccount = (request: Request) => Promise<Asker | null>;
-/** `signIn` is null when there is nothing to sign in to: development sign-in. */
-export interface Connected { resolveAccount: ResolveAccount; signIn: SignIn | null }
+/** `signIn` is null when there is nothing to sign in to: development sign-in, which `development` stands for. */
+export interface Connected { resolveAccount: ResolveAccount; signIn: SignIn | null; development: boolean }
 
 /** Names the account that is asking, for development. Whoever sends it is believed. */
 export const DEV_HEADER = 'x-dev-account';
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isLoopback = (host: string): boolean => ['127.0.0.1', '::1', 'localhost'].includes(host);
 
 /**
@@ -30,7 +30,7 @@ export function signInFrom(env: Env, sendEmail?: SendEmail): { development: bool
     return {
       development: true,
       connect: (db, worldId) => ({
-        signIn: null,
+        signIn: null, development: true,
         resolveAccount: async (request) => {
           const id = request.headers.get(DEV_HEADER);
           return id && UUID.test(id) ? (await accountById(db, id, worldId)) ?? null : null;
@@ -49,7 +49,7 @@ export function signInFrom(env: Env, sendEmail?: SendEmail): { development: bool
     connect: (db, worldId) => {
       const signIn = emailSignIn(db, { secret, origin, sendEmail: send });
       return {
-        signIn,
+        signIn, development: false,
         resolveAccount: async (request) => {
           const who = await signIn.who(request), account = who && (await accountById(db, who.accountId, worldId));
           return account ? { ...account, cookies: who.cookies } : null;

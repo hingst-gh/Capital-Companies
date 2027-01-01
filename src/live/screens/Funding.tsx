@@ -16,7 +16,9 @@ type Borrowed = FundingView['borrowed'][number];
 const NAMES: Record<Borrowed['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', absenceLoan: 'Government absence loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
 const years = (weeks: number): string => `${one(weeks / YEAR_WEEKS).replace('.0', '')} years`;
 const nameOf = (r: Borrowed): string => (r.kind === 'bond' ? `Bond, ${years(r.term ?? 0)}` : NAMES[r.kind]);
-const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : r.kind === 'absenceLoan' ? 'paid from profit' : 'repaid weekly';
+const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : r.kind === 'absenceLoan' ? 'interest + profit share' : 'repaid weekly';
+/** The government loan ends when it is paid off, whenever that is, so no week and no number of payments is named. */
+const leftOf = (r: Borrowed) => (r.kind === 'absenceLoan' ? { text: <span style={{ whiteSpace: 'normal' }}>no end date</span> } : r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft));
 /** The week of the next payment on the government loan, and its part of the profit. While the company is frozen only the notice's figures know when it goes on; the part is told only as long as those are there. */
 function absenceTerms(v: PlayerView, next: number): { week: number; share: number | null } {
   const g = v.me.company.govLoan as { firstPaymentWeek?: number; /** Not on every server yet. */ profitShare?: number } | null | undefined;
@@ -44,7 +46,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(v, r) > 1 ? `in ${weeksTo(v, r)} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(v, r) > 1 ? `in ${weeksTo(v, r)} wk` : 'each wk' } : '–', leftOf(r)]} />)}
       </Table>
       <TightSec title="Credit for automations" right="for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>

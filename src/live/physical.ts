@@ -15,8 +15,18 @@ type Site = Me['facilities'][number];
 type Load = Me['company']['load'];
 export type Tenure = 'buy' | 'rent';
 const weeks = (n: number | undefined): string => (n === undefined ? GAP : many(n, 'week'));
-/** The load after something is built comes with no preview. */
-const loadRow = (l: Load): Item => row('Complexity load', GAP, { from: `${count(l.total)} of ${one(l.cap)}` });
+type After = NonNullable<Figures<'build'>['complexity']>;
+const load = (n: number | null): string => (n === null ? GAP : one(n).replace(/\.0$/, ''));
+/** The load once what is built is open with its whole crew. `c` is null where the server cannot tell, and undefined from a server that never does: then only today's load is known. */
+const loadRows = (c: After | null | undefined, now: Load): Item[] => (c ? [
+  row('Complexity load afterwards', `${load(c.after)} of ${load(c.limit)}`, { tone: c.over ? 'bad' : undefined }), row('Admin drag', pct(c.dragAfter), { from: pct(c.dragBefore), tone: (c.dragAfter ?? 0) > (c.dragBefore ?? 0) ? (c.over ? 'bad' : 'amber') : 'good' }),
+  row('Admin cost a week', usd(c.adminAfter), { from: usd(c.adminBefore) }),
+] : [row('Complexity load', GAP, { from: `${count(now.total)} of ${one(now.cap)}` })]);
+/** The warning that something takes the company past what its founder can run. It can be ordered all the same. */
+export const overLimit = (c: After | null | undefined): Item[] => (!c?.over ? [] : [{
+  note: (c.before ?? 0) > (c.limit ?? 0) ? 'The company is past its limit, and this takes it further.' : 'This takes the company past its limit.', bad: true,
+  text: `Its complexity load would be ${load(c.after)}, and ${load(c.limit)} is the most it can run well. Admin drag goes from ${pct(c.dragBefore)} to ${pct(c.dragAfter)} of all wages, and work takes longer. You can still go ahead.`,
+}]);
 /** Land that stays empty. Nothing when the world has no such rule. */
 const emptyRow = (left?: number | null): Item | null => { const R = rules()?.land, n = left ?? R?.idleWeeks; return R?.useIt && n !== undefined ? row('Left empty, it goes back to the city in', many(n, 'week'), { tone: 'amber' }) : null; };
 
@@ -26,7 +36,7 @@ export const supplyTone = (room: number | null): string => (room === null ? '' :
 export const returnTone = (x: number | null): string => (x === null ? '' : x > 0.15 ? 'good' : x < 0 ? 'bad' : '');
 export function buildStrip(p: Figures<'build'> | null): Cell4[] {
   const e = p?.estimate, tone = returnTone(e?.roic ?? null);
-  return [['Paid now', of(p, (x) => x.payNow, money), p && (p.landNow ?? 0) > 0 ? 'with land' : 'building'], ['Takes', of(rules(), (r) => r.buildings.buildWeeks, (n) => `${n} wk`), 'to build'], ['Profit', of(p, (x) => x.estimate.afterTax, money), 'a week'], ['Return', of(p, (x) => x.estimate.roic, pct), 'a year', '', tone]];
+  return [['Paid now', of(p, (x) => x.payNow, money), p && (p.landNow ?? 0) > 0 ? 'with land' : 'building'], ['Takes', of(rules(), (r) => p?.weeks ?? r.buildings.buildWeeks, (n) => `${n} wk`), 'to build'], ['Profit', of(p, (x) => x.estimate.afterTax, money), 'a week'], ['Return', of(p, (x) => x.estimate.roic, pct), 'a year', '', tone]];
 }
 /** What it makes, and with how many people. */
 export function makesText(recipe: string): string {
@@ -57,23 +67,25 @@ export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o:
     row(o.tenure === 'rent' ? 'Land' : 'Land, paid now', o.tenure === 'rent' && !(p?.landNow) ? 'rented' : of(p, (x) => x.landNow, usd)), row('Paid now, in all', of(p, (x) => x.payNow, usd), { kind: 'b' }), ...moneyRows(m, o.credit),
     e && (e.stock ?? 0) > 0 && row('Goods on the shelves, bought as it opens', usd(e.stock)),
     x && row(`Machines, expected: ${count(x.normal)} × ${productName(x.product)}${e ? ` at Q${count(e.machineQ)}` : ''}`, of(e, (x) => x.machines, usd)),
-    x ? you(o.equip ? "The machines are ordered with it, on top of the price of the building. They are bought at a week's close once it is open, or sooner with Source Now. Their number, quality and most paid can be changed on the building's page."
+    x ? you(o.equip ? "The machines are ordered right after the building, on top of its price. They are bought at a week's close once it is open, or sooner with Source Now. Their number, quality and most paid can be changed on the building's page."
       : "It goes up without machines and makes nothing until you set, on the building's page, how many it should hold.") : p && you('A farm runs on its land and has no machines to buy or repair.'),
-    row('Opens', of(rules(), (r) => r.buildings.buildWeeks, (n) => `${many(n, 'week')} after work starts`)), loadRow(o.load),
+    row('Opens', of(rules(), (r) => p?.weeks ?? r.buildings.buildWeeks, (n) => `${many(n, 'week')} after work starts`)), ...loadRows(p?.complexity, o.load),
   );
 }
 
 // --- what is done to a building -------------------------------------------------------------
-export const expandLines = (p: OrderEffect | null, f: Site, credit: number, load: Load): Item[] => list(
-  row('Level', String(f.level + 1), { from: String(f.level), tone: 'good' }), row('Price, with the land it takes', of(f.costs, (c) => c.upgrade, usd), { kind: 'b' }), ...moneyRows(p, credit),
-  row('Weeks it takes', GAP), loadRow(load),
+/** `p` is null on a server without this preview, `m` is what the order does to the money. */
+export const expandLines = (p: Figures<'expand'> | null, m: OrderEffect | null, f: Site, credit: number, load: Load): Item[] => list(
+  ...overLimit(p?.complexity),
+  row('Level', String(f.level + 1), { from: String(f.level), tone: 'good' }), row('Price, with the land it takes', p ? usd(p.cost) : of(f.costs, (c) => c.upgrade, usd), { kind: 'b' }), ...moneyRows(m, credit),
+  row('Weeks it takes', p ? weeks(p.weeks) : GAP), ...loadRows(p?.complexity, load),
   you('The building closes for the work and makes nothing until it reopens. A larger one needs more machines and people to fill it: set the machines on this page.'),
 );
-export const automateLines = (p: OrderEffect | null, f: Site, credit: number): Item[] => {
+export const automateLines = (p: Figures<'automate'> | null, m: OrderEffect | null, f: Site, credit: number, load: Load): Item[] => {
   const R = rules()?.buildings;
   return list(
-    row('Automation', `${(f.automation ?? 0) + 1}${R ? ` of ${R.automationMaxLevel}` : ''}`, { from: String(f.automation ?? 0), tone: 'good' }), R && !f.upgrades.some((x) => x.id === 'controlStation') && row('Work hours a unit takes', `${clean(pct(-R.automationHoursCut))}`, { tone: 'good' }),
-    row('Price', of(f.costs, (c) => c.automate, usd), { kind: 'b' }), ...moneyRows(p, credit), row('Weeks it takes', GAP), you('The building closes for the work and makes nothing until it reopens.'),
+    ...overLimit(p?.complexity), row('Automation', `${(f.automation ?? 0) + 1}${R ? ` of ${R.automationMaxLevel}` : ''}`, { from: String(f.automation ?? 0), tone: 'good' }), R && !f.upgrades.some((x) => x.id === 'controlStation') && row('Work hours a unit takes', `${clean(pct(-R.automationHoursCut))}`, { tone: 'good' }),
+    row('Price', p ? usd(p.cost) : of(f.costs, (c) => c.automate, usd), { kind: 'b' }), ...moneyRows(m, credit), row('Weeks it takes', p ? weeks(p.weeks) : GAP), ...(p ? loadRows(p.complexity, load) : []), you('The building closes for the work and makes nothing until it reopens.'),
   );
 };
 /** `out` is the upgrade that makes room for it. */
@@ -111,6 +123,9 @@ export const searchLines = (p: OrderEffect | null, f: Site, credit: number, usua
 export function surveyStrip(p: Figures<'survey'> | null, plots: number): Cell4[] {
   return [['Costs', of(p, (x) => x.cost, money), many(plots, 'plot')], ['Takes', of(p, (x) => x.weeks, (n) => `${n} wk`), 'to finish'], ['Grade', of(p, (x) => x.grade[1], (n) => `to ${pct(n, 0)}`), of(p, (x) => x.grade[0], (n) => `from ${pct(n, 0)}`)], ['Land', of(p, (x) => x.land.units, area), 'units a find']];
 }
+/** What a larger round would cost. `next` is the price of one plot more, null at the most; a server that leaves it out was asked for the whole of the larger round, `all`. */
+export const morePlots = (plots: number, most: number, next: number | null | undefined, all: number | null, current: boolean): string => (plots >= most || next === null ? `${many(Math.min(plots, most), 'plot')} at most`
+  : `each extra one is dearer · ${next === undefined ? `${many(plots + 1, 'plot')} cost ${usd(all)} in all` : `one more costs ${current ? usd(next) : GAP}`}`);
 /** `outlook`: what searches of this mineral find in the whole realm today, and `climate` that of the city. */
 export function surveyLines(p: Figures<'survey'> | null, product: string, plots: number, climate: string | null, credit: number, outlook?: { size: number | null; grade: number | null }): Item[] {
   const crop = productOf(product)?.building.crop, big = rules()?.land.bigFind;
@@ -168,13 +183,13 @@ export const landLines = (p: Figures<'land'> | null, m: OrderEffect | null, tenu
 // --- freight --------------------------------------------------------------------------------
 export const laneLines = (p: Figures<'lane'> | null, m: OrderEffect | null, mode: 'sea' | 'air', level: number, credit: number): Item[] => list(
   row('Size of the lane', `level ${level + 1}`, level > 0 ? { from: `level ${level}`, tone: 'good' } : {}), row('Distance', of(p, (x) => x.km, (n) => `${count(n)} km`)), row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, credit),
-  row('One level carries, a week', of(p, (x) => x.capacity, usd)), row("Fees this route's traffic would pay a week", of(p, (x) => x.traffic, usd)), row('Room all carriers have on it', of(p, (x) => x.room, usd)), row('Price against a truck', of(p, (x) => x.priceRatio, (n) => pct(n, 0))), row('Fees you can expect', GAP),
+  row('One level carries, a week', of(p, (x) => x.capacity, usd)), row("Fees this lane's traffic would pay a week", of(p, (x) => x.traffic, usd), { kind: 'b' }), row('Room all carriers have on it', of(p, (x) => x.room, usd)), row('Price against a truck', of(p, (x) => x.priceRatio, (n) => pct(n, 0))),
   you(`${mode === 'sea' ? 'Sea pays on long hauls and for bulk goods.' : 'Air pays for small goods and not for bulk.'} A lane carries whatever shippers send on it, for a fee. What it carries is not yours to choose.`),
 );
 /** `level` is what we have there, 0 for a new one. */
 export const terminalLines = (p: Figures<'terminal'> | null, m: OrderEffect | null, o: { level: number; levels: number; tenure: Tenure; district: string; credit: number }): Item[] => list(
   row('Levels', String(o.level + o.levels), o.level > 0 ? { from: String(o.level), tone: 'good' } : {}), row('Works', of(p, (x) => x.works, usd)), row(`Land${p ? `, ${area(p.landUnits)} units` : ''}${o.district ? ` of ${o.district}` : ''}`, o.tenure === 'buy' ? of(p, (x) => x.land, usd) : of(p, (x) => x.rent, (n) => `${usd(n)} a week`)),
-  row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', o.level > 0 ? GAP : weeks(rules()?.buildings.buildWeeks)),
+  row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', weeks((p as { weeks?: number } | null)?.weeks ?? (o.level > 0 ? undefined : rules()?.buildings.buildWeeks))),
   row('New levels can handle, a week', of(p, (x) => x.capacity, usd)), row("Handling the city's lanes bring, a week", of(p, (x) => x.traffic, usd)), row('Room of companies there, or being built', of(p, (x) => x.companyRoom, usd)), row("The city's own room", of(p, (x) => x.publicRoom, usd)), row('Crew', of(p, (x) => x.crew, count)),
   row('Expected use of the new levels', GAP), row('Profit after tax, a week', GAP), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
 );

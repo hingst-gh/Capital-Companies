@@ -2,7 +2,7 @@
 import { rules } from '../catalog.ts';
 import { SettingsNote, Step, Switch } from '../controls.tsx';
 import { clean, count, pct, price, qty, usd } from '../format.ts';
-import { SETTINGS } from '../setting.ts';
+import { SETTINGS, chosen } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Sec } from '../ui.tsx';
 import { Window } from '../window.tsx';
@@ -28,7 +28,7 @@ export function AskRow({ v, id }: { v: PlayerView; id: string }) {
         <>our price {price(g.price)} · mkt {price(m?.price ?? null)}</>,
         <>{made ? `Q${count(made)} · ` : ''}sold {qty(w?.sold ?? 0)} of {qty(w?.produced ?? 0)} made{cost ? ` · cost ${price(cost)}` : ''}</>,
       ]} />
-      <Step v={v} of={SETTINGS.askFixed(id)} name="Fixed price" label={`${productOf(id)} fixed price`} step={priceStep(going)} min={1} none="off" start={g.price} clear="follow market" typed={100} show={price} notes={[fixed === null ? 'off: our price follows the going price by the percent above' : 'holds whatever the market does']} />
+      <Step v={v} of={SETTINGS.askFixed(id)} name="Fixed price" label={`${productOf(id)} fixed price`} step={priceStep(going)} none="off" start={g.price} clear="follow market" typed={100} show={price} notes={[fixed === null ? 'off: our price follows the going price by the percent above' : 'holds whatever the market does']} />
       {fixed === null && cities.map(([city, here]) => {
         const at = Number(city), waiting = p.pendingCityOffset[city], own = waiting !== undefined ? waiting : p.cityOffset[city] ?? null;
         return <Step key={city} v={v} of={SETTINGS.askInCity(id, at)} name={cityOf(v, at)} label={`${productOf(id)} ask in ${cityOf(v, at)}`} step={0.01} none={over(set)} start={set} clear="same as company" faint={own === null} show={over} notes={[<>our price there {price(here)} · going {price(m?.cityPrices?.[at] ?? null)}{own === null ? ' · same as company' : ''}</>]} />;
@@ -64,7 +64,7 @@ export function SalesByPrice({ v, id }: { v: PlayerView; id: string }) {
 /** How many weeks of output we let pile up unsold. */
 export function StockRow({ v, id, name = productOf(id) }: { v: PlayerView; id: string; name?: string }) {
   const g = goodsOf(v, id), weeks = g?.settings.stockWeeks ?? rules()?.selling.stockWeeks, room = v.me.facilities.filter((f) => f.recipe === id).reduce((a, f) => a + (f.ground?.capacity ?? 0), 0);
-  return <Step v={v} of={SETTINGS.stockWeeks(id)} name={name} label={`Unsold ${productOf(id)} to hold`} step={1} min={0} show={(x) => `${x} wk`} notes={[`in stock ${qty(g?.stock?.qty ?? 0)}${weeks === undefined || room <= 0 ? '' : ` · stops at ${qty(weeks * room)} unsold`}`]} />;
+  return <Step v={v} of={SETTINGS.stockWeeks(id)} name={name} label={`Unsold ${productOf(id)} to hold`} step={1} show={(x) => `${x} wk`} notes={[`in stock ${qty(g?.stock?.qty ?? 0)}${weeks === undefined || room <= 0 ? '' : ` · stops at ${qty(weeks * room)} unsold`}`]} />;
 }
 
 const landed = (o: Offer): number => o.unit + o.freight;
@@ -74,7 +74,7 @@ export const topOffer = (offers: Offer[]): number | null => { const top = offers
 export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; building: string; input: string; onClose: () => void }) {
   const mine = v.me.buying.find((b) => b.building === building), i = mine?.inputs.find((x) => x.product === input);
   if (!mine || !i) return null;
-  const ok = i.offers.filter((o) => o.inReach), q = graded(input), need = i.need ?? 0, name = productOf(building), good = productOf(input), best = ok.length ? Math.min(...ok.map(landed)) : 0, dearest = topOffer(i.offers);
+  const ok = i.offers.filter((o) => o.inReach), q = graded(input), need = i.need ?? 0, name = productOf(building), good = productOf(input), best = ok.length ? Math.min(...ok.map(landed)) : 0, dearest = topOffer(i.offers), most = chosen(v, SETTINGS.maxPrice(building, input)) ?? null;
   const read = need === 0 ? 'This building is not running yet, so nothing is being bought.' : ok.length === 0 ? `Nothing on offer passes these limits. ${name} will run short of ${good}.`
     : `${ok.length} of ${i.offers.length} offers ${ok.length === 1 ? 'is' : 'are'} in reach, from ${price(best)} delivered. We need ${qty(need)} a week.`;
   return (
@@ -86,11 +86,11 @@ export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; buil
       <p className="sub" style={{ fontSize: 12, margin: '0 0 6px' }}>Delivered to {cityOf(v, mine.deliveredTo)}. We pay the freight from where each seller makes it, so a nearer seller can beat a cheaper one. Limits apply to the delivered price.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={i.offers} maxPrice={i.maxPrice} q={q} /></div>
       <div className="rows" style={{ margin: '0 -12px' }}>
-        <Step v={v} of={SETTINGS.maxPrice(building, input)} name="Max price" notes={['skip any offer above this']} step={priceStep(dearest)} min={1} none="any" start={dearest} clear="no limit" typed={100} show={price} />
+        <Step v={v} of={SETTINGS.maxPrice(building, input)} name="Max price" notes={['skip any offer above this']} step={priceStep(dearest)} none="any" start={dearest} clear="no limit" typed={100} show={price} />
         {q && <Step v={v} of={SETTINGS.minQuality(building, input)} name="Min Q" notes={['skip any offer below this']} step={5} none="any" start={5} offAt={0} show={(x) => `Q${count(x)}`} />}
         {goodsOf(v, input) && <Switch v={v} of={SETTINGS.allowImport(input)} name="Import desk" label={`Imports of ${good}`} notes={['off, we buy only from makers in this realm']} />}
       </div>
-      {i.maxPrice !== undefined && need > 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0' }}>Maximum cost for {qty(need)} at {price(i.maxPrice)}: <b>{usd((need / 1000) * i.maxPrice)}</b> a week</p>}
+      {most !== null && need > 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0' }}>Maximum cost for {qty(need)} at {price(most)}: <b>{usd((need / 1000) * most)}</b> a week</p>}
     </Window>
   );
 }

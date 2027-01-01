@@ -8,12 +8,12 @@ import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { setCatalog } from '../src/live/catalog.ts';
 import type { Item } from '../src/live/consequences.ts';
-import { equipNow } from '../src/live/equip.ts';
+import { equipNow, loadJobs, saveJobs } from '../src/live/equip.ts';
 import { pct, usd } from '../src/live/format.ts';
 import { orderText, remember } from '../src/live/orders.ts';
 import * as P from '../src/live/physical.ts';
 import { effect, gateOf, payOf, preview } from '../src/live/preview.ts';
-import type { Ask } from '../src/live/preview.ts';
+import type { Ask, Figures } from '../src/live/preview.ts';
 import { Build, emptyPlots, usualSite } from '../src/live/screens/Build.tsx';
 import { Land } from '../src/live/screens/Land.tsx';
 import { Freight } from '../src/live/screens/Mkts.tsx';
@@ -21,7 +21,7 @@ import { Ops } from '../src/live/screens/Ops.tsx';
 import { FinishWindow, withoutMachines } from '../src/live/screens/Quickstart.tsx';
 import { SiteWindow } from '../src/live/screens/siteWindows.tsx';
 import type { LiveState } from '../src/live/store.ts';
-import type { Catalog, OrderArgs, OrderName, PlayerView } from '../src/live/types.ts';
+import type { Catalog, Order, OrderArgs, OrderName, PlayerView } from '../src/live/types.ts';
 import { WipeWindow } from '../src/live/Wipe.tsx';
 import { Acting, PayChoice } from '../src/live/window.tsx';
 import type { Acts } from '../src/live/window.tsx';
@@ -41,6 +41,8 @@ function serve<R>(s: GameState, ask: Ask<R>): R {
   const type = PREVIEWS[b.preview]; expect(wrongArgs(type, c, b.args)).toBeNull();
   return plain(runPreview(type, c, plain(b.args))) as R;
 }
+/** An answer from a server that lacks some of its fields. */
+const without = <T extends object>(x: T, ...fields: string[]): T => Object.fromEntries(Object.entries(x).filter(([k]) => !fields.includes(k))) as T;
 const does = <N extends OrderName>(s: GameState, name: N, args: OrderArgs[N]) => serve(s, effect(name, args));
 const text = (items: Item[]): string => items.map((x) => ('label' in x ? `${x.label}: ${x.from === undefined ? '' : `${x.from} → `}${x.value}` : 'say' in x ? x.say : 'note' in x ? `${x.note} ${x.text}` : `[${x.head}]`)).join('\n');
 const line = (items: Item[], label: string): string => { const x = items.find((i) => 'label' in i && i.label.startsWith(label)); return x && 'label' in x ? x.value : `no line "${label}" in\n${text(items)}`; };
@@ -67,13 +69,26 @@ describe('a new building', () => {
   const args = { recipe: 'M17' as ProductId, city: 0, district: 'industrial' as const, tenure: 'buy' as const };
   it('lists what it costs, what it earns and what the order does to cash and debt', () => {
     const p = serve(rich, preview('build', args)), m = does(rich, 'build', args), load = v.me.company.load, items = P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load });
-    sound(items, ['Complexity load']);
+    sound(items); expect(line(items, 'Complexity load afterwards')).toMatch(/^[\d.]+ of \d+$/); expect(line(items, 'Admin drag')).toBe(pct(p.complexity!.dragAfter)); expect(from(items, 'Admin drag')).toBe(pct(p.complexity!.dragBefore));
+    const old = P.buildLines(without(p, 'complexity', 'weeks'), m, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load }); sound(old, ['Complexity load']); expect(from(old, 'Complexity load')).toMatch(/^\d+ of /); expect(line(old, 'Opens')).toBe('4 weeks after work starts');
     expect(line(items, 'Paid now, in all')).toBe(usd(p.payNow)); expect(line(items, 'Opens')).toBe('4 weeks after work starts');
     expect(from(items, 'Company cash')).toBe(usd(m.before.companyCash)); expect(line(items, 'Company cash')).toBe(usd(m.after!.companyCash));
     expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.payNow);
-    expect(from(items, 'Complexity load')).toMatch(/^\d+ of /); expect(text(items)).toContain('The machines are ordered with it');
+    expect(text(items)).toContain('The machines are ordered right after the building');
     expect(text(P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: false, credit: 0, load }))).toContain('goes up without machines and makes nothing');
     expect(P.buildStrip(p).map((c) => c[0])).toEqual(['Paid now', 'Takes', 'Profit', 'Return']);
+  });
+  it('warns of going past the complexity limit, and only then', () => {
+    const c = serve(rich, preview('build', args)).complexity!, far = { ...c, before: 20, after: 34.2, limit: 28, over: true, dragBefore: 0.259, dragAfter: 0.549 }, said = P.overLimit(far);
+    expect(P.overLimit({ ...c, over: false })).toEqual([]); expect(P.overLimit(null)).toEqual([]); expect(P.overLimit(undefined)).toEqual([]);
+    sound(said); expect(said).toEqual([{ note: 'This takes the company past its limit.', bad: true, text: 'Its complexity load would be 34.2, and 28 is the most it can run well. Admin drag goes from 25.9% to 54.9% of all wages, and work takes longer. You can still go ahead.' }]);
+    expect(text(P.overLimit({ ...far, before: 30 }))).toContain('is past its limit, and this takes it further');
+    const items = P.buildLines({ ...serve(rich, preview('build', args)), complexity: far }, null, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load });
+    expect(text(items)).toContain('Complexity load afterwards: 34.2 of 28\nAdmin drag: 25.9% → 54.9%');
+  });
+  it('has the line on customers for a café, from the server itself', () => {
+    const p = serve(rich, preview('build', { recipe: 'F18', city: 0 })), weeks = (p.estimate as { opening?: { weeks: number } }).opening?.weeks; expect(weeks).toBeGreaterThan(0);
+    expect(text(P.buildLines(p, null, { recipe: 'F18', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load }))).toContain(`gains customers over about ${weeks} weeks`);
   });
   it('shows dashes until the server has answered, and never a figure of its own', () => {
     const items = P.buildLines(null, null, { recipe: 'M17', tenure: 'buy', equip: true, credit: 0, load: v.me.company.load });
@@ -106,11 +121,24 @@ describe('a new building', () => {
     for (const x of [createElement(Build, { v: ice, chosen: 'M17', done: () => {} }), createElement(SiteWindow, { v: ice, f: ice.me.facilities[0], act: { do: 'expand' }, onClose: () => {} })]) { const cold = inside(x, state(ice)); expect(cold).toContain('Your company is frozen.'); expect(confirmOf(cold)).toContain('disabled'); }
   });
   it('orders its machines once the server shows the building, one wish for one building', () => {
-    const had = v.me.facilities.map((f) => f.id), job = { recipe: 'M17', city: 0, want: 4, had }, old = v.me.facilities.find((f) => f.recipe === 'M17')!;
-    expect(equipNow([job], v)).toEqual({ ready: [], waiting: [job] });
-    const more = { ...v, me: { ...v.me, facilities: [...v.me.facilities, { ...old, id: 901, machineWant: 0, city: 0 }, { ...old, id: 902, machineWant: 0, city: 0 }] } } as PlayerView;
-    expect(equipNow([job, job, job], more)).toEqual({ ready: [{ id: 901, want: 4 }, { id: 902, want: 4 }], waiting: [job] });
-    expect(equipNow([{ ...job, city: 1 }], more).ready).toEqual([]);
+    const had = v.me.facilities.map((f) => f.id), job = (order: number, city = 0) => ({ order, recipe: 'M17', city, want: 4, had }), old = v.me.facilities.find((f) => f.recipe === 'M17')!;
+    const order = (id: number, status = 'queued', name = 'build', args: object = {}) => ({ id, status, name, args, week: 7 }) as unknown as Order, builds = [1, 2, 3].map((id) => order(id));
+    expect(equipNow([job(1)], v, builds)).toEqual({ ready: [], left: [job(1)] });
+    const more = (want = 0) => ({ ...v, me: { ...v.me, facilities: [...v.me.facilities, { ...old, id: 901, machineWant: want, city: 0 }, { ...old, id: 902, machineWant: 0, city: 0 }] } }) as PlayerView;
+    expect(equipNow([job(1), job(2), job(3)], more(), builds)).toEqual({ ready: [{ order: 1, id: 901, want: 4 }, { order: 2, id: 902, want: 4 }], left: [job(1), job(2), job(3)] });
+    expect(equipNow([job(1, 1)], more(), builds).ready).toEqual([]);
+    // Sent on this page already, it is kept until the server shows it: in the setting itself (old shape) or as an order that waits (new shape).
+    expect(equipNow([job(1)], more(), builds, new Set([1]))).toEqual({ ready: [], left: [job(1)] });
+    expect(equipNow([job(1)], more(4), builds)).toEqual({ ready: [], left: [] });
+    expect(equipNow([job(1)], more(), [...builds, order(9, 'queued', 'setMachineWant', { id: 901, want: 4 })])).toEqual({ ready: [], left: [] });
+    // With the order that builds goes the wish.
+    for (const gone of [[], [order(1, 'cancelled')], [order(1, 'rejected')]]) expect(equipNow([job(1)], more(), gone)).toEqual({ ready: [], left: [] });
+  });
+  it('keeps the wishes in the tab, by company and order', () => {
+    const kept = new Map<string, string>(), tab = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, x: string) => void kept.set(k, x) }, job = { order: 12, recipe: 'M17', city: 0, want: 4, had: [1] };
+    saveJobs('c1', [job], tab); saveJobs('c2', [{ ...job, order: 13 }], tab);
+    expect(Object.keys(JSON.parse([...kept.values()][0]).c1)).toEqual(['12']);
+    expect(loadJobs('c1', tab)).toEqual([job]); saveJobs('c1', [], tab); expect(loadJobs('c1', tab)).toEqual([]); expect(loadJobs('c2', tab)).toHaveLength(1);
   });
 });
 
@@ -133,12 +161,13 @@ describe('paying', () => {
 
 describe('what is done to a building', () => {
   it('a level more: the price the server gives is the cash that goes', () => {
-    const f = siteOf(rich, 'M17'), m = does(rich, 'upgrade', { id: f.id }), items = P.expandLines(m, f, 0, v.me.company.load); expect(m.refusal).toBeNull();
-    sound(items, ['Weeks it takes', 'Complexity load']); expect([from(items, 'Level'), line(items, 'Level')]).toEqual([String(f.level), String(f.level + 1)]); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.upgrade);
+    const f = siteOf(rich, 'M17'), m = does(rich, 'upgrade', { id: f.id }), p = serve(rich, preview('expand', { id: f.id })) as Figures<'expand'>, items = P.expandLines(p, m, f, 0, v.me.company.load); expect(m.refusal).toBeNull();
+    sound(items); expect(line(items, 'Weeks it takes')).toMatch(/^\d+ weeks$/); expect(line(items, 'Complexity load afterwards')).toMatch(/ of /); expect(line(items, 'Price')).toBe(usd(f.costs.upgrade));
+    sound(P.expandLines(null, m, f, 0, v.me.company.load), ['Weeks it takes', 'Complexity load']); expect(text(P.expandLines({ ...p, complexity: { ...p.complexity!, over: true } }, m, f, 0, v.me.company.load))).toMatch(/^(This takes the company|The company is) past its limit/); expect([from(items, 'Level'), line(items, 'Level')]).toEqual([String(f.level), String(f.level + 1)]); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.upgrade);
   });
   it('automation: the next step, its price and what it saves', () => {
-    const f = siteOf(rich, 'M17'), m = does(rich, 'automate', { id: f.id }), items = P.automateLines(m, f, 0); expect(m.refusal).toBeNull();
-    sound(items, ['Weeks it takes']); expect(line(items, 'Automation')).toMatch(/^1 of \d+$/); expect(line(items, 'Work hours a unit takes')).toMatch(/^−\d/); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.automate);
+    const f = siteOf(rich, 'M17'), m = does(rich, 'automate', { id: f.id }), p = serve(rich, preview('automate', { id: f.id })) as Figures<'automate'>, items = P.automateLines(p, m, f, 0, v.me.company.load); expect(m.refusal).toBeNull();
+    sound(items); sound(P.automateLines(null, m, f, 0, v.me.company.load), ['Weeks it takes']); expect(line(items, 'Automation')).toMatch(/^1 of \d+$/); expect(line(items, 'Work hours a unit takes')).toMatch(/^−\d/); expect(m.before.companyCash! - m.after!.companyCash!).toBe(f.costs.automate);
   });
   it('upgrades: one more, one in the place of another, one taken out', () => {
     const f = siteOf(rich, 'F18'), id = Object.keys(f.costs.features)[0] as OrderArgs['addFeature']['feature'], m = does(rich, 'addFeature', { id: f.id, feature: id }), items = P.upgradeLines(m, f, id, null, 0);
@@ -169,6 +198,8 @@ describe('land', () => {
   it('a survey: each plot more is dearer, the whole round is one price', () => {
     const s = clean(), ask = (plots: number) => serve(s, preview('survey', { city: 0, product: 'M1', plots })), [one, two, three] = [1, 2, 3].map(ask);
     expect(two.cost! - one.cost!).toBeGreaterThan(one.cost!); expect(three.cost! - two.cost!).toBeGreaterThan(two.cost! - one.cost!);
+    expect(P.morePlots(1, 5, one.next, null, true)).toBe(`each extra one is dearer · one more costs ${usd(two.cost! - one.cost!)}`); expect(P.morePlots(1, 5, undefined, two.cost, true)).toBe(`each extra one is dearer · 2 plots cost ${usd(two.cost)} in all`);
+    expect(P.morePlots(1, 5, one.next, null, false)).toContain('–'); expect([P.morePlots(3, 5, null, null, true), P.morePlots(3, 3, undefined, null, true)]).toEqual(['3 plots at most', '3 plots at most']);
     const items = P.surveyLines(three, 'M1', 3, v.cities[0].climate ?? null, 0, v.market.finds.M1); sound(items);
     expect(line(items, 'The round of 3 plots costs, in all')).toBe(usd(three.cost)); expect(line(items, 'Company cash afterwards')).toBe(usd(three.companyCashAfter)); expect(line(items, 'Finds across the realm now')).toContain('of a usual deposit');
     expect(P.surveyStrip(three, 3)[0]).toEqual(['Costs', expect.any(String), '3 plots']);
@@ -209,11 +240,12 @@ describe('land', () => {
 
 describe('freight', () => {
   it('a lane: what it costs and carries, and the fees it cannot tell', () => {
-    const p = serve(rich, preview('lane', { mode: 'air', a: 0, b: 2 })), m = does(rich, 'openLane', { mode: 'air', a: 0, b: 2 }), items = P.laneLines(p, m, 'air', 0, 0); expect(p.refusal).toBeNull(); sound(items, ['Fees you can expect']);
+    const p = serve(rich, preview('lane', { mode: 'air', a: 0, b: 2 })), m = does(rich, 'openLane', { mode: 'air', a: 0, b: 2 }), items = P.laneLines(p, m, 'air', 0, 0); expect(p.refusal).toBeNull(); sound(items); expect(line(items, "Fees this lane's traffic would pay a week")).toBe(usd(p.traffic));
     expect(line(items, 'You pay')).toBe(usd(p.cost)); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost); expect(line(items, 'Price against a truck')).toBe(pct(p.priceRatio, 0)); expect(from(P.laneLines(p, m, 'air', 2, 0), 'Size of the lane')).toBe('level 2');
   });
   it('a port or airfield, and closing what we have', () => {
     const args = { kind: 'airport' as const, city: 1, levels: 2, tenure: 'buy' as const }, p = serve(rich, preview('terminal', args)), m = does(rich, 'openTerminal', args), items = P.terminalLines(p, m, { level: 0, levels: 2, tenure: 'buy', district: 'Outskirts', credit: 0 }); expect(p.refusal).toBeNull();
+    expect(line(items, 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(p, m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(without(p, 'weeks'), m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe('–');
     sound(items, ['Expected use of the new levels', 'Profit after tax, a week']); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost);
     const t = v.me.freight.terminals[0], shut = does(rich, 'closeTerminal', { id: t.id }); expect(shut.after!.companyCash! - shut.before.companyCash!).toBe(t.saleValue); sound(P.closeLines(shut, 'terminal', t.saleValue));
     sound(P.closeLines(does(rich, 'closeLane', { id: v.me.freight.lanes[0].id }), 'lane', null));

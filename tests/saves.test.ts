@@ -1,4 +1,4 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen; v9: the last in which stores followed sales and cafés held weeks of supplies), and must stay as it is. */
+/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month; v8: the last in which only a company without debts could be frozen; v9: the last in which a founder's own cash paid none of them; v10: the last in which stores followed sales and cafés held weeks of supplies), and must stay as it is. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { SHARE } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
-const DIR = new URL('./fixtures/saves/', import.meta.url), FILES = readdirSync(DIR);
+const DIR = new URL('./fixtures/saves/', import.meta.url), FILES = readdirSync(DIR).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 const textOf = (file: string): string => gunzipSync(readFileSync(new URL(file, DIR))).toString();
 const read = (file: string): GameState => JSON.parse(textOf(file)) as GameState;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -21,8 +21,8 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-stores.json.gz']);
-    for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(file[1]));
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz']);
+    for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(/^v(\d+)/.exec(file)![1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
     expect(old.capital).toBeUndefined();
@@ -110,7 +110,7 @@ describe('numbered saves', () => {
   it.each(['v2-week-121.json.gz', 'v4-week-123.json.gz'])('counts the shares of %s in thousandths, and nobody\'s part or price changes', (file) => {
     // A listed company that sold a bond and took over another one, whose founder holds shares of two more and a bond.
     const old = read(file), was = old.capital!, s = read(file);
-    expect(old.schema).toBe(Number(file[1]));
+    expect(old.schema).toBe(Number(/^v(\d+)/.exec(file)![1]));
     expect(old.ledger.bondsHeld).toBeUndefined();
     E.upgradeSave(s);
     const idOf = (key: string): string => (key === 'you' ? s.id : (E.companiesOf(s).find((c) => c.name === key)?.id ?? Object.entries(s.gone ?? {}).find(([, n]) => n === key)![0]));
@@ -163,9 +163,9 @@ describe('numbered saves', () => {
     if (typeof x === 'string') yield [at, x];
     else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (!Array.isArray(x)) yield [`${at}.(key)`, k]; yield* texts(v, `${at}.${k}`); }
   }
-  /** Where a save still says 'you', or names a company anywhere but in its name and in the texts written for the player. */
+  /** Where a save still says 'you', or names a company anywhere but in its name, in the texts written for the player and in the list of what a freeze sold, which has the id beside it. */
   function namesLeft(s: GameState, names: Set<string>): string[] {
-    return [...texts(JSON.parse(packed(s)))].filter(([at, x]) => (x === 'you' || names.has(x)) && !/^(\.rivals\.\d+)?\.name$|^\.gone\.c\d+$|^(\.rivals\.\d+)?\.exceptions\.\d+\.text$/.test(at)).map(([at, x]) => `${at}: ${x}`);
+    return [...texts(JSON.parse(packed(s)))].filter(([at, x]) => (x === 'you' || names.has(x)) && !/^(\.rivals\.\d+)?\.name$|^\.gone\.c\d+$|^(\.rivals\.\d+)?\.exceptions\.\d+\.text$|\.absence\.sold\.(personal|company)\.\d+\.name$/.test(at)).map(([at, x]) => `${at}: ${x}`);
   }
   it.each(FILES)('files nothing in %s under a name, also after another year', (file) => {
     const old = read(file) as unknown as { rivals?: { name?: string; ai?: { name?: string } }[]; companyName?: string };

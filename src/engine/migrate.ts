@@ -202,16 +202,19 @@ function upgradeAbsence(s: GameState): void {
   for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) l.absenceLoan ??= 0;
   for (const c of humansOf(s)) if (c.frozen && !c.absence) { beginAbsence(c); beginRest(c); }
 }
+/** Shape 9 to 10: what a founder's own cash paid of the debts at a freeze. A company that is frozen already was frozen under the rules of its day, and its founder pays nothing now. */
+function upgradeFreezeShare(s: GameState): void {
+  // The loan had a last week then. Now it is paid back out of profit.
+  for (const c of humansOf(s)) if (c.absenceLoan) delete (c.absenceLoan as { ticksLeft?: number }).ticksLeft;
+}
 
-/** Shape 9 to 10: PLACEHOLDER. Shape 10 belongs to another change that lands first: put its upgrade here when the two are merged. */
-function upgradeReserved10(): void { /* nothing of its own yet */ }
 /** Shape 10 to 11: stock targets. Each player's stores and services start with exactly what they held by the rule until now, and their last week as the history the forecast begins with. */
 function upgradeStockTargets(s: GameState): void {
   for (const c of humansOf(s)) adoptTargets(c);
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeReserved10, upgradeStockTargets] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

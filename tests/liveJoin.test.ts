@@ -226,8 +226,8 @@ describe('a frozen company', () => {
     expect(frozenBanner(of(at(0)), now, 'closed')).toBe('Resuming in 20 s. Orders you place now apply a week later.');
     expect([frozenIntro(of(null), now, 'held'), frozenBanner(of(null), now, 'held')]).toEqual(['You are back. It resumes once the game goes on.', 'Resuming once the game goes on.']);
     expect([[at(0), 'open'], [null, 'closed'], [at(0), 'closed'], [at(0), 'resolving'], [undefined, 'open']].map(([x, stage]) => inTime(company(x as string), stage as 'open'))).toEqual([true, true, false, false, false]);
-    const pays = (f: ReturnType<typeof of>, stage: 'open' | 'closed' | 'held') => /(You pay|Payments).*/.exec(frozenRows(f, 105, CASH, 10, stage).find((r) => r.id === 'loan')!.note)![0];
-    expect([pays(of(), 'open'), pays(of(), 'closed'), pays(of(null), 'closed'), pays(of(at(0)), 'closed'), pays(of(null), 'held')]).toEqual([...['6', '7', '7', '6'].map((n) => `You pay about $3,100 a week from week 10${n}.`), 'Payments of about $3,100 a week start some weeks later.']);
+    // The server's week is the right one in every stage, so the page adds nothing to it.
+    for (const f of [of(), of(null), of(at(0))]) expect(frozenRows(f, 105, CASH, 10).find((r) => r.id === 'loan')!.note).toContain('You pay about $3,100 a week from week 106.');
   });
   it('tells what the owner\'s own cash paid, and that the loan is for the rest', () => {
     const rows = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, ...company })!, 105, CASH, 10), row = (company: object, id: string) => rows(company).find((r) => r.id === id);
@@ -249,10 +249,12 @@ describe('a frozen company', () => {
   it('shows what the server really sends of a freeze, and where the company\'s own cash went', () => {
     const s = pair(), l = s.ledger;
     s.haul!.terminals!.find((t) => t.id === 1)!.city = 1; E.post(l, { paidIn: l.cash, cash: -l.cash }, s.cf, 'financing');
+    s.personal.cash = 500_000_00; // enough for a part of the debts
     expect(E.freezeCompany(s, E.keyOf(s))).toBeNull(); E.advanceTick(s);
     const me = meView(s), c = me.company as Required<typeof me.company>, loan = c.govLoan!, rows = frozenRows(readFrozen(JSON.parse(JSON.stringify(c)))!, s.tick + 1, { own: me.founder.wealth.ownCash, company: me.money.cash }, 10), of = (id: string) => rows.find((r) => r.id === id)!;
-    expect(rows.map((r) => r.id)).toEqual(['frozen', 'debts', 'loan', 'interest', 'paid', 'sold', 'cash', 'companyCash']);
+    expect(rows.map((r) => r.id)).toEqual(['frozen', 'debts', 'own', 'loan', 'interest', 'paid', 'sold', 'cash', 'companyCash']);
     expect([of('frozen'), of('debts'), of('loan'), of('paid'), of('sold'), of('cash')].map((r) => r.value)).toEqual(['1 week ago', ...[c.debtsReplaced.total, loan.balance, c.paidWhileAway.total, c.holdingsSold.personal.total, me.founder.wealth.ownCash].map((x) => usd(x))]);
+    expect([of('own').title, of('loan').title]).toEqual([`You paid ${usd(c.paidFromPersonal)} of your company's debts from your own cash.`, 'You owe a government loan for the rest.']);
     expect(of('loan').note).toContain(`You pay about ${usd(loan.weeklyPayment)} a week from week ${s.tick + 5}.`);
     expect(of('debts').note).toMatch(/^Credit line, takeover loan, government tax loan, bond( and unpaid bond interest)?/);
     expect(of('companyCash')).toMatchObject({ value: '$0', note: 'Ports and airfields used it up.' });

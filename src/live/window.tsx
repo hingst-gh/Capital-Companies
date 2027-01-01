@@ -9,7 +9,7 @@ import { LiveError, sayError, sentence } from './client.ts';
 import type { Item } from './consequences.ts';
 import { count, pct, shares, usd } from './format.ts';
 import { frozenRefusal } from './frozen.ts';
-import { NOTHING, createAsker, effect, gateOf, payOf, sentText } from './preview.ts';
+import { NOTHING, createAsker, effect, gateOf, isEffect, orEffect, payOf, preview, sentText } from './preview.ts';
 import type { Answer, Ask, Funds, Gate, Pay, Wanted } from './preview.ts';
 import { onReturn } from './setting.ts';
 import type { LiveState } from './store.ts';
@@ -61,7 +61,7 @@ export interface Acts {
   /** Goes to FUNDING, and opens one of its windows there. */
   toFunding: (open: FundingWindow | null) => void;
   /** Orders machines for a building that has just been ordered, as soon as it is in the view. */
-  equip?: (job: { recipe: string; city: number; want: number }) => void;
+  equip?: (job: { /** The order that builds. */ order: number; recipe: string; city: number; want: number }) => void;
 }
 /** The client knows no company, so what it says of a refusal as `frozen` is put right here, where it is known how things stand with the freeze. */
 export const refusedIn = (s: LiveState, e: unknown): unknown => (e instanceof LiveError && e.code === 'frozen' ? new LiveError('frozen', frozenRefusal(s.view?.me.company, { now: Date.now(), offset: s.offset })) : e);
@@ -103,8 +103,16 @@ export const creditOf = (pay: Pay): { credit?: number } => (pay.credit > 0 ? { c
  * beyond the cash the server says is there. `cost` is null until it is known.
  */
 export function usePriced<N extends OrderName>(name: N, args: OrderArgs[N], cost: number | null): Funded<OrderEffect> {
-  const p = useFunded((credit) => (cost === null ? 'soon' : effect(name, { ...args, ...(credit ? { credit } : {}) } as OrderArgs[N])), ({ before: b }) => ({ funds: { cashShort: Math.max(0, (cost ?? 0) - (b.companyCash ?? 0)), creditAvailable: b.creditLeft ?? 0, canIssueBond: false } }));
+  const p = useFunded((credit) => (cost === null ? 'soon' : effect(name, { ...args, ...(credit ? { credit } : {}) } as OrderArgs[N])), (x) => ({ funds: shortOf(x, cost ?? 0) }));
   return leftAfter(p, p);
+}
+/** What cash does not cover of a price, from what an order does to the money. */
+export const shortOf = ({ before: b }: OrderEffect, cost: number): Funds => ({ cashShort: Math.max(0, cost - (b.companyCash ?? 0)), creditAvailable: b.creditLeft ?? 0, canIssueBond: false });
+/** Work on a building: its own preview, and what the order does to the money. `x` is null on a server without that preview, which gives the money alone. */
+export function useWorks(name: 'expand' | 'automate', id: number, cost: number | null) {
+  const order = name === 'expand' ? 'upgrade' : 'automate', p = useFunded((credit) => { const args = { id, ...(credit ? { credit } : {}) }; return orEffect(preview(name, args), effect(order, args)); }, (x) => ({ funds: isEffect(x) ? shortOf(x, cost ?? 0) : x }));
+  const m = useMoney(order, { id }, p);
+  return { p: leftAfter(p, m), m: m.figures, x: p.figures && !isEffect(p.figures) ? p.figures : null };
 }
 /** What a purchase adds to the company raises its credit line, so what is left on it afterwards is the server's figure once that is there. */
 export const leftAfter = <R,>(p: Funded<R>, m: Asked<OrderEffect>): Funded<R> => { const left = m.current ? m.figures?.after?.creditLeft ?? null : null; return p.pay.left === null || left === null ? p : { ...p, pay: { ...p.pay, left } }; };
@@ -142,7 +150,7 @@ interface ActionProps {
   label: string; order: Order; danger?: boolean;
   /** The server carries it out at once. */
   atOnce?: boolean;
-  onClose: () => void; /** After it has been sent. */ done?: () => void;
+  onClose: () => void; /** After it has been sent, with the server's answer. */ done?: (sent: Sent) => void;
 }
 export function ActionWindow({ title, cue, strip, children, answer, missing = null, pay, label, order, danger, atOnce = false, onClose, done }: ActionProps) {
   const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), here = useRef(true), key = JSON.stringify(order);
@@ -152,7 +160,7 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);
-    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, onReturn(acts!.s, Date.now()))); if (here.current) { onClose(); done?.(); } } catch (e) {
+    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, onReturn(acts!.s, Date.now()))); if (here.current) { onClose(); done?.(r); } } catch (e) {
       const text = `Not sent. ${sayError(refusedIn(acts!.s, e))}`;
       if (here.current) { setBusy(false); setFailed(text); } else acts?.tell(text);
     }

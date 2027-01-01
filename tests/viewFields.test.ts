@@ -3,7 +3,7 @@
  * same world: where a screen works a figure out itself, its lines are repeated here (`src/app/App.tsx` unless it says otherwise).
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { FEATURE_RULES } from '../src/data/features.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
@@ -472,12 +472,17 @@ describe('what is ours alone', () => {
     }
   });
   it('nor is what a freeze did to a company, while it stands still or in its first week back', () => {
-    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan'];
+    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), run = ann.founder!.run, gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan', 'paidFromPersonal', 'entryTaxPaid'];
+    // Ann's own cash pays a part of the debts, and tax on it, which the rules do not ask for now.
+    const taxed = K.freezeInjectionPaysEntryTax; Object.assign(K, { freezeInjectionPaysEntryTax: true });
+    onTestFinished(() => { Object.assign(K, { freezeInjectionPaysEntryTax: taxed }); });
+    ann.founder!.skills = { workforce: 10, footprint: 10, vertical: 10 }; run.putIn = 5_000_000_00; run.freeIn = 0; ann.personal.cash = 1_500_000_00;
     const check = (details: boolean) => {
       const { me: his, ...rest } = playerView(ben), { me: hers, ...same } = playerView(ann), seen = names([rest, companyStatements(E.worldOf(w), ben, E.keyOf(ann))]);
       expect(rest).toEqual(same);
       for (const k of gone) expect(seen.has(k), k).toBe(false);
-      for (const k of gone.slice(2)) { expect(k in hers.company, k).toBe(details); expect(k in his.company, k).toBe(false); }
+      expect('entryTaxPaid' in hers.company).toBe(!!ann.absence?.personal); expect('entryTaxPaid' in his.company).toBe(false);
+      for (const k of gone.slice(2, -1)) { expect(k in hers.company, k).toBe(details); expect(k in his.company, k).toBe(false); }
       expect([his.company.frozen, his.company.rejoining]).toEqual([false, null]);
     };
     check(false);
@@ -485,6 +490,7 @@ describe('what is ours alone', () => {
     expect(playerView(ann).me.company.frozen).toBe(true);
     check(true);
     week(w, 3); check(true);
+    expect(playerView(ann).me.company).toMatchObject({ paidFromPersonal: ann.absence!.personal!.toDebts, entryTaxPaid: ann.absence!.personal!.entryTax });
     expect(E.wakeCompany(E.worldOf(w), E.keyOf(ann))).toBeNull();
     week(w); check(true);
   });

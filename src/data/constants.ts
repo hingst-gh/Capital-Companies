@@ -59,13 +59,18 @@ export const K = {
   taxLoanTicks: 48,
 
   // --- absence ---------------------------------------------------------------
-  /** The loan the government gives a company while its player is away: weeks after the player is back before the first payment, and payments. */
+  /** The loan the government gives a company while its player is away: weeks after the player is back before the first payment. Interest is paid each week from then on. */
   absenceGraceTicks: 4,
-  absenceLoanTicks: 96,
+  /** And what is paid back with it: this part of an average week's profit in the last closed month, after interest and before tax. */
+  absenceLoanProfitShare: 0.25,
   /** Weeks over which wages in the realm come to follow the jobs of a company that is back. Its people are at work from the first week. */
   absencePhaseTicks: 4,
   /** Whether the bonds a frozen company holds are sold to the government, like its founder's own shares and bonds. */
   freezeSellsCompanyHoldings: true,
+  /** Founder's cash that a freeze never takes for the company's debts: what everyone has beside the first company, for courses. */
+  freezeKeepsPersonal: 60_000_00,
+  /** Whether what a founder's cash pays of those debts is taxed on its way into the company, and counted, like other money put in. Decided by Drenin: it is not. */
+  freezeInjectionPaysEntryTax: false,
   /** Part of the shares it took over from one founder that the government sells each week. Bonds it keeps until they are repaid. */
   governmentSellsPerWeek: 1 / 20,
 

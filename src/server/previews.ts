@@ -143,7 +143,7 @@ const payTaxes = (c: GameState, opts: E.Paying = {}) => {
   const due = -c.ledger.taxesDuePriorYear || 0, funds = E.payCheck(c, due, opts.credit);
   return { refusal: E.payTaxes(E.cloneWorld(c), opts), ...fundsOf(funds), due: num(due), fromCredit: num(funds.creditUsed), companyCashAfter: num(c.ledger.cash + funds.creditUsed - due) };
 };
-const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter');
+const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter', 'accepted', 'interestSaved');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
   const v = E.bondIssuePreview(c, amount, years, coupon, mode);
   return {

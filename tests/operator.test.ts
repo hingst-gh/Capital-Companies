@@ -1,0 +1,333 @@
+/** The operator's commands: copies of a world, sending every player back to the join page, a new world. */
+import { execFileSync } from 'node:child_process';
+import { randomInt, randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { accountsForFounders } from '../src/db/accounts.ts';
+import { openPg, pgliteDb } from '../src/db/client.ts';
+import type { Db } from '../src/db/client.ts';
+import { migrate } from '../src/db/migrate.ts';
+import { submitOrder } from '../src/db/orders.ts';
+import { lockWorld, openFirstTick } from '../src/db/ticks.ts';
+import { createWorld, loadWorld, toRows } from '../src/db/worldRows.ts';
+import { K } from '../src/data/constants.ts';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import { createApp } from '../src/server/http/app.ts';
+import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { joinAccount } from '../src/server/join.ts';
+import { Refused, runCommand } from '../src/server/operator/commands.ts';
+import type { Command, Options, Outcome } from '../src/server/operator/commands.ts';
+import { worldHash } from '../src/server/operator/copies.ts';
+import { removePlayers } from '../src/server/operator/players.ts';
+import { runTick } from '../src/server/tick/run.ts';
+import { byName, copy as copyOf, pair } from './freezeWorld.ts';
+import { peopleAtPlay } from './manyPeople.ts';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const T0 = Date.parse('2030-01-01T06:00:00Z'), OPEN = { cutoffAt: new Date(T0 - 30_000), resolvesAt: new Date(T0) };
+let lite: PGlite, db: Db, dir: string, clock: number;
+const now = (): Date => new Date(clock);
+const op = (c: Command, o: Partial<Options> = {}): Promise<Outcome> => runCommand(db, c, { worldId: 1, now, ...o });
+const sure = (c: Command): Promise<Outcome> => op(c, { confirm: 'world-1' });
+const world = async (): Promise<GameState> => (await loadWorld(db, 1)).state;
+const hash = async (): Promise<string> => worldHash(await world());
+const accounts = (): Promise<Record<string, unknown>[]> => db.query('select * from game.accounts order by id');
+/** Every table of the game and of sign-in but the operator's own two, as text. */
+async function everything(but: string[] = []): Promise<Record<string, string>> {
+  const tables = await db.query<{ s: string; t: string }>(`select table_schema as s, table_name as t from information_schema.tables where table_schema in ('game', 'auth') order by 1, 2`), out: Record<string, string> = {};
+  for (const { s, t } of tables) if (!['world_copies', 'operator_log', ...but].includes(t)) out[t] = JSON.stringify(await db.query(`select x::text as x from ${s}."${t}" x order by 1`));
+  return out;
+}
+const week = async (): Promise<void> => { const r = await runTick(db, now, { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: null }); if (r.status !== 'published') throw new Error(JSON.stringify(r)); };
+const signUp = async (): Promise<string> => (await db.query<{ id: string }>('insert into game.accounts default values returning id'))[0].id;
+const order = async (a: { id: string; companyId: string }, type: string, args: Record<string, unknown>) => {
+  const [f] = await db.query<{ id: string }>('select founder_id as id from game.accounts where id = $1', [a.id]);
+  const r = await submitOrder(db, { worldId: 1, founderId: f.id, companyId: a.companyId, clientId: randomUUID(), type, args }, now());
+  if (!r.ok) throw new Error(r.error);
+};
+
+/** Ann and Ben, whose companies and founders hold each other's shares and bonds and some of a computer-run company's. Made once, for it takes two years of the game. */
+let PAIR: GameState;
+beforeAll(async () => { lite = await PGlite.create(); db = pgliteDb(lite); dir = mkdtempSync(join(tmpdir(), 'operator-')); PAIR = pair(); }, 120_000);
+afterAll(async () => { await lite.close(); rmSync(dir, { recursive: true }); });
+beforeEach(async () => {
+  await lite.exec('drop schema if exists game cascade; drop schema if exists auth cascade; drop table if exists schema_migrations');
+  await migrate(db);
+  clock = T0 - 3_600_000;
+});
+async function start(w = copyOf(PAIR)): Promise<{ id: string; companyId: string }[]> {
+  await createWorld(db, 1, w);
+  await openFirstTick(db, 1, OPEN);
+  const order = ['Ann', 'Ben'].map((n) => byName(w, n).id), players = (await accountsForFounders(db, 1)).sort((a, b) => order.indexOf(a.companyId) - order.indexOf(b.companyId));
+  await db.query(`update game.accounts set joined_at = now(), last_seen_at = $1, last_seen_tick = ${w.tick}, wipe_count = 1, last_wipe_at = $1, last_wipe_tick = 7`, [now()]);
+  await db.query(`insert into auth."user" ("id", "name", "email", "emailVerified") select id, '', id || '@example.com', true from game.accounts`);
+  return players;
+}
+
+describe('every command that changes the world', () => {
+  const COMMANDS: Command[] = [{ do: 'reset players' }, { do: 'reset world', seed: 4 }, { do: 'copy restore', name: 'old', players: 'keep' }, { do: 'copy restore', name: 'old', players: 'detach' }];
+  it('shows what it would do and changes nothing, refuses a wrong name, keeps a copy first, and is undone by it to the last row', async () => {
+    const [ann, ben] = await start();
+    await op({ do: 'copy save', name: 'old' });
+    await order(ann, 'renameCompany', { name: 'Ann & Co' });
+    await week();
+    const [{ waiter }] = [{ waiter: await signUp() }];
+    await order(ben, 'renameCompany', { name: 'Ben & Co' });
+    // The timetable and the version of the world move on, and when a player was last here is not taken back.
+    const before = await everything(['worlds', 'snapshots']), was = await hash();
+    for (const c of COMMANDS) {
+      const all = await everything(), copies = await db.query('select name from game.world_copies');
+      const dry = await op(c);
+      expect(dry.done).toBe(false);
+      expect(dry.text).toContain('Nothing has changed');
+      await expect(op(c, { confirm: 'world-2' })).rejects.toThrow(/called "world-1", not "world-2"/);
+      expect(await everything()).toEqual(all);
+      expect(await db.query('select name from game.world_copies')).toEqual(copies);
+
+      const did = await sure(c);
+      expect(did.done).toBe(true);
+      expect(did.copy).toMatch(/^auto-20300101t050000-before-/);
+      expect(did.text).toContain('The world is sound');
+      // What was shown is what was done.
+      for (const line of dry.text.split('\n').slice(1, -1)) expect(did.text).toContain(line);
+      expect(did.hash).toBe(await hash());
+      expect(did.hash).not.toBe(was);
+      E.assertSound(await world());
+      expect((await db.query<{ n: number }>('select count(*)::int as n from auth."user"'))[0].n).toBe(2);
+
+      await sure({ do: 'copy restore', name: did.copy!, players: 'keep' });
+      expect(await hash()).toBe(was);
+      const after = await everything(['worlds', 'snapshots']);
+      for (const t of Object.keys(before)) expect(after[t], `${c.do}: ${t}`).toBe(before[t]);
+    }
+    expect((await db.query('select founder_id from game.accounts where id = $1', [waiter]))[0]).toEqual({ founder_id: null });
+    const { text } = await op({ do: 'log' });
+    for (const c of COMMANDS) expect(text).toContain(`${c.do}, week ${E.companiesOf(PAIR)[0].tick + 1}, undone by auto-`);
+    await week();
+    E.assertSound(await world());
+  });
+
+  it('refuses while a week is being resolved, unless the job has long died', async () => {
+    await start();
+    await op({ do: 'copy save', name: 'old' });
+    await db.query(`update game.ticks set status = 'closed', started_at = $1`, [now()]);
+    const all = await everything();
+    for (const c of [...COMMANDS, { do: 'copy save', name: 'new' }, { do: 'copy delete', name: 'old' }] as Command[]) await expect(sure(c)).rejects.toThrow(Refused);
+    expect(await everything()).toEqual(all);
+    clock += 11 * 60_000;
+    await sure({ do: 'reset players' });
+  });
+
+  it('goes by the name the world was given', async () => {
+    await start();
+    expect((await op({ do: 'name', name: 'live' })).done).toBe(false);
+    await sure({ do: 'name', name: 'live' });
+    await expect(sure({ do: 'reset world' })).rejects.toThrow(/called "live"/);
+    await op({ do: 'reset world' }, { confirm: 'live' });
+    await expect(op({ do: 'reset players' }, { confirm: 'world-1' })).rejects.toThrow(/called "live"/);
+    await expect(op({ do: 'reset world', seed: 0 })).rejects.toThrow(/whole number/);
+    await expect(op({ do: 'reset players' }, { worldId: 3 })).rejects.toThrow(/no world 3/);
+  });
+});
+
+describe('reset players', () => {
+  it('takes everybody out and leaves the economy, whatever they held of each other and of it', async () => {
+    const w = copyOf(PAIR), old = E.humansOf(w), ids = old.map(E.keyOf), founders = old.map((c) => c.founder!.id), ai = (s: GameState) => E.companiesOf(s).filter((c) => c.ai).map((c) => [c.id, c.ledger, c.facilities.length]);
+    const was = structuredClone({ ai: ai(w), price: w.market.price, people: w.cities!.map((c) => c.people), tick: w.tick, contributed: w.capital!.pool.contributed });
+    const gone = removePlayers(w);
+    E.assertSound(w); E.assertIds(w);
+    expect([gone.companies, gone.founders]).toEqual([ids, founders]);
+    expect({ ai: ai(w), price: w.market.price, people: w.cities!.map((c) => c.people), tick: w.tick, contributed: w.capital!.pool.contributed }).toEqual(was);
+    const [seat, ...others] = E.humansOf(w);
+    expect(others).toEqual([]);
+    expect(ids).not.toContain(seat.id);
+    expect([seat.facilities, seat.personal.cash + seat.ledger.cash, seat.account]).toEqual([[], K.startingPersonalCash, { wipes: 0 }]);
+    // No share, bond, lane, terminal or loan of anybody who left.
+    expect(w.capital!.bonds.filter((b) => ids.includes(b.issuer) || b.held.personal || b.held.companies)).toEqual([]);
+    expect(w.capital!.listings.filter((x) => ids.includes(x.key) || x.held.personal || x.held.founder && x.key !== seat.id)).toEqual([]);
+    expect([...w.haul!.lanes, ...w.haul!.terminals ?? []].filter((x) => ids.includes(x.owner))).toEqual([]);
+    expect(ids.map((id) => w.gone![id])).toEqual(['Ann', 'Ben']);
+    // Nobody paid for what the founders held, so the investors have at least what they had.
+    expect(gone.poolCash).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < 12; i++) { E.advanceTick(w); E.assertSound(w); }
+  });
+
+  it('pays back or writes off what the government lent, and holds after every step of a busy world', () => {
+    const w = copyOf(PAIR);
+    for (const c of E.humansOf(w)) expect(E.freezeCompany(w, c.id)).toBeNull();
+    E.advanceTick(w);
+    const lent = -E.humansOf(w).reduce((a, c) => a + c.ledger.absenceLoan, 0), gone = removePlayers(w);
+    expect(lent).toBeGreaterThan(0);
+    expect(gone.absenceRepaid + gone.absenceLost).toBe(lent);
+    E.assertSound(w);
+    let n = 0;
+    peopleAtPlay(160, (s) => { if (s.tick % 9 === 0) { const c = copyOf(s); removePlayers(c); E.assertSound(c); E.advanceTick(c); E.assertSound(c); n++; } });
+    expect(n).toBeGreaterThan(15);
+  });
+
+  it('gives the same world each time', async () => {
+    const [a, b] = [copyOf(PAIR), copyOf(PAIR)];
+    removePlayers(a); removePlayers(b);
+    expect(worldHash(a)).toBe(worldHash(b));
+    await start();
+    expect((await sure({ do: 'reset players' })).hash).toBe(worldHash(a));
+    await sure({ do: 'copy restore', name: (await db.query<{ name: string }>('select name from game.world_copies'))[0].name, players: 'keep' });
+    expect((await sure({ do: 'reset players' })).hash).toBe(worldHash(a));
+  });
+
+  it('sends accounts to the join page as new, keeps the promise to who waits, and cancels orders', async () => {
+    const [ann] = await start(), waiter = await signUp();
+    await order(ann, 'renameCompany', { name: 'Ann & Co' });
+    await db.query(`update game.accounts set world_id = 1, join_name = 'Cleo', join_asked_at = $2 where id = $1`, [waiter, now()]);
+    await sure({ do: 'reset players' });
+    const app = createApp({ db, worldId: 1, allowedOrigin: 'https://play.example.com', now, ...signInFrom({ DEV_SIGN_IN: '1' }).connect(db, 1) });
+    const r = await app.request('/me', { headers: { [DEV_HEADER]: ann.id } });
+    expect([r.status, (await r.json() as any).error.code]).toEqual([409, 'no_company']);
+    expect((await accounts()).find((a) => a.id === ann.id)).toMatchObject({ world_id: null, founder_id: null, wipe_count: 0, last_wipe_tick: null, joined_at: null, welcome_until: null, last_seen_tick: null });
+    expect(await db.query('select status from game.orders')).toEqual([{ status: 'cancelled' }]);
+
+    // The old name is free, the ids are new, and the first days and the starting money are those of anybody who joins.
+    const joined = await joinAccount(db, 1, ann.id, 'Ann', now);
+    if (!joined.ok || joined.waiting) throw new Error(JSON.stringify(joined));
+    const c = E.companyById(await world(), joined.companyId)!;
+    expect(E.companiesOf(PAIR).map(E.keyOf)).not.toContain(c.id);
+    expect([c.personal.cash + c.ledger.cash, c.founder!.welcomeUntil]).toEqual([K.startingPersonalCash, PAIR.tick + K.welcomeTicks]);
+    expect(E.wipePreview(c).refusal).toBeNull();
+    await week();
+    expect(E.humansOf(await world()).map(E.nameOf).sort()).toEqual(['Ann', 'Cleo', 'My Company']);
+  });
+});
+
+describe('copies', () => {
+  it('bring an older save up to date when they are put back', async () => {
+    const old = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v8-late.json.gz', import.meta.url))).toString()) as GameState, rows = toRows(old);
+    expect(rows.world.schema).toBe(8);
+    await createWorld(db, 1, E.newGame(1));
+    await openFirstTick(db, 1, OPEN);
+    // The rows as the older version wrote them.
+    await db.query('delete from game.founders'); await db.query('delete from game.companies');
+    await db.query('update game.worlds set tick = $1, schema_no = 8, state = $2::json, hash = $3', [rows.world.tick, rows.world.text, rows.world.hash]);
+    for (const c of rows.companies) await db.query('insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, $1, $2, $3, $4, $5::json, $6)', [c.id, c.founderId, c.kind, c.name, c.text, c.hash]);
+    for (const f of rows.founders) await db.query('insert into game.founders (world_id, id, company_id, state, hash) values (1, $1, $2, $3::json, $4)', [f.id, f.companyId, f.text, f.hash]);
+    await op({ do: 'copy save', name: 'v8' });
+    expect((await op({ do: 'copy list' })).text).toMatch(/^v8: .*save number 8/);
+    await sure({ do: 'reset world', seed: 3 });
+    await sure({ do: 'copy restore', name: 'v8', players: 'detach' });
+    expect((await db.query('select schema_no, tick from game.worlds'))[0]).toEqual({ schema_no: E.SAVE_SCHEMA, tick: old.tick });
+    expect(await hash()).toBe(worldHash(E.upgradeSave(old)));
+    await week();
+    E.assertSound(await world());
+  });
+
+  it('ask what becomes of the players, and give companies back only to accounts that had them', async () => {
+    const [ann, ben] = await start();
+    await op({ do: 'copy save', name: 'two' });
+    await db.query('update game.accounts set founder_id = null, world_id = null where id = $1', [ben.id]);
+    await db.query('delete from game.accounts where id = $1', [ben.id]);
+    const late = await signUp(), joined = await joinAccount(db, 1, late, 'Late', now);
+    expect(joined.ok).toBe(true);
+    const asked = await op({ do: 'copy restore', name: 'two' });
+    expect(asked.text).toMatch(/Choose one:\n--keep-players: 1 account get back.*; 1 who play now.*; 1 company of people in the copy have no account/);
+    await expect(sure({ do: 'copy restore', name: 'two' })).rejects.toThrow(/--keep-players or --detach-players/);
+    await sure({ do: 'copy restore', name: 'two', players: 'keep' });
+    expect((await accounts()).map((a) => [a.id, a.founder_id]).sort()).toEqual([[ann.id, byName(PAIR, 'Ann').founder!.id], [late, null]].sort());
+    await sure({ do: 'copy restore', name: 'two', players: 'detach' });
+    expect((await accounts()).every((a) => a.founder_id === null && a.world_id === null)).toBe(true);
+    expect(E.humansOf(await world()).map(E.nameOf)).toEqual(['Ann', 'Ben']);
+  });
+
+  it('have names of their own, hold no address of anybody, and go only when confirmed', async () => {
+    await start();
+    await op({ do: 'copy save', name: 'mature' });
+    await expect(op({ do: 'copy save', name: 'mature' })).rejects.toThrow(/already/);
+    await expect(op({ do: 'copy save', name: 'auto-x' })).rejects.toThrow(/auto-/);
+    await expect(op({ do: 'copy save', name: 'No Spaces' })).rejects.toThrow(/small letters/);
+    const [{ data }] = await db.query<{ data: Uint8Array }>('select data from game.world_copies'), text = gunzipSync(data).toString();
+    expect(text).not.toContain('example.com');
+    expect((await op({ do: 'copy delete', name: 'mature' })).done).toBe(false);
+    expect((await op({ do: 'copy list' })).text).toMatch(/^mature: .*\n1 copy/);
+    await sure({ do: 'copy delete', name: 'mature' });
+    expect((await op({ do: 'copy list' })).text).toBe('No copies');
+    await expect(op({ do: 'copy restore', name: 'mature' })).rejects.toThrow(/no copy/);
+  });
+
+  it('that were damaged are not put back', async () => {
+    await start();
+    await op({ do: 'copy save', name: 'bad' });
+    await db.query(`update game.world_copies set sha256 = 'x'`);
+    const was = await hash();
+    await expect(sure({ do: 'copy restore', name: 'bad', players: 'keep' })).rejects.toThrow(/damaged/);
+    expect(await hash()).toBe(was);
+  });
+});
+
+describe('reset world', () => {
+  it('is a new world of its seed, keeps sign-ins and the timetable, and can be joined', async () => {
+    const [ann] = await start(), version = async () => (await db.query<{ version: number }>('select version from game.worlds'))[0].version, was = await version();
+    await sure({ do: 'reset world', seed: 9 });
+    expect(await hash()).toBe(worldHash(E.newWorld(9)));
+    expect(await version()).toBeGreaterThan(was); // or a server would go on showing the old world
+    expect(await db.query(`select number, status, resolves_at as at from game.ticks`)).toEqual([{ number: 1, status: 'open', at: OPEN.resolvesAt }]);
+    expect((await joinAccount(db, 1, ann.id, 'Ann', now)).ok).toBe(true);
+    await week();
+    expect((await world()).tick).toBe(1);
+  });
+});
+
+describe('nobody else', () => {
+  /** All files that loading one of them loads. */
+  function loads(from: string, seen = new Set<string>()): Set<string> {
+    if (seen.has(from)) return seen;
+    seen.add(from);
+    for (const [, path] of readFileSync(from, 'utf8').matchAll(/(?:from|import\(|import)\s*'(\.[^']+)'/g)) { const to = resolve(dirname(from), path); if (/\.tsx?$/.test(to)) loads(to, seen); }
+    return seen;
+  }
+  it('reaches these commands: not the server, not the tick job, not a page', () => {
+    for (const entry of ['src/server/http/main.ts', 'src/server/http/app.ts', 'src/server/tick/main.ts', 'src/app/main.tsx', 'src/live/main.tsx']) {
+      const files = [...loads(ROOT + entry)];
+      expect(files.length, entry).toBeGreaterThan(5);
+      expect(files.filter((f) => f.includes('/server/operator/')), entry).toEqual([]);
+    }
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    for (const f of walk(ROOT + 'src').filter((x) => /\.tsx?$/.test(x) && !x.includes('/server/operator/'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/operator\/(commands|copies|players|main)/);
+  });
+  it('has a route or an order for them', async () => {
+    const app = createApp({ db, worldId: 1, allowedOrigin: 'https://play.example.com', now, ...signInFrom({ DEV_SIGN_IN: '1' }).connect(db, 1) });
+    expect(app.routes.map((r) => r.path).filter((p) => /operator|copy|copies|reset|restore/i.test(p))).toEqual([]);
+  });
+  it('the command line explains itself and needs a database', () => {
+    const run = (...args: string[]): string => { try { return execFileSync('node', [ROOT + 'src/server/operator/main.ts', ...args], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, DATABASE_URL: '' } }); } catch (e) { return (e as { stderr: string }).stderr; } };
+    expect(run()).toMatch(/^Usage: npm run operator/);
+    expect(run('reset', 'players', '--seed', '3')).toMatch(/Only reset world/);
+    expect(run('copy', 'restore', 'x', '--keep-players', '--detach-players')).toMatch(/Choose one/);
+  });
+});
+
+/** Two connections at once. Against a real server: TEST_DATABASE_URL=... npx vitest run tests/operator.test.ts. The world is removed again. */
+describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
+  it('refuses at once while the tick job has the world, and undoes to the same world', async () => {
+    const pg = openPg(process.env.TEST_DATABASE_URL!), id = randomInt(1_000_000, 2_000_000_000), o = { worldId: id, confirm: `world-${id}` };
+    try {
+      await migrate(pg);
+      await createWorld(pg, id, copyOf(PAIR));
+      await openFirstTick(pg, id, { cutoffAt: new Date(Date.now() + 60_000), resolvesAt: new Date(Date.now() + 90_000) });
+      await accountsForFounders(pg, id);
+      const was = worldHash((await loadWorld(pg, id)).state);
+      await pg.tx(async (q) => { await lockWorld(q, id); await expect(runCommand(pg, { do: 'reset players' }, o)).rejects.toThrow(/being resolved/); });
+      const did = await runCommand(pg, { do: 'reset players' }, o);
+      await runCommand(pg, { do: 'copy restore', name: did.copy!, players: 'keep' }, o);
+      expect(worldHash((await loadWorld(pg, id)).state)).toBe(was);
+    } finally {
+      await pg.query('update game.accounts set world_id = null, founder_id = null where world_id = $1', [id]);
+      await pg.query('delete from game.worlds where id = $1', [id]);
+      await pg.query('delete from game.world_copies where world_id = $1', [id]); await pg.query('delete from game.operator_log where world_id = $1', [id]);
+      await pg.close();
+    }
+  });
+});

@@ -97,6 +97,8 @@ export type JoinAnswer = JoinOpened | JoinWaiting;
 export interface MeWaiting { joining: { name: string; opensAt: string | null } }
 /** `resumesAt`: when the company goes on, null when that is not known yet. A company that does not stand still has nothing to rejoin. */
 export type RejoinAnswer = { rejoining: true; resumesAt: string | null } | { rejoining: false };
+/** How long `GET /readyz` waits for the database, and how long its answer holds for whoever asks next. */
+const READY_WAIT_MS = 3_000, READY_MS = 1_000;
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
 /**
@@ -224,6 +226,21 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
 
   const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : ['email', ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
+  // For the host the server runs on, which asks often and without signing in. Not counted, so that they cost next to nothing and say nothing.
+  app.get('/healthz', (c) => c.text('ok'));
+  let ready: { at: number; ok: Promise<boolean> } | null = null;
+  /** Whether the database answers. Asked once a second at most, whoever asks. */
+  const isReady = (): Promise<boolean> => {
+    const at = +time();
+    if (!ready || at - ready.at >= READY_MS) {
+      let late: NodeJS.Timeout;
+      const ok = Promise.race([db.query('select 1').then(() => true, () => false), new Promise<boolean>((done) => { late = setTimeout(() => done(false), READY_WAIT_MS); })]).finally(() => clearTimeout(late));
+      ready = { at, ok };
+    }
+    return ready.ok;
+  };
+  app.get('/readyz', async (c) => ((await isReady()) ? c.text('ok') : c.text('not ready', 503)));
+
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {
     count(addressOf(c), 'signedOut');

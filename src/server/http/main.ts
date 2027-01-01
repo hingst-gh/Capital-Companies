@@ -5,6 +5,7 @@
  * DATABASE_URL can name a Postgres or `pglite:<folder>`, as for the tick job. Only one process at a time may open such a folder, so to
  * have weeks go by while the server runs, use a Postgres.
  */
+import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { linkedAccounts } from '../../db/accounts.ts';
@@ -13,12 +14,13 @@ import { clientAddress } from './address.ts';
 import { createApp } from './app.ts';
 import { DEV_HEADER, signInFrom } from './auth.ts';
 import { readConfig } from './config.ts';
+import { stopServer } from './stop.ts';
 
 const fail = (why: string): never => { console.error(why); process.exit(1); };
 const settings = (() => { try { return { config: readConfig(process.env), signIn: signInFrom(process.env) }; } catch (e) { return fail((e as Error).message); } })();
-const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigin }, signIn } = settings;
+const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigin, connections }, signIn } = settings;
 
-const db = await openDb(databaseUrl);
+const db = await openDb(databaseUrl, { max: connections });
 try {
   const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('auth.passkeys') is not null as ok`);
   if (!ready.ok) throw new Error('The database is not up to date. Run: npm run db:migrate');
@@ -34,4 +36,11 @@ try {
 const app = createApp({ db, worldId, allowedOrigin, ...signIn.connect(db, worldId), addressOf: (c) => clientAddress(getConnInfo(c).remote.address, c.req.header('x-forwarded-for'), trustedProxies) });
 const server = serve({ fetch: app.fetch, hostname: host, port }, () => console.log(`Listening on http://${host}:${port}`));
 server.on('error', (e: Error) => { void db.close().finally(() => fail(e.message)); });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { server.close(() => { void db.close().then(() => process.exit(0)); }); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => {
+  void stopServer(server as Server).then((all) => {
+    if (!all) console.error('Stopped with requests unfinished');
+    const out = (): never => process.exit(0);
+    setTimeout(out, 1_000); // a connection to the database that does not answer is left behind
+    void db.close().then(out, out);
+  });
+});

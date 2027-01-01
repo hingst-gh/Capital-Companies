@@ -3,6 +3,11 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
+import { Agent, request } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accountById, accountsForFounders } from '../src/db/accounts.ts';
@@ -19,6 +24,7 @@ import { createApp, MAX_BODY } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
 import { readConfig } from '../src/server/http/config.ts';
+import { stopServer } from '../src/server/http/stop.ts';
 import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
 import { SETTING_VALUES } from '../src/server/orders/settings.ts';
 import type { Args, Registry } from '../src/server/orders/registry.ts';
@@ -485,6 +491,64 @@ describe('the accounts table', () => {
   });
 });
 
+describe('what the host asks', () => {
+  const plainText = async (path: string, of = app): Promise<[number, string]> => { const r = await of.request(path); return [r.status, await r.text()]; };
+  it('is answered to anybody, however often, without the world and without a sign-in', async () => {
+    let asked = 0;
+    const of = make({ limits: { read: 1, order: 1, trade: 1, signedOut: 1 }, db: { ...db, query: (sql, params) => { asked++; return raw.query(sql, params); } }, resolveAccount: () => { throw new Error('nobody asks who it is'); } });
+    for (let i = 0; i < 5; i++) expect(await plainText('/healthz', of)).toEqual([200, 'ok']);
+    expect(asked).toBe(0);
+    const all = await Promise.all(Array.from({ length: 50 }, () => plainText('/readyz', of)));
+    expect(all.every(([status, text]) => status === 200 && text === 'ok')).toBe(true);
+    expect(asked).toBe(1); // a crowd at this address is no load on the database
+    clock += 2_000;
+    await plainText('/readyz', of);
+    expect(asked).toBe(2);
+  });
+  it('says when the database is away, and nothing about why', async () => {
+    let up = false;
+    const of = make({ db: { ...db, query: (sql, params) => (up ? raw.query(sql, params) : Promise.reject(new Error('password wrong at db.internal'))) } });
+    expect(await plainText('/readyz', of)).toEqual([503, 'not ready']);
+    expect(await plainText('/healthz', of)).toEqual([200, 'ok']);
+    up = true; clock += 2_000;
+    expect(await plainText('/readyz', of)).toEqual([200, 'ok']);
+  });
+});
+
+describe('stopping', () => {
+  const open = async (fetch: () => Promise<Response>): Promise<{ server: Server; url: string }> => {
+    const server = serve({ fetch, hostname: '127.0.0.1', port: 0 }) as Server;
+    await once(server, 'listening');
+    return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+  const agent = (): Agent => new Agent({ keepAlive: true, maxSockets: 1 });
+  const get = (url: string, by: Agent): Promise<string> => new Promise((done, no) => { request(url, { agent: by }, (r) => { let text = ''; r.setEncoding('utf8').on('data', (d: string) => { text += d; }).on('end', () => done(text)); }).on('error', no).end(); });
+  it('lets a request that is under way finish, takes no new one, and does not wait for an idle connection', async () => {
+    let go!: () => void, began!: () => void;
+    const wait = new Promise<void>((r) => { go = r; }), busy = new Promise<void>((r) => { began = r; });
+    let n = 0;
+    const { server, url } = await open(async () => { if (n++ > 0) { began(); await wait; } return new Response('whole'); }), by = agent();
+    await get(url, by); // this connection stays open
+    const slow = get(url, by);
+    await busy;
+    const stopped = stopServer(server, 20_000);
+    await expect(get(url, agent())).rejects.toThrow();
+    const from = Date.now();
+    go();
+    expect(await slow).toBe('whole');
+    expect(await stopped).toBe(true);
+    expect(Date.now() - from).toBeLessThan(2_000); // not the five seconds a connection is kept
+    by.destroy();
+  });
+  it('cuts off what takes too long', async () => {
+    let began!: () => void;
+    const busy = new Promise<void>((r) => { began = r; }), { server, url } = await open(() => { began(); return new Promise(() => {}); }), slow = get(url, agent()).catch(() => 'cut off');
+    await busy;
+    expect(await stopServer(server, 100)).toBe(false);
+    expect(await slow).toBe('cut off');
+  });
+});
+
 describe('the doors', () => {
   it('development sign-in is refused in production, and without its switch', () => {
     for (const NODE_ENV of ['production', ' Production ']) expect(() => signInFrom({ NODE_ENV, DEV_SIGN_IN: '1' })).toThrow(/No sign-in/);
@@ -494,8 +558,9 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null });
-    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null, connections: 5 });
+    expect(readConfig({ DATABASE_URL, DB_CONNECTIONS: '20' }).connections).toBe(20);
+    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, DB_CONNECTIONS: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }
   });

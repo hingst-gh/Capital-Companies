@@ -1,12 +1,14 @@
 /** The job that closes, resolves and publishes a week. Time is a variable here: nothing waits. */
+import { spawn } from 'node:child_process';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { openPg, pgliteDb } from '../src/db/client.ts';
+import { openDb, openPg, pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { submitOrder } from '../src/db/orders.ts';
@@ -302,8 +304,52 @@ describe('the timetable', () => {
   });
 });
 
+/** The job as the host starts it. The first answer of `job` is the exit code. */
+const MAIN = fileURLToPath(new URL('../src/server/tick/main.ts', import.meta.url));
+const job = (DATABASE_URL: string, ...args: string[]): Promise<[number | null, string]> => new Promise((done) => {
+  const p = spawn(process.execPath, [MAIN, ...args], { env: { ...process.env, DATABASE_URL, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' } });
+  let said = '';
+  for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', (d: string) => { said += d; });
+  p.on('close', (code) => done([code, said]));
+});
+describe('the exit code', () => {
+  it('is 0 when there is nothing to do over, a held week too, and 1 for a fault that may pass', async () => {
+    const url = `pglite:${join(dir, 'world')}`;
+    expect(await job(url, '--new', '--now')).toEqual([0, expect.stringMatching(/Week 1 published/)]);
+    const at = await openDb(url);
+    await at.query(`update game.ticks set cutoff_at = now() + interval '5 hours', resolves_at = now() + interval '6 hours' where number = 2`);
+    await at.close();
+    expect(await job(url)).toEqual([0, 'Week 2: not due\n']);
+    const db2 = await openDb(url), broken = await loadWorld(db2, 1);
+    broken.state.personal.cash += 0.5;
+    await saveWorld(db2, broken.state, broken.saved);
+    await db2.close();
+    expect(await job(url, '--now')).toEqual([0, expect.stringMatching(/^Week 2 is HELD/)]);
+    expect((await job('postgres://nobody@127.0.0.1:1/none'))[0]).toBe(1);
+    expect((await job(url, '--world', '7'))[0]).toBe(1);
+  }, 120_000);
+});
+
 /** Two connections at once. Against a real server: TEST_DATABASE_URL=... npx vitest run tests/tickjob.test.ts. It must be a database for tests; the world is removed again. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
+  it('two jobs started at once resolve the week once, and both end well', async () => {
+    const pg = openPg(process.env.TEST_DATABASE_URL!), id = randomInt(1_000_000, 2_000_000_000);
+    try {
+      await migrate(pg);
+      await createWorld(pg, id, E.newGame(1));
+      await openFirstTick(pg, id, { cutoffAt: new Date(Date.now() + 4_000), resolvesAt: new Date(Date.now() + 5_000) });
+      // Both are up before the cutoff, wait for it, and go for the week at the same moment.
+      const both = await Promise.all([1, 2].map(() => job(process.env.TEST_DATABASE_URL!, '--world', String(id))));
+      expect(both.map(([code]) => code)).toEqual([0, 0]);
+      expect(both.map(([, said]) => /^Week 1( published|: done)/.exec(said)?.[1]).sort()).toEqual([' published', ': done']);
+      expect((await loadWorld(pg, id)).state.tick).toBe(1);
+      expect(await pg.query('select number, status from game.ticks where world_id = $1 order by number', [id])).toEqual([{ number: 1, status: 'published' }, { number: 2, status: 'open' }]);
+    } finally {
+      await pg.query('delete from game.worlds where id = $1', [id]);
+      await pg.close();
+    }
+  });
+
   it('lets orders in and readers read while a week is resolved, and runs it once', async () => {
     const pg = openPg(process.env.TEST_DATABASE_URL!), id = randomInt(1_000_000, 2_000_000_000), twin = E.newGame(1);
     const submit = async (type: string, args: Args): Promise<Order> => {

@@ -223,7 +223,7 @@ They end up in the page, where anybody can read them: never put a secret in one.
 
 ## The rule about the bundle
 
-Nothing from `src/engine`, `src/data`, `src/server` or `src/db` may be in the live app. Players would read the tuning out of it, and it would show
+Nothing from `src/engine`, `src/data`, `src/server`, `src/db` or `src/ops` may be in the live app. Players would read the tuning out of it, and it would show
 numbers the server did not send. `vite.live.config.ts` stops the build, and the page in development, when such a file is loaded, also by way of
 another file (`src/app/kit.tsx` loads the engine, so its pieces are copied to `src/live/ui.tsx` and `format.ts`). 
 `tests/liveBundle.test.ts` checks three things: that a build which loads a file of `src/engine` is stopped; that the finished live build holds none of a

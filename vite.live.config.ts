@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url)).replaceAll('\\', '/');
 export function offLimits(id: string): string | null {
   const path = id.replace(/^\0+/, '').replace(/^\/@fs/, '').replaceAll('\\', '/').split(/[?#]/)[0];
   if (!path.startsWith(ROOT)) return null;
-  return /^src\/(engine|data|server|db)\//.exec(path.slice(ROOT.length))?.[0] ?? null;
+  return /^src\/(engine|data|server|db|ops)\//.exec(path.slice(ROOT.length))?.[0] ?? null;
 }
 /** Stops the build, or the page in development, as soon as the engine, its tuning or the server would be part of it. */
 export const noEngine = (): Plugin => ({

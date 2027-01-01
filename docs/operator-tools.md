@@ -1,7 +1,7 @@
 # Operator tools
 
 This guide is for whoever runs the server during a playtest. It describes commands that are built and tested: keep and put back copies of the world, send all players back to the join page, start the
-economy or the whole world again, bring a running world in line with new settings, and see who gains and who loses by it. The game is not live yet, so they have only been used on test worlds.
+economy or the whole world again, bring a running world in line with new settings, see who gains and who loses by it, and read the health and exploit report. The game is not live yet, so they have only been used on test worlds.
 
 They run from a command line that can reach the database. No HTTP route leads to them (`tests/operator.test.ts` checks it). Some words used below: a **week** is one tick of the game, a **dry run** shows what a command
 would do without doing it, and a **seed** is the number a world's map is made from.
@@ -9,11 +9,12 @@ would do without doing it, and a **seed** is the number a world's map is made fr
 - [Running them](#running-them)
 - [Saved copies](#saved-copies) · [Reset all players](#reset-all-players) · [Reset the world](#reset-the-world)
 - [Who gains and who loses](#who-gains-and-who-loses) · [Rebalance in place](#rebalance-in-place) · [Economy-only reset](#economy-only-reset)
+- [Health and exploit report](#health-and-exploit-report)
 - [What still forces a full reset](#what-still-forces-a-full-reset)
 
 ## Running them
 
-`DATABASE_URL` names the database, as for `npm run tick`. Run `npm run db:migrate` first: the commands need all 11 migrations, and refuse to run without the last. In the container image, which has no npm, the
+`DATABASE_URL` names the database, as for `npm run tick`. Run `npm run db:migrate` first: the commands need all 12 migrations, and refuse to run without the last. In the container image, which has no npm, the
 command is `node src/server/operator/main.ts` in place of `npm run operator --`.
 
 ```
@@ -27,6 +28,7 @@ npm run operator -- reset world [--seed <n>]
 npm run operator -- rebalance [--over <weeks>]
 npm run operator -- rebalance stop
 npm run operator -- compare [<copy>] [--with rebalance [--over <weeks>] | --with reset-economy] [--set K.<name>=<number>]...
+npm run operator -- report [--weeks <n>] [--json]
 npm run operator -- name <new name>      # what --confirm wants to hear
 npm run operator -- log
 ```
@@ -268,6 +270,29 @@ skills, debts, accounts and waiting orders.
   forgotten market memory. The list is in step 4 there.
 - With players who make most of a product, the new makers are small (a fifth of the need). If those players stop, that product is dear for months.
 - To undo it, restore the automatic copy.
+
+## Health and exploit report
+
+`report` measures the last weeks against the owner's goals and lists patterns that may be exploits, each with who took part, the figures and an innocent explanation (`src/ops`). It changes nothing. `--weeks <n>` looks at
+the last n weeks (480, all that are kept, if left out), and `--json` gives everything as data. `WATCH_RULES`, a JSON object of numbers, replaces the placeholder thresholds of `src/ops/rules.ts`; keep the real
+ones out of the repository, which is public.
+
+The tick job writes one record a week into `game.week_records`, in the week's own transaction, and deletes those older than 480 weeks. If the record cannot be made, the week is still published, with a note in the job's
+output. A record holds each company, product and founder, and what happened in the week:
+
+| Deal | Price and market price | Parties |
+| --- | --- | --- |
+| Goods sold by one player's company to another's, Source Now included | For one unit; the market price is the week's price for that quality | Both companies |
+| Used machines, from one player's building to another's | For one unit; the market price is what used ones of that quality go for. Players cannot set this price, so a sale far from it points to a fault in the game | Both companies |
+| Land | For the plot; the market price is what it is worth | Both companies |
+| New bond taken by a standing order, and shares a company buys back from another founder | For the lot; the market price is the fair price | Both |
+| Shares and bonds traded with the investors | For the lot; the market price is the fair price | One player. Players cannot trade these with each other, but one can sell cheap to the investors what another then buys cheap, so the report pairs such trades when they follow within a few weeks |
+| Takeovers and restart grants | | The buyer and the company; the founder |
+
+Trades that are carried out at once, between two weeks, wait in `game.deals` until the next record takes them in. Not recorded: services, freight, dividends and interest (no single buyer and seller, or no price to
+compare), and money a founder puts into their own company.
+
+Players never see any of it. `reset world` and `copy restore` start the records anew, because the weeks that follow are another story.
 
 ## What still forces a full reset
 

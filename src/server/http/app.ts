@@ -8,6 +8,7 @@ import { createAccount, founderOf, joinStateOf, markSeen, ownAccount, SEEN_EVERY
 import type { Db } from '../../db/client.ts';
 import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
+import { migrationRefusal, shippedMigrations } from '../../db/migrate.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
@@ -234,18 +235,21 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : ['email', ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
   // For the host the server runs on, which asks often and without signing in. Not counted, so that they cost next to nothing and say nothing.
   app.get('/health', (c) => c.text('ok'));
-  let ready: { at: number; ok: Promise<boolean> } | null = null;
-  /** Whether the database answers. Asked once a second at most, whoever asks. */
-  const isReady = (): Promise<boolean> => {
+  const shipped = shippedMigrations();
+  let ready: { at: number; refusal: Promise<string | null> } | null = null;
+  /** Null when the database answers and has had this version's migrations and no others. Asked once a second at most, whoever asks. */
+  const notReady = (): Promise<string | null> => {
     const at = +time();
     if (!ready || at - ready.at >= READY_MS) {
       let late: NodeJS.Timeout;
-      const ok = Promise.race([db.query('select 1').then(() => true, () => false), new Promise<boolean>((done) => { late = setTimeout(() => done(false), READY_WAIT_MS); })]).finally(() => clearTimeout(late));
-      ready = { at, ok };
+      const refusal = Promise.race([
+        migrationRefusal(db, { shipped }).then((why) => why && `not ready: ${why}`, () => 'not ready'), new Promise<string>((done) => { late = setTimeout(() => done('not ready'), READY_WAIT_MS); }),
+      ]).finally(() => clearTimeout(late));
+      ready = { at, refusal };
     }
-    return ready.ok;
+    return ready.refusal;
   };
-  app.get('/ready', async (c) => ((await isReady()) ? c.text('ok') : c.text('not ready', 503)));
+  app.get('/ready', async (c) => { const why = await notReady(); return why === null ? c.text('ok') : c.text(why, 503); });
 
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {

@@ -11,6 +11,7 @@ import { bidOf, bondQuote, bondsIssuedBy, companyOf, fairPrice, feeOn, fillBond,
 import type { Bond, BondOffer, CapitalBook } from './capital.ts';
 import { debtRoom } from './company.ts';
 import { computerRun, keyOf } from './credit.ts';
+import { noteDeal } from './deals.ts';
 import { post } from './ledger.ts';
 import { companiesOf, nameOf, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
@@ -141,6 +142,7 @@ export function settleOffers(s: GameState, tick: number): void {
         (b.held.companies ??= {})[keyOf(c)] = face;
         (c.bondsOwned ??= {})[b.id] = { face, cost: face };
         c.bondOrder!.spent += face;
+        if (!computerRun(c) && !byComputer) noteDeal(s, { kind: 'security', tick, what: 'bond', issuer: keyOf(issuer), bond: b.id, seller: keyOf(issuer), buyer: keyOf(c), units: face, price: face, market: Math.round(face * fairPrice(s, b)), fraction: face / b.face, heldAfter: face / b.face });
         if (!c.ai) c.exceptions.push({ level: 'info', role: 'CFO', amount: face, text: `Bought a bond of ${nameOf(issuer)}`, note: `Your standing order took ${usd(face)} at ${(o.couponBp / 100).toFixed(2)}% a year.` });
       }
       o.face -= total;
@@ -192,6 +194,7 @@ export function sellHeldBond(c: GameState, id: number, face: number, realm = c):
   const q = heldBondQuote(c, id, face, realm);
   if (q.error) return q.error;
   const b = c.capital!.bonds.find((x) => x.id === id)!;
+  if (!c.ai) noteDeal(realm, { kind: 'security', tick: c.tick, what: 'bond', issuer: b.issuer, bond: id, seller: keyOf(c), units: face, price: q.cash, market: Math.round(face * fairPrice(realm, b)), fraction: face / b.face });
   toPool(c.capital!, c, b, face, q.cash);
   b.pressure = q.after;
   return null;

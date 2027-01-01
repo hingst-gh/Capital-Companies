@@ -15,6 +15,7 @@ import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { BondStandingOrder } from './offers.ts'; // capital-markets:
 import type { CreditFile } from './credit.ts'; // capital-markets:
+import type { DealBook } from './deals.ts';
 import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureHouseholds } from './owners.ts';
 import type { OwnerCity } from './owners.ts';
@@ -526,6 +527,8 @@ export interface GameState {
   lastAdminRate: number;
   /** On the realm: this week's sales between companies. Emptied as each week starts, and not saved. */
   trades?: Trade[];
+  /** On the world: what players dealt with each other, for the operator's report alone (see deals.ts). Not saved, and never shown to a player. */
+  deals?: DealBook;
 }
 
 export function newGame(seed = 1, opts: { personalCash?: number; injection?: number; cities?: number; rivals?: boolean; /** Start the founder with this industry expertise everywhere (K.expertiseHalf / 2 matches a computer-run company). */ expertise?: number; /** Start every management span at this level (K.skillStart is a new founder). */ spans?: number; /** What automations may draw on the credit line (`GameState.autoCredit`). `K.autoCreditStart` for a real player. */ autoCredit?: number; /** For bots: see `GameState.stockBySales`. */ stockBySales?: boolean } = {}): GameState {

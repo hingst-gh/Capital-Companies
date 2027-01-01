@@ -25,6 +25,7 @@ import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { keyOf } from './credit.ts';
+import { noteDeal } from './deals.ts';
 import { newLedger, post } from './ledger.ts';
 import { freeName, nameOfId, renewId, worldOf } from './realm.ts';
 import { DEFAULT_COMPANY_NAME, startFounder } from './state.ts';
@@ -279,6 +280,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   if (grant) { // capital-markets:
     post(s.ledger, { cash: grant, paidIn: -grant }, s.cf, 'financing');
     fo.run.grant = grant;
+    noteDeal(s, { kind: 'grant', tick: s.tick, founder: fo.id, amount: grant });
     if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) + grant;
   }
   s.history = [{ tick: s.tick, ledger: { ...s.ledger }, cf: { ...s.cf } }];

@@ -1,8 +1,12 @@
 /** The container file takes exactly what the server needs: a new folder that the server imports has to be named there too, or it only fails once it runs. */
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { openDb } from '../src/db/client.ts';
+import { migrate, shippedMigrations } from '../src/db/migrate.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), read = (f: string): string => readFileSync(resolve(ROOT, f), 'utf8');
 const ENTRIES = ['src/server/http/main.ts', 'src/server/tick/main.ts', 'src/server/operator/main.ts', 'scripts/db-migrate.ts'];
@@ -39,4 +43,27 @@ describe('the container', () => {
     expect(read('.dockerignore').split('\n').filter((l) => l && !l.startsWith('#'))[0]).toBe('*');
     expect(read('Dockerfile')).toMatch(/^USER node$/m);
   });
+});
+
+describe('the server when it starts', () => {
+  const start = (DATABASE_URL: string): Promise<[number | null, string]> => new Promise((done) => {
+    const p = spawn(process.execPath, [resolve(ROOT, 'src/server/http/main.ts')], { env: { ...process.env, NODE_ENV: 'test', DATABASE_URL, DEV_SIGN_IN: '1', HOST: 'localhost', PORT: '8799', ALLOWED_ORIGIN: 'http://localhost:5173' } });
+    let said = '';
+    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', (d: string) => { said += d; });
+    p.on('close', (code) => done([code, said.trim()]));
+  });
+  it('refuses a database that is behind it or ahead of it, and goes on with one that fits', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'start-')), url = `pglite:${join(dir, 'db')}`, old = join(dir, 'old'), all = shippedMigrations();
+    const at = async (work: (db: Awaited<ReturnType<typeof openDb>>) => Promise<unknown>): Promise<void> => { const db = await openDb(url); try { await work(db); } finally { await db.close(); } };
+    try {
+      mkdirSync(old);
+      for (const f of all.slice(0, 8)) copyFileSync(resolve(ROOT, 'src/db/migrations', f), join(old, f));
+      await at((db) => migrate(db, old));
+      expect(await start(url)).toEqual([1, `The database is not up to date: ${all.slice(8).join(', ')} has not run. Run: npm run db:migrate`]);
+      await at((db) => migrate(db));
+      expect(await start(url)).toEqual([1, 'There is no world 1. Make one: npm run tick -- --new --now']); // past the check, to the next one
+      await at((db) => db.query(`insert into public.schema_migrations (name, sha256) values ('999_later.sql', 'x')`));
+      expect(await start(url)).toEqual([1, 'The database is newer than this version of the game, which does not know 999_later.sql. Start the version that came with it']);
+    } finally { rmSync(dir, { recursive: true }); }
+  }, 120_000);
 });

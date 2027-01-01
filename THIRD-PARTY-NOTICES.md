@@ -1,6 +1,6 @@
 # Third-party notices
 
-Capital Companies is proprietary (see `LICENSE`). It uses the third-party components below, which
+Operating Capital is proprietary (see `LICENSE`). It uses the third-party components below, which
 stay under their own licenses. Ship this file with every copy of the game, because the built
 `dist/index.html` does not carry all of these notices on its own.
 
@@ -113,4 +113,4 @@ endorsement. The specific numbers in the game are the author's own.
 
 The design document names Capitalism Lab, Virtonomics and Sim Companies as inspirations. Those
 names are trademarks of their owners. No code, text, art or data from those games is used here,
-and Capital Companies is not affiliated with or endorsed by them.
+and Operating Capital is not affiliated with or endorsed by them.

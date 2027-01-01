@@ -38,7 +38,7 @@ export function Wide({ pri, words, className, ...rest }: { pri?: boolean; words?
 }
 /** A page with the way back at its top. */
 export function DoorPage({ back, tall, children }: { back: () => void; tall?: boolean; children: ReactNode }) {
-  return <><header className="door-top"><button onClick={back} aria-label="Capital Companies, back"><Chevron />CAPITAL COMPANIES</button></header><main className={'door' + (tall ? ' tall' : '')}>{children}</main></>;
+  return <><header className="door-top"><button onClick={back} aria-label="Operating Capital, back"><Chevron />OPCAP</button></header><main className={'door' + (tall ? ' tall' : '')}>{children}</main></>;
 }
 /** The title of a page. It takes the focus, so that a screen reader starts here when the page changes; `quiet` when something else takes it. */
 export function Title({ quiet, children, under }: { quiet?: boolean; children: ReactNode; under: ReactNode }) {

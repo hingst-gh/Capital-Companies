@@ -6,6 +6,7 @@ import type { Role, Statement } from './types.ts';
 
 /** What this device remembers. */
 export interface Prefs { /** Whole dollars instead of $396.6k. */ exact: boolean; notes: boolean; /** The test account used last, and whether it is signed in. */ devAccount: string; devIn: boolean; /** Stay signed in on this device: the last choice made. */ remember: boolean }
+// Keeps the game's working title on purpose, so stored games and settings survive the rename.
 export const PREFS_KEY = 'capital-companies-live-ui-v1';
 const DEFAULTS: Prefs = { exact: false, notes: true, devAccount: '', devIn: false, remember: false };
 export function loadPrefs(): Prefs {

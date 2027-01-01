@@ -45,7 +45,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
   const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length));
   return (
     <Screen chosen={sel} dock={sel && v.market.products[sel] && <ProductPanel v={v} id={sel} open={open} onClose={() => setSel(null)} />}>
-      <Sec title="Commodity exchange" right={`${v.market.phase.toLowerCase()} · last ${many(weeks, 'week')}`} />
+      <Sec title="The OpsX · commodities" right={`${v.market.phase.toLowerCase()} · last ${many(weeks, 'week')}`} />
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         {[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <button key={key} className={'btn' + (industry === key ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={industry === key} onClick={() => setIndustry(key)}>{label}</button>)}
       </div>

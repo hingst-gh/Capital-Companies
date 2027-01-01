@@ -40,5 +40,6 @@ with a lawyer before selling the game. Last reviewed 2026-12-30.
    and $85 on 2027-01-05 (copyright.gov/about/fees.html).
 5. Consider a trademark on the name. It is the main protection against clones using the name.
    USPTO base fee is $350 per class of goods or services (uspto.gov, trademark fee information).
-   "Capital Companies" is fairly descriptive, so get a clearance search and advice first.
+   "Operating Capital" and "OpCap" are also built from descriptive words, so a clearance search and
+   advice are still needed first. Neither name has been verified as available yet.
 6. Before each release, regenerate the dependency license list and ship the notices file.

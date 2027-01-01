@@ -130,7 +130,7 @@ function Invest({ s, openOrder, openCompany }: { s: GameState; openOrder: (o: Or
     ]} /><div style={{ flex: 'none', padding: '6px 12px', borderBottom: '1px solid var(--line)' }}><Choice label="Show" value={list} set={(x) => { setList(x); close(); }} options={[['all', 'ALL'], ['shares', `SHARES ${companies.length}`], ['bonds', `BONDS ${bonds.length}`]]} /></div></>}
       dock={company ? <CompanyPanel s={s} c={company} onClose={close} openOrder={openOrder} openCompany={openCompany} /> : bond ? <BondPanel s={s} b={bond} onClose={close} openOrder={openOrder} openCompany={openCompany} /> : undefined}>
       {list !== 'bonds' && <>
-        <Sec title="Shares" right={`computer-run: own up to ${pct(v.ownershipCap, 0)}`} />
+        <Sec title="OpsX · shares" right={`computer-run: own up to ${pct(v.ownershipCap, 0)}`} />
         <Table cols={[['Company', 37], ['Price', 19], ['Year', 17], ['Pays', 12], ['Yours', 15]]}>
           {shown.map((c) => <Row key={c.key} sel={sel === 's' + c.key} tap={() => pick('s' + c.key)} head={{ text: <>{c.name} <Grade name={c.gradeName} /></>, sub: c.mine > 0 ? `${fewShares(c.mine)} shares` : undefined }}
             cells={[c.worthless ? 'none' : price(c.price), c.yearChange === null ? '–' : { text: pct(c.yearChange, 1, true), tone: gainTone(c.yearChange) }, c.dividendYield === null ? '–' : pct(c.dividendYield), c.mine > 0 ? { text: partText(c.part), tone: 'amber' } : '–']} />)}
@@ -140,7 +140,7 @@ function Invest({ s, openOrder, openCompany }: { s: GameState; openOrder: (o: Or
         {list === 'all' && all && companies.length > FIRST && <button className="more" aria-expanded onClick={() => { setAll(false); close(); }}>SHOW FEWER COMPANIES<Chev dir="u" /></button>}
       </>}
       {list !== 'shares' && <>
-        <Sec title="Bonds on offer" right="price per $100" />
+        <Sec title="OpsX · bonds on offer" right="price per $100" />
         <Table cols={[['Issuer', 39], ['Pays', 13], ['Left', 16], ['Price', 16], ['Yours', 16]]}>
           {offers.map((b) => <Row key={b.id} sel={sel === 'b' + b.id} tap={() => pick('b' + b.id)} head={{ text: <>{b.name} <Grade name={b.gradeName} /></>, sub: `${short(b.onOffer)} on offer` }}
             cells={[pct(b.coupon), timeLeft(b.weeksLeft), '$' + one(b.price / 100), b.mine > 0 ? { text: money(b.mine), tone: 'amber' } : '–']} />)}

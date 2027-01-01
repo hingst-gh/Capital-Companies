@@ -49,4 +49,4 @@ export function siteTag(v: PlayerView, f: Site): { text: string; tone: string } 
 }
 /** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */
 export const shelfOf = (v: PlayerView, store: string): string[] => (v.me.buying.find((b) => b.building === store)?.inputs ?? []).map((i) => i.product as string).filter((id) => storable(id) && marketOf(v, id)?.shelfPrice != null);
-export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'Exchange' : o.kind === 'import' ? 'Import desk' : 'A company');
+export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'OpsX' : o.kind === 'import' ? 'Import desk' : 'A company');

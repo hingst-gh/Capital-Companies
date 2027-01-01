@@ -1,8 +1,10 @@
-/** The executive brief, from the player's view alone. Laid out as in the sandbox (`src/app/App.tsx`, Brief); nothing here can be changed yet. */
+/** The executive brief, from the player's view alone. Laid out as in the sandbox (`src/app/App.tsx`, Brief). */
 import { MONTHS, bare, one, pct, short } from './format.ts';
 import { BriefTables } from './BriefTables.tsx';
 import { useDesktop } from './desktop.ts';
-import { Badge, ExecRead, Kpi, Sec, StatementTable, change } from './ui.tsx';
+import { aboutAutoCredit } from './notice.ts';
+import type { Notice } from './notice.ts';
+import { Badge, Chev, ExecRead, Kpi, Sec, StatementTable, change } from './ui.tsx';
 import type { Compared, Line, Prefs } from './ui.tsx';
 import type { PlayerView, Statement } from './types.ts';
 
@@ -38,8 +40,8 @@ function focusOf(v: PlayerView, i: Statement['income']): string {
   return `${how}${n ? `, with ${n} item${n > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${n ? ` First: ${notices[0].text.toLowerCase()}.` : ''}${due > 0 ? ` Pay $${bare(due)} tax within ${tax.graceWeeksLeft} weeks.` : ''}`;
 }
 
-/** `openSite` opens the page of a building. It is used on a desktop, where the Brief lists them. */
-export function Brief({ v, prefs, setPrefs, openSite }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; openSite?: (id: number) => void }) {
+/** `open` goes to the place a line is about. `openSite` opens the page of a building. It is used on a desktop, where the Brief lists them. */
+export function Brief({ v, prefs, setPrefs, open, openSite }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; open?: (e: Notice) => void; openSite?: (id: number) => void }) {
   const wide = useDesktop();
   const { company: { load }, notices, facilities, money: { cash, cashLastWeek: wk, returnOnCapital, tax, creditLimit, statements }, funding } = v.me;
   const c = lastMonth(v), i = c.cur.income, p = c.cmp?.income, b = statements.toDate.balance, due = tax.due ?? 0;
@@ -61,11 +63,12 @@ export function Brief({ v, prefs, setPrefs, openSite }: { v: PlayerView; prefs: 
       <div className="rows">
         {notices.length === 0 && <div className="pad sub">{facilities.length ? 'Nothing needs you. Operations are inside their tolerances.' : 'Nothing needs you yet.'}</div>}
         {notices.map((e, n) => (
-          <div key={n} className="xrow still">
+          <button key={n} className="xrow whole" onClick={() => open?.(e)}>
             <Badge role={e.role} />
-            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{prefs.notes && <span className="n">{e.note}</span>}</span>
+            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{prefs.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}</span>
             <span className={'mono ' + (e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : '')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{e.amount !== undefined ? bare(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</span>
-          </div>
+            <Chev />
+          </button>
         ))}
       </div>
       {/* The wrappers are for the desktop layout (`desktop.css`). On a phone they have no box. */}

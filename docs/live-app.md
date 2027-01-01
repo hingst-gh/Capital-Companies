@@ -75,12 +75,13 @@ settings are there, and `passkey` unless the game's address is a bare number; on
 - **Google.** `GET /sign-in/google/start` and back to `/?signin=ok`, `/?signin=failed` or `/?signin=mismatch` at the game's address (`SignInReturn` in `src/shared/api.ts`). A Google account with the address of an
   existing account signs in to that one; there is one account for each address. `DELETE /account/google` removes the link.
   Begun by somebody who is signed in, it takes only a Google account with the address of their account. Any other, or one linked to another account, gives
-  `mismatch`: no account is opened, made or linked, and they stay signed in as they were. The page does not read `mismatch` yet, and says nothing then.
+  `mismatch`: no account is opened, made or linked, and they stay signed in as they were.
 - **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
 - `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
 
 **What the page does with them.** `App.tsx` reads `?signin=` once when it opens and takes it out of the address bar (`backFromGoogle`). After `ok` it asks
-who is signed in; after `failed` the sign-in page says so, or a short message does for a player who was signed in and wanted to link. The Google row of
+who is signed in; after `failed` the sign-in page says so, or a short message does for a player who was signed in and wanted to link. After `mismatch` the message is that the Google account is not
+the one for their account, and was not linked. The Google row of
 the settings shows the account's own address, as only a Google account with that address gets linked by LINK. LINK is the sign-in with Google and
 nothing else. The server refuses a Google account with another address (`mismatch`), which is why the row names the one to use. UNLINK asks first.
 
@@ -118,18 +119,17 @@ session, and a line on the Brief opens it again. After the press the view has `c
 without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
-- `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
+- `paidWhileAway` is what the government lent for lanes, ports and airfields, and for taxes, beyond the cash the company could spend. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
-  app names an end or a number of payments. `graceWeeks` and `profitShare` are read if they are there; without them the notice says "part of your average weekly profit".
-  The server sends both: 4 and 0.25.
+  app names an end or a number of payments. `graceWeeks` and `profitShare` are 4 and 0.25. Should one be null, the notice leaves it out or says "part".
 - The same loan is the row of the kind `absenceLoan` in `funding.borrowed[]`, which stays as long as it is owed, with `graceWeeks` and `profitShare` as well. Its `next` is the payment of the notice: week
   `tick + next.weeks` is `govLoan.firstPaymentWeek`, and `next.amount` is `govLoan.weeklyPayment`. Only a repayment that waits for the week shows in the row at once, and not in the notice.
-- FUNDING's table says "interest + profit share" and, under Left, "no end date". The opened row gives the terms in full (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+- FUNDING's table says "interest + profit share" and, under Left, "no end date". The opened row gives the terms in full (`loanTerms` in `frozen.ts`), from the row alone. REPAY EARLY there is `AbsenceLoanWindow`: the preview
   `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
 - `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
-  lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
+  lent the rest. Twelve weeks of running costs stay in the company. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
   the row would then say so.
 
 **Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
@@ -216,6 +216,7 @@ place that looks things up in it. What it does not have shows as its id, and a s
   for a company that is private or gone. A private company's page has no such tabs. A line of either statement opens its note from `glossary.ts`.
 - A part of a statement line under FIN leads somewhere (`Jump` in `screens/Fin.tsx`): a building's page, a product's panel under MKTS, PRICES, a sub-tab of
   OPS or FIN, or ME. `App.tsx` opens the other tab there, and a tap on the navigation forgets it.
+- A line of the Brief leads to the place where it can be put right: the building, FUNDING, TAX, or PRICES, STOCK or LAND under OPS (`placeOf` in `notice.ts`, with the sandbox's rules).
 - `Prefs.notes` is the one switch for the officers' notes. It is in the settings, on BRIEF and on the income statement, and every `ExecRead` goes by it.
 
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
@@ -243,11 +244,12 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Back to the value in force** cancels the waiting order, as does "undo".
 - **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
 - **What is in force.** The view has the value in force and `me.waiting` the one that waits, with its order's id, which is the one that gets cancelled (see "Settings on the server").
-  `setting.ts` reads both, and nothing is kept on the device. A server without `me.waiting` carries the waiting orders out in the view. For that one the browser remembers the value in force when the first order
-  is sent (`localStorage`, `capital-companies-live-in-force-v1`), and says "value in force not known on this device" elsewhere. That part can go once no such server runs.
+  `setting.ts` reads both, and nothing is kept on the device. Nothing else says what waits: a screen asks `chosen` or `waitingValue`.
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
-- **Limits** come from `rules.settings` of the catalog (`limitsOf` in `setting.ts`; a line of `SETTINGS` names its entry in `range`), and for staffing, seats and machines from the view or other catalog
-  rules. The catalog now has the steps and those ranges too (see "Settings on the server"); the screens still use their own. The short list in `limitsOf` is for a catalog without `rules.settings`.
+- **Limits and steps** come from `rules.settings` of the catalog (`limitsOf` and `stepOf` in `setting.ts`; a line of `SETTINGS` names its entry in `range`, and in `reference` the product that a
+  `stepShare` is a part of). Without a catalog the − and + are off. The page has numbers of its own only where the catalog has none: where an amount starts (ten steps for the soil cap, at most fifty for the
+  automations' credit, 5% over the going price for the reserve), how the step for that credit grows, and the least and most of the machines, which are the building's own. The windows that place an
+  order have steps of their own, as in the sandbox.
 - **Held to a limit.** When the answer to an order has `held`, the control shows what the value became and says so.
 - **Coming back:** a frozen company goes on only after `POST /rejoin` (no body; `{rejoining, resumesAt}`). Until then the server refuses orders with
   `frozen`. `company` in `/me` has `frozen`, `rejoining` and, until the end of the first week back, what happened meanwhile.
@@ -313,8 +315,8 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   `DELETE /orders/:id`), `week`, `name` and `of` (what it is a setting of), `key` (orders with the same key replace each other) and `values` by the name of the
   argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
-  `POST /preview` with the order tells what it changes. Of the older fields with the waiting value `settings.pendingAskOffset`, `pendingAskPrice`
-  and `pendingCityOffset` are still served, as `AskRow` in `screens/Goods.tsx` reads them, and `pendingRetail`, as `setting.ts` reads it from a server without `me.waiting`; nothing new should.
+  `POST /preview` with the order tells what it changes. The older fields with the waiting value, `settings.pendingAskOffset`,
+  `pendingAskPrice`, `pendingCityOffset` and `pendingRetail`, are still served, and the page reads none of them.
 - **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused above `most`, the others held to it.
   Below `least` a value is held, or the limit is taken off; only `autoCredit` is refused there. `step` is one press of the sandbox's buttons. `stepShare` is that as a part of the product's
   `market.products[].reference`, or of the price itself for a fixed shelf price. For `soilSpend` and `autoCredit` the sandbox's step grows with the amount, and `step` is the least. `staff` (percent of the normal crew),

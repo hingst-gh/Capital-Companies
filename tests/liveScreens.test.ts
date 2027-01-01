@@ -16,6 +16,8 @@ import { Fin, LinePanel, partsOf, periodOf } from '../src/live/screens/Fin.tsx';
 import type { Jump } from '../src/live/screens/Fin.tsx';
 import { INDUSTRIES } from '../src/live/screens/look.ts';
 import { Brief } from '../src/live/Brief.tsx';
+import { placeOf } from '../src/live/notice.ts';
+import type { Notice } from '../src/live/notice.ts';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import * as screens from '../src/live/screens/Mkts.tsx';
 import type { CompanyStatements, PlayerView } from '../src/live/types.ts';
@@ -129,6 +131,13 @@ describe('the figure screens', () => {
     for (const tab of ['IS', 'BS', 'CF']) { expect(fin(v, { fin: tab }).includes('EXEC NOTES'), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab }).includes(read), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab, notes: false }), tab).not.toContain(read); }
     const brief = (notes: boolean): string => shown(createElement(Brief, { v, prefs: { ...PREFS, notes }, setPrefs: nothing }), 'BRIEF');
     expect(brief(true)).toContain(read); expect(brief(false)).toContain('EXEC NOTES'); expect(brief(false)).not.toContain(read);
+  });
+  it('lead from a line of the brief to the place where it can be put right, as in the sandbox', () => {
+    const v = at[60], f = v.me.facilities[0].id, to = (e: object) => placeOf(v, { level: 'warn', role: 'COO', note: '', text: '', ...e } as Notice);
+    expect(to({ text: 'Out of inputs', facilityId: f })).toEqual({ site: f }); expect(to({ text: 'Was sold', facilityId: 9999 })).toEqual({ ops: 'PRICES' });
+    expect(to({ role: 'CFO', text: 'Buying cut by $4,000' })).toEqual({ fin: 'FUNDING', row: 'auto' }); expect(to({ role: 'CFO', text: 'Income tax is due' })).toEqual({ fin: 'TAX' }); expect(to({ role: 'CFO', text: 'Sold $100,000 of bonds' })).toEqual({ fin: 'FUNDING' });
+    expect(to({ role: 'CPO', text: 'Ran out, and the target was too low' })).toEqual({ ops: 'STOCK' }); expect(to({ text: 'Idle land in Port' })).toEqual({ ops: 'LAND' }); expect(to({ role: 'CPO', text: 'No buyer for steel' })).toEqual({ ops: 'PRICES' });
+    for (const x of Object.values(at)) if (x.me.notices.length) { const html = renderToStaticMarkup(createElement(Brief, { v: x, prefs: PREFS, setPrefs: nothing, open: nothing })); expect(html.match(/<button class="xrow whole"/g)).toHaveLength(x.me.notices.length); for (const e of x.me.notices) expect(['site', 'ops', 'fin']).toContain(Object.keys(placeOf(x, e))[0]); }
   });
   it('have buttons for the industries that do not read like a tab', () => {
     expect(INDUSTRIES.map(([id]) => id).sort()).toEqual([...new Set(ALL_PRODUCT_IDS.map((id) => RECIPES[id].domain as string))].sort());

@@ -13,7 +13,7 @@ import {
 } from '../src/engine/index.ts';
 import { blockedGrowth, cashUse, forSale, reserveOf, rivalPayouts, sharesForMoney, splitPayment } from '../src/engine/index.ts';
 import { heldBondQuote, heldBondsOf, heldBondsWorth, lendsTo, offersOf, quarterCoupon, sellHeldBond, setBondOrder, settleOffers, shareOut, withdrawOffer } from '../src/engine/index.ts';
-import { nameOf, nameOfId } from '../src/engine/index.ts';
+import { entryTax, founderOf, nameOf, nameOfId, shareOrderPreview } from '../src/engine/index.ts';
 import * as E from '../src/engine/index.ts';
 import type { BondOrder, BondStandingOrder, Facility, GameState, LandHolding, Plot, World } from '../src/engine/index.ts';
 import { LAND, homeDistrict } from '../src/data/land.ts';
@@ -670,6 +670,8 @@ function listed(newShares = 100_000 * SH, founderShares = 0): GameState {
 }
 /** Lets a company of the realm stand for another player's, which has no ownership limit and can be taken over. */
 const asPlayers = (c: GameState): GameState => { c.kind = 'human'; return c; };
+/** Puts the player's own company on the market with no share sold, so that it can pay for a takeover in shares (plan, section 18). */
+const openUp = (s: GameState): GameState => { listingOf(s)!.public = true; return s; };
 /** A small realm of one steady company the pool owns, for trading tests, run by the computer or standing for another player's. Nothing it earns changes. */
 function withShares(player = false): { s: GameState; c: GameState; key: string } {
   const s = rich(), c = blankCompany(s, 'Quiet Co', 'MANUFACTURING_LOGISTICS');
@@ -1204,7 +1206,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       expect(founderNetWorth(s)).toBe(net);
       const values = s.facilities.map((f) => marketValue(s, f)), land = values.reduce((a, v) => a + saleProceeds(v.land), 0);
       const assets = Math.round(values.reduce((a, v) => a + v.shell + v.machines, 0) * K.resetAssetFloor) + land, stock = Math.round(l.inventory * K.resetInventoryFloor);
-      const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable), proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
+      const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable) || 0, proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
       const tax = exitTax(Math.max(0, s.personal.cash) + proceeds - given, restartAllowance(fo.skills), fo.taxedCash ?? 0);
       expect(resetPreview(s, 0.3)).toMatchObject({ assets, land, stock, cash: l.cash, debts, proceeds, given, tax, payout: proceeds - given - tax, outside: 0, founderPart: proceeds, grantBack: 0 });
       const c = copy(s);
@@ -1452,7 +1454,8 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
   const tycoon = (personal: number, company: number, seed = 1, spans?: number) => newGame(seed, { personalCash: (personal + company) * 100, injection: company * 100, spans });
 
   it('T1 sets off a takeover exactly past half, only when it is confirmed, and does what the preview said', () => {
-    const { s, c, key } = withShares(true), x = listingOf(s, key)!;
+    const { s, c, key } = withShares(true), x = listingOf(openUp(s), key)!;
+    s.personal.cash += 20_000_000_00; // for the entry tax
     toHalf(s, key);
     expect(x.held.personal * 2 === x.shares || x.held.personal * 2 === x.shares - 1).toBe(true);
     checkBooks(s);
@@ -1485,6 +1488,56 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     checkBooks(s);
   });
 
+  it('T1a taxes what the founder paid for the shares like a deposit, from their own cash, and refuses an order they cannot pay it on', () => {
+    const { s, key } = withShares(true), fo = founderOf(s);
+    openUp(s);
+    s.personal.cash += 20_000_000_00;
+    toHalf(s, key);
+    const paid = s.personal.portfolio!.shares[key].cost, putIn = fo.run.putIn ?? 0, before = fo.run.entryTaxPaid ?? 0, n = 1_000 * SH;
+    expect(shareTradeQuote(s, key, n, 'sell').entryTax).toBe(0);
+    const q = shareTradeQuote(s, key, n, 'buy'), v = takeoverPreview(s, key, n), due = entryTax(s, paid + q.cash);
+    expect(due).toBeGreaterThan(0);
+    expect(q.entryTax).toBe(due);
+    expect(v).toMatchObject({ error: null, counted: paid + q.cash, entryTax: due });
+    const shown = shareOrderPreview(s, key, n, 'buy');
+    expect(shown.takeover).toMatchObject({ counted: paid + q.cash, entryTax: due });
+    expect(shown.ownCashAfter).toBe(s.personal.cash - q.cash - due);
+    // A cent short: refused, and nothing is charged to the company instead.
+    const poor = copy(s);
+    poor.personal.cash = q.cash + due - 1;
+    refuses(poor, () => buyShares(poor, key, n, { confirmTakeover: true }), /entry tax on it is/);
+    poor.personal.cash = q.cash + due;
+    expect(buyShares(poor, key, n, { confirmTakeover: true })).toBeNull();
+    expect(poor.personal.cash).toBe(0);
+    const all = money(s), taxes = s.gov!.taxesReceived;
+    expect(buyShares(s, key, n, { confirmTakeover: true })).toBeNull();
+    checkBooks(s);
+    expect(s.personal.cash).toBe(shown.ownCashAfter);
+    expect(fo.run.putIn).toBe(putIn + paid + q.cash);
+    expect(fo.run.entryTaxPaid).toBe(before + due);
+    expect(s.gov!.taxesReceived).toBe(taxes + due);
+    expect(money(s)).toBe(all);
+  });
+
+  it('T1c takes no entry tax within the allowance, nor on what the company pays', () => {
+    const { s, c, key } = withShares(true), x = listingOf(s, key)!, fo = founderOf(s);
+    // A cheap company, half of which was bought for little, whose own founder holds the other half: the company pays that one, and no tax falls on it.
+    const half = Math.floor(x.shares / 2), rest = x.shares - half;
+    x.held = { founder: rest - 2 * SH, pool: 2 * SH, personal: half };
+    s.personal.portfolio = { ...s.personal.portfolio!, shares: { [key]: { n: half, cost: 10_000_00 } } };
+    fo.run.putIn = 100_000_00;
+    const q = shareTradeQuote(s, key, SH, 'buy'), v = takeoverPreview(s, key, SH);
+    expect(q).toMatchObject({ takeover: true, entryTax: 0, error: null });
+    expect(v.bill).toBeGreaterThan(1_000_000_00);
+    const own = s.personal.cash, taxes = s.gov!.taxesReceived, was = fo.run.entryTaxPaid ?? 0;
+    expect(buyShares(s, key, SH, { confirmTakeover: true, credit: 1e13 })).toBeNull();
+    expect(s.personal.cash).toBe(own - q.cash);
+    expect(fo.run.entryTaxPaid ?? 0).toBe(was);
+    expect(fo.run.putIn).toBe(100_000_00 + 10_000_00 + q.cash);
+    expect(s.gov!.taxesReceived).toBe(taxes);
+    expect(s.rivals).not.toContain(c);
+  });
+
   it('T1b never lets a player take over a computer-run company, not even from a holding of half', () => {
     const { s, c, key } = withShares(), x = listingOf(s, key)!;
     expect(takeoverRefusal(s, s, c)).toMatch(/Computer-run companies cannot be taken over/);
@@ -1513,6 +1566,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     // Its founder kept 45%, which has to be paid in cash.
     const x = listingOf(s, key)!, founder = Math.floor(x.shares * 0.45);
     x.held.founder = founder; x.held.pool -= founder;
+    openUp(s);
     toHalf(s, key);
     expect(s.credit).toMatchObject({ grade: BBB, provisional: true });
     const was = { ...target.ledger }, count = target.facilities.reduce((a, f) => a + countOf(f), 0), v = takeoverPreview(s, key, 10);
@@ -1754,24 +1808,57 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(deal.newShares.personal).toBeGreaterThan(0);
   });
 
-  it('V3 lists a private buyer at fair value when others have shares to exchange', () => {
-    const { s, y } = example();
-    Object.assign(y, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
+  /** The example with a private company of the player's. */
+  const unlisted = () => { const e = example(); e.s.capital!.pool.contributed -= e.y.poolCost; Object.assign(e.y, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 }, poolCost: 0 }); checkBooks(e.s); return e; };
+  it('V3 lets a private buyer buy everybody out for cash, and lists nobody', () => {
+    const { s, y } = unlisted(), debt = debtOf(s), before = money(s), pool = s.capital!.pool.cash, order = shareTradeQuote(s, idOf(s, 'Quiet Co'), 20_000 * SH, 'buy').cash;
+    // $4 a share: the founder's 400,000 and the 90,000 that investors have left, each with 15% on top.
     const v = takeoverPreview(s, idOf(s, 'Quiet Co'), 20_000 * SH);
-    expect(v.deal).toMatchObject({ listed: true, toFounder: 1_840_000_00 });
+    expect(v.deal).toMatchObject({ listed: false, toFounder: 1_840_000_00, toOthers: 414_000_00, premium: 294_000_00, exchanged: 2_040_000_00, newShares: { founder: 0, pool: 0, personal: 0, others: 0 } });
+    expect(v.bill).toBe(2_254_000_00);
     expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
     checkBooks(s);
-    expect(y).toMatchObject({ public: true, shares: 1_240_000 * SH, held: { founder: 1_204_000 * SH, pool: 36_000 * SH } });
+    expect(s.capital!.takeovers).toEqual([v.deal]);
+    expect(y).toMatchObject({ public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 }, poolCost: 0 });
+    expect(s.capital!.pool.cash).toBe(pool + order + 414_000_00);
+    expect([debtOf(s) - debt, money(s) - before]).toEqual([2_254_000_00, 2_254_000_00]);
+    // Everything paid above what the company held, which was all cash, is the premium.
+    expect(v.deal!.goodwill).toBe(294_000_00);
     advance(s, 4);
     checkBooks(s);
-    // With nobody else to give shares to, it stays private and nothing is issued.
-    const { s: t, x, y: mine } = example();
-    Object.assign(mine, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
+    // With nobody but the founder to buy out it is the same deal without the rest.
+    const { s: t, x, y: mine } = unlisted();
     x.held.founder += 90_000 * SH; x.held.pool = 20_000 * SH;
     expect(buyShares(t, idOf(t, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(t) })).toBeNull();
     checkBooks(t);
     expect(mine).toMatchObject({ public: false, shares: F.privateShares });
-    expect(t.capital!.takeovers![0]).toMatchObject({ listed: false, newShares: { founder: 0, pool: 0 } });
+    expect(t.capital!.takeovers![0]).toMatchObject({ listed: false, toFounder: 2_254_000_00, toOthers: 0, newShares: { founder: 0, pool: 0 } });
+  });
+
+  it('V3b leaves a company that an earlier version listed through a takeover as it is: it loads, balances and trades', () => {
+    // What the old rule left of this deal, to the byte: the private buyer's shares restated to $10 each, and its company public from then on.
+    const { s, y } = unlisted();
+    Object.assign(y, { public: true, shares: 1_000_000 * SH, held: { founder: 1_000_000 * SH, pool: 0, personal: 0 } });
+    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
+    s.capital!.takeovers![0].listed = true;
+    const r = E.importSave(E.exportSave(s));
+    if (typeof r === 'string') throw new Error(r);
+    expect(r.schema).toBe(E.SAVE_SCHEMA);
+    expect(JSON.stringify(packState(r))).toBe(JSON.stringify(packState(s)));
+    expect(listingOf(r)).toMatchObject({ public: true, shares: 1_240_000 * SH, held: { founder: 1_204_000 * SH, pool: 36_000 * SH } });
+    expect(r.capital!.takeovers![0].listed).toBe(true);
+    checkBooks(r);
+    advance(r, 5);
+    checkBooks(r);
+    expect(listingOf(r)!.public).toBe(true);
+    keeps(r, () => sellFounderShares(r, 50_000 * SH));
+    expect(E.joinWorld(r, { name: 'Newcomer' })).toEqual(expect.any(Object));
+    const other = E.humansOf(r).at(-1)!;
+    keeps(r, () => buyShares(other, keyOf(r), 1_000 * SH));
+    keeps(r, () => sellShares(other, keyOf(r), 400 * SH));
+    advance(r, 5);
+    checkBooks(r);
+    expect(E.sharesHeldBy(other, keyOf(r))).toBe(600 * SH);
   });
 
   it('V4 leaves a later issue and the early repayment of the loan to the founder', () => {
@@ -2038,6 +2125,7 @@ describe('stage P: taking over a company a player really built', () => {
     post(s.ledger, { inventory: 500_00, cash: -500_00 }, s.cf, 'operating');
     s.brand = { F15: 1_000_00 };
     E.recountLand(s);
+    openUp(s);
     checkBooks(s);
     return { s, c };
   }
@@ -2854,7 +2942,7 @@ describe('stage O: bond offers, standing orders and bonds that companies hold', 
     checkBooks(s);
     const copyOf = copy(s);
     expect(JSON.stringify(packState(copyOf))).toBe(JSON.stringify(packState(s)));
-    const owed = -s.ledger.bonds, deal = takeOver(s, s, a);
+    const owed = -s.ledger.bonds, deal = takeOver(s, openUp(s), a);
     checkBooks(s);
     expect(deal.target).toBe(a.id);
     expect(owed + s.ledger.bonds).toBe(200_000_00);
@@ -2869,7 +2957,7 @@ describe('stage O: bond offers, standing orders and bonds that companies hold', 
     noPool(w.s);
     expect(offerBond(w.cos[1], order(300_000, 650, 'partial'))).toBeNull();
     settleOffers(w.s, 1);
-    takeOver(w.s, w.s, w.cos[0]);
+    takeOver(w.s, openUp(w.s), w.cos[0]);
     checkBooks(w.s);
     expect(w.s.ledger.bondsHeld).toBe(300_000_00);
     expect(heldBondsOf(w.s)).toMatchObject([{ issuer: w.cos[1].id, face: 300_000_00, cost: 300_000_00 }]);

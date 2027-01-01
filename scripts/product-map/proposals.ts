@@ -7,13 +7,14 @@ export interface SplitProposal { product: string; variants: { name: string; note
 
 /** A. Products that exist already, put into one specialization, so that a building changes between them for free. */
 export const GROUPS: GroupProposal[] = [
-  { name: 'Passenger cars', members: ['Economy Cars', 'Electric Vehicles (EVs)'], reason: 'A car plant could follow battery and fuel prices.' },
-  { name: 'Commercial vehicles', members: ['Commercial Trucks & Vans', 'City Buses'], reason: 'One plant for working vehicles. (Reason written for this map, not in the design note.)' },
+  { name: 'Vehicles', members: ['Economy Cars', 'Electric Vehicles (EVs)', 'City Buses', 'Commercial Trucks & Vans'], reason: 'Owner idea, 1 Jan: all cars could share a specialization. Trucks may be the exception, because they are also bought as machines.' },
   { name: 'Consumer devices', members: ['Smartphones', 'Personal Computers'], reason: 'One plant for devices that households buy. (Reason written for this map, not in the design note.)' },
   { name: 'Business hardware', members: ['Office Workstations & Gear', 'Commercial Servers'], reason: 'One plant for computers that companies buy. (Reason written for this map, not in the design note.)' },
   { name: 'Field crops', members: ['Grains & Corn', 'Oilseeds & Olives', 'Sugar Cane'], reason: 'Changed at harvest. Gives crop rotation a use.' },
   { name: 'Building shells', members: ['Residential Multifamily Shell', 'Commercial / Retail Shell', 'Industrial / Warehouse Shell'], reason: 'One construction site for all three shells. (Reason written for this map, not in the design note.)' },
-  { name: 'Eating out', members: ['Coffee & Bakery Cafe', 'Fast-Casual Restaurant'], reason: 'One place to eat that can change its menu. (Reason written for this map, not in the design note.)' },
+  { name: 'Eating out', members: ['Coffee & Bakery Cafe', 'Fast-Casual Restaurant'], reason: 'Owner idea, 1 Jan: coffee shop, restaurant and bakery can be separate products, all in one specialization.' },
+  { name: 'Clothing', members: ['Everyday Apparel', 'Luxury Fashion & Leather'], reason: 'Owner idea, 1 Jan: these seem to be the same.' },
+  { name: 'Batteries and motors', members: ['Battery Cells', 'Electric Motors & Drives'], reason: 'Owner idea, 1 Jan: these could go together.' },
 ];
 
 /** B. Products that bundle two things today, split into variants. Each variant would be a new product with a recipe of its own. */

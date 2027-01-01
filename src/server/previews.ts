@@ -177,7 +177,7 @@ const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying
 };
 
 // --- money --------------------------------------------------------------------------------------
-const dividend = (c: GameState, amount: number) => { const v = E.dividendPreview(c, amount); return { ...pick(v, 'amount', 'refusal', 'toFounder', 'outside', 'companyCashAfter', 'ownCashAfter', 'most', 'limit'), ...pickCents(v, 'perShare') }; };
+const dividend = (c: GameState, amount: number) => { const v = E.dividendPreview(c, amount); return { ...pick(v, 'amount', 'refusal', 'toFounder', 'outside', 'companyCashAfter', 'ownCashAfter', 'most', 'limit', 'taxOwed'), ...pickCents(v, 'perShare') }; };
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
 /** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
 const payTaxes = (c: GameState, opts: E.Paying = {}) => {
@@ -191,7 +191,7 @@ const bondIssue = (c: GameState, amount: number, years: number, coupon: number, 
     /** The limit that `why` is about, and the face in cents it leaves room for: `demand` (what investors hold of one company), `debtCap` (what the rating allows), `poolWeek` (their money for the week) or `poolShare` (their part in one issue). */
     limit: q.binding, limitRoom: cents(q.limits[q.binding]),
     order: pick(v.order, 'face', 'termTicks', 'couponBp', 'mode'), repaidOn: pick(v.repaidOn, 'year', 'month', 'week'),
-    ...pick(v, 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
+    ...pick(v, 'shows', 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
   };
 };
 const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
@@ -201,7 +201,7 @@ const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pickCents(q, 'price', '
 const sharesAfter = (c: GameState, more: number) => { const x = E.listingOf(c); return { sharesAfter: x?.public ? num(x.shares + more) : null }; };
 const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), ...sharesAfter(c, n), companyCashAfter: num(q.companyCashAfter) }; };
 const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ...sharesAfter(c, 0), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'offered', 'taken', 'companyCashAfter'), ...pickCents(q, 'market') }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'offered', 'taken', 'companyCashAfter', 'taxOwed'), ...pickCents(q, 'market') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
@@ -212,7 +212,7 @@ const listing = (c: GameState, plan: { newShares: number; founderShares: number 
 
 // --- the founder's trades -------------------------------------------------------------------------
 /**
- * An order for a public company's shares. Of a takeover it gives the exchange of shares and how the bill is paid. Left out is what would come
+ * An order for a public company's shares. Of a takeover it gives what the other holders get, in shares or in cash, and how the bill is paid. `stopped` says why an order ends at half. Left out is what would come
  * with the company (buildings, cash, debts) and the load, rating and debt afterwards, from which that can be worked out: it is from books that
  * are still running, and others only see closed ones.
  */
@@ -221,9 +221,10 @@ function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Pa
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
   return {
-    ...pick(v, 'key', 'name', 'side', 'shares', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
+    ...pick(v, 'key', 'name', 'side', 'shares', 'trades', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
-    takeover: t && pick(t, 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'newForYou', 'newForOthers', 'lists', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'entryTax', 'ownShort', 'why'),
+    takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'counted', 'entryTax', 'total', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
   };
 }
 /** How many shares an amount of money buys, or has to be sold for it. */

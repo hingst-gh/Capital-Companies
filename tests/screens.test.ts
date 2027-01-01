@@ -110,7 +110,9 @@ describe('screens change nothing', () => {
       E.exportSave(s);
       expect(packed(s)).toBe(before);
     }
-    const { s, key } = atHalf(), before = packed(s);
+    const { s, key } = atHalf();
+    E.listingOf(s)!.public = true;
+    const before = packed(s);
     expect(E.shareOrderPreview(s, key, 10, 'buy').takeover).not.toBeNull();
     expect(packed(s)).toBe(before);
   }, 120_000);
@@ -284,7 +286,9 @@ describe('investing', () => {
   }, 120_000);
 
   it('shows the whole takeover before the order that sets it off', () => {
-    const { s, key } = atHalf(), need = E.shareOrderPreview(s, key, 1, 'buy').toControl;
+    const { s, key } = atHalf();
+    E.listingOf(s)!.public = true; // it pays the investors in shares
+    const need = E.shareOrderPreview(s, key, 1, 'buy').toControl;
     expect(need).toBeGreaterThan(0);
     if (need > 1) expect(E.shareOrderPreview(s, key, need - 1, 'buy').crossesControl).toBe(false);
     const p = E.shareOrderPreview(s, key, need, 'buy'), t = p.takeover!;
@@ -293,7 +297,7 @@ describe('investing', () => {
     expect(t.fromCash + t.fromCredit + t.loan).toBe(t.bill);
     const r = on(s, (c) => E.buyShares(c, key, need, { confirmTakeover: true })), deal = r.c.capital!.takeovers!.at(-1)!;
     expect(r.said).toBeNull();
-    expect(t).toMatchObject({ bill: deal.toFounder, premium: deal.premium, newForYou: deal.newShares.founder, newForOthers: deal.newShares.pool, lists: true, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
+    expect(t).toMatchObject({ bill: deal.toFounder, premium: deal.premium, newForYou: deal.newShares.founder, newForOthers: deal.newShares.pool, path: 'shares', toOthers: 0, loan: deal.loan, loanRate: deal.rate, loanWeekly: deal.weekly, cashGained: deal.cashGained, debtsAssumed: deal.assumed, gradeAfter: GRADE_NAMES[r.c.credit!.grade], ownPartAfter: E.ownStake(r.c).part });
     expect(t.bill).toBeGreaterThan(0);
     expect(t.premium / (t.bill - t.premium)).toBeCloseTo(F.controlPremium, 6);
     expect(Math.min(t.newForYou, t.newForOthers)).toBeGreaterThan(0);

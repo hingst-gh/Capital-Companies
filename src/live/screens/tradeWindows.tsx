@@ -19,13 +19,15 @@ export function ShareOrder({ v, company: key, start, onClose }: Base & { company
   const found = useAsk(money && amount > 0 && !whole ? preview('sharesFor', { key, cents: amount * 100, side }) : null), n = sharesOf(by, side, b, typed, amount, found.current ? found.figures?.shares ?? null : null), step = niceStep(Math.max(b?.most ?? 0, 1));
   // A takeover is paid by the company: from cash, then the credit line, then a loan of its own.
   const p = useFunded((credit) => (n === null ? 'soon' : n > 0 ? preview('shareOrder', { key, n, side, credit }) : null), (x) => ({ funds: x.takeover, loan: x.takeover?.loan }), money), x = p.figures, t = x?.takeover ?? null;
+  // An order that would stop at half is sent for the shares it does buy.
+  const sent = x?.stopped && x.trades > 0 ? x.trades : n;
   const first = money && !whole && amount > 0 ? following(base, found) : base;
   if (!row) return null;
   const runBy = key === v.me.company.id ? 'you' : v.companies.find((c) => c.id === key)?.kind === 'computer' ? 'computer' : 'a player';
   return (
     <ActionWindow title={`${row.company?.name ?? 'A company'} · shares`} cue="trades at once" atOnce onClose={onClose} answer={following(first, p)} pay={{ ...p, rate: f.rate }} strip={<Strip cells={shareStrip(x, row, runBy)} />}
-      missing={base.current && n !== null ? emptyRefusal(n, b?.most ?? 0, money ? 'Enter a larger amount.' : 'Enter a number of shares.', base.refusal && `${base.refusal}.`) : null} label={t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${n === null ? 'SHARES' : manyShares(n).toUpperCase()}`}
-      order={buy ? { name: 'buyShares', args: { key, n: n ?? 0, ...(x?.crossesControl ? { confirmTakeover: true } : {}), ...(p.pay.credit > 0 ? { credit: p.pay.credit } : {}) } } : { name: 'sellShares', args: { key, n: n ?? 0 } }}>
+      missing={base.current && n !== null ? emptyRefusal(n, b?.most ?? 0, money ? 'Enter a larger amount.' : 'Enter a number of shares.', base.refusal && `${base.refusal}.`) : null} label={t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${sent === null ? 'SHARES' : manyShares(sent).toUpperCase()}`}
+      order={buy ? { name: 'buyShares', args: { key, n: sent ?? 0, ...(x?.crossesControl ? { confirmTakeover: true } : {}), ...(p.pay.credit > 0 ? { credit: p.pay.credit } : {}) } } : { name: 'sellShares', args: { key, n: n ?? 0 } }}>
       <Choice label="Side" value={side} set={(to) => { setSide(to); setTyped(null); }} options={SIDES} />
       <Choice label="Order by" value={by} set={setBy} options={[['shares', 'BY SHARES'], ['money', 'BY AMOUNT']]} />
       {money ? <Stepper label={buy ? 'Spend, at most' : 'Raise, at most'} note={n === null ? '…' : `that ${buy ? 'buys' : 'sells'} ${manyShares(n)}`} value={amount} set={setAmount} step={niceStep(Math.max(amount, 1000))} most={topDollars} show={dollars} />

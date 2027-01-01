@@ -344,6 +344,12 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
   - Later: done (`src/app/MeScreens.tsx`).
 
+### Taxes that could be avoided around a reset (2027-01-01)
+- [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order (since stage 18: stops it at half); the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
+- [x] Dividends and buybacks: refused when less cash than the tax owed would be left (`taxOwedNow` in `src/engine/bonds.ts`), this year's tax so far included
+- [x] Reset, failure and wipe: income tax on profit since the last week closed is booked before debts are paid (`unbookedTax`, `bookIncomeTax` in `src/engine/periods.ts`)
+- [x] `scripts/grant-study.ts` measures each route: `node scripts/grant-study.ts buyin unpaid land`
+
 ### Restart grant on any reset (Drenin, 2026-12-31)
 - [x] A chosen reset is topped up to $700k like a failure, counting personal cash, securities and tuition; the grant is owed back first at the next exit
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
@@ -485,7 +491,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The merge carries over everything a company built by a player holds, once: land, machines with their wear and write-off, surveys, settings, freight, debts (plan 17.9; tests P1 to P6)
 - [x] Before real players can buy each other: company keys of their own (every person's company is called `you`), land counts and share holdings for more than one player in a realm (plan 17.9)
   - Later: done: see Ids and "Several people in one world" in "Multiplayer server".
-- [ ] Owner to decide: a private buyer becomes public by a takeover without meeting the listing conditions
+- [x] Decided (Drenin, 2027-01-01): a takeover no longer makes a private buyer public (stage 18)
+
+### Stage 18: a private company that takes over a public one (plan section 18)
+- [x] A public buyer as before; a private one pays every other shareholder cash at the founder's price and stays private
+- [x] An order past half that a private buyer cannot pay for stops at half, and says what is missing for either way
+- [x] Buybacks, new shares, conversions, successors and two buyers in one week keep to the rule (`tests/takeoverPaths.test.ts`)
+- [x] Companies that an old takeover listed stay public; no change to saves
+- [x] Both apps, the server's previews, help and PRD
+- [x] Study of what each way costs (`scripts/buyout-study.ts`, plan 18.6)
+- [x] The entry tax at the merge is in what the previews say a takeover costs, and an order whose tax the founder cannot pay stops at half, for a public and a private buyer (plan 18.8)
+- [x] Nothing in shares, bonds and takeovers tells others about a private company's books (`tests/privateBooks.test.ts`, plan 18.9); the bond window says what an offer shows
+- [x] Help and PRD give privacy as the first reason to stay private
 
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
@@ -676,7 +693,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
 - [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them and does not yet. Resets, grants, takeovers and payments for absent players are recorded
 - [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
-- [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
+- [x] The 10% return is judged after tax and before the admin charge that grows with company size, built up from the ledger (owner: before overhead, 2027-01-01; the reading is the coordinator's); the figure after everything is shown beside it
+- [ ] Owner to confirm the numbers marked as stand-ins
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters
 - [x] Computer-run companies spread inbound freight over purchases and imports together (one asked 174,000 times the reference price before)
 - [x] Calibration with the five government goods (median 10.0%, 95 of 95 within 2 points); build preview shows the lasting return for a good nobody makes yet and names the early premium apart

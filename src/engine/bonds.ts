@@ -14,6 +14,7 @@ import type { Bond, BondOffer, CapitalBook, Portfolio } from './capital.ts';
 import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom, stockClearance } from './company.ts';
 import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
+import { unbookedTax } from './periods.ts';
 import type { Account } from './ledger.ts';
 import { companyById, computersOf, humansOf, nameOfId, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
@@ -348,11 +349,15 @@ export function settleBonds(s: GameState): void {
   settleDues(s);
 }
 
-/** Why a payment to owners would break a promise to bondholders or to the government, or null. `drawn` is the part of it that would first be drawn on the credit line. */
+/** All the tax the company owes now: last year's bill, the tax loan, and this year's so far with what was earned since the last week closed. */
+export const taxOwedNow = (s: GameState): number => taxOwedOf(s).total + unbookedTax(s);
+/** Why a payment to owners would break a promise to bondholders or to the government, or null. The tax owed has to stay in cash. `drawn` is the part of it that would first be drawn on the credit line. */
 export function dividendRefusal(s: GameState, amount: number, drawn = 0): string | null {
   const grade = gradeOf(s), grant = s.founder?.run.grant ?? 0;
   if (grade === D) return 'A company in default cannot pay its owners';
   if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
+  const taxes = taxOwedNow(s);
+  if (taxes > 0 && s.ledger.cash + drawn - amount < taxes) return `This would leave less cash than the $${Math.ceil(taxes / 100).toLocaleString('en-US')} of tax the company owes`;
   const lender = s.ledger.bonds ? 'Bondholders do' : s.ledger.acquisitionLoan ? 'The takeover lender does' : 'The government does';
   if (!s.ledger.bonds && !s.ledger.acquisitionLoan && !s.ledger.absenceLoan) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';

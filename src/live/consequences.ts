@@ -57,6 +57,7 @@ export function bondIssueStrip(p: Figures<'bondIssue'> | null, young: boolean): 
 export function bondIssueLines(p: Figures<'bondIssue'> | null, young: boolean): Item[] {
   const fee = rules()?.bonds.fee, face = p?.order.face ?? null;
   return list(
+    p?.shows && you(`${p.shows}.`),
     you("It is sold when the next week starts: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone."),
     row('Household savings can take, at most', of(p, (x) => x.canTake, usd)),
     row('Household savings buy', of(p, (x) => x.buys, (n) => (n <= 0 ? 'none of it' : p!.soldInFull ? `${usd(n)}, all of it` : `${usd(n)} of ${usd(face)}`)), { kind: 'b', tone: p ? (p.soldInFull ? 'good' : 'amber') : undefined }),
@@ -152,7 +153,7 @@ export function dividendStrip(p: Figures<'dividend'> | null, listed: boolean): C
 }
 export const dividendLines = (p: Figures<'dividend'> | null): Item[] => list(
   p?.limit && p.refusal === null && you(`What stops more: ${p.limit[0].toLowerCase()}${p.limit.slice(1)}.`),
-  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
+  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), p !== null && p.taxOwed > 0 && row('of that, kept for tax owed', usd(p.taxOwed), { kind: 's' }), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
   you('Every share gets the same. You pay no tax on it until you close the company.'),
 );
 export const depositLines = (p: Figures<'inject'> | null): Item[] => list(
@@ -175,10 +176,12 @@ export function shareStrip(p: Figures<'shareOrder'> | null, c: Board['shares'][n
 /** `f` is the player's own company, which would do the taking over. */
 export function shareLines(p: Figures<'shareOrder'> | null, side: Side, own: { name: string; funding: Funding }): Item[] {
   const t = p?.takeover ?? null, name = briefName(own.name), buy = side === 'buy', premium = rules()?.shares.controlPremium;
-  const past = `Past 50% ${name} takes it over. Its founder is paid in cash${premium === undefined ? ', above the market value' : `, ${pct(premium, 0)} above the market value`}, and all other shares become shares of ${name}.`;
+  const above = premium === undefined ? 'above the market value' : `${pct(premium, 0)} above the market value`, past = `Past 50% ${name} takes it over. ${!t ? `Its founder is paid in cash, ${above}`
+    : t.path === 'cash' ? `${name} is private, so every other shareholder is paid in cash, ${above}. It stays private` : `Its founder is paid in cash, ${above}, and all other shares become shares of ${name}`}.`;
   return list(
     row(buy ? 'You pay, from your own cash' : 'You get', of(p, (x) => x.cash, (c) => (c < 100_00 ? price(c) : usd(c))), { kind: 'b' }),
     p !== null && p.fresh > 0 && row('New shares the company sells for this', shares(p.fresh)),
+    p?.stopped && p.trades > 0 && { note: `This order stops at half: ${manyShares(p.trades)}.`, text: `${p.stopped.why}.`, bad: true },
     p?.crossesControl && { note: t ? 'This order takes over the company.' : 'This order would take over the company.', text: past, bad: true },
     ...(t ? takeoverLines(t, name, own.funding) : []),
     row('Average price per share', of(p, (x) => (x.cash > 0 ? x.average : null), price)), row('Cost of trading, in that', of(p, (x) => x.tradingCost, usd)), row('Your order moves the price', of(p, (x) => x.priceMove, (x) => fine(x, true))),
@@ -190,11 +193,14 @@ export function shareLines(p: Figures<'shareOrder'> | null, side: Side, own: { n
 /** The server leaves out what would come with the other company, as its books are its own. Those lines stay, without a figure. */
 function takeoverLines(t: NonNullable<Figures<'shareOrder'>['takeover']>, name: string, f: Funding): Item[] {
   return list(
-    row('Its shares count for, each', price(t.price)), row(`${name} pays its founder, in cash`, usd(t.bill), { kind: 'b' }), row('of that, the premium for giving up the company', usd(t.premium), { kind: 's' }),
+    row('Its shares count for, each', price(t.price)), ...(t.path === 'cash' ? [row(`${name} pays all other holders, in cash`, usd(t.bill), { kind: 'b' }), row('to its founder', usd(t.toFounder), { kind: 's' }), row('to everyone else', usd(t.toOthers), { kind: 's' })]
+      : [row(`${name} pays its founder, in cash`, usd(t.bill), { kind: 'b' })]), row('of that, the premium for giving up the company', usd(t.premium), { kind: 's' }),
     row('from its cash', usd(t.fromCash), { kind: 's' }), row('from its credit line', usd(t.fromCredit), { kind: 's', tone: tone(t.fromCredit > 0, 'amber') }),
     t.loan > 0 ? row(`${years(t.loanWeeks).replace(/ years$/, '')}-year loan at ${pct(t.loanRate)}`, `${usd(t.loan)} · ${usd(t.loanWeekly)} a week`, { kind: 's', tone: 'amber' }) : row('with a loan', 'none needed', { kind: 's' }),
-    row(`All other shares become shares of ${name}, at`, price(t.buyerPrice)), row('new shares for you', shares(t.newForYou), { kind: 's' }), row('new shares for the other holders', shares(t.newForOthers), { kind: 's' }),
-    t.lists && you(`${name} is private. This makes it public, because the other holders get shares of it.`),
+    ...(t.path === 'shares' ? [row(`All other shares become shares of ${name}, at`, price(t.buyerPrice)), row('new shares for you', shares(t.newForYou), { kind: 's' }), row('new shares for the other holders', shares(t.newForOthers), { kind: 's' })]
+      : [you(`${name} stays private and gives out no shares. What you hold of the other company goes into it.`)]),
+    t.entryTax > 0 && row('Entry tax, from your own cash', usd(t.entryTax), { tone: 'amber' }), t.entryTax > 0 && row('on what you paid for your shares in all', usd(t.counted), { kind: 's' }),
+    row(`All it costs: this order${t.entryTax > 0 ? ', the entry tax' : ''} and what ${name} pays`, usd(t.total), { kind: 'b' }),
     row(`Your part of ${name}`, pct(t.ownPartAfter), { from: pct(t.ownPartBefore), tone: t.ownPartAfter < t.ownPartBefore ? 'amber' : 'good' }),
     row(`Buildings and cash ${name} gets`, GAP), row('and takes on debts and taxes of', GAP, { kind: 's' }), row('All its debt', GAP, { from: usd(f.allDebt) }), row('Complexity load', GAP, { from: pct(t.loadBefore) }), row('Credit rating', GAP, { from: t.gradeBefore }),
     you('What the other company owns and owes is not told before it is yours. A load above 100% slows your people down, so you may have to sell buildings.'),

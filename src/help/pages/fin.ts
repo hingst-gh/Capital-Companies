@@ -115,7 +115,7 @@ export const FIN: HelpPage[] = [
         why: 'Tap a bond to see what it pays or to sell it. Tap Automatic buying to choose which bonds the company takes and how much it spends.' },
       { id: 'private', title: 'Shares, not on the market', at: ['sec:Shares, not on the market'],
         what: 'A share is a part of the company, and for now all of them are yours. These are the conditions for going public, which means selling shares to outside investors.',
-        why: 'The rows are there to read. Each says whether it is met, so you can see what is still missing.' },
+        why: 'The rows are there to read. Each says whether it is met. You need not go public: a private company keeps its books and what it owns to itself, and all its profit is yours. Going public raises cash without debt, and lets you sell shares of your own.' },
       { id: 'shares', title: 'Shares', at: ['sec:Shares, $'],
         what: 'Who owns the company: you and outside investors. It shows the price of a share, what each side holds, and what it was paid in dividends in the last year.',
         why: 'Tap a holder for the details. From your own line you can sell shares, and from that of the investors you can buy them back.' },

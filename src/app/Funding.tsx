@@ -185,6 +185,7 @@ function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: 
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={F.bondTerms.map((t) => [t / K.ticksPerYear, `${t / K.ticksPerYear} YEARS`])} /></Setting>
       <Stepper label="Coupon" note={p.leastCoupon === null ? 'no bonds at this rating' : `${p.grade} pays ${rate(floor)} or more`} value={extra} set={setExtra} step={25} max={p.mostCoupon === null ? 0 : Math.round((p.mostCoupon - floor) * 10_000)} typed={false} width={90} show={(x) => (p.leastCoupon === null ? 'n/a' : rate(floor + x / 10_000))} />
       <Setting label="If it does not all sell"><Choice label="If it does not all sell" value={mode} set={setMode} options={[['partial', 'SELL PART'], ['all', 'SELL NONE']]} /></Setting>
+      {p.shows && <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{p.shows}.</p>}
       <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It is sold next week: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone.</p>
       <Ln label="Household savings can take, at most">{usd(p.canTake)}</Ln>
       <Ln kind="b" label="Household savings buy" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>
@@ -313,7 +314,7 @@ export function DividendWindow({ s, act, onClose }: { s: GameState; act: Act; on
       <Stepper label="Amount" note={`at most ${dollars(most)} now`} value={n} set={setTyped} step={Math.max(100, niceStep(most))} max={Math.max(0, Math.floor(s.ledger.cash / 100))} most={most} show={dollars} />
       {p.limit && most > 0 && n <= most && <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>What stops more: {p.limit.replace(/^./, (c) => c.toLowerCase())}.</p>}
       <Ln kind="b" label="You get">{usd(p.toFounder)}</Ln><Ln label="Outside holders get">{usd(p.outside)}</Ln>
-      <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln><Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
+      <Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>{p.taxOwed > 0 && <Ln kind="s" label="of that, kept for tax owed">{usd(p.taxOwed)}</Ln>}<Ln label="Your own cash afterwards">{usd(p.ownCashAfter)}</Ln>
       <p className="sub" style={{ margin: '8px 0' }}>Every share gets the same. You pay no tax on it until you close the company.</p>
     </Window>
   );

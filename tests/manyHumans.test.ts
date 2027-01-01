@@ -257,7 +257,9 @@ describe('land between people', () => {
 
 describe('one person\'s company takes over another\'s', () => {
   it('once its founder holds more than half: the other is paid, told, and starts again', () => {
-    const { s, a, b, c, key } = threeOwners([0.48, 0.05, 0.3]), cash = b.personal.cash, founder = b.founder!.id, cost = a.personal.portfolio!.shares[key];
+    const { s, a, b, c, key } = threeOwners([0.48, 0.05, 0.3]);
+    E.listingOf(a)!.public = true; // it can pay in shares
+    const cash = b.personal.cash, founder = b.founder!.id, cost = a.personal.portfolio!.shares[key];
     const plan = E.takeoverPreview(a, key, 30_000 * SHARE), before = packed(s);
     expect(plan.error).toBeNull();
     expect(E.buyShares(a, key, 30_000 * SHARE)).toMatch(/Confirm the takeover/);
@@ -275,6 +277,7 @@ describe('one person\'s company takes over another\'s', () => {
     expect(b.exceptions.at(-1)!.text).toBe('Ash took over your company');
     // Cedar's shares became shares of Ash's company.
     expect(E.sharesHeldBy(c, key)).toBe(0);
+    expect(deal.newShares.personal).toBeGreaterThan(0);
     expect(E.sharesHeldBy(c, E.keyOf(a))).toBe(deal.newShares.personal);
     expect(E.sharesHeldBy(a, E.keyOf(a))).toBe(0);
     E.advance(s, 3);

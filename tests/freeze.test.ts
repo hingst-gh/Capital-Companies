@@ -564,7 +564,7 @@ describe('what was held of others', () => {
     expect(E.tenderedAt(x, 0.5)).toEqual({ pool: x.held.pool, holder: x.held.personal });
     for (let i = 0; i < 25; i++) {
       const room = Math.min(x.held.pool, E.roomThisWeek(cleo, x)), q = E.shareTradeQuote(cleo, x.key, room, 'buy');
-      if (room > 0 && !q.error && !q.takeover) {
+      if (room > 0 && !q.error && !q.takeover && !q.stopped) {
         expect(q.cash).toBeGreaterThanOrEqual(Math.floor((E.fairValue(ben) / x.shares) * room * (1 + x.pressure) * 1.01)); // never under the market
         expect(E.buyShares(cleo, x.key, room)).toBeNull();
       }

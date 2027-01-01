@@ -232,8 +232,8 @@ export const F = {
   /** A holder with more than this part of a company has to buy out everyone else. Only a company run by a player can be bought this way. */
   controlShare: 0.5,
   /**
-   * What the buyer pays the founder of a bought company on top of the takeover price, for the founder's own shares only: the price of
-   * giving up the company. Paid in cash with the rest of the bill. Everyone else's shares are exchanged at the plain price.
+   * What the buyer pays on top of the takeover price for shares it takes for cash: the price of giving up the company. A public buyer pays cash
+   * only to the founder of the bought company, and exchanges everyone else's shares at the plain price. A private one pays this to every shareholder but its own founder (plan, section 18).
    */
   controlPremium: 0.15,
   /** Whether computer-run companies may take over a player's company. Off until the owner decides; the rule for when they would is only in the plan. */

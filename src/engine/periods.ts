@@ -8,9 +8,19 @@ import type { GameState } from './state.ts';
 export function accrueIncomeTax(s: GameState, pretaxBefore: number): void {
   const l = s.ledger;
   s.tax.ytdPretax += pretaxIncome(l) - pretaxBefore;
-  const target = Math.max(0, Math.round(s.tax.ytdPretax * K.corpTaxRate));
+  const target = taxOn(s.tax.ytdPretax);
   const delta = target - s.tax.ytdAccrued;
   if (delta) { post(l, { incomeTax: delta, taxesPayable: -delta }); s.tax.ytdAccrued = target; }
+}
+const taxOn = (profit: number): number => Math.max(0, Math.round(profit * K.corpTaxRate));
+/** Income tax on the year so far that is not in the books: on what the company earned since the last week closed, trades between two weeks included. Negative after a loss, but never more than the books say is owed. */
+export function unbookedTax(s: GameState): number {
+  return Math.max(taxOn(s.tax.ytdPretax + (s.early?.pretax ?? 0)) - s.tax.ytdAccrued, Math.min(0, s.ledger.taxesPayable)) || 0;
+}
+/** Puts that tax in the books at once, for a company that ends before its week does. The caller clears the tax year. */
+export function bookIncomeTax(s: GameState): void {
+  const due = unbookedTax(s);
+  if (due) { post(s.ledger, { incomeTax: due, taxesPayable: -due }); s.tax.ytdAccrued += due; }
 }
 /** At the end of a year, turns the tax owed to date into a bill with its weeks of grace. */
 export function closeTaxYear(s: GameState, tick: number): void {

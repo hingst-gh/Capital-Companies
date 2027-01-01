@@ -142,9 +142,17 @@ export async function storeOrder(q: Queryable, o: NewOrder, text: string, week: 
   return (await select(q, 'seq = $1', [seq]))[0];
 }
 
+/** Why an order cannot join those of the company that wait, for a player to read, or null (`notAfter`). Between the cutoff and the new week the ones that are being carried out still wait. */
+export async function waitingRefusal(q: Queryable, worldId: number, companyId: string, type: Pick<OrderType, 'notAfter'>): Promise<string | null> {
+  if (!type.notAfter) return null;
+  const [r] = await q.query<{ type: string }>(
+    `select type from game.orders where world_id = $1 and company_id = $2 and status = 'queued' and source = 'player' and type = any($3::text[]) order by seq limit 1`, [worldId, companyId, Object.keys(type.notAfter)]);
+  return r ? type.notAfter[r.type] : null;
+}
+
 /**
  * Takes in an order from a player. Sent again with the same `clientId`, it gives back the order already stored, whatever has become of
- * it. What the order would do is not looked at: the engine decides that when the week is resolved, and `stagedView` shows it before. An order
+ * it. What the order would do is not looked at, except that some may not follow others (`notAfter`): the engine decides that when the week is resolved, and `stagedView` shows it before. An order
  * for a setting (`replaceKey`) takes the place of the one that waits for the same setting and the same week.
  */
 export function submitOrder(db: Db, o: NewOrder, now?: Date, registry: Registry = ORDER_TYPES): Promise<Taken> {
@@ -153,6 +161,8 @@ export function submitOrder(db: Db, o: NewOrder, now?: Date, registry: Registry 
   return db.tx(async (q) => {
     const answer = await admitOrder(q, o, read.text);
     if (answer) return answer;
+    const no = await waitingRefusal(q, o.worldId, o.companyId, read.type);
+    if (no !== null) return refuse('order_refused', no);
     const key = replaceKey(o.type, read.type, read.args), waiting = `world_id = $1 and company_id = $2 and status = 'queued' and source = 'player'`;
     const [{ n }] = await q.query<{ n: number }>(`select count(*)::int as n from game.orders where ${waiting} and (replace_key = $3) is not true`, [o.worldId, o.companyId, key]);
     if (n >= MAX_WAITING) return refuse('too_many_waiting', `A company can have ${MAX_WAITING} orders waiting. Cancel some first`);

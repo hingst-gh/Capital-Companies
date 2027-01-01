@@ -10,6 +10,7 @@ import type { World } from '../engine/realm.ts';
 import { SAVE_SCHEMA } from '../engine/state.ts';
 import type { GameState } from '../engine/state.ts';
 import { packState } from '../engine/tick.ts';
+import { keepReserves } from './accounts.ts';
 import type { Db, Queryable } from './client.ts';
 
 /** `text` is the state exactly as it is stored; `hash` is its SHA-256. */
@@ -159,7 +160,7 @@ export const createWorld = (db: Db, worldId: number, s: GameState): Promise<{ sa
 export function saveWorld(db: Db, s: GameState, loaded: SavedWorld): Promise<{ saved: SavedWorld; written: Written }> {
   return db.tx((q) => writeWorld(q, s, loaded));
 }
-/** `saveWorld` in a transaction that is already open. With the `parts` of `readKept`, companies and founders nobody has touched are not worked through either. */
+/** `saveWorld` in a transaction that is already open. Who changes a world that people play in calls `recallAccounts` after reading it: the grant reserves go back to the accounts from here. With the `parts` of `readKept`, companies and founders nobody has touched are not worked through either. */
 export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld, parts?: Parts): Promise<{ saved: SavedWorld; written: Written }> {
   const rows = toRows(s, parts), { world } = rows, { worldId } = loaded, version = loaded.version + 1;
   const differs = (was: Record<string, string>) => (r: Row & { id: string }): boolean => !Object.hasOwn(was, r.id) || was[r.id] !== r.hash;
@@ -210,5 +211,8 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld,
   for (const { from, to, welcome, tick } of wiped) {
     await q.query('update game.accounts set founder_id = $3, wipe_count = wipe_count + 1, last_wipe_at = now(), last_wipe_tick = $5, welcome_until = $4, boost_used = \'{}\' where world_id = $1 and founder_id = $2', [worldId, from, to, welcome, tick]);
   }
+  // After that, as a wipe draws on the reserve for the new founder.
+  const wrote = new Set(founders.map((f) => f.id));
+  await keepReserves(q, worldId, humansOf(worldOf(s)).filter((c) => wrote.has(c.founder!.id)));
   return { saved: here, written: { world: world.hash !== loaded.world, companies: companies.map((c) => c.id), founders: founders.map((f) => f.id), closed } };
 }

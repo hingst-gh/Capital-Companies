@@ -6,7 +6,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
 import { createAccount, founderOf, joinStateOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
-import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
+import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW, waitingRefusal } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
 import { migrationRefusal, shippedMigrations } from '../../db/migrate.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
@@ -467,7 +467,8 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       });
     } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
     if ('wrong' in said) throw new ApiError('bad_arguments', said.wrong);
-    return c.json(said);
+    const no = await waitingRefusal(db, worldId, companyId, type);
+    return c.json(no === null ? said : { result: { ...(said.result as object), refusal: no } });
   });
 
   app.delete('/orders/:id', signedIn('order'), async (c) => {

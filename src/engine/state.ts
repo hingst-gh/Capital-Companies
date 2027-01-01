@@ -381,8 +381,8 @@ export interface GameState {
   /** The player's skills, learning speeds and reset record. They belong to the person, not the company. */
   founder?: Founder;
   /**
-   * What belongs to the player's account and outlives a complete wipe. The multiplayer server keeps this in its own account table;
-   * a game on one device has no server, so it stands here.
+   * What belongs to the player's account and outlives a complete wipe. The multiplayer server keeps this in its own account table
+   * and puts it here each time it reads the world (`recallAccounts`); a game on one device has no server, so this is the only place.
    */
   account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number; /** What was drawn from this player's grant reserve. Absent while it is full. */ grants?: GrantRecord };
   /**

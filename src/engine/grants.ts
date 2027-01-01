@@ -40,6 +40,11 @@ function keep(s: GameState, r: GrantRecord): void {
   if (r.missing || r.recent) account.grants = r; else delete account.grants;
 }
 
+/** The same reserve in a world whose clock stands at `to` and not at `from`: it holds what it held, and fills up from there. Null when nothing is left to remember. */
+export function reserveMoved(r: GrantRecord, from: number, to: number): GrantRecord | null {
+  const now = recordAt({ wipes: 0, grants: r }, from);
+  return now.missing || now.recent ? { ...now, tick: to } : null;
+}
 /** What the reserve holds for this player now. */
 export const grantReserve = (s: GameState): number => left(recordAt(s.account, s.tick));
 /** What a restart would bring that pays `back` into the reserve and then asks for `need`. Changes nothing. */

@@ -156,6 +156,11 @@ export const ORDERS: Record<string, Order | Order[]> = {
   wipeAccount: [plain({ confirmName: E.DEFAULT_COMPANY_NAME }), { args: () => [{ confirmName: E.DEFAULT_COMPANY_NAME }], listed: true }],
   resetCompany: plain({ give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 }, injection: 100_000_00 }),
 };
+/** Orders that may not follow another one that still waits: sent after it they would hit the company it starts. `says` is what the player reads. */
+export const NOT_AFTER = [
+  { order: 'resetCompany', waits: 'resetCompany', says: 'A close is already waiting for this company' },
+  { order: 'resetCompany', waits: 'wipeAccount', says: 'Starting over completely is already waiting for this company' },
+];
 /** What only the server orders, for players who stay away (`SYSTEM_ORDERS`). Called on the world, with a company nobody depends on. */
 export const SYSTEM_CASES: Record<string, Order> = {
   freezeCompany: { args: (s) => [E.humansOf(s).at(-1)!.id], prepare: (s) => { E.joinWorld(s, { name: 'Gone Fishing' }); } },

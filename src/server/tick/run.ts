@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { recallWipes } from '../../db/accounts.ts';
+import { recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
 import { dealsBefore, lastRecords, saveRecord } from '../../db/records.ts';
@@ -109,7 +109,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const engineStart = now(), absent = await orderAbsences(q, worldId, before.state);
     const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(keyOf), tick);
     let first: typeof before | null = before;
-    const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; await recallWipes(q, worldId, w.state); return w; };
+    const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; await recallAccounts(q, worldId, w.state); return w; };
     const made = await madeBefore(q, worldId, orders, registry), rebalance = await rebalanceOf(q, worldId);
     let week: Awaited<ReturnType<typeof resolveWeek>> | null = null, failed: string | null = null;
     // A step of the operator's rebalance comes before the orders. The week does not wait for one that fails.

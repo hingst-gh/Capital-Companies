@@ -169,6 +169,7 @@ page. Before is the version in which every request copied the whole world.
 | 300 over 180 s: now | 0.8 / 4.3 / 6.3 s | 0 | 1.6 s | 252 MB | about 278 s, nearly all there is |
 
 - Each line is two weeks, the first two three weeks. The CPU and memory of the image are those of its container, its start among them.
+- The machine had other work in the last two minutes of "300 over 180 s: before" on the image. The same case with the larger limits failed as well.
 - A shared CPU of the cloud database cannot be imitated here. The database used 11 to 14 seconds of CPU a week with 100 players and 36 to 42 with 300, and the tick job 1 to 2.
 - The database grew by 1.1 to 1.5 MB a week with 100 players over eight weeks. Two weeks say little: there it was up to 10 MB with 300, mostly old versions of rows that Postgres has yet to clear away. Orders are never deleted.
 

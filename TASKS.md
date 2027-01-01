@@ -347,6 +347,14 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Reset and wealth screens should show the tax paid so far (`run.entryTaxPaid`); with "Design the missing game screens"
   - Later: done (`src/app/MeScreens.tsx`).
 
+### Grant reserve (Drenin, 2027-01-01: "Make each further grant smaller and smaller and replenish over time")
+- [x] Each account has its own reserve of $700k (`src/engine/grants.ts`, `account.grants`). A grant takes what it needs from it, a grant that goes back refills it, and it fills again in 30 days (`K.grantRefillTicks`)
+- [x] It fills more slowly the more was drawn in the last 90 days (`K.grantForgetTicks`): twice as long after two full grants, four times after three. In the long run nobody draws much more than one full grant in 90 days
+- [x] A wipe starts with the money the player gives up, and the reserve adds what is missing to $700k; the record goes on with the new founder
+- [x] The reset and wipe windows show the grant, what is left and when the reserve is full again
+- [x] Passing money to a friend before each reset: $30.9M a month before, at most about $0.26M a month with the reserve (`node scripts/grant-study.ts curve steady`)
+- [x] Old saves start with a full reserve, less a grant that is still in the company, counted from the week it was paid
+
 ### Taxes that could be avoided around a reset (2027-01-01)
 - [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order; the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid
 - [x] Dividends and buybacks: refused when less cash than the tax owed would be left (`taxOwedNow` in `src/engine/bonds.ts`), this year's tax so far included
@@ -358,7 +366,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
 - [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
 - [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
-- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which still lacks the events it reads
+- [x] Multiplayer: money passed to another player before a reset drew a fresh grant each time. Later: limited by the grant reserve. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which still lacks the events it reads
 - [x] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
   - Later: closed by the entry tax, which counts personal money wherever it came from.
 

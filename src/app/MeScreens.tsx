@@ -358,7 +358,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
           <Row head="May still go in tax-free" cells={[usd(v.entry.left)]} />
         </Table>
         <div className="pad lbl" style={{ padding: '4px 12px' }}>After</div>
-        <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln label="Companies closed so far">{E.founderOf(s).resets.length}</Ln></div>
+        <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln kind="s" label="and a government grant">{usd(v.grant)}</Ln><Ln label="Companies closed so far">{E.founderOf(s).resets.length}</Ln></div>
       </Screen>
       {asking && <Window title={`Close ${name}?`} cue="a last check" onClose={() => setAsking(false)} confirm={{ label: 'CLOSE THE COMPANY', danger: true, refusal: null, run: () => doing(act, () => { setAsking(false); setGive(0); })(E.resetCompany(s, { give: give / 100, weights: w })) }}>
         {v.points > 0 ? <Note head={`${bonus(v.points)} learning speed`}>for skills that grew {pct(v.growth)} in this run. {E.SPANS.map((k) => `${SPAN_SHORT[k]} ${bonus(v.gained[k])}`).join(', ')}.</Note>
@@ -384,7 +384,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <Ln label="Put in so far">{usd(v.entry.putIn)}</Ln><Ln kind="s" label="tax paid on the way in, not given back" tone={v.entry.paid ? 'amber' : ''}>{usd(v.entry.paid)}</Ln><Ln kind="s" label="could still go in tax-free">{usd(v.entry.left)}</Ln>
         <div className="grp">Kept and new start</div>
         <Ln label="You keep">skills, experience, courses</Ln><Ln kind="s" label="and your investments">{usd(v.investments)}</Ln>
-        <Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln kind="s" label="Your own cash after that">{usd(v.ownCashAfter)}</Ln>
+        <Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln kind="s" label="and a government grant">{usd(v.grant)}</Ln><Ln label="Left in your grant reserve">{usd(v.reserve.after)}</Ln>{v.reserve.fullInAfter > 0 && <Ln kind="s" label="full again in">{many(v.reserve.fullInAfter, 'week')}</Ln>}<Ln kind="s" label="Your own cash after that">{usd(v.ownCashAfter)}</Ln>
         <p className="bad" style={{ margin: '8px 0', fontSize: 12.5 }}>This cannot be undone. Every building, contract and share of {name} is gone{gated && v.weeksAtCap > 0 ? `, and the ${many(v.weeksAtCap, 'week')} start again from 0` : ''}.</p>
       </Window>}
     </>

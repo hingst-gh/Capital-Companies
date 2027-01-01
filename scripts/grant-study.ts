@@ -1,5 +1,5 @@
 /**
- * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [cap] [reinvest] [buyin] [unpaid]
+ * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [curve] [steady] [reinvest] [buyin] [unpaid]
  * A report only: it changes no rule. A is the player who resets, B the friend (or second account) who receives. Both start as anyone who joins does, unless a part says otherwise (money or a listing set up by hand),
  * and everything they do goes through the orders a player can send. Wealth is the founder's money, holdings and company at book value, taxes owed taken off (`founderNetWorth`).
  */
@@ -58,13 +58,12 @@ if (wanted('land')) {
   const offers = list(b, 12, START);
   week(s);
   for (const [i, id] of offers.entries()) {
-    order(a, 'buyOffer', { id }); order(a, 'resetCompany'); week(s);
+    tryOrder(a, 'buyOffer', { id }); order(a, 'resetCompany'); week(s); // refused when the last grant was too small for the price
     if (i < 2 || i === 11) console.log(`  after cycle ${i + 1}: A ${usd(wealth(a))}, B ${usd(wealth(b))} (cash ${usd(b.ledger.cash)}, tax owed ${usd(-b.ledger.taxesPayable - b.ledger.taxesDuePriorYear)}), grants paid ${usd(granted(s))}`);
   }
   const gain = wealth(a, b) - wealth(idle.a, idle.b);
   console.log(`  without the trick: both idle ${usd(wealth(idle.a, idle.b))}; A resets 12 times and passes nothing ${usd(wealth(plain.a, plain.b))}, grants paid ${usd(granted(plain.s))}`);
   say('with it', gain, 13, `, ${usd(gain / 12)} a cycle`);
-  say('at one cycle a week', (gain / 12) * MONTH, MONTH);
 }
 
 if (wanted('week')) {
@@ -235,23 +234,51 @@ if (wanted('honest')) {
   console.log(`  wealth ${w.map(usd).join(' -> ')}`);
 }
 
-if (wanted('cap')) {
-  console.log(`\n== cap: the land route again with the proposed rule acted out here: grants of the last ${MONTH} ticks count as money still held`);
-  const weeks = 2 * MONTH + 1, idle = pair(); allIn(idle.a); allIn(idle.b); week(idle.s, weeks);
-  const { s, a, b } = pair(); allIn(a); allIn(b);
-  const paid: { tick: number; n: number }[] = [];
-  for (let i = 0; i < weeks; i++) {
-    // Sells for all A has; B lists the plot the week before.
-    const offer = a.ledger.cash >= 1_000_00 ? list(b, 1, a.ledger.cash)[0] : null;
-    week(s);
-    if (!offer) { if (paid.some((g) => s.tick - g.tick < MONTH)) continue; } else order(a, 'buyOffer', { id: offer });
-    order(a, 'resetCompany');
-    const got = a.founder!.run.grant ?? 0, room = Math.max(0, START - paid.filter((g) => s.tick - g.tick < MONTH).reduce((x, g) => x + g.n, 0)), over = Math.max(0, got - room);
-    if (over) { E.post(a.ledger, { cash: -over, paidIn: over }, a.cf, 'financing'); a.founder!.run.grant = got - over; E.worldOf(s).gov!.grantsPaid! -= over; }
-    if (got > over) paid.push({ tick: s.tick, n: got - over });
+/** Sets the curve of the grant reserve for a comparison: ticks to fill up, and ticks in which a full grant is forgotten (1: at once, so the filling never slows). */
+const CURVES = { 'plain, 30 days': [120, 1], 'plain, 60 days': [240, 1], 'slower after each, forgotten in 60 days': [120, 240], 'slower after each, forgotten in 90 days': [120, 360], 'slower after each, forgotten in 120 days': [120, 480] } as const;
+const curve = ([fill, forget]: readonly [number, number]): void => { Object.assign(K, { grantRefillTicks: fill, grantForgetTicks: forget }); };
+const IN_USE = [K.grantRefillTicks, K.grantForgetTicks] as const;
+
+if (wanted('curve')) {
+  console.log('\n== curve: what one account can draw from its grant reserve. Worked out with the engine\'s own reserve, without a world around it');
+  const YEARS = 2880, LATE = 1440;
+  for (const [name, c] of Object.entries(CURVES)) {
+    curve(c);
+    // Somebody who draws all there is every so many ticks. The best of all waits, and of waiting for the reserve to reach a level.
+    let best = { n: 0, how: '' };
+    const run = (due: (since: number, now: number) => boolean, how: string): void => {
+      const x = { account: { wipes: 0 }, tick: 0 } as GameState; let last = -1e9, n = 0;
+      for (; x.tick < YEARS; x.tick++) if (due(x.tick - last, E.grantReserve(x))) { const g = E.drawGrant(x, START); last = x.tick; if (x.tick >= LATE) n += g; }
+      n = (n * MONTH) / (YEARS - LATE); if (n > best.n) best = { n, how };
+    };
+    for (let w = 1; w <= 720; w++) run((since) => since >= w, `every ${w} ticks`);
+    for (let l = 5; l <= 100; l += 5) run((_, now) => now >= (START * l) / 100, `whenever it is ${l}% full`);
+    // Somebody who loses everything again and again.
+    const broke = (at: number[]): string => { const x = { account: { wipes: 0 }, tick: 0 } as GameState; return at.map((tick) => { x.tick = tick; return usd(E.drawGrant(x, START)); }).join(', '); };
+    console.log(`  ${name}: at most ${usd(best.n)} a month in the long run (${best.how}), ${usd(best.n * 0.75)} after the friend's company tax\n    broke at day 0, 15: ${broke([0, 60])}; day 0, 10, 20: ${broke([0, 40, 80])}; day 0, 30, 60, 90: ${broke([0, 120, 240, 360])}; day 0, 7: ${broke([0, 28])}`);
   }
-  const gain = wealth(a, b) - wealth(idle.a, idle.b);
-  console.log(`  grants ${paid.filter((g) => g.n >= 1_000_00).map((g) => `${usd(g.n)} at tick ${g.tick}`).join(', ')}; pair gains ${usd(gain)} in ${weeks} ticks (without the rule about ${usd(0.75 * START * weeks)})`);
+  curve(IN_USE);
+}
+
+if (wanted('steady')) {
+  console.log('\n== steady: the land route for two years of play, with real orders and ticks: A hands over all it has for a tiny plot, then starts again');
+  const weeks = 4 * MONTH, half = weeks / 2;
+  for (const [name, c] of [['no reserve', [1e-6, 1]], ...Object.entries(CURVES)] as [string, readonly [number, number]][]) for (const [every, wipes] of [[2, false], [MONTH, false], [3 * MONTH, false], [MONTH, true]] as const) {
+    if (name === 'no reserve' && every !== 2) continue;
+    curve(c);
+    const idle = pair(); allIn(idle.a); allIn(idle.b);
+    const { s, a, b } = pair(); allIn(a); allIn(b); let n = 0;
+    const gains: number[] = [];
+    for (let i = 0; i < weeks; i++) {
+      // Sells for all A has; B lists the plot the week before. With wipes, A wipes the account when that is allowed and resets otherwise.
+      const offer = (i + 1) % every === 0 || i === 0 ? (a.ledger.cash >= 5_000_00 ? list(b, 1, Math.floor(a.ledger.cash * 0.995))[0] : '') : null;
+      week(s); week(idle.s);
+      if (offer !== null) { if (offer) { tryOrder(a, 'buyOffer', { id: offer }); n++; } if (!wipes || tryOrder(a, 'wipeAccount', { confirmName: E.nameOf(a) }) !== null) order(a, 'resetCompany'); allIn(a); }
+      if (i + 1 === half || i + 1 === weeks) gains.push(wealth(a, b) - wealth(idle.a, idle.b));
+    }
+    console.log(`  ${name}, every ${every} ticks${wipes ? ', wiping' : ''}: ${n} hand-overs, pair gains ${usd(gains[0])} in the first ${half} ticks, then ${usd(((gains[1] - gains[0]) * MONTH) / half)} a month`);
+  }
+  curve(IN_USE);
 }
 
 /** The founder's cash goes into shares of computer-run companies, and bonds if `bonds`. Returns what was spent. */

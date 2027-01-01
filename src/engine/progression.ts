@@ -35,6 +35,8 @@ import { recountLand } from './districts.ts';
 import { clearance, complexity, countOf, headcount } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { exitTax, restartAllowance, takeEntryTax } from './founderTax.ts';
+import { drawGrant, grantOffer, repayGrant } from './grants.ts';
+import type { GrantReserveView } from './grants.ts';
 import { bookIncomeTax, unbookedTax } from './periods.ts';
 import { SPANS, baseCap, founderOf, newRun, tuitionPaid } from './skills.ts';
 import type { Spans } from './skills.ts';
@@ -141,6 +143,8 @@ export interface ResetPreview {
   securities: number;
   /** The cash the exit tax is read on: what the founder would hold after the reset, their own cash included. */
   taxed: number;
+  /** The government's grant the next company would start with, and the player's reserve it comes from. */
+  grant: number; reserve: GrantReserveView;
 }
 
 /** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
@@ -173,7 +177,8 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const points = eligible && !forced ? K.resetConversion * growth * (1 + K.resetCashTopUp * Math.pow(give, K.resetCashPower)) * taper : 0;
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
-  return { assets, land, stock, cash, debts, unbookedTax: unbooked, shortfall, proceeds, given, tax, payout: mine - given - tax, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds };
+  const payout = mine - given - tax, { grant, reserve } = grantOffer(s, grantBack, shortOfStart(s, s.personal.cash + payout) - given);
+  return { assets, land, stock, cash, debts, unbookedTax: unbooked, shortfall, proceeds, given, tax, payout, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds, grant, reserve };
 }
 
 /** What is wrong with the choices for a reset, or null. */
@@ -213,6 +218,7 @@ function payOut(s: GameState, p: ResetPreview): void {
   closeListing(s, p.outside); // capital-markets: outside shareholders are paid and the new company starts private
   const mine = left - p.outside - p.grantBack; // capital-markets:
   if (p.grantBack && s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - p.grantBack; // capital-markets:
+  repayGrant(s, p.grantBack);
   s.personal.cash += mine - p.given - p.tax;
   fo.taxedCash = Math.max(0, s.personal.cash);
   s.personal.dividends += mine;
@@ -266,8 +272,8 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
   fo.run = newRun(fo.skills, { tick: s.tick, invested: s.personal.invested, dividends: s.personal.dividends, securities: realizedOf(s), rest });
   // After any reset, chosen or forced, the government tops the founder up to the money everyone starts with. Money given
-  // up for a larger bonus counts as money they still have, so the grant never pays for the bonus.
-  const grant = Math.max(0, restartGrant(s) - p.given);
+  // up for a larger bonus counts as money they still have, so the grant never pays for the bonus. Their reserve may hold less.
+  const grant = drawGrant(s, shortOfStart(s, s.personal.cash) - p.given);
   // Cash that has just passed the exit tax goes into the new company free; more than that, sold out of investments
   // later or kept back from an earlier life, pays the entry tax like any other deposit.
   fo.run.freeIn = fo.taxedCash;
@@ -287,11 +293,13 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
 
 /**
  * capital-markets: what a founder who starts again gets, after a failure or a reset of their own choosing: the money everyone starts with, less cash, securities at what
- * they would fetch, and all tuition ever paid. Tuition counts as money they still have, so failing never pays for study.
+ * they would fetch, and all tuition ever paid, as far as their reserve goes. Tuition counts as money they still have, so failing never pays for study.
  */
 export function restartGrant(s: GameState): number {
-  return Math.max(0, F.restartWealth - s.personal.cash - portfolioWorth(s) - tuitionPaid(s));
+  return grantOffer(s, 0, shortOfStart(s, s.personal.cash)).grant;
 }
+/** What a founder with this much cash of their own lacks of the money everyone starts with. */
+const shortOfStart = (s: GameState, cash: number): number => Math.max(0, F.restartWealth - cash - portfolioWorth(s) - tuitionPaid(s));
 /** capital-markets: why another company cannot take over the player's now, or null. */
 export function bidRefusal(s: GameState, key: string): string | null {
   const buyer = companyOf(s, key), x = listingOf(s);
@@ -309,7 +317,7 @@ export function bidRefusal(s: GameState, key: string): string | null {
  */
 function startAfterSale(s: GameState, deal: TakeoverRecord, opts: { weights?: Partial<Spans>; injection?: number } = {}): void {
   const fo = founderOf(s), back = Math.min(deal.toFounder, fo.run.grant ?? 0), price = deal.price * (1 + F.controlPremium);
-  if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; }
+  if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; repayGrant(s, back); }
   fo.run.grant = undefined;
   resetCompany(s, opts);
   fo.resets.at(-1)!.soldTo = deal.buyer;
@@ -341,7 +349,7 @@ export function windUpPlayer(s: GameState): void {
 /**
  * Ends a founder's whole account and starts a new one in the same realm: the company is wound up as a failed one is, the founder's
  * investments go back to the investors, and what personal money is left goes out of the game, on the government's record. Then a new
- * founder joins, as in a new game. Returns the money that left. Whether the player may do this is for the caller to check.
+ * founder joins, as in a new game, with what the account's grant reserve gives them. Returns the money that left. Whether the player may do this is for the caller to check.
  */
 export function startAgain(s: GameState): number {
   payOut(s, resetPreview(s, 0, {}, true));
@@ -351,9 +359,12 @@ export function startAgain(s: GameState): number {
   const w = worldOf(s), was = founderOf(s).id, x = listingOf(s);
   renewId(w, s);
   if (x) x.key = keyOf(s);
-  const left = s.personal.cash;
-  if (s.gov) { s.gov.wipedOut = (s.gov.wipedOut ?? 0) + left; s.gov.wipeStarts = (s.gov.wipeStarts ?? 0) + K.startingPersonalCash; }
-  s.personal = { cash: K.startingPersonalCash, invested: 0, dividends: 0 };
+  // The new founder's money is what the old one gives up, as far as it goes, and the rest comes out of the account's grant reserve. What is given up beyond that refills it.
+  const left = s.personal.cash, own = Math.min(Math.max(0, left), K.startingPersonalCash);
+  repayGrant(s, left - own);
+  const start = own + drawGrant(s, K.startingPersonalCash - own);
+  if (s.gov) { s.gov.wipedOut = (s.gov.wipedOut ?? 0) + left; s.gov.wipeStarts = (s.gov.wipeStarts ?? 0) + start; }
+  s.personal = { cash: start, invested: 0, dividends: 0 };
   s.name = freeName(w, DEFAULT_COMPANY_NAME, s);
   delete s.surveyLimit; // a founder's own, so a new one has the ordinary limit
   delete s.nextSurveyId; // and a first round of surveys again (`inFirstRound`), which an ordinary reset does not give

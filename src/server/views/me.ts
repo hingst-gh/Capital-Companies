@@ -380,14 +380,16 @@ function fundingView(c: GameState, frozen: boolean, next: number) {
     drivers: v.drivers.map((d) => pick(d, 'id', 'name', 'value', 'unit', 'points', 'weight')), up: step(v.up), down: step(v.down), notches: v.notches.map((n) => pick(n, 'id', 'count', 'why')),
   };
 }
+/** A player's grant reserve, in cents, and the weeks until it is full: now, and right after the restart. */
+export const reserveView = (v: E.GrantReserveView) => pick(v, 'now', 'fullIn', 'after', 'fullInAfter');
 /** What closing the company today would come to, with nothing given up and an even spread unless a preview asks for something else. */
 export function closingView(c: GameState, give?: number, weights?: Partial<E.Spans>) {
   const v = E.resetView(c, give, weights);
   return {
-    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed',
+    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed', 'grant',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
     owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'absenceLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
-    entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
+    reserve: reserveView(v.reserve), entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
   };
 }
 

@@ -49,6 +49,10 @@ export const K = {
   sourceNowEveryTicks: 4,
   /** Ticks from one complete wipe of an account to the next. Each hands out fresh starting money. Thirty real days. */
   wipeEveryTicks: 120,
+  /** Ticks in which an empty grant reserve fills up again after one grant: thirty real days. Twice as long for each further full grant drawn lately. */
+  grantRefillTicks: 120,
+  /** Ticks in which one full grant is forgotten: ninety real days. In the long run nobody draws more than one full grant in this time. */
+  grantForgetTicks: 360,
 
   // --- tax -----------------------------------------------------------------
   corpTaxRate: 0.25,

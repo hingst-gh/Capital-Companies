@@ -416,7 +416,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - **The settlement.** The company is valued at set floor values. Income tax on the year so far, the week in progress included, joins its debts. Debts are paid in order, outside shareholders are paid their part, and any restart grant is returned. The founder pays exit tax on cash above their allowance.
 - **What is kept:** skills, experience and courses.
 - **The bonus.** **Changed:** there are no legacy points and no endowment. The bonus is faster learning in the next run. It depends on how much each span grew in the run that is ending. Giving up cash raises it a little. The player chooses how to divide it over the three spans, and putting everything into one brings less and less.
-- **The restart grant** (**Added**) tops a founder up to the normal starting wealth after any reset. It has to stay in the company until the next one.
+- **The restart grant** (**Added**) tops a founder up to the normal starting wealth after any reset. It has to stay in the company until the next one. Each player has a grant reserve of $700,000. Grants come out of it, grants paid back go into it, and it refills in 30 days, or more slowly the more the player drew in the last 90 days. At a complete wipe the money the player gives up pays for the new start first, and the same reserve gives the rest.
 - **Changed:** the buildings of a company that is reset do not stay in the world. They are not sold to a fund or handed to a board. The world itself goes on, and the founder opens a new company in it.
 - **Added:** a player can also wipe their account and begin again as a new founder with no skills. This is limited to once in a set period.
 

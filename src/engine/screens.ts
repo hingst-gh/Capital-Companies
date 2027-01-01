@@ -610,7 +610,7 @@ export function fundingView(s: GameState): FundingView {
 }
 
 export interface AutoCreditView {
-  /** How far automations may draw the credit line, in cents; null for all of it. */
+  /** How much automations may draw on the credit line and still owe, in cents; null for all of it. */
   allowed: number | null;
   /** What they have drawn that is still owed, that as a part of the allowance (null without one), and what they could still draw now. */
   drawn: number; used: number | null; left: number;
@@ -619,10 +619,10 @@ export interface AutoCreditView {
   /** Last week: buying cut for lack of cash, credit drawn for what automations bought, and credit drawn for what had to be paid. Null before a week has passed under a limit. */
   lastWeek: { short: number; auto: number; fixed: number } | null;
 }
-/** The limit on what automations may borrow and how it is doing (see `setAutoCredit`), or how it would be under another limit. The limit is on all that is owed on the line, whoever drew it. */
+/** The limit on what automations may borrow and how it is doing (see `setAutoCredit`), or how it would be under another limit. Only what the automations drew and still owe counts against it, not what the player or fixed costs drew. */
 export function autoCreditView(s: GameState, limit: number | null = s.autoCredit ?? null): AutoCreditView {
   const allowed = limit, w = s.creditWeek, owed = -s.ledger.revolver || 0, lineFree = creditAvailable(s), drawn = Math.min(w?.owed ?? 0, owed);
-  return { allowed, drawn, used: allowed ? drawn / allowed : null, left: allowed === null ? lineFree : Math.min(lineFree, Math.max(0, allowed - owed)), owed, lineFree, lastWeek: w ? { short: w.short, auto: w.auto, fixed: w.fixed } : null };
+  return { allowed, drawn, used: allowed ? drawn / allowed : null, left: allowed === null ? lineFree : Math.min(lineFree, Math.max(0, allowed - drawn)), owed, lineFree, lastWeek: w ? { short: w.short, auto: w.auto, fixed: w.fixed } : null };
 }
 
 export interface DebtMove {

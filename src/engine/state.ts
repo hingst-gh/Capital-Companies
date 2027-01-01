@@ -348,8 +348,9 @@ export interface GameState {
    */
   account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number };
   /**
-   * How far the credit line may be drawn, in cents, before the tick's automatic buying (stock, machines, repairs, soil, software, ads) stops
-   * using it and spends cash only. Unset means the whole line. What has to be paid may always use all of it.
+   * How much the tick's automatic buying (stock, machines, repairs, soil, software, ads) may have drawn on the credit line and still owe, in
+   * cents, before it spends cash only. What the player or a fixed cost drew does not count (see `creditWeek.owed`). Unset means the whole
+   * line. What has to be paid may always use all of it.
    */
   autoCredit?: number;
   /** What the last week did under that limit. Only while one is set. */

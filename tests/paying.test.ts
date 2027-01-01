@@ -223,7 +223,7 @@ function mill(cash: number, autoCredit?: number): GameState {
   setCash(s, cash);
   return s;
 }
-const OURS = [/^Buying was cut/, /^Automations have used/, /^Wages and other fixed costs/];
+const OURS = [/^Buying cut/, /^Automations have used/, /^Wages and other fixed costs/];
 const warnings = (s: GameState): (Exception | undefined)[] => OURS.map((re) => s.exceptions.find((x) => re.test(x.text)));
 const bought = (s: GameState): number => { const l = s.ledger; return l.inventory + l.cogs; };
 
@@ -245,7 +245,7 @@ describe('what the tick buys by itself', () => {
     expect(w.fixed).toBeLessThan(line);
     expect(s.ledger.overdraft + 0).toBe(0);
     const [cut, used, fixed] = warnings(s);
-    expect(cut).toMatchObject({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying was cut for lack of cash · ${said(w.short)} short` });
+    expect(cut).toMatchObject({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying cut · ${said(w.short)} short of cash` });
     expect(cut!.note).toContain('Credit for automations is set to $0');
     // Land is priced again after the companies close, so the line moves a little once the note is written.
     const free0 = Number(/About \$([\d,]+) of the credit line is free/.exec(cut!.note!)![1].replaceAll(',', '')) * 100;
@@ -279,10 +279,11 @@ describe('what the tick buys by itself', () => {
     let full = 0;
     for (let i = 0; i < 20; i++) {
       if (s.ledger.cash > 500_00) setCash(s, 500_00);
-      const over = -s.ledger.revolver >= allowed;
+      // Nothing is paid back here, so what they drew stays theirs. Less than a dollar left buys next to nothing.
+      const over = s.creditWeek!.owed >= allowed - 1_00;
       E.advanceTick(s);
       sound(s);
-      if (over) { full++; expect(s.creditWeek!.auto).toBe(0); }
+      if (over) { full++; expect(s.creditWeek!.auto).toBeLessThanOrEqual(1_00); }
       expect(s.creditWeek!.owed).toBeLessThanOrEqual(allowed);
     }
     expect(full).toBeGreaterThan(10);
@@ -290,6 +291,37 @@ describe('what the tick buys by itself', () => {
     setCash(s, 1_000_000_00);
     E.repay(s, 1e12);
     expect(E.autoCreditView(s)).toMatchObject({ allowed, drawn: 0, owed: 0, left: allowed });
+  });
+  it('counts only what the automations drew: the player\'s own borrowing leaves the allowance alone', () => {
+    const allowed = 3000_00, own = 20_000_00, s = mill(1000_00, allowed), free = mill(1000_00, allowed);
+    expect(E.borrow(s, own)).toBeNull();
+    setCash(s, 1000_00);
+    expect(E.creditAvailable(s)).toBeGreaterThan(allowed);
+    expect(E.autoCreditView(s)).toMatchObject({ allowed, drawn: 0, used: 0, left: allowed, owed: own });
+    E.advanceTick(s); E.advanceTick(free);
+    sound(s);
+    // The same is bought on credit as in a company that owes nothing.
+    expect(s.creditWeek!.auto).toBeGreaterThan(0);
+    expect(s.creditWeek!.auto).toBe(free.creditWeek!.auto);
+    expect(E.autoCreditView(s)).toMatchObject({ drawn: s.creditWeek!.owed, left: allowed - s.creditWeek!.owed });
+    // Wages on the line do not use it up either.
+    expect(s.creditWeek!.fixed).toBeGreaterThan(0);
+    expect(E.autoCreditView(s).owed).toBe(own + s.creditWeek!.auto + s.creditWeek!.fixed);
+  });
+  it('opens again as the line is paid down, the player\'s own part first', () => {
+    const allowed = 3000_00, own = 20_000_00, s = mill(1000_00, allowed);
+    E.borrow(s, own);
+    setCash(s, 1000_00);
+    E.advanceTick(s);
+    const theirs = s.creditWeek!.owed, owed = -s.ledger.revolver;
+    setCash(s, owed);
+    expect(E.repay(s, owed - theirs)).toBeNull();
+    expect(E.autoCreditView(s)).toMatchObject({ drawn: theirs, left: allowed - theirs, owed: theirs });
+    expect(E.repay(s, 500_00)).toBeNull();
+    expect(E.autoCreditView(s)).toMatchObject({ drawn: theirs - 500_00, left: allowed - theirs + 500_00 });
+    // What is paid back stays paid back, also when the player borrows again.
+    expect(E.borrow(s, 500_00)).toBeNull();
+    expect(E.autoCreditView(s)).toMatchObject({ drawn: theirs - 500_00, owed: theirs });
   });
   it('is not free of charge: a line that works without cash still pays for its power', () => {
     const s = mill(0, 0);

@@ -89,7 +89,7 @@ export interface SourceOffer {
   /** All of it delivered, in cents, and what of that is the premium and the freight. */
   cost: number; premiumCost: number; freightCost: number;
 }
-export type ShortReason = 'limits' | 'scarce' | 'share' | 'cash' | 'none';
+export type ShortReason = 'limits' | 'scarce' | 'share' | 'cash' | 'whole' | 'none';
 export interface SourceLine {
   product: ProductId;
   /** The building type that uses it, and for machines the building they go into. */
@@ -169,16 +169,18 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
         const why = (reason: ShortReason, text: string): void => { short.push({ reason, text }); };
         if (fill.ruledOut > 0) why('limits', `Our limits ruled out ${fill.ruledOut} offer${fill.ruledOut === 1 ? '' : 's'}`);
         if (scarce) why('scarce', `It is scarce this week, so what other companies have waits for the tick${later}`);
-        else if (spare > 0 && local >= room) why('share', `We have taken all that one company may take of it before the tick${later}`);
+        else if (spare > 0 && local + fill.parts >= room) why('share', `We have taken all that one company may take of it before the tick${later}`);
         if (fill.broke) why('cash', credit > 0 ? 'Not enough cash, even with the credit allowed for this order' : 'Not enough cash');
+        if (fill.parts > 0) why('whole', 'Only whole machines are bought early, the rest is left for the tick');
         if (!short.length) why('none', 'Nothing more is on offer');
       }
       const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
       lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, leftForTick: left, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
     };
     for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f.id);
-    const { orders, unstored } = inputOrders(s);
-    for (const { id, by } of orders) for (const [recipe, units] of by) place(id, recipe, () => desk.input(id, units, recipe));
+    const { orders, unstored } = inputOrders(s), week = weeklyNeeds(s, s.tick + 1);
+    // A crumb of an input is not worth a place on the list: the tick buys it.
+    for (const { id, by } of orders) for (const [recipe, units] of by) if (units >= K.sourceNowMinShare * (week.get(id) ?? 0)) place(id, recipe, () => desk.input(id, units, recipe));
     return { lines, atTick: unstored.map((product) => ({ product, text: `${RECIPES[product].name} is bought as it is used, at the tick` })) };
   });
 }

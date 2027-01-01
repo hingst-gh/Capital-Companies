@@ -53,7 +53,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
         </Table>
         <Sec title="Credit for automations" right="for weekly buying" />
         <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
-          <Row tap={() => { close(); setWin('auto'); }} head={{ text: 'They may use', sub: auto.allowed === null ? 'the whole line' : auto.allowed === 0 ? 'none, cash only' : `until ${money(auto.allowed)} is owed` }} cells={[money(auto.drawn), money(auto.left), auto.lastWeek ? { text: money(auto.lastWeek.short), sub: 'last week', tone: auto.lastWeek.short > 0 ? 'amber' : '' } : '–']} />
+          <Row tap={() => { close(); setWin('auto'); }} head={{ text: 'They may use', sub: auto.allowed === null ? 'the whole line' : auto.allowed === 0 ? 'none, cash only' : `up to ${money(auto.allowed)}` }} cells={[money(auto.drawn), money(auto.left), auto.lastWeek ? { text: money(auto.lastWeek.short), sub: 'last week', tone: auto.lastWeek.short > 0 ? 'amber' : '' } : '–']} />
         </Table>
         {offers.length > 0 && <>
           <Sec title="Your bonds on offer" right="sold when a week starts" />
@@ -283,21 +283,21 @@ function BuybackWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: (
 /** How much of the credit line the week's automatic buying may use, and what it did last week. */
 function AutoCreditWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
   const v = E.autoCreditView(s), [how, setHow] = useState<'none' | 'amount' | 'all'>(v.allowed === null ? 'all' : v.allowed === 0 ? 'none' : 'amount');
-  const [n, setN] = useState(v.allowed ? Math.round(v.allowed / 100) : Math.ceil(v.owed / 100_000) * 1000 + Math.min(50_000, Math.floor(v.lineFree / 100_000) * 1000)), cents = how === 'all' ? null : how === 'none' ? 0 : n * 100, w = v.lastWeek, next = E.autoCreditView(s, cents);
+  const [n, setN] = useState(v.allowed ? Math.round(v.allowed / 100) : Math.max(1000, Math.min(50_000, Math.floor(v.lineFree / 100_000) * 1000))), cents = how === 'all' ? null : how === 'none' ? 0 : n * 100, w = v.lastWeek, next = E.autoCreditView(s, cents);
   return (
     <Window title="Credit the automations may use" onClose={onClose} strip={<Strip cells={[
       ['Allowed', v.allowed === null ? 'all' : money(v.allowed), 'now'], ['Used', money(v.drawn), v.used === null ? 'by them' : `${pct(v.used, 0)} of it`, v.used !== null && v.used > K.autoCreditWarn ? 'amber' : ''], ['Line free', money(v.lineFree), 'to draw'], ['Cut', w ? money(w.short) : '–', 'last week', w && w.short > 0 ? 'amber' : ''],
     ]} />} confirm={{ label: how === 'all' ? 'ALLOW THE WHOLE LINE' : how === 'none' ? 'ALLOW NONE' : `ALLOW ${usd(n * 100)}`, refusal: how === 'amount' && n <= 0 ? 'Enter an amount, or choose none' : null, run: () => doing(act, onClose)(E.setAutoCredit(s, cents)) }}>
-      <p className="sub" style={{ margin: '8px 0' }}>Each week the company buys inputs, machines and repairs by itself. It spends cash first, then the credit line, until this much is owed on the line in all. What you drew yourself counts.</p>
+      <p className="sub" style={{ margin: '8px 0' }}>Each week the company buys inputs, machines and repairs by itself. It spends cash first, then the credit line, until it has drawn this much and not paid it back. What you drew yourself does not count.</p>
       <Choice label="How much" value={how} set={setHow} options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} />
-      {how === 'amount' && <Stepper label="At most" note={`${usd(v.owed)} is owed already`} value={n} set={setN} step={Math.max(1000, niceStep(n))} show={dollars} width={90} />}
+      {how === 'amount' && <Stepper label="At most" note={`${usd(v.drawn)} of it is used`} value={n} set={setN} step={Math.max(1000, niceStep(n))} show={dollars} width={90} />}
       <Ln label="Drawn by automations, still owed">{usd(v.drawn)}</Ln><Ln label="They could still draw now"><To from={usd(v.left)} to={usd(next.left)} /></Ln>
       <Ln label="Owed on the line in all">{usd(v.owed)}</Ln><Ln label="Free on the line">{usd(v.lineFree)}</Ln>
-      {how === 'amount' && n > 0 && next.left <= 0 && <p className="amber" style={{ margin: '8px 0 0' }}>{v.lineFree > 0 ? 'That much is owed on the line already, so they could draw nothing. Allow more, or pay some of it back.' : 'Nothing is left on the line to draw.'}</p>}
+      {how === 'amount' && n > 0 && next.left <= 0 && <p className="amber" style={{ margin: '8px 0 0' }}>{v.lineFree > 0 ? 'They have drawn that much already, so they could draw nothing more until some is paid back.' : 'Nothing is left on the line to draw.'}</p>}
       <div className="grp">Last week</div>
       {w ? <><Ln label="Buying cut for lack of cash" tone={w.short > 0 ? 'amber' : ''}>{usd(w.short)}</Ln><Ln label="Drawn by automations">{usd(w.auto)}</Ln><Ln label="Drawn by fixed costs">{usd(w.fixed)}</Ln></>
         : <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{v.allowed === null ? 'Counted only while a limit is set.' : 'No week has passed under this limit yet.'}</p>}
-      <p className="sub" style={{ margin: '8px 0' }}>Wages, taxes and loan payments can always draw on the line.</p>
+      <p className="sub" style={{ margin: '8px 0' }}>Wages, taxes and loan payments can always draw on the line, and do not count here. What you pay back counts for your own borrowing first.</p>
     </Window>
   );
 }

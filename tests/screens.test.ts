@@ -701,16 +701,19 @@ describe('company name and saved copies', () => {
 });
 
 describe('credit for automations', () => {
-  it('shows what another limit would leave them to draw, counting all that is owed on the line', () => {
+  it('shows what another limit would leave them to draw, counting only what they drew themselves', () => {
     const s = E.newGame(5, { autoCredit: 0 });
     expect(E.build(s, 'F10')).toBeNull();
     expect(E.borrow(s, 40_000_00)).toBeNull();
     const before = packed(s);
-    expect(E.autoCreditView(s, 30_000_00).left).toBe(0);
-    expect(E.autoCreditView(s, 50_000_00).left).toBe(10_000_00);
+    const line = E.creditAvailable(s);
+    expect(E.autoCreditView(s, 0).left).toBe(0);
+    expect(E.autoCreditView(s, 30_000_00).left).toBe(Math.min(line, 30_000_00));
+    expect(E.autoCreditView(s, 1e12).left).toBe(line);
     expect(packed(s)).toBe(before);
     expect(E.setAutoCredit(s, 50_000_00)).toBeNull();
-    expect(E.autoCreditView(s)).toMatchObject({ allowed: 50_000_00, left: 10_000_00 });
+    s.creditWeek = { short: 0, auto: 0, fixed: 0, owed: 12_000_00 };
+    expect(E.autoCreditView(s)).toMatchObject({ allowed: 50_000_00, drawn: 12_000_00, used: 0.24, left: Math.min(line, 38_000_00), owed: 40_000_00 });
   });
 });
 describe('first steps', () => {

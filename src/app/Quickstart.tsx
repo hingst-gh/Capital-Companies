@@ -161,6 +161,7 @@ function Sourced({ s, p, setPrice, onClose }: { s: GameState; p: E.SourcePreview
           <tbody>{made.map((b) => <tr className="b" key={b.facility}><th scope="row">{RECIPES[b.recipe].name}</th><td>{amount(b.units, b.recipe)}</td><td>{b.quality.toFixed(0)}</td><td>{tight(b.unitCost)}</td></tr>)}</tbody>
         </table></div>
         <p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>Made as soon as the stock arrived. It counts toward next week's output, so nothing extra is made.</p>
+        {made.some((b) => b.unitCost > E.priceOf(s, b.recipe)) && <p className="amber" style={{ margin: '8px 0', fontSize: 12.5 }}>Inputs cost more than the going price. Imports are poorer and dearer than local stock; check the price before selling.</p>}
         {[...new Map(made.map((b) => [b.recipe, b])).values()].map((b) => (
           <button key={b.recipe} className="more" style={{ padding: '4px 0', borderTop: '1px solid var(--line)', textAlign: 'left', letterSpacing: 0 }} onClick={() => setPrice(b.recipe)}>
             <span><span className="amber" style={{ display: 'block', fontFamily: 'var(--sans)', fontSize: 13 }}>Set the selling price{made.length > 1 ? ` · ${RECIPES[b.recipe].name}` : ''}</span><span style={{ fontWeight: 400 }}>inputs {tight(b.unitCost)} a unit · going price {tight(E.priceOf(s, b.recipe))}</span></span><span className="amber"><Chev /></span>

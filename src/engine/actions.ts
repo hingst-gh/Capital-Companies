@@ -487,11 +487,14 @@ export function repay(s: GameState, amount: number): Result {
   amount = Math.min(Math.round(amount), -s.ledger.revolver, Math.max(0, s.ledger.cash));
   if (amount <= 0) return 'Nothing to repay';
   post(s.ledger, { revolver: amount, cash: -amount }, s.cf, 'financing');
+  // The player's own part of the line is paid first, then what the automations drew.
+  if (s.creditWeek) s.creditWeek.owed = Math.min(s.creditWeek.owed, Math.max(0, -s.ledger.revolver));
   return null;
 }
 /**
- * How far the credit line may be drawn before the tick's automatic buying stops using it, in whole cents: 0 for cash only, null for the
- * whole line. Wages, taxes and whatever else has to be paid are not held back by it. Internal setting: applies from the upcoming tick.
+ * How much of the credit line the tick's automatic buying may have drawn and still owe, in whole cents: 0 for cash only, null for the
+ * whole line. What the player drew and what wages, taxes and other fixed costs drew does not count, and is not held back by it. Counting
+ * starts when a limit is set: what was owed before is the player's own. Internal setting: applies from the upcoming tick.
  */
 export function setAutoCredit(s: GameState, cents: number | null): Result {
   const bad = orNull(badCredit)(cents);

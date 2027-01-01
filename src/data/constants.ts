@@ -43,6 +43,8 @@ export const K = {
   sourceNowScarceWeeks: 0.5,
   /** The most of a product's spare stock one company may take with Source Now between two ticks. */
   sourceNowShare: 0.1,
+  /** Part of a week's need of an input under which an order is left for the tick, and not listed. */
+  sourceNowMinShare: 0.02,
   /** Ticks from one use of Source Now to the next after the first days: one real day. */
   sourceNowEveryTicks: 4,
   /** Ticks from one complete wipe of an account to the next. Each hands out fresh starting money. Thirty real days. */

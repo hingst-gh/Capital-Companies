@@ -53,18 +53,23 @@ function flowOf(s: GameState, id: ProductId): Flow {
 function inReach(s: GameState): number {
   return s.ledger.cash + creditAvailable(s);
 }
-/** What the tick may spend on things it buys for the company by choice: cash, and credit until the line is drawn as far as the player allows (`autoCredit`). */
+/** Cents the week's purchases by choice took cash below nothing so far. Money that came in since pays for them first. */
+const autoDrawn = (s: GameState): number => Math.min(s.creditWeek?.auto ?? 0, Math.max(0, -s.ledger.cash));
+/** What automations may still draw under the player's limit: it counts only what they drew themselves and still owe. */
+const autoRoom = (s: GameState): number => Math.max(0, (s.autoCredit ?? Infinity) - (s.creditWeek?.owed ?? 0) - autoDrawn(s));
+/** What the tick may spend on things it buys for the company by choice: cash, and the credit line as far as the player allows (`autoCredit`). */
 function spendable(s: GameState): number {
-  const line = creditAvailable(s);
-  return s.ledger.cash + (s.autoCredit === undefined ? line : Math.min(line, Math.max(0, s.autoCredit + s.ledger.revolver)));
+  const all = inReach(s);
+  return s.autoCredit === undefined ? all : Math.min(all, Math.max(0, s.ledger.cash) + autoRoom(s));
 }
 /** Whether it is the player's limit that ends that money: it is used up, or would be before the credit line is. */
 function atLimit(s: GameState): boolean {
-  return s.autoCredit !== undefined && Math.max(0, s.autoCredit + s.ledger.revolver) <= creditAvailable(s);
+  const room = autoRoom(s);
+  return s.autoCredit !== undefined && (room === 0 || Math.max(0, s.ledger.cash) + room <= inReach(s));
 }
 /** Counts how far a purchase the tick made by choice took cash below nothing: the credit line covers that at the close. */
 function noteChoice(s: GameState, cashBefore: number): void {
-  if (s.creditWeek && !early) s.creditWeek.auto += Math.max(0, -s.ledger.cash) - Math.max(0, -cashBefore);
+  if (s.creditWeek && !early) s.creditWeek.auto = Math.min(s.creditWeek.auto, Math.max(0, -cashBefore)) + Math.max(0, -s.ledger.cash) - Math.max(0, -cashBefore);
 }
 
 /** Units the exchange will still sell the player this tick, in milli-units. */
@@ -100,6 +105,8 @@ interface Early {
   need: number; held: number;
   /** What was bought so far, and whether money ran out. */
   taken: Map<InputOffer, EarlyBuy>; broke: boolean;
+  /** Milli-units that could be had but are not taken, since they are only a part of a machine. */
+  parts: number;
 }
 export interface EarlyBuy { offer: InputOffer; units: number; /** Cents for the goods with the premium, the premium in that, and the freight. */ cost: number; premium: number; freight: number }
 let early: Early | null = null;
@@ -237,15 +244,16 @@ export function inputOffers(s: GameState, id: ProductId, to?: number): InputOffe
  * company moves cash to that company; the exchange and the import desk are outside the realm.
  * Returns what was acquired. Cash leaves as an inventory purchase. `due`: it is a running cost of work that goes ahead anyway, such as
  * power, so it may take the whole credit line. Everything else is bought by choice and stays within what the player allows.
+ * `dry`, between ticks only: says what the order would get and buys nothing.
  */
-function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat?: { skipped: number; freight?: number }, to?: number, due = false): Holding {
+function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat?: { skipped: number; freight?: number }, to?: number, due = false, dry = false): Holding {
   const got: Holding = { qty: 0, cost: 0, quality: K.marketQuality };
   if (want <= 0) return got;
   const fl = flowOf(s, id);
   if (stat) stat.skipped += countRuledOut(s, id, lim, to);
   const offers = walkOffers(s, id, lim, to), sold = new Map<InputOffer, number>();
   // Between ticks only cash counts: the credit the player agreed to use is in it already (see `betweenTicks`).
-  const cashBefore = s.ledger.cash;
+  const cashBefore = s.ledger.cash, roomBefore = early?.room ?? 0;
   let budget = early ? cashBefore : due ? inReach(s) : spendable(s);
   // The player's limit on credit holds, not the end of the money. What it leaves out is counted for a warning.
   const limited = !early && !due && atLimit(s);
@@ -268,6 +276,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     const cost = valueOf(q, o.unit);
     // Freight in is part of what the goods cost us. It goes into the realm's freight book for the carriers that hauled it.
     const carried = valueOf(q, o.freight);
+    if (dry) { got.qty += q; budget -= cost + carried; rest -= q; o.left -= q; if (early && o.run) early.room -= q; return; }
     noteHaul(s, carried, id, o.kind === 'company' ? o.city : undefined, to);
     if (o.run) {
       // The market price follows what the goods fetched. A premium for speed is not part of that.
@@ -307,6 +316,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     if (group.length > 1) share(group);
     for (const o of group) take(o, rest);
   }
+  if (dry) { if (early) early.room = roomBefore; return got; }
   for (const [o, units] of sold) {
     offerIndex?.refresh(id, o.run!.at);
     tradeLog.push({ tick: s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, quality: o.quality, market: priceOf(s, id) });
@@ -849,6 +859,18 @@ export function storeMarginQuote(s: GameState, store: ProductId, city: number): 
 setStoreMargin(storeMarginQuote);
 /** Machines a building is set to hold, has room for and does not have. */
 const machinesShort = (f: Facility): number => Math.min(f.machineWant ?? 0, machineRoom(f)) - machineCount(f);
+/** How much of an order for machines to place between ticks: all of it, or as many whole machines as can be had when something cuts it short. */
+function wholeMachines(s: GameState, f: Facility, want: number, unit: number): number {
+  let ask = want, most = want;
+  while (ask > 0) {
+    const can = buy(s, RECIPES[f.recipe].maintenanceOemId, ask, machineLimits(f), undefined, f.city ?? 0, false, true).qty;
+    if (ask === want) most = can;
+    if (can >= ask) break;
+    ask = Math.floor(can / unit) * unit;
+  }
+  early!.parts = most - ask;
+  return ask;
+}
 /** Buys the machines a building is set to hold and does not have yet. They join as new machines beside the worn ones. */
 function equip(s: GameState, f: Facility): void {
   if (s.ai || !usesMachines(f.recipe)) return;
@@ -865,7 +887,7 @@ function equip(s: GameState, f: Facility): void {
     return got.qty / unit;
   };
   const short = machinesShort(f);
-  if (short >= 0.01) { const got = buyEquipment(s, f, Math.round(short * unit)); if (got.qty > 0) install(got); }
+  if (short >= 0.01) { const want = Math.round(short * unit), got = buyEquipment(s, f, early ? wholeMachines(s, f, want, unit) : want); if (got.qty > 0) install(got); }
   // Between ticks only what is missing is bought: working machines wait for the week's close to be traded in.
   if (early) { poolMachines(f); return; }
   // Replacement: the weakest machines are traded in for new ones, on the player's word or once they fall under the
@@ -1056,10 +1078,10 @@ function creditWarnings(s: GameState, revolverBefore: number): void {
   w.auto = Math.min(w.auto, drew);
   w.fixed = drew - w.auto;
   w.owed += w.auto;
-  if (w.short > 0) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying was cut for lack of cash · ${usd(w.short)} short`,
-    note: `${allowed > 0 ? `Credit for automations is set to ${usd(allowed)}, and the credit line is drawn as far as that` : 'Credit for automations is set to $0, so they spend cash only'}. ${creditAvailable(s) > 0 ? `About ${usd(creditAvailable(s))} of the credit line is free. Raise the setting or bring in cash to buy the rest.` : 'Nothing is free on the credit line either: bring in cash to buy the rest.'}` });
+  if (w.short > 0) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying cut · ${usd(w.short)} short of cash`,
+    note: `${allowed > 0 ? `Credit for automations is set to ${usd(allowed)}, and they have drawn that much of the credit line` : 'Credit for automations is set to $0, so they spend cash only'}. ${creditAvailable(s) > 0 ? `About ${usd(creditAvailable(s))} of the credit line is free. Raise the setting or bring in cash to buy the rest.` : 'Nothing is free on the credit line either: bring in cash to buy the rest.'}` });
   if (allowed > 0 && w.owed > K.autoCreditWarn * allowed) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.owed, text: `Automations have used ${Math.round((w.owed / allowed) * 100)}% of the credit you allow them`,
-    note: 'Once the credit line is drawn as far as you allow, they buy with cash only. Pay the line down, raise the setting or let them buy less.' });
+    note: 'Once they have drawn all of it, they buy with cash only. What you drew yourself does not count, but is paid back first. Pay the line down, raise the setting or let them buy less.' });
   if (w.fixed > 0) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.fixed, text: `Wages and other fixed costs drew ${usd(w.fixed)} from the credit line`,
     note: 'Cash did not cover what the company has to pay each week, such as wages, power, freight, rent, overhead and interest. Your credit setting for automations does not hold these back.' });
 }
@@ -1191,7 +1213,7 @@ export function inputOrders(s: GameState): { orders: { id: ProductId; by: [Produ
   return { orders, unstored: [...needs.keys()].filter((id) => !RECIPES[id].storable) };
 }
 /** What one order between ticks came to. */
-export interface EarlyFill { wanted: number; bought: EarlyBuy[]; /** Offers the buyer's own limits ruled out. */ ruledOut: number; broke: boolean; /** Milli-units not imported, so that the tick can buy better goods. */ held: number }
+export interface EarlyFill { wanted: number; bought: EarlyBuy[]; /** Offers the buyer's own limits ruled out. */ ruledOut: number; broke: boolean; /** Milli-units not imported, so that the tick can buy better goods. */ held: number; /** Milli-units that could be had but are only a part of a machine, so they wait for the tick. */ parts: number }
 /** The market as one company finds it between two ticks. The caller says before each order what may be bought (see `allow`). */
 export interface EarlyDesk {
   /** Milli-units other companies have to spare of a product, over how many lots. */
@@ -1231,12 +1253,12 @@ export function betweenTicks<T>(s: GameState, rate: number, credit: number, work
   // Its managers can be stretched further by a new building than they were last week, which lowers what every building makes and uses.
   const worth = s.facilities.map((f) => f.laborValue);
   setWorkValue(s);
-  const now: Early = (early = { rate, room: 0, exchange: false, need: 0, held: 0, taken: new Map(), broke: false });
+  const now: Early = (early = { rate, room: 0, exchange: false, need: 0, held: 0, taken: new Map(), broke: false, parts: 0 });
   activeRuns = runs; offerIndex = indexOffers(runs); tradeLog = trades;
   const fill = (wanted: number, ruledOut: number, order: () => void): EarlyFill => {
-    now.taken = new Map(); now.broke = false; now.held = 0;
+    now.taken = new Map(); now.broke = false; now.held = 0; now.parts = 0;
     order();
-    return { wanted, bought: [...now.taken.values()], ruledOut, broke: now.broke, held: now.held };
+    return { wanted, bought: [...now.taken.values()], ruledOut, broke: now.broke, held: now.held, parts: now.parts };
   };
   try {
     return work({

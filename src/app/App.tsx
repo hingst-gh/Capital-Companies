@@ -21,7 +21,7 @@ import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
 import { GearIcon, Settings } from './Settings.tsx';
-import { Badge, Chev, ExecRead, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
+import { Badge, Chev, Choice, ExecRead, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
 import type { Bill } from './kit.tsx';
 import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quickstart.tsx';
 import { Freight } from './Freight.tsx';
@@ -192,7 +192,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
 }
 
 /** Exceptions whose fix is the limit on what automations may borrow. */
-const aboutAutoCredit = (e: Exception): boolean => e.role === 'CFO' && /^(Buying was cut|Automations have used)/.test(e.text);
+const aboutAutoCredit = (e: Exception): boolean => e.role === 'CFO' && /^(Buying cut|Automations have used)/.test(e.text);
 
 // --- shared pieces ----------------------------------------------------------------------
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
@@ -462,6 +462,8 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
   const [site, setSite] = useState<SitePick | null>(start ? { district: start.district, tenure: start.owned > 0 ? 'buy' : 'rent', plot: start } : null);
   // The list ranks every product in its best city, or in one city the player wants to look at.
   const [where, setWhere] = useState<number | null>(null);
+  // A new building holds no machines until told to, and makes nothing. Here it is told at once, unless the player says otherwise.
+  const [equip, setEquip] = useState<'yes' | 'no'>('yes');
   const T = tunedRecipes();
   const funds = s.ledger.cash + E.creditAvailable(s);
   const cities = s.cities ?? [];
@@ -544,12 +546,15 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           {e.stock ? <div className="kv"><span>Goods on the shelves, bought as it opens</span><span>{k(e.stock)}</span></div> : null}
           {E.usesMachines(sel) ? <>
           <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the best value on offer</span><span>{k(e.machines)}</span></div>
-          <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
+          <div style={{ margin: '8px 0 6px' }}>Order its normal {E.normalMachines(sel, 1).toLocaleString()} machines when it opens</div>
+          <Choice label="Order its normal machines when it opens" value={equip} set={setEquip} options={[['yes', 'ORDER THEM'], ['no', 'NOT YET']]} />
+          <p className="sub" style={{ margin: '6px 0 0' }}>{equip === 'yes' ? `About ${k(e.machines)}, on top of the price of the building. They are bought at the week's close once it is open, or sooner with Source Now. Their number, quality and max price can be set on the building's screen.`
+            : "It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close."}</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
           <div className="kv"><span>Company cash afterwards</span><span>{k(Math.max(0, s.ledger.cash - now))}</span></div>
           {pay.block && <div style={{ marginTop: 12 }}>{pay.block}</div>}
           <div className="acts" style={{ padding: '12px 0 0' }}>
-            <button className="btn pri" disabled={!pay.ready} onClick={() => { const r = E.build(s, sel, city, { district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id, credit: pay.credit }); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(now)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={!pay.ready} onClick={() => { const r = E.build(s, sel, city, { district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id, credit: pay.credit }), f = s.facilities.at(-1); act(r ?? (equip === 'yes' && f && E.usesMachines(f.recipe) ? E.setMachineWant(s, f.id, E.normalMachines(f.recipe, f.level)) : null)); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(now)} · {K.buildTicks} WK</button>
           </div>
         </Sheet>
       )}

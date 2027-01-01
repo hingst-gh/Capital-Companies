@@ -324,7 +324,7 @@ describe('what is private about another company', () => {
       terminal: () => [{ kind: 'airport', city: 1 }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
       dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }],
       bondIssue: () => [{ amount: 200_000_00, years: 5, coupon: 8, mode: 'partial' }], bondCall: (s) => [{ id: s.capital!.bonds[1].id }, { id: 12345 }], heldBondSale: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00 }],
-      newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],
+      payTaxes: () => [{}, { credit: 1000_00 }], newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],
       shareOrder: () => [{ key: QUIET, n: 100, side: 'buy' }, { key: QUIET, n: 1e9, side: 'buy' }, { key: QUIET, n: 50, side: 'sell' }, { key: 'nobody', n: 1, side: 'buy' }], sharesFor: () => [{ key: QUIET, cents: 1000_00, side: 'buy' }],
       bondOrder: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00, side: 'buy' }], finishNow: () => [{}], sourceNow: () => [{}, { credit: 1000_00 }],
       reset: () => [{}, { give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 } }], course: () => [{ domain: 'MANUFACTURING_LOGISTICS' }, { domain: 'MANUFACTURING_LOGISTICS', level: 1 }], wipe: () => [{}],

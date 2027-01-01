@@ -75,6 +75,30 @@ describe('FUNDING', () => {
   });
 });
 
+describe('the previews of taxes and share deals', () => {
+  it('tell the tax due, the cash after it and what is short, as paying it does', () => {
+    expect(ask(s, 'payTaxes', {})).toMatchObject({ refusal: E.payTaxes(small()), due: 0, cashShort: 0, companyCashAfter: s.ledger.cash });
+    const c = small(), owe = (due: number): void => { E.post(c.ledger, { incomeTax: due, taxesDuePriorYear: -due }); };
+    owe(1000_00);
+    const paid = E.cloneWorld(c); expect(E.payTaxes(paid)).toBeNull();
+    expect(ask(c, 'payTaxes', {})).toMatchObject({ refusal: null, due: 1000_00, cashShort: 0, fromCredit: 0, companyCashAfter: paid.ledger.cash });
+    owe(c.ledger.cash);
+    const short = ask(c, 'payTaxes', {});
+    expect(short).toMatchObject({ refusal: E.payTaxes(E.cloneWorld(c)), cashShort: 1000_00, companyCashAfter: -1000_00, creditAvailable: E.creditAvailable(c) });
+    expect(short.refusal).not.toBeNull();
+    const line = E.cloneWorld(c); expect(E.payTaxes(line, { credit: 1000_00 })).toBeNull();
+    expect(ask(c, 'payTaxes', { credit: 1000_00 })).toMatchObject({ refusal: null, fromCredit: 1000_00, companyCashAfter: line.ledger.cash });
+  });
+  it('tell how many shares there are afterwards', () => {
+    const c = fresh({ args: () => [], listed: true }), had = E.listingOf(c)!.shares, after = (act: (x: GameState) => string | null): number => { const x = E.cloneWorld(c); expect(act(x)).toBeNull(); return E.listingOf(x)!.shares; };
+    expect(ask(c, 'newShares', { n: 1000 })).toMatchObject({ refusal: null, sharesAfter: after((x) => E.followOn(x, 1000)) });
+    expect(ask(c, 'ownShareSale', { n: 1000 })).toMatchObject({ refusal: null, sharesAfter: after((x) => E.sellFounderShares(x, 1000)) });
+    expect(ask(c, 'tender', { n: 100, premium: 0.2 })).toMatchObject({ refusal: null, sharesAfter: after((x) => E.buyback(x, 100, 0.2)) });
+    expect([after((x) => E.followOn(x, 1000)), after((x) => E.buyback(x, 100, 0.2))]).toEqual([had + 1000, had - 100]);
+    expect(ask(small(), 'newShares', { n: 1000 }).sharesAfter).toBeNull();
+  });
+});
+
 describe('MKTS', () => {
   it('has the reference price of every product, the same for all', () => {
     const { products } = publicView(E.worldOf(s)).market;

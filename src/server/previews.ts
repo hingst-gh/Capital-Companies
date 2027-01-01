@@ -95,6 +95,11 @@ const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying
 // --- money --------------------------------------------------------------------------------------
 const dividend = (c: GameState, amount: number) => pick(E.dividendPreview(c, amount), 'amount', 'refusal', 'toFounder', 'outside', 'perShare', 'companyCashAfter', 'ownCashAfter', 'most', 'limit');
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
+/** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
+const payTaxes = (c: GameState, opts: E.Paying = {}) => {
+  const due = -c.ledger.taxesDuePriorYear || 0, funds = E.payCheck(c, due, opts.credit);
+  return { refusal: E.payTaxes(E.cloneWorld(c), opts), ...fundsOf(funds), due: num(due), fromCredit: num(funds.creditUsed), companyCashAfter: num(c.ledger.cash + funds.creditUsed - due) };
+};
 const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
   const v = E.bondIssuePreview(c, amount, years, coupon, mode);
@@ -106,9 +111,11 @@ const bondIssue = (c: GameState, amount: number, years: number, coupon: number, 
 const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
 const heldBondSale = (c: GameState, id: number, face: number) => { const q = E.heldBondQuote(c, id, face); return { refusal: q.error, cash: num(q.cash), companyCashAfter: num(c.ledger.cash + q.cash) }; };
 const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pick(q, 'price', 'cash', 'fee', 'founderAfter', 'most', 'controlAtRisk', 'warning') });
-const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), companyCashAfter: num(q.companyCashAfter) }; };
-const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
+/** All shares there are once `more` have been added. Null for a company without a listing. */
+const sharesAfter = (c: GameState, more: number) => { const x = E.listingOf(c); return { sharesAfter: x?.public ? num(x.shares + more) : null }; };
+const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), ...sharesAfter(c, n), companyCashAfter: num(q.companyCashAfter) }; };
+const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ...sharesAfter(c, 0), ownCashAfter: num(c.personal.cash + q.cash) }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
@@ -186,6 +193,7 @@ const PREVIEW_LIST = {
   dividend: checked({ amount: badCents }, staged(dividend, 'amount')),
   inject: checked({ amount: badCents }, staged(inject, 'amount')),
   debt: checked({ kind: badChoice(['borrow', 'repay', 'repayTakeoverLoan']), amount: badCents }, staged(debt, 'kind', 'amount')),
+  payTaxes: staged(payTaxes, ['credit?']),
   bondIssue: checked({ amount: badCents, years: badNumber, coupon: badNumber, mode: badChoice(['all', 'partial']) }, staged(bondIssue, 'amount', 'years', 'coupon', 'mode')),
   bondCall: staged(bondCall, 'id', ['credit?']),
   heldBondSale: checked({ face: badCents }, staged(heldBondSale, 'id', 'face')),

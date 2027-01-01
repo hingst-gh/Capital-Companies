@@ -143,7 +143,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 
 - **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
 - **FUNDING** (own): `funding.savingsLeft` (what household savings still have for new bonds and shares this week), `funding.borrowed[].overdue`,
-  `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held.
+  `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held,
+  `payTaxes` (due, cash after, what is short); `newShares`, `ownShareSale` and `tender` have `sharesAfter`, all shares there are afterwards.
 - **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
 - **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
   statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.

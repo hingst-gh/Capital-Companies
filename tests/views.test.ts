@@ -254,7 +254,8 @@ describe('what is private about another company', () => {
   it('a private company shows who it is and no figures', () => {
     const s = midMonth(), c = s.rivals![0], domain = c.ai!.domain;
     listing(c).public = false;
-    expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: null, products: null, cities: null, industry: domain, mainCity: null, marketShare: null, marketShareBefore: null, unitShare: null, ageWeeks: 106, summary: null });
+    expect(s.capital!.bonds.some((b) => b.issuer === E.keyOf(c))).toBe(true); // that is why its rating shows
+    expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: { grade: expect.any(String) }, products: null, cities: null, industry: domain, mainCity: null, marketShare: null, marketShareBefore: null, unitShare: null, ageWeeks: 106, summary: null });
     expect(companyView(s)).toMatchObject({ kind: 'human', summary: null });
     expect(opened(s, s)).toHaveProperty('refusal');
     expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company', code: 'no_such_company' });

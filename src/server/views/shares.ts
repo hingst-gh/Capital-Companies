@@ -71,16 +71,19 @@ export function sharesOf(c: GameState, months: Months, own = false) {
 /** What we bought, as a part of all that changed hands. Next to our own purchases it gives the whole market too, so it goes by the same rule. */
 export function boughtShareOf(c: GameState, id: ProductId, months: Months) {
   const x = unitsShown() ? E.boughtShare(c, id) : null, end = booksEnd(c), rough = (at: number): boolean => isRough(months.at(at), id, { c, end: at });
-  return x && { share: rounded(x.share, rough(end))!, was: rounded(x.was, rough(end - TICKS.month)), rough: rough(end) };
+  return x && { share: rounded(x.share, rough(end))!, was: rounded(x.was, rough(end - TICKS.month)), rough: rough(end), roughBefore: rough(end - TICKS.month) };
 }
 /** The products whose parts of the last closed month are in tenths in a company's own view. */
-export const roughFor = (c: GameState, months: Months): ProductId[] => ALL_PRODUCT_IDS.filter((id) => salesOf(c, booksEnd(c))?.[id] && isRough(months.at(booksEnd(c)), id, { c, end: booksEnd(c) }));
+export const roughFor = (c: GameState, months: Months, end = booksEnd(c)): ProductId[] => ALL_PRODUCT_IDS.filter((id) => salesOf(c, end)?.[id] && isRough(months.at(end), id, { c, end }));
+/** The same for the month before that one. */
+export const roughBeforeFor = (c: GameState, months: Months): ProductId[] => roughFor(c, months, booksEnd(c) - TICKS.month);
 
 interface Row { /** Null for all private companies together. */ company: { id: string; name: string } | null; units: number | null; share: number; was: number | null; avgPrice: number | null }
 /**
  * Who sold a product in the last closed month, the largest first and the private companies, as one, last. `units` is all that companies sold together,
  * in milli-units. `share` is of all that changed hands, so the shares add up to less than 1 where the exchange supplied some itself; `was` is the share the
- * month before, `avgPrice` what a unit went for. With `rough` the shares are in tenths and the units null.
+ * month before, `avgPrice` what a unit went for. With `rough` the shares are in tenths and the units null. With `roughBefore`
+ * `was` is in tenths, here and in `unitShare` and `marketShareBefore` of the list of companies.
  */
 export function soldOf(s: GameState, w: World, id: ProductId, months: Months) {
   const v = unitsShown() ? E.marketShares(s, id) : null;
@@ -96,5 +99,5 @@ export function soldOf(s: GameState, w: World, id: ProductId, months: Months) {
   }
   // In tenths two rows can look alike, and then their order would say which is the larger.
   if (rough) rows.sort((a, b) => (a.company ? 0 : 1) - (b.company ? 0 : 1) || b.share - a.share || (a.company && b.company ? (a.company.id < b.company.id ? -1 : 1) : 0));
-  return { toTick: end, units: rough ? null : num(v.rows.reduce((a, r) => a + r.units, 0)), rough, rows };
+  return { toTick: end, units: rough ? null : num(v.rows.reduce((a, r) => a + r.units, 0)), rough, roughBefore, rows };
 }

@@ -13,6 +13,7 @@ import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick, shown } from './plain.ts';
 import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
 import type { Period } from './rules.ts';
+import { capacityIn, terminalUse } from './room.ts';
 import { booksEnd, monthsOf, sharesOf, soldOf } from './shares.ts';
 import type { Months } from './shares.ts';
 import { closedMonths, closedStatements, openingLevels, partYear, TICKS, trailingYear } from './statements.ts';
@@ -94,7 +95,7 @@ function cityRange(prices: number[] | undefined) {
 /** Whether a computer-run company makes this today. When one will start to is on no statement, so nobody is told: see `rules.ts`. */
 const computersMake = (w: World, id: ProductId): boolean => E.computersOf(w).some((c) => c.facilities.some((f) => f.recipe === id));
 export function marketView(w: World, months: Months = monthsOf(w)) {
-  const s = host(w), sellers = E.companiesOf(w);
+  const s = host(w);
   return {
     phase: E.macroPhase(w.tick + 1), baseRate: K.baseRate,
     /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
@@ -106,7 +107,6 @@ export function marketView(w: World, months: Months = monthsOf(w)) {
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),
       lastMonth: soldOf(s, w, id, months),
       computerMakers: { made: computersMake(w, id) },
-      sellers: isConsumerProduct(id) ? sellers.filter((c) => (c.flows[id]?.sold ?? 0) > 0 && allowed('householdPrice', E.isPublic(c))).map((c) => ({ ...refTo(c), price: num(c.flows[id]!.avgPrice) })) : [],
     }])),
   };
 }
@@ -114,12 +114,6 @@ export function marketView(w: World, months: Months = monthsOf(w)) {
 // --- cities ---------------------------------------------------------------------------------
 const OWNERS = new Set(HOUSEHOLD_CLASSES.filter((c) => c.source === 'profits').map((c) => c.id));
 const TERMINAL_KINDS: TerminalKind[] = ['port', 'airport'];
-/** Last week's handling at a city's ports or airfields against their room. Companies' own come first, the city's take the rest. */
-function terminalUse(s: GameState, kind: TerminalKind, city: number) {
-  const key = E.terminalKey(kind, city), companyRoom = E.companyTerminalRoom(s, kind, city), cityRoom = E.publicTerminalRoom(s, kind, city);
-  const moved = Math.min(companyRoom + cityRoom, (s.haul?.lastTermPaid?.[key] ?? 0) / (s.haul?.index || 1)), company = Math.min(moved, companyRoom);
-  return { companyRoom: num(companyRoom), cityRoom: num(cityRoom), companyUsed: num(company), cityUsed: num(moved - company), wanted: num(s.haul?.lastTermWant?.[key] ?? 0) };
-}
 /** Land prices as on the land screen, but not read through it: that one goes over a company's own land too. `full` is the part in use, in whole percent: finer steps would show one company's purchase. */
 const districtsOf = (s: GameState, city: number) => DISTRICT_IDS.flatMap((id) => {
   const d = E.districtOf(s, city, id), price = d ? E.landPrice(s, city, id) : 0;
@@ -137,8 +131,8 @@ export function citiesView(w: World) {
         spending: pick(e.spending, 'groceries', 'eatingOut', 'rent', 'utilities', 'transport', 'goods', 'services', 'saved'),
         demand: numbers(e.demand), governmentBought: numbers(e.govBought),
       } : null,
-      /** What the buildings of all companies here can make a week. */
-      capacity: byProduct(w.realmSites, (at) => num(at[c.id] ?? 0)),
+      /** What the buildings of all companies here can make a week. Null where that would tell what one private company has: see `room.ts`. */
+      capacity: capacityIn(w, c.id),
       districts: districtsOf(s, c.id),
       terminals: Object.fromEntries(TERMINAL_KINDS.map((kind) => [kind, terminalUse(s, kind, c.id)])),
     };

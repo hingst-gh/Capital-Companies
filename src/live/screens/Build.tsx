@@ -3,7 +3,7 @@ import { Fragment, useContext, useState } from 'react';
 import { buildingName, climateName, districtName, industryOf, isStore, optional, productName, productOf, rules, unitOf } from '../catalog.ts';
 import { area, count, money, pct, price, qty, usd } from '../format.ts';
 import { TypeRow, byType } from '../../switching/parts.tsx';
-import { buildLines, buildStrip, demandText, makesText, overLimit, returnTone, supplyText, supplyTone } from '../physical.ts';
+import { buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
 import { useTap } from '../desktop.ts';
@@ -49,7 +49,7 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 46], ['Supply', 18], ['Capex', 18], ['Est ROI', 18]]}>
         {ready && byType(rows, (r) => r.recipe, tree.figures ?? []).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map((r) => {
           const text = (x: string) => (funds < (r.capex ?? 0) ? <span style={{ opacity: 0.5 }}>{x}</span> : x);
-          return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyText(r.room)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
+          return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyAbout(r.room, r.rough)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
         })}</Fragment>)}
       </Table></div>
       {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${tap} one to see what it takes.`}</p>}
@@ -73,7 +73,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
       <p className="sub" data-help-page="window/build" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
       <div className="grp">Where to build</div>
       <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['City', 25], ['Want', 15], ['Made', 15], ['Wage', 15], ['Free', 15], ['ROI', 15]]}>
-        {x ? x.cities.map((c) => <Row key={c.city} sel={c.city === city} tap={() => setCity(c.city)} head={{ text: cityOf(v, c.city), sub: x.market.local ? `at ${price(c.price)}` : undefined }} cells={[isStore(recipe) ? '–' : qty(c.demand), qty(c.capacity), money(c.wage), count(c.free), { text: pct(c.roic, 0), tone: returnTone(c.roic) }]} />)
+        {x ? x.cities.map((c) => <Row key={c.city} sel={c.city === city} tap={() => setCity(c.city)} head={{ text: cityOf(v, c.city), sub: x.market.local ? `at ${price(c.price)}` : undefined }} cells={[isStore(recipe) ? '–' : qty(c.demand), madeText(c), money(c.wage), count(c.free), { text: pct(c.roic, 0), tone: returnTone(c.roic) }]} />)
           : v.cities.map((c) => <Row key={c.id} sel={c.id === city} tap={() => setCity(c.id)} head={c.name} cells={['–', '–', '–', '–', '–']} />)}
       </Table></div>
       {x && !isStore(recipe) && <p className="sub" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{demandText(x, cityOf(v, x.city))}</p>}

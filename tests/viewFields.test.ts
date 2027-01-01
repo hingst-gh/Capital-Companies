@@ -402,7 +402,7 @@ describe('what we buy', () => {
     const ids = Object.keys(end.bought!);
     expect(ids.length).toBeGreaterThan(1);
     expect(Object.keys(got).sort()).toEqual(ids.sort());
-    for (const id of ids as 'M1'[]) expect(got[id]).toEqual({ share: end.bought![id]! / now.units[id]!, was: was.units[id] ? (before.bought![id] ?? 0) / was.units[id]! : null, rough: false });
+    for (const id of ids as 'M1'[]) expect(got[id]).toEqual({ share: end.bought![id]! / now.units[id]!, was: was.units[id] ? (before.bought![id] ?? 0) / was.units[id]! : null, rough: false, roughBefore: false });
     // Every unit companies sold is in the total of its product once, whoever bought it.
     for (const id of ALL_PRODUCT_IDS.filter((x) => RECIPES[x].storable)) {
       const sold = E.companiesOf(s).reduce((a, c) => a + (c.history.at(-1)!.sales?.[id]?.units ?? 0), 0);

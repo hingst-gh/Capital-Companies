@@ -3,10 +3,10 @@
  * window that lists every consequence of an order. Money on these screens goes through `money`, which follows the player's
  * choice of compact or exact numbers.
  */
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { F, SHARE } from '../data/finance.ts';
-import { bondQuote, creditView, floorBpOf, payCheck, sharesText, shortOf } from '../engine/index.ts';
+import { bondQuote, cloneWorld, creditAvailable, creditView, debtOf, floorBpOf, payCheck, sharesText, shortOf } from '../engine/index.ts';
 import type { ExecRole, Funds, GameState } from '../engine/index.ts';
 
 export type Act = (r: string | null) => void;
@@ -208,6 +208,28 @@ export function Window({ title, cue, strip, onClose, confirm, foot, children }: 
   );
 }
 
+// --- giving something up ------------------------------------------------------------------------------------------------------
+/**
+ * Asks before something is sold, closed or taken out. It tries the order on a copy of the world, so the money shown is what the order really does.
+ * Nothing happens until the button is pressed. `label` gets what it pays, in cents.
+ */
+export function AskFirst({ s, act, title, cue, label, pays = 'It pays', order, onClose, done, children }: {
+  s: GameState; act: Act; title: string; cue?: string; label: (pays: number) => string; /** What the amount is called. */ pays?: string;
+  order: (s: GameState) => string | null; onClose: () => void; /** What follows once it went through, in place of closing the window. */ done?: () => void; children?: ReactNode;
+}) {
+  const t = useMemo(() => { const copy = cloneWorld(s), refusal = order(copy); return { refusal, cash: copy.ledger.cash, debt: debtOf(copy), credit: creditAvailable(copy) }; }, [s, s.tick, s.ledger.cash, title]);
+  const got = t.cash - s.ledger.cash;
+  return (
+    <Window title={title} cue={cue} onClose={onClose} confirm={{ label: label(got), danger: true, refusal: t.refusal, run: () => { const r = order(s); act(r); if (r === null) (done ?? onClose)(); } }}>
+      <Ln kind="b" label={pays}>{usd(got)}</Ln>
+      <Ln label="Company cash"><To from={usd(s.ledger.cash)} to={usd(t.cash)} /></Ln>
+      <Ln label="All debt"><To from={usd(debtOf(s))} to={usd(t.debt)} /></Ln>
+      <Ln label="Credit line left to draw"><To from={usd(creditAvailable(s))} to={usd(t.credit)} /></Ln>
+      {children}
+    </Window>
+  );
+}
+
 // --- paying for what the company buys at once --------------------------------------------------------------------------------
 /** Cents a purchase lacks, rounded up as the engine does. */
 const lack = (c: number): string => usd(Math.ceil(c / 100) * 100);
@@ -263,7 +285,7 @@ export function usePay(s: GameState, cost: number, { funds = payCheck(s, cost), 
         {option('credit', want === 0 ? `Use a ${usd(loan)} takeover loan` : `Use ${lack(want)} from the credit line${loan > 0 ? ` and a ${usd(loan)} takeover loan` : ''}`, covers ? `${usd(line - want)} left on the line after · ${rate(creditView(s).rate)} a year` : `only ${usd(line)} is left on the line`, !covers)}
         {cashOnly !== undefined && option('cash', 'Buy only what cash covers', cashOnly)}
       </div>
-      <button type="button" className="opt" disabled={!!noBond} onClick={() => toFunding('bond')}><span>Issue new debt instead<small>{noBond ? sentence(noBond) : 'A bond sells at the next tick, so it cannot pay for this now.'}</small></span><Chev /></button>
+      <button type="button" className="opt" disabled={!!noBond} onClick={() => toFunding('bond')}><span>Issue new debt instead<small>{noBond ? sentence(noBond) : 'A bond sells next week, so it cannot pay for this now.'}</small></span><Chev /></button>
     </div>
   ) : null;
   return { short, covers, need, credit: picked === 'credit' ? want : 0, picked, ready: short === 0 || picked !== null, tooMuch: shortOf(cost), block };

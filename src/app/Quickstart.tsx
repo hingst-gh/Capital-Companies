@@ -5,7 +5,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { Facility, GameState } from '../engine/index.ts';
-import { Chev, Ln, Window, money, pct, price, realTime, usd, usePay } from './kit.tsx';
+import { Chev, Ln, Window, many, money, pct, price, realTime, usd, usePay } from './kit.tsx';
 import type { Act } from './kit.tsx';
 
 const named = (n: number, one: string, more = one + 's'): string => `${n} ${n === 1 ? one : more}`;
@@ -38,19 +38,19 @@ export function BoostLines({ s }: { s: GameState }) {
   const left = E.welcomeLeft(s);
   if (left <= 0) return E.finishNowPreview(s).items.length ? <div className="boost">The welcome boost has ended. Building takes its normal time.</div> : null;
   const steps = E.startSteps(s), next = s.facilities.length ? steps.find((x) => !x.done)?.text : 'put up a building';
-  return <div className="boost"><b>Welcome boost · {realTime(left)} left</b>{steps.filter((x) => x.done).length} of {steps.length} done{next ? ` · next: ${next}` : ''}</div>;
+  return <div className="boost"><b>Welcome boost · {many(left, 'week')} left</b>Finish construction and your first round of land surveys at once, for nothing. Source Now costs nothing extra.<span style={{ display: 'block' }}>{steps.filter((x) => x.done).length} of {steps.length} done{next ? ` · next: ${next}` : ''}</span></div>;
 }
 
 // --- source now ------------------------------------------------------------------------------------------------
 /** What is missing of a line, for the reason the engine gives. */
 function whyShort(l: E.SourceLine): string[] {
-  const lacks = l.wanted - l.got, unit = l.facility === undefined ? ` ${amount(lacks, l.product)} still to buy at the tick.` : '';
+  const lacks = l.wanted - l.got, unit = l.facility === undefined ? ` ${amount(lacks, l.product)} still to buy next week.` : '';
   // The engine leaves part of an order for the tick only when the coming week's need is met.
   const covered = l.leftForTick > 0 && lacks <= l.leftForTick + 1;
   return l.short.map((x, n) => {
-    const text = x.reason === 'scarce' ? `Scarce: local stock waits for the tick.${covered ? ' The coming week is covered.' : l.got > 0 ? ' Imports only.' : ''}`
-      : x.reason === 'share' ? `Share limit: one company may take ${pct(K.sourceNowShare, 0)} of the spare stock before a tick.${covered ? ' The coming week is covered.' : ''}`
-      : `${x.text}.`;
+    const text = x.reason === 'scarce' ? `Scarce: local stock waits for next week.${covered ? ' The coming week is covered.' : l.got > 0 ? ' Imports only.' : ''}`
+      : x.reason === 'share' ? `Share limit: one company may take ${pct(K.sourceNowShare, 0)} of the spare stock in a week.${covered ? ' The coming week is covered.' : ''}`
+      : `${x.text.replace('the tick', 'next week')}.`;
     return text + (n === l.short.length - 1 ? unit : '');
   });
 }
@@ -59,8 +59,8 @@ function whyNot(s: GameState, p: E.SourcePreview): string | null {
   if (p.refusal === null || p.cashShort > 0) return null;
   if (p.available && !p.lines.length && s.facilities.every((f) => f.buildTicksLeft > 0)) return 'Nothing to buy until a building is finished.';
   if (!p.available || !p.lines.length) return p.refusal + '.';
-  if (p.lines.every((l) => l.leftForTick > 0 && l.wanted - l.got <= l.leftForTick + 1)) return 'The coming week is covered. The rest is scarce and waits for the tick.';
-  return `Nothing can be bought now. ${[...new Set(p.lines.flatMap((l) => l.short.map((x) => (x.reason === 'scarce' ? 'Local stock is scarce and waits for the tick' : x.text.split('. ')[0]))))].join('. ')}.`;
+  if (p.lines.every((l) => l.leftForTick > 0 && l.wanted - l.got <= l.leftForTick + 1)) return 'The coming week is covered. The rest is scarce and waits for next week.';
+  return `Nothing can be bought now. ${[...new Set(p.lines.flatMap((l) => l.short.map((x) => (x.reason === 'scarce' ? 'Local stock is scarce and waits for next week' : x.text.split('. ')[0].replace('the tick', 'next week')))))].join('. ')}.`;
 }
 /** Buildings that run on machines, hold none and are not told to buy any: they would make nothing, and nothing is bought for them. */
 const withoutOrder = (s: GameState): Facility[] => s.facilities.filter((f) => E.usesMachines(f.recipe) && !!f.machines && E.machineCount(f) < 0.01 && !(f.machineWant ?? 0) && !f.paused);
@@ -73,7 +73,7 @@ export function SourceBar({ s, act, rev, open }: { s: GameState; act: Act; rev: 
   const why = whyNot(s, p), lacking = [(inputs > 0 || !machines) && `${named(inputs, 'input')} short`, machines > 0 && `machines for ${named(machines, 'building')}`].filter(Boolean).join(' · ');
   return (
     <div className="srcbar">
-      <div><span><b>Next buying at the next tick</b><small>{lacking}</small></span><button className="btn go" disabled={why !== null} onClick={open}>SOURCE NOW</button></div>
+      <div><span><b>Regular buying is next week</b><small>{lacking}</small></span><button className="btn go" disabled={why !== null} onClick={open}>SOURCE NOW</button></div>
       {p.welcome <= 0 && <small>{pct(K.sourceNowPremium, 0)} speed premium · 1 use a day · {p.available ? <span className="good">available now</span> : <span className="amber">next use in {p.wait} wk, {realTime(p.wait)}</span>}</small>}
       {why && p.available && <small className="sub">{why}</small>}
       {bare.map((f) => {
@@ -101,7 +101,7 @@ function Order({ s, line: l, twice }: { s: GameState; line: E.SourceLine; twice:
 export function SourceWindow({ s, act, rev, setPrice, onClose }: { s: GameState; act: Act; rev: number; /** Opens the price control of a product. */ setPrice: (id: ProductId) => void; onClose: () => void }) {
   const [result, setResult] = useState<E.SourcePreview | null>(null);
   const cash = useMemo(() => E.sourceNowPreview(s), [s, rev]), some = cash.refusal === null && cash.total > 0;
-  const pay = usePay(s, cash.fullCost, { funds: { cashShort: cash.cashShort, creditAvailable: cash.creditAvailable, canIssueBond: E.canIssueBond(s) }, cashOnly: some ? `${usd(cash.total)} now, the rest waits for the tick` : undefined });
+  const pay = usePay(s, cash.fullCost, { funds: { cashShort: cash.cashShort, creditAvailable: cash.creditAvailable, canIssueBond: E.canIssueBond(s) }, cashOnly: some ? `${usd(cash.total)} now, the rest waits for next week` : undefined });
   // Until the player has chosen, the whole order is shown.
   const credit = pay.picked === 'cash' ? 0 : pay.need, p = useMemo(() => (credit > 0 ? E.sourceNowPreview(s, { credit }) : cash), [s, rev, credit, cash]);
   if (result) return <Sourced s={s} p={result} setPrice={setPrice} onClose={onClose} />;
@@ -109,21 +109,21 @@ export function SourceWindow({ s, act, rev, setPrice, onClose }: { s: GameState;
   const covered = p.lines.every((l) => l.got >= l.wanted || (l.leftForTick > 0 && l.wanted - l.got <= l.leftForTick + 1)), starts = p.batches.filter((b) => b.units > b.already);
   const boost = p.welcome > 0, usual = Math.round(p.goods * K.sourceNowPremium);
   return (
-    <Window title="Source Now · all buildings" cue={boost ? `${realTime(p.welcome)} left` : '1 use a day'} onClose={onClose} confirm={{
+    <Window title="Source Now · all buildings" cue={boost ? `${many(p.welcome, 'week')} of boost left` : '1 use a day'} onClose={onClose} confirm={{
       label: p.total > 0 ? `BUY NOW · ${usd(p.total)}` : 'START PRODUCTION', refusal: pay.short > 0 && !pay.covers ? null : p.refusal, pay,
       run: () => { const r = E.sourceNow(s, { credit: pay.credit }); if (r === null) setResult(p); act(r); },
     }}>
       <p style={{ margin: '8px 0 6px' }}>{!p.lines.length ? 'Nothing has to be bought.' : full === p.lines.length ? <>Found <b>everything your buildings ask for</b>, inside your buying rules.</> : covered ? <>Found enough for <b>the coming week</b>, inside your buying rules.</> : <>Found <b>{full} of {p.lines.length} orders in full</b>, inside your buying rules.</>} Nothing is bought until you confirm.</p>
       {(inputs.length > 0 || p.atTick.length > 0) && <Head first="SELLER" />}
       {inputs.map((l) => <Order key={l.product + l.recipe} s={s} line={l} twice={inputs.filter((x) => x.product === l.product).length > 1} />)}
-      {p.atTick.map((x) => <div className="src" key={x.product}><div className="h"><div>{RECIPES[x.product].name}</div><span style={{ fontFamily: 'var(--sans)', fontSize: 12 }}>Bought as it is used, at the tick</span></div></div>)}
+      {p.atTick.map((x) => <div className="src" key={x.product}><div className="h"><div>{RECIPES[x.product].name}</div><span style={{ fontFamily: 'var(--sans)', fontSize: 12 }}>Bought as it is used, next week</span></div></div>)}
       {machines.length > 0 && <><div className="grp split">Machines<span>each, delivered</span></div><Head first="SELLER" />{machines.map((l) => <Order key={l.facility} s={s} line={l} twice={false} />)}</>}
       {starts.length > 0 && <>
         <div className="grp split">Starts at once<span>unit cost: inputs only</span></div>
         {starts.map((b) => { const f = s.facilities.find((x) => x.id === b.facility); return <Ln key={b.facility} label={<>{f ? nameOf(f) : RECIPES[b.recipe].facilityName}<small className="muted" style={{ display: 'block', fontSize: 11.5 }}>{RECIPES[b.recipe].name}</small></>}>{amount(b.units, b.recipe)} · Q{b.quality.toFixed(0)}<br />{tight(b.unitCost)} a unit</Ln>; })}
         <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>Counts toward next week's output. Nothing extra is made.</p>
       </>}
-      <div className="grp split">To pay<span>prices locked at the last tick</span></div>
+      <div className="grp split">To pay<span>at last week's prices</span></div>
       <Ln label="Goods">{usd(p.goods)}</Ln><Ln label="Freight">{usd(p.freight)}</Ln>
       <Ln label={`Speed premium, ${pct(K.sourceNowPremium, 0)}`}>{boost ? <><s className="muted">{usd(usual)}</s> <span className="good">$0 during welcome boost</span></> : usd(p.premium)}</Ln>
       <Ln kind="b" label="Total">{usd(p.total)}</Ln>

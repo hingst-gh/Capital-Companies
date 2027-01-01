@@ -63,7 +63,7 @@ function WipeWindow({ s, act, wiped, onClose }: { s: GameState; act: Act; wiped:
     ['The company is wound up', `${many(p.buildings, 'building')} sold; lenders are paid first, then shareholders`],
     ['Your own money is erased', `personal cash ${usd(p.cash)} and investments ${usd(p.investments)}`],
     ['Your record is erased', `skills, ${study || p.study ? 'courses, ' : ''}experience and past results${p.resets ? `, ${p.resets} closed compan${p.resets === 1 ? 'y' : 'ies'}` : ''}`],
-    ['You start as a new founder', `${usd(p.start.company + p.start.personal)} and a new ${realTime(p.start.welcome).replace(/ d$/, '-day')} welcome boost`],
+    ['You start as a new founder', `${usd(p.start.company + p.start.personal)} and a new welcome boost of ${many(p.start.welcome, 'week')}`],
   ];
   return (
     <Window title="Start over completely?" cue="cannot be undone" onClose={onClose} confirm={{ label: 'ERASE AND START OVER', danger: true, refusal: p.refusal ?? (typed === p.company ? null : ''), run: () => { const r = E.wipeAccount(s, { confirmName: typed }); if (r === null) wiped(); else act(r); } }}>

@@ -220,7 +220,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
         <Ln label="Overhead a week, afterwards">{usd(t.overheadAfter)}</Ln>
         <Ln label="Credit rating"><To from={t.gradeBefore} to={t.gradeAfter} tone={gradeTone(t.gradeAfter)} /></Ln>
         <Ln label={`Your part of ${name}`}><To from={pct(t.ownPartBefore)} to={pct(t.ownPartAfter)} tone={t.ownPartAfter < t.ownPartBefore ? 'amber' : 'good'} /></Ln>
-        {t.loadAfter > 1 && <Note bad head="More than you can manage.">Sell buildings before the next week starts, or this can sink your company.</Note>}
+        {t.loadAfter > 1 && <Note bad head="More than you can manage.">Sell buildings before next week, or this can sink your company.</Note>}
       </>}
       <Ln label="Average price per share">{p.cash > 0 ? price(p.average) : '–'}</Ln>
       <Ln label="Cost of trading, in that">{usd(p.tradingCost)}</Ln>
@@ -359,7 +359,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <div className="pad lbl" style={{ padding: '4px 12px' }}>After</div>
         <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln label="New company starts with">{usd(v.nextInjection)} of your cash</Ln><Ln label="Companies closed so far">{E.founderOf(s).resets.length}</Ln></div>
       </Screen>
-      {asking && <Window title={`Close ${name}?`} cue="cannot be undone" onClose={() => setAsking(false)} confirm={{ label: 'CLOSE THE COMPANY', danger: true, refusal: null, run: () => doing(act, () => { setAsking(false); setGive(0); })(E.resetCompany(s, { give: give / 100, weights: w })) }}>
+      {asking && <Window title={`Close ${name}?`} cue="a last check" onClose={() => setAsking(false)} confirm={{ label: 'CLOSE THE COMPANY', danger: true, refusal: null, run: () => doing(act, () => { setAsking(false); setGive(0); })(E.resetCompany(s, { give: give / 100, weights: w })) }}>
         {v.points > 0 ? <Note head={`${bonus(v.points)} learning speed`}>for skills that grew {pct(v.growth)} in this run. {E.SPANS.map((k) => `${SPAN_SHORT[k]} ${bonus(v.gained[k])}`).join(', ')}.</Note>
           : <Note head="No bonus today.">{ready ? 'Your skills have not grown in this run.' : `The company has held ${pct(K.resetGateRatio, 0)} of its cap for ${v.weeksAtCap} of ${v.weeksNeeded} weeks, ${v.weeksShort} short.`}{v.given > 0 ? ` The ${usd(v.given)} you chose to give up would buy nothing.` : ''}</Note>}
         <div className="grp">Sold</div>

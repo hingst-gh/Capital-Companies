@@ -84,6 +84,7 @@ table { border-collapse: separate; border-spacing: 0; width: 100%; }
 .toast { position: absolute; left: 12px; right: 12px; bottom: 60px; z-index: 30; padding: 10px 12px; border-radius: 4px; background: var(--amber); color: #1a1300; font-weight: 600; }
 .inp { height: 44px; width: 120px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13px; padding: 0 8px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.kv.pad { padding: 6px 12px; }
 .kv span:last-child { font-family: var(--mono); text-align: right; }
 .tag { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 select.inp { width: 100%; min-width: 0; }

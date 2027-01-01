@@ -31,6 +31,7 @@ import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
 import { working } from './statements.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
+import { sellToDealer } from './usedMachines.ts';
 import { badNumber } from './validate.ts';
 
 /** What a bought company earned (as far as its new owner can still get the work done), cost and paid in interest in its last year, plus the interest on the money that bought it. Costs are per week. */
@@ -196,6 +197,8 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
     post(l, { cash: loan, acquisitionLoan: -loan }, buyer.cf, 'financing');
   }
   year.interest += (credit + loan) * rate;
+  // Computer-run companies offer no used machines: a dealer takes them.
+  if (buyer.ai) for (const x of [...(target.usedMachines ?? [])]) sellToDealer(target, x);
   // 3. A computer-run buyer rents its land and orders no surveys: land goes back to the cities, and surveys and finds not built on end, with nothing paid for them.
   if (buyer.ai) {
     for (const x of target.surveys ?? []) writeOffFee(target, x);
@@ -211,7 +214,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   // 4. What was bought, at what was paid for it. Assets that cost less than they stood at are written down in step; anything paid beyond them is goodwill.
   // What a player built keeps its cost and write-off so far, both, so that it is written down on the same clock as before. A block starts anew at its net value.
   const hauls = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((d) => d.owner === old), things = [...target.facilities, ...hauls];
-  const lots: { cost: number }[] = [...Object.values(target.inv), ...Object.values(target.wip ?? {}), ...target.facilities.flatMap((f) => f.crop ?? [])];
+  const lots: { cost: number }[] = [...Object.values(target.inv), ...Object.values(target.wip ?? {}), ...target.facilities.flatMap((f) => f.crop ?? []), ...(target.usedMachines ?? [])];
   const assumed = -LIABILITY_ACCOUNTS.reduce((a, k) => a + t[k], 0), worth = paid + exchanged + assumed - t.cash - t.bondsHeld;
   const plots = holdingsOf(target).map((h) => h.land), finds: { fee?: number }[] = [...(target.surveys ?? []), ...(target.plots ?? []).flatMap((p) => p.find ?? [])];
   const stood = things.reduce((a, d) => a + d.book - d.accumDep, 0) + [...lots, ...plots].reduce((a, h) => a + h.cost, 0) + finds.reduce((a, x) => a + (x.fee ?? 0), 0);
@@ -227,6 +230,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
     for (const m of d.machines ?? []) { if (m.v !== undefined) m.v *= scale; if (m.d !== undefined) m.d = cut(m.d); }
   }
   for (const h of lots) { h.cost = cut(h.cost); stock += h.cost; }
+  for (const x of target.usedMachines ?? []) x.dep = cut(x.dep);
   for (const h of plots) { h.cost = cut(h.cost); land += h.cost; }
   for (const x of finds) if (x.fee) { x.fee = cut(x.fee); fees += x.fee; }
   let rest = worth - (plant - off) - stock - land - fees;
@@ -270,7 +274,10 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   markBonds(s);
   // 7. Buildings, land, surveys, freight, stock and customers.
   mergeSettings(buyer, target, new Set(buyer.facilities.map((f) => f.recipe)));
+  const was = new Map(target.facilities.map((f) => [f.id, f]));
   for (const f of target.facilities) { convert(s, buyer, f); buyer.facilities.push(f); }
+  // Machines on the market stay on it. One from a building the company no longer had keeps no building's number.
+  for (const x of target.usedMachines ?? []) { const id = buyer.nextUsedId ?? 1; buyer.nextUsedId = id + 1; (buyer.usedMachines ??= []).push({ ...x, id, from: was.get(x.from)?.id ?? 0 }); }
   for (const x of target.plots ?? []) { buyer.nextPlotId ??= 1; delete x.ask; delete x.offerId; (buyer.plots ??= []).push({ ...x, id: buyer.nextPlotId++ }); }
   // Two rounds under way become one, reviewed when both are back.
   for (const x of target.surveys ?? []) { buyer.nextSurveyId ??= 1; (buyer.surveys ??= []).push({ ...x, id: buyer.nextSurveyId++ }); }
@@ -300,7 +307,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   if (target.laneFees) Object.assign((buyer.laneFees ??= {}), target.laneFees);
   // 8. The bought company is gone.
   for (const a of ACCOUNTS) t[a] = 0;
-  target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = [];
+  target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = []; delete target.usedMachines;
   target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees; delete target.stockTargets; delete target.stockLog;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;

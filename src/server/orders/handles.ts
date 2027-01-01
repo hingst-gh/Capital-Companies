@@ -8,7 +8,7 @@ import type { GameState } from '../../engine/index.ts';
 import { worldOf } from '../../engine/realm.ts';
 import type { Args, OrderType } from './registry.ts';
 
-export type Kind = 'building' | 'plot' | 'terminal' | 'lane' | 'offer';
+export type Kind = 'building' | 'plot' | 'terminal' | 'lane' | 'offer' | 'listing';
 /** The ids an order gave out, by kind, in the order it did. */
 export type Made = Partial<Record<Kind, number[]>>;
 
@@ -21,7 +21,7 @@ export const MAKER_FAILED = 'The order that this one builds on was not carried o
 
 /** Where the engine keeps the next id of each kind. What is numbered by the world is so in the company's own copy of it. */
 const COUNTERS: Record<Kind, (c: GameState) => [object | undefined, string]> = {
-  building: (c) => [c, 'nextFacilityId'], plot: (c) => [c, 'nextPlotId'],
+  building: (c) => [c, 'nextFacilityId'], listing: (c) => [c, 'nextUsedId'], plot: (c) => [c, 'nextPlotId'],
   terminal: (c) => [worldOf(c).haul, 'nextTerminalId'], lane: (c) => [worldOf(c).haul, 'nextLaneId'], offer: (c) => [worldOf(c).capital, 'nextOfferId'],
 };
 const KINDS = Object.keys(COUNTERS) as Kind[];

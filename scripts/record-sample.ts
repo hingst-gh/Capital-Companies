@@ -97,8 +97,8 @@ for (const f of v.me.facilities) {
   for (const [feature, cost] of Object.entries(f.costs.features)) for (const replace of f.upgrades.length >= (f.upgradeSlots ?? 0) ? f.upgrades.filter((x) => !('leaving' in x && x.leaving)).map((x) => ({ replace: x.id })) : [{}]) await priced('addFeature', { id, feature, ...replace }, cost ?? null);
   for (const x of f.upgrades) await priced('removeFeature', { id, feature: x.id }, 0);
   await priced('prospect', { id }, f.costs.search); await priced('divest', { id }, 0);
-  if (f.machines) await priced('sellMachine', { id }, 0);
 }
+for (const x of v.me.usedMachines) { await priced('sellListedNow', { listing: x.id }, 0); for (const f of x.into) await priced('unlistMachines', { listing: x.id, id: f.id }, f.freight); }
 for (const r of v.me.stock.rows) for (const t of [r.target, r.suggestion]) await look('stockTarget', { user: r.user, good: r.good, min: t.min, max: t.max });
 
 // Land and freight

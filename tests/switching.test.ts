@@ -4,7 +4,7 @@ import { K } from '../src/data/constants.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf, withShared } from '../src/data/shells.ts';
-import { FEATURES, FEATURE_RULES } from '../src/data/features.ts';
+import { FEATURES, FEATURE_IDS, FEATURE_RULES, costShareOf } from '../src/data/features.ts';
 import { landUnits } from '../src/data/land.ts';
 import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
@@ -452,6 +452,25 @@ describe('a dedicated line', () => {
     for (let n = 0; n < FEATURE_RULES.buildTicks; n++) { sound(s); E.advance(s, 1); }
     expect(f.features).toEqual([]);
     sound(s);
+  });
+  it('costs a share that depends on the building type, and no other upgrade does', () => {
+    const shares = Object.fromEntries(BUILDING_TYPE_IDS.map((t) => [t, costShareOf('dedicatedLine', ALL_PRODUCT_IDS.find((p) => buildingTypeOf(p) === t)!)]));
+    for (const t of BUILDING_TYPE_IDS) expect(shares[t], t).toBe(t === 'cropFarm' ? 0.05 : ['store', 'foodService', 'warehouse', 'office'].includes(t) ? 0.18 : 0.08);
+    for (const id of FEATURE_IDS) if (id !== 'dedicatedLine') for (const p of ALL_PRODUCT_IDS) expect(costShareOf(id, p)).toBe(FEATURES[id].costShare);
+    const s = world(['F1', 'C3', 'M17', 'F18', 'T13']);
+    for (const f of s.facilities) {
+      expect(E.featureCost(s, f, 'dedicatedLine') / costShareOf('dedicatedLine', f.recipe)).toBeCloseTo(E.featureCost(s, f, 'computerization') / FEATURES.computerization.costShare, -2);
+    }
+  });
+  it('adds the same share to an expansion, split between the building and its upgrades', () => {
+    const s = world(['C3']), f = s.facilities[0], plain = E.upgradeCost(s, f);
+    f.features = [{ id: 'signage', ticksLeft: 0, v: 1000_00 }, { id: 'dedicatedLine', ticksLeft: 0, v: 2000_00 }]; f.book += 3000_00; E.post(s.ledger, { ppe: 3000_00, cash: -3000_00 }, s.cf, 'investing');
+    expect(E.featureShare(f)).toBeCloseTo(0.25 + 0.18, 9);
+    const cost = E.upgradeCost(s, f), book = f.book; expect(Math.abs(cost - plain * 1.43)).toBeLessThanOrEqual(1);
+    expect(E.upgrade(s, f.id)).toBeNull(); sound(s);
+    expect(f.book - book).toBe(cost); expect(f.features!.map((x) => x.v)).toEqual([1000_00 + Math.round((cost * 0.25) / 1.43), 2000_00 + Math.round((cost * 0.18) / 1.43)]);
+    f.buildTicksLeft = 0; const before = f.book, v = f.features![1].v;
+    expect(E.removeFeature(s, f.id, 'dedicatedLine')).toBeNull(); expect(f.book).toBe(before - v); sound(s);
   });
   it('is in the estimate as in a played week', () => {
     const s = world(['M17'], 4), f = s.facilities[0];

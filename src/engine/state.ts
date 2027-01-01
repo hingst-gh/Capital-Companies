@@ -196,6 +196,25 @@ export function sitePnlOf(f: Facility): SitePnl { return (f.pnl ??= zeroSitePnl(
 
 export interface Holding { qty: number; cost: number; quality: number }
 
+/**
+ * Machines a player took out of a building and put on the market (usedMachines.ts). Their worth on the books stands in inventory meanwhile. They
+ * are offered at the market price for their quality as it is each week, so there is no price here. They do not wear and are not written down.
+ */
+export interface UsedMachines {
+  id: number;
+  /** The machine product. */
+  product: ProductId;
+  /** What is left of it, in milli-units, and the milli-units in one machine of the building they came from. */
+  units: number; each: number;
+  q: number;
+  /** In cents: what they stand at in inventory, and what had been written off them before. The two add up to what was paid. */
+  cost: number; dep: number;
+  /** The week they were listed. Weeks the company stands still do not count. */
+  since: number;
+  /** The building they came from, and the city they ship from. */
+  from: number; city: number;
+}
+
 export interface ProductPolicy {
   /** Sell surplus stock on the exchange. */
   sell: boolean;
@@ -231,7 +250,7 @@ export interface ProductPolicy {
   pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
 }
 
-export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Part of `sold` that the government bought. It moves no market price. */ gov?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
+export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Part of `direct` that was another player's used machines. Nobody made them this week, so they move no price. */ used?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Part of `sold` that the government bought. It moves no market price. */ gov?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
 
 /** Buying limits for one input of one building type. Unset means no limit. */
 export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxPrice?: number; /** Lowest quality to accept. */ minQ?: number; /** Highest price to pay once restated at standard quality, in cents. Used by computer-run stores. */ maxValue?: number }
@@ -268,6 +287,8 @@ export interface Exception {
   perWeek?: boolean;
   facilityId?: number;
   product?: ProductId;
+  /** The id of the machines on the market that it is about (`usedMachines`). `amount` is then what they would fetch at once. */
+  listing?: number;
 }
 
 export const DEFAULT_COMPANY_NAME = 'My Company';
@@ -328,7 +349,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 15;
+export const SAVE_SCHEMA = 16;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -387,6 +408,9 @@ export interface GameState {
   inv: Partial<Record<ProductId, Holding>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
+  /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */
+  usedMachines?: UsedMachines[];
+  nextUsedId?: number;
   policy: Partial<Record<ProductId, ProductPolicy>>;
   market: {
     pressure: Partial<Record<ProductId, number>>;

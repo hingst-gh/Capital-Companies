@@ -80,7 +80,7 @@ export function refreshPrices(s: GameState): void {
   for (const id of ALL_PRODUCT_IDS) {
     let sold = 0, bought = 0;
     // Until computer-run companies also make inputs, their input buying comes from a deep outside book and moves no price.
-    for (const c of humansOf(s)) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought; } }
+    for (const c of humansOf(s)) { const fl = c.flows[id]; if (fl) { sold += fl.sold - (fl.gov ?? 0); bought += fl.bought - (fl.used ?? 0); } }
     let pr = (s.market.pressure[id] ?? 0) * K.pressureDecay;
     const joint = companies.length > 1 && !!s.offered;
     if (joint && s.realmMakers?.[id]) {

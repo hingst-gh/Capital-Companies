@@ -244,6 +244,18 @@ describe('the page of a building', () => {
     expect(v!).toMatchObject({ materials: Math.round(materials), total: Math.round(materials + labor), price, left: Math.round(price - materials - labor) });
     expect(v!.labor).toEqual({ hours: Number(print(E.weeklyHours(f) / units)) || v!.labor.hours, perHour: E.weeklyHours(f) > 0 ? Math.round(E.weeklyWages(f) / E.weeklyHours(f)) : null, cost: Math.round(labor) });
   });
+  it('its machines on the market, with the price asked, what a dealer pays and where they could go back', () => {
+    const c = small(), f = at(c, 'M17'); f.machines = [{ n: 2, q: 45 }]; E.poolMachines(f);
+    expect(own(c).usedMachines).toEqual([]);
+    expect(E.listMachines(c, f.id, 1)).toBeNull(); c.tick += 3;
+    const x = c.usedMachines![0], [v] = own(c).usedMachines;
+    expect(Object.keys(v).sort().join(' ')).toBe('ask book city from id into machines product quality tradeIn weeks');
+    expect(v).toMatchObject({ id: x.id, product: 'M26', machines: 1, quality: 45, ask: E.valueOf(x.units, E.usedAsk(c, 'M26', 45)), tradeIn: E.usedTradeIn(c, x), weeks: 3, from: f.id, book: x.cost });
+    expect(v.into).toContainEqual({ id: f.id, machines: 1, all: true, freight: 0 });
+    expect(site(c, 'M17').machines!.groups[0].ask).toBe(E.machineAsk(c, f, 45));
+    // Others see it only as an offer for a building that could buy it.
+    expect(JSON.stringify(publicView(c))).not.toContain('usedMachines');
+  });
   it('the wear of its machines, what upkeep undoes of it, and the hours each machine carries', () => {
     const f = at(s, 'M17'), m = site(s, 'M17').machines!;
     expect(E.machineCount(f)).toBeGreaterThan(0);

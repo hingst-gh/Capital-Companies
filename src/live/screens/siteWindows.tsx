@@ -1,17 +1,18 @@
-/** What is done to one building, each in a window of its own: a level more, automation, upgrades, a new deposit, selling a machine or all of it. */
+/** What is done to one building, each in a window of its own: a level more, automation, upgrades, a new deposit, selling machines or all of it. */
 import { useState } from 'react';
 import { rules, upgradeName } from '../catalog.ts';
 import { count, usd } from '../format.ts';
-import { automateLines, divestLines, expandLines, removeLines, searchLines, sellMachineLines, upgradeLines } from '../physical.ts';
+import { automateLines, divestLines, expandLines, removeLines, searchLines, upgradeLines } from '../physical.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice } from '../ui.tsx';
 import { ActionWindow, Items, creditOf, usePriced, useWorks } from '../window.tsx';
 import type { OrderArgs } from '../types.ts';
 import { ChangeProduct } from './ChangeProduct.tsx';
+import { ListedWindow, SellMachines } from './UsedMachines.tsx';
 import { siteName } from './look.ts';
 import type { Site } from './look.ts';
 
-export type SiteAct = { do: 'expand' | 'automate' | 'search' | 'sellMachine' | 'divest' | 'change' } | { do: 'add' | 'remove'; upgrade: string };
+export type SiteAct = { do: 'expand' | 'automate' | 'search' | 'sellMachine' | 'divest' | 'change' } | { do: 'add' | 'remove'; upgrade: string } | { do: 'listed'; listing: number; take: boolean };
 interface Props { v: PlayerView; f: Site; onClose: () => void }
 type Feature = OrderArgs['addFeature']['feature'];
 
@@ -20,7 +21,8 @@ export function SiteWindow({ act, ...p }: Props & { act: SiteAct }) {
     case 'expand': return <Expand {...p} />;
     case 'automate': return <Automate {...p} />;
     case 'search': return <Search {...p} />;
-    case 'sellMachine': return <SellMachine {...p} />;
+    case 'sellMachine': return <SellMachines f={p.f} onClose={p.onClose} />;
+    case 'listed': return <ListedWindow v={p.v} ask={act} onClose={p.onClose} />;
     case 'change': return <ChangeProduct {...p} />;
     case 'divest': return <Divest {...p} />;
     case 'add': return <AddUpgrade {...p} id={act.upgrade} />;
@@ -66,10 +68,6 @@ function Search({ v, f, onClose }: Props) {
       <Items items={searchLines(p.figures, f, p.pay.need, (v.market.finds as Record<string, { size: number | null; grade: number | null }>)[f.recipe])} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
-}
-function SellMachine({ f, onClose }: Props) {
-  const p = usePriced('sellMachine', { id: f.id }, 0);
-  return <ActionWindow title="Sell a machine" onClose={onClose} answer={p} label={`SELL IT · ${usd(f.machines?.resale ?? null)}`} order={{ name: 'sellMachine', args: { id: f.id } }}><Items items={sellMachineLines(p.figures, f)} /></ActionWindow>;
 }
 /** A block that came with a takeover can be sold in parts. */
 function Divest({ f, onClose }: Props) {

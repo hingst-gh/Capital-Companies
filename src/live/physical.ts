@@ -2,7 +2,7 @@
  * What the windows for buildings, land, freight and the first days list, made from the server's answers as in `consequences.ts`: every figure is one the
  * server gave, and "–" stands for one that it does not give. No React here.
  */
-import { buildingName, climateName, districtName, laborTier, productName, productOf, rules, unitOf, upgradeName, upgradeOf } from './catalog.ts';
+import { addedShare, buildingName, climateName, districtName, laborTier, productName, productOf, rules, unitOf, upgradeName, upgradeOf } from './catalog.ts';
 import { GAP, list, moneyRows, of, row, you } from './consequences.ts';
 import type { Item } from './consequences.ts';
 import { area, clean, count, many, money, one, pct, price, qty, usd } from './format.ts';
@@ -92,7 +92,7 @@ export const automateLines = (p: Figures<'automate'> | null, m: OrderEffect | nu
 export function upgradeLines(p: OrderEffect | null, f: Site, id: string, out: string | null, credit: number): Item[] {
   const u = upgradeOf(id), n = rules()?.buildings.featureWeeks;
   return list(
-    u && you(u.blurb), row('Price', of(f.costs, (c) => c.features[id as keyof typeof c.features], usd), { kind: 'b' }), ...moneyRows(p, credit), row('It works after', weeks(n)), u && row('Added to the price of each expansion', clean(pct(u.addedToExpansion))),
+    u && you(u.blurb), row('Price', of(f.costs, (c) => c.features[id as keyof typeof c.features], usd), { kind: 'b' }), ...moneyRows(p, credit), row('It works after', weeks(n)), u && row('Added to the price of each expansion', clean(pct(addedShare(id, f.recipe)))),
     row('Upgrade slots used', `${f.upgrades.length + (out ? 0 : 1)} of ${count(f.upgradeSlots)}`),
     out && { note: `${upgradeName(out)} goes.`, text: 'It stops working at once, and what it cost is written off.' }, !out && you('The building stays open meanwhile.'),
   );
@@ -110,9 +110,25 @@ export function divestLines(p: OrderEffect | null, f: Site, part: number | null)
     find && row('Deposit', 'goes with it', { tone: 'amber' }), (f.crop?.qty ?? 0) > 0 && row('Crop in the ground', 'goes with it', { tone: 'amber' }), R && you(`A sale pays ${clean(pct(R.buildings.saleShare))} of what the building itself is worth. It cannot be taken back once the week has started.`),
   );
 }
-export const sellMachineLines = (p: OrderEffect | null, f: Site): Item[] => list(
-  row('The weakest machine sells for', of(f.machines, (m) => m.resale, usd), { kind: 'b' }), ...moneyRows(p, 0), you('The building is then set to hold one machine fewer, so that it is not bought again. Hours of the crew without a machine are lost.'),
+/** A number of machines: whole, unless it is a part of one. */
+export const machinesText = (n: number | null): string => { const x = n === null ? GAP : one(n).replace('.0', ''); return `${x} machine${x === '1' ? '' : 's'}`; };
+/** What the most worn `n` machines of a building are offered at on the market, and what a dealer pays for them at once. Null where the server does not say. */
+export function sellOffer(groups: NonNullable<Site['machines']>['groups'], n: number): { n: number; quality: number | null; ask: number | null; tradeIn: number | null } {
+  let left = n, q = 0, ask: number | null = 0, tradeIn: number | null = 0;
+  for (const m of [...groups].sort((a, b) => a.q - b.q)) {
+    const take = Math.min(m.n, left);
+    if (take <= 1e-9) continue;
+    left -= take; q += m.q * take;
+    ask = ask === null || (m.ask ?? null) === null ? null : ask + Math.round(m.ask! * take); tradeIn = tradeIn === null || m.tradeIn === null ? null : tradeIn + Math.round(m.tradeIn * take);
+  }
+  const got = n - left;
+  return got > 0 ? { n: got, quality: q / got, ask, tradeIn } : { n: 0, quality: null, ask: null, tradeIn: null };
+}
+type Listing = Me['usedMachines'][number];
+export const sellListedLines = (p: OrderEffect | null, x: Listing): Item[] => list(
+  row('A dealer pays', usd(x.tradeIn), { kind: 'b' }), row('Price asked on the market', usd(x.ask)), row('On the books', usd(x.book)), ...moneyRows(p, 0), you(`${machinesText(x.machines)} at Q${count(x.quality)}, listed for ${x.weeks} wk. Left on the market, they sell when a buyer takes them.`),
 );
+export const takeBackLines = (p: OrderEffect | null, o: Listing['into'][number], credit: number): Item[] => list(row('Freight', usd(o.freight), { kind: 'b' }), ...moneyRows(p, credit));
 /** `usual`: what a search for this mineral finds on average today. */
 export const searchLines = (p: OrderEffect | null, f: Site, credit: number, usual: { size: number | null; grade: number | null } | undefined): Item[] => list(
   row('The search costs', of(f.costs, (c) => c.search, usd), { kind: 'b' }), ...moneyRows(p, credit), row('The answer comes in', weeks(rules()?.buildings.searchWeeks)),

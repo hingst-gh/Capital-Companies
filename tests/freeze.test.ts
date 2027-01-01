@@ -93,6 +93,26 @@ describe('the loan', () => {
     const book = s.gov!.absence!;
     expect(book.repaid).toBe(Object.values(book.lent).reduce((a, n) => a + n, 0) + book.interest);
   });
+  it('tells the first payment to the cent, whenever it is asked, and what paying early saves', () => {
+    const { s } = fresh();
+    freeze(s); week(s, 3);
+    const told = (): number => (meView(s).company as AbsenceView).govLoan!.weeklyPayment!, first = told();
+    wake(s); week(s);
+    expect(told()).toBe(first);
+    expect(E.fundingView(s).borrowed.find((b) => b.kind === 'absenceLoan')!.next).toMatchObject({ amount: first, weeks: 4 });
+    const twin = copy(s), due = (w: GameState): number => w.gov!.absence!.repaid;
+    const p = E.debtMovePreview(s, 'repayAbsenceLoan', 400_000_00);
+    expect(p).toMatchObject({ accepted: 400_000_00, owedAfter: owed(s) - 400_000_00, refusal: null });
+    expect(E.debtMovePreview(s, 'repayAbsenceLoan', 1e13)).toMatchObject({ accepted: owed(s), owedAfter: 0 });
+    expect(E.debtMovePreview(s, 'repayAbsenceLoan', 0)).toMatchObject({ accepted: 0, interestSaved: 0 });
+    expect(E.debtMovePreview(s, 'repay', 100_00).interestSaved).toBeNull();
+    week(s, 4);
+    expect(due(s)).toBe(first);
+    expect(E.repayAbsenceLoan(twin, 400_000_00)).toBeNull();
+    week(s, 95); week(twin, 99);
+    expect([owed(s), owed(twin)]).toEqual([0, 0]);
+    expect(s.gov!.absence!.interest - twin.gov!.absence!.interest).toBe(p.interestSaved);
+  });
   it('can be paid back early, from cash only', () => {
     const { s } = fresh();
     freeze(s); week(s, 2); wake(s); week(s);
@@ -109,7 +129,9 @@ describe('the loan', () => {
     broke(s, 10_00);
   });
   it('counts as debt: in the statements, the room to borrow, the value and the funding screen', () => {
-    const { s } = fresh(), room = E.debtRoom(s), fair = E.equityValue(s), tax = -s.ledger.taxLoan, interest = -s.ledger.bondInterest;
+    const { s } = fresh();
+    s.credit!.notches = { overdraft: 0, taxDue: 0, taxLoan: 0 }; // at the same grade before and after
+    const room = E.debtRoom(s), fair = E.equityValue(s), tax = -s.ledger.taxLoan, interest = -s.ledger.bondInterest;
     freeze(s);
     expect(E.statementsBetween(s.history[0], { tick: s.tick, ledger: s.ledger, cf: s.cf }).balance.absenceLoan).toBe(owed(s));
     expect(E.debtRoom(s)).toBe(room - tax - interest); // those two never counted against it
@@ -354,6 +376,7 @@ describe('standing still', () => {
   });
   it('does not change the rating by itself', () => {
     const { s } = fresh();
+    s.credit!.notches = { overdraft: 0, taxDue: 0, taxLoan: 0 }; // the next test is about these
     const before = E.working(s, 48), score = E.scoreOf(s), young = E.weeksOnBooks(s);
     freeze(s); week(s, 80);
     const grade = s.credit!.grade, now = E.working(s, 48);
@@ -369,6 +392,29 @@ describe('standing still', () => {
     const stayed = copy(start);
     E.rerate(stayed, stayed.tick);
     expect(s.credit!.grade).toBeLessThanOrEqual(stayed.credit!.grade);
+  });
+  it('ends what was taken off the rating for debts that the freeze paid, and tax that comes due meanwhile takes nothing off', () => {
+    const { s } = fresh(), file = s.credit!;
+    E.post(s.ledger, { cash: 4_000_000_00, taxLoan: -4_000_000_00 }, s.cf, 'financing');
+    s.taxLoan = { ticksLeft: 48, rate: 0.075 };
+    E.rerate(s, s.tick);
+    const marked = file.grade, off = file.notches.taxLoan;
+    expect(off).toBeGreaterThan(0);
+    expect(E.creditView(s).notches.map((n) => n.id)).toContain('taxLoan');
+    freeze(s);
+    expect([E.creditView(s).notches, file.grade]).toEqual([[], Math.max(file.target!, marked - off)]);
+    const grade = file.grade;
+    E.post(s.ledger, { incomeTax: 300_000_00, taxesPayable: -300_000_00 });
+    broke(s);
+    week(s, 48);
+    expect(s.absence!.paid.tax).toBeGreaterThan(0);
+    wake(s);
+    for (let i = 0; i < 5; i++) { expect([E.creditView(s).notches, file.grade <= Math.max(grade, file.target!)]).toEqual([[], true]); week(s); }
+    // A company in default stays there until it has put things right.
+    const d = copy(start);
+    d.credit = { ...d.credit!, grade: 7, notches: { overdraft: 1, taxDue: 0, taxLoan: 2 } };
+    freeze(d);
+    expect([d.credit.grade, d.credit.notches.taxLoan]).toEqual([7, 0]);
   });
   it('counts a year of work, not of the calendar, across two absences', () => {
     const { s } = fresh();

@@ -251,7 +251,7 @@ export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): Source
     fullCost = runSource(flush, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
   }
   const refusal = bad ? bad : s.ai ? 'Only a player can source early'
-    : s.frozen ? 'The company is frozen until next week'
+    : s.frozen ? 'The company stands still until the week after you rejoin the world'
     : !available ? `Source Now can be used again in ${weeks(wait)}`
     : lines.some((l) => l.got > 0) || batches.some((b) => b.units > b.already) ? null
     : !lines.length ? 'Nothing to buy: stock and machines are at the levels you set'

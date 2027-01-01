@@ -95,7 +95,7 @@ const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying
 // --- money --------------------------------------------------------------------------------------
 const dividend = (c: GameState, amount: number) => pick(E.dividendPreview(c, amount), 'amount', 'refusal', 'toFounder', 'outside', 'perShare', 'companyCashAfter', 'ownCashAfter', 'most', 'limit');
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
-const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter');
+const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter', 'accepted', 'interestSaved');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
   const v = E.bondIssuePreview(c, amount, years, coupon, mode);
   return {

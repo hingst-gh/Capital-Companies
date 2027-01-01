@@ -105,7 +105,7 @@ const matches = (header: string | undefined, etag: string): boolean => (header ?
 
 export function createApp(opts: AppOptions): Hono<Vars> {
   const { db, worldId, resolveAccount, signIn, development = false, allowedOrigin, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
-  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry), page = mePages(worlds), seen = new Map<string, { at: number; tick: number | null }>();
+  const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry, time), page = mePages(worlds), seen = new Map<string, { at: number; tick: number | null }>();
 
   const fail = (c: Ctx, e: ApiError): Response => {
     if (e.more.retryAfter) c.header('Retry-After', String(e.more.retryAfter));

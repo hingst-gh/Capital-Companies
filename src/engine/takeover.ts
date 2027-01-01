@@ -56,7 +56,7 @@ export interface TakeoverRecord {
 
 /** Why this company cannot take over the other one now, or null. */
 export function takeoverRefusal(s: GameState, buyer: GameState, target: GameState): string | null {
-  return target.frozen ? 'The company is frozen, so it cannot be taken over now' : buyer.frozen ? 'Your own company is frozen until the week after you came back' : computerRun(target) ? `Computer-run companies cannot be taken over: one player may own at most ${Math.round(F.aiOwnershipCap * 100)}% of one` : buyer.credit?.grade === D ? 'A company in default cannot take over another one' : exchangeOf(s, buyer, target).error;
+  return target.frozen ? 'The company stands still while its player is away, so it cannot be taken over now' : buyer.frozen ? 'Your own company stands still until the week after you rejoin the world' : computerRun(target) ? `Computer-run companies cannot be taken over: one player may own at most ${Math.round(F.aiOwnershipCap * 100)}% of one` : buyer.credit?.grade === D ? 'A company in default cannot take over another one' : exchangeOf(s, buyer, target).error;
 }
 /**
  * What a share counts for in a takeover, on both sides: today's fair value, or the average price of the last

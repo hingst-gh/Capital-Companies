@@ -7,7 +7,7 @@
  * quote the action uses, or runs the real action on a copy, so the two cannot drift apart. A `refusal` is the sentence the
  * action itself would return, or null when it would go through.
  */
-import { loanWeek, repayAbsenceLoan } from './absence.ts';
+import { loanAhead, loanWeek, repayAbsenceLoan } from './absence.ts';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { CCC, D, F, GRADE_NAMES, SHARE, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
@@ -582,8 +582,8 @@ function borrowedOf(s: GameState, rate: number): BorrowedRow[] {
   }
   const loan = (kind: 'takeoverLoan' | 'absenceLoan' | 'taxLoan', owed: number, t: { ticksLeft: number; rate: number; graceLeft?: number } | undefined, capped: boolean): void => {
     if (owed <= 0 || !t) return;
-    const wait = t.graceLeft ?? 0, { interest, principal } = loanWeek(owed, t);
-    out.push({ kind, owed, rate: t.rate, next: { amount: interest + principal, principal, weeks: wait + 1 }, weeksLeft: wait + t.ticksLeft, capped });
+    const wait = t.graceLeft ?? 0, { first, firstPrincipal } = loanAhead(owed, { ...t, graceLeft: wait });
+    out.push({ kind, owed, rate: t.rate, next: { amount: first, principal: firstPrincipal, weeks: wait + 1 }, weeksLeft: wait + t.ticksLeft, capped });
   };
   loan('takeoverLoan', -l.acquisitionLoan, s.takeoverLoan, true);
   loan('absenceLoan', -l.absenceLoan, s.absenceLoan, true);
@@ -636,6 +636,10 @@ export interface DebtMove {
   owed: number; owedAfter: number; unusedAfter: number; companyCashAfter: number;
   /** Interest on that debt for a week, at today's rate, before and after. */
   weekly: number; weeklyAfter: number;
+  /** What of `amount` would be taken: no more than is owed. Nothing when it is refused. */
+  accepted: number;
+  /** For the government's absence loan: interest that is then never due, over all weeks the loan still has. */
+  interestSaved: number | null;
 }
 /** What drawing on the credit line, paying it down, or paying a takeover loan or the government's absence loan down would do. Paying more than is owed pays all of it. */
 export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: number): DebtMove {
@@ -643,9 +647,11 @@ export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: nu
   const t = trial(s), refusal = (kind === 'borrow' ? borrow : kind === 'repay' ? repay : kind === 'repayTakeoverLoan' ? repayTakeoverLoan : repayAbsenceLoan)(t, amount);
   const account = kind === 'repayTakeoverLoan' ? 'acquisitionLoan' : kind === 'repayAbsenceLoan' ? 'absenceLoan' : 'revolver', owed = (g: GameState): number => -g.ledger[account] || 0;
   const rate = kind === 'repayTakeoverLoan' ? s.takeoverLoan?.rate ?? 0 : kind === 'repayAbsenceLoan' ? s.absenceLoan?.rate ?? 0 : creditView(s).rate, week = (cents: number): number => Math.round((cents * rate) / K.ticksPerYear);
+  const ahead = (g: GameState): number => (g.absenceLoan ? loanAhead(owed(g), g.absenceLoan).interest : 0);
   return {
     kind, amount, refusal, most: kind === 'borrow' ? creditAvailable(s) : Math.min(owed(s), Math.max(0, s.ledger.cash)), owed: owed(s), owedAfter: owed(t), unusedAfter: creditAvailable(t),
-    companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)),
+    companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)), accepted: Math.abs(owed(s) - owed(t)),
+    interestSaved: kind === 'repayAbsenceLoan' ? ahead(s) - ahead(t) : null,
   };
 }
 export interface BondCallPreview extends Funds { principal: number; interest: number; premium: number; total: number; refusal: string | null; companyCashAfter: number; /** Drawn on the credit line because cash does not cover it. */ fromCredit: number }

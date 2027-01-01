@@ -20,7 +20,7 @@ import { TRANSPORT } from '../data/transport.ts';
 import { clearArrears, foundersShare, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent, taxLoanRate } from './absence.ts';
 import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
 import { bondsIssuedBy, companyOf, payHolders, portfolioOf, settleDues } from './bonds.ts';
-import { keyOf } from './credit.ts';
+import { endNotches, keyOf } from './credit.ts';
 import { recountLand } from './districts.ts';
 import { chargeTerminalLand } from './land.ts';
 import { post, pretaxIncome } from './ledger.ts';
@@ -81,6 +81,7 @@ function replaceDebts(c: GameState, record: AbsenceRecord): void {
     c.taxLoan = { ticksLeft: 0, rate: 0 };
   }
   clearArrears(c);
+  endNotches(c, c.tick);
   c.tax.graceTicksLeft = 0;
 }
 /** The tax of a year that ended goes to the government and comes back as a part of the loan. */

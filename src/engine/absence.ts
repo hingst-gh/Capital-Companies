@@ -54,6 +54,18 @@ export function loanWeek(owed: number, t: { rate: number; ticksLeft: number }): 
   return { interest: Math.round((owed * t.rate) / K.ticksPerYear), principal: t.ticksLeft <= 1 ? owed : Math.round(owed / t.ticksLeft) };
 }
 
+/** What is still to come on an absence loan: its first payment, after the interest of the weeks of grace has joined it, and all interest up to the last. */
+export function loanAhead(owed: number, t: AbsenceTerms): { first: number; firstPrincipal: number; interest: number } {
+  let left = owed, total = 0, first = 0, firstPrincipal = 0;
+  for (let grace = t.graceLeft; grace > 0; grace--) { const { interest } = loanWeek(left, t); left += interest; total += interest; }
+  for (let n = t.ticksLeft; n > 0 && left > 0; n--) {
+    const { interest, principal } = loanWeek(left, { rate: t.rate, ticksLeft: n });
+    if (!first) { first = interest + principal; firstPrincipal = principal; }
+    total += interest; left -= principal;
+  }
+  return { first, firstPrincipal, interest: total };
+}
+
 export const newAbsenceBook = (): AbsenceBook => ({
   lent: { debts: 0, lanes: 0, terminals: 0, tax: 0 }, interest: 0, repaid: 0, writtenOff: 0, bought: 0, sold: 0, gains: 0, income: 0, shares: {}, bonds: {}, week: { tick: 0, advances: [] },
 });
@@ -190,7 +202,7 @@ export function holdByGovernment(held: { gov?: number }, by: number): void {
   const n = (held.gov ?? 0) + by;
   if (n) held.gov = n; else delete held.gov;
 }
-/** A company whose debts the government has just paid is no longer late with any of them. What it is rated stays. */
+/** A company whose debts the government has just paid is no longer late with any of them. */
 export function clearArrears(c: GameState): void {
   if (!c.credit) return;
   delete c.credit.missed;

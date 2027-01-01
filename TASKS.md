@@ -468,9 +468,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The shell: a second build (`src/live`, `npm run build:live`) that talks to the server over HTTP and fails if it would load the engine, its tuning or the server (`tests/liveBundle.test.ts`); sign-in by emailed code or as a test account, the week clock with its cutoff, the navigation, the waiting orders with what became of the last ones, settings, and BRIEF read-only from the player view (`tests/live.test.ts`)
 - [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX without paying (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
 - [x] MKTS read-only: prices with the product panel, cities, rivals and freight (`src/live/screens/Mkts.tsx`), and the company page with its figures in total or per share (`src/live/screens/Company.tsx`)
+- [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [ ] The route `GET /companies/:id/statements`; the page already asks for it and draws what `companyStatements` gives
-- [ ] FIN FUNDING, and what the view still lacks on these screens: reference prices, recipes, last month's market shares, the month end before the first one
-- [ ] The other read-only screens: OPS and ME
+- [ ] What the view still lacks on FIN, MKTS and the company page: reference prices, recipes, last month's market shares, the month end before the first one
 - [ ] Plain settings: prices, staffing, stock and buying limits
 - [ ] Preview windows: orders that show what they would do before they are sent
 - [ ] The build sheet

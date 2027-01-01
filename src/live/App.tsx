@@ -8,6 +8,8 @@ import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { Orders } from './Orders.tsx';
 import { Fin } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
+import { Me } from './screens/Me.tsx';
+import { Ops } from './screens/Ops.tsx';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
 import type { LiveState, Store } from './store.ts';
@@ -16,10 +18,6 @@ import { GearIcon, Panel, loadPrefs, savePrefs } from './ui.tsx';
 import type { Prefs } from './ui.tsx';
 
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
-/** The screens of the sandbox that are still to be moved over, by tab. */
-const LATER: Record<Exclude<Tab, 'brief'>, string[]> = {
-  ops: ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'], mkts: ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'], fin: ['IS', 'BS', 'CF', 'FUNDING', 'TAX'], me: ['WEALTH', 'INVEST', 'SKILLS', 'RESET'],
-};
 const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'The code was right, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
 
 /** This device's time, once a second. */
@@ -82,11 +80,9 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
         : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
-        : tab === 'fin' ? <Fin v={v} prefs={prefs} setPrefs={setPrefs} />
-        : <>
-        <div className="soon">This screen is coming to the live game.</div>
-        <div className="subnav">{LATER[tab].map((t) => <button key={t} disabled>{t}</button>)}</div>
-      </>}
+        : tab === 'ops' ? <Ops v={v} />
+        : tab === 'me' ? <Me v={v} notes={prefs.notes} />
+        : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
       <nav className="nav" aria-label="Main">

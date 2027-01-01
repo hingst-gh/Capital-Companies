@@ -96,3 +96,79 @@ export function Window({ title, cue, onClose, confirm, children }: { title: stri
 // --- added for the statements and the company page --------------------------------------------
 /** More of what this device remembers: the sub-tab of FIN, the period of its statements and what they are compared with, and how figures are shown. */
 export interface Prefs { fin?: string; report?: 'month' | 'quarter' | 'year'; versus?: 'prior' | 't12m' | 'yoy'; partsBy?: 'building' | 'product'; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share' }
+
+// --- figure screens: the rest of the sandbox's kit.tsx, under the same names where they were free -----------
+export function Chev({ dir = 'r' }: { dir?: 'r' | 'd' | 'u' | 'l' }) { return <Icon d={{ r: 'M9 6l6 6-6 6', d: 'M6 9l6 6 6-6', u: 'M6 15l6-6 6 6', l: 'M15 6l-6 6 6 6' }[dir]} />; }
+export type Cell4 = [label: string, value: string, sub?: string, tone?: string, valueTone?: string];
+/** Four figures side by side. A long value is set smaller so that it stays whole. */
+export function Strip({ cells }: { cells: Cell4[] }) {
+  return <div className="kpis strip">{cells.map(([label, value, sub, tone, valueTone]) => (
+    <div className="kpi" key={label}><span className="lbl">{label}</span><b className={valueTone} style={value.length > 9 ? { fontSize: value.length > 11 ? 10.5 : value.length > 10 ? 11.5 : 12.5, lineHeight: '20px' } : undefined}>{value}</b><i className={tone}>{sub ?? '\u00a0'}</i></div>
+  ))}</div>;
+}
+/** A section heading of a figure screen, lower than `Sec`. */
+export function TightSec({ title, right }: { title: string; right?: ReactNode }) { return <div className="sec tight"><h2>{title}</h2>{right !== undefined && <span>{right}</span>}</div>; }
+/** Column headings with their widths in percent. Without any heading there is no head row. */
+export function Table({ cols, low, children }: { cols: [string, number][]; low?: boolean; children: ReactNode }) {
+  return (
+    <div className="tw fx"><table className={'t fx' + (low ? ' low' : '')}>
+      <colgroup>{cols.map(([, w], n) => <col key={n} style={{ width: `${w}%` }} />)}</colgroup>
+      {cols.some(([name]) => name) && <thead><tr>{cols.map(([name], n) => <th key={n} scope="col">{name}</th>)}</tr></thead>}
+      <tbody>{children}</tbody>
+    </table></div>
+  );
+}
+export interface Cell { text: ReactNode; sub?: ReactNode; tone?: string; subTone?: string }
+const cellOf = (c: Cell | string): Cell => (typeof c === 'string' ? { text: c } : c);
+/** What makes a table row one that opens something: by finger, mouse or keyboard. */
+export const opens = (go: () => void, selected = false) => ({ tabIndex: 0, onClick: go, 'aria-selected': selected, onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
+/** A row: its name in the first column, figures in the others. With `tap` it can be chosen; `sel` marks the chosen one. */
+export function Row({ head, cells, tap, sel, bold }: { head: Cell | string; cells: (Cell | string)[]; tap?: () => void; sel?: boolean; bold?: boolean }) {
+  const h = cellOf(head), sub = (c: Cell) => c.sub !== undefined && c.sub !== '' && <small className={c.subTone}>{c.sub}</small>;
+  return (
+    <tr className={[tap && 'tap', sel && 'sel', bold && 'b'].filter(Boolean).join(' ')} {...(tap ? opens(tap, !!sel) : {})}>
+      <th scope="row" className={h.tone}>{h.text}{sub(h)}</th>
+      {cells.map((x, n) => { const c = cellOf(x); return <td key={n} className={c.tone}>{c.text}{sub(c)}</td>; })}
+    </tr>
+  );
+}
+/** A figure strip, a body that scrolls, and what is docked under it. The chosen row is kept in view above the panel. */
+export function Screen({ strip, children, dock, chosen }: { strip: ReactNode; children: ReactNode; dock?: ReactNode; chosen?: string | null }) {
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (chosen) body.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [chosen]);
+  return <>{strip}<div className="body" ref={body}>{children}</div>{dock}</>;
+}
+/** The detail of the chosen row, docked above the sub-tabs: `Panel` with a cue beside the title and a foot for buttons. */
+export function Dock({ title, cue, onClose, foot, children }: { title: string; cue?: ReactNode; onClose: () => void; foot?: ReactNode; children?: ReactNode }) {
+  return (
+    <aside className="panel dock" aria-label={title}>
+      <div className="dh"><h2>{title}</h2>{cue !== undefined && <span>{cue}</span>}<CloseButton onClose={onClose} /></div>
+      {children}
+      {foot && <div className="df">{foot}</div>}
+    </aside>
+  );
+}
+/** One figure of a panel: what it is, and how much. `b` is a total, `s` part of the line above. */
+export function Ln({ label, kind, tone, children }: { label: ReactNode; kind?: 'b' | 's'; tone?: string; children: ReactNode }) {
+  return <div className={'ln' + (kind ? ' ' + kind : '')}><span>{label}</span><span className={tone}>{children}</span></div>;
+}
+/** Before and after, the new figure coloured. */
+export function To({ from, to, tone }: { from: string; to: string; tone?: string }) { return from === to ? <>{to}</> : <>{from} → <span className={tone}>{to}</span></>; }
+export function Note({ bad, head, children }: { bad?: boolean; head: string; children: ReactNode }) { return <div role="alert" className={'note' + (bad ? ' bad' : '')}><b>{head}</b> {children}</div>; }
+/** A setting as it stands, where the sandbox has its stepper. */
+export function Held({ name, notes = [], value, sub, faint }: { name: ReactNode; notes?: ReactNode[]; value: ReactNode; sub?: ReactNode; faint?: boolean }) {
+  return (
+    <div className="ctl held"><span><span className="t1">{name}</span>{notes.map((t, n) => t !== null && t !== '' && t !== false && <span className="t2" key={n}>{t}</span>)}</span>
+      <span className="v" style={faint ? { opacity: 0.5 } : undefined}>{value}{sub !== undefined && <small>{sub}</small>}</span></div>
+  );
+}
+/** The sub-tabs of a tab. Those in `off` are still to come. */
+export function SubNav<T extends string>({ tabs, value, set, off = [] }: { tabs: readonly T[]; value: T; set: (t: T) => void; off?: readonly T[] }) {
+  return <div className="subnav" role="tablist">{tabs.map((t) => <button key={t} role="tab" aria-selected={value === t} className={value === t ? 'on' : ''} disabled={off.includes(t)} onClick={() => set(t)}>{t}</button>)}</div>;
+}
+const kept = new Map<string, unknown>();
+/** Like `useState`, but the value is still there when the player comes back to the screen. It goes with the page. */
+export function useKept<T>(key: string, first: T): [T, (v: T) => void] {
+  const [v, set] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : first));
+  return [v, (next) => { kept.set(key, next); set(next); }];
+}

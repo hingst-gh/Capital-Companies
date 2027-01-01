@@ -140,3 +140,9 @@ export const industryOf = (product: string): string => INDUSTRY_LETTERS[product[
 export const CLIMATE_NAMES: Record<string, string> = {
   TEMPERATE: 'Temperate', CONTINENTAL: 'Continental', MEDITERRANEAN: 'Mediterranean', SUBTROPICAL: 'Subtropical', TROPICAL: 'Tropical', ARID_IRRIGATED: 'Dry, irrigated',
 };
+/** From best to worst. A standing order for bonds names its lowest rating by the place in this list. */
+export const GRADE_NAMES: readonly string[] = ['AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'CCC', 'D'];
+/** The buildings that are stores: they sell what others make. */
+export const STORES: readonly string[] = ['C3', 'C4', 'C5', 'C6', 'C7'];
+/** What is used the moment it is made, so that none is ever in stock. */
+export const SERVICES: readonly string[] = ['E3', 'E6', 'F18', 'F19', 'M28', 'M29', 'T11', 'T12', 'T13', 'T14', 'R7', 'R8', 'R9', 'R10', 'R11', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'K1', 'K2', 'K3', 'K4', 'K5'];

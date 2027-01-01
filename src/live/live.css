@@ -35,3 +35,17 @@
 .order .btn { flex: none; }
 /* The sellers of a product stand in a docked panel here, in the sandbox in a window. */
 .dock .who-sold .tw.fx { margin: 0; }
+/* A setting shown without its stepper, and rows that open a page or a window. */
+.ctl.held { grid-template-columns: minmax(0, 1fr) auto; min-height: 50px; box-sizing: border-box; }
+.ctl.held .v { max-width: 130px; text-align: right; }
+.ctl.held .v small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.ctl.held.tap { cursor: pointer; width: 100%; border-width: 0 0 1px; background: transparent; color: inherit; text-align: left; }
+.t tbody tr.tap > * { height: 44px; box-sizing: border-box; }
+.t tbody tr.tap:active > *, .xrow:active, .ctl.held.tap:active { background: #2a2210; }
+.sub.pad, p.pad { margin: 0; }
+.co-name { letter-spacing: 0; padding: 0; border: 0; background: none; color: var(--amber); font: inherit; min-height: 44px; }
+.subnav { overflow-x: auto; }
+.kv.pad { padding: 6px 12px; }
+.body > .banner { flex: none; }
+/* A table that may be wider than a small phone scrolls by itself, not with the page. */
+.tw.wide { flex: none; overflow-x: auto; }

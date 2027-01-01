@@ -228,6 +228,8 @@ export function bondQuote(s: GameState, o: BondOrder, budget?: number): BondQuot
     : !Number.isInteger(o.couponBp) || o.couponBp < floorBp ? `Investors ask for at least ${(floorBp / 100).toFixed(2)}% a year`
     : o.couponBp > floorBp + F.maxPremiumBp ? `The coupon can be at most ${((floorBp + F.maxPremiumBp) / 100).toFixed(2)}% a year`
     : (book.offers ?? []).filter((x) => x.issuer === keyOf(s)).length >= F.bondOffers ? `A company can have ${F.bondOffers} offers open at most`
+    // Nothing would come of the offer: what the rating allows is used up. Computer-run companies go on as they did.
+    : !computerRun(s) && debtRoom(s) < 0 ? 'The company owes more than this rating allows'
     : null;
   const note = valid && sold < o.face ? `Investors would buy ${usd(most)} of this issue. ${LIMIT_WHY[binding]}` : null;
   return { floorBp, most, sold, limits, binding, why: LIMIT_WHY[binding], taxHit, fee, netCash: sold - fee, quarterly: quarterCoupon({ face: sold, couponBp: o.couponBp }), note, error };

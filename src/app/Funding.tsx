@@ -174,8 +174,8 @@ function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: 
   // The coupon is kept as what is offered over the least investors take, because that least differs by term and moves with the rating.
   const probe = E.bondIssuePreview(s, F.bondMin, years, 0, mode), floor = probe.leastCoupon ?? 0, top = Math.max(least, Math.floor(probe.canTake / F.bondLot) * lot);
   const n = typed ?? Math.min(200_000, top), p = E.bondIssuePreview(s, n * 100, years, floor + extra / 10_000, mode), v = E.fundingView(s);
-  // The engine would take these offers, but nothing would come of them: the window itself says so.
-  const unsold = p.debtAfter > p.debtCapAfter ? 'The company owes more than this rating allows' : p.buys <= 0 ? 'Household savings would buy none of it' : null;
+  // The engine would take this offer, but nothing would come of it: the window itself says so.
+  const unsold = p.buys <= 0 ? 'Household savings would buy none of it' : null;
   const keeps = p.nextWith === p.grade, advice = `The credit line costs ${pct(v.rate)} and can be repaid any week, but its rate moves with the rating. This bond costs ${rate(p.order.couponBp / 10_000)} for ${years} years, plus the selling fee, and leaves the line free for a bad month.`;
   return (
     <Window title="Issue a bond" cue={`rated ${p.grade}`} onClose={onClose} strip={<Strip cells={[

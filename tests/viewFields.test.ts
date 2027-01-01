@@ -102,6 +102,25 @@ describe('the previews of taxes and share deals', () => {
   });
 });
 
+describe('the steps of the settings', () => {
+  const app = readFileSync('src/app/App.tsx', 'utf8'), r = catalogOf(E.worldOf(E.newGame(1, { rivals: false }))).rules.settings;
+  it('are those of the sandbox\'s own buttons', () => {
+    const buttons: [keyof typeof r, string, (step: number) => string][] = [
+      ['inputWeeks', 'step', (n) => `E.setParWeeks(s, id, weeks + ${n})`], ['stockWeeks', 'step', (n) => `E.setStockWeeks(s, id, weeks + ${n})`], ['askOffset', 'step', (n) => `E.setAskOffset(s, id, shown + ${n})`],
+      ['askOffset', 'step', (n) => `E.setCityAskOffset(s, id, city, v + ${n})`], ['shelfMarkup', 'step', (n) => `E.setShelf(s, id, { markup: markup + ${n} })`], ['directMarkup', 'step', (n) => `E.setDirect(s, id, { markup: markup + ${n} })`],
+      ['quality', 'step', (n) => `minQ: (lim.minQ ?? 0) + ${n} }`], ['quality', 'step', (n) => `minQ: (f.machineMinQ ?? 0) + ${n} }`], ['replaceBelow', 'step', (n) => `E.setReplaceBelow(s, f.id, below + ${n})`],
+      ['marketing', 'step', (n) => `E.setMarketing(s, id, budget + ${n / 100}_00)`], ['soilSpend', 'step', (n) => `const step = Math.max(${n / 100}_00, Math.round(hold`], ['staff', 'step', (n) => `{ staffPct: staff + ${n} }`],
+      ['softwareSeats', 'step', (n) => `E.setSaas(s, f.id, (f.saasPct ?? 0) + ${n})`], ['upkeep', 'step', (n) => `Math.round(f.maintFloor * ${Math.round(1 / n)} + 1) / ${Math.round(1 / n)} }`], ['soilFloor', 'step', (n) => `Math.round(floor * ${Math.round(1 / n)} + 1) / ${Math.round(1 / n)} :`],
+      ['machinesWanted', 'step', (n) => `E.setMachineWant(s, f.id, want + ${n})`], ['askPrice', 'stepShare', (n) => `const step = Math.max(1, Math.round(RECIPES[id].referenceUnitPriceCents * ${n}));`],
+      ['unitPrice', 'stepShare', (n) => `const step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * ${n}));`], ['unitPrice', 'stepShare', (n) => `{ price: fixed * ${1 + n} }`], ['unitPrice', 'stepShare', (n) => `step = Math.max(1, Math.round(def.referenceUnitPriceCents * ${n}));`],
+      ['machinePrice', 'stepShare', (n) => `pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * ${n}));`],
+    ];
+    for (const [key, field, press] of buttons) { const n = (r[key] as Record<string, unknown>)[field] as number; expect(app.includes(press(n)), `${key}: ${press(n)}`).toBe(true); }
+    expect(readFileSync('src/app/Funding.tsx', 'utf8')).toContain(`label="At most" note={\`\${usd(v.drawn)} of it is used\`} value={n} set={setN} step={Math.max(${r.autoCredit.step / 100}, niceStep(n))}`);
+    expect(Object.keys(r).filter((k) => k !== 'autoCredit' && !buttons.some(([key]) => key === k))).toEqual([]);
+  });
+});
+
 describe('MKTS', () => {
   it('has the reference price of every product, the same for all', () => {
     const { products } = publicView(E.worldOf(s)).market;
@@ -410,6 +429,47 @@ describe('what is built', () => {
       expect([v.refusal, v.cost, v.weeks]).toEqual([null, cost(c, f), g.buildTicksLeft]);
       expect(v.cost).toBe(c.ledger.cash - then.ledger.cash);
       expect(v.complexity).toEqual(loads(c, then, f.id));
+    }
+  });
+  /** The lines of the sandbox's quote (`src/app/Freight.tsx`, Terminals). */
+  const quoted = (q: E.TerminalQuote) => ({ use: q.use, fee: q.fee, wages: q.wages, otherCosts: q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead, afterTax: q.afterTax, roic: q.roic });
+  it('previews the week a terminal should have, as the sandbox quotes it', () => {
+    const c = small();
+    for (const [levels, tenure] of [[1, 'buy'], [3, 'rent']] as const) {
+      const q = E.terminalQuote(c, 'airport', 1, levels, tenure), v = ask(c, 'terminal', { kind: 'airport', city: 1, levels, tenure });
+      expect(v).toMatchObject({ cost: q.cost, works: q.works, land: q.land, rent: q.rent, estimate: quoted(q) });
+      expect(v.estimate!.fee! - v.estimate!.wages! - v.estimate!.otherCosts!).toBeCloseTo(q.pretax, 4);
+      expect(Object.keys(v.estimate!).sort()).toEqual(['afterTax', 'fee', 'otherCosts', 'roic', 'use', 'wages']); // the other costs in one sum, as on the screen
+    }
+    const inland = (c.cities ?? []).find((x) => !E.isCoastal(x))!.id;
+    expect(ask(c, 'terminal', { kind: 'port', city: inland })).toMatchObject({ refusal: 'A port needs a city on the coast', estimate: null });
+  });
+  it('previews a terminal on land we have at what is still to be paid, as the order takes it', () => {
+    const units = E.terminalUnits('airport', 1), district = TRANSPORT.terminals.airport.district;
+    for (const [have, held, tenure] of [[units / 2, 'buy', 'buy'], [units / 2, 'buy', 'rent'], [units / 2, 'rent', 'buy'], [units, 'buy', 'buy'], [units + 5, 'buy', 'buy']] as const) {
+      const c = small(); c.ledger.cash += 1e12; expect(E.buyPlot(c, 1, district, have, held)).toBeNull();
+      const plotId = c.plots!.at(-1)!.id, args = { kind: 'airport', city: 1, levels: 1, tenure } as const, say = `${have} ${held} ${tenure}`, plot = c.plots!.at(-1)!;
+      const without = ask(c, 'terminal', args), v = ask(c, 'terminal', { ...args, plotId }), then = E.cloneWorld(c), q = E.terminalQuote(c, 'airport', 1, 1, tenure);
+      expect(E.openTerminal(then, 'airport', 1, { levels: 1, tenure, plotId })).toBeNull();
+      const land = E.terminalsOf(then).find((t) => t.kind === 'airport' && t.city === 1)!.land!;
+      expect(v, say).toMatchObject({ refusal: null, works: q.works, land: E.plotShortfall(c, plot, units, tenure), rent: E.weeklyRent(land.rented, land.rent), estimate: quoted(q) });
+      expect(v.cost, say).toBe(v.works! + v.land!);
+      if (have <= units) expect(v.cost, say).toBe(c.ledger.cash - then.ledger.cash); // what is left over is sold as well
+      if (have >= units) expect([v.land, v.rent], say).toEqual([0, 0]);
+      expect(without, say).toMatchObject({ cost: q.cost, land: q.land, rent: q.rent }); // not asked for, it is not used
+      if (tenure === 'buy') expect(v.cost!, say).toBeLessThan(without.cost!);
+      // Cash for the works alone is enough only on land we have.
+      c.ledger.cash = v.cost!;
+      expect(ask(c, 'terminal', { ...args, plotId }), say).toMatchObject({ refusal: null, cashShort: 0 });
+      if (tenure === 'buy') expect(ask(c, 'terminal', args).cashShort!, say).toBeGreaterThan(0);
+    }
+  });
+  it('refuses land that does not suit a terminal, as the order does', () => {
+    const c = small(); c.ledger.cash += 1e12; expect(E.buyPlot(c, 0, TRANSPORT.terminals.airport.district, 1)).toBeNull();
+    for (const plotId of [c.plots!.at(-1)!.id, 9999]) {
+      const v = ask(c, 'terminal', { kind: 'airport', city: 1, plotId });
+      expect(v.refusal).toBe(E.openTerminal(E.cloneWorld(c), 'airport', 1, { plotId })); expect(v.refusal).not.toBeNull();
+      expect(v.cost).toBe(E.terminalQuote(c, 'airport', 1).cost);
     }
   });
   it('previews the weeks of a terminal, the fees of a lane and one more plot in a survey', () => {

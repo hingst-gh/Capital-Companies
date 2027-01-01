@@ -54,15 +54,22 @@ const rules = () => ({
   },
   selling: { stockWeeks: K.finishedStockWeeks, directMarkup: K.directMarkupDefault, directHandling: K.directHandlingShare, parcelFeePerM3: K.parcelFeePerM3Cents, parcelHoursPerM3: K.parcelHoursPerM3, marketingFadeAWeek: K.brandDecay },
   /**
-   * What a setting may be, from the same numbers that check it: shares are parts of 1, money is in cents. Beyond it an order with `refused` is refused;
+   * What a setting may be, from the same numbers that check it: shares are parts of 1, money is in cents. Above `most` an order with `refused` is refused;
    * in the others the value is held to the limit, and the answer to the order says so (`held`). `start` is the value until the player sets one.
+   * `step` is one press of + or - on the sandbox's controls; `stepShare` is that as a part of a price: the product's reference price
+   * (`market.products[].reference`), or for a fixed shelf price the price itself.
    */
   settings: {
-    inputWeeks: { least: 1, most: K.maxParWeeks }, stockWeeks: { least: 0, most: K.maxStockWeeks, start: K.finishedStockWeeks },
-    /** Our price against the going one, for the company and in one city. */ askOffset: { ...ASK_OFFSET }, shelfMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup }, directMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, start: K.directMarkupDefault },
-    /** Of a minimum quality. */ quality: { least: 0, most: TOP_QUALITY }, /** The quality under which machines are replaced. */ replaceBelow: { least: 0, most: TOP_QUALITY, start: K.machineReplaceBelow },
-    /** One unit: a fixed price, a shelf price or the most we pay. */ unitPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true }, machinePrice: { least: 1, most: MAX_ORDER_CENTS, refused: true },
-    /** A week. */ marketing: { least: 0, most: MAX_ORDER_CENTS, refused: true }, soilSpend: { least: 0, most: MAX_ORDER_CENTS, refused: true },
+    inputWeeks: { least: 1, most: K.maxParWeeks, step: 1 }, stockWeeks: { least: 0, most: K.maxStockWeeks, start: K.finishedStockWeeks, step: 1 },
+    /** Our price against the going one, for the company and in one city. */ askOffset: { ...ASK_OFFSET, step: 0.01 }, shelfMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, step: 0.01 }, directMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, start: K.directMarkupDefault, step: 0.01 },
+    /** Of a minimum quality. */ quality: { least: 0, most: TOP_QUALITY, step: 5 }, /** The quality under which machines are replaced. */ replaceBelow: { least: 0, most: TOP_QUALITY, start: K.machineReplaceBelow, step: 5 },
+    /** One unit: our fixed price to companies. */ askPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true, stepShare: 0.01 },
+    /** One unit: a shelf price, the most we pay, or the price a reserve switches in at. */ unitPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true, stepShare: 0.02 }, machinePrice: { least: 1, most: MAX_ORDER_CENTS, refused: true, stepShare: 0.02 },
+    /** A week. The step for soil grows with the size of a farm; this is the least. */ marketing: { least: 0, most: MAX_ORDER_CENTS, refused: true, step: 250_00 }, soilSpend: { least: 0, most: MAX_ORDER_CENTS, refused: true, step: 100_00 },
+    /** Percent of the normal crew, and of the hours our computers carry. */ staff: { least: 0, most: K.staffMaxPct, step: 10 }, softwareSeats: { least: 0, most: K.saasMaxTopUp * 100, step: 10 },
+    upkeep: { least: 0, most: 1, start: K.defaultUpkeep, step: 0.05 }, /** 0 is off. */ soilFloor: { least: 0, most: 1, step: 0.05 },
+    /** The most is the building's own room (`facilities[].machines.room`). */ machinesWanted: { least: 0, refused: true, step: 1 },
+    /** Null is the whole credit line. Below the least it is refused too. The step grows with the amount; this is the least. */ autoCredit: { least: 0, most: MAX_ORDER_CENTS, start: K.autoCreditStart, refused: true, step: 1000_00 },
   },
   land: {
     buy: LAND.allowBuy, rent: LAND.allowRent, useIt: LAND.useIt, idleWeeks: LAND.idleWeeks, idleTaxAWeek: LAND.holdingTax, idleRefund: LAND.idleRefund, listWeeks: LAND.listWeeks, saleFee: LAND.sellFee,

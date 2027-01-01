@@ -119,9 +119,24 @@ const survey = (c: GameState, where: number, product: ProductId, plots?: number,
 const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = [], opts: E.Paying = {}) => pick(E.reviewPreview(c, takes, opts), 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'cost', 'weekly', 'tax', 'kept', 'lost', 'passed', 'companyCashAfter');
 
 // --- freight ------------------------------------------------------------------------------------
-const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: E.Paying = {}) => {
-  const q = E.terminalQuote(c, kind, where, levels, tenure), funds = E.payCheck(c, q.cost, opts.credit);
-  return { refusal: q.error ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, ...pick(q, 'cost', 'works', 'land', 'rent', 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom') };
+/**
+ * New levels of a port or airfield. On a plot of ours (`plotId`, for a new one only) `cost` and `land` are what is still to be paid, and `rent` is that of all
+ * its land. `estimate` is the week the new levels should have, as the sandbox's quote gives it: with all the land at today's price, as `build` does too.
+ */
+const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: { plotId?: number } & E.Paying = {}) => {
+  const q = E.terminalQuote(c, kind, where, levels, tenure), plot = opts.plotId === undefined ? undefined : c.plots?.find((p) => p.id === opts.plotId);
+  let wrong: string | null = q.error ?? null, { land, rent } = q;
+  if (opts.plotId !== undefined && !wrong) {
+    const x = rich(c);
+    wrong = E.openTerminal(x, kind, where, { levels, tenure, plotId: opts.plotId });
+    const under = wrong === null ? E.terminalsOf(x).find((t) => t.kind === kind && t.city === where)?.land : undefined;
+    if (plot && under) { land = E.plotShortfall(c, plot, q.landUnits, q.tenure); rent = E.weeklyRent(under.rented, under.rent); }
+  }
+  const cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
+  return {
+    refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: num(cost), works: num(q.works), land: num(land), rent: num(rent), ...pick(q, 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom'),
+    estimate: q.error ? null : { ...pick(q, 'use', 'fee', 'wages', 'afterTax', 'roic'), otherCosts: num(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead) },
+  };
 };
 /** `traffic` is what this lane's traffic would pay in fees a week. */
 const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying = {}) => {
@@ -227,7 +242,7 @@ const PREVIEW_LIST = {
   review: staged(review, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }, ['credit?']),
   takeListed: checked({ tenure: badTenure }, staged((c: GameState, id: number, tenure?: Tenure, opts: E.Paying = {}) => ({ refusal: E.listedRefusal(c, id, tenure ?? E.defaultTenure(), opts) }), 'id', 'tenure?', ['credit?'])),
   buyOffer: staged((c: GameState, id: string, opts: E.Paying = {}) => ({ refusal: E.offerRefusal(c, id, opts) }), 'id', ['credit?']),
-  terminal: checked({ kind: badChoice(['port', 'airport']), city, levels: level, tenure: badTenure }, staged(terminal, 'kind', 'city', 'levels?', 'tenure?', ['credit?'])),
+  terminal: about({ plotId: 'plot' }, checked({ kind: badChoice(['port', 'airport']), city, levels: level, tenure: badTenure }, staged(terminal, 'kind', 'city', 'levels?', 'tenure?', ['plotId?', 'credit?']))),
   lane: checked({ mode: badChoice(['sea', 'air']), a: city, b: city }, staged(lane, 'mode', 'a', 'b', ['credit?'])),
   dividend: checked({ amount: badCents }, staged(dividend, 'amount')),
   inject: checked({ amount: badCents }, staged(inject, 'amount')),

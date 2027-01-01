@@ -322,7 +322,7 @@ describe('what is private about another company', () => {
       build: (s) => [{ recipe: 'M17' }, { recipe: 'F18', city: 0, district: 'downtown', tenure: 'rent' }, { recipe: 'F18', plotId: s.plots![0].id }], buildList: () => [{}, { city: 1 }],
       land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
       survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],
-      terminal: () => [{ kind: 'airport', city: 1 }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
+      terminal: (s) => [{ kind: 'airport', city: 1 }, { kind: 'port', city: 0, plotId: s.plots![0].id }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
       dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }, { kind: 'repayAbsenceLoan', amount: 1000_00 }],
       bondIssue: () => [{ amount: 200_000_00, years: 5, coupon: 8, mode: 'partial' }], bondCall: (s) => [{ id: s.capital!.bonds[1].id }, { id: 12345 }], heldBondSale: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00 }],
       payTaxes: () => [{}, { credit: 1000_00 }], newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],

@@ -378,28 +378,34 @@ describe('every order there is', () => {
     const s = fresh({ args: () => [] }), site = (r: string) => s.facilities.find((f) => f.recipe === r)!.id, mill = site('M17'), farm = site('F1');
     await start(s);
     const { settings: r, work } = (await ask('GET', '/catalog')).body.rules;
-    type Case = [string, Args, string, { least: number; most: number; refused?: boolean }, number];
-    const cases: Case[] = [
-      ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks, 1], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks, 1],
-      ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset, 0.01], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset, 0.01],
-      ['setShelf', { good: 'M17' }, 'markup', r.shelfMarkup, 0.01], ['setDirect', { good: 'M17' }, 'markup', r.directMarkup, 0.01],
-      ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'minQ', r.quality, 1], ['setMachineLimits', { id: mill }, 'minQ', r.quality, 1], ['setReplaceBelow', { id: mill }, 'q', r.replaceBelow, 1],
-      ['setAskPrice', { product: 'M17' }, 'price', r.unitPrice, 1], ['setShelf', { good: 'M17' }, 'price', r.unitPrice, 1], ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'maxPrice', r.unitPrice, 1],
-      ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice, 1], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing, 1], ['setSoilCare', { id: farm }, 'cap', r.soilSpend, 1],
-      ['configure', { id: mill }, 'staffPct', { least: 0, most: work.staffMaxPct }, 1], ['configure', { id: mill }, 'maintFloor', { least: 0, most: 1 }, 0.1], ['setSoilCare', { id: farm }, 'floor', { least: 0, most: 1 }, 0.1],
+    type Limit = { least: number; most: number; refused?: boolean; step?: number; stepShare?: number };
+    const office = s.facilities.find((f) => E.usesComputers(f.recipe))!.id, { room } = (await ask('GET', '/me')).body.view.me.facilities.find((f: { id: number }) => f.id === mill).machines;
+    expect(r.machinesWanted.most).toBeUndefined(); // it is the building's own
+    r.machinesWanted.most = room;
+    const cases: [string, Args, string, Limit][] = [
+      ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks],
+      ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset],
+      ['setShelf', { good: 'M17' }, 'markup', r.shelfMarkup], ['setDirect', { good: 'M17' }, 'markup', r.directMarkup],
+      ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'minQ', r.quality], ['setMachineLimits', { id: mill }, 'minQ', r.quality], ['setReplaceBelow', { id: mill }, 'q', r.replaceBelow],
+      ['setAskPrice', { product: 'M17' }, 'price', r.askPrice], ['setShelf', { good: 'M17' }, 'price', r.unitPrice], ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'maxPrice', r.unitPrice],
+      ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing], ['setSoilCare', { id: farm }, 'cap', r.soilSpend],
+      ['configure', { id: mill }, 'staffPct', r.staff], ['configure', { id: mill }, 'maintFloor', r.upkeep], ['setSoilCare', { id: farm }, 'floor', r.soilFloor],
+      ['setSaas', { id: office }, 'pct', r.softwareSeats], ['setMachineWant', { id: mill }, 'want', r.machinesWanted], ['setAutoCredit', {}, 'cents', r.autoCredit],
     ];
-    expect(new Set(cases.map(([, , , x]) => x)).size).toBeGreaterThanOrEqual(Object.keys(r).length);
+    expect(r.staff.most).toBe(work.staffMaxPct);
     for (const key of Object.keys(r)) expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
-    for (const [name, of, field, limit, step] of cases) {
-      const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body;
+    for (const [name, of, field, limit] of cases) {
+      const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body, step = limit.step ?? 1, no = { wouldRefuse: { code: 'order_refused' }, held: [] };
+      expect((limit.step ?? limit.stepShare)!, say).toBeGreaterThan(0);
       for (const x of [limit.least, limit.most]) expect(await give(x), say).toMatchObject({ wouldRefuse: null, held: [] });
       const over = await give(limit.most + step);
-      if (limit.refused) expect(over, say).toMatchObject({ wouldRefuse: { code: 'order_refused' }, held: [] }); else {
+      if (limit.refused) expect(over, say).toMatchObject(no); else {
         expect(over, say).toMatchObject({ wouldRefuse: null, held: [{ field, to: limit.most }] });
         expect((await ask('GET', '/me')).body.view.me.waiting.find((w: { order: number }) => w.order === over.order.id).values, say).toEqual({ [field]: limit.most });
       }
-      // Below the least: a limit that is off at zero comes out as none.
-      if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
+      // Below the least: a limit that is off at zero comes out as none, and no credit is less than none.
+      if (name === 'setAutoCredit') expect(await give(limit.least - step), say).toMatchObject(no);
+      else if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
     }
     // Rounding to whole weeks is no limit.
     expect((await send('setStockWeeks', { product: 'M17', weeks: 7.4 })).body.held).toEqual([]);

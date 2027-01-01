@@ -3,7 +3,7 @@
  *
  *   npm run record:sample -- http://localhost:8787 <account id> [origin the server allows]
  *
- * It asks what a player's own app asks, by the same routes, and nothing else: the screens, the statements of the listed companies, and the questions
+ * It asks what a player's own app asks, by the same routes, and nothing else: the screens, our earlier statements, the statements of the listed companies, and the questions
  * of the windows with what stands in them when they open and a few steps of their buttons around that. What is not asked here has no figures in the
  * preview. The arguments must be those of the windows in `src/live/screens/`. A server lets one account ask 120 times a minute, so it takes a while.
  */
@@ -12,7 +12,7 @@ import { niceStep, payOf } from '../src/live/preview.ts';
 import type { Funds } from '../src/live/preview.ts';
 import { keep, keyOf } from '../src/live/sample/recording.ts';
 import type { Kept } from '../src/live/sample/recording.ts';
-import type { Catalog, CompanyStatements, Me, OrderName, PreviewName } from '../src/live/types.ts';
+import type { Catalog, CompanyStatements, Me, OrderName, PastStatements, PreviewName } from '../src/live/types.ts';
 
 const [base = 'http://localhost:8787', account = '', origin = 'http://localhost:5173'] = process.argv.slice(2), OUT = new URL('../src/live/sample/data/', import.meta.url);
 if (!account) throw new Error('Name the account: the server prints it when it starts.');
@@ -28,9 +28,13 @@ async function call<T>(path: string, body?: unknown): Promise<T | null> {
 }
 const need = async <T>(path: string): Promise<T> => (await call<T>(path))!;
 
+const past = (report: PastStatements['report']): Promise<PastStatements> => need(`/me/statements?report=${report}`);
+
 const recordedAt = new Date().toISOString(), me = await need<Me>('/me'), v = me.view, catalog = await need<Catalog>('/catalog');
 const own = { ...(await need<object>('/account')), email: 'player@example.com' }, info = { ...(await need<object>('/info')), signIn: { methods: ['email'], remember: true } };
-const world = { recordedAt, clock: await need('/clock'), me, orders: (await need<{ orders: unknown[] }>('/orders')).orders, account: own, info, catalog };
+const world = { recordedAt, clock: await need('/clock'), me, orders: (await need<{ orders: unknown[] }>('/orders')).orders, account: own, info,
+  /** As FIN asks on a wide page. */
+  past: { month: await past('month'), quarter: await past('quarter'), year: await past('year') }, catalog };
 const statements: Record<string, CompanyStatements> = {};
 for (const c of v.companies) if (c.listed) statements[c.id] = await need(`/companies/${c.id}/statements`);
 

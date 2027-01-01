@@ -2,7 +2,7 @@
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
 import { FROZEN } from './frozen.ts';
-import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, Sent } from './types.ts';
+import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, PastStatements, Sent } from './types.ts';
 
 export class LiveError extends Error {
   readonly code: ErrorCode;
@@ -38,6 +38,8 @@ export interface Client {
   catalog(): Promise<Catalog>;
   /** The closed statements of a listed company. */
   statements(companyId: string): Promise<CompanyStatements>;
+  /** Our own closed periods before the current one, newest first, as many as the server keeps of them. */
+  pastStatements(report: PastStatements['report']): Promise<PastStatements>;
   /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
   signsInByEmail(): Promise<boolean>;
   signInCode(email: string): Promise<void>;
@@ -106,6 +108,7 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     account: () => get('/account'),
     catalog: () => get('/catalog'),
     statements: (companyId) => get(`/companies/${encodeURIComponent(companyId)}/statements`),
+    pastStatements: (report) => get(`/me/statements?report=${report}`),
     async signsInByEmail() {
       // No route tells. Without an address the sign-in route refuses, and a server that has no such route says that instead.
       try { await post('/sign-in/code', {}); } catch (e) {

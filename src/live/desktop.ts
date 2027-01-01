@@ -2,13 +2,16 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** As in `desktop.css`: where the layout starts, and where the centre has room for more columns. */
-export const DESKTOP = 1024, ROOMY = 1280;
+export const DESKTOP = 1024, ROOMY = 1280, LARGE = 1440;
 const query = (from: number): MediaQueryList | null => (typeof matchMedia === 'function' ? matchMedia(`(min-width: ${from}px)`) : null);
 const watch = (from: number) => (told: () => void): (() => void) => { const q = query(from); q?.addEventListener('change', told); return () => q?.removeEventListener('change', told); };
-const desktop = watch(DESKTOP), roomy = watch(ROOMY);
+const desktop = watch(DESKTOP), roomy = watch(ROOMY), large = watch(LARGE);
 /** Whether the window is wide enough for the desktop layout. */
 export const useDesktop = (): boolean => useSyncExternalStore(desktop, () => query(DESKTOP)?.matches ?? false, () => false);
 export const useRoomy = (): boolean => useSyncExternalStore(roomy, () => query(ROOMY)?.matches ?? false, () => false);
+/** The least width of a table in the centre, in pixels: the page without the right column and the margins. */
+export const roomOf = (width: number): number => (width >= LARGE ? 972 : width >= ROOMY ? 812 : 632);
+export function useRoom(): number { const more = useSyncExternalStore(large, () => query(LARGE)?.matches ?? false, () => false), some = useRoomy(); return roomOf(more ? LARGE : some ? ROOMY : DESKTOP); }
 /** What the player does to a row, in words. */
 export const useTap = (): 'Click' | 'Tap' => (useDesktop() ? 'Click' : 'Tap');
 

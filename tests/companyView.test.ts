@@ -106,15 +106,21 @@ describe('company summary and statements', () => {
 
   it('says how much of a year it covers, and does not guess the year before', () => {
     for (const key of keys(young)) expect(view(young, key).b).toMatchObject({ toTick: 32, monthsCovered: 8, sinceFounding: true, priorYear: null });
-    for (const key of keys(old)) { const v = E.companySummary(old, key)!; expect(v.books).toMatchObject({ monthsCovered: 12, sinceFounding: false, priorYear: null }); expect(v.books!.debtToEbitda.was).toBeNull(); expect(v.market!.onlyPrice).toBe(true); }
-    // With one more close kept, the year before is there and everything is compared with it.
-    const s = copy(old), c = s.rivals![0], h = c.history.find((x) => x.tick === 24)!, earlier = { ...h, tick: 20, ledger: { ...h.ledger, revenue: h.ledger.revenue + 100_00, paidIn: h.ledger.paidIn - 100_00 }, cf: { ...h.cf } };
-    c.history.splice(1, 0, earlier);
-    const v = E.companySummary(s, E.keyOf(c))!, b = v.books!, now = E.companySummary(old, E.keyOf(c))!.books!;
-    expect(b.priorYear!.revenue).toBe(b.year.revenue - b.month.revenue + 100_00);
-    expect(b.year).toEqual(now.year);
-    expect(b.returnOnAssets.was!).toBeCloseTo(b.priorYear!.netIncome / b.priorBalance!.totalAssets, 10);
-    expect(v.market!.onlyPrice).toBe(false);
+    for (const key of keys(old)) {
+      const v = E.companySummary(old, key)!, b = v.books!;
+      expect(b).toMatchObject({ monthsCovered: 12, sinceFounding: false });
+      // Its year a month earlier starts with the month that has dropped out of this one.
+      const c = E.companyById(old, key)!, at = (tick: number) => c.history.find((h) => h.tick === tick)!.ledger.revenue;
+      expect(b.priorYear!.revenue).toBe(b.year.revenue - b.month.revenue + (at(20) - at(24)));
+      expect(b.returnOnAssets.was!).toBeCloseTo(b.priorYear!.netIncome / b.priorBalance!.totalAssets, 10);
+      expect(v.market!.onlyPrice).toBe(false);
+    }
+    // A save from when fewer were kept does not have it.
+    const s = copy(old), c = s.rivals![0];
+    c.history = c.history.filter((h) => h.tick === 0 || h.tick >= 24);
+    const v = E.companySummary(s, E.keyOf(c))!;
+    expect(v.books).toMatchObject({ monthsCovered: 12, priorYear: null, debtToEbitda: { was: null } });
+    expect(v.market!.onlyPrice).toBe(true);
   });
 
   it('has no books before the first month has closed', () => {
@@ -130,8 +136,8 @@ describe('company summary and statements', () => {
 
   it('tells nothing about the money of a private company', () => {
     const s = copy(old), key = keys(s)[2], x = E.listingOf(s, key)!;
-    x.public = false; s.rivals![2].ai!.player = true;
-    for (const [id, runBy] of [[key, 'player'], ['you', 'you']] as const) {
+    x.public = false; s.rivals![2].kind = 'human';
+    for (const [id, runBy] of [[key, 'player'], [E.keyOf(s), 'you']] as const) {
       const v = E.companySummary(s, id)!;
       expect(v).toMatchObject({ listed: false, runBy, shares: null, market: null, books: null, holding: null });
       expect(E.companyStatements(s, id)).toBeNull();
@@ -144,12 +150,36 @@ describe('company summary and statements', () => {
   });
 
   it("shows the player's own company like any other once it is listed, without orders", () => {
-    const s = copy(old), x = E.listingOf(s, 'you')!;
+    const s = copy(old), x = E.listingOf(s, E.keyOf(s))!;
     x.public = true; x.shares = 1_000 * SHARE; x.held = { founder: 600 * SHARE, pool: 400 * SHARE, personal: 0 };
-    const v = E.companySummary(s, 'you')!;
+    const v = E.companySummary(s, E.keyOf(s))!;
     expect(v).toMatchObject({ name: E.companyNameOf(s), runBy: 'you', listed: true, holding: { shares: 600 * SHARE, part: 0.6, canTrade: false } });
     // A player's company keeps every close, so the year before is known.
     expect(v.books!.priorYear).not.toBeNull();
-    expect(E.companyStatements(s, 'you')!.month.balance.cash).toBe(s.history.find((h) => h.tick === 72)!.ledger.cash);
+    expect(E.companyStatements(s, E.keyOf(s))!.month.balance.cash).toBe(s.history.find((h) => h.tick === 72)!.ledger.cash);
+  });
+
+  it('lists the other companies with closed-month figures only, and no figure at all for a private one', () => {
+    const s = copy(old), hidden = s.rivals![2];
+    E.listingOf(s, E.keyOf(hidden))!.public = false; hidden.kind = 'human';
+    const before = packed(s), rows = E.rivalRows(s);
+    expect(packed(s)).toBe(before);
+    expect(rows.map((r) => r.key)).toEqual(keys(s));
+    for (const [i, r] of rows.entries()) {
+      sound(r);
+      // Nothing else may join a row without a look at who may see it.
+      expect(Object.keys(r).sort()).toEqual(['books', 'industry', 'industryName', 'key', 'listed', 'name', 'price', 'rating', 'runBy']);
+      if (i === 2) { expect(r).toMatchObject({ listed: false, runBy: 'player', rating: null, price: null, books: null }); expect(Object.values(r).filter((x) => typeof x === 'number')).toEqual([]); continue; }
+      const c = s.rivals![i], at = (tick: number) => c.history.find((h) => h.tick === tick)!, year = E.statementsBetween(at(24), at(72)).income;
+      expect(r).toMatchObject({ listed: true, runBy: 'computer', rating: E.ratingOf(s, r.key)!.name, price: E.companySummary(s, r.key)!.market!.price.now });
+      expect(r.books).toEqual({ toTick: 72, monthsCovered: 12, revenue: year.revenue, netIncome: year.netIncome });
+    }
+    // What happens in the running month shows in nobody's books.
+    for (const c of s.rivals!) { E.post(c.ledger, { cash: 5_000_000_00, revenue: -5_000_000_00 }, c.cf, 'operating'); for (const f of c.facilities) f.lastUtil = 0.123; }
+    const after = E.rivalRows(s);
+    expect(after.map((r) => r.books)).toEqual(rows.map((r) => r.books));
+    expect(after[2]).toEqual(rows[2]);
+    // Before the first month has closed there are no books.
+    for (const r of E.rivalRows(E.newGame(3))) expect(r).toMatchObject({ listed: true, books: null });
   });
 });

@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import type { Db, Queryable } from '../../db/client.ts';
 import { stagedView } from '../../db/orders.ts';
-import { companyById, readWorld } from '../../db/worldRows.ts';
+import { readWorld } from '../../db/worldRows.ts';
+import { companyById } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { playerView } from '../views/index.ts';
 

@@ -1,4 +1,4 @@
-/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares), and must stay as it is. */
+/** Saved games carry a numbered shape. Every fixture was written by the game as it was in the shape its name gives (v0: before the number existed; v2: ore stocks and single surveys; v4: the last with whole shares; v5: before the welcome boost; v6: the last that knew companies by name; v7: the first with ids and sales by month), and must stay as it is. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v4-week-123.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(file[1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
@@ -69,7 +69,7 @@ describe('numbered saves', () => {
 
   it('leaves automations the whole credit line in a save from before there was a limit', () => {
     const last = E.newGame(1);
-    last.schema = 6;
+    last.schema = 7;
     E.upgradeSave(last);
     expect(last.schema).toBe(E.SAVE_SCHEMA);
     expect(last).not.toHaveProperty('autoCredit');
@@ -113,6 +113,7 @@ describe('numbered saves', () => {
     expect(old.schema).toBe(Number(file[1]));
     expect(old.ledger.bondsHeld).toBeUndefined();
     E.upgradeSave(s);
+    const idOf = (key: string): string => (key === 'you' ? s.id : (E.companiesOf(s).find((c) => c.name === key)?.id ?? Object.entries(s.gone ?? {}).find(([, n]) => n === key)![0]));
     expect(s.schema).toBe(E.SAVE_SCHEMA);
     sound(s);
     const now = s.capital!, mine = Object.entries(old.personal.portfolio!.shares);
@@ -120,17 +121,18 @@ describe('numbered saves', () => {
     was.listings.forEach((x, i) => {
       const y = now.listings[i];
       expect(y).toEqual({
-        ...x, shares: x.shares * SHARE, held: { founder: x.held.founder * SHARE, pool: x.held.pool * SHARE, personal: x.held.personal * SHARE },
-        ...(x.bought && { bought: { tick: x.bought.tick, by: Object.fromEntries(Object.entries(x.bought.by).map(([k, n]) => [k, n * SHARE])) } }),
+        ...x, key: idOf(x.key), shares: x.shares * SHARE, held: { founder: x.held.founder * SHARE, pool: x.held.pool * SHARE, personal: x.held.personal * SHARE },
+        ...(x.bought && { bought: { tick: x.bought.tick, by: Object.fromEntries(Object.entries(x.bought.by).map(([k, n]) => [idOf(k), n * SHARE])) } }),
       });
       for (const k of ['founder', 'pool', 'personal'] as const) expect(y.held[k] / y.shares).toBe(x.held[k] / x.shares);
       if (x.fair > 0 && x.pressure === 0) expect(E.perShare(y.fair, y.shares)).toBeCloseTo(x.fair / x.shares, 6);
     });
     expect(was.listings.some((x) => x.bought)).toBe(true);
     expect(mine.length).toBe(2);
-    for (const [key, h] of mine) expect(s.personal.portfolio!.shares[key]).toEqual({ n: h.n * SHARE, cost: h.cost });
+    for (const [key, h] of mine) expect(s.personal.portfolio!.shares[idOf(key)]).toEqual({ n: h.n * SHARE, cost: h.cost });
     expect({ ...s.personal.portfolio!, shares: null }).toEqual({ ...old.personal.portfolio!, shares: null });
-    expect([now.pool, now.bonds, now.closed]).toEqual([was.pool, was.bonds, was.closed]);
+    const filed = <T extends { issuer: string }>(l: T[]): T[] => l.map((b) => ({ ...b, issuer: idOf(b.issuer) }));
+    expect([now.pool, now.bonds, now.closed]).toEqual([was.pool, filed(was.bonds), filed(was.closed)]);
     // New accounts are open and empty in every ledger, past closes included; new lists are empty.
     for (const c of E.companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) expect([l.bondsHeld, l.bondIncome]).toEqual([0, 0]);
     expect([now.offers, now.nextOfferId]).toEqual([[], 1]);
@@ -154,6 +156,75 @@ describe('numbered saves', () => {
     E.upgradeSave(test);
     expect(test.capital!.listings).toEqual(listings);
     expect(test.capital).not.toHaveProperty('unit');
+  });
+
+  /** Every text in a save, field names included, with the way to it. */
+  function* texts(x: unknown, at = ''): Generator<[string, string]> {
+    if (typeof x === 'string') yield [at, x];
+    else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (!Array.isArray(x)) yield [`${at}.(key)`, k]; yield* texts(v, `${at}.${k}`); }
+  }
+  /** Where a save still says 'you', or names a company anywhere but in its name and in the texts written for the player. */
+  function namesLeft(s: GameState, names: Set<string>): string[] {
+    return [...texts(JSON.parse(packed(s)))].filter(([at, x]) => (x === 'you' || names.has(x)) && !/^(\.rivals\.\d+)?\.name$|^\.gone\.c\d+$|^(\.rivals\.\d+)?\.exceptions\.\d+\.text$/.test(at)).map(([at, x]) => `${at}: ${x}`);
+  }
+  it.each(FILES)('files nothing in %s under a name, also after another year', (file) => {
+    const old = read(file) as unknown as { rivals?: { name?: string; ai?: { name?: string } }[]; companyName?: string };
+    const s = E.upgradeSave(read(file)), names = new Set([old.companyName, ...(old.rivals ?? []).map((r) => r.ai?.name ?? r.name)].filter((x) => x !== undefined));
+    const all = (): Set<string> => new Set([...names, ...E.companiesOf(s).map(E.nameOf), ...Object.values(s.gone ?? {})]);
+    expect(namesLeft(s, all())).toEqual([]);
+    E.assertIds(s);
+    E.advance(s, 48);
+    expect(namesLeft(s, all())).toEqual([]);
+    E.assertIds(s);
+  }, 120_000);
+  it('would notice a name or a \'you\' that is left', () => {
+    const s = E.upgradeSave(read('v5-late.json.gz')), names = new Set(E.companiesOf(s).map(E.nameOf));
+    s.capital!.bonds[0].issuer = 'you'; s.personal.portfolio!.shares[E.nameOf(s.rivals![0])] = { n: 1, cost: 1 };
+    expect(namesLeft(s, names).length).toBe(2);
+  });
+
+  it.each(['v3-late.json.gz', 'v5-late.json.gz', 'v6-late.json.gz'])('puts an id in every book and record of %s that named a company', (file) => {
+    const late = !file.startsWith('v3'), old = read(file), next = read(file);
+    // Money on its way to a company is there only within a week.
+    for (const x of [old, next]) x.capital!.dues = [{ to: 'you', amount: 0 }] as unknown as NonNullable<GameState['capital']>['dues'];
+    const upgraded = E.upgradeSave(next), s = upgraded, by = (id: string): string => (id === s.id ? 'you' : E.nameOfId(s, id));
+    const records = (x: GameState, name: (key: string) => string) => ({
+      bonds: x.capital!.bonds.map((b) => name(b.issuer)), closed: x.capital!.closed.map((b) => name(b.issuer)), listings: x.capital!.listings.map((l) => [name(l.key), Object.entries(l.bought?.by ?? {}).map(([k]) => name(k))]),
+      takeovers: x.capital!.takeovers!.map((t) => [name(t.buyer), name(t.target)]), shares: Object.keys(x.personal.portfolio!.shares).map(name),
+      lanes: x.haul!.lanes.map((l) => name(l.owner)), terminals: x.haul!.terminals!.map((l) => name(l.owner)), dues: x.capital!.dues!.map((d) => (d as { to?: string }).to).map((k) => name(k!)),
+      ...(late ? {
+        held: x.capital!.bonds.map((b) => Object.entries(b.held.companies ?? {}).map(([k, n]) => [name(k), n])).filter((l) => l.length), offers: x.capital!.offers!.map((o) => name(o.issuer)),
+        sellers: [x, ...x.rivals!].flatMap((c) => (c.plots ?? []).filter((p) => p.from).map((p) => name(p.from!))),
+        ...(file.startsWith('v6') ? { early: [x, ...x.rivals!].flatMap((c) => (c.early?.trades ?? []).map((t) => [name(t.buyer), name(t.seller)])) } : {}),
+      } : { soldTo: x.founder!.resets.filter((r) => r.soldTo).map((r) => name(r.soldTo!)) }),
+    });
+    const was = records(old, (k) => k);
+    expect(records(s, by)).toEqual(was);
+    // The fixture holds something of every sort, so that none of this is empty talk.
+    for (const [what, x] of Object.entries(was)) expect(x.length, what).toBeGreaterThan(0);
+    for (const x of [was.bonds, was.closed, was.lanes, was.terminals, was.listings.map((l) => l[0]), was.takeovers.flat()]) expect(x).toContain('you');
+    expect(Object.keys(s.gone!).length).toBeGreaterThan(0);
+    // Every piece of land for sale has an offer id of its own, and nothing else has one.
+    const plots = E.companiesOf(s).flatMap((c) => c.plots ?? []);
+    if (late) expect(plots.some((p) => p.ask !== undefined)).toBe(true);
+    for (const p of plots) expect(p.offerId !== undefined).toBe(p.ask !== undefined);
+  });
+
+  it('starts to count the sales of the month in an old save, and has none for the closes before', () => {
+    const s = E.upgradeSave(read('v6-late.json.gz')), had = s.history.length;
+    for (const c of E.companiesOf(s)) { expect(c.monthSales).toEqual({}); expect(c.history.every((h) => h.sales === undefined)).toBe(true); }
+    E.advance(s, 4);
+    expect(s.history.length).toBe(had + 1);
+    for (const c of E.companiesOf(s)) expect(c.history.at(-1)!.sales).toBeDefined();
+  });
+
+  it('refuses a copy whose ids are missing, doubled or from another world', () => {
+    const text = E.exportSave(E.newGame(1));
+    for (const spoil of [(s: GameState) => { s.id = 'c2'; }, (s: GameState) => { s.id = 'you'; }, (s: GameState) => { s.rivals![0].id = 'c999'; }, (s: GameState) => { delete (s as { id?: string }).id; }]) {
+      const file = JSON.parse(text) as { state: GameState };
+      spoil(file.state);
+      expect(E.importSave(JSON.stringify(file))).toMatch(/damaged/);
+    }
   });
 
   it('gives a save from before the share market a book in thousandths, not converted again', () => {

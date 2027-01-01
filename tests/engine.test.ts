@@ -11,7 +11,7 @@ import type { GameState } from '../src/engine/index.ts';
 import { buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
 import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts';
-import { holdingsOf, qualityMult } from '../src/engine/index.ts';
+import { holdingsOf, keyOf, qualityMult } from '../src/engine/index.ts';
 import { LAND, landRef } from '../src/data/land.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
@@ -36,7 +36,7 @@ function checkInvariants(s: GameState): void {
   for (const h of Object.values(s.wip ?? {})) { expect(h.qty).toBeGreaterThanOrEqual(0); expect(h.cost).toBeGreaterThanOrEqual(0); invCost += h.cost; }
   expect(s.ledger.inventory).toBe(invCost);
   // Buildings, the sea and air lanes and the ports and airfields the company runs make up its fixed assets.
-  const lanes = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((l) => l.owner === (s.ai?.name ?? 'you'));
+  const lanes = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((l) => l.owner === keyOf(s));
   expect(s.ledger.ppe).toBe(s.facilities.reduce((x, f) => x + f.book, 0) + lanes.reduce((x, l) => x + l.book, 0));
   expect(s.ledger.accumDep + s.facilities.reduce((x, f) => x + f.accumDep, 0) + lanes.reduce((x, l) => x + l.accumDep, 0)).toBe(0);
   // Land is carried at what was paid for it, and no holding is ever negative.
@@ -870,7 +870,7 @@ describe('computer-run companies', () => {
     for (const c of s.rivals!) {
       checkInvariants(c);
       for (const f of c.facilities) {
-        expect(policyOf(c, f.recipe).askPrice, `${c.ai!.name} ${f.recipe}`).toBeGreaterThan(0);
+        expect(policyOf(c, f.recipe).askPrice, `${c.name} ${f.recipe}`).toBeGreaterThan(0);
         if (f.lastQuality !== undefined) expect(f.lastQuality).toBeLessThanOrEqual(100 - K.aiQualityGap + 1e-9);
       }
     }

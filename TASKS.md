@@ -433,6 +433,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The same screens after the capital-markets follow-ups: pieces of shares, the 5% limit, bonds on offer, bonds held and automatic buying, takeovers paid in cash to the founder and in shares to everyone else (300 tests)
 - [x] Follow-up check of those screens after the rule changes: the entry tax (paid so far, still tax-free) on WEALTH, RESET and the close window, MOST for orders by amount, one decimal on base screens, automatic buying with its figures, land panels that list the week's tax and the city's price instead of a paragraph (504 tests)
 - [x] Company page (`src/engine/companyView.ts`, `Company.tsx`, `tests/companyView.test.ts`): main figures in total or per share and the three statements of any listed company as of the last closed month, opened from INVEST, WEALTH and RIVALS; a private company shows only who it is (market share is left out: sales by product are not kept per month)
+- [x] MKTS > RIVALS shows only what companies publish (`rivalRows` in `src/engine/companyView.ts`, `Rivals.tsx`): sales and net profit of the last 12 closed months, rating and share price, nothing for a private company; a row opens the company page, and the old sheet with sites, how busy they are, prices and live cash is gone
 - [x] Goods no computer-run company makes: the maker's price is steady from day one (import-parity premium, paid to the maker only), a player's sales are no longer read as a shortage, and the outside book pays a player no more than the import costs (271 tests)
 
 ## Multiplayer server
@@ -442,18 +443,23 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Save shape 5 for the capital-markets follow-ups: share counts in thousandths, accounts for bonds held, bond offers and takeover records, tested on a save written by the version before (shape 4), an older one (shape 2), and a round trip through the database rows
   - [x] Numbered save versions: every save carries `schema`, older ones go through the ordered `UPGRADES` list in `src/engine/migrate.ts`, newer ones are refused, and the browser keeps the old save under a backup key before an upgraded one replaces it; `tests/saves.test.ts` loads saves from before the number
   - [x] World accessors, part 1: `src/engine/realm.ts` says who is in the world and leads from any company to it (`worldOf`, `companiesOf`, `cloneWorld`); `market`, `economy`, `districts`, `company` and `carriers` read it instead of `rivals`, and `tests/realm.test.ts` keeps it so; `scripts/parity.ts` shows that a change left the game as it was
+  - [x] World accessors, part 2: every other file asks `realm.ts` too (`tick`, `capital`, `shares`, `bonds`, `credit`, `owners`, `takeover`, the app); `tests/realm.test.ts` lists the few lines that may still read `rivals`; `linkRealm` ties every company to its world
+  - [x] Ids: every company (`c1`), founder (`f1`) and offer of land (`o1`) has one from the world's counters, never used twice; books and records keep the id, people read `nameOf` and `nameOfId`, and `gone` keeps the names of companies that ended. A complete wipe gives a new founder and company new ids, and the account moves on to them (`Founder.replaces`). A person cannot take the name of another person's company, capitals or not (`humanNameRefusal`); `scripts/parity.ts --financial` shows a change of keys alone moved no number
+  - [ ] Still in the way of several people in one world: `assertCapitalConserved`, land counts and portfolios know one founder (the host)
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
-  - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither; market share by product waits for month-end closes that record sales by product
+  - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
+  - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too
 - [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
 - [ ] 7. World stored in Postgres as rows
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
-  - [ ] Past closes (`history`) moved out of the company rows, and stable ids in place of today's keys
+  - [ ] Past closes (`history`) moved out of the company rows
 - [ ] 8. Server with scheduled tick and announced order cutoff
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
   - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
+  - [x] Sign-in by emailed code (local; no email provider chosen, so production does not start yet): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
 - [ ] 9. Cloud setup
 
 
@@ -487,6 +493,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Complete wipe of the account, once in 120 ticks; saves of version 6
 - [ ] Screens for all of it
 - [x] Every purchase between ticks spends cash only unless the player allows an amount of credit (`src/engine/paying.ts`, `tests/paying.test.ts`)
-- [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 7
+- [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 8
 - [x] Source Now holds back half a week of a scarce good, and imports in its place cover the coming week only
 - [ ] Screens: ask for credit on every purchase, and set the automations' limit on the Funding screen

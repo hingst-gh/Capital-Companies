@@ -19,7 +19,7 @@ import type { OwnerCity } from './owners.ts';
 import { ensureGround } from './survey.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
-import { linkCompany, worldOf } from './realm.ts';
+import { humanNameRefusal, linkCompany, takeCompanyId, takeFounderId, worldOf } from './realm.ts';
 import { RECIPES } from '../data/recipes.ts';
 
 export type Stance = 'budget' | 'standard' | 'elite';
@@ -41,8 +41,9 @@ export interface Plot extends LandHolding {
   city: number;
   /** The week it became idle. */
   since: number;
-  /** The price its owner asks for it on the public list, in cents. */
+  /** The price its owner asks for it on the public list, in cents, and the id of that offer. Another price is another offer with an id of its own. */
   ask?: number;
+  offerId?: string;
   /** Land bought from another company: who sold it (`keyOf`) and the cents paid. That company cannot buy it back for less, and the tax on idle land goes by this price when it is above the land's value. */
   from?: string;
   paid?: number;
@@ -233,7 +234,9 @@ export interface BuyLimit { /** Highest price per unit to pay, in cents. */ maxP
 /** One week of selling a product: what we asked, the market price, and how much of what we made sold. */
 export interface SaleWeek { tick: number; offset: number; price: number; market: number; made: number; sold: number; /** Direct cost per unit made that week (inputs at market price, wages, upkeep, depreciation, property tax); 0 if nothing was made. */ cost?: number }
 
-export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
+/** What a company sold of each product over a month: milli-units, and whole cents. A store's sales stand under the store. */
+export type MonthSales = Partial<Record<ProductId, { units: number; revenue: number }>>;
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes and use of its terminals. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
 
 export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
 export interface Exception {
@@ -262,7 +265,7 @@ export function companyNameRefusal(name: string): string | null {
 /** One sale of stored goods from a company to another. Freight, which the buyer pays the carriers, is not in it. */
 export interface Trade {
   tick: number;
-  /** The two companies, by their names in the capital books (`keyOf`). */
+  /** The two companies, by id. */
   seller: string; buyer: string;
   product: ProductId;
   /** In milli-units, as all quantities. */
@@ -305,18 +308,30 @@ export interface AheadBatch {
   /** The stock used up, with what came out of each city. */
   used: { id: ProductId; lot: Holding; at: number[] }[];
 }
-/** What the player's company is called. The capital books keep calling it 'you' (see `keyOf`), so a new name changes nothing there. */
-export const companyNameOf = (s: GameState): string => s.companyName ?? DEFAULT_COMPANY_NAME;
+/** What a company is called. The books know it by its id, so a new name changes nothing there. */
+export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 7;
+export const SAVE_SCHEMA = 8;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
   schema?: number;
   tick: number;
-  /** The name the player gave the company. It stays through a reset. */
-  companyName?: string;
+  /** Names this company in every book and record. Given by the world (`takeCompanyId`), never used again for another one. It stays through a reset; a successor gets its own. */
+  id: string;
+  /**
+   * Who runs it. A computer-run company has its settings in `ai`. Tests also have companies of kind 'human' with an `ai`: the computer moves them,
+   * but other players' rules hold for them (no limit on what one owner may hold, and they can be taken over).
+   */
+  kind: 'human' | 'computer';
+  /** What people read. Not unique. A player's choice stays through a reset. */
+  name: string;
+  /** On the realm: the numbers of the next company and founder to join and of the next offer of land, and what companies that no longer exist were called, by id. */
+  nextCompanyId?: number;
+  nextFounderId?: number;
+  nextLandOfferId?: number;
+  gone?: Record<string, string>;
   rng: number;
   ledger: Ledger;
   cf: CashFlows;
@@ -385,7 +400,7 @@ export interface GameState {
   /** Households that live off company profits, by city. Shared by every company in the realm. */
   owners?: OwnerCity[];
   /** Set on computer-run companies. */
-  ai?: { name: string; domain: string; /** Times its owners had to refinance it. */ rescues?: number; /** capital-markets: it stands for another player's company, so the ownership limit on computer-run companies does not apply and it can be taken over. Nothing in the game sets this yet; tests do. */ player?: boolean };
+  ai?: { domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
   /** The realm's computer-run companies. They live inside the player's state and share its cities and markets. */
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */
@@ -444,6 +459,8 @@ export interface GameState {
   /** Fees each of our lanes earned last week, in cents, by lane id. */
   laneFees?: Record<number, number>;
   history: Snapshot[];
+  /** Sales since the last month end, which the next close takes. Nobody else sees them before. */
+  monthSales?: MonthSales;
   exceptions: Exception[];
   parTicks: number;
   /** Weeks of inputs to keep on hand, by building type (what the building makes). Falls back to parTicks. */
@@ -459,7 +476,8 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
   const s: GameState = {
     schema: SAVE_SCHEMA,
     tick: 0,
-    companyName: DEFAULT_COMPANY_NAME,
+    id: 'c1', kind: 'human', name: DEFAULT_COMPANY_NAME,
+    nextCompanyId: 2, nextFounderId: 1, nextLandOfferId: 1,
     rng: seed >>> 0 || 1,
     ledger: newLedger(),
     cf: { operating: 0, investing: 0, financing: 0 },
@@ -496,7 +514,7 @@ export function newGame(seed = 1, opts: { personalCash?: number; injection?: num
  * deposit out of it, and the first days' boost. A new game and a complete wipe both start here.
  */
 export function startFounder(s: GameState, opts: { injection?: number; expertise?: number; spans?: number } = {}): void {
-  s.founder = newFounder();
+  s.founder = newFounder(takeFounderId(worldOf(s)));
   s.founder.welcomeUntil = s.tick + K.welcomeTicks;
   s.founder.run.startTick = s.tick;
   s.account ??= { wipes: 0 };
@@ -559,15 +577,17 @@ export function takeBackBatches(c: GameState): void {
   delete c.ahead;
 }
 
-/** An empty company with no money and no buildings, for computer-run companies. */
-export function blankCompany(realm: GameState, name: string, domain: string): GameState {
+/** An empty company with no money and no buildings: a computer-run one with the trade it works in, or without one a person's. */
+export function blankCompany(realm: GameState, name: string, domain?: string): GameState {
+  const w = worldOf(realm), refused = domain === undefined ? humanNameRefusal(w, name) : null;
+  if (refused) throw new Error(refused);
   const c: GameState = {
-    tick: realm.tick, rng: 1, ledger: newLedger(), cf: { operating: 0, investing: 0, financing: 0 },
+    tick: realm.tick, id: takeCompanyId(w), kind: domain === undefined ? 'human' : 'computer', name, rng: 1, ledger: newLedger(), cf: { operating: 0, investing: 0, financing: 0 },
     personal: { cash: 0, invested: 0, dividends: 0 }, facilities: [], nextFacilityId: 1, inv: {}, policy: {},
     market: realm.market, flows: {}, tax: { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }, taxLoan: { ticksLeft: 0, rate: 0 },
-    cities: realm.cities, econ: realm.econ, gov: realm.gov, ai: { name, domain },
+    cities: realm.cities, econ: realm.econ, gov: realm.gov, ...(domain === undefined ? { founder: newFounder(takeFounderId(w)) } : { ai: { domain } }),
     history: [], exceptions: [], parTicks: K.parTicks, lastAdminRate: 0,
   };
-  linkCompany(c, worldOf(realm));
+  linkCompany(c, w);
   return c;
 }

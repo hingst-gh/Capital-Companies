@@ -6,29 +6,28 @@
  * have weeks go by while the server runs, use a Postgres.
  */
 import { serve } from '@hono/node-server';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { accountsForFounders } from '../../db/accounts.ts';
 import { openDb } from '../../db/client.ts';
+import { clientAddress } from './address.ts';
 import { createApp } from './app.ts';
 import { DEV_HEADER, signInFrom } from './auth.ts';
 import { readConfig } from './config.ts';
 
-/** Only this machine can reach it. The cloud setup will have to open it up. */
-const HOST = '127.0.0.1';
-
 const fail = (why: string): never => { console.error(why); process.exit(1); };
 const settings = (() => { try { return { config: readConfig(process.env), signIn: signInFrom(process.env) }; } catch (e) { return fail((e as Error).message); } })();
-const { config: { databaseUrl, worldId, port, allowedOrigin }, signIn } = settings;
+const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigin }, signIn } = settings;
 
 const db = await openDb(databaseUrl);
 try {
-  const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('game.accounts') is not null as ok`);
+  const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('auth.attempts') is not null as ok`);
   if (!ready.ok) throw new Error('The database is not up to date. Run: npm run db:migrate');
   const [world] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
   if (!world) throw new Error(`There is no world ${worldId}. Make one: npm run tick -- --new --now`);
   if (signIn.development) for (const a of await accountsForFounders(db, worldId)) console.log(`Development sign-in for company "${a.companyId}": ${DEV_HEADER}: ${a.id}`);
 } catch (e) { await db.close(); fail((e as Error).message); }
 
-const app = createApp({ db, worldId, allowedOrigin, resolveAccount: signIn.resolver(db, worldId) });
-const server = serve({ fetch: app.fetch, hostname: HOST, port }, () => console.log(`Listening on http://${HOST}:${port}`));
+const app = createApp({ db, worldId, allowedOrigin, ...signIn.connect(db, worldId), addressOf: (c) => clientAddress(getConnInfo(c).remote.address, c.req.header('x-forwarded-for'), trustedProxies) });
+const server = serve({ fetch: app.fetch, hostname: host, port }, () => console.log(`Listening on http://${host}:${port}`));
 server.on('error', (e: Error) => { void db.close().finally(() => fail(e.message)); });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { server.close(() => { void db.close().then(() => process.exit(0)); }); });

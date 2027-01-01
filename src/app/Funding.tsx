@@ -64,7 +64,7 @@ export function Funding({ s, ui, act, openTax, start, started }: { s: GameState;
         {s.capital && <>
           <Sec title="Bonds held" right={held.length ? money(s.ledger.bondsHeld) : 'lent to others'} />
           <Table cols={[['Borrower', 39], ['Lent', 21], ['Rate', 18], ['Left', 22]]}>
-            {held.map((h) => <Row key={h.id} sel={sel === 'held' + h.id} tap={() => pick('held' + h.id)} head={{ text: h.issuer, sub: `rated ${h.gradeName}` }} cells={[money(h.face), pct(h.couponBp / 10_000), timeLeft(h.weeksLeft)]} />)}
+            {held.map((h) => <Row key={h.id} sel={sel === 'held' + h.id} tap={() => pick('held' + h.id)} head={{ text: E.nameOfId(E.worldOf(s), h.issuer), sub: `rated ${h.gradeName}` }} cells={[money(h.face), pct(h.couponBp / 10_000), timeLeft(h.weeksLeft)]} />)}
             <Row tap={() => { close(); setWin('standing'); }} head={{ text: 'Automatic buying', sub: order ? `from ${pct(order.minCouponBp / 10_000)}, ${GRADE_NAMES[order.worstGrade]} or better` : 'new bonds of others' }} cells={[order ? { text: money(order.spent), sub: `of ${short(order.limit)}` } : '–', '', !order ? 'OFF' : order.limit - order.spent < F.bondLot ? { text: 'USED UP', tone: 'amber' } : { text: 'ON', tone: 'good' }]} />
           </Table>
         </>}
@@ -158,7 +158,7 @@ function OfferPanel({ s, act, offer: o, onClose }: { s: GameState; act: Act; off
 function HeldBondPanel({ s, act, h, onClose }: { s: GameState; act: Act; h: E.HeldBondView; onClose: () => void }) {
   const [n, setN] = useState(h.face / 100), lot = F.bondLot / 100, q = E.heldBondQuote(s, h.id, n * 100);
   return (
-    <Panel title={`Bond of ${h.issuer}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose} foot={<button className="btn go" disabled={!!q.error} onClick={() => doing(act, onClose)(E.sellHeldBond(s, h.id, n * 100))}>SELL {usd(n * 100)} TO INVESTORS</button>}>
+    <Panel title={`Bond of ${E.nameOfId(E.worldOf(s), h.issuer)}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose} foot={<button className="btn go" disabled={!!q.error} onClick={() => doing(act, onClose)(E.sellHeldBond(s, h.id, n * 100))}>SELL {usd(n * 100)} TO INVESTORS</button>}>
       <Ln label="Yearly interest">{rate(h.couponBp / 10_000)}</Ln><Ln label={`It pays, every ${K.ticksPerQuarter} weeks`}>{usd(h.quarterly)}</Ln><Ln label="Paid back in full in">{timeLeft(h.weeksLeft)}</Ln>
       <Ln label="Paid · worth at today's price">{usd(h.cost)} · {usd(h.worth)}</Ln>
       <Stepper label="Amount to sell" note={`steps of ${dollars(lot)}`} value={n} set={setN} step={lot} max={h.face / 100} most={h.face / 100} show={dollars} />

@@ -5,7 +5,7 @@ import type { ProductId } from '../src/data/recipes.ts';
 import { F } from '../src/data/finance.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState, SourcePreview } from '../src/engine/index.ts';
-import { fresh as played } from './orderCases.ts';
+import { fresh as played, QUIET } from './orderCases.ts';
 
 const copy = (s: GameState): GameState => E.cloneWorld(s);
 const saved = (s: GameState): unknown => JSON.parse(JSON.stringify(E.packState(s)));
@@ -87,7 +87,7 @@ describe('the first days', () => {
     const s = E.newGame(1), was = F.aiTakeovers;
     E.build(s, 'M4', 0);
     E.advance(s, 2);
-    const x = s.capital!.listings.find((l) => l.key === 'you')!, sold = Math.floor(x.shares * 0.6);
+    const x = s.capital!.listings.find((l) => l.key === E.keyOf(s))!, sold = Math.floor(x.shares * 0.6);
     x.public = true; x.held.founder -= sold; x.held.pool += sold;
     const buyer = s.rivals!.find((c) => { try { F.aiTakeovers = true; return E.bidRefusal(s, E.keyOf(c)) === null; } finally { F.aiTakeovers = was; } })!;
     F.aiTakeovers = true;
@@ -177,7 +177,7 @@ describe('source now', () => {
     expect(before - allMoney(s)).toBe(out + p.freight);
     expect(s.haul!.early!.paid).toBe(p.freight);
     for (const c of s.rivals!) {
-      const got = offers.filter((o) => o.kind === 'company' && o.from === E.keyOf(c)).reduce((a, o) => a + o.cost - o.freightCost, 0);
+      const got = offers.filter((o) => o.kind === 'company' && o.seller === E.keyOf(c)).reduce((a, o) => a + o.cost - o.freightCost, 0);
       expect(money(c) - sellers.get(E.keyOf(c))!).toBe(got);
       expect(c.early?.revenue ?? 0).toBe(got);
     }
@@ -190,7 +190,7 @@ describe('source now', () => {
     E.sourceNow(s);
     const mine = structuredClone(s.early!.trades), sold = new Map(s.rivals!.filter((c) => c.early).map((c) => [E.keyOf(c), structuredClone(c.early!)]));
     expect(mine.length).toBeGreaterThan(0);
-    for (const t of mine) { expect(t.tick).toBe(s.tick + 1); expect(t.buyer).toBe('you'); expect(t.units).toBeGreaterThan(0); }
+    for (const t of mine) { expect(t.tick).toBe(s.tick + 1); expect(t.buyer).toBe(E.keyOf(s)); expect(t.units).toBeGreaterThan(0); }
     expect(mine.reduce((a, t) => a + t.units, 0)).toBe(units(p, 'M1', 'company'));
     expect([...sold.values()].some((e) => e.pretax !== 0)).toBe(true);
     // Between ticks nothing is taxed yet, so what a company's taxable profit misses of its whole profit is what it misses in a calm week.
@@ -198,7 +198,7 @@ describe('source now', () => {
     E.advanceTick(s); E.advanceTick(calm);
     sound(s);
     expect(s.trades!.slice(0, mine.length)).toEqual(mine);
-    expect(s.trades!.slice(mine.length).some((t) => t.buyer === 'you' && t.product === 'M1')).toBe(false);
+    expect(s.trades!.slice(mine.length).some((t) => t.buyer === E.keyOf(s) && t.product === 'M1')).toBe(false);
     expect(s.flows.M1!.bought).toBe(p.lines.filter((l) => l.product === 'M1').reduce((a, l) => a + l.offers.reduce((b, o) => b + (o.kind === 'import' ? 0 : o.qty), 0), 0));
     expect(s.flows.M1!.imported).toBe(units(p, 'M1', 'import'));
     expect(s.flows.M1!.freightIn ?? 0).toBe(kinds(p, 'M1').reduce((a, o) => a + o.freightCost, 0));
@@ -263,7 +263,7 @@ describe('source now', () => {
     expect(s.early!.trades).toEqual([]);
     // Everybody else gets at least what they would have got.
     E.advanceTick(s); E.advanceTick(calm);
-    const filled = (w: GameState): Record<string, number> => { const out: Record<string, number> = {}; for (const t of w.trades!) if (t.buyer !== 'you' && t.product === 'M1') out[t.buyer] = (out[t.buyer] ?? 0) + t.units; return out; };
+    const filled = (w: GameState): Record<string, number> => { const out: Record<string, number> = {}; for (const t of w.trades!) if (t.buyer !== E.keyOf(w) && t.product === 'M1') out[t.buyer] = (out[t.buyer] ?? 0) + t.units; return out; };
     const a = filled(s), b = filled(calm);
     for (const k of Object.keys(b)) expect(a[k] ?? 0).toBeGreaterThanOrEqual(b[k]);
   });
@@ -294,7 +294,7 @@ describe('source now', () => {
     expect(E.sourceNow(s)).toBeNull();
     expect(E.sourceNow(s)).toMatch(/left for the tick/);
     E.advanceTick(s);
-    expect(s.trades!.some((t) => t.buyer === 'you' && t.product === 'M1')).toBe(true);
+    expect(s.trades!.some((t) => t.buyer === E.keyOf(s) && t.product === 'M1')).toBe(true);
     sound(s);
     // An import that is better value than what companies ask fills the whole order as before, and so does one with nobody else to buy from.
     const dear = ready(mill());
@@ -595,7 +595,7 @@ describe('production after source now', () => {
     expect(E.setSell(s, 'M4', true)).toBeNull();
     E.sourceNow(s);
     expect(s.inv.M4!.qty).toBeGreaterThan(0);
-    expect(E.inputOffers(s.rivals![0], 'M4').some((o) => o.from === 'you')).toBe(false);
+    expect(E.inputOffers(s.rivals![0], 'M4').some((o) => o.seller === E.keyOf(s))).toBe(false);
     E.resetCompany(s);
     expect(s.ahead).toBeUndefined();
     expect(s.inv).toEqual({});
@@ -612,8 +612,8 @@ describe('a takeover between two ticks', () => {
     expect(sold.revenue).toBeGreaterThan(0);
     expect(s.ahead!.length).toBeGreaterThan(0);
     // It stands for another player's company, all of it held by investors, so it is paid for in new shares alone.
-    target.ai!.player = true;
-    target.founder = { ...E.newFounder(), welcomeUntil: 999, sourcedTick: 1 }; target.account = { wipes: 7 };
+    target.kind = 'human';
+    target.founder = { ...E.newFounder('f2'), welcomeUntil: 999, sourcedTick: 1 }; target.account = { wipes: 7 };
     const person = structuredClone([s.founder, s.account]), inputs = structuredClone(target.inv);
     expect(E.startProduction(target).length).toBeGreaterThan(0);
     expect(target.inv).not.toEqual(inputs);
@@ -670,10 +670,10 @@ describe('a complete wipe', () => {
     expect(E.wipeAccount(s, { confirmName: 'Old Works' })).toBeNull();
     sound(s);
     const fresh = E.newGame(1);
-    expect(s.founder).toEqual({ ...fresh.founder!, welcomeUntil: s.tick + K.welcomeTicks, run: { ...fresh.founder!.run, startTick: s.tick } });
+    expect(s.founder).toEqual({ ...fresh.founder!, id: 'f2', replaces: 'f1', welcomeUntil: s.tick + K.welcomeTicks, run: { ...fresh.founder!.run, startTick: s.tick } });
     expect(s.personal).toEqual(fresh.personal);
     expect(s.ledger).toEqual(fresh.ledger);
-    expect(s.companyName).toBe(E.DEFAULT_COMPANY_NAME);
+    expect(s.name).toBe(E.DEFAULT_COMPANY_NAME);
     expect([s.facilities, s.plots, s.surveys, s.inv, s.policy, s.exceptions, E.terminalsOf(s), E.lanesOf(s)]).toEqual([[], [], [], {}, {}, [], [], []]);
     expect(s.history).toEqual([{ ...fresh.history[0], tick: s.tick }]);
     expect(s.account).toEqual({ wipes: 1, lastWipeTick: s.tick });
@@ -687,7 +687,7 @@ describe('a complete wipe', () => {
     expect(s.market).toEqual(before.market);
     expect(s.capital!.listings.every((x) => x.held.personal === 0)).toBe(true);
     expect(s.capital!.bonds.every((b) => b.held.personal === 0)).toBe(true);
-    expect(s.capital!.listings.find((x) => x.key === 'you')).toMatchObject({ public: false, poolCost: 0 });
+    expect(s.capital!.listings.find((x) => x.key === E.keyOf(s))).toMatchObject({ public: false, poolCost: 0 });
     E.advance(s, 8);
     sound(s);
   });
@@ -701,7 +701,7 @@ describe('a complete wipe', () => {
   it('leaves nothing behind of a public company with bonds, holdings, orders, searches and other shareholders', () => {
     const s = played({ args: () => [], listed: true }), book = s.capital!, x = E.listingOf(s)!, quiet = s.rivals![0];
     // What the new markets add: thousandths of shares, bonds the company holds, a standing order, an open offer, shareholders of other realms.
-    expect(E.buyShares(s, 'Quiet Co', 1_234)).toBeNull();
+    expect(E.buyShares(s, QUIET, 1_234)).toBeNull();
     const terms = { face: 200_000_00, termTicks: F.bondTerms[0], couponBp: 0, mode: 'partial' as const };
     expect(E.issueBond(s, { ...terms, couponBp: E.bondQuote(s, terms).floorBp })).toBeNull();
     expect(E.setBondOrder(s, { minCouponBp: 100, worstGrade: 5, minFace: 0, maxFace: 1_000_000_00, maxTerm: F.bondTerms[1], limit: 500_000_00, perIssuer: 200_000_00 })).toBeNull();
@@ -709,7 +709,7 @@ describe('a complete wipe', () => {
     s.surveyLimit = 5;
     sound(s);
     expect([Object.keys(s.bondsOwned!).length, book.offers!.length, s.surveys!.length]).toEqual([1, 1, 1]);
-    expect(book.bonds.some((b) => b.issuer === 'you')).toBe(true);
+    expect(book.bonds.some((b) => b.issuer === E.keyOf(s))).toBe(true);
     expect(s.ledger.surveys).toBeGreaterThan(0);
     const p = E.wipePreview(s), before = copy(s);
     expect(p.windUp.heldBonds).toBeGreaterThan(0);
@@ -721,7 +721,7 @@ describe('a complete wipe', () => {
     expect(E.listingOf(s)).toMatchObject({ public: false, held: { pool: 0, personal: 0 }, poolCost: 0 });
     expect(E.listingOf(s)!.held.others).toBeUndefined();
     expect(book.listings.every((y) => y.held.personal === 0)).toBe(true);
-    expect(book.bonds.map((b) => [b.issuer, b.held.personal, b.held.companies])).toEqual([['Quiet Co', 0, undefined]]);
+    expect(book.bonds.map((b) => [b.issuer, b.held.personal, b.held.companies])).toEqual([[QUIET, 0, undefined]]);
     expect(book.offers).toEqual([]);
     expect([s.bondsOwned, s.bondOrder, s.surveyLimit, s.credit!.missed, s.takeoverLoan, s.early, s.ahead]).toEqual(Array(7).fill(undefined));
     expect(s.surveys).toEqual([]);
@@ -733,11 +733,11 @@ describe('a complete wipe', () => {
     sound(s);
   });
   it('pays another player\'s company its part of the bonds it holds', () => {
-    const s = played({ args: () => [] }), quiet = s.rivals![0], b = s.capital!.bonds.find((x) => x.issuer === 'you')!, part = 50_000_00;
+    const s = played({ args: () => [] }), quiet = s.rivals![0], b = s.capital!.bonds.find((x) => x.issuer === E.keyOf(s))!, part = 50_000_00;
     E.clearHeldBonds(s);
-    quiet.ai!.player = true;
+    quiet.kind = 'human';
     E.post(quiet.ledger, { bondsHeld: part, cash: -part }, quiet.cf, 'investing');
-    b.held.pool -= part; b.poolCost -= part; b.held.companies = { 'Quiet Co': part }; s.capital!.pool.cash += part;
+    b.held.pool -= part; b.poolCost -= part; b.held.companies = { [QUIET]: part }; s.capital!.pool.cash += part;
     quiet.bondsOwned = { [b.id]: { face: part, cost: part } };
     sound(s);
     const cash = quiet.ledger.cash;

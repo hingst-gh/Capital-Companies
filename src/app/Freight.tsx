@@ -170,7 +170,7 @@ export function Freight({ s, act }: { s: GameState; act: (r: string | null) => v
           <thead><tr><th scope="col">Lane</th><th scope="col">Room/wk</th><th scope="col">Fees last wk</th></tr></thead>
           <tbody>{book.lanes.map((l) => {
             const ours = l.owner === E.ownerKey(s);
-            return <tr key={l.id}><th scope="row">{MODE[l.mode]} · {name(l.a)} – {name(l.b)}<br /><span className="tag muted">{ours ? 'ours' : l.owner} · level {l.level}</span></th><td>{kusd(l.level * TRANSPORT.lanes[l.mode].capacityCents)}</td>
+            return <tr key={l.id}><th scope="row">{MODE[l.mode]} · {name(l.a)} – {name(l.b)}<br /><span className="tag muted">{ours ? 'ours' : E.nameOfId(E.worldOf(s), l.owner)} · level {l.level}</span></th><td>{kusd(l.level * TRANSPORT.lanes[l.mode].capacityCents)}</td>
               <td>{ours ? <>{kusd(s.laneFees?.[l.id] ?? 0)} <button className="btn sm" onClick={() => act(E.closeLane(s, l.id))}>CLOSE</button></> : <span className="muted">n/a</span>}</td></tr>;
           })}</tbody>
         </table></div>

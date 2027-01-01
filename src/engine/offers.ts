@@ -12,6 +12,7 @@ import type { Bond, BondOffer, CapitalBook } from './capital.ts';
 import { debtRoom } from './company.ts';
 import { computerRun, keyOf } from './credit.ts';
 import { post } from './ledger.ts';
+import { companiesOf, nameOf, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { badFields } from './validate.ts';
 
@@ -28,7 +29,7 @@ export interface BondStandingOrder {
   spent: number;
 }
 const usd = (cents: number) => `$${Math.floor(cents / 100).toLocaleString('en-US')}`;
-const realmOf = (s: GameState): GameState[] => [s, ...(s.rivals ?? [])];
+const realmOf = (s: GameState): GameState[] => companiesOf(worldOf(s));
 
 // --- who holds what ---------------------------------------------------------------------------
 /** Whether `from` holds bonds of `to`, directly or through companies whose bonds it holds. */
@@ -140,7 +141,7 @@ export function settleOffers(s: GameState, tick: number): void {
         (b.held.companies ??= {})[keyOf(c)] = face;
         (c.bondsOwned ??= {})[b.id] = { face, cost: face };
         c.bondOrder!.spent += face;
-        if (!c.ai) c.exceptions.push({ level: 'info', role: 'CFO', amount: face, text: `Bought a bond of ${o.issuer}`, note: `Your standing order took ${usd(face)} at ${(o.couponBp / 100).toFixed(2)}% a year.` });
+        if (!c.ai) c.exceptions.push({ level: 'info', role: 'CFO', amount: face, text: `Bought a bond of ${nameOf(issuer)}`, note: `Your standing order took ${usd(face)} at ${(o.couponBp / 100).toFixed(2)}% a year.` });
       }
       o.face -= total;
       if (o.face === 0) book.offers.splice(book.offers.indexOf(o), 1);

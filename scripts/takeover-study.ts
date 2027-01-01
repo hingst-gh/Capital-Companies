@@ -21,11 +21,11 @@ import { runBot, strategies } from '../src/engine/bots.ts';
 import { buyShares } from '../src/engine/brokerage.ts';
 import { ensureCapital } from '../src/engine/capital.ts';
 import { automationOf, complexity, estimate, featureFits, featureSlots, founderNetWorth, netPpe, normalMachines } from '../src/engine/company.ts';
-import { yearEbit } from '../src/engine/credit.ts';
+import { keyOf, yearEbit } from '../src/engine/credit.ts';
 import { shelfStockCost } from '../src/engine/economy.ts';
 import { equity, netIncome, post } from '../src/engine/ledger.ts';
 import { isCrop, isExtraction } from '../src/engine/physical.ts';
-import { cloneWorld } from '../src/engine/realm.ts';
+import { cloneWorld, computersOf, nameOf } from '../src/engine/realm.ts';
 import { averageMid, fairValue, listingOf } from '../src/engine/shares.ts';
 import { SPANS } from '../src/engine/skills.ts';
 import { wholeLine } from '../src/engine/paying.ts';
@@ -59,7 +59,7 @@ function pair(seed: number): [GameState, GameState] {
 const returnOf = (c: GameState): number => (yearEbit(c) * (1 - K.corpTaxRate)) / (netPpe(c) + c.ledger.inventory);
 
 /** What the takeover rule makes of a company on its own books: the higher of its value today and its 12-week average. */
-const ownListing = (c: GameState) => c.capital!.listings.find((x) => x.key === 'you')!;
+const ownListing = (c: GameState) => c.capital!.listings.find((x) => x.key === keyOf(c))!;
 const averageOf = (c: GameState): number => Math.round(averageMid(ownListing(c)) * (ownListing(c).shares / SHARE));
 const marketOf = (c: GameState): number => Math.max(ownListing(c).fair, averageOf(c));
 /** Sells the building that is estimated to earn least on its cost, one after another, until the load fits. */
@@ -75,12 +75,12 @@ function trim(s: GameState): void {
 function moveIn(s: GameState, from: GameState, k: number): GameState {
   const t = cloneWorld(from), c = blankCompany(s, NAME, 'AGRICULTURE_FOOD');
   Object.assign(c, { ledger: t.ledger, cf: t.cf, facilities: t.facilities, nextFacilityId: t.nextFacilityId, inv: t.inv, invAt: t.invAt, policy: t.policy, flows: t.flows, tax: t.tax, taxLoan: t.taxLoan, history: t.history, credit: t.credit, brand: t.brand, wip: t.wip, lastLocal: t.lastLocal });
-  if (t.ledger.land || t.haul?.lanes.some((d) => d.owner === 'you')) throw new Error('the target must rent its land and own no lanes');
-  c.ai!.player = true;
+  if (t.ledger.land || t.haul?.lanes.some((d) => d.owner === keyOf(t))) throw new Error('the target must rent its land and own no lanes');
+  c.kind = 'human';
   s.rivals!.push(c);
   ensureCapital(s);
   // Its price follows its earnings on record, so a record is written that gives the price wanted.
-  const x = listingOf(s, NAME)!, op = netPpe(c) + c.ledger.inventory, want = (k || marketOf(from) / equity(c.ledger)) * equity(c.ledger);
+  const x = listingOf(s, keyOf(c))!, op = netPpe(c) + c.ledger.inventory, want = (k || marketOf(from) / equity(c.ledger)) * equity(c.ledger);
   let lo = -op, hi = op;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
@@ -94,12 +94,12 @@ function moveIn(s: GameState, from: GameState, k: number): GameState {
 }
 /** Buys half of the target a tenth a week, with the price settling in between, then the share that sets off the takeover. No time passes. */
 function buyStake(s: GameState): void {
-  const x = listingOf(s, NAME)!, half = Math.floor(x.shares / 2);
+  const target = computersOf(s).find((c) => nameOf(c) === NAME)!, x = listingOf(s, keyOf(target))!, half = Math.floor(x.shares / 2);
   while (x.held.personal <= half) {
     delete x.bought;
-    const n = Math.min(Math.floor(F.buyPerTick * x.shares), half - x.held.personal) || 1, wrong = buyShares(s, NAME, n, { confirmTakeover: true, ...wholeLine(s) });
+    const n = Math.min(Math.floor(F.buyPerTick * x.shares), half - x.held.personal) || 1, wrong = buyShares(s, keyOf(target), n, { confirmTakeover: true, ...wholeLine(s) });
     if (wrong) throw new Error(wrong);
-    if (!s.rivals!.some((c) => c.ai!.name === NAME)) return;
+    if (!computersOf(s).includes(target)) return;
     x.pressure *= 1 - F.pressureDecay;
   }
 }

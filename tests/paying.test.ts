@@ -20,6 +20,8 @@ const setCash = (s: GameState, cash: number): void => { const d = cash - s.ledge
 const at = (s: GameState, id: ProductId): number => s.facilities.find((f) => f.recipe === id)!.id;
 const said = (cents: number): string => `$${Math.ceil(cents / 100).toLocaleString('en-US')}`;
 
+/** The id of the other company. */
+const QUIET = 'c2';
 /** A founder with buildings, a terminal, a find, a bond and half of another player's company, in a realm of two. */
 function makeWorld(): GameState {
   const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 30_000_000_00, spans: 200 }), c = E.blankCompany(s, 'Quiet Co', 'MANUFACTURING_LOGISTICS');
@@ -31,12 +33,12 @@ function makeWorld(): GameState {
   for (const id of ['F18', 'M1', 'M17', 'M28'] as const) expect(E.build(s, id, 0, { tenure: 'buy' })).toBeNull();
   for (const f of s.facilities) if (f.machines) E.setMachineWant(s, f.id, Math.min(2, E.machineRoom(f)));
   // Another player's: a computer-run company cannot be taken over. Its founder holds a part, which a takeover pays for in cash.
-  c.ai!.player = true;
-  const x = E.listingOf(s, 'Quiet Co')!, theirs = Math.floor(x.shares * 0.3);
+  c.kind = 'human';
+  const x = E.listingOf(s, QUIET)!, theirs = Math.floor(x.shares * 0.3);
   x.held.pool -= theirs; x.held.founder += theirs;
   while (s.tick < 112 || x.held.personal < Math.floor(x.shares / 2)) {
     const n = Math.min(E.roomThisWeek(s, x), Math.floor(x.shares / 2) - x.held.personal);
-    if (n > 0) expect(E.buyShares(s, 'Quiet Co', n)).toBeNull();
+    if (n > 0) expect(E.buyShares(s, QUIET, n)).toBeNull();
     good(1);
   }
   s.credit = { ...s.credit!, grade: 3, provisional: false };
@@ -60,7 +62,7 @@ const ORDERS: Record<string, (s: GameState, o?: Paying) => string | null> = {
   automate: (s, o) => E.automate(s, at(s, 'M17'), o),
   prospect: (s, o) => E.prospect(s, at(s, 'M1'), undefined, o),
   buyPlot: (s, o) => E.buyPlot(s, 0, 'downtown', 5, 'buy', o),
-  buyOffer: (s, o) => E.buyOffer(s, 1, s.rivals![0].plots![0].id, o),
+  buyOffer: (s, o) => E.buyOffer(s, s.rivals![0].plots![0].offerId!, o),
   surveyLand: (s, o) => E.surveyLand(s, 0, 'M1', 2, o),
   reviewSurvey: (s, o) => E.reviewSurvey(s, E.surveyFinds(s).map((x) => ({ id: x.id, tenure: 'buy' })), o),
   takeListed: (s, o) => E.takeListed(s, s.listed![0].id, 'buy', o),
@@ -70,7 +72,7 @@ const ORDERS: Record<string, (s: GameState, o?: Paying) => string | null> = {
   payTaxes: (s, o) => { if (!s.ledger.taxesDuePriorYear) throw new Error('no tax to pay'); return E.payTaxes(s, o); },
   callBond: (s, o) => E.callBond(s, E.bondsOf(s)[0].id, o),
   buyback: (s, o) => E.buyback(s, 1000 * SHARE, 0.2, o),
-  buyShares: (s, o) => E.buyShares(s, 'Quiet Co', 2, { confirmTakeover: true, ...o }),
+  buyShares: (s, o) => E.buyShares(s, QUIET, 2, { confirmTakeover: true, ...o }),
 };
 const start = (name: string): GameState => {
   const s = copy(world);
@@ -188,10 +190,10 @@ describe('what a player buys at once', () => {
     const find = s.listed![0].id;
     expect(E.listedRefusal(s, find, 'buy')).toMatch(/^Short/);
     expect(E.listedRefusal(s, find, 'buy', { credit: land })).toBeNull();
-    const shop = start('buyOffer'), offer = shop.rivals![0].plots![0].id;
+    const shop = start('buyOffer'), offer = shop.rivals![0].plots![0].offerId!;
     setCash(shop, 10_00);
-    expect(E.offerRefusal(shop, 1, offer)).toMatch(/^Short/);
-    expect(E.offerRefusal(shop, 1, offer, { credit: 40_000_00 })).toBeNull();
+    expect(E.offerRefusal(shop, offer)).toMatch(/^Short/);
+    expect(E.offerRefusal(shop, offer, { credit: 40_000_00 })).toBeNull();
     const own = start('buyback');
     setCash(own, 10_00);
     const tender = E.tenderPreview(own, 10 * SHARE, 0.2);
@@ -201,10 +203,10 @@ describe('what a player buys at once', () => {
     expect([call.cashShort, call.fromCredit]).toEqual([call.total - 10_00, 0]);
     expect(call.refusal).toMatch(/^Short/);
     expect(E.bondCallPreview(s, id, { credit: call.cashShort })).toMatchObject({ refusal: null, fromCredit: call.cashShort });
-    const t = E.shareOrderPreview(s, 'Quiet Co', 2, 'buy').takeover!;
+    const t = E.shareOrderPreview(s, QUIET, 2, 'buy').takeover!;
     expect(t.cashShort).toBe(t.fromCredit + t.loan);
-    expect(E.buyShares(copy(s), 'Quiet Co', 2, { confirmTakeover: true })).toMatch(/^Short/);
-    expect(E.buyShares(s, 'Quiet Co', 2, { confirmTakeover: true, credit: t.fromCredit })).toBeNull();
+    expect(E.buyShares(copy(s), QUIET, 2, { confirmTakeover: true })).toMatch(/^Short/);
+    expect(E.buyShares(s, QUIET, 2, { confirmTakeover: true, credit: t.fromCredit })).toBeNull();
     // Nobody lends to a company in default.
     s.credit!.grade = 7;
     expect(E.canIssueBond(s)).toBe(false);
@@ -332,7 +334,7 @@ describe('the setting', () => {
     expect(E.resetCompany(s)).toBeNull();
     expect([s.autoCredit, s.creditWeek]).toEqual([700_00, undefined]);
     const old = E.newGame(1);
-    old.schema = 6;
+    old.schema = 7;
     expect(E.upgradeSave(old).schema).toBe(E.SAVE_SCHEMA);
     expect(old.autoCredit).toBeUndefined();
   });

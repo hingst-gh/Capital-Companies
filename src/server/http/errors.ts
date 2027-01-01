@@ -2,9 +2,9 @@
 import type { RefusalCode } from '../../db/orders.ts';
 
 export type ErrorCode =
-  | RefusalCode | 'bad_request' | 'bad_json' | 'not_json' | 'body_too_large' | 'not_signed_in' | 'no_company' | 'origin_not_allowed' | 'not_found' | 'too_many_requests' | 'world_not_ready' | 'internal';
+  | RefusalCode | 'bad_request' | 'bad_json' | 'not_json' | 'body_too_large' | 'not_signed_in' | 'bad_email' | 'wrong_code' | 'no_company' | 'origin_not_allowed' | 'not_found' | 'too_many_requests' | 'world_not_ready' | 'internal';
 export const STATUS = {
-  bad_request: 400, bad_json: 400, unknown_order: 400, bad_client_id: 400, bad_arguments: 400, order_too_long: 400,
+  bad_request: 400, bad_json: 400, unknown_order: 400, bad_client_id: 400, bad_arguments: 400, order_too_long: 400, bad_email: 400, wrong_code: 400,
   not_signed_in: 401, not_your_company: 403, origin_not_allowed: 403, not_found: 404, order_not_found: 404,
   no_company: 409, client_id_taken: 409, too_many_waiting: 409, week_closed: 409, order_settled: 409, market_paused: 409,
   body_too_large: 413, not_json: 415, order_refused: 422, order_failed: 422, too_many_requests: 429, internal: 500, world_not_ready: 503,

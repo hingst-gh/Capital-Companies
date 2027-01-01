@@ -8,7 +8,7 @@ import type { BondView } from './bonds.ts';
 import { computerRun, debtOf, keyOf, ratingOf } from './credit.ts';
 import type { Grade } from '../data/finance.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, weeklyWages } from './company.ts';
-import { cloneWorld } from './realm.ts';
+import { cloneWorld, nameOf } from './realm.ts';
 import type { Listing } from './capital.ts';
 import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, fillPurchase, forSale, issueOnDemand, listingOf, perShare, reprice, sharesText } from './shares.ts';
 import { takeOver, takeoverRefusal } from './takeover.ts';
@@ -242,7 +242,7 @@ export function shareView(s: GameState, key: string): ShareView | null {
   const fair = fairValue(c), mid = perShare(fair, x.shares) * (1 + x.pressure), was = x.history.find((h) => h.tick >= s.tick - 48 && h.tick < s.tick)?.mid;
   const mine = c === s ? x.held.founder : x.held.personal, capRoom = c === s ? null : ownershipRoom(s, x), sale = forSale(c, x);
   return {
-    key, name: key === 'you' ? 'Your company' : key, public: x.public, gradeName: ratingOf(s, key)!.name, shares: x.shares, fair, mid,
+    key, name: c === s ? 'Your company' : nameOf(c), public: x.public, gradeName: ratingOf(s, key)!.name, shares: x.shares, fair, mid,
     bid: mid * (1 - F.shareHalfSpread), ask: mid * (1 + F.shareHalfSpread), mine, pool: x.held.pool, fresh: sale.fresh,
     roomToBuy: c === s ? 0 : Math.min(sale.pool + sale.fresh, roomThisWeek(s, x), capRoom ?? Infinity), capRoom, yearChange: was ? mid / was - 1 : null, dividendYield: fair > 0 ? dividendsOfYear(c) / fair : null, worthless: equityValue(c) <= 0,
   };

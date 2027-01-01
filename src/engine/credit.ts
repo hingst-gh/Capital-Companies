@@ -8,6 +8,7 @@ import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCe
 import type { Grade } from '../data/finance.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
+import { companyById, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { trailing } from './statements.ts';
 
@@ -40,10 +41,10 @@ export interface CreditFile {
   history: { tick: number; grade: Grade; taxOwed: number }[];
 }
 
-/** A company's name in the capital books: 'you' for the player. The same value the freight lanes use. */
-export const keyOf = (c: GameState): string => c.ai?.name ?? 'you';
+/** What a company is called in every book and record: its id. For people to read there is `nameOf`. */
+export const keyOf = (c: GameState): string => c.id;
 /** Whether the computer owns and runs this company, not a player. */
-export const computerRun = (c: GameState): boolean => !!c.ai && !c.ai.player;
+export const computerRun = (c: GameState): boolean => c.kind === 'computer';
 
 export function newCreditFile(tick: number): CreditFile {
   return {
@@ -200,7 +201,7 @@ export function rerate(s: GameState, tick: number): void {
 export interface RatingView { key: string; grade: Grade; name: string; provisional: boolean }
 /** The published rating of a company in the realm, by its key. */
 export function ratingOf(s: GameState, key = keyOf(s)): RatingView | null {
-  const c = [s, ...(s.rivals ?? [])].find((x) => keyOf(x) === key);
+  const c = companyById(worldOf(s), key);
   if (!c) return null;
   const grade = c.credit?.grade ?? BBB;
   return { key, grade, name: GRADE_NAMES[grade], provisional: c.credit?.provisional ?? true };

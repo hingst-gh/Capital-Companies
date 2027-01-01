@@ -530,6 +530,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
 - [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
 - [x] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures (`weeksBetweenWipes` of the `wipe` preview)
+- [x] Server, for the desktop pages: `market.products[].cityRange` and `GET /me/statements` (earlier closed periods of our own books)
+- [x] Previews: money in whole cents, and the limit on a bond by name (`bondIssue.limit`, `limitRoom`); the older waiting fields are gone from `/me`
+- [ ] `boughtShare`: needs a count of units bought of each product a month, kept at each close
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
@@ -580,6 +583,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ### Desktop layout of the live app (2027-01-01)
 - [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
+- [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
+- [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
 - [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)

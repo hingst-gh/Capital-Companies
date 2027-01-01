@@ -5,6 +5,7 @@ import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { Join } from './door/Join.tsx';
+import { Landing } from './door/Landing.tsx';
 import { backFromGoogle } from './door/auth.ts';
 import { GOOGLE_FAILED, LINK_FAILED, LINK_MISMATCH } from './door/rules.ts';
 import { Changing } from './controls.tsx';
@@ -38,8 +39,8 @@ import type { Acts, FundingWindow } from './window.tsx';
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
 const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'You were let in, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
 
-/** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. */
-export function App({ client, store, firstAccount, devAlways }: { client: Client; store: Store; firstAccount: string; devAlways: boolean }) {
+/** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. `straightIn`: SIGN IN asks nothing, for the preview with sample data. */
+export function App({ client, store, firstAccount, devAlways, straightIn = false }: { client: Client; store: Store; firstAccount: string; devAlways: boolean; straightIn?: boolean }) {
   const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]), sender = useMemo(() => createSender(store.send), [store]);
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [said, sayToast] = useState({ text: '' }), toast = said.text, [asked, setAsked] = useState<FundingWindow | null>(null), [at, setAt] = useState<Place | null>(null);
@@ -74,12 +75,14 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   }, [s]);
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
 
-  const go = (to: Place) => { setAt(to); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };
+  /** `trip` makes a screen that is open already start over at the new place: the desk leads there from every page. */
+  const [trip, setTrip] = useState(0), go = (to: Place) => { setAt(to); setTrip((n) => n + 1); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const wide = useDesktop(); useKeys(wide);
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
   if (offer) return <div className="app live"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
+  if (s.phase === 'signedOut' && straightIn) return <div className="app live"><Landing client={client} enter={() => enter(null)} /></div>;
   if (s.phase === 'signedOut') return <div className="app live"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
   if (s.phase === 'noCompany' || s.phase === 'joining') {
     return (
@@ -116,11 +119,11 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
           : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} open={(e) => go(placeOf(v, e))} openSite={(site) => go({ site })} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} product={at && 'product' in at ? at.product : null} />
-          : tab === 'ops' ? <Ops v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
+          : tab === 'ops' ? <Ops key={trip} v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} start={at && 'me' in at ? 'WEALTH' : undefined} openCompany={open} />}</WithCompany>
-          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
+          : <Fin key={trip} v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
       </Acting></Changing>
-      {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} />}
+      {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} open={(e) => go(placeOf(v, e))} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
       {!wide && tabs}

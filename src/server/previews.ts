@@ -43,6 +43,9 @@ const about = <T extends PreviewType>(refers: Record<string, Kind>, type: T): T 
 const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 1000 ? null : 'Enter a whole number of levels'), city: Check = (x, c) => badCity(c, x);
 /** What a purchase needs beyond cash, and what there is to cover it. */
 const fundsOf = (v: E.Funds) => pick(v, 'cashShort', 'creditAvailable', 'canIssueBond');
+/** Money that the engine reckons in parts of a cent, in whole cents. Money goes out of a preview no other way: a test looks for parts of a cent in all of them. */
+const cents = (n: number | null | undefined): number | null => num(typeof n === 'number' ? Math.round(n) : n);
+const pickCents = <T extends object, K extends { [F in keyof T]-?: T[F] extends number ? F : never }[keyof T]>(from: T, ...keys: K[]): Pick<T, K> => Object.fromEntries(keys.map((k) => [k, cents(from[k] as number)])) as Pick<T, K>;
 const terms = (v: E.LandQuote) => pick(v, 'units', 'price', 'cost', 'rent', 'weekly');
 
 /** The company with plenty of cash, so that an order it cannot pay yet can still be tried out. */
@@ -70,8 +73,8 @@ function complexityAfter(c: GameState, order: (x: GameState) => string | null, b
 
 // --- buildings and land -------------------------------------------------------------------------
 const estimateOf = (e: E.Estimate) => ({
-  ...pick(e, 'capex', 'machines', 'machineQ', 'landUnits', 'district', 'tenure', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax', 'roic', 'demandLimited'),
-  stock: num(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  ...pick(e, 'machineQ', 'landUnits', 'district', 'tenure', 'roic', 'demandLimited'), ...pickCents(e, 'capex', 'machines', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax'),
+  stock: cents(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: cents(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
   /** How many weeks a new one takes to gain its customers; not there for what sells in full at once. */ ...(e.opening ? { opening: pick(e.opening, 'weeks') } : {}),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
@@ -139,20 +142,20 @@ const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, t
     const under = wrong === null ? E.terminalsOf(x).find((t) => t.kind === kind && t.city === where)?.land : undefined;
     if (plot && under) { land = E.plotShortfall(c, plot, q.landUnits, q.tenure); rent = E.weeklyRent(under.rented, under.rent); }
   }
-  const week = (x: number): number | null => (q.error ? null : num(x)), cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
+  const week = (x: number): number | null => (q.error ? null : cents(x)), part = (x: number): number | null => (q.error ? null : num(x)), cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
   return {
-    refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: num(cost), works: num(q.works), land: num(land), rent: num(rent), ...pick(q, 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom'),
-    use: week(q.use), fee: week(q.fee), wages: week(q.wages), otherCosts: week(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead), profit: week(q.afterTax), roic: week(q.roic),
+    refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: cents(cost), works: cents(q.works), land: cents(land), rent: cents(rent), ...pick(q, 'landUnits', 'crew'), ...pickCents(q, 'capacity', 'traffic', 'publicRoom', 'companyRoom'),
+    use: part(q.use), fee: week(q.fee), wages: week(q.wages), otherCosts: week(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead), profit: week(q.afterTax), roic: part(q.roic),
   };
 };
 /** `traffic` is what this lane's traffic would pay in fees a week. */
 const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying = {}) => {
   const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.cloneWorld(c), mode, a, b, opts);
-  return { refusal, ...fundsOf(E.payCheck(c, q.cost)), ...pick(q, 'km', 'cost', 'capacity', 'traffic', 'reach', 'room', 'priceRatio') };
+  return { refusal, ...fundsOf(E.payCheck(c, q.cost)), ...pick(q, 'km', 'priceRatio'), ...pickCents(q, 'cost', 'capacity', 'traffic', 'reach', 'room') };
 };
 
 // --- money --------------------------------------------------------------------------------------
-const dividend = (c: GameState, amount: number) => pick(E.dividendPreview(c, amount), 'amount', 'refusal', 'toFounder', 'outside', 'perShare', 'companyCashAfter', 'ownCashAfter', 'most', 'limit');
+const dividend = (c: GameState, amount: number) => { const v = E.dividendPreview(c, amount); return { ...pick(v, 'amount', 'refusal', 'toFounder', 'outside', 'companyCashAfter', 'ownCashAfter', 'most', 'limit'), ...pickCents(v, 'perShare') }; };
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
 /** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
 const payTaxes = (c: GameState, opts: E.Paying = {}) => {
@@ -161,25 +164,27 @@ const payTaxes = (c: GameState, opts: E.Paying = {}) => {
 };
 const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter', 'accepted', 'interestSaved');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
-  const v = E.bondIssuePreview(c, amount, years, coupon, mode);
+  const v = E.bondIssuePreview(c, amount, years, coupon, mode), q = E.bondQuote(c, v.order);
   return {
+    /** The limit that `why` is about, and the face in cents it leaves room for: `demand` (what investors hold of one company), `debtCap` (what the rating allows), `poolWeek` (their money for the week) or `poolShare` (their part in one issue). */
+    limit: q.binding, limitRoom: cents(q.limits[q.binding]),
     order: pick(v.order, 'face', 'termTicks', 'couponBp', 'mode'), repaidOn: pick(v.repaidOn, 'year', 'month', 'week'),
     ...pick(v, 'refusal', 'leastCoupon', 'mostCoupon', 'canTake', 'buys', 'soldInFull', 'why', 'sells', 'fee', 'cash', 'perPayment', 'perYear', 'paymentWeeks', 'repaidTick', 'debtBefore', 'debtAfter', 'debtCapAfter', 'creditBefore', 'creditAfter', 'scoreBefore', 'scoreAfter', 'grade', 'nextWithout', 'nextWith', 'gradeFloor'),
   };
 };
 const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
 const heldBondSale = (c: GameState, id: number, face: number) => { const q = E.heldBondQuote(c, id, face); return { refusal: q.error, cash: num(q.cash), companyCashAfter: num(c.ledger.cash + q.cash) }; };
-const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pick(q, 'price', 'cash', 'fee', 'founderAfter', 'most', 'controlAtRisk', 'warning') });
+const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pickCents(q, 'price', 'cash', 'fee'), ...pick(q, 'founderAfter', 'most', 'controlAtRisk', 'warning') });
 /** All shares there are once `more` have been added. Null for a company without a listing. */
 const sharesAfter = (c: GameState, more: number) => { const x = E.listingOf(c); return { sharesAfter: x?.public ? num(x.shares + more) : null }; };
 const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), ...sharesAfter(c, n), companyCashAfter: num(q.companyCashAfter) }; };
 const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ...sharesAfter(c, 0), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'offered', 'taken', 'companyCashAfter'), ...pickCents(q, 'market') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
     refusal: v.error, gates: v.gates.map((g) => pick(g, 'id', 'ok', 'text')),
-    ...pick(v, 'fair', 'shares', 'price', 'discount', 'float', 'companyGross', 'founderGross', 'fee', 'companyNet', 'founderNet', 'founderAfter', 'leastNew', 'mostNew', 'poolLeft', 'keepNew', 'controlAtRisk', 'warning', 'quarters'),
+    ...pickCents(v, 'fair', 'price', 'companyGross', 'founderGross', 'fee', 'companyNet', 'founderNet', 'poolLeft'), ...pick(v, 'shares', 'discount', 'float', 'founderAfter', 'leastNew', 'mostNew', 'keepNew', 'controlAtRisk', 'warning', 'quarters'),
   };
 };
 
@@ -194,7 +199,7 @@ function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Pa
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
   return {
-    ...pick(v, 'key', 'name', 'side', 'shares', 'cash', 'average', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'),
+    ...pick(v, 'key', 'name', 'side', 'shares', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
     takeover: t && pick(t, 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'newForYou', 'newForOthers', 'lists', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
   };

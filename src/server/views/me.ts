@@ -176,13 +176,12 @@ function shelfView(c: GameState, id: ProductId) {
     markup: num(set ?? (basis > 0 && (own || cost > 0) ? Math.round((E.shelfUnitPrice(c, id) / basis - 1) * 100) / 100 : null)),
   };
 }
-/** `staged` has what waits to be published: the fields called `pending`, which the live app still reads. Everything else is as it is in `c`. */
-function productsView(c: GameState, staged: GameState) {
+function productsView(c: GameState) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
   for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
   const view = (id: ProductId) => {
-    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), wait = E.policyOf(staged, id), q = h?.quality ?? K.marketQuality;
+    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), q = h?.quality ?? K.marketQuality;
     const made = c.facilities.filter((f) => f.recipe === id), city = made[0]?.city ?? 0, going = isConsumerProduct(id) ? E.shelfGoing(c, id) * E.qualityMult(id, q) : null;
     return {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
@@ -192,8 +191,8 @@ function productsView(c: GameState, staged: GameState) {
       shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
       ask: made.length && !isStore(id) ? askView(c, id) : null, shelf: shelves.has(id) ? shelfView(c, id) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
       settings: {
-        ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'), ...pick(wait, 'pendingAskOffset', 'pendingAskPrice'),
-        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset), pendingRetail: wait.pendingRetail ? pick(wait.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
+        ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'),
+        cityOffset: byCity(p.cityOffset),
       },
       sales: (c.salesLog?.[id] ?? []).map((w) => pick(w, 'tick', 'offset', 'price', 'market', 'made', 'sold', 'cost')),
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },
@@ -417,8 +416,8 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
  * A player's own company and purse. `c` may be the copy that `stagedView` gives, with the waiting orders carried out; `published` is then
  * the company as it stands in the published week, which tells what the player already knows.
  */
-/** `staged`: the company with the settings that wait carried out as well, when `company` has them as they are in force and `settings` says what waits. */
-export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null, staged: GameState = company, settings: readonly WaitingSetting[] = [], /** For a company that stands still: the week it runs in next. */ next = published.tick + 1) {
+/** `settings` says what waits to change a setting; `company` then has the settings as they are in force. */
+export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null, settings: readonly WaitingSetting[] = [], /** For a company that stands still: the week it runs in next. */ next = published.tick + 1) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
@@ -438,7 +437,7 @@ export function meView(company: GameState, published: GameState = company, rejoi
     money: moneyView(c),
     quickStart: quickStartView(E.cloneWorld(published)),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
-    products: productsView(c, staged === company ? c : E.cloneWorld(staged)),
+    products: productsView(c),
     buying: buyingView(c),
     stock: stockView(c),
     land: landView(c, E.cloneWorld(published)),

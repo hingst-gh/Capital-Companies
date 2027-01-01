@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import type { Rolldown } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
+import { ONLY } from '../src/live/sample/client.ts';
+import type { World } from '../src/live/sample/client.ts';
 import { noEngine, offLimits } from '../vite.live.config.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), read = (path: string): string => readFileSync(ROOT + path, 'utf8');
@@ -14,12 +16,20 @@ const TELLTALES: [file: string, text: string][] = [
   ['src/data/finance.ts', 'heldBondShare'], ['src/data/finance.ts', 'capMultipleMax'], ['src/data/labor.ts', 'hoursPerUnit'], ['src/engine/survey.ts', 'A survey is under way'],
 ];
 
+/** What only the preview with sample data holds: its tag, its refusal, its company. */
+const SAMPLE = ['SAMPLE DATA', ONLY, (JSON.parse(read('src/live/sample/data/world.json')) as World).me.view.me.company.name];
+/** The files of a build. */
+async function made(mode?: string): Promise<string[]> {
+  vi.stubEnv('NODE_ENV', 'production');
+  const out = await build({ root: ROOT, mode, configFile: ROOT + 'vite.live.config.ts', logLevel: 'error', build: { write: false } }).finally(() => vi.unstubAllEnvs());
+  return (out as Rolldown.RolldownOutput).output.map((f) => (f.type === 'chunk' ? f.code : String(f.source)));
+}
+
 describe('the live build', () => {
   it('holds nothing of the engine or its tuning', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    const out = await build({ root: ROOT, configFile: ROOT + 'vite.live.config.ts', logLevel: 'error', build: { write: false } }).finally(() => vi.unstubAllEnvs());
-    const text = (out as Rolldown.RolldownOutput).output.map((f) => (f.type === 'chunk' ? f.code : String(f.source))).join('\n');
+    const text = (await made()).join('\n');
     expect(text).toContain('orders close in');
+    for (const tale of SAMPLE) expect(text, tale).not.toContain(tale);
     for (const [file, tale] of TELLTALES) {
       expect(read(file), `${tale} is no longer in ${file}: pick another`).toContain(tale);
       expect(text, tale).not.toContain(tale);
@@ -27,6 +37,15 @@ describe('the live build', () => {
     // A table of bare numbers has no names to look for, so two of its lines stand in for it.
     const [, a, b] = /\bC2: (-?[\d.]+),\s+C3: (-?[\d.]+)/.exec(read('src/data/rivalReturns.ts'))!, small = (x: string): string => x.replace(/^(-?)0\./, '$10?\\.');
     expect(text).not.toMatch(new RegExp(`C2:\\s*${small(a)},\\s*C3:\\s*${small(b)}`));
+  });
+
+  it('is another one with the sample data, a single page that holds nothing of the engine either', async () => {
+    const files = await made('sample');
+    expect(files).toHaveLength(1);
+    for (const tale of SAMPLE) expect(files[0].includes(tale), tale).toBe(true);
+    // Some of these names are also those of figures that a player is sent.
+    const served = ['world', 'statements', 'previews'].map((name) => read(`src/live/sample/data/${name}.json`)).join(), absent = TELLTALES.filter(([, tale]) => !served.includes(tale));
+    for (const [, tale] of absent) expect(files[0].includes(tale), tale).toBe(false);
   });
 
   it('stops at a file of the engine, its tuning, the server or the database', async () => {

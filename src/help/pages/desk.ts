@@ -9,7 +9,7 @@ const WAITS: HelpStep = { id: 'desk-waiting', title: 'Waiting orders', at: ['.de
   why: 'Tap CANCEL to take an order back before the week closes. Nothing is paid for an order that is taken back.' };
 const NEEDS: HelpStep = { id: 'desk-needs', title: 'Needs you', at: ['.desk .needs'], only: 'live',
   what: 'The exceptions of BRIEF in short, worst first, each with the officer who reports it.',
-  why: 'The lines are there to read, so that they stay in sight on every page. BRIEF has the explanation of each.' };
+  why: 'Tap a line to go straight to the place where it can be put right, from any page. BRIEF has the explanation of each.' };
 const PAST: HelpStep = { id: 'desk-done', title: 'Done with', at: ['.desk .past'], only: 'live',
   what: 'Your latest orders that are settled, and what came of each.',
   why: 'There is nothing to tap. A line in amber was refused, and says why, so that it can be ordered again in another way.' };

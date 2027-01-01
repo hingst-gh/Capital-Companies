@@ -241,12 +241,18 @@ describe('the consequences, from the real previews', () => {
     const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
     expect(p.refusal).toBeNull(); expect(text(items)).toMatch(/sold when the next week starts: to household savings first, then to other players/);
     expect([line(items, 'Cash the company gets'), line(items, 'Selling fee'), line(items, 'Household savings can take')]).toEqual([usd(p.cash), usd(-p.fee), usd(p.canTake)]); expect(line(items, 'Debt afterwards')).toBe(`${usd(p.debtAfter)} of ${usd(p.debtCapAfter)} allowed`);
-    // Past what the rating allows it cannot be offered. What household savings leave, other companies may still buy.
-    const none = { ...p, sells: 0, buys: 0, soldInFull: false, why: 'Investors have no more money for new issues this week.' }, past = { ...none, debtAfter: p.debtCapAfter + 1_00 };
-    for (const x of [p, none, { ...past, refusal: 'No' }, { ...p, debtAfter: p.debtCapAfter }]) expect(C.bondIssueMissing(x)).toBeNull(); expect(C.bondIssueMissing(past)).toMatch(/^The company owes .* and its rating allows/);
-    expect(C.bondIssueLines(none, false)).toContainEqual({ note: 'Household savings would take none of this.', text: "It sells only if other companies' automatic bond orders buy it." }); expect(text(C.bondIssueLines(none, false))).not.toContain('Other players may buy the rest');
-    expect(text(C.bondIssueLines({ ...none, buys: 50_000_00 }, false))).toContain('take only $50,000 of this'); for (const x of [p, past]) expect(text(C.bondIssueLines(x, false))).not.toContain('It sells only if');
+    // What household savings leave, other companies may still buy.
+    const none = { ...p, sells: 0, buys: 0, soldInFull: false, why: 'Investors have no more money for new issues this week.' };
+    expect(C.bondIssueLines(none, false)).toContainEqual({ note: 'Household savings would take none of this.', text: "It sells only if other companies' automatic bond orders buy it." }); expect(text(C.bondIssueLines(none, false))).not.toContain('Other players may buy');
+    expect(text(C.bondIssueLines({ ...none, buys: 50_000_00 }, false))).toContain('take only $50,000 of this'); for (const x of [p, { ...none, refusal: 'No' }]) expect(text(C.bondIssueLines(x, false))).not.toContain('It sells only if');
     expect(readArgs(ORDER_TYPES.issueBond, p.order as unknown as Args)).toEqual(p.order);
+  });
+  it('a bond past the limit of the rating: a larger offer sells up to the room there is, and without room the server refuses it', () => {
+    const owe = (cents: number): GameState => { const s = E.cloneWorld(rich); E.post(s.ledger, { cash: cents, revolver: -cents }); return s; }, offer = (s: GameState, cents: number) => serve(s, preview('bondIssue', { amount: cents, years: 5, coupon: serve(s, preview('bondIssue', { amount: 100_000_00, years: 5, coupon: 0, mode: 'partial' })).leastCoupon!, mode: 'partial' }));
+    const free = offer(rich, 100_000_00), big = offer(rich, Math.ceil(free.canTake / 100_000_00 + 1) * 100_000_00), more = C.bondIssueLines(big, false); sound(more);
+    expect(big).toMatchObject({ refusal: null, soldInFull: false, sells: big.canTake }); expect(text(more)).toContain(`${big.why} So it sells up to ${usd(big.sells)} to household savings. Other players may buy more, within what the rating allows.`);
+    const full = offer(owe(5 * (rich.ledger.cash + free.debtCapAfter)), 100_000_00), lines = C.bondIssueLines(full, false); sound(lines);
+    expect(full.refusal).toBe('The company owes more than this rating allows'); expect(text(lines)).not.toMatch(/It sells only if|sells up to/); expect(lines.find((x) => 'label' in x && x.label === 'Debt afterwards')).toMatchObject({ tone: 'bad' });
   });
   it('a bond paid back early, one sold, and an offer taken back', () => {
     const row = v.me.funding.borrowed.find((r) => r.kind === 'bond')!, p = serve(rich, preview('bondCall', { id: row.id! })) as C0<'bondCall'>, items = C.bondCallLines(p, row); sound(items); expect(line(items, 'Costs the company')).toBe(usd(p.total));
@@ -337,13 +343,18 @@ describe('the window', () => {
     const html = draw(createElement(Window, { title: 'Orders', onClose: () => {}, children: 'x' })); expect(html).toMatch(/role="dialog" aria-modal="true" aria-label="Orders"/); expect(html).not.toContain('CANCEL');
     expect(draw(createElement(Items, { items: [{ label: 'A', value: '2', from: '1', tone: 'good' }], dim: true }))).toMatch(/class="dim"[^]*1 → <span class="good">2/);
   });
+  it('tells the government loan of a frozen company in FUNDING as the notice does', () => {
+    const s = lentTo(); s.frozen = true; const x = plain(playerView(s)), row = x.me.funding.borrowed.find((b) => b.kind === 'absenceLoan')!, loan = x.me.company.govLoan;
+    expect(row).toMatchObject({ graceWeeks: 4, profitShare: 0.25 }); if (loan) expect([x.tick + row.next!.weeks!, row.next!.amount, row.graceWeeks, row.profitShare]).toEqual([loan.firstPaymentWeek, loan.weeklyPayment, loan.graceWeeks, loan.profitShare]);
+    expect(draw(createElement(Funding, { v: x, notes: false, chosen: 'absenceLoan' })).replace(/<!-- -->/g, '')).toContain(`in ${row.next!.weeks} wk`);
+  });
   it('tells the government loan in FUNDING by its terms, without an end, and opens its window', () => {
     const lv_ = (company: object = {}, weeks?: number): PlayerView => { const x = plain(playerView(lentTo())); Object.assign(x.me.company, company); if (weeks) x.me.funding.borrowed.find((b) => b.kind === 'absenceLoan')!.next!.weeks = weeks; return x; };
     const shownFor = (x: PlayerView): string => draw(createElement(Funding, { v: x, notes: false, chosen: 'absenceLoan' })).replace(/<!-- -->/g, ''), plainOne = lv_(), t = plainOne.tick, now = shownFor(plainOne);
-    expect(now).toContain(`From week ${t + 5} you pay each week&#x27;s interest plus part of your average weekly profit.`); expect(now).toContain('REPAY EARLY'); expect(now).toMatch(/about \$[\d,]+ in 5 wk/); const row = now.match(/<tr(?:(?!<tr)[^])*?Government absence loan[^]*?<\/tr>/)![0]; expect(row).toContain('<small>interest + profit share</small>'); expect(row).toMatch(/>no end date</); expect(row).not.toMatch(/repaid weekly|>open<|\d yr/); expect(now).not.toMatch(/It pays itself back|NaN|undefined/);
-    // The part of the profit if it is told, and the week the notice names, which is later for who comes back after the cutoff.
-    const late = shownFor(lv_({ govLoan: { firstPaymentWeek: t + 6, profitShare: 0.25 } })); expect(late).toContain(`From week ${t + 6} you pay each week&#x27;s interest plus 25% of your average weekly profit.`); expect(late).toMatch(/about \$[\d,]+ in 6 wk/); expect(late).not.toContain('in 5 wk');
-    const paying = shownFor(lv_({}, 1)); expect(paying).toContain('You pay each week&#x27;s interest plus part of'); expect(paying).toContain('each wk');
+    expect(now).toContain(`From week ${t + 5} you pay each week&#x27;s interest plus 25% of your average weekly profit.`); expect(now).toContain('REPAY EARLY'); expect(now).toMatch(/about \$[\d,]+ in 5 wk/); const row = now.match(/<tr(?:(?!<tr)[^])*?Government absence loan[^]*?<\/tr>/)![0]; expect(row).toContain('<small>interest + profit share</small>'); expect(row).toMatch(/>no end date</); expect(row).not.toMatch(/repaid weekly|>open<|\d yr/); expect(now).not.toMatch(/It pays itself back|NaN|undefined/);
+    // The row alone says it: it is there for as long as the loan is, and the notice's figures are not.
+    const late = shownFor(lv_({ govLoan: null }, 6)); expect(late).toContain(`From week ${t + 6} you pay each week&#x27;s interest plus 25% of your average weekly profit.`); expect(late).toMatch(/about \$[\d,]+ in 6 wk/); expect(late).not.toContain('in 5 wk');
+    const paying = shownFor(lv_({}, 1)); expect(paying).toContain('You pay each week&#x27;s interest plus 25% of'); expect(paying).toContain('each wk');
   });
   it('shows gaps and sends nothing before the first answer', () => {
     const loan = plain(playerView(lentTo())), asked = draw(createElement(AbsenceLoanWindow, { v: loan, row: loan.me.funding.borrowed.find((b) => b.kind === 'absenceLoan')!, onClose: () => {} })); expect(asked).toMatch(/Interest saved over a year[^]*–[^]*REPAY \$0 EARLY/); expect(confirmOf(asked)).toContain('disabled');

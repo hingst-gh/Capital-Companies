@@ -5,7 +5,7 @@
  * `remember` left out means true to the server, so it is always sent.
  *
  *   GET  /info                      { clock?, date?: { month, year }, baseRate?, companies?, signIn?: { methods: [...], remember? } }
- *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game as /?signin=ok or /?signin=failed (`googleReturn`)
+ *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game as /?signin=ok, failed or mismatch (`googleReturn`)
  *   DELETE /account/google          -> { google: false }
  *   POST /sign-in/passkey/start     {} -> the options of the browser call, bytes as base64url
  *   POST /sign-in/passkey/finish    { response, remember } -> { signedIn: true }
@@ -16,7 +16,8 @@
  */
 import type { Client } from '../client.ts';
 import { googleReturn, readInfo } from './rules.ts';
-import type { Back, Info } from './rules.ts';
+import type { SignInReturn } from '../types.ts';
+import type { Info } from './rules.ts';
 
 export interface Passkey { id: string; addedAt: string; usedAt: string | null }
 export interface Auth {
@@ -64,7 +65,7 @@ export async function canAddPasskey(): Promise<boolean> {
 }
 
 /** How signing in with Google went, if this page was opened by coming back from there. It tells once: the address bar then no longer has it. */
-export function backFromGoogle(): Back | null {
+export function backFromGoogle(): SignInReturn | null {
   const r = googleReturn(location.href);
   if (r) history.replaceState(history.state, '', r.address);
   return r && r.came;

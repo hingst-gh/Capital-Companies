@@ -9,6 +9,7 @@ import { creditAvailable } from './company.ts';
 import { blockRent, districtOf, landValue, quoteLand, saleProceeds, terminalRent, weeklyRent } from './districts.ts';
 import { keyOf } from './credit.ts';
 import { post } from './ledger.ts';
+import { takeLandOfferId, worldOf } from './realm.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
 import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
@@ -145,15 +146,24 @@ export function sellPlot(s: GameState, id: number): string | null {
   s.plots = s.plots!.filter((x) => x !== p);
   return null;
 }
-/** Asks a price for an empty plot on the public list, or takes it off with null. Only bought land can be sold on. */
-export function askForPlot(s: GameState, id: number, price: number | null): string | null {
+/** Why an empty plot cannot be put on the public list at this price, or taken off it with null; or null. Only bought land can be sold on. */
+export function askRefusal(s: GameState, id: number, price: number | null): string | null {
   const p = s.plots?.find((x) => x.id === id);
   if (!p) return 'No such plot';
-  if (price === null) { delete p.ask; return null; }
+  if (price === null) return null;
   const wrong = badCents(price);
   if (wrong) return wrong;
   if (p.owned <= 0 || p.rented > 0) return 'Rented land cannot be sold on';
-  if (!Number.isSafeInteger(price) || price <= 0) return 'Enter a price';
+  return Number.isSafeInteger(price) && price > 0 ? null : 'Enter a price';
+}
+/** Asks a price for an empty plot on the public list, or takes it off with null. */
+export function askForPlot(s: GameState, id: number, price: number | null): string | null {
+  const refused = askRefusal(s, id, price);
+  if (refused) return refused;
+  const p = s.plots!.find((x) => x.id === id)!;
+  if (price === null) { delete p.ask; delete p.offerId; return null; }
+  // An order to buy that waits for the old price must not find the new one.
+  if (p.ask !== price) p.offerId = takeLandOfferId(worldOf(s));
   p.ask = price;
   return null;
 }
@@ -175,7 +185,7 @@ export function buyFromCompany(buyer: GameState, seller: GameState, plotId: numb
   seller.plots = seller.plots!.filter((x) => x !== p);
   post(buyer.ledger, { land: price, cash: -price }, buyer.cf, 'investing');
   buyer.nextPlotId ??= 1;
-  const { ask: _ask, from: _from, paid: _paid, find, ...land } = p;
+  const { ask: _ask, offerId: _offer, from: _from, paid: _paid, find, ...land } = p;
   (buyer.plots ??= []).push({ ...land, id: buyer.nextPlotId++, cost: price, from: keyOf(seller), paid: price, ...(find ? { find: { recipe: find.recipe, grade: find.grade, ...(find.reserve === undefined ? {} : { reserve: find.reserve }) } } : {}) });
   return null;
 }

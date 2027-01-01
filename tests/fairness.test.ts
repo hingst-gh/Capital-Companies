@@ -1,6 +1,6 @@
 /**
  * Several people's companies in one world, buying from and selling to each other. The capital and freight books cannot hold more
- * than one of them yet (they are all 'you'), so here each goes by its company name and the capital market is shut.
+ * than one of them yet, so the capital market is shut. Here each company's id is its name: the draw goes by id, and the results read better.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { K } from '../src/data/constants.ts';
@@ -8,7 +8,6 @@ import type { ProductId } from '../src/data/recipes.ts';
 import { addBlock, advanceTick, assertBalanced, blankCompany, companiesOf, linkRealm, linkWorld, newGame, policyOf, post, priceOf } from '../src/engine/index.ts';
 import type { GameState, Trade } from '../src/engine/index.ts';
 
-vi.mock('../src/engine/credit.ts', async (load) => ({ ...(await load<typeof import('../src/engine/credit.ts')>()), keyOf: (c: GameState) => c.ai?.name ?? c.companyName ?? 'you' }));
 vi.mock('../src/engine/capital.ts', async (load) => ({ ...(await load<typeof import('../src/engine/capital.ts')>()), capitalStep: () => {} }));
 
 const GRAIN = 'F1', MILL = 'F10';
@@ -18,8 +17,8 @@ interface Farm extends Mill { ask: number; qty: number }
 function grainMarket(mills: Mill[], farms: Farm[]): GameState {
   const s = newGame(3, { rivals: false });
   const company = ({ name, ai }: Mill, recipe: ProductId): GameState => {
-    const c = blankCompany(s, name, 'FOOD_BEV_HOSPITALITY');
-    if (!ai) { delete c.ai; c.companyName = name; }
+    const c = blankCompany(s, name, ai ? 'FOOD_BEV_HOSPITALITY' : undefined);
+    c.id = name;
     addBlock(c, recipe, 0, 1);
     post(c.ledger, { cash: 500_000_000, paidIn: -500_000_000 }, c.cf, 'financing');
     policyOf(c, recipe).askPrice = 1_000;
@@ -97,8 +96,8 @@ describe('people selling at equal value', () => {
   it('share what the government buys by what they have', () => {
     const s = newGame(3, { rivals: false });
     s.rivals = [['Oak', 100_000_000], ['Pine', 300_000_000]].map(([name, qty]) => {
-      const c = blankCompany(s, name as string, 'MANUFACTURING_LOGISTICS');
-      delete c.ai; c.companyName = name as string;
+      const c = blankCompany(s, name as string);
+      c.id = name as string;
       addBlock(c, 'M4', 0, 1);
       c.facilities[0].paused = true;
       policyOf(c, 'M4').askPrice = Math.round(priceOf(s, 'M4') * 0.9);

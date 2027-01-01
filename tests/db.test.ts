@@ -7,11 +7,13 @@ import { gunzipSync } from 'node:zlib';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPg, pgliteDb } from '../src/db/client.ts';
+import { accountsForFounders } from '../src/db/accounts.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { createWorld, fromRows, loadWorld, rowIdOf, saveWorld, toRows } from '../src/db/worldRows.ts';
+import { createWorld, fromRows, loadWorld, saveWorld, toRows } from '../src/db/worldRows.ts';
 import { normalMachines } from '../src/engine/company.ts';
 import * as E from '../src/engine/index.ts';
+import { applyOrder } from '../src/server/orders/registry.ts';
 import type { GameState } from '../src/engine/index.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -137,13 +139,13 @@ describe('a world as rows', () => {
     const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);
     E.post(s.ledger, { cash: 90_000_000_00, revenue: -90_000_000_00 }, s.cf, 'operating');
     for (const c of [s, other]) { c.credit = E.newCreditFile(s.tick); c.credit.grade = 3; }
-    other.ai!.player = true;
+    other.kind = 'human';
     const order = { minCouponBp: 100, worstGrade: 5 as const, minFace: 0, maxFace: 10_000_000_00, maxTerm: 240, limit: 300_000_00, perIssuer: 300_000_00 };
     expect(E.setBondOrder(s, order)).toBeNull();
     expect(E.issueBond(other, { face: 1_000_000_00, termTicks: 240, couponBp: 700, mode: 'partial' })).toBeNull();
     book.pool.weekLeft = 0; // the investors have nothing left for it this week
     E.settleOffers(s, s.tick);
-    const listing = book.listings.find((x) => x.key !== 'you' && x.key !== key)!;
+    const listing = book.listings.find((x) => x.key !== E.keyOf(s) && x.key !== key)!;
     listing.issued = { tick: s.tick, n: 1234 };
     E.assertCapitalConserved(s);
     const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
@@ -153,7 +155,7 @@ describe('a world as rows', () => {
     // The book is everybody's, the order and the bonds are the company's, and the founder's own securities are the founder's.
     expect(shared.capital).toEqual(JSON.parse(JSON.stringify(book)));
     expect(back.capital!.offers).toMatchObject([{ issuer: key, size: 1_000_000_00, face: 700_000_00 }]);
-    expect(back.capital!.bonds.at(-1)!.held.companies).toEqual({ you: 300_000_00 });
+    expect(back.capital!.bonds.at(-1)!.held.companies).toEqual({ [E.keyOf(s)]: 300_000_00 });
     expect(back.capital!.takeovers).toHaveLength(1);
     expect(back.capital!.listings.find((x) => x.key === listing.key)!.issued).toEqual({ tick: s.tick, n: 1234 });
     expect(mine.bondOrder).toEqual({ ...order, spent: 300_000_00 });
@@ -170,19 +172,32 @@ describe('a world as rows', () => {
 
   it('has one row for the world, one for each company and one for each founder', () => {
     const s = played(1, 5), rows = toRows(s);
-    expect(rows.companies.map((c) => c.id)).toEqual(E.companiesOf(s).map(rowIdOf));
+    expect(rows.companies.map((c) => c.id)).toEqual(E.companiesOf(s).map(E.keyOf));
     expect(rows.companies.map((c) => c.kind)).toEqual(['human', ...s.rivals!.map(() => 'computer')]);
     expect(rows.founders.map((f) => [f.id, f.companyId])).toEqual([[rows.companies[0].founderId, rows.companies[0].id]]);
-    for (const c of rows.companies) for (const shared of ['market', 'cities', 'econ', 'gov', 'capital', 'haul', 'rivals', 'tick']) expect(Object.keys(JSON.parse(c.text))).not.toContain(shared);
+    for (const c of rows.companies) for (const shared of ['market', 'cities', 'econ', 'gov', 'owners', 'capital', 'haul', 'rivals', 'tick']) expect(Object.keys(JSON.parse(c.text))).not.toContain(shared);
+    expect(JSON.parse(rows.world.text).shared.owners).toEqual(s.owners); // the purses of the cities' company owners belong to everybody
     const mine = Object.keys(JSON.parse(rows.companies[0].text));
     expect(mine).not.toContain('personal');
     expect(mine).not.toContain('founder');
   });
 
-  it('refuses two companies with one id, and a world from a newer version', () => {
-    const s = E.newGame(1), other = E.blankCompany(s, 'Second', 'FOOD_BEV_HOSPITALITY');
-    delete other.ai;
-    s.rivals!.push(other);
+  it('holds several people, also when two companies have the same name', () => {
+    const s = E.newGame(1), others = ['Second', 'Third'].map((n) => E.blankCompany(s, n));
+    others[0].name = E.nameOf(s);
+    s.rivals!.splice(1, 0, others[0]); s.rivals!.push(others[1]);
+    others[1].personal.cash = 77;
+    for (const c of others) c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+    E.linkRealm(s); // lists their shares
+    const rows = toRows(s), back = fromRows(rows);
+    expect(packed(back)).toBe(packed(s));
+    expect(rows.founders.map((f) => [f.id, f.companyId])).toEqual([s, ...others].map((c) => [c.founder!.id, c.id]));
+    expect(E.humansOf(back).map((c) => c.personal.cash)).toEqual([s.personal.cash, 0, 77]);
+  });
+
+  it('refuses two companies with one id, a world without ids, and one from a newer version', () => {
+    const s = E.newGame(1);
+    s.rivals![3].id = s.rivals![5].id;
     expect(() => toRows(s)).toThrow(/two companies/i);
     const rows = toRows(E.newGame(1));
     rows.world.schema = E.SAVE_SCHEMA + 1;
@@ -190,9 +205,12 @@ describe('a world as rows', () => {
   });
 
   it('brings a world stored in an older shape up to date', () => {
-    const old = saved('v0-week-60.json.gz'), rows = toRows(old);
-    expect(rows.world.schema).toBe(0);
-    expect(packed(fromRows(rows))).toBe(packed(E.upgradeSave(old)));
+    const old = E.newGame(1);
+    old.schema = 3;
+    const rows = toRows(old);
+    expect(rows.world.schema).toBe(3);
+    expect(fromRows(rows).schema).toBe(E.SAVE_SCHEMA);
+    expect(() => toRows(saved('v0-week-60.json.gz'))).toThrow(/no id/);
   });
 });
 
@@ -225,7 +243,7 @@ describe('saving and loading', () => {
     expect(same.written).toEqual({ world: false, companies: [], founders: [], closed: [] });
     expect(same.saved.version).toBe(2);
 
-    const one = state.rivals![2], id = rowIdOf(one);
+    const one = state.rivals![2], id = E.keyOf(one);
     one.parTicks++;
     const next = await saveWorld(db, state, same.saved);
     expect(next.written).toEqual({ world: false, companies: [id], founders: [], closed: [] });
@@ -237,7 +255,7 @@ describe('saving and loading', () => {
     for (const c of E.companiesOf(state)) c.tick++;
     state.personal.cash++;
     const quiet = await saveWorld(db, state, next.saved);
-    expect(quiet.written).toEqual({ world: true, companies: [], founders: [rowIdOf(state)], closed: [] });
+    expect(quiet.written).toEqual({ world: true, companies: [], founders: [state.founder!.id], closed: [] });
     const back = await loadWorld(db, 1);
     expect(back.saved).toEqual(quiet.saved);
     expect(back.saved.version).toBe(4);
@@ -247,12 +265,52 @@ describe('saving and loading', () => {
   it('keeps the row of a company that is gone, but not the company', async () => {
     const s = played(1, 3), { saved: at } = await createWorld(db, 1, s), gone = s.rivals!.splice(1, 1)[0];
     const { written, saved: after } = await saveWorld(db, s, at);
-    expect(written.closed).toEqual([rowIdOf(gone)]);
-    expect(await db.query("select id from game.companies where status = 'closed'")).toEqual([{ id: rowIdOf(gone) }]);
+    expect(written.closed).toEqual([E.keyOf(gone)]);
+    expect(await db.query("select id from game.companies where status = 'closed'")).toEqual([{ id: E.keyOf(gone) }]);
     expect(packed((await loadWorld(db, 1)).state)).toBe(packed(s));
-    s.rivals!.push(gone); // and a new company can take the name again
+    s.rivals!.push(gone); // and a closed row can come back
     await saveWorld(db, s, after);
     expect(packed((await loadWorld(db, 1)).state)).toBe(packed(s));
+  });
+
+  it('lets people\'s companies swap names and take one that has come free, whatever order their rows are written in', async () => {
+    const s = E.newGame(1), [a, b] = ['Second', 'Third'].map((n) => E.blankCompany(s, n));
+    s.name = 'First';
+    for (const c of [a, b]) c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
+    s.rivals!.push(a, b);
+    E.linkRealm(s);
+    let at = (await createWorld(db, 1, s)).saved;
+    const rename = async (...to: [GameState, string][]): Promise<void> => { for (const [c, name] of to) expect(applyOrder(c, { type: 'renameCompany', args: { name } })).toBeNull(); at = (await saveWorld(db, s, at)).saved; };
+    const names = async (): Promise<string[]> => (await db.query<{ name: string }>("select name from game.companies where kind = 'human' order by id")).map((r) => r.name);
+    const order = [s, a, b].map((c) => c.id).sort(), inOrder = (...n: string[]): string[] => order.map((id) => n[[s, a, b].findIndex((c) => c.id === id)]);
+    await rename([b, 'Free'], [s, 'THIRD'], [b, 'first']); // the last takes the name the first has just given up
+    expect(await names()).toEqual(inOrder('THIRD', 'Second', 'first'));
+    await rename([s, 'Spare'], [a, 'Third'], [b, 'Second'], [s, 'First']);
+    expect(await names()).toEqual(inOrder('First', 'Third', 'Second'));
+    expect(packed((await loadWorld(db, 1)).state)).toBe(packed(s));
+    // One that is taken is refused like any order; the database would not have it either.
+    expect(applyOrder(a, { type: 'renameCompany', args: { name: 'FIRST' } })).toMatch(/already has this name/);
+    a.name = 'FIRST';
+    await expect(saveWorld(db, s, at)).rejects.toThrow(/companies_human_name/);
+  });
+
+  it('moves the account on to the new founder when a player wipes everything', async () => {
+    const s = played(1, 3), { saved: at } = await createWorld(db, 1, s), [account] = await accountsForFounders(db, 1), was = [s.id, s.founder!.id];
+    expect(applyOrder(s, { type: 'wipeAccount', args: { confirmName: E.nameOf(s) } })).toBeNull();
+    const { written, saved: after } = await saveWorld(db, s, at);
+    expect(written.closed).toEqual([was[0]]);
+    expect(written.founders).toEqual([s.founder!.id]);
+    expect(was).not.toContain(s.id); expect(was).not.toContain(s.founder!.id);
+    expect(await accountsForFounders(db, 1)).toEqual([{ id: account.id, companyId: s.id }]); // and nobody new for the old founder
+    expect(await db.query('select founder_id, wipe_count, last_wipe_at is not null as at, welcome_until from game.accounts')).toEqual([{ founder_id: s.founder!.id, wipe_count: 1, at: true, welcome_until: s.founder!.welcomeUntil }]);
+    const back = await loadWorld(db, 1);
+    expect(packed(back.state)).toBe(packed(s));
+    expect(back.saved).toEqual(after);
+    E.advance(s, 1);
+    await saveWorld(db, s, after);
+    // Any other way to lose a founder is a fault.
+    s.founder = E.newFounder('f9');
+    await expect(saveWorld(db, s, (await loadWorld(db, 1)).saved)).rejects.toThrow(/no longer in the world/);
   });
 
   it('leaves the last world in place when a save fails halfway', async () => {

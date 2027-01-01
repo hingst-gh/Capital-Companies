@@ -2,13 +2,12 @@
  * The world and the companies in it. Code asks here who is in the world instead of reading the state's shape, so that the shape can
  * change later. Today the world is still the player's own state, with the computer-run companies in its `rivals`.
  */
-import { keyOf } from './credit.ts';
-import { companyNameOf } from './state.ts';
+import { companyNameOf, companyNameRefusal } from './state.ts';
 import type { GameState } from './state.ts';
 
 /** What every company in the world shares. The companies themselves are reached through the functions below. */
 export type World = Pick<GameState,
-  | 'schema' | 'tick' | 'cities' | 'econ' | 'gov' | 'market' | 'capital' | 'haul'
+  | 'schema' | 'nextCompanyId' | 'nextFounderId' | 'nextLandOfferId' | 'gone' | 'tick' | 'cities' | 'econ' | 'gov' | 'market' | 'capital' | 'haul'
   | 'shelf' | 'adLift' | 'wanted' | 'offered' | 'realmNeeds' | 'realmMakers' | 'realmSites' | 'firstSale' | 'orphaned'
   | 'trades' | 'owners' | 'ground' | 'listed' | 'nextListedId' | 'usualIdle' | 'otherJobs' | 'basketGap' | 'popBase' | 'popExtra' | 'standIns'>;
 
@@ -20,13 +19,13 @@ type Linked = GameState & { [LINK]?: GameState };
 export function linkCompany(c: GameState, world: World): void {
   Object.defineProperty(c, LINK, { value: hostOf(world as GameState), enumerable: false, writable: true, configurable: true });
 }
-/** Ties every company in a world to it. Needed after a world is loaded or copied by hand; `cloneWorld` does it itself. */
+/** Ties every company in a world to it. `linkRealm` and `cloneWorld` do it; anything else that copies or loads a world by hand has to. */
 export function linkWorld(w: World): void { for (const c of (w as GameState).rivals ?? []) linkCompany(c, w); }
 
 function hostOf(c: GameState): GameState {
   const host = (c as Linked)[LINK];
   // The player's own state needs no link: it is the world. That also makes a copy of it a world of its own.
-  if (!host && c.ai) throw new Error(`${c.ai.name} is not linked to its world`);
+  if (!host && c.ai) throw new Error(`${c.name} is not linked to its world`);
   return host ?? c;
 }
 /** The world a company lives in, whichever company it is. */
@@ -44,10 +43,74 @@ export const hasComputers = (w: World): boolean => !!(w as GameState).rivals?.so
 /** Every company, always in the same order: those people run, then the computer-run ones, each in the order they joined. Pass the world (`worldOf`), not one of its companies. */
 export function companiesOf(w: World): GameState[] { return [...humansOf(w), ...computersOf(w)]; }
 
-/** The company with this key in the capital and freight books. */
-export const companyByKey = (w: World, key: string): GameState | undefined => companiesOf(w).find((c) => keyOf(c) === key);
-/** A company's name as a person reads it. */
-export const nameOf = (c: GameState): string => c.ai?.name ?? companyNameOf(c);
+/** Takes a computer-run company that no longer exists out of the world. */
+export function removeCompany(w: World, c: GameState): void {
+  rememberGone(w, c);
+  const host = w as GameState;
+  host.rivals = host.rivals!.filter((x) => x !== c);
+}
+
+/**
+ * Gives a spread of a world's state its own copies of some of the companies in it: `copy` returns a new one, or the same one to go on
+ * sharing it with the original. The copies live in `w`; the companies it shares keep the world they had.
+ */
+export function replaceCompanies(w: World, copy: (c: GameState) => GameState): void {
+  const host = w as GameState;
+  host.rivals = host.rivals?.map((c) => { const n = copy(c); if (n !== c) linkCompany(n, w); return n; });
+}
+
+/**
+ * Ids: `c1`, `c2`, ... for companies, `f1`, `f2`, ... for founders and `o1`, `o2`, ... for offers of land, handed out by the world and never
+ * used twice. Nothing may read anything into them. The letter in front also keeps records filed by id in the order they were made:
+ * JavaScript would sort plain numbers.
+ */
+function takeId(w: World, counter: 'nextCompanyId' | 'nextFounderId' | 'nextLandOfferId', letter: string): string {
+  const n = w[counter];
+  if (n === undefined) throw new Error('This world has no ids to give yet');
+  w[counter] = n + 1;
+  return letter + n;
+}
+export const takeCompanyId = (w: World): string => takeId(w, 'nextCompanyId', 'c');
+export const takeFounderId = (w: World): string => takeId(w, 'nextFounderId', 'f');
+export const takeLandOfferId = (w: World): string => takeId(w, 'nextLandOfferId', 'o');
+/** Throws unless every company, founder and offer of land has an id this world gave out, and nobody else's. */
+export function assertIds(w: World): void {
+  const check = (ids: unknown[], letter: string, next: number | undefined): void => {
+    for (const id of ids) if (typeof id !== 'string' || !new RegExp(`^${letter}[1-9]\\d*$`).test(id) || !(Number(id.slice(1)) < next!)) throw new Error(`${id} is not an id of this world`);
+    if (new Set(ids).size !== ids.length) throw new Error('Two have the same id');
+  };
+  check([...companiesOf(w).map((c) => c.id), ...Object.keys(w.gone ?? {})], 'c', w.nextCompanyId);
+  check(humansOf(w).map((c) => c.founder?.id), 'f', w.nextFounderId);
+  check(companiesOf(w).flatMap((c) => (c.plots ?? []).filter((p) => p.ask !== undefined).map((p) => p.offerId)), 'o', w.nextLandOfferId);
+}
+
+/** The company with this id. */
+export const companyById = (w: World, id: string): GameState | undefined => companiesOf(w).find((c) => c.id === id);
+/** A company's name as a person reads it. Two companies may have the same one. */
+export const nameOf = (c: GameState): string => companyNameOf(c);
+/** A name as the database compares it (`lower(name)`), or stricter: capitals make no difference, in any script. */
+const sameName = (name: string): string => name.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().replaceAll('\u0307', '');
+/**
+ * Why a person's company in this world cannot be called this, or null. `c` is the company that asks, if it is already there. No two
+ * people's companies may have one name; those of computer-run companies are free to take, as theirs may come later. Whatever lets a person
+ * into a world or names their company has to ask here first.
+ */
+export function humanNameRefusal(w: World, name: string, c?: GameState): string | null {
+  return companyNameRefusal(name) ?? (humansOf(w).some((x) => x !== c && sameName(nameOf(x)) === sameName(name)) ? 'Another company already has this name' : null);
+}
+/** The name, or if another person's company has it the name with the first number that makes it free. */
+export function freeName(w: World, name: string, c?: GameState): string {
+  for (let n = 1; ; n++) { const next = n === 1 ? name : `${name} ${n}`; if (humanNameRefusal(w, next, c) === null) return next; }
+}
+/** The name that goes with an id, also of a company that no longer exists. */
+export const nameOfId = (w: World, id: string): string => { const c = companyById(w, id); return c ? nameOf(c) : w.gone?.[id] ?? 'A former company'; };
+/** Keeps the name of a company that ends: old bonds, takeovers and resets still name it by its id. */
+export function rememberGone(w: World, c: GameState): void { (w.gone ??= {})[c.id] = nameOf(c); }
+/** Makes a company a new one in the books: after a failure of a computer-run one, or a wipe of an account. The old id stays with what ended. */
+export function renewId(w: World, c: GameState): void {
+  rememberGone(w, c);
+  c.id = takeCompanyId(w);
+}
 
 /** A separate copy of the whole world, its companies linked to it. Gives back the copy of the company that was passed in. */
 export function cloneWorld(c: GameState): GameState {

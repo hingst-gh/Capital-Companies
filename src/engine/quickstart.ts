@@ -80,7 +80,7 @@ export function finishNow(s: GameState, target: BuildTarget): Result {
 
 // --- source now ----------------------------------------------------------------------------------
 export interface SourceOffer {
-  from: string; kind: InputOffer['kind']; city?: number;
+  from: string; kind: InputOffer['kind']; /** The id of the company that sells it, and the city it comes from. */ seller?: string; city?: number;
   /** Milli-units bought, and per unit: the price, the speed premium on it and the freight, in cents. */
   qty: number; unit: number; premium: number; freight: number;
   quality: number;
@@ -169,7 +169,7 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
         if (fill.broke) why('cash', credit > 0 ? 'Not enough cash, even with the credit allowed for this order' : 'Not enough cash');
         if (!short.length) why('none', 'Nothing more is on offer');
       }
-      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
+      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
       lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
     };
     for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f.id);
@@ -283,7 +283,7 @@ export interface WipePreview {
 }
 /** Everything a complete wipe would take away. Changes nothing. */
 export function wipePreview(s: GameState): WipePreview {
-  const fo = s.founder ?? newFounder(), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true);
+  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true);
   return {
     refusal: s.ai ? 'Only a player can wipe an account' : wait > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(wait)} left` : null,
     wait, company: companyNameOf(s), windUp, buildings: s.facilities.length,

@@ -59,14 +59,14 @@ function makeWorld(): GameState {
   expect(E.issueBond(c, bond(c))).toBeNull();
   expect(E.issueBond(s, bond(s))).toBeNull();
   goodWeeks(s, 1); // an offer sells in the week after
-  expect(s.capital!.bonds.map((b) => b.issuer)).toEqual(['Quiet Co', 'you']);
+  expect(s.capital!.bonds.map((b) => b.issuer)).toEqual([QUIET, 'c1']);
   // The company holds a part of the quiet company's bond, bought from the investors at par.
   const lent = s.capital!.bonds[0], part = 50_000_00;
   E.post(s.ledger, { bondsHeld: part, cash: -part }, s.cf, 'investing');
-  lent.held.pool -= part; lent.poolCost -= part; lent.held.companies = { you: part }; s.capital!.pool.cash += part;
+  lent.held.pool -= part; lent.poolCost -= part; lent.held.companies = { [E.keyOf(s)]: part }; s.capital!.pool.cash += part;
   s.bondsOwned = { [lent.id]: { face: part, cost: part } };
   expect(E.buyBond(s, s.capital!.bonds[0].id, 100_000_00)).toBeNull();
-  expect(E.buyShares(s, 'Quiet Co', 100)).toBeNull();
+  expect(E.buyShares(s, QUIET, 100)).toBeNull();
   expect(E.surveyLand(s, 0, 'F1')).toBeNull();
   goodWeeks(s, 4);
   expect(E.buyPlot(s, 0, 'downtown', 5)).toBeNull();
@@ -89,6 +89,8 @@ function makeListed(from: GameState): GameState {
   rated(s);
   return s;
 }
+/** The id of the quiet company in `fresh`. */
+export const QUIET = 'c2';
 const bond = (c: GameState) => { const o = { face: 200_000_00, termTicks: F.bondTerms[0], couponBp: 0, mode: 'partial' as const }; return { ...o, couponBp: E.bondQuote(c, o).floorBp + 25 }; };
 export const at = (s: GameState, id: ProductId) => s.facilities.find((f) => f.recipe === id)!;
 
@@ -128,7 +130,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   reviewSurvey: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.surveys!.map((x) => ({ id: x.id, tenure }))] })),
   takeListed: (['buy', 'rent'] as const).map((tenure) => ({ args: (s) => [s.listed![0].id, tenure], prepare: (s) => { E.reviewSurvey(s); } })),
   askForPlot: { args: (s) => [s.plots![0].id, 50_000_00] },
-  buyOffer: { args: (s) => [1, s.rivals![0].plots![0].id], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
+  buyOffer: { args: (s) => [s.rivals![0].plots![0].offerId], prepare: (s) => { const c = s.rivals![0]; expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull(); expect(E.askForPlot(c, c.plots![0].id, 40_000_00)).toBeNull(); } },
   openTerminal: [plain('airport', 1, { levels: 2, tenure: 'rent' }), plain('airport', 1, { levels: 2, tenure: 'buy' })],
   expandTerminal: { args: (s) => [E.terminalsOf(s)[0].id, 2, 'rent'] }, closeTerminal: { args: (s) => [E.terminalsOf(s)[0].id] },
   openLane: plain('air', 0, 2), closeLane: { args: (s) => [E.lanesOf(s)[0].id] },
@@ -137,7 +139,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   withdrawOffer: { args: (s) => [s.capital!.offers![0].id], prepare: (s) => { expect(E.issueBond(s, bond(s))).toBeNull(); } },
   sellHeldBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
   buyBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] }, sellBond: { args: (s) => [s.capital!.bonds[0].id, 1000_00] },
-  buyShares: plain('Quiet Co', 100, { confirmTakeover: true }), sellShares: plain('Quiet Co', 50),
+  buyShares: plain(QUIET, 100, { confirmTakeover: true }), sellShares: plain(QUIET, 50),
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
   followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2], listed: true },
   enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00),
@@ -148,8 +150,8 @@ export const ORDERS: Record<string, Order | Order[]> = {
 };
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
 export const NOT_ORDERS = [
-  'companyNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'surveyBlock',
-  'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the seller by number in `buyOffer`
+  'companyNameRefusal', 'humanNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'askRefusal', 'surveyBlock',
+  'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the offer in `buyOffer`
   'injectForShares', 'payDividendProRata', // steps of `inject` and `payDividend`, which check the amount
   'sellToBidder', // off (`F.aiTakeovers`); tested by itself below
 ];

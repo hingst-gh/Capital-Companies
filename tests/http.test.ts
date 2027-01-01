@@ -11,7 +11,7 @@ import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
-import { createWorld, loadWorld, rowIdOf } from '../src/db/worldRows.ts';
+import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp, MAX_BODY } from '../src/server/http/app.ts';
@@ -23,7 +23,7 @@ import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { fresh, named, ORDERS } from './orderCases.ts';
+import { QUIET, fresh, named, ORDERS } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -105,7 +105,7 @@ describe('the player\'s own view', () => {
     expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false });
     const staged = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
     expect([staged.status, staged.body.view.me.company.name]).toEqual([200, 'Bakers & Co']);
-    expect((await world()).companyName).not.toBe('Bakers & Co');
+    expect((await world()).name).not.toBe('Bakers & Co');
 
     expect((await ask('DELETE', '/orders/1')).body.order.status).toBe('cancelled');
     const after = await ask('GET', '/me');
@@ -183,7 +183,7 @@ describe('orders', () => {
     const other = await send('payTaxes');
     expect((await ask('DELETE', `/orders/${other.body.order.id}`)).body.order.status).toBe('cancelled');
     expect((await tick()).applied).toEqual([1]);
-    expect((await world()).companyName).toBe('Early');
+    expect((await world()).name).toBe('Early');
     expect((await ask('GET', '/me')).body.view.me.company.name).toBe('Late');
   });
 
@@ -210,12 +210,12 @@ describe('orders', () => {
 
 describe('the founder\'s own trades', () => {
   beforeEach(() => start(fresh({ args: () => [] })));
-  const held = (s: GameState): number => s.personal.portfolio?.shares['Quiet Co']?.n ?? 0;
+  const held = (s: GameState): number => s.personal.portfolio?.shares[QUIET]?.n ?? 0;
 
   it('happen at once, once each, and make a new version of the world', async () => {
     const twin = await world(), before = await ask('GET', '/me'), had = held(twin);
-    expect(E.buyShares(twin, 'Quiet Co', 100)).toBeNull();
-    const body = { name: 'buyShares', args: { key: 'Quiet Co', n: 100 }, clientId: randomUUID() }, one = await ask('POST', '/orders', { body });
+    expect(E.buyShares(twin, QUIET, 100)).toBeNull();
+    const body = { name: 'buyShares', args: { key: QUIET, n: 100 }, clientId: randomUUID() }, one = await ask('POST', '/orders', { body });
     expect(one.body).toMatchObject({ order: { name: 'buyShares', status: 'applied', week: twin.tick + 1 }, appliesNextWeek: false });
     expect((await ask('POST', '/orders', { body })).text).toBe(one.text);
     expect(held(await world())).toBe(had + 100);
@@ -228,7 +228,7 @@ describe('the founder\'s own trades', () => {
   });
 
   it('wait from the cutoff until the week is published', async () => {
-    const trade = () => send('buyShares', { key: 'Quiet Co', n: 10 }), before = await everything();
+    const trade = () => send('buyShares', { key: QUIET, n: 10 }), before = await everything();
     clock = CUTOFF - 1;
     const last = await trade();
     expect(last.status).toBe(200);
@@ -276,7 +276,7 @@ describe('every order there is', () => {
     const sent = await send(name, args);
     expect(sent.status, sent.text).toBe(200);
     expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false });
-    const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: rowIdOf(published) });
+    const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: E.keyOf(published) });
     expect(packed(published) === packed(now ? twin : s)).toBe(true);
     expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company)), refused: [] });
 
@@ -291,7 +291,7 @@ describe('every order there is', () => {
     const s = fresh([ORDERS.surveyLand].flat()[0]);
     await start(s);
     const sent = await send('surveyLand', { city: 0, id: 'M1', plots: 2 });
-    const { company } = await stagedView(raw, await world(), { worldId: 1, companyId: rowIdOf(s) }), secret = company.surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String);
+    const { company } = await stagedView(raw, await world(), { worldId: 1, companyId: E.keyOf(s) }), secret = company.surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String);
     expect(secret).toHaveLength(4);
     const texts = [sent.text, (await ask('GET', '/me')).text, (await ask('GET', '/orders')).text];
     await tick();
@@ -303,10 +303,10 @@ describe('every order there is', () => {
 
 describe('another account', () => {
   it('cannot read or change a company that is not its own', async () => {
-    // The world itself still holds one person (`rowIdOf`), so the second one stands in the tables only.
+    // The world itself still holds one person (`toRows`), so the second one stands in the tables only.
     await raw.query(`insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, 'other', 'other', 'human', 'Other', '{}', '${'44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'}')`);
     await raw.query(`insert into game.founders (world_id, id, company_id, state, hash) values (1, 'other', 'other', '{}', '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a')`);
-    const other = (await accountsForFounders(raw, 1)).find((a) => a.companyId === 'other')!.id, you = rowIdOf(await world());
+    const other = (await accountsForFounders(raw, 1)).find((a) => a.companyId === 'other')!.id, you = E.keyOf(await world());
     await send('renameCompany', { name: 'Mine' });
     const mine = await ask('GET', '/me');
 
@@ -336,7 +336,7 @@ describe('another account', () => {
 
 describe('the accounts table', () => {
   it('keeps the account when its founder changes or goes', async () => {
-    const row = async () => (await raw.query('select founder_id, wipe_count from game.accounts where id = $1', [me]))[0], you = rowIdOf(await world());
+    const row = async () => (await raw.query('select founder_id, wipe_count from game.accounts where id = $1', [me]))[0], you = (await world()).founder!.id;
     expect(await row()).toEqual({ founder_id: you, wipe_count: 0 });
     await expect(raw.query('insert into game.accounts (world_id, founder_id) values (1, $1)', [you])).rejects.toThrow(/unique/);
     await raw.query(`insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, 'next', $1, 'human', 'Next', '{}', '')`, [you]);
@@ -409,10 +409,10 @@ describe('twenty weeks', () => {
     const mill = twin.facilities.find((f) => f.recipe === 'M17')!.id;
     /** For each week: orders for the queue, then a trade. Trades happen before the week's orders. */
     const plan: Record<number, [string, Args, (s: GameState) => string | null][]> = {
-      0: [['renameCompany', { name: 'Over The Wire' }, (s) => E.renameCompany(s, 'Over The Wire')], ['buyShares', { key: 'Quiet Co', n: 500 }, (s) => E.buyShares(s, 'Quiet Co', 500)]],
+      0: [['renameCompany', { name: 'Over The Wire' }, (s) => E.renameCompany(s, 'Over The Wire')], ['buyShares', { key: QUIET, n: 500 }, (s) => E.buyShares(s, QUIET, 500)]],
       2: [['build', { recipe: 'F18', city: 1, tenure: 'rent' }, (s) => E.build(s, 'F18', 1, { tenure: 'rent' })], ['borrow', { amount: 1e13 }, (s) => E.borrow(s, 1e13)]],
       5: [['setAskOffset', { product: 'M17', offset: 0.05 }, (s) => E.setAskOffset(s, 'M17', 0.05)], ['configure', { id: mill, staffPct: 90 }, (s) => E.configure(s, mill, { staffPct: 90 })]],
-      9: [['sellShares', { key: 'Quiet Co', n: 50 }, (s) => E.sellShares(s, 'Quiet Co', 50)], ['prospect', { id: twin.facilities.find((f) => f.recipe === 'M1')!.id }, (s) => E.prospect(s, s.facilities.find((f) => f.recipe === 'M1')!.id)]],
+      9: [['sellShares', { key: QUIET, n: 50 }, (s) => E.sellShares(s, QUIET, 50)], ['prospect', { id: twin.facilities.find((f) => f.recipe === 'M1')!.id }, (s) => E.prospect(s, s.facilities.find((f) => f.recipe === 'M1')!.id)]],
       14: [['repay', { amount: 1000_00 }, (s) => E.repay(s, 1000_00)], ['payTaxes', {}, (s) => E.payTaxes(s)]],
     };
     let good = 0, trades = 0;
@@ -436,7 +436,7 @@ describe('twenty weeks', () => {
 /** Many connections at once. Against a real server: TEST_DATABASE_URL=... npx vitest run tests/http.test.ts. It must be a database for tests; the world is removed again. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
   it('orders, trades and views get along with a week that is being resolved', async () => {
-    const pg = openPg(process.env.TEST_DATABASE_URL!, { max: 10 }), id = randomInt(1_000_000, 2_000_000_000), s = fresh({ args: () => [] }), had = s.personal.portfolio!.shares['Quiet Co'].n;
+    const pg = openPg(process.env.TEST_DATABASE_URL!, { max: 10 }), id = randomInt(1_000_000, 2_000_000_000), s = fresh({ args: () => [] }), had = s.personal.portfolio!.shares[QUIET].n;
     try {
       await migrate(pg);
       await createWorld(pg, id, s);
@@ -448,7 +448,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
         const week = runTick(pg, () => new Date(), { worldId: id, snapshotDir: dir, engineSha: 'abc', waitUntil: null });
         const all = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
           await new Promise((r) => setTimeout(r, i * 8));
-          return Promise.all([post('setStockWeeks', { product: 'M17', weeks: 2 }), post('buyShares', { key: 'Quiet Co', n: 1 }), ask('GET', '/me', { of, as })]);
+          return Promise.all([post('setStockWeeks', { product: 'M17', weeks: 2 }), post('buyShares', { key: QUIET, n: 1 }), ask('GET', '/me', { of, as })]);
         }));
         expect((await week).status).toBe('published');
         for (const [order, trade, view] of all) {
@@ -457,9 +457,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
         }
       }
       expect(bought).toBeGreaterThan(0);
-      expect((await post('buyShares', { key: 'Quiet Co', n: 1 })).status).toBe(200);
+      expect((await post('buyShares', { key: QUIET, n: 1 })).status).toBe(200);
       const { state } = await loadWorld(pg, id);
-      expect(state.personal.portfolio!.shares['Quiet Co'].n).toBe(had + bought + 1);
+      expect(state.personal.portfolio!.shares[QUIET].n).toBe(had + bought + 1);
       expect(state.tick).toBe(s.tick + 5);
       expect(await pg.query("select 1 from game.orders where world_id = $1 and type = 'setStockWeeks'", [id])).toHaveLength(50);
       expect(faults).toEqual([]);

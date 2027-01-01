@@ -286,9 +286,9 @@ describe('company ports and airfields', () => {
   it('work before the city\'s own, up to their room, share by size, and every cent is accounted for', () => {
     const { s } = shipping(), book = haulBook(s), t = TRANSPORT.terminals.port;
     s.rivals = [newGame(1, { rivals: false })];
-    const other = s.rivals[0]; other.ai = { name: 'Other', domain: 'MANUFACTURING_LOGISTICS' }; other.haul = book;
+    const other = s.rivals[0]; other.id = 'c2'; other.kind = 'computer'; other.name = 'Other'; other.ai = { domain: 'MANUFACTURING_LOGISTICS' }; other.haul = book;
     const at = (owner: string, level: number) => ({ id: book.nextTerminalId!++, kind: 'port' as const, city: 0, owner, level, book: 0, accumDep: 0, opened: 0 });
-    book.terminals = [at('you', 4), at('Other', 2)];
+    book.terminals = [at(s.id, 4), at(other.id, 2)];
     // A first week, so that shippers know of the new room; then one at the base rate.
     ship(s, 100_000_000);
     book.index = 1;
@@ -319,7 +319,7 @@ describe('company ports and airfields', () => {
     ship(s, 150_000_000);
     const before = book.fill[link];
     expect(before).toBeLessThan(1);
-    for (const city of [0, 2]) book.terminals!.push({ id: 90 + city, kind: 'port', city, owner: 'you', level: 40, book: 0, accumDep: 0, opened: 0 });
+    for (const city of [0, 2]) book.terminals!.push({ id: 90 + city, kind: 'port', city, owner: s.id, level: 40, book: 0, accumDep: 0, opened: 0 });
     ship(s, 150_000_000);
     expect(book.fill[link]).toBeGreaterThan(before);
   });

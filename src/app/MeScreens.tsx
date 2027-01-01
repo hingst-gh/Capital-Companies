@@ -84,7 +84,7 @@ function HoldingPanel({ s, v, row, name, foot, onClose, openCompany }: { s: Game
   const p = E.portfolioView(s), held = row.kind === 'share' ? p.shares.find((x) => x.key === row.id) : row.kind === 'bond' ? p.bonds.find((x) => String(x.id) === row.id) : undefined, own = E.ownStake(s);
   return (
     <Panel title={row.kind === 'own' ? `${name} stake` : row.name} cue={`${pct(row.share)} of your wealth`} onClose={onClose} foot={foot}>
-      {(row.kind === 'share' || (row.kind === 'own' && own.listed)) && <CompanyButton onClick={() => openCompany({ key: row.kind === 'own' ? 'you' : row.id, from: 'WEALTH', start: 'total' })} />}
+      {(row.kind === 'share' || (row.kind === 'own' && own.listed)) && <CompanyButton onClick={() => openCompany({ key: row.id, from: 'WEALTH', start: 'total' })} />}
       {row.kind === 'cash' && <><Ln label="Your own money, apart from the company's">{usd(row.worth)}</Ln><Ln label="Put into this company so far">{usd(v.entry.putIn)}</Ln><Ln kind="s" label="of that, tax on the way in">{usd(v.entry.paid)}</Ln><Ln label="May still go in tax-free">{usd(v.entry.left)}</Ln><Ln label="Dividends it paid you so far">{usd(v.dividendsHere)}</Ln></>}
       {row.kind === 'own' && <>
         <Ln label="You hold">{own.listed ? `${shares(own.held)} of ${shares(own.shares)} shares` : 'all of it'}</Ln>
@@ -168,7 +168,7 @@ function CompanyPanel({ s, c, onClose, openOrder, openCompany }: { s: GameState;
 function BondPanel({ s, b, onClose, openOrder, openCompany }: { s: GameState; b: E.BondRow; onClose: () => void; openOrder: (o: Order) => void; openCompany: OpenCompany }) {
   const mine = E.portfolioView(s).bonds.find((x) => x.id === b.id);
   return (
-    <Panel title={`${b.name} bond`} cue={<>rated <Grade name={b.gradeName} /></>} onClose={onClose} foot={<><button className="btn" disabled={b.issuer === 'you'} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'buy' })}>BUY</button><button className="btn" disabled={b.mine <= 0} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'sell' })}>SELL</button></>}>
+    <Panel title={`${b.name} bond`} cue={<>rated <Grade name={b.gradeName} /></>} onClose={onClose} foot={<><button className="btn" disabled={b.issuer === E.keyOf(s)} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'buy' })}>BUY</button><button className="btn" disabled={b.mine <= 0} onClick={() => openOrder({ kind: 'bond', id: b.id, side: 'sell' })}>SELL</button></>}>
       <CompanyButton onClick={() => openCompany({ key: b.issuer, from: 'INVEST', start: 'total' })} />
       <Ln label="Yearly interest on each $100">{rate(b.coupon)}</Ln><Ln label="Earns a year, bought now and held to the end">{rate(b.yield)}</Ln>
       <Ln label="Paid back in">{timeLeft(b.weeksLeft)}</Ln><Ln label="On offer">{usd(b.onOffer)}</Ln>

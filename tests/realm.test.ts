@@ -1,7 +1,8 @@
 /** The way from a company to its world, and the world's companies in a fixed order. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { RECIPES } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -22,8 +23,7 @@ describe('the companies of a world', () => {
   });
 
   it('puts every person before every computer-run company, wherever they stand in the state', () => {
-    const s = E.newGame(1), other = E.blankCompany(s, 'Second', 'FOOD_BEV_HOSPITALITY'), rivals = s.rivals!;
-    delete other.ai;
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second'), rivals = s.rivals!;
     s.rivals = [rivals[0], other, ...rivals.slice(1)];
     const order = [s, other, ...rivals];
     expect(E.companiesOf(s).map((c) => order.indexOf(c))).toEqual(order.map((_, i) => i));
@@ -38,14 +38,131 @@ describe('the companies of a world', () => {
     expect(E.worldOf(s)).toBe(s);
   });
 
-  it('finds a company by its key and gives its name', () => {
+  it('shows a second person the same machines on offer as the first', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second');
+    E.advance(s, 3);
+    const maker = s.rivals![0], machine = RECIPES.F18.maintenanceOemId;
+    E.policyOf(maker, machine).sell = true;
+    maker.inv[machine] = { qty: 9_000_000, cost: 0, quality: 60 };
+    E.addBlock(other, 'F18', 0, 1);
+    s.rivals!.push(other);
+    for (const k of ['tick', 'policy'] as const) Object.assign(other, { [k]: structuredClone(s[k]) });
+    const offered = (c: GameState): string[] => E.inputOffers(c, machine, 0).filter((o) => o.kind === 'company').map((o) => o.from);
+    expect(offered(s)).toContain(E.nameOf(maker));
+    expect(offered(other)).toEqual(offered(s));
+    expect(E.machineQuote(other, other.facilities[0])).toEqual(E.machineQuote(s, other.facilities[0]));
+  });
+
+  it('finds a company by its id and gives its name', () => {
     const s = E.newGame(1), r = s.rivals![2];
-    s.companyName = 'Hill & Sons';
-    expect(E.companyByKey(s, E.keyOf(r))).toBe(r);
-    expect(E.companyByKey(s, E.keyOf(s))).toBe(s);
-    expect(E.companyByKey(s, 'nobody')).toBeUndefined();
+    s.name = 'Hill & Sons';
+    expect(E.companyById(s, E.keyOf(r))).toBe(r);
+    expect(E.companyById(s, E.keyOf(s))).toBe(s);
+    expect(E.companyById(s, 'nobody')).toBeUndefined();
     expect(E.nameOf(s)).toBe('Hill & Sons');
-    expect(E.nameOf(r)).toBe(r.ai!.name);
+    expect(E.nameOf(r)).toBe(r.name);
+  });
+});
+
+describe('ids', () => {
+  it('have one form for every company, and say who runs it', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second');
+    s.rivals!.push(other);
+    E.assertIds(s);
+    expect(s.id).toBe('c1');
+    expect(E.companiesOf(s).every((c) => c.kind === (c.ai ? 'computer' : 'human'))).toBe(true);
+    expect([s.founder!.id, other.founder!.id]).toEqual(['f1', 'f2']);
+  });
+  it('are never given twice, also when a company goes and its place is taken', () => {
+    const s = E.newGame(1), first = s.rivals![0], old = first.id, last = s.nextCompanyId!;
+    E.windUpRival(s, first, s.tick);
+    expect(first.id).toBe(`c${last}`);
+    expect(E.companyById(s, old)).toBeUndefined();
+    expect(E.nameOfId(s, old)).not.toBe(E.nameOf(first));
+    const gone = s.rivals!.pop()!;
+    E.removeCompany(s, gone);
+    expect(E.blankCompany(s, 'New').id).toBe(`c${last + 1}`);
+    E.resetCompany(s);
+    expect([s.id, s.founder!.id]).toEqual(['c1', 'f1']);
+  });
+  it('are new after a complete wipe, and the old ones stay with what ended', () => {
+    const s = E.newGame(1);
+    s.name = 'Hill & Sons';
+    E.advance(s, 2);
+    const seen = new Set(E.companiesOf(s).map((c) => c.id)), first = s.founder!.id;
+    expect(E.wipeAccount(s, { confirmName: 'Hill & Sons' })).toBeNull();
+    expect(seen.has(s.id)).toBe(false);
+    expect(E.nameOfId(s, 'c1')).toBe('Hill & Sons');
+    expect(s.founder).toMatchObject({ id: 'f2', replaces: first });
+    expect(E.listingOf(s, s.id)).toBeDefined(); expect(E.listingOf(s, 'c1')).toBeUndefined();
+    E.assertIds(s); E.assertCapitalConserved(s);
+    const second = s.id;
+    s.account!.lastWipeTick = -1000;
+    expect(E.wipeAccount(s, { confirmName: E.nameOf(s) })).toBeNull();
+    expect([second, ...seen]).not.toContain(s.id);
+    expect(s.founder).toMatchObject({ id: 'f3', replaces: 'f2' });
+    E.advance(s, 2);
+    E.assertIds(s);
+  });
+  it('leave a new founder a name nobody else has', () => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second Street');
+    s.rivals!.push(other);
+    expect(E.renameCompany(s, 'Hill & Sons')).toBeNull();
+    expect(E.renameCompany(other, E.DEFAULT_COMPANY_NAME)).toBeNull();
+    expect(E.freeName(s, E.DEFAULT_COMPANY_NAME, s)).toBe(`${E.DEFAULT_COMPANY_NAME} 2`);
+  });
+  it('keep two companies of one name apart', () => {
+    const play = (same: boolean): GameState => {
+      const s = E.newGame(1, { personalCash: 5_000_000_00 }), [a, b] = s.rivals!;
+      if (same) s.name = b.name = a.name;
+      for (let t = 0; t < 30; t++) {
+        E.advanceTick(s);
+        if (t === 3) expect(E.buyShares(s, b.id, 100)).toBeNull();
+      }
+      expect(Object.keys(s.personal.portfolio!.shares)).toEqual([b.id]);
+      expect(E.listingOf(s, a.id)!.held.personal).toBe(0);
+      for (const c of [s, a, b]) { expect(E.companyById(s, c.id)).toBe(c); E.assertBalanced(c.ledger); }
+      E.assertCapitalConserved(s);
+      return s;
+    };
+    const [x, y] = [play(true), play(false)];
+    expect(E.nameOf(x.rivals![0])).toBe(E.nameOf(x.rivals![1]));
+    expect(E.companiesOf(x).map((c) => c.ledger)).toEqual(E.companiesOf(y).map((c) => c.ledger));
+    expect(x.market).toEqual(y.market);
+  });
+});
+
+describe('the name of a person\'s company', () => {
+  const world = (): { s: GameState; other: GameState } => {
+    const s = E.newGame(1), other = E.blankCompany(s, 'Second Street');
+    s.rivals!.push(other);
+    expect(E.renameCompany(s, 'Hill & Sons')).toBeNull();
+    return { s, other };
+  };
+  it('cannot be one another person\'s company has, capitals or not', () => {
+    const { s, other } = world(), before = E.cloneWorld(s);
+    for (const name of ['Hill & Sons', 'HILL & SONS', ' hill & sons ']) expect(E.renameCompany(other, name)).toMatch(/already has this name/);
+    expect(E.renameCompany(s, 'second street')).toMatch(/already/);
+    expect(s).toEqual(before);
+    // Letters whose capital the database and JavaScript may see differently.
+    for (const [a, b] of [['ΟΔΟΣ Αθήνα', 'οδος αθήνα'], ['Große Straße', 'GROẞE STRAẞE'], ['İzmir Co', 'izmir co'], ['\u00c5ngström', 'A\u030angström']]) {
+      expect(E.renameCompany(s, a), a).toBeNull();
+      expect(E.renameCompany(other, b), b).toMatch(/already/);
+    }
+  });
+  it('can be one\'s own again in other capitals, one that has come free, or that of a computer-run company', () => {
+    const { s, other } = world();
+    expect(E.renameCompany(s, 'HILL & SONS')).toBeNull();
+    expect(E.renameCompany(s, 'Third Avenue')).toBeNull();
+    expect(E.renameCompany(other, 'Hill & Sons')).toBeNull();
+    expect(E.renameCompany(other, E.nameOf(s.rivals![0]))).toBeNull();
+  });
+  it('is refused for a new company too', () => {
+    const { s } = world(), next = s.nextCompanyId;
+    expect(E.humanNameRefusal(s, 'hill & sons')).toMatch(/already/);
+    expect(() => E.blankCompany(s, 'hill & sons')).toThrow(/already/);
+    expect(s.nextCompanyId).toBe(next);
+    expect(E.humanNameRefusal(s, 'Fresh Name')).toBeNull();
   });
 });
 
@@ -77,7 +194,7 @@ describe('the link to the world', () => {
   it('gives back the copy of the company that was asked for', () => {
     const s = E.newGame(1), copy = E.cloneWorld(s.rivals![1]);
     expect(copy).not.toBe(s.rivals![1]);
-    expect(copy.ai!.name).toBe(s.rivals![1].ai!.name);
+    expect(copy.id).toBe(s.rivals![1].id);
     expect(E.companiesOf(E.worldOf(copy))[2]).toBe(copy);
   });
 
@@ -104,16 +221,24 @@ describe('the link to the world', () => {
 });
 
 describe('reading the shape of the state', () => {
-  /** Files that ask `realm.ts` who is in the world. Add a file here once it is converted. */
-  const CONVERTED = ['market.ts', 'economy.ts', 'districts.ts', 'company.ts', 'carriers.ts', 'guard.ts'];
+  const src = new URL('../src/', import.meta.url);
+  /** The files that make or change the shape themselves, and lines elsewhere that take a save apart or put it together. Nothing else may read `rivals`: ask `realm.ts`. */
+  const SHAPE = ['engine/realm.ts', 'engine/migrate.ts', 'engine/state.ts', 'engine/rivals.ts'];
+  const LINES: Record<string, string[]> = {
+    'engine/tick.ts': ['return { ...s, trades: undefined, rivals: s.rivals?.map('],
+    'db/worldRows.ts': ['for (const c of [host, ...(host.rivals ?? [])]) {', "if (Object.hasOwn(host, 'rivals')) host.rivals = others;"],
+  };
   const DIRECT = /\.rivals\b|\[\s*['"`]rivals\b|\{[^{}]*\brivals\b[^{}]*\}\s*=[^=]/;
 
   it('knows a direct use when it sees one', () => {
     for (const x of ['s.rivals ?? []', 's?.rivals', "s['rivals']", 'const { rivals } = s;']) expect(x).toMatch(DIRECT);
     for (const x of ["import { addBlock } from './rivals.ts';", 'computersOf(s)']) expect(x).not.toMatch(DIRECT);
   });
-  it.each(CONVERTED)('%s does not touch `rivals`', (file) => {
-    const lines = readFileSync(new URL(`../src/engine/${file}`, import.meta.url), 'utf8').split('\n');
-    expect(lines.flatMap((x, i) => (DIRECT.test(x) ? [`${file}:${i + 1} ${x.trim()}`] : []))).toEqual([]);
+  it('happens only where the shape is made or saved', () => {
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !SHAPE.includes(f));
+    expect(files.length).toBeGreaterThan(50);
+    const found = files.flatMap((f) => readFileSync(new URL(f, src), 'utf8').split('\n').map((x) => x.trim()).filter((x) => DIRECT.test(x)).map((x) => [f, x] as const));
+    expect(found.filter(([f, x]) => !LINES[f]?.some((y) => x.startsWith(y))).map(([f, x]) => `${f}: ${x}`)).toEqual([]);
+    expect(found).toHaveLength(Object.values(LINES).flat().length);
   });
 });

@@ -12,7 +12,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { submitOrder } from '../src/db/orders.ts';
 import type { Order } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
-import { createWorld, loadWorld, rowIdOf, saveWorld } from '../src/db/worldRows.ts';
+import { createWorld, loadWorld, saveWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
@@ -23,12 +23,12 @@ import type { TickOptions, TickRun } from '../src/server/tick/run.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
 const T0 = Date.parse('2030-01-01T00:00:00Z'), LEAD = 30_000;
-const you = rowIdOf(E.newGame(1, { rivals: false }));
+const you = E.keyOf(E.newGame(1, { rivals: false }));
 
 /** Orders that misbehave, for these tests only. */
 const registry: Registry = {
   ...ORDER_TYPES,
-  poison: { when: 'queued', args: [], act: (c) => { c.ledger.cash += 5; c.companyName = 'Half done'; throw new Error('poison'); } },
+  poison: { when: 'queued', args: [], act: (c) => { c.ledger.cash += 5; c.name = 'Half done'; throw new Error('poison'); } },
   spoil: { when: 'queued', args: [], act: (c) => { c.personal.cash = NaN; return null; } },
 };
 
@@ -40,7 +40,7 @@ const options = (rest: Partial<TickOptions> = {}): TickOptions => ({ worldId: 1,
 const run = (rest?: Partial<TickOptions>): Promise<TickRun> => runTick(db, now, options(rest));
 const published = (r: TickRun): Extract<TickRun, { status: 'published' }> => { if (r.status !== 'published') throw new Error(JSON.stringify(r)); return r; };
 async function send(type: string, args: Args = {}): Promise<number> {
-  const r = await submitOrder(db, { worldId: 1, founderId: you, companyId: you, clientId: randomUUID(), type, args }, new Date(clock), registry);
+  const r = await submitOrder(db, { worldId: 1, founderId: 'f1', companyId: you, clientId: randomUUID(), type, args }, new Date(clock), registry);
   if (!r.ok) throw new Error(r.error);
   return r.order.seq;
 }
@@ -80,6 +80,20 @@ describe('a week', () => {
     ]);
     expect(await rows('select tick, engine_sha from game.worlds')).toEqual([{ tick: 1, engine_sha: 'abc' }]);
     expect(await tick(1)).toMatchObject({ status: 'published', attempts: 1, error: null });
+  });
+
+  it('refuses a name another person\'s company has, and goes on', async () => {
+    const s = await world(), other = E.blankCompany(s, 'Second Street');
+    s.rivals!.push(other);
+    other.history.push({ tick: 0, ledger: { ...other.ledger }, cf: { ...other.cf } });
+    E.linkRealm(s);
+    await lite.exec('delete from game.worlds');
+    await createWorld(db, 1, s);
+    await openFirstTick(db, 1, { cutoffAt: new Date(T0 - LEAD), resolvesAt: new Date(T0) });
+    const no = await send('renameCompany', { name: 'second STREET' }), yes = await send('renameCompany', { name: 'Third Street' });
+    const r = published(await run());
+    expect([r.applied, r.rejected]).toEqual([[yes], [{ seq: no, reason: 'Another company already has this name' }]]);
+    expect(E.humansOf(await world()).map(E.nameOf)).toEqual(['Third Street', 'Second Street']);
   });
 
   it('leaves orders for the week after waiting', async () => {
@@ -144,7 +158,7 @@ describe('whose turn it is', () => {
     const second = await send('renameCompany', { name: 'By System' });
     await db.query("update game.orders set source = 'system' where seq = $1", [second]);
     await run();
-    expect((await world()).companyName).toBe('By Player');
+    expect((await world()).name).toBe('By Player');
   });
 });
 
@@ -168,7 +182,7 @@ describe('orders that would stop the week', () => {
     expect(r.applied).toEqual([a, b]);
     expect(r.rejected.slice(0, 2).map((x) => x.reason)).toEqual([BROKE_WEEK, BROKE_WEEK]);
     expect(r.rejected.map((x) => x.seq).sort()).toEqual([bad, bad2, c]);
-    expect((await world()).companyName).toBe('Still Here');
+    expect((await world()).name).toBe('Still Here');
   });
 
   it('too many of them take all players\' orders with them, and the week still comes', async () => {
@@ -290,7 +304,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
   it('lets orders in and readers read while a week is resolved, and runs it once', async () => {
     const pg = openPg(process.env.TEST_DATABASE_URL!), id = randomInt(1_000_000, 2_000_000_000), twin = E.newGame(1);
     const submit = async (type: string, args: Args): Promise<Order> => {
-      const r = await submitOrder(pg, { worldId: id, founderId: you, companyId: you, clientId: randomUUID(), type, args });
+      const r = await submitOrder(pg, { worldId: id, founderId: 'f1', companyId: you, clientId: randomUUID(), type, args });
       if (!r.ok) throw new Error(r.error);
       return r.order;
     };
@@ -303,7 +317,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('on a real Postgres', () => {
       let release!: () => void, holding!: () => void;
       const held = new Promise<void>((r) => { holding = r; }), go = new Promise<void>((r) => { release = r; });
       const slow: Db = { query: pg.query, tx: (work) => pg.tx(async (q) => { const r = await work(q); holding(); await go; return r; }) };
-      const inFlight = submitOrder(slow, { worldId: id, founderId: you, companyId: you, clientId: randomUUID(), type: 'build', args: { recipe: 'F18' } });
+      const inFlight = submitOrder(slow, { worldId: id, founderId: 'f1', companyId: you, clientId: randomUUID(), type: 'build', args: { recipe: 'F18' } });
       await held;
 
       let during: unknown[] = [];

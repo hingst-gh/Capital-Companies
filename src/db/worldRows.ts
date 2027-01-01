@@ -5,18 +5,11 @@
 import { createHash } from 'node:crypto';
 import { keyOf } from '../engine/credit.ts';
 import { checkSchema, upgradeSave } from '../engine/migrate.ts';
-import { companiesOf, nameOf, worldOf } from '../engine/realm.ts';
+import { humansOf, nameOf, worldOf } from '../engine/realm.ts';
 import type { World } from '../engine/realm.ts';
 import type { GameState } from '../engine/state.ts';
 import { packState } from '../engine/tick.ts';
 import type { Db, Queryable } from './client.ts';
-
-/** A company's row id. Today's keys ('you', or the name of a computer-run company); stable ids will change this one line. */
-export const rowIdOf = (c: GameState): string => keyOf(c);
-/** The company with this row id, or undefined. */
-export const companyById = (w: World, id: string): GameState | undefined => companiesOf(w).find((c) => rowIdOf(c) === id);
-/** A founder's row id. Until founders have ids of their own it is the company's. */
-const founderIdOf = (c: GameState): string => rowIdOf(c);
 
 /** `text` is the state exactly as it is stored; `hash` is its SHA-256. */
 interface Row { text: string; hash: string }
@@ -40,7 +33,7 @@ interface WorldText {
 
 // A table rather than a list, so the compiler complains when a field joins or leaves `World`.
 const SHARED: Record<keyof World, true> = {
-  schema: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
+  schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
   wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
   basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true,
   trades: true, // for the compiler: `packState` leaves the week's trades out
@@ -62,10 +55,11 @@ export function toRows(s: GameState): WorldRows {
   const companies: CompanyRow[] = [], founders: FounderRow[] = [];
   // In the state's own order, not that of `companiesOf`: loading must give back the same list.
   for (const c of [host, ...(host.rivals ?? [])]) {
-    const id = rowIdOf(c), part = c as unknown as Part, human = !c.ai;
+    const id = keyOf(c), part = c as unknown as Part, human = !c.ai;
+    if (!id || (human && !c.founder?.id)) throw new Error(`${nameOf(c)} has no id: bring the world up to date first`);
     if (text.companies.includes(id)) throw new Error(`Two companies have the id ${id}`);
     text.companies.push(id);
-    const hosts = c === host, founderId = human ? founderIdOf(c) : null;
+    const hosts = c === host, founderId = human ? c.founder!.id : null;
     // The date is the world's. Left out, a week in which nothing happens to a company does not touch its row.
     const dated = !hosts && c.tick === host.tick && Object.keys(part)[0] === 'tick';
     const own = pick(part, (k) => k !== 'rivals' && !(hosts && isShared(k)) && !(human && isFounders(k)) && !(dated && k === 'tick'));
@@ -117,7 +111,8 @@ export async function readWorld(q: Queryable, worldId: number): Promise<{ state:
   const [world] = await q.query<WorldRows['world'] & { version: number }>('select tick, version, schema_no as schema, state::text as text, hash from game.worlds where id = $1', [worldId]);
   if (!world) throw new Error(`There is no world ${worldId}`);
   const companies = await q.query<CompanyRow>(`select id, founder_id as "founderId", kind, name, state::text as text, hash from game.companies where world_id = $1 and status = 'active' order by id`, [worldId]);
-  const founders = await q.query<FounderRow>('select id, company_id as "companyId", state::text as text, hash from game.founders where world_id = $1 order by id', [worldId]);
+  const founders = await q.query<FounderRow>(`select f.id, f.company_id as "companyId", f.state::text as text, f.hash from game.founders f
+    join game.companies c on c.world_id = f.world_id and c.id = f.company_id and c.status = 'active' where f.world_id = $1 order by f.id`, [worldId]);
   const rows: WorldRows = { world, companies, founders };
   for (const [what, r] of [['world', world], ...companies.map((c) => [`company ${c.id}`, c]), ...founders.map((f) => [`founder ${f.id}`, f])] as [string, Row][]) {
     if (sha256(r.text) !== r.hash) throw new Error(`World ${worldId}: the row of ${what} does not match its hash`);
@@ -141,8 +136,12 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld)
   const differs = (was: Record<string, string>) => (r: Row & { id: string }): boolean => !Object.hasOwn(was, r.id) || was[r.id] !== r.hash;
   const companies = rows.companies.filter(differs(loaded.companies)), founders = rows.founders.filter(differs(loaded.founders));
   const here = savedAs(worldId, version, rows), closed = Object.keys(loaded.companies).filter((id) => !Object.hasOwn(here.companies, id));
-  const lost = Object.keys(loaded.founders).find((id) => !Object.hasOwn(here.founders, id));
-  if (lost !== undefined) throw new Error(`Founder ${lost} is no longer in the world: a founder outlives every company`);
+  // A founder outlives every company. Only a complete wipe of the account ends one, and puts another in the same person's hands.
+  const wiped = Object.keys(loaded.founders).filter((id) => !Object.hasOwn(here.founders, id)).map((id) => {
+    const next = humansOf(worldOf(s)).find((c) => c.founder?.replaces === id)?.founder;
+    if (!next) throw new Error(`Founder ${id} is no longer in the world: a founder outlives every company`);
+    return { from: id, to: next.id, welcome: next.welcomeUntil ?? null };
+  });
 
   const values = [worldId, world.tick, version, world.schema, world.hash === loaded.world ? null : world.text, world.hash];
   const [done] = loaded.version === 0
@@ -154,6 +153,12 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld)
   if (closed.length) await q.query(`update game.companies set status = 'closed', version = version + 1 where world_id = $1 and id = any($2::text[])`, [worldId, closed]);
   const column = <T>(of: T[], key: keyof T): unknown[] => of.map((r) => r[key]);
   if (companies.length) {
+    // Then the old names of people's companies that have a new one: the rows are written one by one, and one may get the name another is about to give up.
+    await q.query(
+      `update game.companies c set name = chr(1) || c.id from unnest($2::text[], $3::text[]) as r (id, name)
+       where c.world_id = $1 and c.id = r.id and c.kind = 'human' and c.status = 'active' and c.name <> r.name`,
+      [worldId, column(companies, 'id'), column(companies, 'name')],
+    );
     await q.query(
       `insert into game.companies (world_id, id, founder_id, kind, name, state, hash)
        select $1::int, r.id, r.founder_id, r.kind, r.name, r.state::json, r.hash
@@ -171,6 +176,10 @@ export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld)
        on conflict (world_id, id) do update set company_id = excluded.company_id, version = founders.version + 1, state = excluded.state, hash = excluded.hash`,
       [worldId, ...(['id', 'companyId', 'text', 'hash'] as const).map((k) => column(founders, k))],
     );
+  }
+  // The rows of the old founder and company stay, for the orders and records that name them.
+  for (const { from, to, welcome } of wiped) {
+    await q.query('update game.accounts set founder_id = $3, wipe_count = wipe_count + 1, last_wipe_at = now(), welcome_until = $4 where world_id = $1 and founder_id = $2', [worldId, from, to, welcome]);
   }
   return { saved: here, written: { world: world.hash !== loaded.world, companies: companies.map((c) => c.id), founders: founders.map((f) => f.id), closed } };
 }

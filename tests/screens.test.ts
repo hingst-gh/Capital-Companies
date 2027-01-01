@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { D, F, GRADE_NAMES, SHARE, gradeFrom, onCurve } from '../src/data/finance.ts';
@@ -51,9 +53,9 @@ function games(): { listed: GameState; owner: GameState } {
     const owner = copy(s);
     s.founder!.clearances = ['ipo'];
     did(E.goPublic(s, { newShares: 200_000 * SHARE, founderShares: 50_000 * SHARE }));
-    const others = E.shareBoard(s).filter((v) => v.key !== 'you');
+    const others = E.shareBoard(s).filter((v) => v.key !== E.keyOf(s));
     for (const v of others.slice(0, 3)) did(E.buyShares(s, v.key, Math.min(v.roomToBuy, Math.floor((200_000_00 / v.ask) * SHARE))));
-    const bond = E.bondBoard(s).find((b) => b.issuer !== 'you' && b.pool >= 50_000_00);
+    const bond = E.bondBoard(s).find((b) => b.issuer !== E.keyOf(s) && b.pool >= 50_000_00);
     expect(bond).toBeDefined();
     did(E.buyBond(s, bond!.id, 50_000_00));
     weeks(s, 13);
@@ -66,10 +68,10 @@ function games(): { listed: GameState; owner: GameState } {
 }
 /** A realm of one steady company of another player, who holds 30% of it. The founder holds exactly half. */
 function atHalf(spans?: number): { s: GameState; key: string } {
-  const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 5_000_000_00, spans }), key = 'Quiet Co', c = E.blankCompany(s, key, 'MANUFACTURING_LOGISTICS');
+  const s = E.newGame(1, { rivals: false, personalCash: 60_000_000_00, injection: 5_000_000_00, spans }), c = E.blankCompany(s, 'Quiet Co', 'MANUFACTURING_LOGISTICS'), key = c.id;
   E.post(c.ledger, { cash: 20_000_000_00, paidIn: -20_000_000_00 }, c.cf, 'financing');
   c.history.push({ tick: 0, ledger: { ...c.ledger }, cf: { ...c.cf } });
-  c.ai!.player = true; // only a player's company can be taken over
+  c.kind = 'human'; // only a player's company can be taken over
   s.rivals = [c];
   E.ensureCapital(s);
   const x = E.listingOf(s, key)!;
@@ -88,12 +90,12 @@ const FIELDS = Object.keys(E.INDUSTRY_NAMES) as IndustryDomain[];
 describe('screens change nothing', () => {
   it('leaves the game as it was, whatever is asked', () => {
     const { listed, owner } = games();
-    const old = copy(owner); delete old.founder; delete old.personal.portfolio; delete old.companyName;
+    const old = copy(owner); delete old.founder; delete old.personal.portfolio; delete (old as { name?: string }).name;
     for (const s of [listed, owner, E.newGame(4), old]) {
-      const before = packed(s), other = E.shareBoard(s).find((v) => v.key !== 'you')!.key;
+      const before = packed(s), other = E.shareBoard(s).find((v) => v.key !== E.keyOf(s))!.key;
       E.ownStake(s); E.wealthView(s); E.brokerageView(s); E.skillsView(s); E.fundingView(s); E.landView(s, 0); E.landView(s, 99); E.resetView(s, 0.2, { workforce: 2 });
       for (const n of [0, 1, 1000, 1e12, 0.5, NaN]) {
-        for (const side of ['buy', 'sell'] as const) for (const key of [other, 'you', 'Nobody']) E.shareOrderPreview(s, key, n, side);
+        for (const side of ['buy', 'sell'] as const) for (const key of [other, E.keyOf(s), 'Nobody']) E.shareOrderPreview(s, key, n, side);
         E.dividendPreview(s, n); E.injectPreview(s, n); E.newSharesPreview(s, n); E.tenderPreview(s, n, 0.2); E.bondIssuePreview(s, n, 5, 0.07, 'partial');
       }
       for (const n of [0, 1000_00, NaN]) for (const id of [1, -1]) for (const side of ['buy', 'sell'] as const) E.bondOrderPreview(s, id, n, side);
@@ -104,7 +106,7 @@ describe('screens change nothing', () => {
       E.surveyPreview(s, 0, 'F1'); E.surveyPreview(s, 99, 'F1'); E.surveyPreview(s, 0, 'M1', 3);
       E.reviewPreview(s, []); E.reviewPreview(s, E.surveyFinds(s).map((x) => ({ id: x.id, tenure: 'buy' as const })));
       for (const x of [...(s.listed ?? []), { id: 99 }]) { E.listedRefusal(s, x.id, 'buy'); E.listedRefusal(s, x.id, 'rent'); }
-      for (const x of [...(s.plots ?? []), { id: 99 }]) { E.askPreview(s, x.id, 1000_00); E.offerRefusal(s, 0, x.id); E.offerRefusal(s, 1, x.id); }
+      for (const x of [...(s.plots ?? []), { id: 99 }]) { E.askPreview(s, x.id, 1000_00); } for (const id of ['o1', 'o99', '']) E.offerRefusal(s, id);
       E.exportSave(s);
       expect(packed(s)).toBe(before);
     }
@@ -127,7 +129,7 @@ describe('wealth', () => {
     }
     const a = E.wealthView(listed), h = E.holdersOf(listed)!, stake = E.ownStake(listed);
     expect(a.ownStakeAt).toBe('market');
-    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor((E.shareView(listed, 'you')!.mid * h.founder) / SHARE), book: stake.book });
+    expect(a.rows[1]).toMatchObject({ units: h.founder, part: h.founder / h.shares, worth: Math.floor((E.shareView(listed, E.keyOf(listed))!.mid * h.founder) / SHARE), book: stake.book });
     expect(a.rows.map((r) => r.kind)).toEqual(['cash', 'own', 'share', 'share', 'share', 'bond']);
     expect(a.total - a.rows[1].worth + stake.book).toBe(E.founderNetWorth(listed));
     // The founder's part of the dividend, and only that.
@@ -189,7 +191,7 @@ describe('wealth', () => {
     expect(E.resetCompany(s)).toBeNull();
     expect(E.wealthView(s)).toMatchObject({ dividendsHere: 0, entry: { putIn: s.founder!.run.putIn, paid: 0 } });
     delete s.founder;
-    expect(E.entryTaxView(s)).toMatchObject({ putIn: 0, paid: 0, left: E.restartAllowance(E.newFounder().skills) });
+    expect(E.entryTaxView(s)).toMatchObject({ putIn: 0, paid: 0, left: E.restartAllowance(E.newFounder('f1').skills) });
   });
 
   it('previews dividends, new money, new shares and tender offers as they then happen', () => {
@@ -227,16 +229,16 @@ describe('investing', () => {
     expect(v.gain).toBe(v.sellsFor - v.cost);
     expect(v.received).toBeGreaterThan(0);
     expect(v.companies.length).toBe(E.companiesOf(s).length);
-    expect(v.companies.filter((c) => c.runBy === 'you').map((c) => c.key)).toEqual(['you']);
+    expect(v.companies.filter((c) => c.runBy === 'you').map((c) => c.key)).toEqual([E.keyOf(s)]);
     for (const c of v.companies) expect(c.part).toBeCloseTo(c.mine / E.listingOf(s, c.key)!.shares, 12);
-    expect(v.bonds.some((b) => b.issuer === 'you')).toBe(false);
+    expect(v.bonds.some((b) => b.issuer === E.keyOf(s))).toBe(false);
     expect(add(v.bonds, (b) => b.mine)).toBe(50_000_00);
-    expect(E.brokerageView(owner).companies.some((c) => c.key === 'you')).toBe(false);
+    expect(E.brokerageView(owner).companies.some((c) => c.key === E.keyOf(owner))).toBe(false);
   }, 120_000);
 
   it('previews an order as it then trades, and refuses it in the same words', () => {
     const { listed: s } = games(), mine = E.brokerageView(s).companies.find((c) => c.mine > 0 && c.runBy === 'computer')!;
-    for (const side of ['buy', 'sell'] as const) for (const n of [0, 1, 100, mine.mine, mine.mine + 1, mine.canBuy, mine.canBuy + 1, 1e12]) for (const key of [mine.key, 'you', 'Nobody']) {
+    for (const side of ['buy', 'sell'] as const) for (const n of [0, 1, 100, mine.mine, mine.mine + 1, mine.canBuy, mine.canBuy + 1, 1e12]) for (const key of [mine.key, E.keyOf(s), 'Nobody']) {
       const p = E.shareOrderPreview(s, key, n, side), r = on(s, (c) => (side === 'buy' ? E.buyShares(c, key, n) : E.sellShares(c, key, n)));
       expect(p.refusal, `${side} ${n} ${key}`).toBe(r.said);
       if (r.said) continue;
@@ -306,7 +308,7 @@ describe('investing', () => {
   }, 120_000);
 
   it('gives a listed founder new shares of their own company in a takeover', () => {
-    const { s, key } = atHalf(), x = E.listingOf(s, 'you')!;
+    const { s, key } = atHalf(), x = E.listingOf(s, E.keyOf(s))!;
     // The own company is made public by hand: this realm has no record to list on.
     Object.assign(x, { public: true, held: { founder: 600_000 * SHARE, pool: 400_000 * SHARE, personal: 0 }, poolCost: 0 });
     E.reprice(s, x);
@@ -447,7 +449,7 @@ describe('funding', () => {
     }
     const a = E.fundingView(listed).shares, b = E.fundingView(owner).shares;
     expect(a).toMatchObject({ listed: true, unmet: [], sinceListing: true, changeWeeks: 38 });
-    expect(a.change).toBeCloseTo(E.shareView(listed, 'you')!.mid / E.listingOf(listed)!.history[0].mid - 1, 12);
+    expect(a.change).toBeCloseTo(E.shareView(listed, E.keyOf(listed))!.mid / E.listingOf(listed)!.history[0].mid - 1, 12);
     expect(b).toMatchObject({ listed: false, price: null, change: null });
     expect(b.unmet.length).toBeGreaterThan(0);
     expect(b.unmet).toEqual(E.ipoGates(owner).filter((g) => !g.ok).map((g) => g.text));
@@ -516,7 +518,7 @@ describe('funding', () => {
         if (!r.said) {
           // The offer waits for the next week. Then the fund buys what was shown, when no other company has an offer out.
           expect([r.c.ledger.cash, r.c.ledger.bonds]).toEqual([s.ledger.cash, s.ledger.bonds]);
-          r.c.capital!.offers = r.c.capital!.offers!.filter((o) => o.issuer === 'you');
+          r.c.capital!.offers = r.c.capital!.offers!.filter((o) => o.issuer === E.keyOf(s));
           E.settleOffers(r.c, r.c.tick + 1);
           checkBooks(r.c);
         }
@@ -630,10 +632,10 @@ describe('land', () => {
     expect(E.askForPlot(other, other.plots!.at(-1)!.id, 60_000_00)).toBeNull();
     const [o] = E.landView(s, 0).offers;
     expect(o).toMatchObject({ ask: 60_000_00, units: mine.owned, grade: null, weeksLeft: LAND.idleWeeks - (s.tick - mine.since) });
-    expect(E.offerRefusal(s, o.seller, o.id)).toBeNull();
-    expect(E.offerRefusal(s, 0, o.id)).toMatch(/No longer/);
+    expect(E.offerRefusal(s, o.id)).toBeNull();
+    expect(E.offerRefusal(s, 'o1')).toMatch(/No longer/);
     const cash = s.ledger.cash, had = s.plots!.length;
-    expect(E.buyOffer(s, o.seller, o.id)).toBeNull();
+    expect(E.buyOffer(s, o.id)).toBeNull();
     expect(cash - s.ledger.cash).toBe(60_000_00);
     const got = s.plots!.at(-1)!, row = () => E.landView(s, 0).holdings.find((r) => r.use.kind === 'empty' && r.use.id === got.id);
     expect(s.plots!.length).toBe(had + 1);
@@ -665,14 +667,14 @@ describe('company name and saved copies', () => {
     const s = E.newGame(4);
     expect(E.companyNameOf(s)).toBe(E.DEFAULT_COMPANY_NAME);
     expect(E.companyNameRefusal(E.DEFAULT_COMPANY_NAME)).toBeNull();
-    for (const bad of ['', '  ab  ', 'x'.repeat(33), 'A<b>c', 'Two\nLines', 'Smile 🙂']) { expect(E.renameCompany(s, bad), bad).toMatch(/^A company name/); expect(s.companyName).toBe(E.DEFAULT_COMPANY_NAME); }
-    for (const good of ["O'Neil & Sons, Co.", 'x'.repeat(32), 'A-1', 'Müller 3']) { expect(E.renameCompany(s, `  ${good} `)).toBeNull(); expect(s.companyName).toBe(good); }
+    for (const bad of ['', '  ab  ', 'x'.repeat(33), 'A<b>c', 'Two\nLines', 'Smile 🙂']) { expect(E.renameCompany(s, bad), bad).toMatch(/^A company name/); expect(s.name).toBe(E.DEFAULT_COMPANY_NAME); }
+    for (const good of ["O'Neil & Sons, Co.", 'x'.repeat(32), 'A-1', 'Müller 3']) { expect(E.renameCompany(s, `  ${good} `)).toBeNull(); expect(s.name).toBe(good); }
     expect(E.wealthView(s).rows[1].name).toBe('Müller 3');
     expect(E.resetCompany(s)).toBeNull();
-    expect(s.companyName).toBe('Müller 3');
-    const old = JSON.parse(packed(s)) as GameState;
-    delete old.schema; delete old.companyName;
-    expect(E.upgradeSave(old).companyName).toBe(E.DEFAULT_COMPANY_NAME);
+    expect(s.name).toBe('Müller 3');
+    const old = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v0-fresh.json.gz', import.meta.url))).toString()) as GameState;
+    delete (old as { companyName?: string }).companyName;
+    expect(E.upgradeSave(old).name).toBe(E.DEFAULT_COMPANY_NAME);
   });
 
   it('brings a game back from its copy, and it plays on the same', () => {
@@ -693,7 +695,7 @@ describe('company name and saved copies', () => {
       (x: any) => { x.state = null; }, (x: any) => { x.state.ledger.cash += 1; }, (x: any) => { x.state.ledger.cash = null; }, (x: any) => { x.state.personal.cash = 1.5; }, (x: any) => { x.state.history = []; },
       (x: any) => { x.state.facilities = [{ recipe: 'NOPE', book: 0, accumDep: 0 }]; }, (x: any) => { x.state.rivals[0].ledger.cash += 1; }, (x: any) => { x.state.rivals[0].ai = undefined; }, (x: any) => { x.state.capital.pool.cash += 1; },
     ]) expect(E.importSave(change(spoil))).toMatch(/damaged/);
-    expect((E.importSave(change((x) => { x.state.companyName = '<b>'; })) as GameState).companyName).toBe(E.DEFAULT_COMPANY_NAME);
-    expect((E.importSave(change((x) => { delete x.state.companyName; })) as GameState).companyName).toBe(E.DEFAULT_COMPANY_NAME);
+    expect((E.importSave(change((x) => { x.state.name = '<b>'; })) as GameState).name).toBe(E.DEFAULT_COMPANY_NAME);
+    expect((E.importSave(change((x) => { delete x.state.name; })) as GameState).name).toBe(E.DEFAULT_COMPANY_NAME);
   });
 });

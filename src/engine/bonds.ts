@@ -14,6 +14,7 @@ import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom } fr
 import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
 import type { Account } from './ledger.ts';
+import { companyById, computersOf, nameOfId, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { badChoice, badFields } from './validate.ts';
 
@@ -27,7 +28,7 @@ export function shareOf(amount: number, part: number, whole: number): number {
 }
 const gradeOf = (s: GameState): Grade => s.credit?.grade ?? BBB;
 export const bondsIssuedBy = (book: CapitalBook, key: string): Bond[] => book.bonds.filter((b) => b.issuer === key);
-export const companyOf = (s: GameState, key: string): GameState | undefined => [s, ...(s.rivals ?? [])].find((c) => keyOf(c) === key);
+export const companyOf = (s: GameState, key: string): GameState | undefined => companyById(worldOf(s), key);
 export function portfolioOf(s: GameState): Portfolio {
   return (s.personal.portfolio ??= { shares: {}, bonds: {}, bought: 0, sold: 0, coupons: 0, dividends: 0, gains: 0, ownSales: 0 });
 }
@@ -352,7 +353,7 @@ export function rivalIssues(s: GameState, tick: number): void {
     if (face < F.bondMin || gradeOf(c) >= CCC) return;
     issueBond(c, { face, termTicks: F.bondTerms[0], couponBp: floorBpOf(c, F.bondTerms[0]) + F.rivalPremiumBp, mode: 'partial' });
   };
-  for (const c of s.rivals ?? []) {
+  for (const c of computersOf(s)) {
     if (!computerRun(c)) continue;
     const grade = gradeOf(c);
     const due = bondsIssuedBy(book, keyOf(c)).filter((b) => b.matures === tick + QUARTER).reduce((a, b) => a + b.face, 0);
@@ -375,7 +376,7 @@ export interface BondView {
 function viewOf(s: GameState, b: Bond): BondView {
   const grade = gradeOf(companyOf(s, b.issuer) ?? s), weeksLeft = Math.max(0, b.matures - s.tick), price = midPrice(s, b);
   return {
-    id: b.id, issuer: b.issuer, name: `${b.issuer === 'you' ? 'Your company' : b.issuer} ${(b.couponBp / 100).toFixed(2)}%`, grade, gradeName: GRADE_NAMES[grade],
+    id: b.id, issuer: b.issuer, name: `${b.issuer === keyOf(s) ? 'Your company' : nameOfId(worldOf(s), b.issuer)} ${(b.couponBp / 100).toFixed(2)}%`, grade, gradeName: GRADE_NAMES[grade],
     couponBp: b.couponBp, face: b.face, issued: b.issued, matures: b.matures, weeksLeft, accrued: b.accrued, overdue: b.overdue,
     price: price * 100, yieldBp: weeksLeft > 0 ? yieldAt(b.couponBp, weeksLeft, price) : 0, pool: b.held.pool, mine: b.held.personal,
   };

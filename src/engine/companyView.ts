@@ -3,8 +3,8 @@
  *
  * Everything here reads the game and changes nothing. Money is integer cents, share counts are in thousandths of a share, and
  * percentages are plain ratios. Only the share price, and what is worked out from it, is live. The books are read from the month
- * ends the engine keeps, never from the running month. A computer-run company keeps its last 13 month ends, so its last 12 months
- * are always known and the 12 months before the latest one are not: `priorYear` is then null instead of a guess.
+ * ends the engine keeps, never from the running month. A computer-run company keeps its last `K.rivalCloses` month ends, enough for its
+ * last 12 months and the same 12 a month earlier. Where the books do not reach that far, `priorYear` is null instead of a guess.
  *
  * The figures and their names are those of the server's company views: EBITDA is operating profit (after rent and property tax)
  * with depreciation added back, debt includes the interest due on bonds, and dividends are what was declared.
@@ -21,7 +21,7 @@ import { dateOf } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { INDUSTRY_NAMES } from './screens.ts';
 import { equityValue, fairValue, listingOf, perShare } from './shares.ts';
-import { companyNameOf } from './state.ts';
+import { companiesOf, nameOf, worldOf } from './realm.ts';
 import type { GameState, Snapshot } from './state.ts';
 import { statementsBetween } from './statements.ts';
 import type { Statements } from './statements.ts';
@@ -133,7 +133,7 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
   if (!c) return null;
   const industry = mostOf(c, (f) => RECIPES[f.recipe].domain as IndustryDomain) ?? (c.ai?.domain as IndustryDomain | undefined) ?? null, city = mostOf(c, (f) => f.city ?? 0), listed = !!x?.public;
   const who: CompanySummary = {
-    key: companyId, name: c.ai?.name ?? companyNameOf(c), runBy: c === s ? 'you' : computerRun(c) ? 'computer' : 'player', listed,
+    key: companyId, name: nameOf(c), runBy: c === s ? 'you' : computerRun(c) ? 'computer' : 'player', listed,
     industry, industryName: industry && INDUSTRY_NAMES[industry], city: city === null ? null : s.cities?.[city]?.name ?? null,
     ageWeeks: weeksOnBooks(c), founded: dateOf((c.history[0]?.tick ?? c.tick) + 1), products: productsOf(c).length, shares: null, market: null, books: null, holding: null,
   };
@@ -165,7 +165,7 @@ export interface RivalRow {
 }
 /** Every company but the player's own, in realm order, with what `companySummary` lets anyone see. */
 export function rivalRows(s: GameState): RivalRow[] {
-  return (s.rivals ?? []).map((c) => {
+  return companiesOf(worldOf(s)).filter((c) => c !== s).map((c) => {
     const { key, name, runBy, industry, industryName, listed, market, books } = companySummary(s, keyOf(c))!;
     return {
       key, name, runBy, industry, industryName, listed, rating: market && market.rating, price: market && market.price.now,

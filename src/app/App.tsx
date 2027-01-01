@@ -1143,7 +1143,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
   const [domain, setDomain] = useState('');
   const [sel, setSel] = useState<ProductId | null>(null);
   const [view, setView] = useState<'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'>('PRICES');
-  const rivals = s.rivals ?? [];
+  const rivals = E.computersOf(s);
   const staff = (c: GameState, city?: number) => c.facilities.reduce((a, f) => a + (city === undefined || (f.city ?? 0) === city ? E.headcount(f) : 0), 0);
   const [cityOpen, setCityOpen] = useState<number | null>(null);
   const T = tunedRecipes();
@@ -1221,11 +1221,11 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}
           {isConsumerProduct(sel) && (() => {
-            const all = [s, ...rivals].map((c) => ({ name: c.ai?.name ?? 'Us', sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
+            const all = E.companiesOf(s).map((c) => ({ id: c.id, name: c === s ? 'Us' : E.nameOf(c), sold: c.flows[sel]?.sold ?? 0, at: c.flows[sel]?.avgPrice ?? 0 })).filter((x) => x.sold > 0);
             const total = all.reduce((a, x) => a + x.sold, 0);
             return total > 0 && <>
               <div className="lbl" style={{ marginTop: 10 }}>Who sold to households last week</div>
-              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.name}><span>{x.name}</span><span>{pct(x.sold / total)} · at {px(x.at)}</span></div>)}
+              {all.sort((x, y) => y.sold - x.sold).map((x) => <div className="kv" key={x.id}><span>{x.name}</span><span>{pct(x.sold / total)} · at {px(x.at)}</span></div>)}
               <div className="lbl" style={{ marginTop: 10 }}>About</div>
             </>;
           })()}

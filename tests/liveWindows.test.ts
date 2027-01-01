@@ -239,6 +239,9 @@ describe('the consequences, from the real previews', () => {
   });
   it('a bond, with who buys, the fee, and what it does to the debt and the rating', () => {
     const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
+    // A private company is told what others will see; a public one publishes its books anyway.
+    expect(text(items)).toContain('Your company is private. Offering a bond shows every player its credit grade and the terms of the offer, and nothing else from its books.');
+    const open = serve(listed, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: 0.08, mode: 'partial' })); expect(open.shows).toBeNull(); expect(text(C.bondIssueLines(open, false))).not.toContain('is private');
     expect(p.refusal).toBeNull(); expect(text(items)).toMatch(/sold when the next week starts: to household savings first, then to other players/);
     expect([line(items, 'Cash the company gets'), line(items, 'Selling fee'), line(items, 'Household savings can take')]).toEqual([usd(p.cash), usd(-p.fee), usd(p.canTake)]); expect(line(items, 'Debt afterwards')).toBe(`${usd(p.debtAfter)} of ${usd(p.debtCapAfter)} allowed`);
     // What household savings leave, other companies may still buy.
@@ -283,10 +286,17 @@ describe('the consequences, from the real previews', () => {
     const sell = serve(rich, preview('shareOrder', { key: QUIET, n: 50, side: 'sell' })), out = C.shareLines(sell, 'sell', own); sound(out); expect(text(out)).toContain('You get'); expect(text(out)).not.toContain('takeover');
   });
   it('a takeover, with gaps where the server tells nothing of the other company', () => {
-    const t = { cashShort: 0, creditAvailable: 0, canIssueBond: true, price: 1000, buyerPrice: 2000, bill: 5_000_000_00, premium: 800_000_00, newForYou: 5000, newForOthers: 6000, lists: true, fromCash: 1_000_000_00, fromCredit: 2_000_000_00, loan: 2_000_000_00, loanRate: 0.081, loanWeeks: 240, loanWeekly: 9000_00, loadBefore: 0.6, gradeBefore: 'A', ownPartBefore: 1, ownPartAfter: 0.8 };
+    const t = { path: 'shares', toFounder: 5_000_000_00, toOthers: 0, cashShort: 0, creditAvailable: 0, canIssueBond: true, price: 1000, buyerPrice: 2000, bill: 5_000_000_00, premium: 800_000_00, newForYou: 5000, newForOthers: 6000, counted: 9_000_000_00, entryTax: 3_000_000_00, total: 8_010_000_00, fromCash: 1_000_000_00, fromCredit: 2_000_000_00, loan: 2_000_000_00, loanRate: 0.081, loanWeeks: 240, loanWeekly: 9000_00, loadBefore: 0.6, gradeBefore: 'A', ownPartBefore: 1, ownPartAfter: 0.8 };
     const p = { ...serve(rich, preview('shareOrder', { key: QUIET, n: 10_000, side: 'buy' })), crossesControl: true, takeover: t } as C0<'shareOrder'>, items = C.shareLines(p, 'buy', { name: 'Old Mill, Inc.', funding: v.me.funding }); sound(items);
     expect(text(items)).toMatch(/This order takes over the company\. Past 50% Old Mill takes it over\. Its founder is paid in cash, \d+% above the market value/); expect(line(items, '5-year loan at 8.1%')).toBe('$2,000,000 · $9,000 a week');
-    expect(text(items)).toContain(`All its debt: ${usd(v.me.funding.allDebt)} → –`); expect(text(items)).toContain('Credit rating: A → –'); expect(line(items, 'Buildings and cash')).toBe('–'); expect(text(items)).toContain('private. This makes it public');
+    expect(text(items)).toContain(`All its debt: ${usd(v.me.funding.allDebt)} → –`); expect(text(items)).toContain('Credit rating: A → –'); expect(line(items, 'Buildings and cash')).toBe('–'); expect(text(items)).toContain('new shares for the other holders');
+    // A private company pays everyone in cash and stays private.
+    const out = C.shareLines({ ...p, takeover: { ...t, path: 'cash', toFounder: 2_000_000_00, toOthers: 3_000_000_00, newForYou: 0, newForOthers: 0 } } as C0<'shareOrder'>, 'buy', { name: 'Old Mill, Inc.', funding: v.me.funding }); sound(out);
+    expect(text(out)).toMatch(/Old Mill is private, so every other shareholder is paid in cash, \d+% above the market value\. It stays private/); expect([line(out, 'Old Mill pays all other holders'), line(out, 'to everyone else')]).toEqual(['$5,000,000', '$3,000,000']); expect(text(out)).not.toContain('new shares');
+    // Both ways list the founder's entry tax and what everything comes to.
+    for (const x of [items, out]) expect([line(x, 'Entry tax, from your own cash'), line(x, 'on what you paid'), line(x, 'All it costs: this order, the entry tax and what Old Mill pays')]).toEqual(['$3,000,000', '$9,000,000', '$8,010,000']);
+    const held = C.shareLines({ ...p, crossesControl: false, takeover: null, trades: 7_000, stopped: { cost: 1, funds: 0, short: 1, listing: null, entryTax: 0, ownShort: 0, why: 'It lacks the money' } } as C0<'shareOrder'>, 'buy', { name: 'Old Mill, Inc.', funding: v.me.funding }); sound(held);
+    expect(text(held)).toContain('This order stops at half: 7 shares. It lacks the money.');
   });
   it('a trade in bonds', () => {
     const b = v.securities.bonds[0], p = serve(rich, preview('bondOrder', { id: b.id, face: 1000_00, side: 'buy' })), items = C.bondTradeLines(p, 'buy', b); sound(items); expect(line(items, 'You pay')).toBe(usd(p.cash)); expect(line(items, 'It pays you, every 12 weeks')).toBe(usd(p.perPayment));

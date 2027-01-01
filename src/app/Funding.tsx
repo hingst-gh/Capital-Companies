@@ -185,6 +185,7 @@ function BondWindow({ s, ui, act, onClose }: { s: GameState; ui: KitPrefs; act: 
       <Setting label="Paid back after"><Choice label="Paid back after" value={years} set={setYears} options={F.bondTerms.map((t) => [t / K.ticksPerYear, `${t / K.ticksPerYear} YEARS`])} /></Setting>
       <Stepper label="Coupon" note={p.leastCoupon === null ? 'no bonds at this rating' : `${p.grade} pays ${rate(floor)} or more`} value={extra} set={setExtra} step={25} max={p.mostCoupon === null ? 0 : Math.round((p.mostCoupon - floor) * 10_000)} typed={false} width={90} show={(x) => (p.leastCoupon === null ? 'n/a' : rate(floor + x / 10_000))} />
       <Setting label="If it does not all sell"><Choice label="If it does not all sell" value={mode} set={setMode} options={[['partial', 'SELL PART'], ['all', 'SELL NONE']]} /></Setting>
+      {p.shows && <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{p.shows}.</p>}
       <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>It is sold next week: to household savings first, then to other players' companies that buy automatically. The figures below count household savings alone.</p>
       <Ln label="Household savings can take, at most">{usd(p.canTake)}</Ln>
       <Ln kind="b" label="Household savings buy" tone={p.soldInFull ? 'good' : 'amber'}>{p.buys > 0 ? (p.soldInFull ? `${usd(p.buys)}, all of it` : `${usd(p.buys)} of ${usd(n * 100)}`) : 'none of it'}</Ln>

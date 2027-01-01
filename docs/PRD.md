@@ -387,6 +387,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Coupons are paid each quarter. A company can repay early for a premium.
 - Founders can trade bonds at once with the investor pool, using personal cash.
 - Companies may hold each other's bonds, but not in a circle.
+- Of a private company's bond, other players see who issued it, its letter grade and the terms: coupon, yield, price, time left and the amount on offer. Nothing else from its books is shown, and the app says so before the bond is offered.
 
 **The investor pool**
 
@@ -396,6 +397,8 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 
 - A weekly **fair value** is worked out for every company from its assets, earnings, rating, cash and debt.
 - Founders buy and sell shares of public companies at once with the investor pool, in whole shares or fractions. An order moves the price. There is a limit on how much of a company one buyer can take in a week, and on how much of a computer-run company one player can own.
+- **Why stay private.** First of all for privacy: a private company does not publish its books or what it owns, while a public one publishes its statements every month (Drenin, 2027-01-01). Besides that, the founder keeps all of the profit.
+- **Why go public.** To raise cash without debt, to let the founder sell shares of their own, and to be able to pay the other shareholders of a company it takes over in its own shares. The founder who is bought out is always paid in cash.
 - To go public, the founder needs the Securities course. The company needs a minimum age, size and rating, a run of profitable quarters, and no overdue debt. It has to sell at least a minimum part of itself.
 - A public company can issue more shares, buy shares back from holders who accept its offer, and pay dividends. The founder can sell their own shares and is warned when that would cost them control.
 - **Not built:** share classes without votes, and funds that hold many shares (ETFs).
@@ -403,10 +406,11 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 **Takeovers**
 
 - A founder whose stake in another player's public company passes half has to take over all of it. The app asks for confirmation first.
-- The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
-- Everything merges into the buyer: buildings, stock, debts and settings. What the founder paid for their shares of the bought company pays the entry tax above their allowance; an order whose tax they cannot pay is refused. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
+- **A public buyer** pays the other founder in cash, with a premium for giving up control. Other shareholders receive shares in the buyer.
+- **A private buyer** has to buy out every other shareholder in cash, all at the price the founder gets, and stays private (Drenin, 2027-01-01). If it cannot pay that from its cash and what its rating lets it borrow, the order stops at half, and the app says what is missing. The other way is to go public first, with every condition met. A takeover never makes a company public.
+- The bill is paid from cash, then the credit line, then a loan over several years.
+- Everything merges into the buyer: buildings, stock, debts and settings. What the founder paid for their shares of the bought company pays the entry tax above their allowance, from the founder's own cash and on top of the company's bill, for a public and a private buyer alike. An order whose tax the founder cannot pay stops at half too. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
 - Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
-- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code does it another way: the other shareholders receive shares in the buyer, and a private buyer is listed by that exchange, so it becomes public itself. How holders of a stake in a private company can sell it later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
 
 **Default and bankruptcy**

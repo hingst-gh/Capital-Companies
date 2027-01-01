@@ -10,6 +10,10 @@ export type Period = keyof Site['results'];
 export type Offer = PlayerView['me']['buying'][number]['inputs'][number]['offers'][number];
 
 export { buildingName as buildingOf, isStore, optional, productName as productOf, storable } from '../catalog.ts';
+/** The buttons that narrow a list to one industry. None reads like a tab of the game. */
+export const INDUSTRIES: [string, string][] = [
+  ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'], ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FINANCE'],
+];
 export const cityOf = (v: PlayerView, id: number): string => v.cities.find((c) => c.id === id)?.name ?? '';
 export const goodsOf = (v: PlayerView, id: string): Goods | undefined => v.me.products[id];
 /** What the market as a whole says of a product. */

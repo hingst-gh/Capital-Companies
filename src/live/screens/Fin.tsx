@@ -10,6 +10,7 @@ import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
 import type { FundingWindow } from '../window.tsx';
+import type { OpsTab } from './Ops.tsx';
 import { Funding } from './Funding.tsx';
 import { emptyRule } from './Land.tsx';
 import { TaxWindow } from './moneyWindows.tsx';
@@ -64,7 +65,7 @@ function periodLabel(end: number, report: Report): string {
 }
 interface Period { cur: Statement; cmp: Statement | null; label: string; cmpLabel: string; closed: boolean; /** Against the last 12 months a change says nothing. */ longer: boolean }
 /** The last closed period and the one it is compared with, or the books to date while none has closed. */
-function periodOf(v: PlayerView, report: Report, versus: Versus): Period {
+export function periodOf(v: PlayerView, report: Report, versus: Versus): Period {
   const { toDate, [report]: p, year } = v.me.money.statements;
   if (!p.current) return { cur: toDate, cmp: null, label: 'to date', cmpLabel: '', closed: false, longer: false };
   const cmp = versus === 'prior' ? p.prior : versus === 'yoy' ? p.yearAgo : year.current, longer = versus === 't12m';
@@ -106,21 +107,24 @@ function cfoRead({ cur, cmp, longer }: Period): string {
 }
 
 // --- what a line is made of -----------------------------------------------------------------
-interface Driver { name: string; sub: string; amount: number; /** The sub-tab that says more. */ go?: Tab }
+/** Where a part of a line leads: a building of ours, a product under MKTS, a sub-tab of OPS or FIN, or our own money. */
+export type Jump = { site: number } | { product: string } | { ops: OpsTab } | { fin: Tab } | { me: true };
+interface Driver { name: string; sub: string; amount: number; /** The place that says more. */ go?: Jump }
+const FUNDING: Jump = { fin: 'FUNDING' }, TAX: Jump = { fin: 'TAX' }, OWNER: Jump = { me: true };
 interface Parts { drivers: Driver[]; basis: string; /** By building or by product. */ switchable?: boolean }
 type Site = PlayerView['me']['facilities'][number];
 type Result = { [K in keyof Site['results']['month']]: number };
 /** The buildings, products or balances that make up most of a statement line, largest first. */
-function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | 'product', c: Period): Parts {
+export function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | 'product', c: Period): Parts {
   const { facilities, products, money } = v.me, now = money.statements.toDate.balance, product = (id: string): string => productName(id);
   const most = (rows: Driver[]): Driver[] => rows.filter((d) => Math.abs(d.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3);
   const bySite = (get: (r: Result, f: Site) => number, basis: string): Parts => {
     const sites = facilities.map((f) => ({ f, amount: get(f.results[report] as Result, f) }));
-    if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${buildingName(f.recipe)} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount }))) };
-    const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: product(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0) }; });
+    if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${buildingName(f.recipe)} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount, go: { site: f.id } }))) };
+    const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: product(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0), go: { product: id } }; });
     return { basis, switchable: true, drivers: most(kinds) };
   };
-  const list = (rows: [string, string, number | null, Tab?][], basis: string): Parts => ({ basis, drivers: most(rows.map(([name, sub, amount, go]) => ({ name, sub, amount: amount ?? 0, go }))) });
+  const list = (rows: [string, string, number | null, Jump?][], basis: string): Parts => ({ basis, drivers: most(rows.map(([name, sub, amount, go]) => ({ name, sub, amount: amount ?? 0, go }))) });
   const at = c.label;
   switch (line) {
     case 'Revenue': return bySite((r) => r.output, `output at market price · ${at}`);
@@ -138,31 +142,31 @@ function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | '
     case 'Cash from financing': {
       const before = money.statements[report].prior, a = before?.toTick === c.cur.fromTick ? before.balance : null, b = c.cur.balance;
       if (!a) break;
-      const debt = (who: string, d: number, go?: Tab): [string, string, number, Tab?] => [who, d >= 0 ? 'borrowed from them' : 'repaid to them', d, go];
-      return list([debt('The bank · credit line', b.revolver - a.revolver, 'FUNDING'), debt('The bank · overdraft', b.overdraft - a.overdraft, 'FUNDING'), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, 'FUNDING'), debt('Government · absence loan', b.absenceLoan - a.absenceLoan, 'FUNDING'),
-        ['You, the owner · money paid in', 'from your personal cash', b.paidIn - a.paidIn], ['The owners · dividends', 'paid out', b.retained - a.retained - c.cur.income.netIncome]], at);
+      const debt = (who: string, d: number, go: Jump): [string, string, number, Jump] => [who, d >= 0 ? 'borrowed from them' : 'repaid to them', d, go];
+      return list([debt('The bank · credit line', b.revolver - a.revolver, FUNDING), debt('The bank · overdraft', b.overdraft - a.overdraft, FUNDING), debt('Government · tax loan', b.taxLoan - a.taxLoan, TAX), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, FUNDING), debt('Government · absence loan', b.absenceLoan - a.absenceLoan, FUNDING),
+        ['You, the owner · money paid in', 'from your personal cash', b.paidIn - a.paidIn, OWNER], ['The owners · dividends', 'paid out', b.retained - a.retained - c.cur.income.netIncome, OWNER]], at);
     }
     case 'Net change in cash': return list([['Operations', 'selling less running costs', c.cur.cashFlow.operating], ['Investing', 'buildings and machines', c.cur.cashFlow.investing], ['Financing', 'debt and owner money', c.cur.cashFlow.financing]], at);
-    case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost]] : []))), 'stock at cost now');
-    case 'SG&A and admin': return list(Object.entries(products).map(([id, p]) => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick)]), `marketing budgets · ${at}`);
+    case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number, Jump][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost, { ops: 'STOCK' }]] : []))), 'stock at cost now');
+    case 'SG&A and admin': return list(Object.entries(products).map(([id, p]): [string, string, number, Jump] => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick), { ops: 'PRICES' }]), `marketing budgets · ${at}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return list([['Credit line', 'drawn', -now.revolver, 'FUNDING'], ['Overdraft', 'penalty rate', -now.overdraft, 'FUNDING'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, 'FUNDING'], ['Government absence loan', 'lent while you were away', -now.absenceLoan, 'FUNDING'],
-        ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', -(now.taxesPayable + now.taxesDuePriorYear), 'TAX'] as [string, string, number, Tab]] : [])], 'balances now');
+      return list([['Credit line', 'drawn', -now.revolver, FUNDING], ['Overdraft', 'penalty rate', -now.overdraft, FUNDING], ['Government tax loan', 'unpaid tax', -now.taxLoan, TAX], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, FUNDING], ['Government absence loan', 'lent while you were away', -now.absenceLoan, FUNDING],
+        ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', -(now.taxesPayable + now.taxesDuePriorYear), TAX] as [string, string, number, Jump]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
-      return list([['Tax accrued this year', 'not yet due', -now.taxesPayable, 'TAX'], ['Tax due from last year', 'pay within the grace weeks', -now.taxesDuePriorYear, 'TAX'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX']], 'balances now');
+      return list([['Tax accrued this year', 'not yet due', -now.taxesPayable, TAX], ['Tax due from last year', 'pay within the grace weeks', -now.taxesDuePriorYear, TAX], ['Government tax loan', 'unpaid tax', -now.taxLoan, TAX]], 'balances now');
   }
   return { drivers: [], basis: '' };
 }
-function LinePanel({ line, parts, by, setBy, go, onClose }: { line: string; parts: Parts; by: 'building' | 'product'; setBy: (x: 'building' | 'product') => void; go: (t: Tab) => void; onClose: () => void }) {
+export function LinePanel({ line, parts, by, setBy, go, onClose }: { line: string; parts: Parts; by: 'building' | 'product'; setBy: (x: 'building' | 'product') => void; go: (to: Jump) => void; onClose: () => void }) {
   const { drivers, basis, switchable } = parts;
   const row = (d: Driver) => <><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name} <span className="muted">· {d.sub}</span></span><span className={'mono ' + (d.amount < 0 ? 'bad' : '')}>{bare(d.amount)}</span></>;
   return (
-    <Panel title={`Finance parallel · ${line}`} onClose={onClose}>
+    <Panel title={`What makes up ${line}`} onClose={onClose}>
       <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[line]}</span></div>
       {(drivers.length > 0 || switchable) && <div style={{ marginTop: 8 }}>
         <div className="lbl" style={{ marginBottom: 4 }}>Largest part{drivers.length > 1 ? 's' : ''} · {basis}</div>
         {switchable && <Choice label="Largest parts by" value={by} set={setBy} options={[['building', 'BUILDING'], ['product', 'PRODUCT']]} />}
-        {drivers.map((d, n) => (d.go ? <button key={n} className="drv" style={{ minHeight: 44 }} aria-label={`Open ${d.go}`} onClick={() => go(d.go!)}>{row(d)}<span className="amber">›</span></button> : <div key={n} className="drv" style={{ cursor: 'default' }}>{row(d)}</div>))}
+        {drivers.map((d, n) => (d.go ? <button key={n} className="drv" style={{ minHeight: 44 }} onClick={() => go(d.go!)}>{row(d)}<span className="amber">›</span></button> : <div key={n} className="drv" style={{ cursor: 'default' }}>{row(d)}</div>))}
         {!drivers.length && <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>Nothing in it for this period.</p>}
       </div>}
     </Panel>
@@ -203,7 +207,7 @@ function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerVi
         <Kpi label="Int cover" value={i.interest > 0 ? one(i.ebit / i.interest).replace('-', '−') + 'x' : 'n/a'} sub={i.interest > 0 ? undefined : 'no interest'} />
         <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax) : 'n/a'} sub="accrued" />
       </div>
-      <Sec title={`${names[tab]} · ${c.closed ? 'current' : 'to date'}`} right={<button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />
+      <Sec title={`${names[tab]} · ${c.closed ? 'current' : 'to date'}`} right={tab === 'IS' && <button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />
       {wide ? <WideStatement tab={tab} c={c} more={besides(v, prefs.report ?? 'month', tab)} help={help} setHelp={setHelp} /> : <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
         const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = c.cmp && !c.longer ? change(a, b) : null;
         if (hideZero && a === 0 && b === 0) return null;
@@ -231,13 +235,13 @@ function Tax({ v, notes, pay }: { v: PlayerView; notes: boolean; pay: () => void
   );
 }
 /** `first` is the line that is explained from the start. */
-export function Fin({ v, prefs, setPrefs, first = null, start = null, started }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void }) {
+export function Fin({ v, prefs, setPrefs, first = null, start = null, started, jump }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void; /** Goes to a place on another tab. */ jump?: (to: Exclude<Jump, { fin: Tab }>) => void }) {
   const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
   const [help, setHelp] = useState(first), [paying, setPaying] = useState(false), c = periodOf(v, report, prefs.versus ?? 'prior');
-  const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); };
+  const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); }, go = (to: Jump) => { if ('fin' in to) open(to.fin); else jump?.(to); };
   return (
     <>
-      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={go} onClose={() => setHelp(null)} />}>
         {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} pay={() => setPaying(true)} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
       </Screen>}
       <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />

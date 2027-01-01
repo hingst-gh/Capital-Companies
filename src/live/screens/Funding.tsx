@@ -3,22 +3,29 @@ import { useEffect, useState } from 'react';
 import { gradeAt, rules } from '../catalog.ts';
 import { Pick, SettingsNote, Step } from '../controls.tsx';
 import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
+import { loanTerms } from '../frozen.ts';
 import { SETTINGS, chosen } from '../setting.ts';
 import { standingOrder } from './look.ts';
 import type { PlayerView } from '../types.ts';
 import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
 import type { FundingWindow } from '../window.tsx';
-import { BondWindow, BuybackWindow, CallWindow, CreditWindow, DepositWindow, DividendWindow, HeldSaleWindow, LoanWindow, SellSharesWindow, StandingWindow, WithdrawWindow } from './moneyWindows.tsx';
+import { AbsenceLoanWindow, BondWindow, BuybackWindow, CallWindow, CreditWindow, DepositWindow, DividendWindow, HeldSaleWindow, LoanWindow, SellSharesWindow, StandingWindow, WithdrawWindow } from './moneyWindows.tsx';
 
 type FundingView = PlayerView['me']['funding'];
 type Borrowed = FundingView['borrowed'][number];
 const NAMES: Record<Borrowed['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', absenceLoan: 'Government absence loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
 const years = (weeks: number): string => `${one(weeks / YEAR_WEEKS).replace('.0', '')} years`;
 const nameOf = (r: Borrowed): string => (r.kind === 'bond' ? `Bond, ${years(r.term ?? 0)}` : NAMES[r.kind]);
-const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
+const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : r.kind === 'absenceLoan' ? 'paid from profit' : 'repaid weekly';
+/** The week of the next payment on the government loan, and its part of the profit. While the company is frozen only the notice's figures know when it goes on; the part is told only as long as those are there. */
+function absenceTerms(v: PlayerView, next: number): { week: number; share: number | null } {
+  const g = v.me.company.govLoan as { firstPaymentWeek?: number; /** Not on every server yet. */ profitShare?: number } | null | undefined;
+  return { week: g?.firstPaymentWeek ?? v.tick + next, share: g?.profitShare ?? null };
+}
+const weeksTo = (v: PlayerView, r: Borrowed): number => (r.kind === 'absenceLoan' ? absenceTerms(v, r.next?.weeks ?? 0).week - v.tick : (r.next?.weeks ?? 0));
 const driver = (d: FundingView['drivers'][number]): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value).replace('-', '−')}x` : d.value > 2 * YEAR_WEEKS ? 'over 2 yr' : `${one(d.value)} wk`;
 /** What is open over the screen. `call`, `loan`, `withdraw` and `held` are about the chosen row. */
-type Win = 'borrow' | 'repay' | 'loan' | 'bond' | 'call' | 'withdraw' | 'held' | 'standing' | 'sell' | 'own' | 'buyback' | 'dividend' | 'deposit';
+type Win = 'borrow' | 'repay' | 'loan' | 'early' | 'bond' | 'call' | 'withdraw' | 'held' | 'standing' | 'sell' | 'own' | 'buyback' | 'dividend' | 'deposit';
 const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
 
 /** `notes` shows the CFO's read under the figures, `chosen` is the row that is open first, `start` a window another screen asked for, and `started` is called once it is open. */
@@ -37,7 +44,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || r.next.weeks > 1 ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(v, r) > 1 ? `in ${weeksTo(v, r)} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
       </Table>
       <TightSec title="Credit for automations" right="for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
@@ -80,6 +87,7 @@ function Windows({ v, win, sel, idOf, notes, ...p }: { v: PlayerView; win: Win; 
   switch (win) {
     case 'borrow': case 'repay': return <CreditWindow v={v} start={win} {...p} />;
     case 'loan': return row ? <LoanWindow v={v} row={row} {...p} /> : null;
+    case 'early': return row ? <AbsenceLoanWindow v={v} row={row} {...p} /> : null;
     case 'call': return row ? <CallWindow v={v} row={row} {...p} /> : null;
     case 'withdraw': return offer ? <WithdrawWindow offer={offer} {...p} /> : null;
     case 'held': return held ? <HeldSaleWindow held={held} {...p} /> : null;
@@ -106,11 +114,11 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
     const line = row.kind === 'creditLine';
     return (
       <Dock title={row.kind === 'bond' ? `${nameOf(row)} · ${rate(row.rate)}` : nameOf(row)} cue={row.weeksLeft === null ? `${pct(row.rate)} a year` : `${timeLeft(row.weeksLeft)} left`} onClose={onClose}
-        foot={line ? <>{button('BORROW', 'borrow')}{button('REPAY', 'repay')}</> : row.kind === 'bond' ? button('PAY BACK EARLY', 'call') : row.kind === 'takeoverLoan' ? button('PAY SOME EARLY', 'loan') : row.kind === 'overdraft' ? button('PUT CASH IN', 'deposit') : undefined}>
+        foot={line ? <>{button('BORROW', 'borrow')}{button('REPAY', 'repay')}</> : row.kind === 'bond' ? button('PAY BACK EARLY', 'call') : row.kind === 'takeoverLoan' ? button('PAY SOME EARLY', 'loan') : row.kind === 'absenceLoan' ? button('REPAY EARLY', 'early') : row.kind === 'overdraft' ? button('PUT CASH IN', 'deposit') : undefined}>
         <Ln label="Owed">{usd(row.owed)}</Ln>
         {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
-        {row.next && <><Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
-        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. Each week you pay the interest and a part of last month's profit. Without a profit you pay the interest alone.</p>}
+        {row.next && <><Ln label="Next payment">{row.kind === 'absenceLoan' && 'about '}{usd(row.next.amount)} in {weeksTo(v, row)} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
+        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. {weeksTo(v, row) > 1 ? `From week ${v.tick + weeksTo(v, row)} you` : 'You'} pay {loanTerms(absenceTerms(v, row.next?.weeks ?? 0).share)}. Without a profit you pay the interest alone.</p>}
         {row.kind === 'taxLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>Last year's tax that was not paid in time. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
         {row.kind === 'overdraft' && <p className="sub" style={{ margin: '8px 0 0' }}>Cash and the credit line ran out. New cash pays this back first.</p>}
       </Dock>

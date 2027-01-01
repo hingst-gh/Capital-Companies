@@ -13,6 +13,7 @@ import { Grade, NONE, WithCompany, notYet, sharePoints, shortIndustry } from './
 import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
+import { INDUSTRIES } from './look.ts';
 import { CloseLaneWindow, CloseTerminalWindow, LaneWindow, TerminalWindow, ownLane } from './freightWindows.tsx';
 
 const TABS = ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const;
@@ -23,20 +24,17 @@ const whole = (x: number): string => Math.round(x).toLocaleString('en-US');
 /** A part from 0 to 1, or nothing to measure it by. */
 const part = (a: number | null, b: number | null): number | null => (a === null || !b ? null : a / b);
 
-export function Mkts({ v, prefs, setPrefs, client, start = 'PRICES' }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; client: Client; start?: Tab }) {
+export function Mkts({ v, prefs, setPrefs, client, start = 'PRICES', product: shown = null }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; client: Client; start?: Tab; /** The product whose panel is open from the start. */ product?: string | null }) {
   const [tab, setTab] = useState<Tab>(start);
   return (
     <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <>
-      {tab === 'PRICES' ? <Prices v={v} open={open} /> : tab === 'CITIES' ? <Cities v={v} /> : tab === 'RIVALS' ? <Rivals v={v} open={open} /> : <Freight v={v} open={open} />}
+      {tab === 'PRICES' ? <Prices v={v} open={open} first={shown} /> : tab === 'CITIES' ? <Cities v={v} /> : tab === 'RIVALS' ? <Rivals v={v} open={open} /> : <Freight v={v} open={open} />}
       <SubNav label="Markets" tabs={TABS} value={tab} set={setTab} />
     </>}</WithCompany>
   );
 }
 
 // --- prices ---------------------------------------------------------------------------------
-const INDUSTRIES: [string, string][] = [
-  ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'], ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FIN'],
-];
 type Product = PlayerView['market']['products'][string];
 const known = (p: Product): number[] => p.history.filter((x) => x !== null);
 function Spark({ data }: { data: number[] }) {
@@ -72,7 +70,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
-    <Panel title={product(id)} onClose={onClose}>
+    <Panel tall title={product(id)} onClose={onClose}>
       <Kv label={`Market price per ${unitOf(id)}`}>{unitPrice(p.price)}</Kv>
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
@@ -121,7 +119,7 @@ function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => v
   const bought = Object.entries((e?.governmentBought ?? {}) as Record<string, number | null>).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)), spent = e ? e.income - e.spending.saved : 0;
   const markets = Object.entries((e?.demand ?? {}) as Record<string, number | null>).map(([id, n]) => ({ id, worth: ((n ?? 0) * (prices[id]?.price ?? 0)) / 1000 })).sort((a, b) => b.worth - a.worth).slice(0, 8);
   return (
-    <Panel title={c.name} onClose={onClose}>
+    <Panel tall title={c.name} onClose={onClose}>
       {!e ? <p className="sub" style={{ margin: 0 }}>The first week has not been resolved yet, so there are no figures for its people.</p> : <>
         <div className="lbl">Jobs · weekly pay</div>
         {c.people.map((_, n) => <Kv key={n} label={`${laborTier(n)}: ${whole(c.people[n])} people, ${whole(e.unemployed[n])} free to hire${e.basketGap ? ` · ${pct(e.basketGap[n], 0)} of their shopping unmet` : ''}`}>{money(e.wage[n])}</Kv>)}
@@ -279,7 +277,7 @@ function RoutePanel({ v, r, title, onClose, act }: { v: PlayerView; r: Route; ti
   // A lane needs a working depot of ours at one of its ends.
   const depot = v.me.facilities.some((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused && (f.city === r.a || f.city === r.b));
   return (
-    <Panel title={title} onClose={onClose}>
+    <Panel tall title={title} onClose={onClose}>
       {(['sea', 'air'] as const).map((mode) => {
         const q = r[mode], own = ownLane(v, mode, r.a, r.b);
         return (

@@ -25,6 +25,7 @@ import type { Spans } from './skills.ts';
 import { freightForKm, freightPerUnit, sellsLocally, shelfStockCost } from './economy.ts';
 import { physicalFactor, physicalUpkeep } from './physical.ts';
 import { averageFind } from './survey.ts';
+import { buildingTypeOf, specializationOf } from '../data/shells.ts';
 
 /** Base build cost for a level, before the k-th site step. */
 export function baseCapex(recipe: ProductId, level: number): number {
@@ -199,6 +200,10 @@ function machinePart(recipe: ProductId, capex: number): number {
 /** Set by the tick module: what a normal machine set costs a new building in a city from the offer it would buy first, or null with none on offer. */
 let equipQuote: ((s: GameState, recipe: ProductId, level: number, city: number) => { cost: number; quality: number } | null) | null = null;
 export function setEquipQuote(fn: typeof equipQuote): void { equipQuote = fn; }
+/** What a new normal machine set costs a player's building today, and its quality: the offer it would buy first, or the machine part of the catalog price with none on offer. */
+export function machineSetPrice(s: GameState, recipe: ProductId, level: number, city: number, k: number): { cost: number; quality: number } {
+  return (usesMachines(recipe) ? equipQuote?.(s, recipe, level, city) : null) ?? { cost: machinePart(recipe, capexFor(recipe, level, k)), quality: K.marketQuality };
+}
 /** Set by the tick module: what a player's store keeps on a unit of shelf space sold, from today's shelf prices and the goods on offer. */
 let storeMargin: ((s: GameState, store: ProductId, city: number) => number | null) | null = null;
 export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn; }
@@ -338,14 +343,15 @@ export function normalCrew(recipe: ProductId, level: number): number {
 }
 /** Output capacity in milli-units for the given tick. */
 export function capacityOf(f: Facility, tick: number): number {
-  if (f.buildTicksLeft > 0 || f.paused) return 0;
+  if (f.buildTicksLeft > 0 || f.paused || f.retool) return 0;
   const t = tunedRecipes()[f.recipe];
   // Physical rules: resting fields make nothing, a thinning deposit gives less and never more than is left, a peaker reserve adds.
   return Math.min(f.reserve ?? Infinity, Math.floor(t.capacityMilli * countOf(f) * levelScale(f.level) * staffOutputFactor(f.recipe, staffedPct(f)) * (f.laborValue ?? 1) * seasonFactor(f.recipe, tick) * physicalFactor(f)));
 }
 
-/** Share of its crew a building keeps on: a skeleton while it is paused or its fields rest, nobody once its deposit is dug out. */
+/** Share of its crew a building keeps on: a skeleton while it is paused or its fields rest, nobody once its deposit is dug out, everybody while it is closed for retooling. */
 export function crewKept(f: Facility): number {
+  if (f.retool) return 1;
   if (f.reserve === 0 && (f.reserve0 ?? 0) > 0) return 0;
   return f.paused || f.resting ? 0.3 : 1;
 }
@@ -375,10 +381,11 @@ export interface Complexity {
 export function laborValueAt(ratio: number): number {
   return Math.exp(-K.overCapLaborK * Math.max(0, ratio - 1));
 }
-export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }): Complexity {
+/** `extra`: one more building. `without`: a building left out, for what the load would be with `extra` in its place. */
+export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }, without?: Facility): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
-  const built: { recipe: ProductId; level: number; crew: number; features?: number; count?: number }[] = s.facilities.map((f) => ({
+  const built: { recipe: ProductId; level: number; crew: number; features?: number; count?: number }[] = (without ? s.facilities.filter((f) => f !== without) : s.facilities).map((f) => ({
     recipe: f.recipe, level: f.level, crew: headcount(f), count: countOf(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
   }));
   // A port or airfield is one more site of the freight trade, with its crew.
@@ -405,7 +412,10 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   // Running tall: each further kind of facility (farm or mine, utility, materials plant, goods plant, store or
   // office) weighs heavily, each further product inside a kind lightly. This is what makes self-supply a choice.
   const kinds = Math.max(0, tiers.size - 1);
-  const vertical = K.cuPerExtraKind * kinds + K.cuPerExtraRecipe * Math.max(0, count.size - 1 - kinds);
+  const specs = new Set([...count.keys()].map((id) => specializationOf(id).id)), types = new Set([...count.keys()].map(buildingTypeOf));
+  const vertical = K.cuPerExtraKind * kinds + K.cuPerExtraRecipe * Math.max(0, count.size - 1 - kinds)
+    // By the levels of src/data/shells.ts. The settings are 0 until the owner picks them, so today these add nothing.
+    + K.cuPerExtraProduct * (count.size - specs.size) + K.cuPerExtraSpecialization * (specs.size - types.size) + K.cuPerExtraBuildingType * Math.max(0, types.size - 1);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
   const total = parts.workforce + parts.footprint + parts.vertical;
@@ -615,7 +625,7 @@ export function makerMult(id: ProductId): number {
 }
 /** The quality a computer-run maker's goods come out at. */
 export const makerQuality = (id: ProductId): number => Math.max(0, naturalQuality(id) - rivalQualityGap(id));
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure } = {}): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
   // Shoppers passing by. It only counts where trade, not the building, is the limit.
   const traffic = s.ai ? 1 : trafficIn(recipe, district);
@@ -623,7 +633,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const w = qualityWeightsOf(recipe);
   // A player's workforce is as skilled as the founder's expertise in the industry makes it.
   const quality = naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard);
-  const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }) : complexity(s);
+  const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }, site.replaces) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
   let units = (t.capacityMilli * levelScale(level) * out) / 1000;
@@ -675,8 +685,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const base = baseCapex(recipe, level);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
   // A player's building goes up empty. Its machines are an expected cost, priced at the cheapest on offer today.
-  const mq = s.ai || !usesMachines(recipe) ? null : equipQuote?.(s, recipe, level, city) ?? null;
-  const machines = s.ai ? 0 : mq ? mq.cost : machinePart(recipe, capexFor(recipe, level, kth));
+  const { cost: machines, quality: machineQ } = s.ai ? { cost: 0, quality: K.marketQuality } : machineSetPrice(s, recipe, level, city, kth);
   // A player's machines are written down on their own clock below, so upkeep here is the parts alone. Counting the wearing
   // out as well, as the rate for a pooled set does, charged for the same machine twice.
   const machineUpkeep = !usesMachines(recipe) ? 0 : s.ai ? wearRateAt(K.defaultMaintFloor) * out * K.restoreCostShareOfCapex * base
@@ -690,7 +699,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const depreciation = s.ai ? capex / K.depreciationTicks : (capex - machines - land) / K.depreciationTicks + machines / K.machineDepreciationTicks;
   const propertyTax = (capex * K.propertyTaxRate) / K.ticksPerYear;
   const now = complexity(s).adminRate;
-  const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }).adminRate : now;
+  const admin = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }, site.replaces).adminRate : now;
   let overCap = 0;
   // A new building that pushes the company past its Complexity cap raises the admin rate on everything it already runs.
   if (admin > now) {
@@ -726,7 +735,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
     return { weeklyRevenue, maintenance, overhead, pretax, afterTax, roic: (afterTax * K.ticksPerYear) / (capex + stock) };
   };
-  return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ: mq?.quality ?? K.marketQuality, materials, wages, depreciation, propertyTax, freight,
+  return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ, materials, wages, depreciation, propertyTax, freight,
     stock, quality, demandLimited, ...earn(revenueAt(lasting)), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}),
     ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: weeksToFill() } } : {}) };
 }

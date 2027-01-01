@@ -60,6 +60,7 @@ const ORDERS: Record<string, (s: GameState, o?: Paying) => string | null> = {
   upgrade: (s, o) => E.upgrade(s, at(s, 'M17'), o),
   addFeature: (s, o) => E.addFeature(s, at(s, 'M17'), 'shipHome', undefined, o),
   automate: (s, o) => E.automate(s, at(s, 'M17'), o),
+  switchProduct: (s, o) => E.switchProduct(s, at(s, 'M17'), 'M18', 'pay', o),
   prospect: (s, o) => E.prospect(s, at(s, 'M1'), undefined, o),
   buyPlot: (s, o) => E.buyPlot(s, 0, 'downtown', 5, 'buy', o),
   buyOffer: (s, o) => E.buyOffer(s, s.rivals![0].plots![0].offerId!, o),

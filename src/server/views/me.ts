@@ -154,6 +154,8 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     search: f.prospect ? { weeksLeft: f.prospect.ticksLeft } : null,
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
+    /** Closed for retooling: what it will make, and the weeks left. */
+    retool: f.retool ? pick(f.retool, 'to', 'left') : null,
     value: pick(value, 'shell', 'machines', 'land', 'total'), land: f.land ? pick(f.land, 'district', 'owned', 'cost', 'rented', 'rent') : null,
     costs: costsView(c, f), results: siteResults(c, f),
   };

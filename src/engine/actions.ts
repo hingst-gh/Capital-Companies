@@ -21,14 +21,13 @@ import type { Facility, GameState, Stance, StockTarget, Tenure } from './state.t
 import { autoStockAllowed, holdsByTarget, mostStock, stockGoods, stockKey, stocksBySales } from './stock.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
+import { BLOCK, RETOOLING, dropFeature, plainSite } from './switching.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
 import { countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
 const badStance = badChoice(Object.keys(K.stanceSkill));
-/** capital-markets: buildings that came with a takeover are run as one block. */
-const BLOCK = 'These buildings came with a takeover and are run as one. They can be sold, all or some, but not changed one by one';
 
 /** Where a building stands and how it holds its land. Left out: its home district, bought if buying is allowed. */
 export interface Site { district?: DistrictId; tenure?: Tenure }
@@ -66,7 +65,7 @@ export function build(s: GameState, recipe: ProductId, city?: number, opts: Site
     id: s.nextFacilityId++, recipe, city: where, level: 1, staffPct: 100, automation: 0, extraMachines: 0, machines: usesMachines(recipe) ? [] : undefined, machineWant: 0, stance: 'standard', paused: false, condition: 1,
     // Only land is prospected. Capital fit and creative alignment (a lender, a lab, an agency, a studio) are not a roll of the
     // dice: a lucky lab used to earn twice the target for good. A location is chosen: its district sets how good it is.
-    site: def.qualityModel === 'FINANCIAL_SOLVENCY' || (w.capitalOrAlignment ?? 0) > 0 ? K.financeCapitalFit : prospected ? find?.grade ?? rollGrade(s, recipe) : w.nodeFit ? LAND.districts[district].siteFit : 1, buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
+    site: plainSite(recipe, district) ?? find?.grade ?? rollGrade(s, recipe), buildTicksLeft: K.buildTicks, book: cost, accumDep: 0, land,
     features: [], maintFloor: K.defaultUpkeep, useOptional: false, lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   // A survey has already found this deposit; otherwise the prospecting roll also sets how much the deposit holds.
@@ -89,6 +88,7 @@ export function upgrade(s: GameState, id: number, opts: Paying = {}): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   const cost = upgradeCost(s, f), total = cost + upgradeLandCost(s, f);
   const refused = pay(s, total, opts.credit);
@@ -115,6 +115,7 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (!Object.hasOwn(FEATURES, feature)) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
@@ -145,20 +146,6 @@ export function removeFeature(s: GameState, id: number, feature: FeatureId): Res
   f.features!.push(x);
   return null;
 }
-/** Writes an upgrade off the books and takes it off the building's list. */
-function dropFeature(s: GameState, f: Facility, x: NonNullable<Facility['features']>[number]): void {
-  let machineCost = 0, machineDep = 0;
-  for (const m of f.machines ?? []) { machineCost += Math.round((m.v ?? 0) * m.n); machineDep += m.d ?? 0; }
-  const shell = Math.max(1, f.book - machineCost), shellDep = Math.max(0, f.accumDep - machineDep);
-  const v = Math.min(x.v, shell);
-  const dep = Math.min(shellDep, Math.round((v * shellDep) / shell));
-  post(s.ledger, { accumDep: dep, disposal: v - dep, ppe: -v }, s.cf, 'investing');
-  f.book -= v;
-  f.accumDep -= dep;
-  x.v = 0;
-  f.features!.splice(f.features!.indexOf(x), 1);
-}
-
 /** Buys one automation level: fewer work hours per unit for a capital cost. */
 export function automate(s: GameState, id: number, opts: Paying = {}): Result {
   const bad = badPaying(opts);
@@ -166,6 +153,7 @@ export function automate(s: GameState, id: number, opts: Paying = {}): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (automationOf(f) >= K.automationMaxLevel) return 'Already fully automated';
   const cost = automationCost(f.recipe, f.level);
@@ -298,6 +286,7 @@ export function prospect(s: GameState, id: number, auto?: boolean, opts: Paying 
   if (isRenewable(f.recipe)) return 'This stock grows back by itself: take less and it recovers';
   if (auto !== undefined) { const bad = badSwitch(auto); if (bad) return bad; f.autoProspect = auto; return null; }
   if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
   if (f.prospect) return 'A search is already under way';
   const cost = prospectCost(f);
   const refused = pay(s, cost, opts.credit);
@@ -325,8 +314,14 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
-  if (patch.staffPct !== undefined) f.staffPct = Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct)));
-  if (patch.stance !== undefined) f.stance = patch.stance as Stance;
+  const staffPct = patch.staffPct === undefined ? f.staffPct : Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct))), stance = (patch.stance ?? f.stance) as Stance;
+  // A building closed for retooling keeps its crew on full pay: that is the price of closing it.
+  if (f.retool && (staffPct !== f.staffPct || stance !== f.stance || patch.paused)) return RETOOLING;
+  // Letting the crew go just before the closure would dodge that price, so the week's first staffing is remembered until the week is over.
+  if (!s.ai && (staffPct !== f.staffPct || stance !== f.stance)) f.crewWas ??= { staffPct: f.staffPct, stance: f.stance };
+  f.staffPct = staffPct;
+  f.stance = stance;
+  if (f.crewWas?.staffPct === staffPct && f.crewWas.stance === stance) delete f.crewWas;
   if (patch.paused !== undefined) f.paused = patch.paused;
   if (patch.maintFloor !== undefined) f.maintFloor = Math.min(1, Math.max(0, patch.maintFloor));
   if (patch.useOptional !== undefined) f.useOptional = patch.useOptional;
@@ -349,6 +344,7 @@ export function sellMachine(s: GameState, id: number): Result {
   if (!f) return 'No such facility';
   const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.q - b.q)[0];
   if (!f.machines || !m) return 'No machine to sell';
+  if (f.retool) return RETOOLING;
   const qty = Math.min(1, m.n);
   disposeMachines(s, f, m, qty, machineResaleValue(s, f) ?? 0);
   poolMachines(f);

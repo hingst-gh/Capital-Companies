@@ -118,6 +118,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   build: [plain('F18', 0, { district: 'downtown', tenure: 'rent', credit: 1000_00 }), { args: (s) => ['F18', 0, { plotId: s.plots![0].id }] }],
   upgrade: on('F18', { credit: 1000_00 }), automate: on('M17', { credit: 1000_00 }), addFeature: [on('F18', 'computerization', undefined, { credit: 1000_00 }), on('M17', 'machineRoom', 'shipHome')], removeFeature: on('M17', 'shipHome'),
   setMachineWant: on('M17', 1), setMachineLimits: on('M17', { minQ: 20, maxPrice: 5_000_000_00 }), setReplaceBelow: on('M17', 30), replaceMachines: on('M17', 1), sellMachine: on('M17'),
+  switchProduct: [on('M17', 'M18', 'pay', { credit: 1000_00 }), on('M17', 'M18', 'close', { credit: 1000_00 })],
   divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true, { credit: 1000_00 })], setPeaker: on('E3', true, 5000),
   configure: ['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: true })),
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),

@@ -99,6 +99,11 @@ export const K = {
   /** A machine is written down on its own clock: to nothing over five years, whatever state it is kept in. */
   machineDepreciationTicks: 240,
   divestRecovery: 0.7,
+  /**
+   * Turning a building to a product of another specialization (src/engine/switching.ts). Either the player pays `chargeShare` of the price of a
+   * new normal machine set for the new product, or the building closes for `closeTicks` weeks with its crew on full pay.
+   */
+  retool: { chargeShare: 0.3, closeTicks: 3 },
 
   // --- labor -----------------------------------------------------------------
   weeklyWage: { 1: 700_00, 2: 1_100_00, 3: 1_700_00 } as Record<1 | 2 | 3, number>,
@@ -261,6 +266,16 @@ export const K = {
   cuPerExtraKind: 8,
   /** Each further product inside a kind the company already runs. */
   cuPerExtraRecipe: 1.5,
+  /**
+   * Three more charges by the levels of src/data/shells.ts, on top of the two above. All three are PLACEHOLDERS at 0 until the owner picks
+   * values: meant to rise from step to step, so that more products add up slowly, more specializations count, and more building types count a lot.
+   */
+  /** Each further product inside a specialization the company already runs: its products less its specializations. */
+  cuPerExtraProduct: 0,
+  /** Each further specialization inside a building type the company already runs: its specializations less its building types. */
+  cuPerExtraSpecialization: 0,
+  /** Each building type after the first. */
+  cuPerExtraBuildingType: 0,
   cuSectorPenalty: 0.05,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,

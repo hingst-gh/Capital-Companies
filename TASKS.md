@@ -636,3 +636,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build preview of a store judges it over the years: a good its makers are out of this week is priced as bought from them, and one that could only be sold at a loss counts for nothing, as stores never sell below cost (`goodMarginQuote`). Preview only, play is unchanged
 - [x] Store preview: a new store's shelf mix and fill come from the week's own shopping rule with one more store in the city, computer-run stores resized to their custom; the "full stores" cliff is gone (error against year 2: 5.1 to 2.3 points, 1.5 from week 36)
 - [ ] Owner to decide who gets automatic stocking
+
+## Changing what a building makes (`src/data/shells.ts`, `src/engine/switching.ts`, `tests/switching.test.ts`)
+- [x] Building type > specialization > product, and the order `switchProduct`: free inside a specialization, else a tooling charge of 30% of a new machine set or three weeks closed with the crew on pay (`K.retool`); previews that only read, save 15, and three load settings at 0 (`cuPerExtraProduct`, `cuPerExtraSpecialization`, `cuPerExtraBuildingType`). Engine and server only, no screens yet

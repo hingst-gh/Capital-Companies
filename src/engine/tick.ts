@@ -31,6 +31,7 @@ import { absenceWeek, loanWeek } from './absence.ts';
 import { closeAbsence, frozenWeek, sellHoldingsOfFrozen, standStill } from './freeze.ts';
 import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
 import { chargeLand, idleLandStep } from './land.ts';
+import { retoolNote, retoolStep } from './switching.ts';
 import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
@@ -168,8 +169,8 @@ function indexOffers(runs: Run[]): OfferIndex {
 }
 const OFFER_RANK = { company: 0, exchange: 1, import: 2 };
 const byValue = (a: InputOffer, b: InputOffer): number => a.score - b.score || OFFER_RANK[a.kind] - OFFER_RANK[b.kind];
-/** What a buyer can get from outside the realm's companies: the exchange and the import desk, best value first. */
-function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
+/** What a buyer can get from outside the realm's companies: the exchange and the import desk, best value first. `look`: outside a week, when nothing may be written down, not even an untouched policy. */
+function outsideOffers(s: GameState, id: ProductId, to?: number, look = false): InputOffer[] {
   const out: InputOffer[] = [];
   // Sellers outside the realm are a set distance away.
   const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km, s));
@@ -177,7 +178,7 @@ function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const realOnly = RECIPES[id].storable && !outsideBuys(s, id);
   const m = realOnly || (early && !early.exchange) ? 0 : marketAvailable(s, id);
   if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'OpsX', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: offerValue(id, buyUnitPrice(s, id) + freight, q) }); }
-  if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
+  if (look ? s.policy[id]?.allowImport ?? true : policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
   if (early?.rate) for (const o of out) { o.premium = premiumOn(o.unit); o.unit += o.premium; o.score = offerValue(id, o.unit + o.freight, o.quality); }
   return out.sort(byValue);
 }
@@ -187,7 +188,7 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number):
     const freight = to === undefined ? 0 : freightPerUnit(x.c, id, city, to);
     out.push({ from: nameOf(x.c), kind: 'company', seller: keyOf(x.c), city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality) });
   }
-  return [...out, ...outsideOffers(s, id, to)].sort(byValue);
+  return [...out, ...outsideOffers(s, id, to, true)].sort(byValue);
 }
 /**
  * The same offers in the same order while a tick is producing, one at a time from the shared index: only those that pass the
@@ -489,7 +490,7 @@ export function sellableIn(s: GameState, id: ProductId, city: number): number {
 export function sellable(s: GameState, id: ProductId): number {
   if (sellsLocally(id)) {
     // Only the cities where we run this business count.
-    const cities = new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused).map((f) => f.city ?? 0));
+    const cities = new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused && !f.retool).map((f) => f.city ?? 0));
     let total = 0;
     for (const c of cities) total += sellableIn(s, id, c);
     return total;
@@ -620,7 +621,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
   f.lastUtil = 0;
-  f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.paused ? 'Paused' : '';
+  f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.retool ? retoolNote(f.retool.left) : f.paused ? 'Paused' : '';
   if (cap <= 0) return;
   if (isStore(f.recipe)) {
     // A store opens all the shelf space its building, crew and supplies allow. What it uses is settled after the week's sales.
@@ -1247,6 +1248,7 @@ function begin(c: GameState, at: number): Run {
   for (const id of Object.keys(c.brand ?? {}) as ProductId[]) { c.brand![id] = Math.floor(c.brand![id]! * (1 - K.brandDecay)); if (c.brand![id]! <= 0) delete c.brand![id]; }
   for (const f of c.facilities) {
     if (f.buildTicksLeft > 0) f.buildTicksLeft--;
+    delete f.crewWas;
     // Upgrades going in get nearer to working; ones coming out free their slot when the work ends.
     if (f.features) { for (const x of f.features) if (x.ticksLeft > 0) x.ticksLeft--; f.features = f.features.filter((x) => !(x.leaving && x.ticksLeft === 0)); }
   }
@@ -1469,6 +1471,8 @@ function produce(run: Run, tick: number): void {
     if (others > 0) (serviceYield ??= new Map()).set(id, Math.min(need, others));
   }
   for (const f of inWorkOrder(s)) {
+    // Closed for retooling: the crew is paid at the week's close, and nothing is bought, made, worn or repaired.
+    if (f.retool) { runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par); continue; }
     equip(s, f);
     subscribe(s, f);
     rentUpgradeSeats(s, f);
@@ -1613,7 +1617,7 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
 
 /** One seller of a good to households: a company's stores of one format in one city, or a maker selling direct. `r` is the company's place in the week's list. */
 interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
-const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0);
+const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0 && !x.retool);
 /** How many shoppers a company's stores of one format draw to each of their goods in a city: their shelf space (`open`), better stores and passers-by counting for more. */
 function storeDraw(c: GameState, store: ProductId, city: number, open: number, f: Facility | undefined): number {
   const sq = f?.lastQuality || K.marketQuality;
@@ -2177,7 +2181,7 @@ function close(run: Run, tick: number): void {
     log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold, cost: fl.produced > 0 ? Math.round(((weekCost.get(id) ?? 0) * 1000) / fl.produced) : 0 });
     if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
   }
-  if (!s.ai) { learningStep(s, tick); studyStep(s); }
+  if (!s.ai) { learningStep(s, tick); studyStep(s); retoolStep(s); }
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);

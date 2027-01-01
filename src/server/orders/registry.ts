@@ -54,6 +54,7 @@ const ORDERS = {
   automate: ofBuilding(queued(E.automate, 'id', ['credit?'])),
   addFeature: ofBuilding(queued(E.addFeature, 'id', 'feature', 'replace?', ['credit?'])),
   removeFeature: ofBuilding(queued(E.removeFeature, 'id', 'feature')),
+  switchProduct: ofBuilding(queued(E.switchProduct, 'id', 'product', 'route?', ['credit?'])),
   divest: ofBuilding(queued(E.divest, 'id', 'count?')),
   configure: setting(['id'], ofBuilding(queued(E.configure, 'id', ['staffPct?', 'stance?', 'paused?', 'maintFloor?', 'useOptional?']))),
   setSoilCare: setting(['id'], ofBuilding(queued(E.setSoilCare, 'id', ['floor?', 'cap?', 'winterFallow?']))),

@@ -42,6 +42,8 @@ export { findBadNumbers } from './validate.ts';
 export * from './guard.ts';
 export * from './purchasing.ts';
 export * from './quickstart.ts';
+export { productTree, switchOptions, switchPreview, switchProduct } from './switching.ts';
+export type { SwitchGroup, SwitchOption, SwitchPreview, SwitchRoute } from './switching.ts';
 export * from './absence.ts';
 export * from './freeze.ts';
 export * from './paying.ts';

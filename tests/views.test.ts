@@ -522,7 +522,7 @@ describe('the shape of a view', () => {
       [v.me, 'company waiting notices money quickStart facilities products buying stock land freight funding founder'],
       [v.me.company, 'id name rating load frozen rejoining'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
-      [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
+      [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
       [f.hoursPerUnit, 'now normal'],
       [f.space, 'floor employees hours'],
       [v.me.facilities.find((x) => x.climate)!.climate, 'suits penalty'],

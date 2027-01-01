@@ -1,5 +1,6 @@
 /** Orders in plain words: "Ask price for Bread: +4%". */
 import { buildingName, gradeAt, industryName, productName, upgradeName } from './catalog.ts';
+import { units } from '../stock/parts.tsx';
 import type { Args, Order, PlayerView } from './types.ts';
 import { clean, count, money, pct, price, rate, shares } from './format.ts';
 
@@ -74,7 +75,7 @@ const PHRASES: Record<string, Say> = {
   setSell: (a, k) => `${k.product(a.product)}: ${a.sell ? 'sell it' : 'keep it for our own use'}`,
   setAllowImport: (a, k) => `Imports of ${k.product(a.product)}: ${a.allow ? 'allowed' : 'not allowed'}`,
   setParWeeks: (a, k) => `Supplies for ${k.building(a.recipe)}: keep ${weeks(a.weeks)}`,
-  setStockTarget: (a, k) => `Stock of ${k.product(a.good)} for ${k.building(a.user)}: ${a.min === a.max ? `top up to ${whole(n(a.max) / 1000)} every week` : `below ${whole(n(a.min) / 1000)}, buy up to ${whole(n(a.max) / 1000)}`}`,
+  setStockTarget: (a, k) => `Stock of ${k.product(a.good)}, ${k.product(a.user)}: ${a.min === a.max ? `top up to ${units(n(a.max))} every week` : `when below ${units(n(a.min))}, buy up to ${units(n(a.max))}`}`,
   setStockAuto: (a) => `Automatic stocking: ${onOff(a.on)}`,
   setBuyLimit: (a, k) => `Buying ${k.product(a.input)} for ${k.building(a.recipe)}: ${parts([a.maxPrice, () => `most paid ${limit(a.maxPrice, (x) => price(n(x)))}`], [a.minQ, () => `least quality ${limit(a.minQ, whole)}`])}`,
   buyPlot: (a, k) => `Take land: ${k.district(a.city, a.district)}, ${k.city(a.city)}${rented(a.tenure)}`,

@@ -6,6 +6,8 @@
  */
 import { GRADE_NAMES } from '../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
+import { advancesOf } from '../engine/absence.ts';
+import type { AdvanceKind } from '../engine/absence.ts';
 import { portfolioWorth } from '../engine/brokerage.ts';
 import { complexity, countOf, founderNetWorth } from '../engine/company.ts';
 import { keyOf } from '../engine/credit.ts';
@@ -73,6 +75,8 @@ export type OpsEvent =
   | { kind: 'takeover'; tick: number; buyer: string; target: string; paid: number }
   /** A direct transfer between founders or companies, if the server allows any. */
   | { kind: 'gift'; tick: number; from: string; to: string; amount: number }
+  /** The government paid something for a company whose player is away (`engine/absence.ts`). */
+  | { kind: 'advance'; tick: number; company: string; why: AdvanceKind; amount: number }
   /** A one-off cash movement with a known cause: listing proceeds, a share sale, a dividend, a buyout received. */
   | { kind: 'explained'; tick: number; founder: string; amount: number; why: string };
 export type OpsEventOf<T extends OpsEvent['kind']> = Extract<OpsEvent, { kind: T }>;
@@ -167,6 +171,7 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
     if (mode === 'all' || (mode === 'monthly' && tick % MONTH === 0)) buildingRows(c, key, rec.buildings);
   }
 
+  for (const a of advancesOf(s)) rec.events.push({ kind: 'advance', tick, company: a.company, why: a.why, amount: a.amount });
   if (prev) {
     // A deal struck between two ticks carries the earlier one's number, so that tick is looked at again.
     const known = new Set(prev.events.map((e) => (e.kind === 'takeover' ? `${e.tick}|${e.buyer}|${e.target}` : '')));

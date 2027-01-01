@@ -1,32 +1,91 @@
 /**
- * Freezing the company of a player who stays away, and waking it when they are back. The server decides when; only it may call these.
+ * Freezing the company of a player who stays away, and waking it when they rejoin. The server decides when; only it may call these.
+ *
+ * At the freeze the government lends the company what it takes to pay off every debt it has, so that nobody waits for money of a player
+ * who is not there, and the company owes only the government. At the start of the first frozen week the government buys what the founder
+ * and the company hold of others: the cash waits for the player, and somebody else can own it (`governmentSells`).
  *
  * A frozen company stands still. It makes, buys, sells and hires nothing, so it pays no wages, and nothing that running it would cost comes
  * due: no overhead, upkeep, wear, depreciation, property tax or rent. Building works, courses and the year an empty plot may stand idle wait
- * too. The calendar goes on: months are closed with the same figures, and a year's tax becomes a bill whose weeks of grace wait for the
- * player. Interest on bonds it holds still comes in, and is taxed. Survey finds go on the public list (`surveyStep`).
+ * too. Only its freight lanes, ports and airfields work on, because others use them: they earn their fees and cost what they cost. The
+ * company's cash pays first and the government lends what is missing. It also lends the tax of a year that ends. The loan carries no
+ * interest until the player is back. The calendar goes on: months are closed with the same figures. Survey finds go on the public list
+ * (`surveyStep`). Nothing it owns counts in what the realm's land, people and markets follow.
  */
-import { lanesOf } from './carriers.ts';
-import { debtOf, keyOf } from './credit.ts';
-import { pretaxIncome } from './ledger.ts';
+import { K } from '../data/constants.ts';
+import { F, revolverSpread } from '../data/finance.ts';
+import { TRANSPORT } from '../data/transport.ts';
+import { clearArrears, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent } from './absence.ts';
+import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
+import { bondsIssuedBy, companyOf, payHolders, portfolioOf, settleDues } from './bonds.ts';
+import { keyOf } from './credit.ts';
+import { recountLand } from './districts.ts';
+import { chargeTerminalLand } from './land.ts';
+import { post, pretaxIncome } from './ledger.ts';
+import { heldBondValue, dropOffers } from './offers.ts';
 import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
-import { companyById } from './realm.ts';
+import { companyById, humansOf, nameOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
-import { terminalsOf } from './routes.ts';
-import { isPublic } from './shares.ts';
+import { terminalWages, terminalsOf } from './routes.ts';
+import { fairValue, fillOrder, perShare, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
+import { beginRest, endRest } from './statements.ts';
 import { surveyStep } from './survey.ts';
+import { chargeTerminals } from './terminals.ts';
+import { lanesOf } from './carriers.ts';
+import type { CarrierRun } from './carriers.ts';
 
 type Result = string | null;
 
-/** Why a company has to go on without its player, or null. Others depend on it: those who own a part of it, lent to it, or ship over its lanes. */
-export const freezeRefusal = (c: GameState): string | null => c.ai ? 'Only a player\'s company can be frozen'
-  : c.frozen ? 'The company is frozen already'
-  : isPublic(c) ? 'It has outside shareholders'
-  : debtOf(c) !== 0 ? 'It has debts'
-  : lanesOf(c).length || terminalsOf(c).length ? 'Others use its freight lanes and terminals'
-  : c.early || c.ahead ? 'It has traded since the last week, which has to be counted first'
-  : null;
+/** Why a company cannot be frozen, or null. */
+export const freezeRefusal = (c: GameState): string | null => c.ai ? 'Only a player\'s company can be frozen' : c.frozen ? 'The company is frozen already' : null;
+
+/** Starts the record of an absence. */
+export function beginAbsence(c: GameState): AbsenceRecord {
+  return (c.absence = { since: c.tick, finds: 0, paid: { lanes: 0, terminals: 0, tax: 0 }, replaced: [] });
+}
+/** Every debt the company has, at the rate it stands at. Interest on a bond that is not paid yet is a debt of its own, without a rate. */
+export function debtsToReplace(c: GameState): ReplacedDebt[] {
+  const l = c.ledger, out: ReplacedDebt[] = [], add = (kind: ReplacedDebt['kind'], amount: number, rate: number): void => { if (amount > 0) out.push({ kind, amount, rate }); };
+  add('creditLine', -l.revolver, K.baseRate + revolverSpread(c.credit?.grade));
+  add('overdraft', -l.overdraft, K.baseRate + K.overdraftSpread);
+  add('takeoverLoan', -l.acquisitionLoan, c.takeoverLoan?.rate ?? 0);
+  add('taxLoan', -l.taxLoan, c.taxLoan.rate);
+  for (const b of c.capital ? bondsIssuedBy(c.capital, keyOf(c)) : []) add('bond', b.face, b.couponBp / 10_000);
+  add('bondInterest', -l.bondInterest, 0);
+  return out;
+}
+/** Pays off every debt with one government loan. Lenders get all they are owed, with the interest up to today and nothing for the early end. */
+function replaceDebts(c: GameState, record: AbsenceRecord): void {
+  const l = c.ledger, book = c.capital, tick = c.tick + 1;
+  record.replaced = debtsToReplace(c);
+  const owed = record.replaced.reduce((a, d) => a + d.amount, 0);
+  if (owed > 0) {
+    // The rate at which one loan costs in a year what all of them together did.
+    lendToAbsent(c, 'debts', owed, tick, record.replaced.reduce((a, d) => a + d.amount * d.rate, 0) / owed);
+    for (const a of ['revolver', 'overdraft', 'acquisitionLoan'] as const) if (l[a]) post(l, { [a]: -l[a], cash: l[a] }, c.cf, 'financing');
+    if (l.taxLoan) { if (c.gov) c.gov.taxesReceived -= l.taxLoan; post(l, { taxLoan: -l.taxLoan, cash: l.taxLoan }, c.cf, 'financing'); }
+    for (const b of book ? bondsIssuedBy(book, keyOf(c)) : []) {
+      if (b.accrued) post(l, { bondInterest: b.accrued, cash: -b.accrued }, c.cf, 'operating');
+      post(l, { bonds: b.face, cash: -b.face }, c.cf, 'financing');
+      payHolders(book!, b, b.accrued, b.face, 'repaid', c.tick);
+    }
+    settleDues(c);
+    delete c.takeoverLoan;
+    c.taxLoan = { ticksLeft: 0, rate: 0 };
+  }
+  clearArrears(c);
+  lendTax(c, tick);
+}
+/** A tax bill goes to the government and comes back as a part of the loan. */
+function lendTax(c: GameState, tick: number): void {
+  const due = -c.ledger.taxesDuePriorYear;
+  c.tax.graceTicksLeft = 0;
+  if (due <= 0) return;
+  lendToAbsent(c, 'tax', due, tick);
+  post(c.ledger, { taxesDuePriorYear: due, cash: -due }, c.cf, 'operating');
+  if (c.gov) c.gov.taxesReceived += due;
+}
 
 /** Freezes a company from the coming week on. */
 export function freezeCompany(w: World, companyId: string): Result {
@@ -35,29 +94,133 @@ export function freezeCompany(w: World, companyId: string): Result {
   const refused = freezeRefusal(c);
   if (refused) return refused;
   // Nobody has bought a bond that is still on offer, and nobody may now: it would be a debt.
-  const book = (w as GameState).capital;
-  if (book?.offers?.length) book.offers = book.offers.filter((o) => o.issuer !== keyOf(c));
+  const offers = (w as GameState).capital;
+  if (offers?.offers?.length) offers.offers = offers.offers.filter((o) => o.issuer !== keyOf(c));
+  replaceDebts(c, beginAbsence(c));
+  beginRest(c);
   c.frozen = true;
+  recountLand(c);
   return null;
 }
-/** Lets a frozen company go on from the coming week, where it stopped. */
+/** Lets a frozen company go on from the coming week, where it stopped. Interest on the government's loan starts again with that week, and the payments after the weeks of grace. */
 export function wakeCompany(w: World, companyId: string): Result {
   const c = companyById(w, companyId);
   if (!c) return 'No such company';
   if (!c.frozen) return 'The company is not frozen';
   delete c.frozen;
+  endRest(c);
+  if (c.absence) c.absence.back = c.tick;
+  if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks, ticksLeft: K.absenceLoanTicks });
+  recountLand(c);
   return null;
 }
 
-/** A week of a frozen company, in place of everything the tick does with the others. */
-export function frozenWeek(c: GameState, tick: number): void {
-  const before = pretaxIncome(c.ledger);
-  c.flows = {};
-  c.exceptions = [{ level: 'info', role: 'COO', text: 'The company is frozen', note: 'You were away for a long time, so it stands still. It goes on with the week after you come back.' }];
+// --- what the founder and the company hold ------------------------------------------------------
+/** The pressure a sale leaves on a price. The price a large sale gets goes on falling past the limit for one order; what stays of it does not. */
+const settled = (after: number): number => Math.max(-F.pressureMax, after);
+/**
+ * Sells the founder's shares and bonds, and the bonds the company holds, to the government. Each goes at what the same sale to the
+ * investors would bring at this moment, with its own effect on the price; only the limits on one order and on the investors' cash do not
+ * apply. The founder's stake in their own company stays theirs.
+ */
+export function sellHoldings(s: GameState, c: GameState): void {
+  const record = c.absence, book = s.capital;
+  if (!record || record.sold) return;
+  const sold = (record.sold = { personal: [] as SoldHolding[], company: [] as SoldHolding[] });
+  if (!book) return;
+  const p = portfolioOf(c);
+  // In the order of the market's own lists, which is the same for everybody.
+  for (const x of book.listings) {
+    const mine = p.shares[x.key];
+    if (!mine) continue;
+    const issuer = companyOf(s, x.key)!, { cash, after } = fillOrder(x, fairValue(issuer), mine.n, 'sell');
+    c.personal.cash += cash;
+    p.sold += cash; p.gains += cash - mine.cost;
+    delete p.shares[x.key];
+    x.held.personal -= mine.n; holdByGovernment(x.held, mine.n); x.pressure = settled(after);
+    governmentTakesShares(s, x.key, mine.n, cash);
+    reprice(issuer, x);
+    sold.personal.push({ kind: 'share', companyId: x.key, name: nameOf(issuer), units: mine.n, price: Math.round(perShare(cash, mine.n)), proceeds: cash });
+  }
+  for (const b of book.bonds) {
+    const mine = p.bonds[b.id];
+    if (!mine) continue;
+    const { cash, after } = heldBondValue(s, b, mine.face);
+    c.personal.cash += cash;
+    p.sold += cash; p.gains += cash - mine.cost;
+    delete p.bonds[b.id];
+    b.held.personal -= mine.face; holdByGovernment(b.held, mine.face); b.pressure = settled(after);
+    governmentTakesBond(s, b.id, mine.face, cash);
+    sold.personal.push(bondSold(s, b, mine.face, cash));
+  }
+  if (!K.freezeSellsCompanyHoldings) return;
+  dropOffers(book, c); // its standing order goes too
+  for (const b of book.bonds) {
+    const mine = c.bondsOwned?.[b.id];
+    if (!mine) continue;
+    const { cash, after } = heldBondValue(s, b, mine.face), gain = cash - mine.cost;
+    post(c.ledger, { cash, bondsHeld: -mine.cost, bondIncome: -gain }, c.cf, 'investing');
+    c.tax.ytdPretax += gain;
+    delete c.bondsOwned![b.id]; delete b.held.companies![keyOf(c)];
+    if (!Object.keys(b.held.companies!).length) delete b.held.companies;
+    holdByGovernment(b.held, mine.face); b.pressure = settled(after);
+    governmentTakesBond(s, b.id, mine.face, cash);
+    sold.company.push(bondSold(s, b, mine.face, cash));
+  }
+  if (c.bondsOwned && !Object.keys(c.bondsOwned).length) delete c.bondsOwned;
+}
+const bondSold = (s: GameState, b: { issuer: string }, face: number, cash: number): SoldHolding =>
+  ({ kind: 'bond', companyId: b.issuer, name: nameOf(companyOf(s, b.issuer)!), units: face, price: Math.round((cash / face) * 10_000), proceeds: cash });
+/** Before the week begins: sells what newly frozen companies and their founders hold, in the order of the realm. By now every debt among them is paid. */
+export function sellHoldingsOfFrozen(s: GameState): void { for (const c of humansOf(s)) if (c.frozen) sellHoldings(s, c); }
+
+// --- a week of standing still ----------------------------------------------------------------------
+/** A frozen company's week: what it was paid for the freight its lanes and terminals moved, and the profit in its books before it. */
+export interface StillRun extends CarrierRun { pretaxBefore: number }
+/** Starts the week of a frozen company, with what others bought of it since the last one. */
+export function standStill(c: GameState): StillRun {
+  const e = c.early;
+  c.flows = e?.flows ?? {};
+  delete c.early; delete c.haulPlan; delete c.hauled;
+  return { c, pool: new Map(), revenue: e?.revenue ?? 0, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0) };
+}
+/** Lends what a week of its lanes and terminals cost beyond the company's cash, told apart by what each of the two cost in that week. */
+function lendServices(c: GameState, short: number, tick: number): void {
+  const lanes = lanesOf(c).reduce((a, x) => a + Math.round((c.laneFees?.[x.id] ?? 0) * (TRANSPORT.lanes[x.mode].runningShare + K.sgaRevenueShare)), 0);
+  const terminals = terminalsOf(c).reduce((a, t) => a + (t.last ? t.last.upkeep + t.last.wages + t.last.rent + Math.round(t.last.fee * K.sgaRevenueShare) : 0), 0);
+  const part = lanes ? Math.floor((short * lanes) / (lanes + terminals)) : 0;
+  lendToAbsent(c, 'lanes', part, tick);
+  lendToAbsent(c, 'terminals', short - part, tick);
+}
+/** The rest of a frozen company's week, after the freight is settled, in place of everything the tick does with the others. */
+export function frozenWeek(run: StillRun, tick: number): void {
+  const c = run.c, l = c.ledger;
+  c.exceptions = [{ level: 'info', role: 'COO', text: 'The company is frozen', note: 'You were away for a long time, so it stands still. Rejoin the world, and it goes on with the next week.' }];
+  const w = worldOf(c), listed = w.nextListedId ?? 1;
   surveyStep(c);
+  if (c.absence) c.absence.finds += (w.nextListedId ?? 1) - listed;
   for (const p of c.plots ?? []) p.since++;
-  accrueIncomeTax(c, before);
+  // What keeps its lanes, ports and airfields working for the others. Running costs of a lane and upkeep of a terminal went off with the fees.
+  let wages = 0;
+  for (const t of terminalsOf(c)) { const w = terminalWages(t); wages += w; if (t.last) t.last.wages = w; }
+  if (wages) post(l, { wages, cash: -wages }, c.cf, 'operating');
+  const sga = Math.round(run.revenue * K.sgaRevenueShare);
+  if (sga) post(l, { sga, cash: -sga }, c.cf, 'operating');
+  chargeTerminals(c);
+  chargeTerminalLand(c);
+  if (l.cash < 0) lendServices(c, -l.cash, tick);
+  accrueIncomeTax(c, run.pretaxBefore);
   c.tick = tick;
   closeTaxYear(c, tick);
+  if (tick % K.ticksPerYear === 0) lendTax(c, tick);
+  for (const [id, f] of Object.entries(c.flows) as [keyof typeof c.flows, NonNullable<(typeof c.flows)[keyof typeof c.flows]>][]) {
+    if (!f.sold && !f.revenue) continue;
+    const x = ((c.monthSales ??= {})[id] ??= { units: 0, revenue: 0 });
+    x.units += f.sold; x.revenue += f.revenue;
+  }
   closeMonth(c, tick);
+}
+/** At the end of a week of a company that runs: the record of an absence goes once the first week back is over. */
+export function closeAbsence(c: GameState, tick: number): void {
+  if (c.absence?.back !== undefined && tick > c.absence.back + 1) delete c.absence;
 }

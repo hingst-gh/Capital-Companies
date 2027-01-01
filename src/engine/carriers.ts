@@ -102,17 +102,17 @@ export function planHaul(s: GameState, companies: GameState[], tick: number): vo
   companies.forEach((c, i) => { if (got[i] > 0) c.haulPlan = got[i]; else delete c.haulPlan; });
 }
 
-interface CarrierRun { c: GameState; pool: Map<ProductId, Holding>; revenue: number }
+export interface CarrierRun { c: GameState; pool: Map<ProductId, Holding>; revenue: number }
 
-/** End of the week: pays out the freight book and publishes next week's price level and lane room. */
-export function settleHaul(s: GameState, runs: CarrierRun[]): void {
+/** End of the week: pays out the freight book and publishes next week's price level and lane room. `still`: companies that stand still, whose lanes and terminals work on but whose depots do not. */
+export function settleHaul(s: GameState, runs: CarrierRun[], still: CarrierRun[] = []): void {
   const book = haulBook(s);
   const week = { paid: book.paid, carriers: 0, lanes: 0, terminals: 0, public: 0, cityTerminals: 0, landUnits: 0, hauledUnits: 0 };
   const caps = linkCapacity(book);
   const byOwner = new Map<string, CarrierRun>();
-  for (const r of runs) byOwner.set(ownerKey(r.c), r);
+  for (const r of [...runs, ...still]) byOwner.set(ownerKey(r.c), r);
   let left = book.paid;
-  for (const r of runs) if (r.c.laneFees) r.c.laneFees = {};
+  for (const r of [...runs, ...still]) if (r.c.laneFees) r.c.laneFees = {};
   // Sea and air legs: each link's fees go to its lanes by size, up to the room they and the terminals have. What does not
   // fit, handling included, goes by truck.
   const share = linkShares(s, book.linkCents, caps, book.index), moved: Record<string, number> = {};

@@ -14,6 +14,7 @@ import type { Grade } from '../data/finance.ts';
 import { LAND, homeDistrict, roundUnits } from '../data/land.ts';
 import { TRANSPORT } from '../data/transport.ts';
 import type { ProductId } from '../data/recipes.ts';
+import { governmentExchanges, holdByGovernment, loanWeek } from './absence.ts';
 import { bondsIssuedBy, companyOf, portfolioOf, shareholders, sharesHeldBy } from './bonds.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, levelScale, machineCount, usesMachines } from './company.ts';
 import { computerRun, keyOf, mergedPart, rerate, weeklyCosts, yearEbit } from './credit.ts';
@@ -28,7 +29,7 @@ import { companiesOf, computersOf, removeCompany, worldOf } from './realm.ts';
 import { averageMid, fairValue, listingOf, perShare, reprice } from './shares.ts';
 import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
-import { trailing } from './statements.ts';
+import { working } from './statements.ts';
 import { badNumber } from './validate.ts';
 
 /** What a bought company earned (as far as its new owner can still get the work done), cost and paid in interest in its last year, plus the interest on the money that bought it. Costs are per week. */
@@ -43,7 +44,7 @@ export interface TakeoverRecord {
   /** Cash paid to every other holder. Only in deals from before their shares were exchanged for the buyer's. */
   toOthers?: number;
   /** What everyone else's shares were worth, and the new shares of the buyer's company they got: the buyer's founder, the investors, other founders, and people outside the realm. */
-  exchanged: number; newShares: { founder: number; pool: number; personal: number; others: number };
+  exchanged: number; newShares: { founder: number; pool: number; personal: number; others: number; /** The government, for founders who were away. */ gov?: number };
   /** The buyer's company was private: the new shares made it a public one. */
   listed: boolean;
   /** Where the money came from, and the loan's yearly rate and first weekly payment. */
@@ -77,14 +78,14 @@ interface Exchange {
 function exchangeOf(s: GameState, buyer: GameState, target: GameState): Exchange {
   const x = listingOf(s, keyOf(target))!, y = listingOf(s, keyOf(buyer))!;
   // The buyer's founder's holding turns into founder's shares, every other founder's into shares of someone else's company.
-  const own = buyer.ai ? 0 : sharesHeldBy(buyer, x.key), old = { founder: own, pool: x.held.pool, personal: x.held.personal - own, others: x.held.others ?? 0 };
-  const outside = old.pool + old.personal + old.others, lists = !y.public && outside > 0, fair = fairValue(buyer, y);
+  const own = buyer.ai ? 0 : sharesHeldBy(buyer, x.key), old = { founder: own, pool: x.held.pool, personal: x.held.personal - own, others: x.held.others ?? 0, ...(x.held.gov ? { gov: x.held.gov } : {}) };
+  const outside = old.pool + old.personal + old.others + (old.gov ?? 0), lists = !y.public && outside > 0, fair = fairValue(buyer, y);
   const base = lists ? Math.max(F.ipoMinShares, Math.round(fair / F.ipoPrice) * SHARE) : y.shares;
   const price = takeoverPrice(s, x.key), buyerPrice = lists ? perShare(fair, base) : takeoverPrice(s, y.key);
   // Rounded down to a thousandth of a share; the fraction is not issued. The tiny amount added keeps an exact result from landing just under itself.
   const give = (n: number) => (buyerPrice > 0 && (y.public || lists) ? Math.floor((n * price) / buyerPrice + 1e-6) : 0);
   const holders = shareholders(s, x.key).filter((h) => h.c !== buyer).map((h) => ({ c: h.c, fresh: give(h.n) }));
-  const fresh = { founder: give(old.founder), pool: give(old.pool), personal: holders.reduce((a, h) => a + h.fresh, 0), others: give(old.others) }, total = base + fresh.founder + fresh.pool + fresh.personal + fresh.others;
+  const fresh = { founder: give(old.founder), pool: give(old.pool), personal: holders.reduce((a, h) => a + h.fresh, 0), others: give(old.others), ...(old.gov ? { gov: give(old.gov) } : {}) }, total = base + fresh.founder + fresh.pool + fresh.personal + fresh.others + (fresh.gov ?? 0);
   const error = outside > 0 && fair <= 0 ? 'The buying company is worth less than it owes, so its shares cannot be given for others'
     : total > MAX_SHARES ? 'The buying company is worth too little to give its shares for all of the others'
     : holders.some((h) => sharesHeldBy(h.c, y.key) + h.fresh > F.controlShare * total) ? 'It would leave another holder with more than half of the buying company'
@@ -178,7 +179,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   const book = s.capital!, key = keyOf(buyer), old = keyOf(target), x = listingOf(s, old)!, y = listingOf(s, key)!;
   const swap = exchangeOf(s, buyer, target), l = buyer.ledger, t = target.ledger, { price, fresh } = swap;
   if (swap.error) throw new Error(swap.error);
-  const gradeBefore = buyer.credit!.grade, last = trailing(target, F.scoreWeeks), weeks = Math.max(1, last.toTick - last.fromTick);
+  const gradeBefore = buyer.credit!.grade, last = working(target, F.scoreWeeks), weeks = Math.max(1, last.toTick - last.fromTick);
   const year: MergedYear = { tick: s.tick, ebit: yearEbit(target, last), costs: weeklyCosts(target, last), interest: (last.income.interest * F.scoreWeeks) / weeks + mergedPart(target, 'interest') };
   // 1. The bill: the founder is paid cash with a premium for giving up control, and everyone else's shares come in at the plain price for new ones.
   const plain = Math.round((price * x.held.founder) / SHARE), premium = Math.round(plain * F.controlPremium), paid = plain + premium;
@@ -234,6 +235,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   buyer.taxLoan = blend(buyer.taxLoan, -l.taxLoan, target.taxLoan, -t.taxLoan);
   buyer.takeoverLoan = blend(buyer.takeoverLoan, -l.acquisitionLoan, target.takeoverLoan, -t.acquisitionLoan);
   if (l.acquisitionLoan + t.acquisitionLoan === 0) delete buyer.takeoverLoan;
+  if (l.absenceLoan + t.absenceLoan < 0) buyer.absenceLoan = { ...blend(buyer.absenceLoan, -l.absenceLoan, target.absenceLoan, -t.absenceLoan), graceLeft: Math.max(buyer.absenceLoan?.graceLeft ?? 0, target.absenceLoan?.graceLeft ?? 0) };
   post(l, { ppe: plant, accumDep: -off, inventory: stock, land, surveys: fees, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
   buyer.goodwillWeekly = Math.ceil(l.goodwill / F.goodwillTicks);
   buyer.tax.ytdPretax += Math.max(0, target.tax.ytdPretax);
@@ -245,7 +247,9 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   if (swap.lists) { y.shares = swap.base; y.held = { founder: swap.base, pool: 0, personal: 0 }; y.public = true; y.pressure = 0; y.history = []; }
   y.held.founder += fresh.founder; y.held.pool += fresh.pool; y.held.personal += fresh.personal;
   if (fresh.others) y.held.others = (y.held.others ?? 0) + fresh.others;
-  y.shares += fresh.founder + fresh.pool + fresh.personal + fresh.others;
+  if (fresh.gov) holdByGovernment(y.held, fresh.gov);
+  if (x.held.gov) governmentExchanges(s, old, key, fresh.gov ?? 0);
+  y.shares += fresh.founder + fresh.pool + fresh.personal + fresh.others + (fresh.gov ?? 0);
   y.poolCost += x.poolCost;
   // What founders paid for their shares carries over; nothing is gained or lost until the new ones are sold.
   for (const h of swap.holders) {
@@ -296,7 +300,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = [];
   target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
-  delete target.takeoverLoan; delete target.goodwillWeekly; delete target.merged;
+  delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);
     for (const y of book.listings) delete y.bought?.by[old];
@@ -339,7 +343,7 @@ export function closeSale(buyer: GameState, target: GameState): void {
 export function acquisitionWeek(c: GameState): void {
   const l = c.ledger, loan = c.takeoverLoan;
   if (l.acquisitionLoan < 0 && loan) {
-    const owed = -l.acquisitionLoan, interest = Math.round((owed * loan.rate) / K.ticksPerYear), principal = loan.ticksLeft <= 1 ? owed : Math.round(owed / loan.ticksLeft);
+    const { interest, principal } = loanWeek(-l.acquisitionLoan, loan);
     if (interest) post(l, { interest, cash: -interest }, c.cf, 'operating');
     if (principal) post(l, { acquisitionLoan: principal, cash: -principal }, c.cf, 'financing');
     loan.ticksLeft--;

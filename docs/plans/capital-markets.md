@@ -882,6 +882,8 @@ Limits: two seeds, one kind of company; the founder's spare cash earns nothing i
 
 The numbers were measured before 17.9. The study's target rents its land and had its machines set so that their wear counted once, so the changes there should move them little; it was not run again.
 
+**Run again on 2027-01-01, with the entry tax at a merger and the heavier load for further building types and steps.** The finding holds: a buyer with room under the Complexity cap does better by taking over than by building, with the tax or without, and a buyer at the cap fails either way. The figures are kept outside the repository.
+
 ### 17.9 Merging a company that a player really built
 
 Until now the merge had only met stand-ins, whose buildings are blocks on rented land. Two things went wrong with a real company: `convert` gave every building a new lease in place of its own land, and the ledger's `land` was never carried over; and it multiplied the machines' quality by `condition`, which for machines on record one by one is that same quality again, and folded their costs into one new group. This section replaces what 16.3 says about book values.

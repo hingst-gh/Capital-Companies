@@ -9,7 +9,7 @@ import type { GameState } from './state.ts';
 export type World = Pick<GameState,
   | 'schema' | 'nextCompanyId' | 'nextFounderId' | 'nextLandOfferId' | 'gone' | 'tick' | 'cities' | 'econ' | 'gov' | 'market' | 'capital' | 'haul'
   | 'shelf' | 'adLift' | 'wanted' | 'offered' | 'realmNeeds' | 'realmMakers' | 'realmSites' | 'firstSale' | 'orphaned'
-  | 'trades' | 'owners' | 'ground' | 'listed' | 'nextListedId' | 'usualIdle' | 'otherJobs' | 'basketGap' | 'popBase' | 'popExtra' | 'standIns' | 'monthTraded'>;
+  | 'trades' | 'deals' | 'owners' | 'ground' | 'listed' | 'nextListedId' | 'usualIdle' | 'otherJobs' | 'basketGap' | 'popBase' | 'popExtra' | 'standIns' | 'monthTraded'>;
 
 /** Where a company keeps the way to its world. Not enumerable: saves and comparisons never see it, and every plain copy (`structuredClone`, a spread) loses it. */
 const LINK = Symbol('world');
@@ -161,7 +161,7 @@ const SHARED: Record<keyof World, true> = {
   schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
   wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
   basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
-  trades: true, // for the compiler: `packState` leaves the week's trades out
+  trades: true, deals: true, // for the compiler: `packState` leaves the week's trades and deals out
 };
 /** Whether a field of the state is the world's and not the company's. */
 export const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);

@@ -2,11 +2,12 @@
  * The operator's commands, against the database in DATABASE_URL (as for `npm run tick`). See docs/operator-tools.md.
  *   npm run operator -- copy save <name> | copy list | copy restore <name> [--keep-players | --detach-players] | copy delete <name>
  *   npm run operator -- reset players | reset economy | reset world [--seed <n>] | rebalance [--over <n>] | rebalance stop
- *   npm run operator -- compare [<copy>] [--with rebalance | --with reset-economy] [--set K.<name>=<number>] | name <new name> | log
+ *   npm run operator -- compare [<copy>] [--with rebalance | --with reset-economy] [--set K.<name>=<number>] | report [--weeks <n>] [--json] | name <new name> | log
  * A command that changes the world only shows what it would do, until it gets `--confirm <world name>`. `--world <n>` picks another world than 1.
  */
 import { parseArgs } from 'node:util';
 import { openDb } from '../../db/client.ts';
+import { migrationRefusal } from '../../db/migrate.ts';
 import { Refused, runCommand } from './commands.ts';
 import type { Command } from './commands.ts';
 
@@ -22,6 +23,8 @@ const USAGE = `Usage: npm run operator -- <command> [--confirm <world name>] [--
   rebalance stop
   compare [<copy>] [--with rebalance [--over <n>] | --with reset-economy] [--set K.<name>=<number>]...
                            who gains and who loses, tried in memory on a copy or on the world as it is
+  report [--weeks <n>]     the health and exploit report on the last n weeks on record (480); --json gives it as data.
+                           WATCH_RULES: a JSON object of thresholds that replace the placeholders in src/ops/rules.ts
   name <new name>          what this world is called in --confirm
   log                      what was done here
 For compare, rebalance and reset economy: [--weeks <n>] to look ahead (12), [--all] to list everybody, [--seed <n>] if the world's is not found.
@@ -31,7 +34,7 @@ const fail = (why: string): never => { console.error(why); process.exit(1); };
 function read(): { command: Command; worldId: number; confirm?: string } | string {
   let parsed;
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { confirm: { type: 'string' }, world: { type: 'string', default: '1' }, seed: { type: 'string' }, over: { type: 'string' }, weeks: { type: 'string' }, all: { type: 'boolean' }, with: { type: 'string' }, set: { type: 'string', multiple: true }, 'keep-players': { type: 'boolean' }, 'detach-players': { type: 'boolean' } } });
+    parsed = parseArgs({ allowPositionals: true, options: { confirm: { type: 'string' }, world: { type: 'string', default: '1' }, seed: { type: 'string' }, over: { type: 'string' }, weeks: { type: 'string' }, all: { type: 'boolean' }, json: { type: 'boolean' }, with: { type: 'string' }, set: { type: 'string', multiple: true }, 'keep-players': { type: 'boolean' }, 'detach-players': { type: 'boolean' } } });
   } catch (e) { return (e as Error).message; }
   const { values: f, positionals: [a = '', b = '', c] } = parsed, rest = parsed.positionals.length, worldId = Number(f.world), two = `${a} ${b}`;
   if (!Number.isInteger(worldId) || worldId < 1) return '--world takes the number of a world';
@@ -39,7 +42,8 @@ function read(): { command: Command; worldId: number; confirm?: string } | strin
   if ((f['keep-players'] || f['detach-players']) && two !== 'copy restore') return 'Only copy restore asks what becomes of the players';
   const shows = a === 'compare' || two === 'reset economy' || (a === 'rebalance' && rest === 1), number = (s: string | undefined): number | undefined => (s === undefined ? undefined : Number(s));
   if (f.seed !== undefined && two !== 'reset world' && !shows) return 'Only reset world, reset economy, rebalance and compare take a --seed';
-  if ((f.weeks !== undefined || f.all) && !shows) return 'Only compare, rebalance and reset economy take --weeks and --all';
+  if ((f.weeks !== undefined && !shows && a !== 'report') || (f.all && !shows)) return 'Only compare, rebalance and reset economy take --weeks and --all, and report takes --weeks';
+  if (f.json && a !== 'report') return 'Only report takes --json';
   if ((f.with !== undefined || f.set) && a !== 'compare') return 'Only compare takes --with and --set';
   if (f.with !== undefined && f.with !== 'rebalance' && f.with !== 'reset-economy') return '--with takes rebalance or reset-economy';
   if (f.over !== undefined && !(a === 'rebalance' && rest === 1) && f.with !== 'rebalance') return 'Only rebalance takes --over';
@@ -52,6 +56,7 @@ function read(): { command: Command; worldId: number; confirm?: string } | strin
     : two === 'reset economy' && rest === 2 ? { do: two, ...look }
     : a === 'rebalance' && rest === 1 ? { do: a, over: number(f.over), ...look } : two === 'rebalance stop' && rest === 2 ? { do: two }
     : a === 'compare' && rest <= 2 ? { do: a, name: rest === 2 ? b : undefined, over: number(f.over), with: f.with === 'reset-economy' ? 'reset economy' : f.with as 'rebalance' | undefined, set: f.set, ...look }
+    : a === 'report' && rest === 1 ? { do: a, weeks: number(f.weeks), json: f.json, rules: process.env.WATCH_RULES }
     : a === 'log' && rest === 1 ? { do: a } : a === 'name' && rest === 2 ? { do: a, name: b } : null;
   return command ? { command, worldId, confirm: f.confirm } : USAGE;
 }
@@ -60,8 +65,8 @@ if (typeof asked === 'string') fail(asked);
 else {
   const db = await openDb(process.env.DATABASE_URL ?? fail('Set DATABASE_URL to the database the world is in.'), { max: 1 });
   try {
-    const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('game.rebalances') is not null as ok`);
-    if (!ready.ok) throw new Refused('The database is not up to date. Run: npm run db:migrate');
+    const refused = await migrationRefusal(db);
+    if (refused) throw new Refused(refused);
     console.log((await runCommand(db, asked.command, asked)).text);
   } catch (e) { console.error(e instanceof Refused ? e.message : e); process.exitCode = 1; } finally { await db.close(); }
 }

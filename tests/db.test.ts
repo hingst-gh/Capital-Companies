@@ -1,6 +1,6 @@
 /** The world as rows in a database: what is written, what is skipped, and that a world played through the database is the same world. */
 import { randomInt } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPg, pgliteDb } from '../src/db/client.ts';
 import { accountsForFounders } from '../src/db/accounts.ts';
 import type { Db } from '../src/db/client.ts';
-import { migrate } from '../src/db/migrate.ts';
+import { migrate, migrationRefusal, shippedMigrations } from '../src/db/migrate.ts';
 import { createWorld, fromRows, loadWorld, saveWorld, toRows } from '../src/db/worldRows.ts';
 import { normalMachines } from '../src/engine/company.ts';
 import * as E from '../src/engine/index.ts';
@@ -41,7 +41,7 @@ describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);
 
   it('run once, and a second run does nothing', async () => {
-    expect(await tables()).toEqual(['accounts', 'companies', 'founders', 'operator_log', 'orders', 'rebalances', 'snapshots', 'ticks', 'world_copies', 'worlds']);
+    expect(await tables()).toEqual(['accounts', 'companies', 'deals', 'founders', 'operator_log', 'orders', 'rebalances', 'snapshots', 'ticks', 'week_records', 'world_copies', 'worlds']);
     await createWorld(db, 1, E.newGame(1));
     expect(await migrate(db)).toEqual([]);
     expect((await loadWorld(db, 1)).state.tick).toBe(0);
@@ -57,6 +57,25 @@ describe('migrations', () => {
   it('remembers what ran for a user with a schema of its own name, such as "game"', async () => {
     await lite.exec('create schema postgres; set search_path to "$user", public'); // as a server has it: the user here is called postgres
     try { expect(await migrate(db)).toEqual([]); } finally { await lite.exec('drop schema postgres cascade; set search_path to public'); }
+  });
+
+  it('tell whether the database and this version go together', async () => {
+    const all = shippedMigrations();
+    expect(await migrationRefusal(db)).toBeNull();
+    await db.query(`insert into public.schema_migrations (name, sha256) values ('999_later.sql', 'x')`);
+    expect(await migrationRefusal(db)).toMatch(/newer than this version.*999_later\.sql/);
+    expect(await migrationRefusal(db, { newer: 'ok' })).toBeNull();
+    // Only up to 008, which the server once took for enough.
+    await lite.exec('drop schema game cascade; drop schema auth cascade; drop table public.schema_migrations');
+    for (const newer of ['ok', 'refuse'] as const) expect(await migrationRefusal(db, { newer })).toMatch(/not up to date: 001_world\.sql, .*Run: npm run db:migrate/);
+    const dir = mkdtempSync(join(tmpdir(), 'migrations-'));
+    try {
+      for (const f of all.slice(0, 8)) copyFileSync(new URL(`../src/db/migrations/${f}`, import.meta.url), join(dir, f));
+      expect((await migrate(db, dir)).at(-1)).toBe('008_google_and_passkeys.sql');
+    } finally { rmSync(dir, { recursive: true }); }
+    expect(await migrationRefusal(db)).toBe(`The database is not up to date: ${all.slice(8).join(', ')} has not run. Run: npm run db:migrate`);
+    expect(await migrate(db)).toEqual(all.slice(8));
+    expect(await migrationRefusal(db)).toBeNull();
   });
 
   it('run in order, undo a broken file whole, and refuse one that was edited after it ran', async () => {

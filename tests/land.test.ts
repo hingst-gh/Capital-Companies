@@ -228,6 +228,16 @@ describe('climate', () => {
     expect(lots(y) / lots(x)).toBeLessThan(0.6);
     sound(s);
   });
+  it('puts what grows in the city first on the list of things to survey for, and otherwise keeps the catalog order', () => {
+    const s = E.newWorld(1), bad = s.cities!.find((c) => !E.climateSuits(s, 'F1', c.id))!.id;
+    for (const c of s.cities!) {
+      const list = E.landView(s, c.id).survey.options.map((o) => o.product), all = ALL_PRODUCT_IDS.filter(E.canSurvey);
+      expect(list).toEqual([...all.filter((id) => E.climateSuits(s, id, c.id)), ...all.filter((id) => !E.climateSuits(s, id, c.id))]);
+    }
+    const crops = E.landView(s, bad).survey.options.map((o) => o.product).filter((id) => E.isCrop(id));
+    expect(E.climateSuits(s, crops[0], bad)).toBe(true);
+    expect(crops.indexOf('F1')).toBeGreaterThan(0);
+  });
   it('has computer-run companies farm only where the crop grows', () => {
     for (const seed of [1, 2, 3]) {
       const s = E.newGame(seed);

@@ -21,7 +21,7 @@ import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuot
 import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
 import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
-import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
+import { climateSuits, districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
 import { dateOf, equity } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { averageReserve } from './physical.ts';
@@ -752,7 +752,8 @@ export function landView(s: GameState, city: number): LandView {
   });
   holdings.sort((a, b) => a.city - b.city || DISTRICT_IDS.indexOf(a.district) - DISTRICT_IDS.indexOf(b.district));
   const idle = holdings.filter((r) => r.use.kind === 'empty'), waits = idle.flatMap((r) => (r.weeksLeft === null ? [] : [r.weeksLeft]));
-  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
+  // What grows here comes first, as the survey window opens on the first crop.
+  const options = ALL_PRODUCT_IDS.filter(canSurvey).sort((a, b) => Number(climateSuits(s, b, city)) - Number(climateSuits(s, a, city))).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
   const emptyTax = (at: number, district: DistrictId, units: number, cost: number, paid?: number): number => {
     const land = { district, owned: units, cost, rented: 0, rent: 0 };
     return plotTax(s, { ...land, id: 0, city: at, since: s.tick, ...(paid === undefined ? {} : { paid }) });

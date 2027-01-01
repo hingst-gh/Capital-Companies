@@ -1,0 +1,229 @@
+/** What a private company keeps to itself although it trades with everybody: its stock, its part of the market, its lanes and whether its player is away. */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { LAND } from '../src/data/land.ts';
+import { RECIPES } from '../src/data/recipes.ts';
+import type { ProductId } from '../src/data/recipes.ts';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import { ORDER_TYPES } from '../src/server/orders/registry.ts';
+import { orderEffect, PREVIEWS, runPreview } from '../src/server/previews.ts';
+import type { PreviewResults } from '../src/server/previews.ts';
+import { Freight, Prices } from '../src/live/screens/Mkts.tsx';
+import { setCatalog } from '../src/live/catalog.ts';
+import { catalogOf } from '../src/server/catalog.ts';
+import { playerView, publicView } from '../src/server/views/index.ts';
+
+type Source = PreviewResults['sourceNow'];
+const ok = (r: string | null): void => expect(r).toBeNull();
+const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const cash = (c: GameState, n: number): void => E.post(c.ledger, { cash: n, paidIn: -n }, c.cf, 'financing');
+const source = (c: GameState, credit?: number): Source => plain(runPreview(PREVIEWS.sourceNow, E.cloneWorld(c), credit ? { credit } : {}) as Source);
+const lineOf = (p: Source, id: string) => p.lines.find((l) => l.product === id)!;
+const named = (w: GameState, name: string): GameState => E.humansOf(w).find((c) => E.nameOf(c) === name)!;
+
+/** Ann sells, Ben asks, Cleo is a third. Ann and Cleo are private. */
+let base: GameState;
+function people(): { ann: GameState; ben: GameState; cleo: GameState } { const w = E.cloneWorld(base); return { ann: E.humansOf(w)[0], ben: named(w, 'Ben'), cleo: named(w, 'Cleo') }; }
+beforeAll(() => {
+  base = E.newGame(5, { personalCash: 1_000_000_00, injection: 40_000_000_00, spans: 1000 });
+  for (const name of ['Ben', 'Cleo']) expect(E.joinWorld(base, { name })).not.toBeTypeOf('string');
+  for (const c of E.humansOf(base)) if (c !== base) cash(c, 40_000_000_00);
+  const ben = named(base, 'Ben');
+  ok(E.build(ben, 'F18', 0)); ben.facilities[0].machineWant = Math.round(E.normalMachines('F18', 1));
+  for (let t = 0; t < 12; t++) E.advanceTick(base);
+  ben.founder!.welcomeUntil = 0;
+});
+/** Gives a company goods that it sells at a part of the market price. */
+function sells(c: GameState, id: ProductId, units: number, at: number) {
+  const h = E.holdingOf(c, id), cost = E.valueOf(units, 100), p = E.policyOf(c, id);
+  h.qty += units; h.cost += cost; h.quality = 60; E.placeOf(c, id)[0] += units;
+  E.post(c.ledger, { inventory: cost, paidIn: -cost });
+  p.sell = true; p.askPrice = Math.max(1, Math.round(E.priceOf(c, id) * at));
+  return p;
+}
+/** Gives Ann something to sell at a price nobody beats, and makes Ben want a lot of it. */
+function offered(id: ProductId, units: number, want: number, only = true): { ann: GameState; ben: GameState; cleo: GameState } {
+  const { ann, ben, cleo } = people(), p = sells(ann, id, units, 0.5);
+  const mine = E.holdingOf(ben, id); E.post(ben.ledger, { inventory: -mine.cost, paidIn: mine.cost }); mine.qty = 0; mine.cost = 0; E.placeOf(ben, id).fill(0);
+  ben.stockTargets = { ...ben.stockTargets, [`F18:${id}`]: { min: want, max: want } };
+  if (only) ok(E.setBuyLimit(ben, 'F18', id, { maxPrice: Math.round(p.askPrice! * 1.3) }));
+  return { ann, ben, cleo };
+}
+
+describe('Source Now and the stock of a seller we know by name', () => {
+  const id: ProductId = 'F8', WANT = 60_000_000;
+  const at = (stock: number, credit?: number, poor = false, only = true): Source => {
+    const { ann, ben } = offered(id, stock, WANT, only);
+    if (poor) cash(ben, 50_000_00 - ben.ledger.cash);
+    const real = E.sourceNowPreview(ben, credit ? { credit } : {}).lines.find((l) => l.product === id)!, got = real.offers.find((o) => o.seller === E.keyOf(ann));
+    if (!poor) { expect(got!.qty, 'the attack works on the engine').toBeGreaterThan(0); expect(got!.qty).toBeLessThan(WANT); }
+    return source(ben, credit);
+  };
+  it('cannot be asked for it with a limit that only that seller meets', () => {
+    const [a, ...more] = [40_000_000, 47_123_456, 90_000_000, 183_218_430].map((n) => at(n)), l = lineOf(a, id);
+    expect(l.offers.map((o) => o.seller?.name)).toEqual([E.nameOf(base)]);
+    expect(l).toMatchObject({ wanted: WANT, got: null, upTo: true }); expect(a.upTo).toBe(true);
+    for (const b of more) expect(b).toEqual(a);
+  });
+  it('nor by what the next seller adds to the bill once that seller runs out', () => {
+    const [a, b] = [4_000_000, 7_654_321].map((n) => {
+      const { ben, cleo } = offered(id, n, 10_000_000, false); sells(cleo, id, 300_000_000, 0.7);
+      const real = E.sourceNowPreview(ben).lines.find((l) => l.product === id)!; expect(real.got).toBe(real.wanted); expect(real.offers[0].qty).toBe(n);
+      return source(ben);
+    });
+    expect(lineOf(a, id).offers.map((o) => o.seller?.name)).toEqual([E.nameOf(base), 'Cleo']);
+    expect(lineOf(a, id)).toMatchObject({ upTo: true, got: 10_000_000, wanted: 10_000_000, short: [] }); // that all of it is had is no secret: nothing is short
+    expect(b).toEqual(a);
+  });
+  it('nor by trying one amount of credit after another', () => {
+    for (const credit of [undefined, 1_000_00, 20_000_00, 300_000_00]) expect(at(90_000_000, credit, true)).toEqual(at(41_000_000, credit, true));
+  });
+  it('nor by asking what the order does to the money', () => {
+    for (const n of [40_000_000, 90_000_000]) {
+      const { ben } = offered(id, n, WANT), r = orderEffect(ORDER_TYPES.sourceNow, ben, {});
+      expect(r.refusal).toBeNull(); expect(r.after).toBeNull();
+    }
+  });
+  it('and the offers to our buildings do not say how much there is', () => {
+    const offers = [40_000_000, 90_000_000].map((n) => plain(playerView(offered(id, n, WANT).ben).me.buying));
+    expect(offers[0]).toEqual(offers[1]); expect(JSON.stringify(offers[0])).toContain(E.nameOf(base));
+  });
+  it('the figures are never less than it costs, and add up', () => {
+    for (const poor of [false, true]) for (const only of [false, true]) {
+      const { ben } = offered(id, 90_000_000, WANT, only);
+      if (poor) cash(ben, 50_000_00 - ben.ledger.cash);
+      const real = E.sourceNowPreview(ben), p = source(ben);
+      expect(p.goods! + p.premium! + p.freight!).toBe(p.total); expect(p.cashAfter).toBe(p.cash! - p.total! + p.creditUsed!);
+      expect(p.total).toBeGreaterThanOrEqual(real.total); expect(p.fullCost).toBeGreaterThanOrEqual(real.fullCost); expect(p.cashAfter).toBeLessThanOrEqual(real.cashAfter);
+      expect(p.refusal).toBe(real.refusal);
+      for (const l of real.lines) expect(lineOf(p, l.product).cost).toBeGreaterThanOrEqual(l.cost);
+    }
+  });
+  it('gives plain figures where the seller has more than enough', () => {
+    const { ben } = offered(id, 2_000_000_000, 1_000_000), real = E.sourceNowPreview(ben).lines.find((l) => l.product === id)!, l = lineOf(source(ben), id);
+    expect(l).toMatchObject({ upTo: false, got: real.got, wanted: real.wanted, cost: real.cost }); expect(l.got).toBe(l.wanted);
+  });
+  it('holds for a used machine too: the seller is named, and how many there are is not told', () => {
+    const shown = [1, 2].map((n) => {
+      const { ann, ben, cleo } = people(), f = ben.facilities[0], oem = RECIPES[f.recipe].maintenanceOemId, each = Math.round(E.unitsPerMachine(f.recipe, 1) * 1000);
+      f.buildTicksLeft = 0; f.machines = []; f.machineWant = 6;
+      ann.usedMachines = [{ id: 1, product: oem, units: n * each, each, q: 45, cost: 1000_00 * n, since: ann.tick, from: 1, city: 0 } as never];
+      sells(cleo, oem, 1_000_000, 3); // one company may take only a part of all that is for sale
+      ok(E.setMachineLimits(ben, f.id, { maxPrice: Math.round(E.usedAsk(ann, oem, 45) * 1.1) + E.freightPerUnit(ann, oem, 0, 0) })); ok(E.setAllowImport(ben, oem, false));
+      expect(E.sourceNowPreview(ben).lines.find((l) => l.facility === f.id)!.got).toBe(n * each);
+      return { source: source(ben), machines: plain(playerView(ben).me.facilities[0].machines) };
+    });
+    expect(shown[0]).toEqual(shown[1]);
+    const l = shown[0].source.lines.find((x) => x.facility !== null)!;
+    expect(l).toMatchObject({ got: null, upTo: true }); expect(l.offers[0].seller).toEqual({ id: E.keyOf(base), name: E.nameOf(base) });
+  });
+});
+
+describe('who sold what', () => {
+  const id: ProductId = 'M1', END = 12;
+  /** Writes what each company sold of one product in the closed month, and lists the companies named. */
+  function month(sold: Record<string, number>, listed: string[]): GameState {
+    const w = E.cloneWorld(base), all = E.companiesOf(w), price = 200; let units = 0;
+    for (const c of all) {
+      const n = sold[E.nameOf(c)] ?? 0, close = c.history.find((h) => h.tick === END)!;
+      close.sales = { ...close.sales }; delete close.sales[id];
+      if (n) close.sales[id] = { ...Object.values(close.sales)[0], units: n, revenue: E.valueOf(n, price) } as never;
+      units += n;
+      const x = E.listingOf(c); if (x) x.public = listed.includes(E.nameOf(c));
+    }
+    w.monthTraded!.closes.find((x) => x.tick === END)!.units[id] = units;
+    return w;
+  }
+  let c1: string, c2: string;
+  beforeAll(() => { const ai = E.companiesOf(base).filter((c) => c.ai); [c1, c2] = ai.map(E.nameOf); });
+  const rowsOf = (w: GameState) => plain(publicView(E.worldOf(w)).market.products[id].lastMonth)!;
+
+  it('names the listed companies and puts all private ones in one row', () => {
+    const last = rowsOf(month({ [c1]: 500_000, Ben: 200_000, Cleo: 100_000, [c2]: 200_000 }, [c1]));
+    expect(last).toMatchObject({ toTick: END, rough: false, units: 1_000_000 });
+    expect(last.rows.map((r) => [r.company?.name ?? null, r.units, r.share])).toEqual([[c1, 500_000, 0.5], [null, 500_000, 0.5]]);
+  });
+  it('gives tenths and no units while only one or two private companies sold it', () => {
+    for (const sold of [{ [c1]: 430_000, Ben: 570_000 }, { [c1]: 430_000, Ben: 333_000, Cleo: 237_000 }]) {
+      const last = rowsOf(month(sold, [c1]));
+      expect(last).toMatchObject({ rough: true, units: null }); expect(last.rows.map((r) => [r.company?.name ?? null, r.units, r.share])).toEqual([[c1, null, 0.4], [null, null, 0.6]]);
+      expect(last.rows[1].avgPrice).toBeNull();
+    }
+  });
+  it('a seller or buyer cannot work out the sales of a private rival from its own and the shares', () => {
+    // Cleo's sales differ by a tenth, ours do not: everything Ben is sent stays the same.
+    const seen = (cleo: number) => { const w = month({ [c1]: 300_000, Ben: 300_000, Cleo: cleo }, [c1]), v = plain(playerView(named(w, 'Ben'))); return { last: v.market.products[id].lastMonth, about: v.me.about, companies: v.companies.map((c) => ({ ...c, summary: null })) }; };
+    expect(seen(400_000)).toEqual(seen(440_000));
+    const own = seen(400_000).about; expect(own.unitShare![id]!.share).toBe(0.3); expect(own.rough).toContain(id);
+    // Bought goods next to their exact part of the market would give it away as well.
+    const bought = (cleo: number) => { const w = month({ Cleo: cleo }, []), ben = named(w, 'Ben'), close = ben.history.find((h) => h.tick === END)!; close.bought = { ...close.bought, [id]: 100_000 }; return playerView(ben).me.products[id]?.boughtShare; };
+    expect(bought(400_000)).toMatchObject({ share: 0.3, rough: true }); expect(bought(390_000)).toEqual(bought(400_000));
+  });
+  it('a company sees its own part exactly when there is no single private rival to protect', () => {
+    for (const sold of [{ [c1]: 430_000, Ben: 570_000 }, { [c1]: 230_000, Ben: 570_000, Cleo: 100_000, [c2]: 100_000 }]) {
+      const v = playerView(named(month(sold, [c1]), 'Ben'));
+      expect(v.me.about.unitShare![id]!.share).toBeCloseTo(0.57, 12); expect(v.me.about.marketShare![id]).toBeCloseTo(0.57, 12); expect(v.me.about.rough).not.toContain(id);
+      expect(v.companies.find((c) => c.name === 'Ben')).toMatchObject({ marketShare: null, marketShareBefore: null, unitShare: null });
+    }
+  });
+  it('the list of companies follows the same rule for the listed ones', () => {
+    const of = (sold: Record<string, number>) => publicView(E.worldOf(month(sold, [c1]))).companies.find((c) => c.name === c1)!;
+    expect(of({ [c1]: 430_000, Ben: 570_000 })).toMatchObject({ marketShare: { [id]: 0.4 }, unitShare: { [id]: { share: 0.4 } } });
+    expect(of({ [c1]: 430_000 }).marketShare![id]).toBe(1);
+  });
+});
+
+describe('what else would name a private company', () => {
+  it('a lane says it is there, not whose it is, and a listed company\'s says both', () => {
+    const { ann } = people(); cash(ann, 50_000_000_00);
+    for (const city of [0, 1]) ok(E.openTerminal(ann, 'airport', city));
+    for (let t = 0; t < 30; t++) { E.advanceTick(ann); if (ann.ledger.taxesDuePriorYear < 0) E.payTaxes(ann); }
+    if (!ann.facilities.some((f) => f.recipe === 'M28')) { ok(E.build(ann, 'M28', 0)); for (let t = 0; t < 12; t++) E.advanceTick(ann); }
+    ok(E.openLane(ann, 'air', 0, 1));
+    const seen = playerView(named(ann, 'Ben')).freight.lanes, own = playerView(ann), ours = own.me.freight.lanes.map((l) => l.id);
+    expect(ours).toHaveLength(1);
+    for (const lanes of [seen, own.freight.lanes]) { expect(lanes.length).toBeGreaterThan(1); for (const l of lanes) ours.includes(l.id) ? expect(l).toMatchObject({ owner: null, mode: 'air' }) : expect(l.owner).toMatchObject({ name: expect.any(String) }); }
+  });
+  it('the age goes on while a company stands still, and its rating, products and home city are not told', () => {
+    const { ann, cleo } = people(), w = ann, age = () => publicView(E.worldOf(w)).companies.filter((c) => c.kind === 'human').map((c) => c.ageWeeks);
+    E.freezeCompany(w, E.keyOf(cleo)); expect(cleo.frozen).toBeTruthy();
+    const [a, , c] = age(); for (let t = 0; t < 5; t++) E.advanceTick(w);
+    expect(age()[2]).toBe(c! + 5); expect(age()[0]).toBe(a! + 5); expect(E.weeksOnBooks(cleo)).toBeLessThan(c! + 5);
+    expect(publicView(E.worldOf(w)).companies.find((x) => x.name === 'Ben')).toMatchObject({ rating: null, products: null, cities: null, mainCity: null, industry: expect.any(String) });
+  });
+  it('a private company\'s rating is told while it has bonds on offer or outstanding, and not otherwise', () => {
+    const { ann, ben, cleo } = people(), rated = (c: GameState) => publicView(E.worldOf(ann)).companies.find((x) => x.id === E.keyOf(c))!.rating, book = ann.capital!;
+    expect([ann, ben, cleo].map(rated)).toEqual([null, null, null]);
+    for (const c of publicView(E.worldOf(ann)).companies) if (c.listed) expect(c.rating).toMatchObject({ grade: expect.any(String) });
+    for (const c of [ben, cleo]) { c.credit = { ...c.credit!, grade: 3, provisional: false }; ok(E.issueBond(c, { face: 1_000_000_00, termTicks: 240, couponBp: E.floorBpOf(c, 240) + 50, mode: 'partial' })); }
+    expect(book.offers!.map((o) => o.issuer)).toEqual(expect.arrayContaining([ben, cleo].map((c) => E.keyOf(c))));
+    for (const c of [ben, cleo]) expect(rated(c)).toMatchObject({ grade: 'BBB' });
+    ok(E.withdrawOffer(cleo, book.offers!.find((o) => o.issuer === E.keyOf(cleo))!.id)); expect(rated(cleo)).toBeNull();
+    E.advanceTick(ann); // the offer sells
+    expect(book.bonds.some((b) => b.issuer === E.keyOf(ben))).toBe(true); book.offers = [];
+    expect(rated(ben)).toMatchObject({ grade: expect.any(String) }); expect(rated(ann)).toBeNull();
+  });
+  it('districts are full in whole percent', () => {
+    const { ann } = people();
+    for (const c of publicView(E.worldOf(ann)).cities) for (const d of c.districts) expect(d.full).toBe(Number(d.full!.toFixed(2)));
+    expect(LAND.cityUse).toBeGreaterThan(0);
+  });
+  it('land sold to somebody cannot be bought back for less, without a word on what was paid', () => {
+    const { ann, ben } = people(); cash(ann, 10_000_000_00);
+    ok(E.buyPlot(ann, 0, 'outskirts', 10, 'buy')); const p = ann.plots!.at(-1)!; ok(E.askForPlot(ann, p.id, 777_777_00)); ok(E.buyOffer(ben, ann.plots!.at(-1)!.offerId!));
+    const q = ben.plots!.at(-1)!; ok(E.askForPlot(ben, q.id, 1_000_00));
+    const said = E.offerRefusal(ann, ben.plots!.at(-1)!.offerId!); expect(said).toBe('This land cannot be bought back for less than was paid for it');
+  });
+  it('the screens say so in words', () => {
+    setCatalog(plain(catalogOf(base)));
+    const v = plain(playerView(named(E.cloneWorld(base), 'Ben'))), id = Object.keys(v.market.products).find((x) => v.market.products[x as 'M1'].shelfPrice !== null)!, draw = (what: Parameters<typeof renderToStaticMarkup>[0]): string => renderToStaticMarkup(what).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
+    Object.assign(v.market.products[id as 'M1'], { lastMonth: { toTick: 12, units: null, rough: true, rows: [{ company: { id: 'c9', name: 'Acme' }, units: null, share: 0.6, was: 0.6, avgPrice: 100 }, { company: null, units: null, share: 0.4, was: null, avgPrice: null }] } });
+    Object.assign(v.me.about, { unitShare: { [id]: { share: 0, was: 0 } }, rough: [id] });
+    const prices = draw(createElement(Prices, { v, open: () => {}, first: id }));
+    for (const words of ['|Acme|', '~60%', 'Private companies', 'with us among them', '|Us|', 'under 5%', 'few private companies sell this']) expect(prices).toContain(words);
+    v.freight.lanes = [{ id: 77, mode: 'air', a: 0, b: 1, level: 2, owner: null, room: 5 }];
+    expect(draw(createElement(Freight, { v, open: () => {} }))).toContain('privately owned · level 2');
+  });
+});

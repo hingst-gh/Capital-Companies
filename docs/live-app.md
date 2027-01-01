@@ -332,6 +332,10 @@ freight and the quick start.
   the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
   (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Starting again.** The last checks before a reset and a wipe list the government grant, what stays in the player's grant reserve and when that is full again, in real time (`realTime` in `format.ts`: four weeks of the game
+  are a day). A grant that takes all there is before the reserve has filled up is explained. The preview `wipe` has no `grant`: the window takes what is given up off the start money. Once the order waits, ME > RESET and the order lists say the same (`startText`).
+  The view then already belongs to the next company, so the grant is `wealth.grantOwed` and what is left is `closing.reserve.now`.
+- **Tax owed** stays in cash when owners are paid: the dividend and buyback windows list it (`taxOwed`) under the cash left.
 - **Taking out an upgrade** pays nothing. The window says $0 and shows cash, debt and what is left of the credit line, which shrinks as the upgrade is written off.
 - **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
   borrow the amount shown. Nothing goes over to credit by itself.
@@ -357,7 +361,9 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - paying something without enough cash: why no bond can be issued for it;
-- Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`);
+- Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`). Where even the sum would tell it, `upTo` is true, on the whole, a line or a batch, and the figures are limits:
+  `cost`, `total`, `fullCost`, `cashShort`, `creditUsed` and `debtAfter` are the most it can be and `cashAfter` the least (each unit at the dearest offer used), `got` is null unless the line is filled, and a batch has no `quality`, `cost` and
+  `unitCost`. The preview of the order `sourceNow` has `after: null` then. This goes for every seller, listed or not (`boundedSource` in `previews.ts`);
 - selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
 - a bond held: interest that is overdue.
 
@@ -412,11 +418,13 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
-- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
+- **What we buy** (own): `products[id].boughtShare`, `{ share, was, rough }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
   neither. The parts of all buyers add up to 1. What a maker uses itself is never sold, so it does not count: the only buyer of a raw material whose makers use their own has 1, however much is made (`volume` is the depth of the market, not
   what was sold). `was` is the month before, null if it is not known. Null when we bought none and until a month has been counted in full.
 - **Who sold it**: `share` and `was` in `market.products[].lastMonth.rows` and in `companies[].unitShare` are parts of the same total as `boughtShare`, all that changed hands. Where the exchange supplied some itself they add up to less than 1, and
-  `lastMonth.units` is what companies sold, not that total. `companies[].marketShare` is of the money companies took, as the exchange's own sales are not kept in money. In a world from before months were counted the shares are of what companies
+  `lastMonth.units` is what companies sold, not that total. `companies[].marketShare` is of the money companies took, as the exchange's own sales are not kept in money. Only listed companies have these, and a
+  row of their own; all private ones are the last row, with `company: null`. While one or two private companies sold a product, its shares are in tenths for everybody, `units` and the private row's `avgPrice` are null and `rough` is true (`shares.ts`).
+  Our own parts, listed or not, are in `me.about` (`mainCity`, `marketShare`, `marketShareBefore`, `unitShare`, and `rough`, the products in tenths): those and `boughtShare` are in tenths while exactly one other private company sold the product. In a world from before months were counted the shares are of what companies
   sold, until the first month counted in full; that month has `was` null.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.

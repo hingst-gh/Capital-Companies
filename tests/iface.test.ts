@@ -210,6 +210,7 @@ describe('our own earlier statements', () => {
 describe('the share of the market', () => {
   it('is given by units, of all that changed hands, and by money, of what companies took, for two closed months', async () => {
     const s = E.runBot('Manager', E.strategies.manager(true), 14, { seed: 1 }).state; // two weeks into the fourth month
+    E.listingOf(s)!.public = true; // private sellers have one row without a name, and rounded parts: see `privacy.test.ts`
     await start(s); await join_();
     const { view } = await mine(), all = E.companiesOf(s), close = (c: GameState, tick: number) => c.history.find((h) => h.tick === tick)?.sales ?? {};
     let checked = 0;
@@ -220,7 +221,7 @@ describe('the share of the market', () => {
       if (!units(12)) { expect(last?.units ?? 0).toBe(0); continue; }
       expect(last).toMatchObject({ toTick: 12, units: units(12) });
       for (const row of last!.rows) {
-        const c = all.find((x) => E.keyOf(x) === row.company.id)!, company = view.companies.find((x) => x.id === row.company.id)!, now = close(c, 12)[id], was = close(c, 8)[id];
+        const c = all.find((x) => E.keyOf(x) === row.company!.id)!, company = view.companies.find((x) => x.id === row.company!.id)!, now = close(c, 12)[id], was = close(c, 8)[id];
         if (!now?.units) continue;
         checked++;
         expect(row.units).toBe(now.units);

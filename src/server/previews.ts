@@ -19,7 +19,7 @@ import type { Kind } from './orders/handles.ts';
 import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
-import { num, pick } from './views/plain.ts';
+import { num, pick, shown } from './views/plain.ts';
 import { worded } from './words.ts';
 
 type Tenure = 'buy' | 'rent';
@@ -237,16 +237,50 @@ const sharesFor = (c: GameState, key: string, cents: number, side: Side) => {
 const bondOrder = (c: GameState, id: number, face: number, side: Side) => pick(E.bondOrderPreview(c, id, face, side), 'id', 'side', 'face', 'refusal', 'cash', 'per100', 'tradingCost', 'priceMove', 'ownCashAfter', 'held', 'heldAfter', 'perPayment', 'paymentWeeks', 'lot', 'most');
 
 // --- between two weeks ------------------------------------------------------------------------------
-/** What each line buys and from whom, at what price. How much comes from which seller is left out: one that runs out would show its stock (`offerStock`). */
-function sourceNow(c: GameState, opts: { credit?: number } = {}) {
-  const v = E.sourceNowPreview(c, opts), w = E.worldOf(c);
+type Early = Pick<E.SourcePreview, 'lines' | 'batches' | 'goods' | 'premium' | 'freight' | 'total' | 'fullCost' | 'cashShort' | 'creditUsed' | 'cashAfter' | 'debtAfter'>;
+type Limit<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null } & { /** The figures are the most it can be. Those that would tell more are null. */ upTo: boolean };
+type SourceLine = Limit<E.SourceLine, 'got'>;
+type Batch = Limit<E.BatchPreview, 'quality' | 'cost' | 'unitCost'>;
+type Bounded = Omit<Early, 'lines' | 'batches'> & { upTo: boolean; lines: SourceLine[]; batches: Batch[] };
+const exactly = <T>(x: T): T & { upTo: boolean } => ({ ...x, upTo: false });
+/**
+ * The same preview without what would tell how much a seller has in stock: each offer names its seller. An order that stays the same when sellers never run out
+ * keeps its figures. Any other shows how much it gets only when that is all of it, and the most it can cost: all that is wanted, at the dearest offer used. Whether cash covers it goes by that
+ * too, never by the true cost: with one `credit` after another that could be found out. So nothing here depends on the stock but which
+ * orders and sellers are in it.
+ */
+function boundedSource(c: GameState, v: E.SourcePreview, credit: number): Bounded {
+  const named = (o: E.SourceOffer): boolean => o.seller !== undefined && !o.own, plain = (): Bounded => ({ ...v, upTo: false, lines: v.lines.map(exactly), batches: v.batches.map(exactly) });
+  if (!v.lines.some((l) => l.offers.some(named) || l.short.some((x) => x.reason === 'cash'))) return plain();
+  const { real, plenty } = E.sourceBothWays(c), key = (l: E.SourceLine): string => `${l.product} ${l.recipe} ${l.facility ?? ''}`, found = new Map(real.lines.map((l) => [key(l), l]));
+  const parts = { goods: 0, premium: 0, freight: 0 }, add = (goods: number, premium: number, freight: number): number => { parts.goods += goods; parts.premium += premium; parts.freight += freight; return goods + premium + freight; };
+  let lines = plenty.lines.map((most): SourceLine => {
+    const l = found.get(key(most)), same = !!l && l.wanted === most.wanted && (!l.offers.some(named) || (l.got === most.got && l.cost === most.cost));
+    if (same) { const premium = l.offers.reduce((a, o) => a + o.premiumCost, 0), freight = l.offers.reduce((a, o) => a + o.freightCost, 0); add(l.cost - premium - freight, premium, freight); return exactly(l); }
+    const { offers, scarce, short } = l ?? most, each = (o: E.SourceOffer): number => o.unit + o.premium + o.freight, worst = offers.length ? offers.reduce((a, o) => (each(o) > each(a) ? o : a)) : null, of = (unit: number): number => Math.ceil((most.wanted * unit) / 1000);
+    return { ...most, offers, scarce, short: short.map((x) => ({ ...x, text: E.withoutAmount(x.text) })), got: l && l.wanted === most.wanted && l.got === l.wanted ? l.got : null, cost: worst ? add(of(worst.unit), of(worst.premium), of(worst.freight)) : 0, upTo: true };
+  });
+  if (lines.every((l) => !l.upTo)) return plain();
+  const fullCost = parts.goods + parts.premium + parts.freight, cash = Math.max(0, v.cash), drawn = Math.min(Math.max(0, credit), v.creditAvailable), total = Math.min(fullCost, cash + drawn), part = fullCost ? total / fullCost : 1;
+  const premium = Math.round(parts.premium * part), freight = Math.round(parts.freight * part), creditUsed = Math.max(0, total - cash), broke = total < fullCost;
+  // With too little money any of them may be the one that goes short, and which one it is would tell what the others came to.
+  if (broke) lines = lines.map((l) => ({ ...l, got: null, upTo: true, short: [...l.short, { reason: 'cash', text: credit > 0 ? 'Not enough cash for all of it, even with the credit allowed for this order' : 'Not enough cash for all of it' }] }));
+  const started = new Map(real.batches.map((b) => [b.facility, b])), asOne = (a: E.BatchPreview, b: E.BatchPreview): boolean => a.units === b.units && a.quality === b.quality && a.cost === b.cost;
   return {
-    ...pick(v, 'refusal', 'available', 'wait', 'welcome', 'goods', 'premium', 'freight', 'total', 'cash', 'fullCost', 'cashShort', 'creditAvailable', 'creditUsed', 'cashAfter', 'debt', 'debtAfter'),
-    lines: v.lines.map((l) => ({
-      ...pick(l, 'product', 'recipe', 'wanted', 'got', 'cost', 'scarce'), facility: l.facility ?? null, short: l.short.map((x) => pick(x, 'reason', 'text')),
-      offers: l.offers.map((o) => { const by = o.seller === undefined ? undefined : E.companyById(w, o.seller); return { kind: o.kind, seller: by ? { id: E.keyOf(by), name: E.nameOf(by) } : null, city: o.city ?? null, ...pick(o, 'unit', 'premium', 'freight', 'quality') }; }),
+    upTo: true, lines, batches: plenty.batches.map((b) => { const x = started.get(b.facility); return !broke && x && asOne(x, b) ? exactly(b) : { ...b, quality: null, cost: null, unitCost: null, upTo: true }; }),
+    goods: total - premium - freight, premium, freight, total, fullCost, cashShort: Math.max(0, fullCost - cash), creditUsed, cashAfter: v.cash - total + creditUsed, debtAfter: v.debt + creditUsed,
+  };
+}
+/** What each line buys and from whom, at what price. How much comes from which seller is left out, and where `upTo` is set the figures are limits: one that runs out would show its stock (`offerStock`). */
+function sourceNow(c: GameState, opts: { credit?: number } = {}) {
+  const v = E.sourceNowPreview(c, opts), x = boundedSource(c, v, opts.credit ?? 0), w = E.worldOf(c);
+  return {
+    ...pick(v, 'refusal', 'available', 'wait', 'welcome', 'cash', 'creditAvailable', 'debt'), ...pick(x, 'upTo', 'goods', 'premium', 'freight', 'total', 'fullCost', 'cashShort', 'creditUsed', 'cashAfter', 'debtAfter'),
+    lines: x.lines.map((l) => ({
+      ...pick(l, 'product', 'recipe', 'wanted', 'got', 'cost', 'scarce', 'upTo'), facility: l.facility ?? null, short: l.short.map((s) => pick(s, 'reason', 'text')),
+      offers: l.offers.map((o) => { const by = o.seller === undefined ? undefined : E.companyById(w, o.seller); return { kind: o.kind, seller: by ? { id: E.keyOf(by), name: E.nameOf(by) } : null, city: o.city ?? null, ...pick(o, 'unit', 'premium', 'freight'), quality: shown(o.quality, 1) }; }),
     })),
-    atTick: v.atTick.map((x) => pick(x, 'product', 'text')), batches: v.batches.map((b) => pick(b, 'facility', 'recipe', 'units', 'already', 'quality', 'cost', 'unitCost')),
+    atTick: v.atTick.map((a) => pick(a, 'product', 'text')), batches: x.batches.map((b) => pick(b, 'facility', 'recipe', 'units', 'already', 'quality', 'cost', 'unitCost', 'upTo')),
   };
 }
 
@@ -326,9 +360,11 @@ export const runPreview = (type: PreviewType, c: GameState, args: Args): unknown
 /** What any order would do to the money, for those that have no preview of their own. `c` is a copy, which is changed. */
 export function orderEffect(type: OrderType, c: GameState, args: Args) {
   const money = () => ({ companyCash: num(c.ledger.cash), ownCash: num(c.personal.cash), debt: num(E.debtOf(c) || 0), creditLeft: num(E.creditAvailable(c)) });
+  // What is paid in Source Now can tell a seller's stock: then its own preview has the limits, and nothing is given here.
+  const limited = type === ORDER_TYPES.sourceNow && sourceNow(c, args).upTo;
   const w = E.worldOf(c), companies = E.companiesOf(w).length, id = E.keyOf(c), before = money(), refusal = carryOut(type, c, args);
   // After a takeover the company's money would tell what was in the other one's books, and after a wipe it is another founder's.
   const same = E.companiesOf(w).length === companies && E.keyOf(c) === id;
-  return { refusal, before, after: refusal === null && same ? money() : null };
+  return { refusal, before, after: refusal === null && same && !limited ? money() : null };
 }
 export type OrderEffect = ReturnType<typeof orderEffect>;

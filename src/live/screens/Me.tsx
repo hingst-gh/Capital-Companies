@@ -2,11 +2,11 @@
 import { useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { briefName, fewShares, gradeTone, many, manyShares, money, one, partText, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
-import { SPANS, SPAN_SHORT, bonus, closingLines, courseLines } from '../consequences.ts';
+import { SPANS, SPAN_SHORT, bonus, closingLines, courseLines, startText } from '../consequences.ts';
 import { effect, preview } from '../preview.ts';
 import type { Side } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
-import { Chev, Choice, Dock, ExecRead, Ln, Row, Screen, Strip, SubNav, Table, TightSec, To, useKept } from '../ui.tsx';
+import { Chev, Choice, Dock, ExecRead, Ln, Note, Row, Screen, Strip, SubNav, Table, TightSec, To, useKept } from '../ui.tsx';
 import type { Cell } from '../ui.tsx';
 import { Acting, ActionWindow, Items, Stepper, following, useAsk } from '../window.tsx';
 import type { OpenCompany as OpenFrom } from './Company.tsx';
@@ -248,6 +248,8 @@ function Reset({ v }: { v: PlayerView }) {
   // The view has the figures of the plan that gives up nothing and is even. Any other is asked for, and so is every one before the last check.
   const plan = { give: give / 100, weights: w }, p = useAsk(!usual || asking ? preview('reset', plan) : null), r = p.figures ?? v.me.founder.closing, dim = (!usual || asking) && !p.current ? 'dim' : undefined, heldAt = v.me.founder.skills.heldAt;
   const minus = (c: number): Cell => (c > 0 ? { text: usd(-c), tone: 'bad' } : { text: '$0' }), gated = r.weeksNeeded > 0, ready = r.weeksShort === 0;
+  // With a close or a wipe already ordered, the view is of the company that comes after it.
+  const s = useContext(Acting)?.s, ordered = s?.orders.find((o) => startText(o, s, v) !== null);
   return (<>
     <Screen strip={<Strip cells={[
       gated ? [`Held ${pct(v.me.founder.skills.heldAt, 0)}`, `${r.weeksAtCap} of ${r.weeksNeeded}`, ready ? 'bonus is open' : `${r.weeksShort} wk short`, ready ? 'good' : 'amber'] : ['Exit tax', money(r.tax), `$${short(r.taxFree)} free`],
@@ -262,6 +264,7 @@ function Reset({ v }: { v: PlayerView }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8 }}><button className="btn stop" style={{ flex: 'none', width: 138 }} onClick={() => setAsking(true)}>CLOSE COMPANY</button><span className="muted" style={{ fontSize: 11.5 }}>The bonus follows how much your skills grew in this run{gated ? `, once ${r.weeksNeeded} weeks are held` : ''}. A last check opens first.</span></div>
       </aside>
     }>
+      {s && ordered && <div style={{ padding: '8px 12px 0' }}><Note head={`${ordered.name === 'resetCompany' ? 'Your company closes' : 'You start over completely'} when week ${ordered.week} is resolved.`}>{startText(ordered, s, v)} The figures below are already those of the company that comes next. Until orders close you can take it back under Orders.</Note></div>}
       <TightSec title="If you closed today" right="whole dollars" />
       <div className={dim}><Table low cols={[['Line', 44], ['Basis', 28], ['Amount', 28]]}>
         <Row head="Buildings and land" cells={[{ text: 'at market', tone: 'muted' }, usd(r.assets)]} />

@@ -348,6 +348,8 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] It fills more slowly the more was drawn in the last 90 days (`K.grantForgetTicks`): twice as long after two full grants, four times after three. In the long run nobody draws much more than one full grant in 90 days
 - [x] A wipe starts with the money the player gives up, and the reserve adds what is missing to $700k; the record goes on with the new founder
 - [x] The reset and wipe windows show the grant, what is left and when the reserve is full again
+- [x] Live app: both windows, the waiting order and ME > RESET tell the grant, what is left and when the reserve is full again, in real days; the buyback window lists the tax owed, as the dividend window did
+- [ ] On the server the reserve is always full for a player with an account: `recallWipes` (`src/db/accounts.ts`) replaces `account` and drops `account.grants` whenever a world is read, in the tick job too
 - [x] Passing money to a friend before each reset: $30.9M a month before, at most about $0.26M a month with the reserve (`node scripts/grant-study.ts curve steady`)
 - [x] Old saves start with a full reserve, less a grant that is still in the company, counted from the week it was paid
 - [x] On the server the reserve is kept with the account (`game.accounts.grant_reserve`, migration 013). Before, every look at the world and every week forgot it, so each restart paid a full grant. `recallAccounts` puts it into the world, `writeWorld` writes it back
@@ -601,6 +603,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] 4. Per-player view that hides other companies' private data
   - [x] The views (served by `/me`): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
+  - [x] What a private company owns stays hidden (`rules.ts`, `tests/privacy.test.ts`): products, cities, home city, rating (but while it has bonds on offer or outstanding), market share and lanes without its name; its age runs on while its player is away; Source Now gives limits where the figures would tell a seller's stock
+  - [x] Market share on the product's page: listed companies by name, all private ones in one row, in tenths while one or two of them sold it (`src/server/views/shares.ts`)
   - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too
 - [x] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (served by `/orders`): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list

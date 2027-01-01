@@ -120,11 +120,18 @@ export function renewId(w: World, c: GameState): void {
   c.id = takeCompanyId(w);
 }
 
-/**
- * A separate copy of the whole world, its companies linked to it. Gives back the copy of the company that was passed in. What stands in the books
- * of closed months is never changed again, and is most of an old world, so the copy has a list and entries of its own and shares the figures in them.
- */
+/** A separate copy of the whole world, its companies linked to it. Gives back the copy of the company that was passed in. */
 export function cloneWorld(c: GameState): GameState {
+  const host = hostOf(c), copy = structuredClone(host);
+  linkWorld(copy);
+  return c === host ? copy : copy.rivals![host.rivals!.indexOf(c)];
+}
+/**
+ * The same, in less than half the time, for trying something out or reading: the server does it several times for a request. The figures in the
+ * books of closed months are most of an old world, and the game never changes them, so the copy has a list and entries of its own and shares
+ * the figures. Whoever writes to them by hand needs `cloneWorld`.
+ */
+export function trialWorld(c: GameState): GameState {
   const host = hostOf(c), all = [host, ...(host.rivals ?? [])], bare = (x: GameState): GameState => ({ ...x, history: [] });
   const copy = structuredClone(host.rivals ? { ...bare(host), rivals: host.rivals.map(bare) } : bare(host));
   [copy, ...(copy.rivals ?? [])].forEach((x, i) => { x.history = all[i].history.map((h) => ({ ...h })); });

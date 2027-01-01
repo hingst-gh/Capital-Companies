@@ -66,15 +66,15 @@ describe('the companies of a world', () => {
   });
 });
 
-describe('a copy of a world', () => {
+describe('a copy of a world to try things on', () => {
   const freeze = (x: unknown): void => { if (typeof x === 'object' && x !== null && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } };
   /** Nothing may write to the figures of a closed month any more: a write to something frozen throws. */
   const freezeBooks = (s: GameState): void => { for (const c of E.companiesOf(s)) for (const h of c.history) Object.values(h).forEach(freeze); };
   const text = (s: GameState): string => JSON.stringify(E.packState(s));
   it('is the same to the byte, and nothing done to it reaches the world', () => {
-    const { s } = peopleAtPlay(60), before = text(s), copy = E.cloneWorld(s);
+    const { s } = peopleAtPlay(60), before = text(s), copy = E.trialWorld(s);
     expect(text(copy)).toBe(before);
-    for (const c of E.humansOf(s)) expect(E.keyOf(E.cloneWorld(c))).toBe(E.keyOf(c));
+    for (const c of E.humansOf(s)) expect(E.keyOf(E.trialWorld(c))).toBe(E.keyOf(c));
     E.advance(copy, 12);
     expect(text(copy)).not.toBe(before);
     expect(text(s)).toBe(before);

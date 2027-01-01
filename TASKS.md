@@ -602,7 +602,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] `GET /healthz` and `GET /readyz`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [ ] An email provider, without which the server does not start in production
-- [ ] Before 300 players are on at once: cheaper copies of the world (`cloneWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world
+- [ ] Before 300 players are on at once: cheaper copies of the world (`trialWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)

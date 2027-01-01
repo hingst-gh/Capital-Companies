@@ -11,7 +11,7 @@ import type { Order, Taken } from '../../db/orders.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
-import { cloneWorld, companyById, runningOf } from '../../engine/realm.ts';
+import { trialWorld, companyById, runningOf } from '../../engine/realm.ts';
 import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
@@ -454,7 +454,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     const mine = await mineOf(c), made = await madeBefore(db, worldId, [{ type, args: read }]), staged = 'on' in type ? type.on === 'staged' : type.when === 'queued';
     const from = staged ? mine.staged.company : mine.published, args = resolveHandles(type, read, (seq) => (staged && mine.staged.done.has(seq) ? null : made(companyId, seq)));
     if (typeof args === 'string') return c.json({ result: { refusal: args } });
-    const copy = cloneWorld(from);
+    const copy = trialWorld(from);
     copy.rng = 1; // the published world knows how the next roll comes out
     const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
     if (wrong) throw new ApiError('bad_arguments', wrong);

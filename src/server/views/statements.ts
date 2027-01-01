@@ -28,6 +28,18 @@ export function closedStatements(c: GameState, period: Period, end: number) {
   return { current: closed(end - n, end), prior: closed(end - 2 * n, end - n), yearAgo: closed(end - TICKS.year - n, end - TICKS.year) };
 }
 
+/** How many closed periods before the last one a player can look back on in their own books. */
+export const PAST: Record<Period, number> = { month: 12, quarter: 8, year: 4 };
+/**
+ * A player's own closed periods before the one `closedStatements` calls `current`, newest first, so the first is its `prior`. There are fewer while the books are
+ * young: a player's company keeps every month end since its books began. Not for other companies: what is shown of their books is in `rules.ts`.
+ */
+export function pastStatements(c: GameState, report: Period, back: number = PAST[report]) {
+  const n = TICKS[report], past: ReturnType<typeof fullStatement>[] = [];
+  for (let to = lastMonthEnd(c) - n; past.length < Math.min(back, PAST[report]); to -= n) { const st = closedPeriod(c, to - n, to); if (!st) break; past.push(fullStatement(st)); }
+  return { report, past };
+}
+
 const owedIn = (b: Statements['balance']): number => b.revolver + b.overdraft + b.taxLoan + b.bonds + b.bondInterest + b.acquisitionLoan + b.absenceLoan;
 /**
  * The figures of a summary, all from two closes. EBITDA is no line of the statements: it is operating profit (after rent and property tax)

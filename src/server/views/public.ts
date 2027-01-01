@@ -106,6 +106,11 @@ export function companyStatements(w: World, asker: GameState, companyId: string)
 export type StatementsRefusal = NonNullable<ReturnType<typeof companyStatements>['code']>;
 
 // --- markets --------------------------------------------------------------------------------
+/** The market price in the cheapest and the dearest city, from the prices by city that stand beside it. Null when it is the same in all of them. */
+function cityRange(prices: number[] | undefined) {
+  const low = prices?.length ? Math.min(...prices) : 0, high = prices?.length ? Math.max(...prices) : 0;
+  return low < high ? { low: num(low), high: num(high) } : null;
+}
 /** Whether a computer-run company makes this today. When one will start to is on no statement, so nobody is told: see `rules.ts`. */
 const computersMake = (w: World, id: ProductId): boolean => E.computersOf(w).some((c) => c.facilities.some((f) => f.recipe === id));
 export function marketView(w: World) {
@@ -115,7 +120,7 @@ export function marketView(w: World) {
     /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
     finds: Object.fromEntries(E.ORES.map((id) => [id, { size: num(E.averageFind(s, id)), grade: num(E.averageGrade(s, id)) }])),
     products: Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, {
-      price: num(E.priceOf(s, id)), /** What the price is compared with on the exchange. */ reference: RECIPES[id].referenceUnitPriceCents, history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null,
+      price: num(E.priceOf(s, id)), /** What the price is compared with on the exchange. */ reference: RECIPES[id].referenceUnitPriceCents, history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null, cityRange: cityRange(w.market.cityPrice?.[id]),
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
       volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),

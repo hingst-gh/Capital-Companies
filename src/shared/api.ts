@@ -11,7 +11,7 @@ import type { Method } from '../server/http/signIn.ts';
 import type { OrderArgs } from '../server/orders/registry.ts';
 import type { Held, SettingValue } from '../server/orders/settings.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
-import type { companyStatements, PlayerView } from '../server/views/index.ts';
+import type { companyStatements, pastStatements, PlayerView } from '../server/views/index.ts';
 
 export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, JoinOpened, JoinWaiting, MePage, MeWaiting, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, RejoinAnswer, SignInReturn, WouldRefuse };
 
@@ -19,6 +19,8 @@ export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAn
 export type CompanySummary = PlayerView['companies'][number];
 /** The answer of `GET /companies/:id/statements`. */
 export type CompanyStatements = Extract<ReturnType<typeof companyStatements>, { code?: undefined }>;
+/** The answer of `GET /me/statements?report=month|quarter|year&back=n`: the asker's own closed periods before `current`, newest first. */
+export type PastStatements = ReturnType<typeof pastStatements>;
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];
 /** What happened to the asker's company while they were away. These fields of `company` are there only in that time and in the first week back. */

@@ -74,7 +74,7 @@ function trim(s: GameState): void {
 /** Moves the target into the buyer's realm at a value of `k` times its equity. */
 function moveIn(s: GameState, from: GameState, k: number): GameState {
   const t = cloneWorld(from), c = blankCompany(s, NAME, 'AGRICULTURE_FOOD');
-  Object.assign(c, { ledger: t.ledger, cf: t.cf, facilities: t.facilities, nextFacilityId: t.nextFacilityId, inv: t.inv, invAt: t.invAt, policy: t.policy, flows: t.flows, tax: t.tax, taxLoan: t.taxLoan, history: t.history, credit: t.credit, brand: t.brand, wip: t.wip, lastLocal: t.lastLocal });
+  Object.assign(c, { ledger: t.ledger, cf: t.cf, facilities: t.facilities, nextFacilityId: t.nextFacilityId, inv: t.inv, invAt: t.invAt, policy: t.policy, flows: t.flows, tax: t.tax, taxLoan: t.taxLoan, history: t.history, credit: t.credit, brand: t.brand, wip: t.wip, lastLocal: t.lastLocal, stockBySales: t.stockBySales });
   if (t.ledger.land || t.haul?.lanes.some((d) => d.owner === keyOf(t))) throw new Error('the target must rent its land and own no lanes');
   c.kind = 'human';
   s.rivals!.push(c);

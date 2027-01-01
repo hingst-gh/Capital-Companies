@@ -37,6 +37,7 @@ import type { AheadBatch, Facility, GameState } from './state.ts';
 import { betweenTicks, inWorkOrder, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
 import type { EarlyFill, InputOffer } from './tick.ts';
 import { isStore } from '../data/retail.ts';
+import { setBySuggestion } from './stock.ts';
 import { endSurvey, inFirstRound } from './survey.ts';
 import { badFields } from './validate.ts';
 
@@ -158,6 +159,7 @@ function needsOfRealm(s: GameState): NonNullable<GameState['realmNeeds']> {
 /** Buys everything the company would order at the coming tick: machines first, since a building without them needs no inputs. Changes the state it is given. */
 function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'> {
   const needs = needsOfRealm(s), lines: SourceLine[] = [];
+  setBySuggestion(s); // as the coming tick will
   return betweenTicks(s, welcomeLeft(s) > 0 ? 0 : K.sourceNowPremium, credit, (desk) => {
     /** Runs one order under the rules on scarce goods and on how much one company may take, and writes down what came of it. */
     const place = (product: ProductId, recipe: ProductId, order: () => EarlyFill | null, facility?: number): void => {

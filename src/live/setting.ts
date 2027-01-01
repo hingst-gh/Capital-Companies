@@ -48,6 +48,7 @@ export function limitsOf(range: Range | undefined): { least?: number; most?: num
 type Site = PlayerView['me']['facilities'][number];
 type Policy = PlayerView['me']['products'][string]['settings'];
 export type Stance = Site['stance'];
+export type StockTarget = { min: number; max: number };
 export type Peaker = { on: boolean; minPrice: number | null };
 /** The shelf price follows other stores when both are null. */
 export type Shelf = { markup: number | null; price: number | null };
@@ -96,6 +97,12 @@ export const SETTINGS = {
   parWeeks: (recipe: string) => plain<number>('setParWeeks', { recipe }, 'weeks', (v) => v.me.buying.find((b) => b.building === recipe)?.parWeeks, { range: 'inputWeeks' }),
   maxPrice: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'maxPrice', (v) => { const i = inputOf(v, recipe, input); return i && (i.maxPrice ?? null); }, { range: 'unitPrice' }),
   minQuality: (recipe: string, input: string) => plain<number | null>('setBuyLimit', { recipe, input }, 'minQ', (v) => { const i = inputOf(v, recipe, input); return i && (i.minQ ?? null); }, { from: (a) => limit(a.minQ), range: 'quality' }),
+  // What stores and services hold. Both numbers of a target are one order.
+  stockTarget: (user: string, good: string): Setting<StockTarget> => ({
+    order: 'setStockTarget', of: { user, good }, fields: ['min', 'max'], to: (x) => ({ ...x }), from: (a) => (typeof a.min === 'number' && typeof a.max === 'number' ? { min: a.min, max: a.max } : undefined),
+    view: (v) => { const t = v.me.stock.rows.find((r) => r.user === user && r.good === good)?.target; return t && { min: t.min, max: t.max }; },
+  }),
+  stockAuto: () => plain<boolean>('setStockAuto', {}, 'on', (v) => v.me.stock.auto),
   // What we sell
   ask: (product: string) => plain<number>('setAskOffset', { product }, 'offset', (v) => { const p = policy(v, product); return p && (pending(v, product).pendingAskOffset ?? p.askOffset); }, { now: (v) => policy(v, product)?.askOffset, range: 'askOffset' }),
   askFixed: (product: string) => plain<number | null>('setAskPrice', { product }, 'price', (v) => { const p = policy(v, product); return p && (next(pending(v, product).pendingAskPrice, p.askPrice) ?? null); }, { now: (v) => { const p = policy(v, product); return p && (p.askPrice ?? null); }, range: 'unitPrice' }),

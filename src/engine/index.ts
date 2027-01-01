@@ -3,6 +3,8 @@ export * from './state.ts';
 export * from './market.ts';
 export * from './company.ts';
 export * from './tick.ts';
+export * from './stock.ts';
+export * from './stockView.ts';
 export * from './realm.ts';
 export * from './world.ts';
 export * from './actions.ts';

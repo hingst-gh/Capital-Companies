@@ -13,7 +13,7 @@ const onCredit = (c: GameState): [] | [Credit] => ('wholeLine' in E ? [E.wholeLi
 
 /** Plays it. `at` is called after every week. What happened is counted in `done`. */
 export function busyRealm(weeks = 180, at: (s: GameState, week: number) => void = () => {}): { s: GameState; done: Record<string, number> } {
-  const s = E.newGame(2, { personalCash: 900_000_000_00, injection: 60_000_000_00, spans: 1000 }), done: Record<string, number> = {};
+  const s = E.newGame(2, { personalCash: 900_000_000_00, injection: 60_000_000_00, spans: 1000, stockBySales: true }), done: Record<string, number> = {};
   const act = (name: string, f: () => string | null): void => { if (f() === null) done[name] = (done[name] ?? 0) + 1; };
   const others = (): GameState[] => E.companiesOf(s).filter((c) => c.ai);
   s.founder!.clearances = ['ipo'];

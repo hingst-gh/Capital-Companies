@@ -394,7 +394,12 @@ describe('every order there is', () => {
       ['setSaas', { id: office }, 'pct', r.softwareSeats], ['setMachineWant', { id: mill }, 'want', r.machinesWanted], ['setAutoCredit', {}, 'cents', r.autoCredit],
     ];
     expect(r.staff.most).toBe(work.staffMaxPct);
-    for (const key of Object.keys(r)) expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
+    for (const key of Object.keys(r)) if (key !== 'stockTarget') expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
+    // A stock target has its limit per good, in the player's own view, and is refused above it.
+    const row = (await ask('GET', '/me')).body.view.me.stock.rows.find((x: { user: string }) => x.user === 'F18');
+    expect(r.stockTarget).toEqual({ least: 0, mostWeeks: K.stockMaxWeeks, refused: true });
+    expect((await send('setStockTarget', { user: 'F18', good: row.good, min: 0, max: row.most })).body).toMatchObject({ wouldRefuse: null, held: [] });
+    for (const t of [{ min: 0, max: row.most + 1 }, { min: -1, max: 5 }, { min: 6, max: 5 }]) expect((await send('setStockTarget', { user: 'F18', good: row.good, ...t })).body).toMatchObject({ wouldRefuse: { code: 'order_refused' }, held: [] });
     for (const [name, of, field, limit] of cases) {
       const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body, step = limit.step ?? 1, no = { wouldRefuse: { code: 'order_refused' }, held: [] };
       expect((limit.step ?? limit.stepShare)!, say).toBeGreaterThan(0);

@@ -1,9 +1,9 @@
 /** While help is on, a tap explains and does nothing else. Scrolling stays as it is, and so do the tabs: those only show another page. */
-import { OURS, WAYS } from './find.ts';
+import { OURS, WAYS, isOurPress } from './find.ts';
 
 const TAPS = ['click', 'dblclick', 'auxclick', 'contextmenu', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'submit', 'beforeinput'] as const;
 /** What still works: the help itself, its button, and the tabs. */
-export const passes = (target: EventTarget | null): boolean => !!(target as Element | null)?.closest?.(`${OURS}, ${WAYS}`);
+export const passes = (target: EventTarget | null): boolean => isOurPress(target) || !!(target as Element | null)?.closest?.(`${OURS}, ${WAYS}`);
 
 export interface Guarded { tapped: (x: number, y: number) => void; /** A tab was pressed, which goes through. */ passed: (x: number, y: number) => void; close: () => void; /** Tab: to the next control that works, or the one before. */ move: (by: 1 | -1) => void }
 /** Handles one event. Nothing that is stopped here reaches the game, whose own handlers all stand further in. */

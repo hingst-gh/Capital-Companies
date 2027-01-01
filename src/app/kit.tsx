@@ -26,10 +26,10 @@ export const usd = (c: number, plus = false): string => { const r = Math.round(c
 export function money(c: number, plus = false): string {
   const d = Math.abs(c) / 100;
   if (d < 999.5 || (exact && d < 1e8)) return usd(c, plus);
-  return sign(c, plus) + '$' + (d < 9_999_950 ? fixed(d / 1e3, 1) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B');
+  return sign(c, plus) + '$' + (d < 999_950 ? fixed(d / 1e3, 1) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B');
 }
 /** The same without decimals, for the small line of a strip cell. */
-export const short = (c: number): string => { const d = Math.abs(c) / 100; return d < 99_950 ? money(c) : sign(c, false) + '$' + (d < 9_999_500 ? fixed(d / 1e3, 0) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B'); };
+export const short = (c: number): string => { const d = Math.abs(c) / 100; return d < 99_950 ? money(c) : sign(c, false) + '$' + (d < 999_500 ? fixed(d / 1e3, 0) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B'); };
 /** A price: $24.60. */
 export const price = (c: number): string => (c < 0 ? '−$' : '$') + fixed(Math.abs(c) / 100, 2);
 export function pct(x: number | null, d = 1, plus = false): string {

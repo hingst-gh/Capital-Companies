@@ -17,7 +17,7 @@ import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
-import { closingView, finishNowView, studyView } from './views/me.ts';
+import { closingView, finishNowView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick } from './views/plain.ts';
 import { worded } from './words.ts';
 
@@ -117,6 +117,12 @@ const survey = (c: GameState, where: number, product: ProductId, plots?: number,
   return { ...fundsOf(v), ...pick(v, 'refusal', 'companyCashAfter', 'cost', 'weeks', 'size', 'average', 'bigOdds', 'climate'), /** One more plot in the round. Null at the most this founder may order. */ next: num(v.next), grade: v.grade.map(num), reserve: v.reserve?.map(num) ?? null, land: terms(v.land) };
 };
 const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = [], opts: E.Paying = {}) => pick(E.reviewPreview(c, takes, opts), 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'cost', 'weekly', 'tax', 'kept', 'lost', 'passed', 'companyCashAfter');
+
+/** A stock target tried out: why it would be refused, and how the next weeks go with it if nobody changes it again. `auto`: the coming week replaces it, as automatic stocking is on. */
+const stockTarget = (c: GameState, user: ProductId, good: ProductId, min: number, max: number) => {
+  const refusal = E.setStockTarget(c, user, good, { min, max });
+  return refusal === null ? { refusal, auto: E.autoStockOn(c), risk: E.stockRisk(c, user, good, Math.round(min), Math.round(max)).map(stockWeekView) } : { refusal };
+};
 
 // --- freight ------------------------------------------------------------------------------------
 /**
@@ -238,6 +244,7 @@ const PREVIEW_LIST = {
   expand: about({ id: 'building' }, staged(expand, 'id', ['credit?'])),
   automate: about({ id: 'building' }, staged(automate, 'id', ['credit?'])),
   buildList: checked({ city }, staged(buildList, 'city?')),
+  stockTarget: staged(stockTarget, 'user', 'good', 'min', 'max'),
   land: checked({ city, district: badChoice(DISTRICT_IDS), units: badNumber, tenure: badTenure }, staged(land, 'city', 'district', 'units', 'tenure?', ['credit?'])),
   askForPlot: about({ id: 'plot' }, checked({ price: badCents }, staged(askForPlot, 'id', 'price'))),
   survey: checked({ city, product: (x) => badProduct(x) ?? (E.canSurvey(x as ProductId) ? null : 'There is nothing to look for'), plots: (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 100 ? null : 'Enter how many plots') }, staged(survey, 'city', 'product', 'plots?', ['credit?'])),

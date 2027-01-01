@@ -126,7 +126,7 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
   The server sends both: 4 and 0.25.
 - The same loan is the row of the kind `absenceLoan` in `funding.borrowed[]`, which stays as long as it is owed, with `graceWeeks` and `profitShare` as well. Its `next` is the payment of the notice: week
   `tick + next.weeks` is `govLoan.firstPaymentWeek`, and `next.amount` is `govLoan.weeklyPayment`. Only a repayment that waits for the week shows in the row at once, and not in the notice.
-- FUNDING says the same in its row (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+- FUNDING's table says "interest + profit share" and, under Left, "no end date". The opened row gives the terms in full (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
   `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
 - `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
   lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
@@ -194,6 +194,9 @@ the app and looks for names out of the tuning. `import type` is free, and only `
 
 Types come from `src/shared/api.ts`, which has no code in it. `tests/db.test.ts` checks that it is only imported with `import type`, and that `src/live`
 imports nothing from the server's folders, types included.
+
+`src/stock/parts.tsx` holds what both apps draw of the stock targets. Like `src/help` it may import React and nothing else of the game: each app hands it
+the rows, the names and the way to write money.
 
 Names, units, grades, climates, recipes and the public rules come from `GET /catalog`. `src/live/catalog.ts` holds the one that was fetched and is the only
 place that looks things up in it. What it does not have shows as its id, and a sentence that needs a missing rule leaves the number out.
@@ -265,6 +268,7 @@ freight and the quick start.
   the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
   (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Taking out an upgrade** pays nothing. The window says $0 and shows cash, debt and what is left of the credit line, which shrinks as the upgrade is written off.
 - **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
   borrow the amount shown. Nothing goes over to credit by itself.
 - **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` keeps the number under the build order's id in

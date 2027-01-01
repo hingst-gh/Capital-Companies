@@ -1,9 +1,11 @@
 /** The order of the help, without a page to look at: which steps are shown, what comes next, and which page follows. */
 import type { HelpApp, HelpPage, HelpStep } from './types.ts';
 
-/** The steps to walk through: those of this app that were found, or that have something to say when they are not. */
-export const shownSteps = (page: HelpPage, app: HelpApp, found: (step: HelpStep) => boolean): HelpStep[] =>
-  page.steps.filter((s) => (!s.only || s.only === app) && (found(s) || s.missing !== undefined));
+/** The steps to walk through: those of this app that were found. */
+export const shownSteps = <S extends HelpStep>(page: { steps: S[] }, app: HelpApp, found: (step: S) => boolean): S[] => page.steps.filter((s) => (!s.only || s.only === app) && found(s));
+/** What the introduction of a page tells about what is not there yet: the first thing that has a text for it. */
+export const notYet = (page: HelpPage, app: HelpApp, found: (step: HelpStep) => boolean): string | undefined =>
+  page.steps.find((s) => (!s.only || s.only === app) && s.missing !== undefined && !found(s))?.missing;
 
 /** The step after or before the chosen one. Null, the page's introduction, comes before the first. 'end' is past the last. */
 export function stepFrom(shown: HelpStep[], chosen: string | null, by: 1 | -1): string | null | 'end' {
@@ -12,12 +14,20 @@ export function stepFrom(shown: HelpStep[], chosen: string | null, by: 1 | -1): 
 }
 
 const TAB = /^(brief|ops|mkts|fin|me)(\/|$)/;
-/** Whether the page can be reached with the tabs alone. The pages behind a row or a button are explained while they are open. */
+/** Whether the page can be reached with the tabs alone. */
 export const byTabs = (key: string): boolean => TAB.test(key);
-/** The pages after this one in the walk through the whole game. None after a page that the tabs do not lead to. */
+/** The order of the walk through the whole game: that of a player's round, and not that of the tabs on the screen. */
+export const WALK = [
+  'brief',
+  'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/COMPARE',
+  'mkts/PRICES', 'mkts/CITIES', 'mkts/RIVALS', 'mkts/FREIGHT',
+  'fin/IS', 'fin/BS', 'fin/CF', 'fin/TAX', 'fin/FUNDING',
+  'me/WEALTH', 'me/INVEST', 'me/SKILLS', 'me/RESET',
+];
+/** The pages after this one in the walk. None after a page that is not part of it, such as a window: those are explained while they are open. */
 export function pagesAfter(pages: HelpPage[], key: string, app: HelpApp): HelpPage[] {
-  const chain = pages.filter((p) => byTabs(p.key) && (!p.only || p.only === app)), at = chain.findIndex((p) => p.key === key);
-  return at < 0 ? [] : chain.slice(at + 1);
+  const at = WALK.indexOf(key);
+  return at < 0 ? [] : WALK.slice(at + 1).flatMap((k) => pages.find((p) => p.key === k && (!p.only || p.only === app)) ?? []);
 }
 
 /** Whether a window with this title, and this small text beside it, is the one meant. */

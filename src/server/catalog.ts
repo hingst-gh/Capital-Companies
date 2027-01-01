@@ -16,7 +16,7 @@ import { TRANSPORT } from '../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { World } from '../engine/index.ts';
-import { ASK_OFFSET, LEAST_MARKUP, MAX_ORDER_CENTS, MAX_UNIT_CENTS, TOP_QUALITY } from '../engine/validate.ts';
+import { ASK_OFFSET, LEAST_MARKUP, MAX_ORDER_CENTS, MAX_UNIT_CENTS, STOCK_TARGET, TOP_QUALITY } from '../engine/validate.ts';
 import { pick, shown } from './views/plain.ts';
 import { plainWords } from './words.ts';
 
@@ -61,6 +61,7 @@ const rules = () => ({
    */
   settings: {
     inputWeeks: { least: 1, most: K.maxParWeeks, step: 1 }, stockWeeks: { least: 0, most: K.maxStockWeeks, start: K.finishedStockWeeks, step: 1 },
+    /** A stock target, from `least` to so many weeks of all that the buildings could sell. What that comes to for each good is `most` in `me.stock.rows`. */ stockTarget: { ...STOCK_TARGET, refused: true },
     /** Our price against the going one, for the company and in one city. */ askOffset: { ...ASK_OFFSET, step: 0.01 }, shelfMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, step: 0.01 }, directMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, start: K.directMarkupDefault, step: 0.01 },
     /** Of a minimum quality. */ quality: { least: 0, most: TOP_QUALITY, step: 5 }, /** The quality under which machines are replaced. */ replaceBelow: { least: 0, most: TOP_QUALITY, start: K.machineReplaceBelow, step: 5 },
     /** One unit: our fixed price to companies. */ askPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true, stepShare: 0.01 },

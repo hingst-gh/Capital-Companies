@@ -75,7 +75,7 @@ describe('a new building', () => {
     expect(from(items, 'Company cash')).toBe(usd(m.before.companyCash)); expect(line(items, 'Company cash')).toBe(usd(m.after!.companyCash));
     expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.payNow);
     expect(text(items)).toContain('The machines are ordered right after the building');
-    expect(text(P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: false, credit: 0, load }))).toContain('goes up without machines and makes nothing');
+    expect(text(P.buildLines(p, m, { recipe: 'M17', tenure: 'buy', equip: false, credit: 0, load }))).toContain('goes up without machines and makes nothing'); expect(text(items)).not.toMatch(/without machines|empty/);
     expect(P.buildStrip(p).map((c) => c[0])).toEqual(['Paid now', 'Takes', 'Profit', 'Return']);
   });
   it('warns of going past the complexity limit, and only then', () => {
@@ -173,7 +173,13 @@ describe('what is done to a building', () => {
     const f = siteOf(rich, 'F18'), id = Object.keys(f.costs.features)[0] as OrderArgs['addFeature']['feature'], m = does(rich, 'addFeature', { id: f.id, feature: id }), items = P.upgradeLines(m, f, id, null, 0);
     sound(items); expect(line(items, 'Price')).toBe(usd(f.costs.features[id] ?? null)); expect(line(items, 'Upgrade slots used')).toBe(`${f.upgrades.length + 1} of ${f.upgradeSlots}`); expect(text(items)).toContain('stays open');
     const swap = P.upgradeLines(m, f, id, 'computerization', 0); expect(text(swap)).toMatch(/goes\. It stops working at once/); expect(line(swap, 'Upgrade slots used')).toBe(`${f.upgrades.length} of ${f.upgradeSlots}`);
-    sound(P.removeLines('computerization')); expect(line(P.removeLines('computerization'), 'You get for it')).toBe('$0');
+    // Taking one out pays nothing: cash and debt stay, and both are said. Before the answer they are gaps.
+    const g = siteOf(rich, 'M17'), args = { id: g.id, feature: 'shipHome' as const }; expect(g.upgrades.some((x) => x.id === 'shipHome')).toBe(true);
+    const gone = does(rich, 'removeFeature', args), lines = P.removeLines(gone, 'shipHome'); expect(gone.refusal).toBeNull(); sound(lines);
+    expect(line(lines, 'You get for it')).toBe('$0'); expect([gone.after!.companyCash, gone.after!.debt]).toEqual([gone.before.companyCash, gone.before.debt]);
+    expect([from(lines, 'Company cash'), line(lines, 'Company cash')]).toEqual([usd(gone.before.companyCash), usd(gone.after!.companyCash)]); expect([from(lines, 'All debt'), line(lines, 'All debt')]).toEqual([usd(gone.before.debt), usd(gone.after!.debt)]);
+    expect([from(lines, 'Credit line left'), line(lines, 'Credit line left')]).toEqual([usd(gone.before.creditLeft), usd(gone.after!.creditLeft)]);
+    sound(P.removeLines(null, 'shipHome'), ['Company cash', 'All debt', 'Credit line left to draw']);
   });
   it('selling it, or its weakest machine', () => {
     const f = siteOf(rich, 'F18'), m = does(rich, 'divest', { id: f.id }), items = P.divestLines(m, f, null); expect(m.refusal).toBeNull();

@@ -73,6 +73,8 @@ const ORDERS = {
   setParWeeks: setting(['recipe'], queued(E.setParWeeks, 'recipe', 'weeks')),
   setBuyLimit: setting(['recipe', 'input'], queued(E.setBuyLimit, 'recipe', 'input', ['maxPrice?', 'minQ?'])),
   setStockWeeks: setting(['product'], queued(E.setStockWeeks, 'product', 'weeks')),
+  setStockTarget: setting(['user', 'good'], queued(E.setStockTarget, 'user', 'good', ['min', 'max'])),
+  setStockAuto: setting([], queued(E.setStockAuto, 'on')),
   setShelf: setting(['good'], queued(E.setShelf, 'good', ['markup?', 'price?'])),
   setMarketing: setting(['good'], queued(E.setMarketing, 'good', 'weeklyCents')),
   setDirect: setting(['good'], queued(E.setDirect, 'good', ['on?', 'markup?'])),

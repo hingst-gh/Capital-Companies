@@ -31,6 +31,8 @@ export const SETTING_VALUES: Readonly<Record<string, Read>> = {
   setParWeeks: (c, a) => ({ weeks: c.parByType?.[a.recipe as ProductId] }),
   setBuyLimit: (c, a) => { const l = c.buyLimits?.[`${a.recipe as string}:${a.input as string}`]; return { maxPrice: l?.maxPrice, minQ: l?.minQ }; },
   setStockWeeks: product((p) => ({ weeks: p.stockWeeks })),
+  setStockTarget: (c, a) => { const t = c.stockTargets?.[`${a.user as string}:${a.good as string}`]; return { min: t?.min, max: t?.max }; },
+  setStockAuto: (c) => ({ on: !!c.stockAuto }),
   setShelf: product((p) => ({ markup: p.pendingRetail?.shelfMarkup, price: p.pendingRetail?.shelfPrice })),
   setMarketing: product((p) => ({ weeklyCents: p.adBudget })),
   setDirect: product((p) => ({ on: p.pendingRetail?.direct, markup: p.pendingRetail?.directMarkup })),

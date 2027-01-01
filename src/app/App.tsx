@@ -26,6 +26,7 @@ import type { Bill } from './kit.tsx';
 import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quickstart.tsx';
 import { Freight } from './Freight.tsx';
 import { Rivals } from './Rivals.tsx';
+import { StockTargets, toTargets } from './Targets.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
@@ -156,6 +157,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const openException = (e: Exception) => {
     if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
     else if (aboutAutoCredit(e)) toFunding('auto');
+    else if (aboutStock(e)) { setSite(null); setUi({ ops: 'STOCK' }); setTab('ops'); }
     else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'FUNDING' }); setTab('fin'); }
     // Surveys, offers and empty land are looked after on the land screen.
     else { setSite(null); setUi({ ops: /^(Survey (found|of|finds)|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
@@ -196,6 +198,9 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
 
 /** Exceptions whose fix is the limit on what automations may borrow. */
 const aboutAutoCredit = (e: Exception): boolean => e.role === 'CFO' && /^(Buying cut|Automations have used)/.test(e.text);
+
+/** Exceptions about the targets that stores and services hold stock to. */
+const aboutStock = (e: Exception): boolean => /^(Starting stock targets set|Ran out, and the target|More stock than sells)/.test(e.text);
 
 // --- shared pieces ----------------------------------------------------------------------
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
@@ -805,13 +810,13 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const [open, setOpen] = useState<ProductId | null>(null);
   // A store also buys the goods it resells; they take the same price and Q limits as any input.
   const inputs = [...tunedRecipes()[id].inputs.filter((x) => !x.optional), ...(isStore(id) ? merchOf(id).map((g) => ({ productId: g })) : [])];
-  const weeks = E.parWeeksOf(s, id);
+  const weeks = E.parWeeksOf(s, id), byTarget = E.holdsByTarget(id);
   const stored = inputs.some((x) => RECIPES[x.productId].storable);
   return (
     <div className="rows">
       <div className="ctl">
-        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used'}</span></span>
-        {stored ? <>
+        <span><span className="t1">{RECIPES[id].name}</span><span className="t2">{stored && byTarget ? 'supplies are held to stock targets' : stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used'}</span></span>
+        {stored && byTarget ? <button className="btn sm" style={{ gridColumn: '2 / -1', justifySelf: 'end' }} aria-label={`Stock targets for ${RECIPES[id].name}`} onClick={toTargets}>TARGETS</button> : stored ? <>
           <button className="step" aria-label={`Lower input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks - 1))}>−</button>
           <span className="v">{weeks} wk</span>
           <button className="step" aria-label={`Raise input par for ${RECIPES[id].name}`} onClick={() => act(E.setParWeeks(s, id, weeks + 1))}>+</button>
@@ -845,7 +850,7 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
   const graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
   const step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
   const weeks = E.parWeeksOf(s, id);
-  const need = Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
+  const need = E.holdsByTarget(id) ? E.weeklyRoom(s, id, inp) : Math.round((E.parParts(s, s.tick + 1).get(inp)?.get(id) ?? 0) / Math.max(1, weeks));
   const open = (o: E.InputOffer) => o.kind === 'import';
   // What the order would take, best value first, and the dearest price among those offers.
   const fill = (list: E.InputOffer[]) => { let left = need, top = 0, cost = 0, n = 0; for (const o of list) { if (left <= 0) break; const q = Math.min(left, o.left); left -= q; cost += (q / 1000) * landed(o); top = Math.max(top, landed(o)); n++; } return { short: left, top, cost, n }; };
@@ -904,6 +909,7 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
   const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0), buyers = [...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional));
   return (
     <>
+      <StockTargets s={s} act={act} />
       <Sec title="Warehouse" right={`value ${k(s.ledger.inventory)}`} />
       {ids.length > 0 && <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
@@ -1157,6 +1163,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         </tbody>
       </table></div>
       <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {def.facilityName} follows them.</div>
+      <StockTargets s={s} act={act} only={f.recipe} />
       {!isStore(f.recipe) && <UnitCost s={s} f={f} />}
       {edit && edit !== 'out' && <BuyCard s={s} id={f.recipe} inp={edit} act={act} onClose={() => setEdit(null)} />}
       {edit === 'out' && (

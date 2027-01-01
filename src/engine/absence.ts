@@ -42,6 +42,8 @@ export interface AbsenceRecord {
   replaced: ReplacedDebt[];
   /** What was still owed of the loan for an earlier absence. Absent when nothing was. */
   before?: { amount: number; rate: number };
+  /** The company's own cash that went to these debts, and what it was left with of it: while it stands still, it never spends more of it. Absent until the first frozen week. */
+  company?: { toDebts: number; kept: number };
   /** The founder's own cash that went to these debts, and the entry tax on it. Absent when there was none. */
   personal?: { toDebts: number; entryTax: number };
   /** What the government bought of the founder and of the company. Absent until the first frozen week. */
@@ -103,10 +105,10 @@ export function lendToAbsent(c: GameState, why: AdvanceKind, amount: number, tic
   book.week.advances.push({ company: c.id, why, amount });
 }
 /**
- * The founder's own money has paid `paid` of the debts, so the government never lent that part. `old` of it was a loan from an earlier
- * absence, which is paid back instead. `rate` is what the rest costs. The caller has put the money into the company.
+ * Cash of the company, with what its founder has put in, has paid `paid` of the debts, so the government never lent that part. `old` of it
+ * was a loan from an earlier absence, which is paid back instead. `rate` is what the rest costs.
  */
-export function foundersShare(c: GameState, paid: number, old: number, rate: number): void {
+export function ownShare(c: GameState, paid: number, old: number, rate: number): void {
   const book = absenceBook(c), fresh = paid - old, at = book.week.advances.findIndex((a) => a.company === c.id && a.why === 'debts');
   post(c.ledger, { absenceLoan: paid, cash: -paid }, c.cf, 'financing');
   book.repaid += old; book.lent.debts -= fresh;

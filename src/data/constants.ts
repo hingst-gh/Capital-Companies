@@ -219,14 +219,14 @@ export const K = {
   stockLogWeeks: 12,
   stockForecastWeeks: 4,
   /** How far one week moves the level and the trend, and how much of the trend is left a week later. */
-  stockLevelWeight: 0.6,
-  stockTrendWeight: 0.3,
-  stockTrendFade: 0.8,
+  stockLevelWeight: 0.8,
+  stockTrendWeight: 0.15,
+  stockTrendFade: 0.6,
   /** In a week that ran out, customers wanted about this times what was sold. */
   stockOutLift: 1.25,
-  /** The suggestion: buy for so many weeks of forecast and a margin, once less than so many are left. */
+  /** The suggestion: buy for so many weeks of forecast and a margin, once less than so many are left (measured in docs/stock-study.md). */
   stockCoverWeeks: 2,
-  stockReorderWeeks: 1,
+  stockReorderWeeks: 1.5,
   stockMargin: 0.1,
   /** The least that is suggested, as a share of what a new building starts with. */
   stockLeast: 0.1,

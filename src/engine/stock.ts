@@ -227,7 +227,8 @@ export function stockForecast(s: GameState, user: ProductId, good: ProductId): n
 /** The target the forecast leads to: up to the next weeks' sales and a margin, bought once less than a week's is left. A little is kept of what does not sell, or nobody could ever buy it again. */
 export function stockSuggestion(s: GameState, user: ProductId, good: ProductId): StockTarget {
   const ahead = stockForecast(s, user, good), least = Math.floor(startingStock(s, user, good) * K.stockLeast), most = mostStock(s, user, good);
-  const cover = (n: number): number => ahead.slice(0, n).reduce((a, x) => a + x, 0);
+  // The last week may count in part: 1.5 is next week and half of the one after.
+  const cover = (weeks: number): number => Math.ceil(ahead.reduce((a, x, i) => a + x * Math.min(1, Math.max(0, weeks - i)), 0));
   const max = Math.min(most, Math.max(least, Math.ceil(cover(K.stockCoverWeeks) * (1 + K.stockMargin))));
   return { min: Math.min(max, Math.max(least, cover(K.stockReorderWeeks))), max };
 }

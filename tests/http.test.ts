@@ -325,7 +325,7 @@ describe('every order there is', () => {
     expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false, wouldRefuse: null, held: [] });
     const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: E.keyOf(published) });
     expect(packed(published) === packed(now ? twin : s)).toBe(true);
-    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company, staged)), refused: [] });
+    expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company, null, staged)), refused: [] });
 
     expect((await tick()).applied).toEqual(now ? [] : [1]);
     E.advanceTick(twin);

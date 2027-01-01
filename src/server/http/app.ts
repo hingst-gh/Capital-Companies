@@ -16,6 +16,7 @@ import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
 import { claimCompany, joinAccount, nameReserved, opensAt } from '../join.ts';
+import { rejoin } from '../rejoin.ts';
 import { resolveHandles } from '../orders/handles.ts';
 import { heldTo } from '../orders/settings.ts';
 import type { Held } from '../orders/settings.ts';
@@ -94,6 +95,8 @@ export interface JoinWaiting { waiting: true; name: string; opensAt: string | nu
 export type JoinAnswer = JoinOpened | JoinWaiting;
 /** The answer of `GET /me` to somebody who waits for their company. Anybody else without one gets the refusal `no_company`. */
 export interface MeWaiting { joining: { name: string; opensAt: string | null } }
+/** `resumesAt`: when the company goes on, null when that is not known yet. A company that does not stand still has nothing to rejoin. */
+export type RejoinAnswer = { rejoining: true; resumesAt: string | null } | { rejoining: false };
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
@@ -373,6 +376,12 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     throw new ApiError(r.code, r.error);
   });
 
+  /** Ends an absence. Only this does: looking around never lets a frozen company go on. It can be pressed at any time, and waits for the next week like an order. */
+  app.post('/rejoin', signedIn('order'), async (c) => {
+    const r = await rejoin(db, { ...(await player(c)), accountId: c.get('asker').accountId }, now?.());
+    return c.json<RejoinAnswer>(r.rejoining ? { rejoining: true, resumesAt: iso(r.resumesAt) } : { rejoining: false });
+  });
+
   app.post('/orders', signedIn('order'), limitBody, async (c) => {
     const { name, args = {}, clientId, week: only } = await sentObject(c, 'An order is an object with "name", "args" and "clientId"');
     if (typeof name !== 'string' || typeof clientId !== 'string') throw new ApiError('bad_request', 'An order says "name" and "clientId"');
@@ -387,7 +396,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false, wouldRefuse: null, held: [] });
     }
     const done = taken(await submitOrder(db, order, now?.(), registry)), w = await week(), later = done.status === 'queued' && done.forTick > w.number;
-    // Orders are taken all the time: while the week is resolved, while it is held, and for a company that is frozen, which an order wakes.
+    // Orders are taken all the time, also while the week is resolved and while it is held. `submitOrder` refuses those of a frozen company until its player rejoins.
     // A look ahead and no more: the order waits whatever this says, because the world may be different when the week is resolved.
     const staged = done.status === 'queued' ? (await worlds.mine(order.companyId))?.staged : undefined, no = staged?.refused.find((r) => r.seq === done.seq), set = staged?.settings.find((x) => x.order === done.seq);
     const wouldRefuse: WouldRefuse | null = no ? { code: no.error === THREW ? 'order_failed' : 'order_refused', text: no.error } : null;

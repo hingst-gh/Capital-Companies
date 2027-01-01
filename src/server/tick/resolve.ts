@@ -1,6 +1,6 @@
 /** Resolves one week with the orders given for it, leaving out the orders that would stop it. */
 import type { Order } from '../../db/orders.ts';
-import { THREW } from '../../db/orders.ts';
+import { FROZEN, THREW } from '../../db/orders.ts';
 import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
 import { companyById } from '../../engine/realm.ts';
@@ -23,11 +23,12 @@ export type Resolved =
   | { ok: false; error: string };
 type Attempt = { ok: true; state: GameState; saved: SavedWorld; refused: Map<number, string>; created: Map<number, Made> } | { ok: false; error: string; /** The order that threw. Without it, the engine refused the week. */ threw?: number };
 
-/** The orders as they are carried out: those of the system, then each company's own in turn. Another company starts each week, so that being first brings nobody an edge. */
+/** The orders as they are carried out: those of the system in the order of the realm, then each company's own in turn. Another company starts each week, so that being first brings nobody an edge. */
 export function inTurn(orders: Order[], companies: string[], tick: number): Order[] {
   const at = new Map(companies.map((id, i) => [id, (i - (tick % companies.length) + companies.length) % companies.length]));
   const turn = (o: Order): number => (o.source === 'system' ? -1 : at.get(o.companyId) ?? companies.length);
-  return [...orders].sort((a, b) => turn(a) - turn(b) || a.seq - b.seq);
+  const place = (o: Order): number => (o.source === 'system' ? companies.indexOf(o.companyId) : 0);
+  return [...orders].sort((a, b) => turn(a) - turn(b) || place(a) - place(b) || a.seq - b.seq);
 }
 
 /**
@@ -42,6 +43,8 @@ export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], 
       try {
         const args = resolveHandles(orderType(o.type, types(o)), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
         const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, types(o)));
+        // Given for a week in which the company stands still: only the player's rejoining lets it act.
+        if (o.source === 'player' && c?.frozen) { refused.set(o.seq, FROZEN); continue; }
         const error = c ? noting(c, made, apply) : apply();
         if (error === null && c && o.type === 'wipeAccount') giveWelcome(startingSettings(c), state.tick); // they start as whoever joins does
         if (error !== null) refused.set(o.seq, error); else created.set(o.seq, made);

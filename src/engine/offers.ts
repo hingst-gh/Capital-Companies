@@ -174,14 +174,18 @@ function toPool(book: CapitalBook, c: GameState, b: Bond, face: number, cash: nu
   if (!Object.keys(b.held.companies!).length) delete b.held.companies;
   if (!Object.keys(c.bondsOwned!).length) delete c.bondsOwned;
 }
+/** What investors pay for so much of a bond in one sale, which moves its price along a line as it fills, and the pressure that leaves. */
+export function heldBondValue(realm: GameState, b: Bond, face: number): { cash: number; after: number } {
+  const move = F.bondImpact * (face / b.face);
+  return { cash: Math.max(0, Math.floor(face * fairPrice(realm, b) * (1 + b.pressure - move / 2) * (1 - F.bondHalfSpread))), after: b.pressure - move };
+}
 export interface HeldBondQuote { cash: number; after: number; error: string | null }
 /** What selling a held bond to investors would bring in now. `realm` is the state that holds every company, when that is not the seller. */
 export function heldBondQuote(c: GameState, id: number, face: number, realm = c): HeldBondQuote {
   const b = c.capital?.bonds.find((x) => x.id === id), mine = c.bondsOwned?.[id];
   if (!b || !mine) return { cash: 0, after: b?.pressure ?? 0, error: 'The company does not hold this bond' };
   if (!Number.isSafeInteger(face) || face <= 0 || face % F.bondLot !== 0) return { cash: 0, after: b.pressure, error: `Bonds trade in steps of ${usd(F.bondLot)}` };
-  const move = F.bondImpact * (face / b.face), after = b.pressure - move;
-  const cash = Math.max(0, Math.floor(face * fairPrice(realm, b) * (1 + b.pressure - move / 2) * (1 - F.bondHalfSpread)));
+  const { cash, after } = heldBondValue(realm, b, face);
   return { cash, after, error: face > mine.face ? 'The company does not hold that much of this bond' : cash > c.capital!.pool.cash ? 'Investors do not have the cash to buy it' : Math.abs(after) > F.pressureMax ? 'The order would move the price too far' : null };
 }
 export function sellHeldBond(c: GameState, id: number, face: number, realm = c): string | null {

@@ -367,6 +367,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <div className="grp">Paid first</div>
         <Ln label="Credit line" tone={v.owed.creditLine ? 'bad' : ''}>{usd(-v.owed.creditLine)}</Ln>
         {v.owed.takeoverLoan > 0 && <Ln label="Takeover loan" tone="bad">{usd(-v.owed.takeoverLoan)}</Ln>}
+        {v.owed.absenceLoan > 0 && <Ln label="Government absence loan" tone="bad">{usd(-v.owed.absenceLoan)}</Ln>}
         <Ln label={v.owed.bondCount ? many(v.owed.bondCount, 'bond') : 'Bonds'} tone={v.owed.bonds ? 'bad' : ''}>{usd(-v.owed.bonds)}</Ln>
         <Ln label="Taxes and bond interest owed" tone={v.owed.taxesAndInterest ? 'bad' : ''}>{usd(-v.owed.taxesAndInterest)}</Ln>
         {v.shortfall > 0 && <Ln label="Lenders lose, not you" tone="amber">{usd(v.shortfall)}</Ln>}

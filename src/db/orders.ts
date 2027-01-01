@@ -3,7 +3,7 @@ import type { GameState } from '../engine/index.ts';
 import { cloneWorld, companyById } from '../engine/realm.ts';
 import { makersOf, resolveHandles, withHandles } from '../server/orders/handles.ts';
 import type { Made } from '../server/orders/handles.ts';
-import { applyOrder, orderType, ORDER_TYPES, readArgs, replaceKey } from '../server/orders/registry.ts';
+import { applyOrder, orderType, ORDER_TYPES, readArgs, replaceKey, SYSTEM_ORDERS } from '../server/orders/registry.ts';
 import type { Args, OrderType, Registry } from '../server/orders/registry.ts';
 import { settingNow } from '../server/orders/settings.ts';
 import type { SettingValue } from '../server/orders/settings.ts';
@@ -30,7 +30,7 @@ export interface NewOrder {
 /** Why an order was not taken, in a word that never changes. */
 export type RefusalCode =
   | 'unknown_order' | 'bad_client_id' | 'bad_arguments' | 'order_too_long' | 'client_id_taken' | 'not_your_company' | 'too_many_waiting' | 'week_closed'
-  | 'order_not_found' | 'order_settled' | 'market_paused' | 'order_refused' | 'order_failed';
+  | 'order_not_found' | 'order_settled' | 'market_paused' | 'order_refused' | 'order_failed' | 'frozen';
 export interface Refusal {
   ok: false; code: RefusalCode;
   /** The same as a sentence for the player. */
@@ -77,7 +77,7 @@ export async function settleOrders(q: Queryable, tick: number, applied: number[]
  * The week that an order given now is for: the open one, or the one after it once its cutoff has passed. The week's row stays locked
  * until the transaction ends, so the week cannot be closed under the order. `now` stands in for the database's clock, in tests.
  */
-async function weekOpen(q: Queryable, worldId: number, now?: Date): Promise<number> {
+export async function weekOpen(q: Queryable, worldId: number, now?: Date): Promise<number> {
   const [last] = await q.query<{ number: number }>('select number from game.ticks where world_id = $1 order by number desc limit 1 for share', [worldId]);
   if (!last) throw new Error(`World ${worldId} has no week open`);
   // Read again, and the clock with it, now that the lock is held: getting it can take until the week has closed.
@@ -101,13 +101,26 @@ export function readOrder(o: NewOrder, when: OrderType['when'], registry: Regist
   const text = JSON.stringify(args);
   return Buffer.byteLength(text) > MAX_ARGS ? refuse('order_too_long', 'The order is too long') : { ok: true, type, args, text };
 }
+/** Until the transaction ends, orders and rejoining for this company wait for each other. */
+export async function lockCompany(q: Queryable, worldId: number, companyId: string): Promise<void> {
+  await q.query('select pg_advisory_xact_lock($1::int, hashtext($2::text))', [COMPANY_LOCK, `${worldId}:${companyId}`]);
+}
+export const FROZEN = 'The company stands still because you were away. Rejoin the world first';
+/** Whether a company stands still in the published week, and the week its player has asked to go on with, if they have. */
+export async function standing(q: Queryable, worldId: number, companyId: string): Promise<{ frozen: boolean; back: number | null }> {
+  const [r] = await q.query<{ frozen: boolean; back: number | null }>(
+    `select coalesce(c.state->>'frozen' = 'true', false) as frozen, (select min(o.for_tick) from game.orders o
+       where o.world_id = c.world_id and o.company_id = c.id and o.source = 'system' and o.type = 'wakeCompany' and o.status = 'queued') as back
+     from game.companies c where c.world_id = $1 and c.id = $2`, [worldId, companyId]);
+  return r ?? { frozen: false, back: null };
+}
 /**
  * Lets the company's orders in one by one from here to the end of the transaction. Gives the answer when there is one already: the order
- * was sent before, or it is for somebody else's company. Null means that it can go on.
+ * was sent before, it is for somebody else's company, or the company stands still and its player has not rejoined. Null means that it can go on.
  */
 export async function admitOrder(q: Queryable, o: NewOrder, text: string): Promise<Taken | null> {
   const { worldId, founderId, companyId, clientId } = o;
-  await q.query('select pg_advisory_xact_lock($1::int, hashtext($2::text))', [COMPANY_LOCK, `${worldId}:${companyId}`]);
+  await lockCompany(q, worldId, companyId);
   const [had] = await select(q, 'founder_id = $1 and client_id = $2::uuid', [founderId, clientId]);
   if (had) {
     const same = had.worldId === worldId && had.companyId === companyId && had.type === o.type && JSON.stringify(had.args) === text;
@@ -116,7 +129,9 @@ export async function admitOrder(q: Queryable, o: NewOrder, text: string): Promi
   const [theirs] = await q.query(
     `select 1 from game.founders f join game.companies c on c.world_id = f.world_id and c.id = f.company_id
      where f.world_id = $1 and f.id = $2 and f.company_id = $3 and c.status = 'active'`, [worldId, founderId, companyId]);
-  return theirs ? null : refuse('not_your_company', 'This is not your company');
+  if (!theirs) return refuse('not_your_company', 'This is not your company');
+  const { frozen, back } = await standing(q, worldId, companyId);
+  return frozen && back === null ? refuse('frozen', FROZEN) : null;
 }
 /** Writes an order down: as waiting for a week, or as already carried out in it. */
 export async function storeOrder(q: Queryable, o: NewOrder, text: string, week: number, status: 'queued' | 'applied', now?: Date, key: string | null = null): Promise<Order> {
@@ -187,22 +202,23 @@ export interface Staged {
 
 /**
  * What a company looks like with its own waiting orders carried out, as far as can be told before the week is resolved. Neither the state
- * passed in nor the database changes. The copy knows things the player must not see yet, such as what a survey that has only been
+ * passed in nor the database changes. A player who has rejoined sees the company as it goes on. The copy knows things the player must not see yet, such as what a survey that has only been
  * ordered will find: views have to leave those out. With `dice: 'fixed'` it does not know them: whatever is rolled comes out the same each
  * time, and not as it will. What waiting orders make has handles for ids (`handles.ts`), which stay when another order is cancelled.
  */
-export async function stagedView(q: Queryable, state: GameState, o: { worldId: number; companyId: string }, registry: Registry = ORDER_TYPES, { dice = 'real' }: { dice?: 'real' | 'fixed' } = {}): Promise<Staged> {
+export async function stagedView(q: Queryable, state: GameState, o: { worldId: number; companyId: string }, players: Registry = ORDER_TYPES, { dice = 'real' }: { dice?: 'real' | 'fixed' } = {}): Promise<Staged> {
   const c = companyById(state, o.companyId);
   if (!c) throw new Error(`There is no company ${o.companyId}`);
   const orders = await select(q, `world_id = $1 and company_id = $2 and status = 'queued'`, [o.worldId, o.companyId]);
   orders.sort((a, b) => a.forTick - b.forTick); // the sort is stable
-  const threw = new Set<number>(), waiting = new Set(orders.map((x) => x.seq)), before = await madeBefore(q, o.worldId, orders, registry);
+  const threw = new Set<number>(), waiting = new Set(orders.map((x) => x.seq)), before = await madeBefore(q, o.worldId, orders, { ...players, ...SYSTEM_ORDERS });
   /** Carries out the orders that `some` lets through on a copy. */
   const carry = (some: (o: Order) => boolean): Omit<Staged, 'inForce'> => { for (;;) {
     const company = cloneWorld(c), refused: Staged['refused'] = [], done = new Set<number>(), settings: WaitingSetting[] = [];
     let again = false;
     if (dice === 'fixed') company.rng = 1;
-    for (const { seq, type, args: sent, forTick } of orders.filter(some)) {
+    for (const { seq, type, args: sent, forTick, source } of orders.filter(some)) {
+      const registry = source === 'system' ? SYSTEM_ORDERS : players;
       const args = resolveHandles(orderType(type, registry), sent, (maker) => (waiting.has(maker) ? (done.has(maker) ? null : undefined) : before(o.companyId, maker)));
       let error: string | null = THREW;
       if (typeof args === 'string') error = args;

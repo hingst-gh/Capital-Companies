@@ -323,7 +323,7 @@ describe('what is private about another company', () => {
       land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
       survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],
       terminal: () => [{ kind: 'airport', city: 1 }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
-      dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }],
+      dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }, { kind: 'repayAbsenceLoan', amount: 1000_00 }],
       bondIssue: () => [{ amount: 200_000_00, years: 5, coupon: 8, mode: 'partial' }], bondCall: (s) => [{ id: s.capital!.bonds[1].id }, { id: 12345 }], heldBondSale: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00 }],
       payTaxes: () => [{}, { credit: 1000_00 }], newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],
       shareOrder: () => [{ key: QUIET, n: 100, side: 'buy' }, { key: QUIET, n: 1e9, side: 'buy' }, { key: QUIET, n: 50, side: 'sell' }, { key: 'nobody', n: 1, side: 'buy' }], sharesFor: () => [{ key: QUIET, cents: 1000_00, side: 'buy' }],
@@ -347,6 +347,19 @@ describe('what is private about another company', () => {
           expectClean(r);
         }
       }
+    });
+    it('and every one of them answers a player whose company is frozen', () => {
+      const s = fresh({ args: () => [] }); // the questions are about things it has before the freeze: some are gone afterwards, which is an answer too
+      const all = Object.entries(ASK).map(([name, ask]) => [name as keyof PreviewArgs, ask(s as never)] as const);
+      expect(E.freezeCompany(E.worldOf(s), E.keyOf(s))).toBeNull();
+      for (const [name, args] of all) for (const a of args) {
+        const r = runPreview(PREVIEWS[name], E.cloneWorld(s), a as Args);
+        expect(JSON.parse(text(r)), name).toStrictEqual(r);
+        expect(r, name).toEqual(expect.anything());
+      }
+      const loan = -s.ledger.absenceLoan;
+      expect(loan).toBeGreaterThan(0);
+      expect(runPreview(PREVIEWS.debt, E.cloneWorld(s), { kind: 'repayAbsenceLoan', amount: 1000_00 })).toMatchObject({ kind: 'repayAbsenceLoan', owed: loan });
     });
     it('nor is when a computer-run company will start to make something, in any view, catalog or preview', () => {
       /** Everything a player can be told of a world, with the rule for new makers and the first sales it counts from set to something else. */
@@ -457,7 +470,7 @@ describe('the shape of a view', () => {
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
       [v.me, 'company waiting notices money quickStart facilities products buying land freight funding founder'],
-      [v.me.company, 'id name rating load frozen'],
+      [v.me.company, 'id name rating load frozen rejoining'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
       [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
       [f.hoursPerUnit, 'now normal'],
@@ -509,7 +522,7 @@ describe('the shape of a view', () => {
       [books.statements!.month!, 'current prior yearAgo'],
       [month, 'fromTick toTick income balance cashFlow'],
       [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
-      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan totalLiabilities paidIn retained equity'],
+      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan absenceLoan totalLiabilities paidIn retained equity'],
       [month.cashFlow, 'operating investing financing net'],
       [big.freight, 'index publicPrice lastWeek routes lanes'],
       [big.freight.lanes[0], 'id mode a b level owner room'],

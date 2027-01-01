@@ -108,6 +108,7 @@ const ORDERS = {
   sellFounderShares: queued(E.sellFounderShares, 'n'),
   buyback: queued(E.buyback, 'n', 'premium?', ['credit?']),
   repayTakeoverLoan: queued(E.repayTakeoverLoan, 'amount'),
+  repayAbsenceLoan: queued(E.repayAbsenceLoan, 'amount'),
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),

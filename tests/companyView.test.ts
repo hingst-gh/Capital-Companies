@@ -45,7 +45,7 @@ describe('company summary and statements', () => {
         expect(f).toEqual({ revenue: x.income.revenue, ebitda: x.income.ebit + x.income.depreciation, netIncome: x.income.netIncome, dividends: paid });
       }
       const l = st.month.balance;
-      expect(b.balance).toEqual({ debt: l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan, cash: l.cash, totalAssets: l.totalAssets, equity: l.equity });
+      expect(b.balance).toEqual({ debt: l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan, cash: l.cash, totalAssets: l.totalAssets, equity: l.equity });
       expect(st.year.balance).toEqual(l);
       expect(st.priorMonth!.balance).toEqual(st.priorBalance);
     }
@@ -67,7 +67,7 @@ describe('company summary and statements', () => {
       for (const l of [st.month.balance, st.priorBalance]) {
         expect(l.totalAssets).toBe(l.totalLiabilities + l.equity);
         expect(l.cash + l.inventory + l.netPpe + l.land + l.surveys + l.goodwill + l.bondsHeld).toBe(l.totalAssets);
-        expect(l.revolver + l.overdraft + l.taxLoan + l.acquisitionLoan + l.bonds + l.bondInterest + l.taxesPayable + l.taxesDuePriorYear).toBe(l.totalLiabilities);
+        expect(l.revolver + l.overdraft + l.taxLoan + l.acquisitionLoan + l.absenceLoan + l.bonds + l.bondInterest + l.taxesPayable + l.taxesDuePriorYear).toBe(l.totalLiabilities);
         expect(l.paidIn + l.retained).toBe(l.equity);
       }
       expect(st.month.cash.net).toBe(st.month.balance.cash - st.priorBalance.cash);

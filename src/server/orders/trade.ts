@@ -52,6 +52,8 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
 
     const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);
     if (!company || company.ai) return refuse('not_your_company', 'This is not your company');
+    // The player has rejoined, or the order would not have come this far. What happens at once cannot wait, so it is for when the company goes on.
+    if (company.frozen) return refuse('frozen', 'The company goes on with the new week. This can be done after that');
     // The building may have been ordered last week and still go by its handle on the player's screen.
     const made = await madeBefore(q, o.worldId, [{ type: read.type, args: read.args }]), args = resolveHandles(read.type, read.args, (seq) => made(o.companyId, seq));
     if (typeof args === 'string') return refuse('order_refused', args);

@@ -23,6 +23,7 @@ import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
 import { joinAccount, nameKey } from '../src/server/join.ts';
 import { AWAY_TICKS } from '../src/server/tick/absence.ts';
+import { inTurn } from '../src/server/tick/resolve.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import type { TickOptions, TickRun } from '../src/server/tick/run.ts';
 
@@ -80,7 +81,7 @@ describe('joining', () => {
     expect(account).toMatchObject({ world_id: 1, founder_id: c.founder!.id, welcome_until: K.welcomeTicks, joined_at: now(), last_seen_at: now(), last_seen_tick: 0, away: false, wipe_count: 0 });
     E.assertSound(await world());
     const { view } = (await ask('GET', '/me', { as })).body;
-    expect(view.me.company).toMatchObject({ id: c.id, name: 'Ann & Co', frozen: null });
+    expect(view.me.company).toMatchObject({ id: c.id, name: 'Ann & Co', frozen: false, rejoining: null });
     expect(view.me.quickStart).toEqual({ welcomeLeft: K.welcomeTicks, finishNow: expect.objectContaining({ left: K.welcomeTicks, items: [] }), sourceNow: { available: true, wait: 0, free: true } });
     await tick();
     expect((await ask('GET', '/me', { as })).body.view.me.quickStart.welcomeLeft).toBe(K.welcomeTicks - 1);
@@ -433,41 +434,159 @@ describe('a complete wipe', () => {
 
 describe('staying away', () => {
   const left = (as: string, weeks: number, at: number) => db.query('update game.accounts set last_seen_tick = $2 where id = $1', [as, at - weeks]);
-  const state = async (as: string): Promise<any> => (await ask('GET', '/me', { as })).body.view.me.company.frozen;
-
-  it('freezes the company after forty weeks, and wakes it the week after its player is back', async () => {
-    const as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body;
-    await left(as, AWAY_TICKS, 0);
-    expect((await tick()).absent).toEqual({ frozen: [], woken: [], away: [] });
-    const r = await tick(), books = (await company(companyId)).ledger;
-    expect(r.absent.frozen).toEqual([companyId]);
-    expect((await company(companyId)).frozen).toBe(true);
-    expect((await tick()).absent).toEqual({ frozen: [], woken: [], away: [] }); // once is enough
-    expect((await company(companyId)).ledger).toEqual(books);
-
-    expect(await state(as)).toEqual({ wakesInWeek: 4 });
-    expect((await ask('GET', '/me', { as })).body.view.me.quickStart.sourceNow.available).toBe(false);
-    expect(await state(as)).toEqual({ wakesInWeek: 4 }); // still, until the week is over
-    expect((await order({ as }, 'renameCompany', { name: 'Back Again' })).status).toBe(200);
-    expect(await tick()).toMatchObject({ rejected: [], absent: { woken: [companyId] } });
-    expect(await state(as)).toBeNull();
-    expect(E.nameOf(await company(companyId))).toBe('Back Again');
-    // Nobody reads about the system's orders among their own.
-    expect((await ask('GET', '/orders', { as })).body.orders.map((o: { name: string }) => o.name)).toEqual(['renameCompany']);
-  });
-
-  it('leaves a company that others depend on running, and says so', async () => {
-    const as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body;
-    await tick();
-    const { state: s, saved } = await loadWorld(db, 1), c = E.companyById(s, companyId)!;
-    E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing');
+  const me = async (as: string): Promise<any> => (await ask('GET', '/me', { as })).body.view.me;
+  const state = async (as: string): Promise<unknown[]> => { const { frozen, rejoining } = (await me(as)).company; return [frozen, rejoining]; };
+  const rejoin = async (as: string): Promise<unknown> => { const r = await ask('POST', '/rejoin', { as }); expect(r.status).toBe(200); return r.body; };
+  /** Ann's company, frozen in week 1. */
+  const frozen = async (change: (c: GameState) => void = () => {}): Promise<{ as: string; companyId: string }> => {
+    const as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body, { state: s, saved } = await loadWorld(db, 1);
+    change(E.companyById(s, companyId)!);
     E.assertSound(s);
     await saveWorld(db, s, saved);
-    await left(as, AWAY_TICKS + 1, 1);
-    expect((await tick()).absent).toEqual({ frozen: [], woken: [], away: [{ companyId, reason: 'It has debts' }] });
-    expect((await row(as)).away).toBe(true);
-    await ask('GET', '/me', { as });
-    expect(await row(as)).toMatchObject({ away: false, last_seen_tick: 2 });
+    await left(as, AWAY_TICKS + 1, 0);
+    expect((await tick()).absent).toEqual({ frozen: [companyId], woken: [] });
+    return { as, companyId };
+  };
+  const time = (week: number): string => new Date(T0 + (week - 1) * 6 * 3600_000).toISOString();
+
+  it('freezes the company after forty weeks, and keeps it so however often its player looks', async () => {
+    const as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body;
+    await left(as, AWAY_TICKS, 0);
+    expect((await tick()).absent).toEqual({ frozen: [], woken: [] });
+    const r = await tick(), books = (await company(companyId)).ledger, { last_seen_tick, last_seen_at } = await row(as);
+    expect(r.absent).toEqual({ frozen: [companyId], woken: [] });
+    for (let i = 0; i < 2; i++) {
+      // Signing in again, looking, asking what something would do, and trying to play.
+      expect(await state(as)).toEqual([true, null]);
+      for (const path of ['/clock', '/orders', '/account', '/catalog']) expect((await ask('GET', path, { as })).status, path).toBe(200);
+      expect((await ask('POST', '/preview', { as, body: { preview: 'bondIssue', args: { face: 100_000_00, years: 5, coupon: 0.07, mode: 'all' } } })).status).toBeLessThan(500);
+      expect((await ask('POST', '/preview', { as, body: { order: 'renameCompany', args: { name: 'Back Again' } } })).status).toBe(200);
+      for (const [name, args] of [['renameCompany', { name: 'Back Again' }], ['sourceNow', {}], ['buyShares', { key: 'c2', n: 1000 }], ['wipeAccount', { confirmName: 'Ann & Co' }]] as const) expect(code(await order({ as }, name, args)), name).toEqual([409, 'frozen']);
+      expect(await row(as)).toMatchObject({ last_seen_tick, last_seen_at });
+      expect((await tick()).absent).toEqual({ frozen: [], woken: [] });
+      expect((await company(companyId)).ledger).toEqual(books);
+    }
+  });
+
+  it('ends with the week after the player rejoins, and then counts again', async () => {
+    const { as, companyId } = await frozen();
+    expect(code(await ask('POST', '/rejoin'))).toEqual([401, 'not_signed_in']);
+    expect((await app.request('/rejoin', { method: 'POST', headers: { origin: 'https://elsewhere.example', [DEV_HEADER]: as } })).status).toBe(403);
+    const answer = { rejoining: true, resumesAt: time(2) };
+    expect(await Promise.all([rejoin(as), rejoin(as), rejoin(as)])).toEqual([answer, answer, answer]);
+    expect(await db.query("select for_tick from game.orders where type = 'wakeCompany'")).toEqual([{ for_tick: 2 }]);
+    expect(await state(as)).toEqual([true, { resumesAt: time(2) }]);
+    expect((await me(as)).company).toMatchObject({ frozenSinceWeek: 1, resumesInWeek: 2 });
+    // What is ordered now comes after the company has gone on, and what would happen at once has to wait.
+    const sent = await order({ as }, 'renameCompany', { name: 'Back Again' });
+    expect([sent.status, sent.body.order.week, sent.body.wouldRefuse]).toEqual([200, 2, null]);
+    expect(code(await order({ as }, 'sourceNow'))).toEqual([409, 'frozen']);
+    const r = await tick();
+    expect([r.rejected, r.absent, r.applied.length]).toEqual([[], { frozen: [], woken: [companyId] }, 2]);
+    expect(await state(as)).toEqual([false, null]);
+    expect(E.nameOf(await company(companyId))).toBe('Back Again');
+    expect((await me(as)).company).toMatchObject({ resumesInWeek: 2 }); // told for the first week back
+    expect(await rejoin(as)).toEqual({ rejoining: false });
+    expect((await ask('GET', '/orders', { as })).body.orders.map((o: { name: string }) => o.name)).toEqual(['renameCompany']);
+    // Forty weeks from the return.
+    expect((await row(as)).last_seen_tick).toBe(2);
+    await left(as, AWAY_TICKS, 2);
+    expect((await tick()).absent.frozen).toEqual([]);
+    expect((await tick()).absent.frozen).toEqual([companyId]);
+  });
+
+  it('shows after rejoining what waits beside what is in force, and a loan paid back as done', async () => {
+    const { as } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
+    const preview = async (body: unknown) => (await ask('POST', '/preview', { as, body })) as { status: number; body: any };
+    const before = await me(as), owed = before.company.govLoan.balance;
+    for (const body of [{ preview: 'debt', args: { kind: 'repayAbsenceLoan', amount: 100_00 } }, { order: 'repayAbsenceLoan', args: { amount: 100_00 } }, { preview: 'build', args: { recipe: 'F18' } }]) expect((await preview(body)).status).toBe(200);
+    await rejoin(as);
+    const named = await order({ as }, 'renameCompany', { name: 'Back Again' }), paid = await order({ as }, 'repayAbsenceLoan', { amount: 100_00 });
+    expect([named, paid].map((x) => [x.status, x.body.wouldRefuse, x.body.held])).toEqual([[200, null, []], [200, null, []]]);
+    const after = await me(as);
+    expect(after.company.name).toBe('Ann & Co');
+    expect(after.waiting).toMatchObject([{ order: named.body.order.id, name: 'renameCompany', values: { name: 'Back Again' } }]);
+    expect(after.waiting).toHaveLength(1); // paying is no setting: like every order that does something it shows as carried out
+    expect(after.funding.borrowed.find((b: { kind: string }) => b.kind === 'absenceLoan').owed).toBe(owed - 100_00);
+    expect((await tick()).rejected).toEqual([]);
+  });
+
+  it('counts from the return when the player is not seen again after it', async () => {
+    const { as } = await frozen();
+    await rejoin(as);
+    await tick();
+    expect((await row(as)).last_seen_tick).toBe(1); // the tick the week they came back with began at
+    expect((await tick()).absent.frozen).toEqual([]);
+  });
+
+  it('can end at any moment: between the cutoff and the week, and while a week is held', async () => {
+    const { as, companyId } = await frozen();
+    vi.setSystemTime(Date.parse(time(2)) - 5_000);
+    expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: null }); // week 3 has no time yet
+    expect((await order({ as }, 'renameCompany', { name: 'Back Again' })).body.order.week).toBe(3);
+    expect((await tick()).absent.woken).toEqual([]);
+    expect(await state(as)).toEqual([true, { resumesAt: time(3) }]);
+    const broken = await loadWorld(db, 1), cash = broken.state.personal.cash;
+    broken.state.personal.cash += 0.5;
+    await saveWorld(db, broken.state, broken.saved);
+    vi.setSystemTime(Date.parse(time(3)) - 30_000);
+    expect((await run()).status).toBe('held');
+    expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: null });
+    const again = await loadWorld(db, 1);
+    again.state.personal.cash = cash;
+    await saveWorld(db, again.state, again.saved);
+    expect(await tick()).toMatchObject({ rejected: [], absent: { woken: [companyId] } });
+    expect(E.nameOf(await company(companyId))).toBe('Back Again');
+  });
+
+  it('goes on in the same week as somebody who waits gets their company, and before it', async () => {
+    const { as, companyId } = await frozen(), late = await newcomer(), next = await newcomer();
+    expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: time(2) });
+    await order({ as }, 'renameCompany', { name: 'Back Again' });
+    vi.setSystemTime(Date.parse(time(2)) - 5_000);
+    expect((await enter(late, 'Ann & Co')).body).toEqual(expect.objectContaining({ error: expect.objectContaining({ code: 'name_taken' }) })); // hers until the week is out
+    expect((await enter(late, 'Late')).body).toEqual({ waiting: true, name: 'Late', opensAt: time(2) });
+    expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: time(2) });
+    const r = await tick(), w = await world(), c = E.humansOf(w).find((x) => E.nameOf(x) === 'Late')!;
+    expect(r).toMatchObject({ tick: 2, rejected: [], absent: { frozen: [], woken: [companyId] }, joined: [c.id] });
+    expect(E.companyById(w, companyId)!.frozen).toBeUndefined();
+    expect([c.ledger.revenue, c.tick]).toEqual([0, 2]); // it did not take part in that week
+    expect((await enter(next, 'Ann & Co')).body).toMatchObject({ name: 'Ann & Co', week: 3 });
+    expect(await state(as)).toEqual([false, null]);
+    expect((await tick()).rejected).toEqual([]);
+  });
+
+  it('leaves out an order that reaches a company after it was frozen', async () => {
+    const as = await newcomer(), { companyId } = (await enter(as, 'Ann & Co')).body;
+    await left(as, AWAY_TICKS + 1, 0);
+    vi.setSystemTime(CUTOFF + 1_000); // for week 2, while week 1 is about to freeze it
+    expect((await order({ as }, 'renameCompany', { name: 'Too Late' })).body.order.week).toBe(2);
+    await left(as, AWAY_TICKS + 1, 0);
+    expect((await tick()).absent.frozen).toEqual([companyId]);
+    expect((await tick()).rejected).toEqual([{ seq: expect.any(Number), reason: expect.stringMatching(/Rejoin/) }]);
+    expect(E.nameOf(await company(companyId))).toBe('Ann & Co');
+  });
+
+  it('puts one loan of the government in the place of all debts, and tells the player and the report', async () => {
+    const { as, companyId } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
+    const c = await company(companyId);
+    expect([c.ledger.revolver, c.ledger.absenceLoan]).toEqual([0, -1_000_00]);
+    const mine = (await me(as)).company;
+    expect(mine).toMatchObject({ debtsReplaced: { total: 1_000_00, items: [{ kind: 'creditLine', amount: 1_000_00 }] }, govLoan: { balance: 1_000_00, firstPaymentWeek: 6 } });
+    await rejoin(as);
+    const r = await tick();
+    expect(r.advances).toEqual([]);
+    expect((await company(companyId)).ledger.absenceLoan).toBeLessThan(-1_000_00); // interest again
+    const paid = await order({ as }, 'repayAbsenceLoan', { amount: 400_00 });
+    expect([paid.status, paid.body.wouldRefuse]).toEqual([200, null]);
+    expect((await tick()).rejected).toEqual([]);
+  });
+
+  it('is carried out in the order of the realm, whoever pressed first', () => {
+    const o = (seq: number, companyId: string, source: 'system' | 'player') => ({ seq, companyId, source }) as Parameters<typeof inTurn>[0][number];
+    const turns = (list: ReturnType<typeof o>[]): string[] => inTurn(list, ['c1', 'c5', 'c9'], 4).map((x) => `${x.source} ${x.companyId}`);
+    expect(turns([o(1, 'c9', 'system'), o(2, 'c1', 'system'), o(3, 'c9', 'player'), o(4, 'c5', 'system')])).toEqual(['system c1', 'system c5', 'system c9', 'player c9']);
+    expect(turns([o(1, 'c5', 'system'), o(2, 'c9', 'system'), o(3, 'c9', 'player'), o(4, 'c1', 'system')])).toEqual(['system c1', 'system c5', 'system c9', 'player c9']);
   });
 
   it('counts from the first week it can, for an account nobody has written down', async () => {
@@ -536,13 +655,10 @@ describe('a frozen company, in the engine', () => {
     expect(JSON.stringify(E.packState(back))).toBe(JSON.stringify(E.packState(s)));
   });
 
-  it('is refused for computer players, twice, with debts, and with others in it', () => {
+  it('is refused for computer players, and twice', () => {
     const s = running(), id = E.keyOf(s);
     expect(E.freezeCompany(s, E.keyOf(s.rivals!.find((c) => c.ai)!))).toMatch(/player/);
     expect(E.wakeCompany(s, id)).toMatch(/not frozen/);
-    E.post(s.ledger, { cash: 1_00, revolver: -1_00 }, s.cf, 'financing');
-    expect(E.freezeCompany(s, id)).toMatch(/debts/);
-    E.post(s.ledger, { cash: -1_00, revolver: 1_00 }, s.cf, 'financing');
     expect(E.freezeCompany(s, id)).toBeNull();
     expect(E.freezeCompany(s, id)).toMatch(/already/);
   });

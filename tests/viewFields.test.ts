@@ -19,6 +19,7 @@ import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import type { PreviewName, PreviewResults } from '../src/shared/api.ts';
 import { companyStatements, companyView, playerView, publicView } from '../src/server/views/index.ts';
+import { byName, pair, week } from './freezeWorld.ts';
 import { at, fresh, KINDS, QUIET } from './orderCases.ts';
 
 const small = (): GameState => fresh({ args: () => [] });
@@ -459,6 +460,23 @@ describe('what is ours alone', () => {
       // Their own part has none of our buildings, land or goods in it.
       expect([theirs.facilities, theirs.land.holdings, theirs.founder.closed]).toEqual([[], [], 0]);
     }
+  });
+  it('nor is what a freeze did to a company, while it stands still or in its first week back', () => {
+    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan'];
+    const check = (details: boolean) => {
+      const { me: his, ...rest } = playerView(ben), { me: hers, ...same } = playerView(ann), seen = names([rest, companyStatements(E.worldOf(w), ben, E.keyOf(ann))]);
+      expect(rest).toEqual(same);
+      for (const k of gone) expect(seen.has(k), k).toBe(false);
+      for (const k of gone.slice(2)) { expect(k in hers.company, k).toBe(details); expect(k in his.company, k).toBe(false); }
+      expect([his.company.frozen, his.company.rejoining]).toEqual([false, null]);
+    };
+    check(false);
+    expect(E.freezeCompany(E.worldOf(w), E.keyOf(ann))).toBeNull();
+    expect(playerView(ann).me.company.frozen).toBe(true);
+    check(true);
+    week(w, 3); check(true);
+    expect(E.wakeCompany(E.worldOf(w), E.keyOf(ann))).toBeNull();
+    week(w); check(true);
   });
   it('does not change for others when it changes for us', () => {
     const view = (change: (me: GameState) => void): string => {

@@ -18,6 +18,8 @@ import { catalogOf } from '../catalog.ts';
 import { claimCompany, joinAccount, nameReserved, opensAt } from '../join.ts';
 import { rejoin } from '../rejoin.ts';
 import { resolveHandles } from '../orders/handles.ts';
+import { heldTo } from '../orders/settings.ts';
+import type { Held } from '../orders/settings.ts';
 import { orderType, ORDER_TYPES, readArgs } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { tradeNow } from '../orders/trade.ts';
@@ -69,7 +71,7 @@ export type OrderRow = ReturnType<typeof orderView>;
 export interface OrdersAnswer { orders: OrderRow[] }
 /** The engine's sentence on why an order would be refused as things stand. */
 export interface WouldRefuse { code: 'order_refused' | 'order_failed'; text: string }
-export interface OrderAnswer { order: OrderRow; appliesNextWeek: boolean; wouldRefuse: WouldRefuse | null; message?: string }
+export interface OrderAnswer { order: OrderRow; appliesNextWeek: boolean; wouldRefuse: WouldRefuse | null; /** The numbers of a setting that the server holds to a limit instead of refusing them, and what they become. */ held: Held[]; message?: string }
 export interface ClockAnswer { week: number; /** `closed`: the cutoff has passed and resolving has not begun. */ status: 'held' | 'open' | 'closed' | 'resolving'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
 /** What anybody may know of the game before signing in. Without a world, all about it is null and no companies are counted. */
 export interface InfoAnswer {
@@ -391,13 +393,14 @@ export function createApp(opts: AppOptions): Hono<Vars> {
 
     if (orderType(name, registry)?.when === 'immediate') {
       count(c.get('asker').accountId, 'trade');
-      return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false, wouldRefuse: null });
+      return c.json<OrderAnswer>({ order: orderView(taken(await tradeNow(db, order, now, registry))), appliesNextWeek: false, wouldRefuse: null, held: [] });
     }
     const done = taken(await submitOrder(db, order, now?.(), registry)), w = await week(), later = done.status === 'queued' && done.forTick > w.number;
+    // Orders are taken all the time, also while the week is resolved and while it is held. `submitOrder` refuses those of a frozen company until its player rejoins.
     // A look ahead and no more: the order waits whatever this says, because the world may be different when the week is resolved.
-    const no = done.status === 'queued' ? (await worlds.mine(order.companyId))?.staged.refused.find((r) => r.seq === done.seq) : undefined;
+    const staged = done.status === 'queued' ? (await worlds.mine(order.companyId))?.staged : undefined, no = staged?.refused.find((r) => r.seq === done.seq), set = staged?.settings.find((x) => x.order === done.seq);
     const wouldRefuse: WouldRefuse | null = no ? { code: no.error === THREW ? 'order_failed' : 'order_refused', text: no.error } : null;
-    return c.json<OrderAnswer>({ order: orderView(done), appliesNextWeek: later, wouldRefuse, ...(later ? { message: `Orders for week ${w.number} have closed. This one applies next week, in week ${done.forTick}` } : {}) });
+    return c.json<OrderAnswer>({ order: orderView(done), appliesNextWeek: later, wouldRefuse, held: set ? heldTo(done.args, set.values) : [], ...(later ? { message: `Orders for week ${w.number} have closed. This one applies next week, in week ${done.forTick}` } : {}) });
   });
 
   app.post('/preview', signedIn('read'), limitBody, async (c) => {

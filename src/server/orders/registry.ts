@@ -6,6 +6,7 @@
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
+import { plainWords } from '../words.ts';
 import type { ArgsOf } from './args.ts';
 import type { Kind } from './handles.ts';
 
@@ -188,21 +189,25 @@ export function argList(type: Pick<OrderType, 'args'>, args: Args): unknown[] {
   });
 }
 
+/** The arguments that say what a setting is of, or null for an order that does something. `prospect` with `auto` is a switch; without it, it orders a search. */
+export const settingOf = (name: string, type: OrderType, args: Args): readonly string[] | null => type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
 /**
  * The setting an order is for, as text, or null for an order that does something. What can be left out of a setting
  * then stays as it is, so the fields that are given are part of it: an order for the staff does not replace one for the pay.
  * The credit a purchase may use is no setting, so it is never part of it.
  */
 export function replaceKey(name: string, type: OrderType, args: Args): string | null {
-  // `prospect` with `auto` is a switch; without it, it orders a search.
-  const of = type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
+  const of = settingOf(name, type, args);
   if (!of) return null;
   const fields = type.args.flatMap((a) => (Array.isArray(a) ? a.map((f) => plain(typeof f === 'string' ? f : f.name)) : typeof a === 'string' && a.endsWith('?') ? [plain(a)] : [])).filter((f) => f !== 'credit' && args[f] !== undefined);
   return JSON.stringify([name, ...of.map((a) => args[a]), ...fields]);
 }
 
 /** Does what an order of this type says. The company's world may be half changed when it throws. */
-export const carryOut = (type: OrderType, c: GameState, args: Args): string | null => (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+export function carryOut(type: OrderType, c: GameState, args: Args): string | null {
+  const refusal = (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+  return refusal === null ? null : plainWords(refusal);
+}
 
 /** Carries out a queued order on its company: null, or a sentence on why it was refused. If it throws, the company's world may be half changed and must be thrown away. */
 export function applyOrder(c: GameState | undefined, order: { type: string; args: Args }, registry: Registry = ORDER_TYPES): string | null {

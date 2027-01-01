@@ -28,7 +28,7 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
     }
     const mine = await reader.mine(companyId);
     if (!mine) return null;
-    const content: MePage = { view: playerView(mine.published, mine.staged.company, mine.rejoining), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
+    const content: MePage = { view: playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
     const page = { mark: mine.mark, tick: content.view.tick, ...pageOf(content) };
     pages.delete(companyId); pages.set(companyId, page);
     if (pages.size > maxPages) pages.delete(pages.keys().next().value!);

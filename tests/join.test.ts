@@ -495,6 +495,22 @@ describe('staying away', () => {
     expect((await tick()).absent.frozen).toEqual([companyId]);
   });
 
+  it('shows after rejoining what waits beside what is in force, and a loan paid back as done', async () => {
+    const { as } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
+    const preview = async (body: unknown) => (await ask('POST', '/preview', { as, body })) as { status: number; body: any };
+    const before = await me(as), owed = before.company.govLoan.balance;
+    for (const body of [{ preview: 'debt', args: { kind: 'repayAbsenceLoan', amount: 100_00 } }, { order: 'repayAbsenceLoan', args: { amount: 100_00 } }, { preview: 'build', args: { recipe: 'F18' } }]) expect((await preview(body)).status).toBe(200);
+    await rejoin(as);
+    const named = await order({ as }, 'renameCompany', { name: 'Back Again' }), paid = await order({ as }, 'repayAbsenceLoan', { amount: 100_00 });
+    expect([named, paid].map((x) => [x.status, x.body.wouldRefuse, x.body.held])).toEqual([[200, null, []], [200, null, []]]);
+    const after = await me(as);
+    expect(after.company.name).toBe('Ann & Co');
+    expect(after.waiting).toMatchObject([{ order: named.body.order.id, name: 'renameCompany', values: { name: 'Back Again' } }]);
+    expect(after.waiting).toHaveLength(1); // paying is no setting: like every order that does something it shows as carried out
+    expect(after.funding.borrowed.find((b: { kind: string }) => b.kind === 'absenceLoan').owed).toBe(owed - 100_00);
+    expect((await tick()).rejected).toEqual([]);
+  });
+
   it('counts from the return when the player is not seen again after it', async () => {
     const { as } = await frozen();
     await rejoin(as);

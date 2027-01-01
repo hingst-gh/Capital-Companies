@@ -27,12 +27,18 @@ export function fundamental(id: ProductId, tick: number): number {
   return RECIPES[id].referenceUnitPriceCents * (1 + K.macroAmplitude * t.cyclicality * macroWave(tick));
 }
 
+/**
+ * True when a computer-run company has a building that makes this, whether it has any on offer this week or not. The realm's list of makers
+ * is drawn up as its first week closes. Until then their buildings are looked through, so week 0 says what week 1 will.
+ */
+export function madeByComputers(s: GameState, id: ProductId): boolean {
+  return s.realmMakers ? !!s.realmMakers[id] : computersOf(worldOf(s)).some((c) => c.facilities.some((f) => f.recipe === id));
+}
 /** True for a business good that can be shipped in and that no computer-run company in a realm that has them makes. A service cannot be imported. */
 export function soldAgainstImports(s: GameState, id: ProductId): boolean {
   // Computer-run companies do not ask the premium themselves.
   if (s.ai || isConsumerProduct(id) || !RECIPES[id].storable || !hasComputers(worldOf(s))) return false;
-  // A realm's list of makers is drawn up as its first week closes. Until then their buildings are looked through, so week 0 says what week 1 will.
-  return s.realmMakers ? !s.realmMakers[id] : !computersOf(worldOf(s)).some((c) => c.facilities.some((f) => f.recipe === id));
+  return !madeByComputers(s, id);
 }
 /**
  * What a maker's ask is multiplied by: a good sold against imports fetches the import-parity premium over the going price.

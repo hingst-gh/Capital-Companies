@@ -400,9 +400,11 @@ function absenceView(c: GameState, /** The week it runs in next, or would if its
     resumesInWeek: num(a.back === undefined ? next : a.back + 1),
     findsReleased: num(a.finds),
     debtsReplaced: { total: sum(a.replaced), items: a.replaced.map((d) => pick(d, 'kind', 'amount', 'rate')) },
-    /** What the founder's own cash paid of these debts at the freeze, and the entry tax it paid on top, if any. The loan covers the rest. */
+    /** What the company's own cash paid of these debts at the freeze, before its founder's did. */
+    paidFromCompany: num(a.company?.toDebts ?? 0),
+    /** What the founder's own cash paid of them then, and the entry tax it paid on top, if any. The loan covers the rest. */
     paidFromPersonal: num(a.personal?.toDebts ?? 0), ...(a.personal?.entryTax ? { entryTaxPaid: num(a.personal.entryTax) } : {}),
-    /** What its freight lanes and its ports and airfields cost beyond the company's cash, and its taxes. */
+    /** What its freight lanes and its ports and airfields cost beyond the cash the company could spend, and its taxes. */
     paidWhileAway: { total: num(a.paid.lanes + a.paid.terminals + a.paid.tax), ...pick(a.paid, 'lanes', 'terminals', 'tax') },
     /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
     holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },

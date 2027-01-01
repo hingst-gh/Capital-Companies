@@ -17,7 +17,7 @@ import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from 
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
 import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
-import { makerPremium, priceIn, priceOf, qualityMult, soldAgainstImports } from './market.ts';
+import { madeByComputers, makerPremium, priceIn, priceOf, qualityMult, soldAgainstImports } from './market.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { distanceDiscount, inboundFreight } from './freight.ts';
 import { industryRelief, laborSkill, spanFactors } from './skills.ts';
@@ -565,8 +565,7 @@ function fillsSlowly(s: GameState, id: ProductId): boolean {
   if (s.ai || RECIPES[id].storable || isStore(id)) return false;
   if (sellsLocally(id)) return true;
   // Freight (M28) is also handed a share of the realm's traffic, and the outside book takes a service at once where no computer-run company makes it or nobody uses it.
-  const made = s.realmMakers ? !!s.realmMakers[id] : computersOf(worldOf(s)).some((c) => c.facilities.some((f) => f.recipe === id));
-  return id !== 'M28' && made && (!s.realmNeeds || (s.realmNeeds[id] ?? 0) > 0);
+  return id !== 'M28' && madeByComputers(s, id) && (!s.realmNeeds || (s.realmNeeds[id] ?? 0) > 0);
 }
 /**
  * Milli-units a week our sites of a service could do and have no customers for: idle hours and unsold work. A service sold to households
@@ -608,7 +607,7 @@ export function naturalQuality(recipe: ProductId): number {
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
 }
 /** What a computer-run maker's quality is worth over the going price, which is for standard quality. Same rule as `costPrice` in the rivals module. */
-function makerMult(id: ProductId): number {
+export function makerMult(id: ProductId): number {
   return RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, Math.max(0, naturalQuality(id) - rivalQualityGap(id)));
 }
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure } = {}): Estimate {

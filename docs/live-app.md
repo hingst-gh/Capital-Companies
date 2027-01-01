@@ -132,7 +132,7 @@ session, and a line on the Brief opens it again. After the press the view has `c
 without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
-- `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
+- `paidWhileAway` is what the government lent for lanes, ports and airfields, and for taxes, beyond the cash the company could spend. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
@@ -142,7 +142,7 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - FUNDING's table says "interest + profit share" and, under Left, "no end date". The opened row gives the terms in full (`loanTerms` in `frozen.ts`), from the row alone. REPAY EARLY there is `AbsenceLoanWindow`: the preview
   `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
 - `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
-  lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
+  lent the rest. Twelve weeks of running costs stay in the company. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
   the row would then say so.
 
 **Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but

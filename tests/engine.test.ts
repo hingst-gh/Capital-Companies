@@ -15,7 +15,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { holdingsOf, keyOf, qualityMult } from '../src/engine/index.ts';
 import { LAND, landRef } from '../src/data/land.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { adminRateAt, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, setStockAuto, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { adminRateAt, goodMarginQuote, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, setStockAuto, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { setMachineLimits, setReplaceBelow, replaceMachines, tradeInValue, importUnitPrice, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -1226,6 +1226,36 @@ describe('retail stores', () => {
     expect(high).toBeGreaterThan(0);
     expect(high).toBeLessThan(fair * 0.6);
     expect(highElite).toBeGreaterThan(high);
+  }, 120_000);
+
+  it('previews a store by what its goods cost over the years, not by a week in which their makers have none left', () => {
+    const s = newWorld(3);
+    advance(s, 60);
+    // Two companies make T8, and this week the import desk alone has any.
+    expect(s.realmMakers!.T8).toBe(true);
+    expect(inputOffers(s, 'T8', 0).filter((o) => o.left > 0).map((o) => o.kind)).toEqual(['import']);
+    const best = (id: ProductId) => estimateOf(s, id, 1, 100, true, 0, bestCityFor(s, id));
+    const then = best('C5');
+    expect(then.roic).toBeGreaterThan(0); expect(best('C7').roic).toBeGreaterThan(0);
+    advance(s, 36);
+    expect(inputOffers(s, 'T8', 0).find((o) => o.left > 0)!.kind).toBe('company');
+    expect(Math.abs(then.weeklyRevenue / best('C5').weeklyRevenue - 1)).toBeLessThan(0.15);
+  }, 120_000);
+
+  it('counts a good that could only be sold at a loss for nothing in a store\'s preview, as no store sells below cost', () => {
+    const s = newWorld(3), g = 'T8' as const;
+    advance(s, 60);
+    const going = shelfGoing(s, g), made = goodMarginQuote(s, g, 0)!;
+    // A maker's goods leave about the usual markup.
+    expect(made / going).toBeGreaterThan(0.2); expect(made / going).toBeLessThan(0.35);
+    // The same week with nobody making it, and the exchange sold out: all there is comes from the import desk, poor and dear.
+    const bare: GameState = { ...s, realmMakers: { ...s.realmMakers, [g]: undefined }, flows: { ...s.flows, [g]: { ...s.flows[g]!, bought: 1e12, direct: 0 } } };
+    const o = inputOffers(bare, g, 0).find((x) => x.left > 0)!, cost = o.unit + o.freight;
+    expect(o.kind).toBe('import'); expect(going * qualityMult(g, o.quality)).toBeLessThan(cost);
+    expect(goodMarginQuote(bare, g, 0)).toBe(0);
+    expect(shelfUnitPrice({ ...bare, inv: { ...bare.inv, [g]: { qty: 1000, cost, quality: o.quality } } }, g)).toBe(Math.round(cost));
+    // With imports off too it can be had from nobody.
+    expect(goodMarginQuote({ ...bare, policy: { ...bare.policy, [g]: { ...policyOf(s, g), allowImport: false } } }, g, 0)).toBeNull();
   }, 120_000);
 
   it('makes selling direct dearer for a maker than a store\'s margin, so stores carry most goods', () => {

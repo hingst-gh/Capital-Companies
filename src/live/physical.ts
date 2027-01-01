@@ -97,8 +97,9 @@ export function upgradeLines(p: OrderEffect | null, f: Site, id: string, out: st
     out && { note: `${upgradeName(out)} goes.`, text: 'It stops working at once, and what it cost is written off.' }, !out && you('The building stays open meanwhile.'),
   );
 }
-export const removeLines = (id: string): Item[] => list(
-  upgradeOf(id) && you(upgradeOf(id)!.blurb), row('It stops working', 'at once'), row('Its slot is free after', weeks(rules()?.buildings.featureWeeks)), row('You get for it', usd(0)), { note: 'What it cost is written off.', text: 'That is a loss on the books, not cash.' },
+/** `p` is what the order does to the money: cash and debt stay, and the credit line can shrink with what the building is worth. */
+export const removeLines = (p: OrderEffect | null, id: string): Item[] => list(
+  upgradeOf(id) && you(upgradeOf(id)!.blurb), row('You get for it', usd(0), { kind: 'b' }), ...moneyRows(p, 0), row('It stops working', 'at once'), row('Its slot is free after', weeks(rules()?.buildings.featureWeeks)), { note: 'What it cost is written off.', text: 'That is a loss on the books, not cash.' },
 );
 /** `part`: how many of a block are sold, or null for all there is. */
 export function divestLines(p: OrderEffect | null, f: Site, part: number | null): Item[] {

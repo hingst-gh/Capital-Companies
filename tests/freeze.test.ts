@@ -61,8 +61,8 @@ describe('the loan', () => {
       expect(owed(s)).toBe(first + paid);
     }
     expect(s.gov!.absence!.interest).toBe(0);
-    expect(s.absence!.paid.services).toBeGreaterThan(0);
-    expect(s.absence!.paid.services + s.absence!.paid.tax).toBe(paid);
+    expect(s.absence!.paid.terminals).toBeGreaterThan(0);
+    expect(s.absence!.paid.lanes + s.absence!.paid.terminals + s.absence!.paid.tax).toBe(paid);
     expect(s.ledger.taxesDuePriorYear).toBe(0);
     expect(s.credit!.grade).not.toBe(7);
   });
@@ -251,6 +251,20 @@ describe('standing still', () => {
     expect(E.restWeeks(s)).toBe(40);
     expect(E.weeksOnBooks(s)).toBe(s.tick - 40);
   });
+  it('lets wages follow the jobs of a company that is back over four weeks, and its people work from the first', () => {
+    const { s, ben } = fresh(), f = ben.facilities[0];
+    expect(E.backShare(ben)).toBe(1);
+    freeze(s, ben); week(s, 3); wake(s, ben);
+    expect([0, 1, 2, 3, 4].map(() => { const x = E.backShare(ben); week(s); return x; })).toEqual([0.25, 0.5, 0.75, 1, 1]);
+    // With a crew that the city feels.
+    const now = E.cloneWorld(s), ben2 = byName(now, 'Ben'), at = f.city ?? 0, shop = ben2.facilities.find((x) => x.recipe === 'F18')!;
+    shop.count = 300;
+    shop.machines &&= [{ ...(shop.machines[0] ?? { n: 1, q: 50 }), n: 3000 } as never];
+    const seen = [0, 1, 2, 3, 10].map((n) => { ben2.rests!.at(-1)!.to = ben2.tick - n; E.refreshEconomy(now, false); return { wage: now.econ![at].wage.reduce((a, x) => a + x, 0), jobs: now.econ![at].companyJobs.join() }; });
+    expect(seen.map((x) => x.jobs)).toEqual(Array(5).fill(seen[0].jobs));
+    for (const n of [1, 2, 3]) expect(seen[n].wage).toBeGreaterThan(seen[n - 1].wage);
+    expect(seen[4].wage).toBe(seen[3].wage);
+  });
   it('leaves its land out of the realm\'s until it goes on', () => {
     const { s, ben } = fresh(), id = ben.facilities[0].land!.district, city = ben.facilities[0].city ?? 0, used = (): number => E.districtOf(s, city, id)!.used;
     const was = used(), his = E.ownUnits(ben, city, id);
@@ -281,11 +295,13 @@ describe('two at once, records and saves', () => {
     freeze(s); week(s);
     const events = recordTick(s).events.filter((e) => e.kind === 'advance');
     expect(events).toContainEqual({ kind: 'advance', tick: s.tick, company: 'c1', why: 'debts', amount: s.absence!.replaced.reduce((a, d) => a + d.amount, 0) });
-    expect(events.some((e) => e.kind === 'advance' && e.why === 'services')).toBe(true);
+    expect(events.some((e) => e.kind === 'advance' && e.why === 'terminals')).toBe(true);
     const v = meView(s).absence!;
     expect(v).toMatchObject({ frozenSinceWeek: s.tick, resumesInWeek: s.tick + 1, govLoan: { balance: owed(s), firstPaymentWeek: s.tick + 5 } });
-    expect(v.debtsReplaced.total + v.paidWhileAway.total).toBe(owed(s));
+    expect(v.debtsReplaced.total! + v.paidWhileAway.total!).toBe(owed(s));
     expect(v.holdingsSold.personal.items).toHaveLength(3);
+    expect([Object.keys(v), Object.keys(v.paidWhileAway), Object.keys(v.govLoan!), Object.keys(v.holdingsSold.personal.items[0]), Object.keys(v.debtsReplaced.items[0])].map((k) => k.sort().join(' '))).toEqual([
+      'debtsReplaced findsReleased frozenSinceWeek govLoan holdingsSold paidWhileAway resumesInWeek', 'lanes tax terminals total', 'balance firstPaymentWeek rate weeklyPayment', 'companyId kind name price proceeds units', 'amount kind rate']);
     wake(s);
     const back = s.tick;
     week(s);

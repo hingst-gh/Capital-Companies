@@ -25,6 +25,7 @@ import { crewKept, crewOf, staffPctOf } from './company.ts';
 import { keyOf } from './credit.ts';
 import { humansOf, runningOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
+import { backShare } from './statements.ts';
 
 type Tier3 = [number, number, number];
 
@@ -196,7 +197,10 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     const all = runningOf(s);
     const mine = all.flatMap((c) => c.facilities.filter((f) => (f.city ?? 0) === city.id));
     const playerWant: Tier3 = [0, 0, 0];
+    // The jobs of companies that have just come back from an absence, as far as wages do not follow them yet.
+    const fresh: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
+    for (const c of all) { const part = 1 - backShare(c); if (part > 0) for (const f of c.facilities) if ((f.city ?? 0) === city.id) fresh[T[f.recipe].wageTier - 1] += part * wantedJobs(f); }
     const people = humansOf(s).filter((c) => !c.frozen), theirs = new Set(people.map(keyOf));
     for (const f of people.flatMap((c) => c.facilities)) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
     // Ports and airfields that companies run hire general labor.
@@ -236,8 +240,10 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       return want > 0 ? old + K.basketGapBlend * (missed / want - old) : old;
     }) as Tier3;
     (s.basketGap ??= [])[city.id] = basketGap;
+    /** Employees hired from a tier for those jobs. */
+    const unheard = (j: number): number => fresh.reduce((a, n, k) => a + (n > 0 ? (n * got[k][j]) / want[k] : 0), 0);
     const wage = city.people.map((p, k) => {
-      const employed = p > 0 ? (gov[k] + other[k] + taken[k]) / p : neutral;
+      const employed = p > 0 ? (gov[k] + other[k] + taken[k] - unheard(k)) / p : neutral;
       const over = employed - neutral;
       const scarce = K.wageScarcity * Math.pow(Math.max(0, over / (1 - neutral)), K.wageScarcityPower);
       return Math.round(K.weeklyWage[(k + 1) as 1 | 2 | 3] * city.wageIndex * (1 + K.wageTightness * over + scarce) * (1 + K.wageBasketSens[k] * Math.max(0, basketGap[k] - K.basketGapNormal)));

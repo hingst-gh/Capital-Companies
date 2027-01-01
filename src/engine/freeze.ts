@@ -1,5 +1,5 @@
 /**
- * Freezing the company of a player who stays away, and waking it when they are back. The server decides when; only it may call these.
+ * Freezing the company of a player who stays away, and waking it when they rejoin. The server decides when; only it may call these.
  *
  * At the freeze the government lends the company what it takes to pay off every debt it has, so that nobody waits for money of a player
  * who is not there, and the company owes only the government. At the start of the first frozen week the government buys what the founder
@@ -14,6 +14,7 @@
  */
 import { K } from '../data/constants.ts';
 import { F, revolverSpread } from '../data/finance.ts';
+import { TRANSPORT } from '../data/transport.ts';
 import { clearArrears, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent } from './absence.ts';
 import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
 import { bondsIssuedBy, companyOf, payHolders, portfolioOf, settleDues } from './bonds.ts';
@@ -31,6 +32,7 @@ import type { GameState } from './state.ts';
 import { beginRest, endRest } from './statements.ts';
 import { surveyStep } from './survey.ts';
 import { chargeTerminals } from './terminals.ts';
+import { lanesOf } from './carriers.ts';
 import type { CarrierRun } from './carriers.ts';
 
 type Result = string | null;
@@ -40,7 +42,7 @@ export const freezeRefusal = (c: GameState): string | null => c.ai ? 'Only a pla
 
 /** Starts the record of an absence. */
 export function beginAbsence(c: GameState): AbsenceRecord {
-  return (c.absence = { since: c.tick, finds: 0, paid: { services: 0, tax: 0, other: 0 }, replaced: [] });
+  return (c.absence = { since: c.tick, finds: 0, paid: { lanes: 0, terminals: 0, tax: 0 }, replaced: [] });
 }
 /** Every debt the company has, at the rate it stands at. Interest on a bond that is not paid yet is a debt of its own, without a rate. */
 export function debtsToReplace(c: GameState): ReplacedDebt[] {
@@ -182,10 +184,18 @@ export function standStill(c: GameState): StillRun {
   delete c.early; delete c.haulPlan; delete c.hauled;
   return { c, pool: new Map(), revenue: e?.revenue ?? 0, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0) };
 }
+/** Lends what a week of its lanes and terminals cost beyond the company's cash, told apart by what each of the two cost in that week. */
+function lendServices(c: GameState, short: number, tick: number): void {
+  const lanes = lanesOf(c).reduce((a, x) => a + Math.round((c.laneFees?.[x.id] ?? 0) * (TRANSPORT.lanes[x.mode].runningShare + K.sgaRevenueShare)), 0);
+  const terminals = terminalsOf(c).reduce((a, t) => a + (t.last ? t.last.upkeep + t.last.wages + t.last.rent + Math.round(t.last.fee * K.sgaRevenueShare) : 0), 0);
+  const part = lanes ? Math.floor((short * lanes) / (lanes + terminals)) : 0;
+  lendToAbsent(c, 'lanes', part, tick);
+  lendToAbsent(c, 'terminals', short - part, tick);
+}
 /** The rest of a frozen company's week, after the freight is settled, in place of everything the tick does with the others. */
 export function frozenWeek(run: StillRun, tick: number): void {
   const c = run.c, l = c.ledger;
-  c.exceptions = [{ level: 'info', role: 'COO', text: 'The company is frozen', note: 'You were away for a long time, so it stands still. It goes on with the week after you come back.' }];
+  c.exceptions = [{ level: 'info', role: 'COO', text: 'The company is frozen', note: 'You were away for a long time, so it stands still. Rejoin the world, and it goes on with the next week.' }];
   const w = worldOf(c), listed = w.nextListedId ?? 1;
   surveyStep(c);
   if (c.absence) c.absence.finds += (w.nextListedId ?? 1) - listed;
@@ -198,7 +208,7 @@ export function frozenWeek(run: StillRun, tick: number): void {
   if (sga) post(l, { sga, cash: -sga }, c.cf, 'operating');
   chargeTerminals(c);
   chargeTerminalLand(c);
-  if (l.cash < 0) lendToAbsent(c, 'services', -l.cash, tick);
+  if (l.cash < 0) lendServices(c, -l.cash, tick);
   accrueIncomeTax(c, run.pretaxBefore);
   c.tick = tick;
   closeTaxYear(c, tick);

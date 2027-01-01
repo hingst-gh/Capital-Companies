@@ -126,7 +126,7 @@ export function blocked(s: LiveState, now: number): string | null {
   const frozen = s.view.me.company.frozen, stage = stageOf(s.clock, now + s.offset);
   if (stage === 'held') return 'The game is paused while a problem is fixed. Settings can be changed again when the week is out.';
   if (stage === 'resolving') return 'The week is being resolved. Settings can be changed again in a moment.';
-  return frozen ? `The company stands still because you were away. It goes on with ${frozen.wakesInWeek === null ? 'the coming week' : `week ${frozen.wakesInWeek}`}, and its settings can be changed after that.` : null;
+  return frozen && !s.view.me.company.rejoining ? 'The company stands still because you were away. Rejoin the world first, then its settings can be changed.' : null;
 }
 /** What to know before changing something, when nothing keeps the player from it. */
 export const lateNote = (s: LiveState, now: number): string | null => (s.clock && stageOf(s.clock, now + s.offset) === 'closed' ? `Orders for week ${s.clock.week} have closed. What you change now counts from the week after.` : null);

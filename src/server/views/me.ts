@@ -273,15 +273,15 @@ function absenceView(c: GameState) {
   const wait = loan ? (c.frozen ? K.absenceGraceTicks : loan.graceLeft) + 1 : 0, due = loan && E.loanWeek(owed, { ...loan, ticksLeft: c.frozen ? K.absenceLoanTicks : loan.ticksLeft });
   return {
     frozenSinceWeek: num(a.since + 1),
-    /** The week the company runs in again, or did: it is over at `resolvesAt` of that week on the clock. */
+    /** The week the company runs in again, or did. While it stands still: if the player rejoins for the coming week. */
     resumesInWeek: num((a.back ?? c.tick) + 1),
     findsReleased: num(a.finds),
     debtsReplaced: { total: sum(a.replaced), items: a.replaced.map((d) => pick(d, 'kind', 'amount', 'rate')) },
-    /** `services`: what its freight lanes, ports and airfields cost beyond the company's cash. */
-    paidWhileAway: { total: num(a.paid.services + a.paid.tax + a.paid.other), ...pick(a.paid, 'services', 'tax', 'other') },
+    /** What its freight lanes and its ports and airfields cost beyond the company's cash, and its taxes. */
+    paidWhileAway: { total: num(a.paid.lanes + a.paid.terminals + a.paid.tax), ...pick(a.paid, 'lanes', 'terminals', 'tax') },
     /** What the government bought of the founder and of the company. `units` are thousandths of a share, or cents of a bond's face. */
     holdingsSold: { personal: sold(a.sold?.personal), company: sold(a.sold?.company) },
-    /** `firstPaymentWeek` while the company stands still: if the player is back for the coming week. */
+    /** `firstPaymentWeek` while the company stands still: if the player rejoins for the coming week. */
     govLoan: loan && due ? { balance: num(owed), rate: num(loan.rate), firstPaymentWeek: num(c.tick + wait), weeklyPayment: num(due.interest + due.principal) } : null,
   };
 }
@@ -290,15 +290,17 @@ function absenceView(c: GameState) {
  * A player's own company and purse. `c` may be the copy that `stagedView` gives, with the waiting orders carried out; `published` is then
  * the company as it stands in the published week, which tells what the player already knows.
  */
-export function meView(company: GameState, published: GameState = company) {
+export function meView(company: GameState, published: GameState = company, rejoining: { resumesAt: string | null } | null = null) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
   const load = E.complexity(c);
   return {
     company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c),
-      /** The company stands still because its player was away. Having looked at this, they are back: it goes on with this week. */
-      frozen: published.frozen ? { wakesInWeek: num(published.tick + 1) } : null,
+      /** The company stands still because its player was away, until they rejoin (`POST /rejoin`). */
+      frozen: !!published.frozen,
+      /** They have rejoined: when it goes on, if that is known. */
+      rejoining: published.frozen && rejoining ? { resumesAt: rejoining.resumesAt } : null,
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     absence: absenceView(published),
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),

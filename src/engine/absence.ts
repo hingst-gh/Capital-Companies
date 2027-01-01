@@ -13,7 +13,7 @@ import type { GameState } from './state.ts';
 import { badNumber } from './validate.ts';
 
 /** What the government paid for: the debts a company had when it froze, the lanes and terminals others use, a tax bill, or anything else. */
-export type AdvanceKind = 'debts' | 'services' | 'tax' | 'other';
+export type AdvanceKind = 'debts' | 'lanes' | 'terminals' | 'tax';
 export interface Advance { company: string; why: AdvanceKind; amount: number }
 /** Money in cents, to date. What is owed to it is `lent` + `interest` - `repaid` - `writtenOff`; what it holds cost `bought` - `sold` + `gains`. */
 export interface AbsenceBook {
@@ -51,7 +51,7 @@ export function loanWeek(owed: number, t: { rate: number; ticksLeft: number }): 
 }
 
 export const newAbsenceBook = (): AbsenceBook => ({
-  lent: { debts: 0, services: 0, tax: 0, other: 0 }, interest: 0, repaid: 0, writtenOff: 0, bought: 0, sold: 0, gains: 0, income: 0, shares: {}, bonds: {}, week: { tick: 0, advances: [] },
+  lent: { debts: 0, lanes: 0, terminals: 0, tax: 0 }, interest: 0, repaid: 0, writtenOff: 0, bought: 0, sold: 0, gains: 0, income: 0, shares: {}, bonds: {}, week: { tick: 0, advances: [] },
 });
 /** The government's record of this, made when it is first needed. */
 export function absenceBook(any: GameState): AbsenceBook {

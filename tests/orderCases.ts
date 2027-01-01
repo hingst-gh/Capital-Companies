@@ -77,6 +77,7 @@ function makeWorld(): GameState {
   expect(E.borrow(s, 100_000_00)).toBeNull();
   E.post(s.ledger, { cash: 200_000_00, acquisitionLoan: -200_000_00 }, s.cf, 'financing');
   s.takeoverLoan = { ticksLeft: 100, rate: 0.05 };
+  E.lendToAbsent(s, 'debts', 50_000_00, s.tick, 0.08); // from an absence that is over
   rated(s);
   expect(trouble(E.cloneWorld(s), 6)).toBeNull();
   return s;
@@ -142,7 +143,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   buyShares: plain(QUIET, 100, { confirmTakeover: true, credit: 1000_00 }), sellShares: plain(QUIET, 50),
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
   followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2, { credit: 1000_00 }], listed: true },
-  enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00),
+  enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00), repayAbsenceLoan: plain(1000_00),
   finishNow: [{ args: (s) => [{ kind: 'feature', id: at(s, 'M17').id, feature: 'shipHome' }], prepare: welcome }, { args: (s) => [{ kind: 'building', id: at(s, 'F18').id }], prepare: (s) => { welcome(s); at(s, 'F18').buildTicksLeft = 3; } }],
   sourceNow: [plain({ credit: 1000_00 }), { args: () => [], prepare: (s) => { welcome(s); at(s, 'M17').machineWant = 3; } }],
   wipeAccount: [plain({ confirmName: E.DEFAULT_COMPANY_NAME }), { args: () => [{ confirmName: E.DEFAULT_COMPANY_NAME }], listed: true }],

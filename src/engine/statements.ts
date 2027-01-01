@@ -1,3 +1,4 @@
+import { K } from '../data/constants.ts';
 import { ACCOUNTS, PNL_ACCOUNTS, equity, totalAssets, totalLiabilities } from './ledger.ts';
 import type { Ledger, CashFlows } from './ledger.ts';
 import type { GameState, Snapshot } from './state.ts';
@@ -72,6 +73,11 @@ export function endRest(s: GameState): void {
   s.rests![s.rests!.length - 1] = { from: r.from, to: s.tick, was };
 }
 const lengthOf = (s: GameState, r: Rest): number => (r.to ?? s.tick) - r.from;
+/** How far the realm's wages follow a company's jobs: a part more each week after an absence, so that many returning in one week do not make them jump. */
+export function backShare(s: GameState): number {
+  const back = s.rests?.at(-1)?.to;
+  return back === undefined ? 1 : Math.min(1, (s.tick - back + 1) / K.absencePhaseTicks);
+}
 /** Weeks the company has stood still since its books began. */
 export const restWeeks = (s: GameState): number => (s.rests ?? []).reduce((a, r) => a + lengthOf(s, r), 0);
 /** The same as `trailing`, for the last `ticks` weeks in which the company ran. Weeks it stood still, and what they brought in and cost, are left out. */

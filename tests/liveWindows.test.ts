@@ -310,6 +310,11 @@ describe('the consequences, from the real previews', () => {
     expect(line(items, 'Given up for a bonus, 50%')).toBe(usd(-p.given!)); expect(line(items, 'You take home')).toBe(usd(p.payout)); expect(text(items)).toMatch(/Until orders close you can take it back under Orders; after that it cannot be undone/);
     for (const head of ['Sold', 'Paid first', 'Yours', 'Cash you put into it', 'Kept and new start']) expect(text(items)).toContain(`[${head}]`);
   });
+  it('closing the company lists a government absence loan among what is paid first, only when there is one', () => {
+    const p = serve(rich, preview('reset', { give: 0, weights: { workforce: 1, footprint: 1, vertical: 1 } })) as { owed: { absenceLoan: number } };
+    const none = C.closingLines({ ...p, owed: { ...p.owed, absenceLoan: 0 } } as never, v.me.company.name, 0, 0.9), some = C.closingLines({ ...p, owed: { ...p.owed, absenceLoan: 250_000_00 } } as never, v.me.company.name, 0, 0.9);
+    expect(text(none)).not.toContain('Government absence loan'); expect(line(some, 'Government absence loan')).toBe(usd(-250_000_00));
+  });
   it('tells what an offer to buy back leaves of cash, what of it is kept for tax, and why too little left refuses it', () => {
     const s = E.cloneWorld(listed), f = lv.me.funding, ask = preview('tender', { n: 100_000, premium: 0.2 }), owes = (n: number): void => { E.post(s.ledger, { incomeTax: n, taxesPayable: -n }, s.cf, 'operating'); };
     owes(1_000_00); const p = serve(s, ask), items = C.tenderLines(p, 100_000, f); sound(items); expect(p.refusal).toBeNull(); expect(p.taxOwed).toBeGreaterThanOrEqual(1_000_00);

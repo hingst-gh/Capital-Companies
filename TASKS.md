@@ -13,7 +13,7 @@ Checked against the code on 2027-01-01.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 15, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 16, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -24,7 +24,6 @@ World and economy
 - Power traded between cities, fixed supply contracts, and solar or wind plants.
 - Research and development. Tech Blueprints are an ordinary product.
 - Real machines for computer-run companies, which still pay for upkeep in cash.
-- Two parts of product switching: a "Dedicated line" upgrade, and listing used machines for sale. The rest is built ("Changing what a building makes" below).
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
 Companies and careers

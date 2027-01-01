@@ -94,6 +94,9 @@ export const SETTINGS = {
   direct: (good: string) => plain<boolean>('setDirect', { good }, 'on', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.direct ?? p.direct ?? true); }, { now: (v) => { const p = policy(v, good); return p && (p.direct ?? true); } }),
   directMarkup: (good: string) => plain<number>('setDirect', { good }, 'markup', (v) => { const p = policy(v, good); return p && (p.pendingRetail?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup); }, { now: (v) => { const p = policy(v, good); return p && (p.directMarkup ?? rules()?.selling.directMarkup); } }),
   marketing: (good: string) => plain<number>('setMarketing', { good }, 'weeklyCents', (v) => { const p = policy(v, good); return p && (p.adBudget ?? 0); }),
+  // Whether others can buy what we make, and whether we buy from the import desk
+  sell: (product: string) => plain<boolean>('setSell', { product }, 'sell', (v) => policy(v, product)?.sell),
+  allowImport: (product: string) => plain<boolean>('setAllowImport', { product }, 'allow', (v) => policy(v, product)?.allowImport),
   // The company's money
   autoCredit: () => plain<number | null>('setAutoCredit', {}, 'cents', (v) => v.me.funding.autoCredit.allowed),
 };

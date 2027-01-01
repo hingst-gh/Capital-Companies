@@ -164,6 +164,27 @@ describe('the player\'s own view', () => {
     expect(await name()).toBe('Third');
   });
 
+  it('shares what everybody sees between players, and is right for each of them after a trade and a week', async () => {
+    await start(fresh({ args: () => [] }));
+    const [{ id: other }] = await raw.query<{ id: string }>('insert into game.accounts default values returning id');
+    expect((await ask('POST', '/join', { as: other, body: { name: 'Next Door' } })).status).toBe(200);
+    const right = async (): Promise<string[]> => {
+      const s = await world(), texts: string[] = [];
+      for (const [as, c] of [[me, E.humansOf(s)[0]], [other, E.humansOf(s).find((x) => E.nameOf(x) === 'Next Door')!]] as const) {
+        const page = await ask('GET', '/me', { as });
+        expect(page.body.view).toEqual(plain(playerView(c)));
+        texts.push(JSON.stringify(page.body.view.securities));
+      }
+      expect(texts[0]).toBe(texts[1]);
+      return texts;
+    };
+    const before = await right();
+    expect((await send('sellShares', { key: QUIET, n: 1 })).status).toBe(200);
+    const traded = await right();
+    await tick();
+    expect(new Set([before[0], traded[0], (await right())[0]]).size).toBeGreaterThan(1);
+  });
+
   it('is new when a week is published, though the tick job is another program', async () => {
     const before = await ask('GET', '/me');
     await tick();

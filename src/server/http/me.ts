@@ -1,6 +1,8 @@
 /** Each player's own view, kept ready between requests. Working one out takes the whole world; checking that it still holds takes one small query. */
 import { createHash } from 'node:crypto';
-import { playerView } from '../views/index.ts';
+import { worldOf } from '../../engine/realm.ts';
+import type { World } from '../../engine/realm.ts';
+import { playerView, publicView } from '../views/index.ts';
 import type { PlayerView } from '../views/index.ts';
 import type { Reader } from './reader.ts';
 
@@ -20,6 +22,9 @@ const MAX_PAGES = 200;
 /** Gives a function from a company to its page, or null when the world has no such company. */
 export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: string) => Promise<PlayerPage | null> {
   const pages = new Map<string, PlayerPage & { mark: string }>();
+  /** What everybody sees of a published world, worked out once for all who come for it. Nothing may change such a world, and it goes when the world does. */
+  const shared = new WeakMap<World, ReturnType<typeof publicView>>();
+  const publicOf = (w: World): ReturnType<typeof publicView> => { let v = shared.get(w); if (!v) shared.set(w, v = publicView(w)); return v; };
   return async (companyId) => {
     const had = pages.get(companyId);
     if (had && had.mark === await reader.mark(companyId)) {
@@ -28,7 +33,7 @@ export function mePages(reader: Reader, maxPages = MAX_PAGES): (companyId: strin
     }
     const mine = await reader.mine(companyId);
     if (!mine) return null;
-    const content: MePage = { view: playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
+    const content: MePage = { view: playerView(mine.published, mine.staged.company, mine.rejoining, mine.staged, mine.next, publicOf(worldOf(mine.published))), refused: mine.staged.refused.map(({ seq, type, error }) => ({ id: seq, name: type, reason: error })) };
     const page = { mark: mine.mark, tick: content.view.tick, ...pageOf(content) };
     pages.delete(companyId); pages.set(companyId, page);
     if (pages.size > maxPages) pages.delete(pages.keys().next().value!);

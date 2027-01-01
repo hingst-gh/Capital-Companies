@@ -542,3 +542,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
 - [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone
 - [x] Build preview for a good nobody makes yet: lasting return at the price an entrant will set, and the return while sole maker beside it; week-0 open-field check matches week 1
+
+## Help and tour (`src/help`, `tests/help.test.ts`)
+- [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
+- [x] Tour of the game, offered once and started again from the settings
+- [x] The texts of BRIEF; every other page and window has its key and an introduction
+- [ ] The texts of the other pages (`src/help/README.md` says how)

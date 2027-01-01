@@ -66,7 +66,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
   return (
     <ActionWindow title={buildingName(recipe)} cue={cityName} onClose={onClose} answer={p} pay={{ ...leftAfter(p, m), rate: v.me.funding.rate }} strip={<Strip cells={buildStrip(x)} />} label={`BUILD${x ? ` · ${usd(x.payNow)}` : ''}`}
       order={{ name: 'build', args: { ...args, ...creditOf(p.pay) } }} done={() => { if (machine && equip === 'yes') acts?.equip?.({ recipe, city, want: machine.normal }); done(); }}>
-      <p className="sub" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
+      <p className="sub" data-help-page="window/build" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
       <div className="grp">Where to build</div>
       <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['City', 25], ['Want', 15], ['Made', 15], ['Wage', 15], ['Free', 15], ['ROI', 15]]}>
         {x ? x.cities.map((c) => <Row key={c.city} sel={c.city === city} tap={() => setCity(c.city)} head={{ text: cityOf(v, c.city), sub: x.market.local ? `at ${price(c.price)}` : undefined }} cells={[isStore(recipe) ? '–' : qty(c.demand), qty(c.capacity), money(c.wage), count(c.free), { text: pct(c.roic, 0), tone: returnTone(c.roic) }]} />)

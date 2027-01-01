@@ -29,6 +29,7 @@ import { Rivals } from './Rivals.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { homeDistrict } from '../data/land.ts';
+import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
 // Keeps the game's working title on purpose, so stored games and settings survive the rename.
 const UI_KEY = 'capital-companies-ui-v1';
@@ -163,7 +164,8 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   return (
     <Spending.Provider value={{ toFunding, ask: setBill }}>
     <div className="app">
-      <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
+      <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
+      <HelpLayer app="sandbox" />
       <div className="clock">
         <span className="lbl amber" style={{ width: 34 }}>SBX</span>
         {([[1, '+1W'], [4, '+4W'], [12, '+12W'], [48, '+48W']] as [number, string][]).map(([n, l]) => <button key={n} className={'cbtn' + (n === 1 ? ' on' : '')} onClick={() => step(n)}>{l}</button>)}
@@ -510,7 +512,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
       </table></div>
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
-          <p className="sub" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
+          <p className="sub" data-help-page="window/build" style={{ margin: '0 0 8px' }}>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is {(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
           <div className="lbl">Where to build · tap a city</div>
           {brief && <div className="tw" style={{ margin: '4px 0 6px' }}><table className="t">
             <thead><tr><th scope="col">City</th><th scope="col">Want</th><th scope="col">Made</th><th scope="col">Wage</th><th scope="col">Free</th><th scope="col">ROI</th></tr></thead>
@@ -1188,7 +1190,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
   const TIERS = TIER_NAMES;
   return (
     <div className="body">
-      <div className="pad" style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
+      <div className="pad" data-help-nav style={{ display: 'flex', gap: 4, paddingBottom: 0 }}>
         {(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const).map((v) => <button key={v} className={'btn sm' + (view === v ? ' on' : '')} onClick={() => setView(v)}>{v}</button>)}
       </div>
       {view === 'FREIGHT' && <Freight s={s} act={act} />}
@@ -1218,7 +1220,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
       {view === 'RIVALS' && <Rivals s={s} openCompany={openCompany} />}
       {oc && oe && (
         <Sheet title={oc.name} onClose={() => setCityOpen(null)}>
-          <div className="lbl">Jobs · weekly pay</div>
+          <div className="lbl" data-help-page="window/city">Jobs · weekly pay</div>
           {TIERS.map((t, i) => <div className="kv" key={t}><span>{t}: {oc.people[i].toLocaleString()} people, {Math.round(oe.unemployed[i]).toLocaleString()} free to hire{oe.basketGap ? ` · ${pct(oe.basketGap[i])} of their shopping unmet` : ''}</span><span>{k(oe.wage[i])}</span></div>)}
           <div className="kv"><span>Working for us</span><span>{(oe.playerJobs[0] + oe.playerJobs[1] + oe.playerJobs[2]).toFixed(1)}</span></div>
           <div className="kv"><span>Working for computer-run companies</span><span>{Math.round(rivals.reduce((a, c) => a + staff(c, oc.id), 0)).toLocaleString()}</span></div>
@@ -1250,7 +1252,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
       </>}
       {sel && (
         <Sheet title={RECIPES[sel].name} onClose={() => setSel(null)}>
-          <div className="kv"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
+          <div className="kv" data-help-page="window/product"><span>Market price per {RECIPES[sel].unitLabel}</span><span>{px(E.priceOf(s, sel))}</span></div>
           <div className="kv"><span>Reference price</span><span>{px(RECIPES[sel].referenceUnitPriceCents)}</span></div>
           <div className="kv"><span>{isConsumerProduct(sel) ? 'Households buy, a week' : 'Weekly market volume'}</span><span>{qty(E.sellDepth(s, sel))}</span></div>
           {E.sellsLocally(sel) && <div className="kv"><span>Sold only in the city it is made in</span><span>{(s.cities ?? []).map((c, i) => `${c.name} ${qty(econ[i].demand[sel] ?? 0)}`).join(' · ')}</span></div>}

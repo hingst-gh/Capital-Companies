@@ -31,7 +31,7 @@ const panel = (missing: string): HelpStep => ({ id: 'panel', title: 'About one l
 
 export const FIN: HelpPage[] = [
   { // both apps
-    key: 'fin/IS', title: 'FIN · INCOME STATEMENT', intro: 'What the company sold, what that cost, and the profit that was left.',
+    key: 'fin/IS', title: 'FIN · INCOME STATEMENT', intro: 'What the company sold, what that cost, and the profit that was left. There is something new to read each time a month has closed.',
     steps: [
       REPORT, VERSUS,
       { id: 'roic', title: 'ROIC', at: ['.kpis .kpi:nth-child(1)'],
@@ -90,7 +90,7 @@ export const FIN: HelpPage[] = [
     ],
   },
   { // both apps. The buttons and the details of a chosen row take each other's place, so the steps of one of the two are left out
-    key: 'fin/FUNDING', title: 'FIN · FUNDING', intro: 'How the company gets money from others: loans, bonds and shares. It also shows how far lenders trust it.',
+    key: 'fin/FUNDING', title: 'FIN · FUNDING', intro: 'How the company gets money from others: loans, bonds and shares. It also shows how far lenders trust it. One comes here when cash is short or something large is planned.',
     steps: [
       { id: 'figures', title: 'Rating, rate, room and debt', at: ['.strip'],
         what: 'The credit rating of the company, what its credit line costs in a year, how much of that line is still free, and its debt. The cap is the most debt its rating allows.',
@@ -179,7 +179,7 @@ export const FIN: HelpPage[] = [
     ],
   },
   { // both apps
-    key: 'fin/TAX', title: 'FIN · TAX', intro: 'The tax the company owes, and when it has to be paid. Nothing is taken from your cash until you pay it here.',
+    key: 'fin/TAX', title: 'FIN · TAX', intro: 'The tax the company owes, and when it has to be paid. Nothing is taken from your cash until you pay it here, so it is worth a look on each visit.',
     steps: [
       { id: 'year', title: 'This year', at: ['.kpis .kpi:nth-child(1)'],
         what: 'Tax that has built up since the year began, on profit and on property. Accrued means that it is counted already, but not to be paid yet.',

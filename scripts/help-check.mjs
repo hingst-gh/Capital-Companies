@@ -4,14 +4,15 @@
  * The address is that of `npm run dev` (the sandbox) or `npm run dev:live` (the live app, with a server; see docs/live-app.md). Options:
  *   --full                     the sandbox with a company that has run for two years, instead of a new game. With `--state busy` or `short` the company
  *                              of that name below
- *   --page ops/PRICES          only this page; can be given more than once. `welcome` is the tour
+ *   --page ops/PRICES          only this page; can be given more than once. `welcome` is the tour, `walk` goes from BRIEF through all pages with NEXT
  *   --shots                    a screenshot of every step, not only of the first look at a page
  *   --at ops/BUILD --click S   goes to the page, presses what the selector S finds (again for each --click), and checks the help of what opened
  *   --width 360 --height 640   another screen than 390 x 844
  *   --account <id>             the live app, as this test account instead of a new one
  *   --email a@b.c --log FILE   the live app, signed in by email. FILE is where the output of the server goes, as it writes the code there. The account
  *                              needs a company first: see "Signing in by email" in docs/live-app.md. Without a real address `a@example.com` does
- * It ends with 1 when a step is missing without a text for that, when a box or the page does not fit, or when a tap got through to the game.
+ * It ends with 1 when a page shows a step without its box, when a box or the page does not fit, when a tap got through to the game, or when the walk
+ * takes another way than it should. In the tour it says which steps drew an example, and presses everything in it.
  *   node scripts/help-check.mjs --make-world pglite:<folder> [--state busy|short|away]   makes a live world whose company has five buildings, to start
  *     the server with. `busy` has what is rare instead: every kind of building, empty land, finds, land on the public list, a takeover loan, and works under
  *     way in a founder's first days. `short` has no cash and no finds, and a bond on offer that nobody takes. `away` was frozen for some weeks.
@@ -70,7 +71,7 @@ if (o['make-world']) {
 if (!url || !out) { console.error('Usage: node scripts/help-check.mjs <url> <folder> [--full] [--page KEY] [--shots] [--at KEY --click SELECTOR]'); process.exit(2); }
 
 const { PAGES, WELCOME, pageOf } = await import('../src/help/pages/index.ts');
-const { byTabs } = await import('../src/help/walk.ts');
+const { WALK, byTabs } = await import('../src/help/walk.ts');
 // Playwright is installed for the machine and not for the project.
 const need = createRequire(import.meta.url);
 let chromium;
@@ -110,7 +111,8 @@ const panel = page.locator('.help-panel'), press = (name) => panel.getByRole('bu
 /** What the help shows now, and whether it fits. */
 const state = () => page.evaluate(() => {
   const p = document.querySelector('.help-panel'), b = document.querySelector('.help-box.on'), r = b?.getBoundingClientRect(), q = p?.getBoundingClientRect();
-  return p && { key: p.dataset.page, step: p.dataset.step ?? null, text: p.querySelector('.help-text').textContent, box: r && { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, panel: { top: q.top, bottom: q.bottom }, wide: document.documentElement.scrollWidth > innerWidth || q.right > innerWidth + 1, cut: p.scrollHeight > p.clientHeight + 1 };
+  const ex = document.querySelector('.help-example');
+  return p && { example: ex?.dataset.helpExample ?? null, next: [...p.querySelectorAll('.df button')].map((b) => b.textContent).find((t) => /^NEXT/.test(t)) ?? null, key: p.dataset.page, step: p.dataset.step ?? null, text: p.querySelector('.help-text').textContent, box: r && { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, panel: { top: q.top, bottom: q.bottom }, wide: document.documentElement.scrollWidth > innerWidth || q.right > innerWidth + 1, cut: p.scrollHeight > p.clientHeight + 1 };
 });
 async function goTo(key) {
   if (await page.$('.help-panel')) await press('CLOSE');
@@ -130,22 +132,49 @@ async function walk(name) {
   if (!due.length) console.log('  no steps yet');
   else for (let n = 0; n < 60 && (await panel.getByRole('button', { name: 'NEXT', exact: true }).count()); n++) {
     await press('NEXT');
-    await page.waitForTimeout(due.some((s) => s.go) ? 350 : 120);
+    await page.waitForTimeout(due.some((s) => s.go) ? 400 : 120);
     const s = await state();
     if (s.key !== first.key) { wrong(`the page became ${s.key}`); break; }
     met.add(s.step);
-    console.log(`  ${s.box ? 'found  ' : 'missing'} ${s.step}${s.box ? '' : '   says its "missing" text'}`);
+    console.log(`  ${s.box ? 'found  ' : 'missing'} ${s.step}${s.box ? '' : '   says its "missing" text'}${s.example ? `   with the example "${s.example}"` : ''}`);
+    if (!s.box && !(first.key === 'welcome' && due.find((d) => d.id === s.step)?.missing)) wrong(`${s.step}: no box`);
+    if (s.example && first.key !== 'welcome') wrong(`${s.step}: an example outside the tour`);
+    if (s.example) {
+      await tapAll(s.step, '.help-example button, .help-example tr, .help-example .ctl, .help-example .xrow');
+      const now = await state();
+      if (now.step !== s.step || now.example !== s.example) wrong(`${s.step}: a tap in the example led to ${now.step}`);
+    }
     if (s.box && s.box.bottom > s.panel.top + 1 && s.box.top < s.panel.bottom - 1) wrong(`${s.step}: the panel covers its box`);
     if (s.box && (s.box.left < -1 || s.box.right > size.width + 1 || s.box.top < -1)) wrong(`${s.step}: its box sticks out of the screen`);
     if (s.wide) wrong(`${s.step}: wider than the screen`);
     if (s.cut) console.log(`          ${s.step}: the text has to be scrolled`);
     if (o.shots) await shot(`${name}-${s.step}`);
   }
-  for (const s of due) if (!met.has(s.id)) console.log(`  skipped ${s.id}   nothing found, and no "missing" text`);
+  for (const s of due) if (!met.has(s.id)) console.log(`  skipped ${s.id}   not there`);
+}
+/** From BRIEF to the last page with nothing but NEXT. */
+async function walkOn() {
+  await goTo('brief'); await page.click('.help-btn'); await page.waitForTimeout(150);
+  const way = ['brief'], owned = async () => page.evaluate(() => !!document.querySelector('.body > .tw tr.tap'));
+  let building = false;
+  for (let n = 0; n < 400; n++) {
+    const s = await state();
+    if (s.key === 'ops/SITES') building ||= await owned();
+    if (s.step && !s.box) wrong(`${s.key} ${s.step}: no box`);
+    if (s.example) wrong(`${s.key}: an example outside the tour`);
+    if (!s.next) break;
+    await panel.locator('.df button').filter({ hasText: /^NEXT/ }).click();
+    await page.waitForTimeout(s.next === 'NEXT' ? 60 : 350);
+    const { key } = await state();
+    if (key !== s.key) { way.push(key); if (o.shots) await shot('walk-' + key); }
+  }
+  console.log(`The walk: ${way.join(', ')}`);
+  const due = WALK.filter((k) => k !== 'building' || building);
+  if (way.join() !== due.join()) wrong(`the walk should be ${due.join(', ')}`);
 }
 /** Presses the middle of everything that can be pressed while help is on. Nothing but the help may change. */
-async function tapAll(name) {
-  const before = await page.evaluate(() => { const seen = []; for (const el of document.querySelectorAll('.app button, .app input, .app select, .app tr.tap, .app a, .app summary')) { if (el.closest('[data-help-layer]') || el.matches('.nav button, .subnav button, [data-help-nav] button, .help-btn')) continue; const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = r.width ? document.elementFromPoint(x, y) : null; if (top && (top === el || el.contains(top) || top.contains(el))) seen.push([x, y]); } return seen; });
+async function tapAll(name, what = '.app button, .app input, .app select, .app tr.tap, .app a, .app summary') {
+  const before = await page.evaluate((what) => { const seen = []; for (const el of document.querySelectorAll(what)) { if (el.closest('[data-help-layer]') || el.matches('.nav button, .subnav button, [data-help-nav] button, .help-btn')) continue; const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = r.width ? document.elementFromPoint(x, y) : null; if (top && (top === el || el.contains(top) || top.contains(el))) seen.push([x, y]); } return seen; }, what);
   const look = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.app .body, .app .sheet')].map((b) => b.innerHTML)) + [...document.querySelectorAll('.app input, .app select')].map((i) => i.value).join());
   const was = await look();
   for (const [x, y] of before) { await page.mouse.click(x, y); await page.touchscreen.tap(x, y); }
@@ -168,6 +197,7 @@ if (o.at) {
     if (p !== WELCOME) { await tapAll(p.key); await press('CLOSE'); await page.click('.help-btn'); }
     await walk(p.key);
   }
+  if (!o.page || o.page.includes('walk')) await walkOn();
 }
 await browser.close();
 console.log(problems.length ? `${problems.length} problem${problems.length > 1 ? 's' : ''}` : 'No problems');

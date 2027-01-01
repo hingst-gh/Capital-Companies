@@ -5,11 +5,13 @@ import { Brief } from './Brief.tsx';
 import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
+import { Join } from './door/Join.tsx';
 import { backFromGoogle } from './door/auth.ts';
 import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
 import { Orders } from './Orders.tsx';
 import { WithCompany } from './screens/Company.tsx';
 import { Fin } from './screens/Fin.tsx';
@@ -57,18 +59,15 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
   const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(r.message ? `${r.message}.` : r.order.status === 'queued' ? `Sent. It is carried out when week ${r.order.week} is resolved.` : 'Done.'); };
 
+  const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
   if (offer) return <div className="app"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
   if (s.phase === 'signedOut') return <div className="app"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
-  if (s.phase === 'noCompany') {
+  if (s.phase === 'noCompany' || s.phase === 'joining') {
     return (
-      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
-        <h1>Your account has no company yet</h1>
-        <p>You are signed in. Founding a company is still being built, and it will start from this screen.</p>
-        {(dev || import.meta.env.DEV) && <p className="muted">Development only: sign out, open Developer sign-in and press START A TEST COMPANY. If somebody plays the company of this world already, sign in with an id that the server lists when it starts.</p>}
-        <button className="btn go" onClick={store.poke}>LOOK AGAIN</button>
-        <button className="btn" onClick={() => void signOut(false).catch(() => setToast('You are still signed in, because the game does not answer.'))}>SIGN OUT</button>
-      </main>{toast && <div className="toast">{toast}</div>}</div>
+      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
+        <Join client={client} store={store} s={s} dev={dev} leave={() => void signOut(false).catch(() => setToast('You are still signed in, because the game does not answer.'))} />
+      {toast && <div className="toast">{toast}</div>}</div>
     );
   }
   if (!v || !s.clock) {
@@ -83,13 +82,14 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   return (
     <div className="app">
       <Header v={v} settings={() => setOpen('settings')} />
-      <div className="clock">
+      {!notice && <div className="clock">
         <ClockLine s={s} onTap={() => setOpen(open === 'clock' ? null : 'clock')} open={open === 'clock'} />
         <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
-      </div>
+      </div>}
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       <Changing value={settings}>
-        {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
+        {notice ? <FrozenNotice v={v} s={s} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
+          : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
           : tab === 'ops' ? <Ops v={v} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>

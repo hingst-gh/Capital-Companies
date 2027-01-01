@@ -28,7 +28,7 @@ so make the world in a throwaway test. What does not last (a course, a survey, a
 
 **Signing in by email.** Leave `DEV_SIGN_IN` empty, set `AUTH_SECRET`, and start the server and the page as above. Both are at `localhost`, and have to
 be: to a browser `127.0.0.1` is another site, and the sign-in cookie is not sent there. The code is in the server's log. A new account has no
-company. `POST /join` with `{"name": "..."}` founds one; the page has no button for it yet. To hand it the test company instead:
+company, and the page asks for a name and founds one. To hand it the test company instead:
 
 ```sql
 -- the founder's old test account first, as a founder has one account
@@ -68,6 +68,25 @@ server with it, and sends the browser back to `/sign-in/google/callback` with wh
 fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` over CDP).
 
 **Still to do:** Google's mark is an empty square; Google's branding rules for the button apply before launch.
+
+## Joining, and coming back from a freeze
+
+**Naming the company** (`door/Join.tsx`, its rules and words in `door/join.ts`). An account without a company gets this page. The back button signs out.
+It checks only the length of the name; the server judges the rest. Signed in as a test account it also has a button for `POST /dev/claim`.
+The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. **The server does not send it yet**, so the page shows dashes.
+
+**The wait** (`door/SettingUp.tsx`). While a week is resolved, `POST /join` answers `{ waiting: true, name, opensAt }`, and `GET /me` then
+`{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
+four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
+
+**A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). The notice stands in place of the Brief while `company.frozen` is set.
+Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
+session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
+`company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
+left out.
+
+`tests/liveJoin.test.ts` covers all of it. **Waiting on the server:** the waiting answer, `/rejoin` and the details of a freeze. Until then a
+join during that time is refused with the server's sentence, and the rejoin button says that there is nothing there.
 
 ## What the owner sets up for sign-in
 

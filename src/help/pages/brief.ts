@@ -4,7 +4,7 @@ import type { HelpPage } from '../types.ts';
 export const BRIEF: HelpPage[] = [
   { // both apps
     key: 'brief', title: 'BRIEF',
-    intro: 'The front page of your company. It sums up how things stand and lists what needs you.',
+    intro: 'The front page of your company. It sums up how things stand and lists what needs you, so a visit to the game can begin here.',
     steps: [
       { id: 'focus', title: 'Focus this week', at: ['.focus'],
         what: 'The state of the company in one or two sentences, with the most pressing matter first.',

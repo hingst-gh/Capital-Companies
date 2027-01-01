@@ -573,8 +573,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
 
+## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
+- [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)
+- [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
+- [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
+- [x] Reset the whole world, sign-ins kept
+- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
+- [ ] Report of who gains and who loses, run on a saved copy
+- [ ] Rebalance phased in over some weeks
+
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings
 - [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)
+- [x] The tour follows the round of a visit, explains every sub-tab in working order (land, building, staff first), and draws examples where a new player has nothing; "?" on a page shows only what is there
 - [x] The sandbox screens ask before something is sold, closed or taken out (`AskFirst` in `src/app/kit.tsx`), say "next week" everywhere, and the confusing spots the help writers found are cleared up

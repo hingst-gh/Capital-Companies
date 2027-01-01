@@ -4,13 +4,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as E from '../src/engine/index.ts';
-import { MARKS, findAnchor, goTo, placeOf, tabKey } from '../src/help/find.ts';
+import { EXAMPLES, Example } from '../src/help/examples.tsx';
+import { MARKS, findAnchor, goTo, leaveBuilding, placeOf, tabKey } from '../src/help/find.ts';
 import { guard, watchTaps } from '../src/help/guard.ts';
 import { HelpButton, HelpLayer } from '../src/help/HelpLayer.tsx';
 import { PAGES, WELCOME, pageOf } from '../src/help/pages/index.ts';
 import { WIDE_BRIEF } from '../src/help/pages/desk.ts';
 import type { HelpApp, HelpPage, HelpStep } from '../src/help/types.ts';
-import { boxAt, byTabs, pagesAfter, shownSteps, stepFrom, windowFits } from '../src/help/walk.ts';
+import { WALK, boxAt, byTabs, notYet, pagesAfter, shownSteps, stepFrom, windowFits } from '../src/help/walk.ts';
 import { Brief } from '../src/live/Brief.tsx';
 import type { PlayerView } from '../src/live/types.ts';
 import { playerView } from '../src/server/views/index.ts';
@@ -53,6 +54,45 @@ describe('the texts', () => {
     expect(read('src/live/Frozen.tsx')).toContain('className="frozen"');
   });
   it('need nothing but React', () => { for (const f of sources('src/help')) for (const [, from] of read(f).matchAll(/from '([^']+)'/g)) expect(from, f).toMatch(/^(react|\.\/[^.]|\.\.\/(types|walk|find)\.ts$)/); });
+});
+
+describe('the tour', () => {
+  const steps = WELCOME.steps, drawn = (name: string) => dom(renderToStaticMarkup(createElement(Example, { name, style: {} })));
+  it('has a step on every sub-tab, in the order of the walk', () => {
+    const tabs = steps.flatMap((s) => (s.at[0].startsWith('tab:') ? [s.go!] : []));
+    expect(tabs).toEqual(WALK.filter((k) => k.includes('/')));
+    for (const s of steps) if (s.at[0].startsWith('tab:')) expect(s.at[0]).toBe(`tab:${s.go!.split('/')[1]}`);
+  });
+  it('keeps the steps of a chapter together, and a building comes after the list it is opened from', () => {
+    const chapters = steps.map((s) => s.chapter);
+    expect(chapters.filter((c, n) => c !== chapters[n - 1])).toEqual(['Start', 'BRIEF', 'OPS', 'MKTS', 'FIN', 'ME', 'Your routine']);
+    expect([...new Set(steps.filter((s) => s.chapter === 'OPS').map((s) => s.go))]).toEqual(['ops', 'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/COMPARE']);
+    for (const s of steps) if (s.go && /[/]|^(brief|building)$/.test(s.go)) expect(pageOf(s.go), s.id).toBeDefined();
+  });
+  it('ends each round with the routine, in both apps', () => { for (const app of APPS) expect(shownSteps(WELCOME, app, () => true).at(-1)!.title).toBe('A visit in short'); });
+  it('points into the examples it names, and every example is used', () => {
+    for (const s of steps) {
+      const inside = [...s.at, ...(s.show ?? [])].filter((a) => a.startsWith('help:ex-'));
+      expect(inside.length > 0, s.id).toBe(s.example !== undefined);
+      if (!s.example) continue;
+      expect(EXAMPLES[s.example], s.id).toBeDefined();
+      for (const a of inside) expect(findAnchor(drawn(s.example).children[0], [a]), `${s.id} ${a}`).not.toBeNull();
+      // A place on the real page too, for who has the real thing.
+      expect([...s.at, ...(s.show ?? [])].some((a) => !a.startsWith('help:ex-') && !a.startsWith('tab:')), s.id).toBe(true);
+    }
+    expect(Object.keys(EXAMPLES).sort()).toEqual([...new Set(steps.flatMap((s) => s.example ?? []))].sort());
+  });
+  it('says on each example that it is one, and no example passes for a page or a part of it', () => {
+    for (const name of Object.keys(EXAMPLES)) {
+      const html = renderToStaticMarkup(createElement(Example, { name, style: {} }));
+      expect(html, name).toContain('EXAMPLE');
+      expect(html, name).not.toMatch(/data-help-page|class="(sheet|nav|subnav|co-head)|Back to sites|—/);
+      for (const [tag] of html.matchAll(/<button[^>]*>/g)) expect(tag, name).toContain('tabindex="-1"');
+      const page = frame(html + '<div class="body"><div class="kpis">real</div></div>');
+      expect(placeOf(page, PAGES).key).toBe('ops/SITES');
+      expect(texts(findAnchor(page, ['.kpis']))).toEqual(['real']);
+    }
+  });
 });
 
 describe('which page is open', () => {
@@ -98,6 +138,8 @@ describe('where a step is', () => {
   it('finds buttons by their text, marks, and anything by a selector, and takes the first that is there', () => {
     expect(texts(findAnchor(page, ['text:EXEC']))).toEqual(['EXEC NOTES ']);
     expect(texts(findAnchor(page, ['help:x']))).toEqual(['five']);
+    expect(texts(findAnchor(frame('<button>PRICES now</button>'), ['tab:PRICES']))).toEqual(['PRICES']);
+    expect(texts(findAnchor(dom('<table><thead><tr><th>Bond</th></tr></thead><tbody><tr><th>Credit line</th></tr><tr><th>Bond, long</th></tr></tbody></table>'), ['row:Bond']))).toEqual(['Bond, long']);
     expect(texts(findAnchor(page, ['.nothing', 'sec:Nothing', 'text:Nothing', 'help:nothing', '.rows > p']))).toEqual(['one']);
     expect(findAnchor(page, ['.nothing'])).toBeNull();
   });
@@ -118,10 +160,18 @@ describe('where a step is', () => {
 
 describe('walking through', () => {
   const page = pageWith('ops/SITES', { steps: [step('a'), step('b'), step('c', { missing: 'Nothing here yet.' }), step('d', { only: 'live' }), step('e')] });
-  it('skips what is not there unless it has a text for that, and what is for the other app', () => {
+  it('skips what is not there, and what is for the other app', () => {
     const found = (s: HelpStep) => ['a', 'd', 'e'].includes(s.id);
-    expect(shownSteps(page, 'live', found).map((s) => s.id)).toEqual(['a', 'c', 'd', 'e']);
-    expect(shownSteps(page, 'sandbox', found).map((s) => s.id)).toEqual(['a', 'c', 'e']);
+    expect(shownSteps(page, 'live', found).map((s) => s.id)).toEqual(['a', 'd', 'e']);
+    expect(shownSteps(page, 'sandbox', found).map((s) => s.id)).toEqual(['a', 'e']);
+  });
+  it('tells in the introduction what is not there yet', () => {
+    expect(notYet(page, 'live', () => false)).toBe('Nothing here yet.');
+    expect(notYet(page, 'live', (s) => s.id === 'c')).toBeUndefined();
+    // A new player, on the pages that are about what they do not have.
+    const none = (key: string) => notYet(pageOf(key)!, 'live', () => false);
+    expect(none('ops/SITES')).toMatch(/^Your buildings will be listed here/);
+    for (const key of ['ops/PRICES', 'ops/STOCK', 'ops/COMPARE']) expect(none(key), key).toBeDefined();
   });
   it('goes from the introduction through the steps to the end, and back', () => {
     const shown = shownSteps(page, 'sandbox', () => true), way: (string | null)[] = [];
@@ -131,15 +181,20 @@ describe('walking through', () => {
     expect(stepFrom(shown, 'c', -1)).toBe('b');
     expect(stepFrom([], null, 1)).toBe('end');
   });
-  it('leads through every page the tabs reach, in both apps, and from no other', () => {
+  it('leads through every page the tabs reach and a building, in the order of a round, and from no other', () => {
     for (const app of APPS) {
       const way = ['brief', ...pagesAfter(PAGES, 'brief', app).map((p) => p.key)];
-      expect(way.slice(0, 3)).toEqual(['brief', 'ops/SITES', 'ops/COMPARE']);
-      expect(way).toEqual(PAGES.filter((p) => byTabs(p.key)).map((p) => p.key));
+      expect(way).toEqual(WALK);
+      expect([...way].sort()).toEqual([...PAGES.filter((p) => byTabs(p.key)).map((p) => p.key), 'building'].sort());
+      const of = (tab: string) => way.filter((k) => k.startsWith(tab) || (tab === 'ops' && k === 'building')).map((k) => k.replace(/^.*[/]/, ''));
+      expect(of('ops')).toEqual(['LAND', 'BUILD', 'SITES', 'building', 'PRICES', 'STOCK', 'COMPARE']);
+      expect(of('mkts')).toEqual(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT']);
+      expect(of('fin')).toEqual(['IS', 'BS', 'CF', 'TAX', 'FUNDING']);
+      expect(of('me')).toEqual(['WEALTH', 'INVEST', 'SKILLS', 'RESET']);
       expect(pagesAfter(PAGES, way[way.length - 1], app)).toEqual([]);
-      for (const key of ['building', 'company', 'settings', 'window/build']) expect(pagesAfter(PAGES, key, app), key).toEqual([]);
+      for (const key of ['company', 'settings', 'window/build']) expect(pagesAfter(PAGES, key, app), key).toEqual([]);
     }
-    expect(pagesAfter([pageWith('brief'), pageWith('ops/X', { only: 'live' }), pageWith('ops/Y')], 'brief', 'sandbox').map((p) => p.key)).toEqual(['ops/Y']);
+    expect(pagesAfter([pageWith('brief'), pageWith('ops/LAND', { only: 'live' }), pageWith('ops/BUILD')], 'brief', 'sandbox').map((p) => p.key)).toEqual(['ops/BUILD']);
   });
   it('gets there by pressing the tab and then the sub-tab', async () => {
     const app = frame('', { tab: 'BRIEF' }), pressed: string[] = [], choose = (row: string, b: El) => { for (const x of app.querySelectorAll(row) as unknown as El[]) x.attrs.set('class', x === b ? 'on' : ''); pressed.push(b.textContent); };
@@ -149,6 +204,21 @@ describe('walking through', () => {
     expect(await goTo(app, 'ops/PRICES')).toBe(true);
     expect(pressed).toHaveLength(2);
     expect(await goTo(app, 'nowhere')).toBe(false);
+  });
+  it('opens the first building from the list, past the guard, and goes back', async () => {
+    const list = '<div class="body"><div class="tw"><table><tbody><tr class="tap"><th>Bakery</th></tr></tbody></table></div></div>', app = frame(list + '<div id="open" style="display:none"><button aria-label="Back to sites"></button></div>');
+    const over = app.querySelector('[id="open"]') as unknown as El, row = app.querySelector('tr.tap') as unknown as El, back = app.querySelector('[aria-label="Back to sites"]') as unknown as El, to = { tapped: vi.fn(), passed: vi.fn(), close: vi.fn(), move: vi.fn() };
+    /** As the page would hear it: only what the guard lets by. */
+    const hear = (el: El, then: () => void) => () => { let stopped = false; guard({ type: 'click', target: el, detail: 0, preventDefault() {}, stopImmediatePropagation() { stopped = true; } } as never, to); if (!stopped) then(); };
+    row.onClick = hear(row, () => over.attrs.delete('style')); back.onClick = hear(back, () => over.attrs.set('style', 'display:none'));
+    row.click();
+    expect(placeOf(app, PAGES).key).toBe('ops/SITES'); // a tap of the player's stays outside
+    expect(await goTo(app, 'building')).toBe(true);
+    expect(placeOf(app, PAGES).key).toBe('building');
+    leaveBuilding(app);
+    expect(placeOf(app, PAGES).key).toBe('ops/SITES');
+    expect(await goTo(app, 'building', () => false)).toBe(false);
+    expect(await goTo(frame('<div class="body"></div>'), 'building')).toBe(false);
   });
   it('takes the smallest box under a finger', () => {
     const boxes = [{ id: 'out', left: 0, top: 0, width: 100, height: 100 }, { id: 'in', left: 10, top: 10, width: 20, height: 20 }];

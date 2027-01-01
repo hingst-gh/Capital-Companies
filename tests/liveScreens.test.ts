@@ -1,0 +1,157 @@
+/** The figure screens of the live app, drawn from views that the real server code makes: FIN, MKTS and the company page. */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { GLOSSARY as SANDBOX_GLOSSARY } from '../src/app/glossary.ts';
+import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import type { Client } from '../src/live/client.ts';
+import { createClient, LiveError } from '../src/live/client.ts';
+import { lastClose, monthOf, monthYear } from '../src/live/figures.tsx';
+import { GLOSSARY } from '../src/live/glossary.ts';
+import { CompanyPage, StatementTab } from '../src/live/screens/Company.tsx';
+import { Fin } from '../src/live/screens/Fin.tsx';
+import { Mkts } from '../src/live/screens/Mkts.tsx';
+import * as screens from '../src/live/screens/Mkts.tsx';
+import type { CompanyStatements, PlayerView } from '../src/live/types.ts';
+import type { Prefs } from '../src/live/ui.tsx';
+import { companyStatements, playerView } from '../src/server/views/index.ts';
+import { fresh } from './orderCases.ts';
+
+const PREFS: Prefs = { exact: false, notes: true, devAccount: '', devIn: false, remember: false }, client = {} as Client, nothing = (): void => {};
+/** As it arrives: what JSON cannot carry is gone. */
+const sent = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const textOf = (html: string): string => html.replace(/<[^>]*>/g, '\n').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\n+/g, '\n');
+const shown = (what: Parameters<typeof renderToStaticMarkup>[0], where: string): string => {
+  const html = renderToStaticMarkup(what), text = textOf(html);
+  expect(text, where).not.toMatch(/\bNaN\b|\bundefined\b|\bnull\b|Infinity|\[object/);
+  expect(html, where).not.toMatch(/NaN|undefined|\[object/);
+  return text;
+};
+const fin = (v: PlayerView, prefs: Partial<Prefs> = {}): string => shown(createElement(Fin, { v, prefs: { ...PREFS, ...prefs }, setPrefs: nothing }), JSON.stringify(prefs));
+const mkts = (v: PlayerView, start: 'PRICES' | 'CITIES' | 'RIVALS' | 'FREIGHT'): string => shown(createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client, start }), start);
+const page = (v: PlayerView, id: string, prefs: Partial<Prefs> = {}): string => shown(createElement(CompanyPage, { v, id, from: 'RIVALS', back: nothing, prefs: { ...PREFS, ...prefs }, setPrefs: nothing, client }), id);
+
+/** Every screen and sub-tab, every panel a row can open, and every company's page both ways. */
+function everything(v: PlayerView): void {
+  for (const tab of ['IS', 'BS', 'CF', 'FUNDING', 'TAX']) for (const report of ['month', 'quarter', 'year'] as const) for (const versus of ['prior', 't12m', 'yoy'] as const) fin(v, { fin: tab, report, versus });
+  for (const line of Object.keys(GLOSSARY)) for (const partsBy of ['building', 'product'] as const) for (const report of ['month', 'quarter', 'year'] as const) shown(createElement(Fin, { v, prefs: { ...PREFS, partsBy, report }, setPrefs: nothing, first: line }), line);
+  for (const tab of ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const) mkts(v, tab);
+  for (const id of ALL_PRODUCT_IDS) shown(createElement(screens.Prices, { v, open: nothing, first: id }), id);
+  for (const c of v.cities) shown(createElement(screens.Cities, { v, first: c.id }), c.name);
+  for (const r of v.freight.routes) shown(createElement(screens.Freight, { v, open: nothing, first: `${r.a}:${r.b}` }), `${r.a}:${r.b}`);
+  for (const c of v.companies) for (const figures of ['total', 'share'] as const) page(v, c.id, { figures });
+  expect(page(v, 'nobody')).toContain('This company no longer exists.');
+}
+
+/** A founder with a shop's worth of buildings next to the computer-run companies, at week 4 and at week 60. */
+let game: GameState;
+const at: Record<number, PlayerView> = {};
+beforeAll(() => {
+  game = E.upgradeSave(E.newGame(5, { personalCash: 60_000_000_00, injection: 30_000_000_00, spans: 200 }));
+  E.refreshPrices(game);
+  at[0] = sent(playerView(game));
+  for (const id of ['M17', 'E3', 'F18'] as const) expect(E.build(game, id, 0)).toBeNull();
+  for (const f of game.facilities) if (f.machines) expect(E.setMachineWant(game, f.id, Math.min(2, E.machineRoom(f)))).toBeNull();
+  for (const week of [4, 60]) { E.advance(game, week - game.tick); at[week] = sent(playerView(game)); }
+}, 120_000);
+
+describe('the figure screens', () => {
+  it.each([0, 4, 60])('draw every part at week %i', (week) => { everything(at[week]); });
+  it('draw a company that has built nothing, at weeks 4 and 60', () => {
+    const s = E.upgradeSave(E.newGame(1));
+    for (const week of [4, 60]) { E.advance(s, week - s.tick); const v = sent(playerView(s)); expect(v.me.facilities).toHaveLength(0); everything(v); }
+  });
+  it('draw a small world whose founder has everything: bonds, land, a port and a lane', () => { everything(sent(playerView(fresh({ args: () => [] })))); });
+  it('draw a view whose optional parts are null', () => {
+    const v = sent(at[60]), m = v.me.money;
+    Object.assign(m, { cashLastWeek: null, returnOnCapital: null, tax: { accrued: null, due: null, graceWeeksLeft: 0, loan: null, loanWeeksLeft: 0 }, creditLimit: null });
+    for (const p of ['month', 'quarter', 'year'] as const) m.statements[p] = { current: null, prior: null, yearAgo: null };
+    for (const c of v.cities) Object.assign(c, { economy: null, climate: null });
+    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false, weeks: null } });
+    for (const x of Object.values(v.market.finds)) Object.assign(x, { size: null, grade: null });
+    v.freight = { ...v.freight, lastWeek: null, index: null, publicPrice: null } as unknown as PlayerView['freight'];
+    v.companies.forEach((c, n) => Object.assign(c, n % 3 === 0 ? { name: null, rating: null, industry: null, mainCity: null, ageWeeks: null, marketShare: null, summary: null }
+      : n % 3 === 1 ? { rating: null, marketShare: null, summary: { ...c.summary, current: null, prior: null, months: [], priceNow: null, sharesNow: null } }
+      : { summary: { ...c.summary, prior: null, months: [], priceNow: null, current: c.summary?.current && { ...c.summary.current, revenue: null, ebitda: null, netIncome: null, debt: null, totalAssets: null, rating: null, price: null } } }));
+    everything(v);
+  });
+
+  it('show our own statements, with the change from the period before', () => {
+    const v = at[60], { current, prior } = v.me.money.statements.month, text = fin(v);
+    for (const part of ['Income statement · current', 'Cost of goods sold', 'Net income', 'FEB Y2', 'FUNDING']) expect(text).toContain(part);
+    expect(current!.income.revenue).toBeGreaterThan(0);
+    expect(prior!.toTick).toBe(56);
+    expect(fin(v, { report: 'year' })).toContain('No comparison period yet for this choice.');
+    expect(fin(v, { versus: 't12m' })).toContain('Last 12M');
+    expect(fin(at[0])).toContain('Income statement · to date');
+    expect(fin(v, { fin: 'TAX' })).toContain('Paying comes with the next update.');
+    const funding = fin(v, { fin: 'FUNDING' });
+    expect(funding).toContain('Money borrowed');
+    expect(funding).not.toContain('Income statement');
+    expect(funding.trim().split('\n').slice(-5)).toEqual(['IS', 'BS', 'CF', 'FUNDING', 'TAX']);
+  });
+  it('say what a statement line is made of, from the results of the buildings', () => {
+    const text = shown(createElement(Fin, { v: at[60], prefs: PREFS, setPrefs: nothing, first: 'Wages' }), 'Wages');
+    expect(text).toContain('Finance parallel · Wages');
+    expect(text).toContain(`${RECIPES.M17.facilityName} L1`);
+  });
+  it('take what the owners were paid out of the books exactly', () => {
+    const s = fresh({ args: () => [] }), before = s.ledger.dividends;
+    E.advance(s, 4 - (s.tick % 4));
+    const paid = s.ledger.dividends, retained = E.sinceStart(s).balance.retained;
+    expect(E.payDividend(s, 1_000_00)).toBeNull();
+    expect(E.sinceStart(s).balance.retained - retained).toBe(-(s.ledger.dividends - paid));
+    expect(paid).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe('the company page', () => {
+  const listed = (v: PlayerView) => v.companies.filter((c) => c.listed && c.summary?.current);
+  it('works out the same ratios as the sandbox', () => {
+    const v = at[60];
+    expect(listed(v).length).toBeGreaterThan(3);
+    for (const c of listed(v)) {
+      const own = E.companySummary(game, c.id)!, b = own.books!, text = page(v, c.id), one = (x: number): string => x.toFixed(1);
+      expect(text, c.id).toContain(`\n${b.balance.debt === 0 ? 'no debt' : b.debtToEbitda.now === null ? 'no EBITDA' : `${one(b.debtToEbitda.now)}x`}\n`);
+      if (own.market!.priceToEarnings.now !== null) expect(text, c.id).toContain(`\nP/E\n${one(own.market!.priceToEarnings.now)}\n`);
+      expect(text, c.id).toContain(`\nYield\n${one((own.market!.dividendYield.now ?? 0) * 100)}%\n`);
+      expect(text, c.id).toContain('Trading comes with the next update');
+      expect(text, c.id).toContain('by revenue, Mar Y2');
+      const each = (b.perShare.revenue / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      expect(page(v, c.id, { figures: 'share' }), c.id).toContain(`\n$${each}\n`);
+    }
+  });
+  it('says what a company that is not listed keeps to itself', () => { expect(page(at[60], at[60].me.company.id)).toContain('Private company: statements are not published.'); });
+  it('draws the full statements once the server sends them', () => {
+    const v = at[60];
+    for (const c of listed(v)) {
+      const st = sent(companyStatements(E.worldOf(game), game, c.id)) as CompanyStatements, s = c.summary!, now = s.current!;
+      for (const [whole, year] of [[true, st.statements.year!], [false, { current: null, prior: null, yearAgo: null }]] as const) for (const tab of ['INCOME', 'BALANCE', 'CASH FLOW'] as const) {
+        const text = shown(createElement(StatementTab, { tab, st: { ...st, statements: { ...st.statements, year } }, s, b: { now, before: s.prior, priorYear: s.prior, young: !whole, sinceFounding: false } }), `${c.id} ${tab}`);
+        if (tab === 'INCOME') expect(text).toContain(`\nRevenue\n$${Math.round(st.statements.month!.current!.income.revenue / 100).toLocaleString('en-US')}\n`);
+      }
+    }
+  });
+  it('asks for the statements by the company, and knows a server that has no such route', async () => {
+    const asked: string[] = [], answer = (status: number, body: unknown) => createClient({ base: 'http://game', fetch: (async (url: string) => { asked.push(url); return new Response(JSON.stringify(body), { status }); }) as unknown as typeof fetch });
+    expect(await answer(404, { error: { code: 'not_found', message: 'There is nothing here' } }).statements('c2')).toBeNull();
+    expect(await answer(200, { toTick: 4 }).statements('c/2')).toEqual({ toTick: 4 });
+    expect(asked).toEqual(['http://game/companies/c2/statements', 'http://game/companies/c%2F2/statements']);
+    await expect(answer(500, { error: { code: 'internal', message: 'Something went wrong' } }).statements('c2')).rejects.toBeInstanceOf(LiveError);
+  });
+});
+
+describe('words and dates', () => {
+  it('tells the months as the game does', () => {
+    for (let tick = 1; tick < 120; tick++) { const { month, year } = E.dateOf(tick); expect(monthOf(tick)).toEqual({ month, year }); }
+    expect(monthYear(60)).toBe('Mar Y2');
+    for (const week of [0, 4, 60]) expect(lastClose(at[week])).toBe(week);
+    expect(lastClose({ tick: 62, date: { week: 3 } } as PlayerView)).toBe(60);
+  });
+  it('explains each statement line as the sandbox does, without numbers of the rules', () => {
+    const plain = (t: string): string => t.replace('spread over 20 years', 'spread over their life').replace('within 12 weeks', 'within the weeks of grace');
+    expect(GLOSSARY).toEqual(Object.fromEntries(Object.entries(SANDBOX_GLOSSARY).map(([k, t]) => [k, plain(t)])));
+  });
+});

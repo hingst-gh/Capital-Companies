@@ -1,0 +1,281 @@
+/** MKTS: prices, cities, the other companies and freight, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
+import { useState } from 'react';
+import type { Client } from '../client.ts';
+import { money, one, pct, price, short } from '../format.ts';
+import { Kv, Row, Screen, SubNav, Table, Title, goods, lastClose, many, monthYear, partText, sum, unitPrice, usd } from '../figures.tsx';
+import type { Cell } from '../figures.tsx';
+import { CATALOG, CLIMATE_NAMES, UNITS, industryOf } from '../names.ts';
+import type { City, PlayerView } from '../types.ts';
+import { Kpi, Panel, Sec } from '../ui.tsx';
+import type { Prefs } from '../ui.tsx';
+import { Grade, NONE, WithCompany, notYet, shortIndustry } from './Company.tsx';
+import type { OpenCompany } from './Company.tsx';
+
+const TABS = ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const;
+type Tab = (typeof TABS)[number];
+const product = (id: string): string => CATALOG[id]?.[0] ?? id;
+/** An amount set smaller when it is too long for its column, as with exact numbers on a narrow phone. */
+const fit = (text: string, most: number) => (text.length > most ? <span style={{ fontSize: 10.5 }}>{text}</span> : text);
+const whole = (x: number): string => Math.round(x).toLocaleString('en-US');
+/** A part from 0 to 1, or nothing to measure it by. */
+const part = (a: number | null, b: number | null): number | null => (a === null || !b ? null : a / b);
+
+export function Mkts({ v, prefs, setPrefs, client, start = 'PRICES' }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; client: Client; start?: Tab }) {
+  const [tab, setTab] = useState<Tab>(start);
+  return (
+    <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <>
+      {tab === 'PRICES' ? <Prices v={v} open={open} /> : tab === 'CITIES' ? <Cities v={v} /> : tab === 'RIVALS' ? <Rivals v={v} open={open} /> : <Freight v={v} open={open} />}
+      <SubNav label="Markets" tabs={TABS} value={tab} set={setTab} />
+    </>}</WithCompany>
+  );
+}
+
+// --- prices ---------------------------------------------------------------------------------
+const INDUSTRIES: [string, string][] = [
+  ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'], ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FIN'],
+];
+type Product = PlayerView['market']['products'][string];
+const known = (p: Product): number[] => p.history.filter((x) => x !== null);
+function Spark({ data }: { data: number[] }) {
+  if (data.length < 2) return <svg width="48" height="16" aria-hidden="true" />;
+  const lo = Math.min(...data), span = Math.max(...data) - lo || 1, points = data.map((y, i) => `${(i / (data.length - 1)) * 48},${15 - ((y - lo) / span) * 14}`).join(' ');
+  return <svg width="48" height="16" aria-hidden="true"><polyline points={points} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
+}
+export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
+  const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length));
+  return (
+    <Screen chosen={sel} dock={sel && v.market.products[sel] && <ProductPanel v={v} id={sel} open={open} onClose={() => setSel(null)} />}>
+      <Sec title="Commodity exchange" right={`${v.market.phase.toLowerCase()} · last ${many(weeks, 'week')}`} />
+      <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
+        {[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <button key={key} className={'btn' + (industry === key ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={industry === key} onClick={() => setIndustry(key)}>{label}</button>)}
+      </div>
+      <Table cols={[['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
+        {rows.map(([id, p]) => {
+          const past = known(p), by = past.length > 1 && p.price !== null && past[0] > 0 ? p.price / past[0] - 1 : null;
+          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' }]} />;
+        })}
+      </Table>
+    </Screen>
+  );
+}
+function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
+  const p = v.market.products[id], toHomes = p.shelfPrice !== null, { made, weeks } = p.computerMakers, rivals = v.companies.some((c) => c.kind === 'computer');
+  const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
+  return (
+    <Panel title={product(id)} onClose={onClose}>
+      <Kv label={`Market price per ${UNITS[id] ?? 'unit'}`}>{unitPrice(p.price)}</Kv>
+      <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
+      {p.cityPrices && <>
+        <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>
+        <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>
+      </>}
+      {toHomes && <WhoSold v={v} id={id} open={open} />}
+      {rivals && !made && <Kv label="Rivals">{weeks === null ? 'None yet' : `None yet · one enters in about ${weeks} wk`}</Kv>}
+      <Kv label="Made in">{CATALOG[id]?.[1] ?? 'n/a'}</Kv>
+    </Panel>
+  );
+}
+/** Who sold a product: their part of the money it brought in the last closed month, and the average price they got last week. A row opens the company's page. */
+function WhoSold({ v, id, open }: { v: PlayerView; id: string; open: OpenCompany }) {
+  const closed = v.companies.some((c) => c.marketShare), prices = new Map(v.market.products[id].sellers.map((x) => [x.id, x.price]));
+  const rows = v.companies.map((c) => ({ c, share: (c.marketShare as Record<string, number> | null)?.[id] ?? null, last: prices.get(c.id) ?? null })).filter((x) => x.share !== null || prices.has(x.c.id)).sort((a, b) => (b.share ?? 0) - (a.share ?? 0));
+  return (
+    <div className="who-sold">
+      <div className="lbl">Who sold it{closed && ` in ${monthYear(lastClose(v))}`}</div>
+      {!rows.length ? <p className="sub">{closed ? `No company sold any in ${monthYear(lastClose(v))}.` : notYet(v)}</p>
+        : <Table cols={[['Company', 40], ['Revenue share', 31], ['Price last wk', 29]]}>{rows.map(({ c, share, last }) => <Row key={c.id} tap={() => open(c.id, 'PRICES')} head={c.id === v.me.company.id ? 'Us' : c.name ?? c.id} cells={[share === null ? NONE : partText(share), last === null ? NONE : unitPrice(last)]} />)}</Table>}
+      <div className="lbl">About</div>
+    </div>
+  );
+}
+
+// --- cities ---------------------------------------------------------------------------------
+const TIERS = ['General', 'Skilled', 'Degreed'];
+export function Cities({ v, first = null }: { v: PlayerView; first?: number | null }) {
+  const [sel, setSel] = useState(first), at = v.cities.find((c) => c.id === sel), all = v.cities.reduce((n, c) => n + sum(c.people), 0);
+  return (
+    <Screen chosen={sel} dock={at && <CityPanel key={at.id} v={v} c={at} onClose={() => setSel(null)} />}>
+      <Sec title="Cities" right="people · jobs · pay" />
+      <Table cols={[['City', 43], ['People', 18], ['Jobless', 17], ['Income/wk', 22]]}>
+        {v.cities.map((c) => <Row key={c.id} sel={sel === c.id} tap={() => setSel(c.id)}
+          head={{ text: <><b style={{ fontWeight: 600 }}>{c.name}</b> <span className="tag muted">{c.kind}</span></>, sub: `${c.climate ? `${CLIMATE_NAMES[c.climate] ?? c.climate} · ` : ''}our sites ${v.me.facilities.filter((f) => f.city === c.id).length}` }}
+          cells={[whole(sum(c.people)), c.economy ? pct(part(sum(c.economy.unemployed), sum(c.people)), 0) : NONE, c.economy ? { text: fit(money(c.economy.income), 9) } : NONE]} />)}
+      </Table>
+      <p className="sub pad" style={{ margin: 0 }}>Every person works for us, for other employers, for the government, or is jobless and draws a benefit. Company owners come on top: they take no job and live off what investors are paid. Wages, benefits and that income are what households have to spend.</p>
+      <Sec title="Realm population" right={`${whole(all)} people`} />
+      <p className="sub pad" style={{ margin: 0 }}>People arrive as companies grow toward their Complexity cap and leave when they shrink or freeze. Newcomers spread over every city and are households too, so they bring demand with them.</p>
+    </Screen>
+  );
+}
+const SPENT = [['Groceries', 'groceries'], ['Eating out', 'eatingOut'], ['Rent', 'rent'], ['Utilities', 'utilities'], ['Transport', 'transport'], ['Goods', 'goods'], ['Services', 'services']] as const;
+const Lbl = ({ children }: { children: string }) => <div className="lbl" style={{ marginTop: 10 }}>{children}</div>;
+function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => void }) {
+  const e = c.economy, prices = v.market.products, ours = sum(v.me.facilities.filter((f) => f.city === c.id).map((f) => f.employees)) + sum(v.me.freight.terminals.filter((t) => t.city === c.id).map((t) => t.staff));
+  const bought = Object.entries((e?.governmentBought ?? {}) as Record<string, number | null>).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)), spent = e ? e.income - e.spending.saved : 0;
+  const markets = Object.entries((e?.demand ?? {}) as Record<string, number | null>).map(([id, n]) => ({ id, worth: ((n ?? 0) * (prices[id]?.price ?? 0)) / 1000 })).sort((a, b) => b.worth - a.worth).slice(0, 8);
+  return (
+    <Panel title={c.name} onClose={onClose}>
+      {!e ? <p className="sub" style={{ margin: 0 }}>The first week has not been resolved yet, so there are no figures for its people.</p> : <>
+        <div className="lbl">Jobs · weekly pay</div>
+        {TIERS.map((t, n) => <Kv key={t} label={`${t}: ${whole(c.people[n])} people, ${whole(e.unemployed[n])} free to hire${e.basketGap ? ` · ${pct(e.basketGap[n], 0)} of their shopping unmet` : ''}`}>{money(e.wage[n])}</Kv>)}
+        <Kv label="Working for us">{one(ours)}</Kv>
+        <Kv label="Working for all companies, us included">{whole(sum(e.companyJobs))}</Kv>
+        <Kv label="Other employers · government">{whole(sum(e.otherJobs))} · {whole(sum(e.governmentJobs))}</Kv>
+        <Kv label="Jobless benefit, a week">{money(e.benefit)}</Kv>
+        <Kv label={`Government bought here this week${bought.length ? `: ${bought.slice(0, 4).map(([id]) => product(id)).join(', ')}` : ''}`}>{money(sum(bought.map(([, x]) => x)))}</Kv>
+        <Kv label="Company owners · their income a week">{whole(e.owners ?? 0)} · {money(e.ownerIncome ?? 0)}</Kv>
+      </>}
+      <CityLand v={v} c={c} />
+      {e && <>
+        <Lbl>Where households spend · share of spending</Lbl>
+        {SPENT.map(([label, k]) => <Kv key={k} label={label}>{money(e.spending[k])} · {pct(part(e.spending[k], spent), 0)}</Kv>)}
+        <Kv label="Saved">{money(e.spending.saved)} · {pct(part(e.spending.saved, e.income), 0)} of income</Kv>
+        <Lbl>Biggest household markets · a week</Lbl>
+        {markets.map(({ id, worth }) => <Kv key={id} label={product(id)}>{money(worth)}</Kv>)}
+      </>}
+    </Panel>
+  );
+}
+/** How finds of a mineral stand against normal, in plain words. */
+const findWord = (size: number): string => (size > 0.985 ? 'normal' : size > 0.9 ? 'a little poorer' : size > 0.75 ? 'poorer' : 'much poorer');
+function CityLand({ v, c }: { v: PlayerView; c: City }) {
+  const ours = (district: string): number => sum(v.me.land.holdings.filter((h) => h.city === c.id && h.district === district).map((h) => h.units));
+  return (
+    <>
+      <Kv label="Climate">{c.climate ? CLIMATE_NAMES[c.climate] ?? c.climate : 'n/a'}</Kv>
+      <section aria-label="Districts">
+        <Lbl>Districts · price of a land unit</Lbl>
+        <Table low cols={[['District', 28], ['Price', 20], ['Rent/yr', 20], ['In use', 17], ['Ours', 15]]}>{c.districts.map((d) => {
+          const full = d.full ?? 0, mine = ours(d.id);
+          return <Row key={d.id} head={d.name} cells={[money(d.price), money(d.rentYear), { text: pct(d.full, 0), tone: full > 1 ? 'bad' : full > 0.8 ? 'amber' : '' }, mine > 0 ? (mine < 100 ? one(mine).replace('.0', '') : whole(mine)) : '–']} />;
+        })}</Table>
+        <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>In use counts homes and city services too. Prices climb as a district fills, and it can go past 100%: building there is never refused, only dearer.</p>
+      </section>
+      <Lbl>Minerals · whole realm</Lbl>
+      <Table low cols={[['Mineral', 34], ['Finds are', 28], ['Avg find', 19], ['Avg grade', 19]]}>{Object.entries(v.market.finds).map(([id, { size, grade }]) => <Row key={id} head={product(id)} cells={[size === null ? NONE : { text: findWord(size), tone: size < 0.75 ? 'bad' : size < 0.9 ? 'amber' : '' }, pct(size, 0), pct(grade, 0)]} />)}</Table>
+      <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>Average find: its size against a usual deposit. The more the realm has dug and searched for a mineral over the last year and a half, the poorer the finds, in every city alike.</p>
+      <Lbl>Port and airfield · last week</Lbl>
+      {KINDS.map(([kind, name]) => {
+        const u = c.terminals[kind];
+        return <Kv key={kind} label={name}>{!u?.cityRoom ? 'none, the city is inland' : <>city's own {pct(part(u.cityUsed, u.cityRoom), 0)} full of {money(u.cityRoom)}/wk<br />{u.companyRoom ? `companies' ${pct(part(u.companyUsed, u.companyRoom), 0)} full of ${money(u.companyRoom)}/wk` : 'no company runs one'}</>}</Kv>;
+      })}
+    </>
+  );
+}
+
+// --- rivals ---------------------------------------------------------------------------------
+function Rivals({ v, open }: { v: PlayerView; open: OpenCompany }) {
+  const rows = v.companies.filter((c) => c.id !== v.me.company.id), closed = rows.find((c) => c.summary?.current)?.summary?.current;
+  // Whole dollars, when the player asked for them, take room from the names.
+  const long = rows.some((c) => c.summary?.current && Math.max(money(c.summary.current.revenue).length, money(c.summary.current.netIncome).length) > 10), width = long ? [33, 23, 25, 19] : [40, 20, 23, 17];
+  return (
+    <Screen>
+      <Title text="Companies" right={closed ? `${closed.monthsCovered < 12 ? 'closed' : '12'} months to ${monthYear(closed.toTick)} close` : 'no month closed yet'} />
+      <Table cols={[['Company', width[0]], ['Sales', width[1]], ['Net profit', width[2]], ['Price', width[3]]]}>
+        {rows.map((c) => {
+          const s = c.summary, b = s?.current, young = b && b.monthsCovered < 12 ? `in ${b.monthsCovered} mo` : undefined, now = s?.worthless ? null : s?.priceNow ?? null;
+          const last: Cell = !c.listed ? { text: 'private', tone: 'muted' } : now === null ? { text: 'none' } : { text: fit(now < 1000_00 ? price(now) : money(now), 7) };
+          return <Row key={c.id} tap={() => open(c.id, 'RIVALS')}
+            head={{ text: <>{c.name ?? c.id}{c.listed && c.rating && <> <Grade name={c.rating.grade} /></>}</>, sub: [c.industry && shortIndustry(c.industry), c.kind === 'computer' ? 'computer-run' : 'another player'].filter(Boolean).join(' · ') }}
+            cells={[b ? { text: fit(money(b.revenue), 8), sub: young } : NONE, b ? { text: fit(money(b.netIncome), 9), sub: young, tone: (b.netIncome ?? 0) >= 0 ? 'good' : 'bad' } : NONE, last]} />;
+        })}
+      </Table>
+      {!rows.length && <div className="pad sub">There are no other companies in this realm.</div>}
+      <p className="sub pad" style={{ margin: 0 }}>Listed companies publish their books when a month closes; private ones publish nothing. Share prices are live. Computer-run companies follow the same rules as yours: they build, hire, pay wages and tax, and sell to the same households.</p>
+    </Screen>
+  );
+}
+
+// --- freight --------------------------------------------------------------------------------
+type Route = PlayerView['freight']['routes'][number];
+const KINDS = [['port', 'Port'], ['airport', 'Airfield']] as const, MODE = { sea: 'Sea', air: 'Air' } as const;
+export function Freight({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
+  const [sel, setSel] = useState(first), { index, publicPrice, lastWeek: w, routes, lanes } = v.freight, { carrier, lanes: ours, terminals } = v.me.freight;
+  const name = (id: number): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`, coast = (id: number): boolean => !!v.cities.find((c) => c.id === id)?.coastal, key = (r: Route): string => `${r.a}:${r.b}`;
+  const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, chosen = routes.find((r) => key(r) === sel);
+  const cell = (r: Route, mode: 'sea' | 'air'): Cell => {
+    const q = r[mode];
+    if ('refusal' in q) return { text: mode === 'sea' && !(coast(r.a) && coast(r.b)) ? 'inland' : fit('too short', 8), tone: 'muted' };
+    return q.room > 0 ? { text: pct(Math.min(1, q.room / Math.max(1, q.traffic)), 0), sub: 'served' } : { text: 'none' };
+  };
+  return (
+    <Screen chosen={sel} dock={chosen && <RoutePanel r={chosen} title={`${name(chosen.a)} – ${name(chosen.b)}`} onClose={() => setSel(null)} />}>
+      <Sec title="Freight" right={w ? `price level ${index === null ? 'n/a' : index.toFixed(2)} × base` : 'starts next week'} />
+      {w && (
+        <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <Kpi label="Paid last week" value={money(w.paid)} sub="all shippers" />
+          <Kpi label="Company trucks" value={pct(part(w.carriers, w.paid) ?? 0, 0)} sub={`$${short(w.carriers)}`} />
+          <Kpi label="Public carrier" value={pct(part(w.public - cityFees, w.paid) ?? 0, 0)} sub={`$${short(w.public - cityFees)} by truck`} />
+          <Kpi label="Sea, air lanes" value={pct(part(w.lanes, w.paid) ?? 0, 0)} sub={`$${short(w.lanes)}`} />
+          <Kpi label="Company ports" value={pct(part(w.terminals ?? 0, w.paid) ?? 0, 0)} sub={`$${short(w.terminals ?? 0)} handling`} />
+          <Kpi label="City ports" value={pct(part(cityFees, w.paid) ?? 0, 0)} sub={`$${short(cityFees)} handling`} />
+        </div>
+      )}
+      <p className="sub pad" style={{ margin: 0 }}>Goods moving between cities pay freight to whoever carries them. Carriers are companies with a {CATALOG.M28[1]}; the cheapest for its quality gets the work first. What they cannot carry goes with the public carrier, which asks more than the base rate. Loading at ports and airfields is paid on its own, and both count as ports above. Each week's price level is what carriers really charged the week before. Nothing arrives later by any mode: sea, air and truck differ only in cost and in the cities they link.</p>
+
+      <Sec title="Our carrier" right={depots ? many(depots, 'depot') : 'no depot'} />
+      {carrier ? (
+        <div className="pad">
+          <Kv label="Our price for a unit of capacity">{usd(carrier.ask)}</Kv>
+          <Kv label="Public carrier's price">{publicPrice === null ? 'n/a' : usd(publicPrice)}</Kv>
+          <Kv label="Land freight we can expect this week">{goods(carrier.expected)} units</Kv>
+          <Kv label="Land freight we carried last week">{goods(carrier.hauled)} units</Kv>
+          {publicPrice !== null && carrier.score > publicPrice && <p className="bad" style={{ margin: '6px 0 0' }}>We ask more than the public carrier, so shippers do not use us.</p>}
+        </div>
+      ) : <p className="sub pad" style={{ margin: 0 }}>A company needs a {CATALOG.M28[1]} to carry freight. A depot in a city also lets it open sea and air lanes from there.</p>}
+
+      <Sec title="Routes between cities" right="last week, at base rate" />
+      <Table cols={[['Cities', 37], ['Truck', 23], ['Sea', 20], ['Air', 20]]}>
+        {routes.map((r) => <Row key={key(r)} sel={sel === key(r)} tap={() => setSel(key(r))} head={{ text: `${name(r.a)} – ${name(r.b)}`, sub: [r.km !== null && `${whole(r.km)} km`, ...[r.a, r.b].filter((id) => !coast(id)).map((id) => `${name(id)} inland`)].filter(Boolean).join(' · ') }} cells={[{ text: fit(money(r.traffic), 9) }, cell(r, 'sea'), cell(r, 'air')]} />)}
+      </Table>
+
+      <Sec title="Our ports and airfields" right={terminals.length ? String(terminals.length) : 'none'} />
+      {terminals.length > 0 && <Table cols={[['Terminal', 42], ['Crew', 22], ['Use', 14], ['Week', 22]]}>
+        {terminals.map((t) => {
+          const x = t.lastWeek, net = x ? x.fee - x.upkeep - x.wages - x.depreciation - x.propertyTax - x.rent : 0;
+          return <Row key={t.id} head={{ text: `${t.kind === 'port' ? 'Port' : 'Airfield'}, ${name(t.city)}`, sub: `level ${t.level}${t.adding ? ` · +${t.adding.levels} in ${t.adding.ticksLeft} wk` : ''}` }}
+            cells={[`${one(t.staff)} of ${t.crew ?? 'n/a'}`, t.level > 0 ? pct((x?.fee ?? 0) / Math.max(1, (t.room ?? 0) * (index ?? 1)), 0) : '–', x ? { text: money(net), tone: net < 0 ? 'bad' : 'good' } : NONE]} />;
+        })}
+      </Table>}
+      <p className="sub pad" style={{ margin: 0 }}>Ports load sea freight and airfields load air freight, for a fee. Companies' own work first; the city's takes what is left, up to its room. When all are full, the rest goes by truck.</p>
+      <Table cols={[['City', 30], ["City's room", 35], ["Companies'", 35]]}>
+        {v.cities.flatMap((c) => KINDS.flatMap(([kind, label]) => {
+          const u = c.terminals[kind];
+          if (!u?.cityRoom) return [];
+          const full = part(u.cityUsed, u.cityRoom);
+          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE]} />];
+        }))}
+      </Table>
+
+      <Sec title="Sea and air lanes" right={`${lanes.length} in the realm`} />
+      {lanes.length ? <Table cols={[['Lane', 52], ['Room/wk', 22], ['Fees last wk', 26]]}>
+        {lanes.map((l) => {
+          const mine = l.owner?.id === v.me.company.id, fees = ours.find((x) => x.id === l.id)?.fees ?? 0;
+          return <Row key={l.id} tap={l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'no owner'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
+        })}
+      </Table> : <p className="sub pad" style={{ margin: 0 }}>No carrier has opened a sea or air lane yet, so everything moves by truck.</p>}
+    </Screen>
+  );
+}
+function RoutePanel({ r, title, onClose }: { r: Route; title: string; onClose: () => void }) {
+  return (
+    <Panel title={title} onClose={onClose}>
+      {(['sea', 'air'] as const).map((mode) => {
+        const q = r[mode];
+        return (
+          <section key={mode} aria-label={`${MODE[mode]} lane`}>
+            <Kv label={<b>{MODE[mode]} lane</b>}>{r.km === null ? '' : `${whole(r.km)} km`}</Kv>
+            {'refusal' in q ? <p className="sub" style={{ margin: '6px 0 10px' }}>{/[.!?]$/.test(q.refusal) ? q.refusal : `${q.refusal}.`}</p> : <>
+              <Kv label="Price against a truck over the same distance">{pct(q.priceRatio, 0)}</Kv>
+              <Kv label="Fees this lane's traffic would pay a week">{usd(q.traffic)}</Kv>
+              <Kv label="Room all carriers have on it">{usd(q.room)} a week</Kv>
+              <Kv label="One level carries">{usd(q.capacity)} a week</Kv>
+              <Kv label="One level costs">{usd(q.cost)}</Kv>
+              <p className="sub" style={{ margin: '6px 0 10px' }}>{mode === 'sea' ? 'Sea is cheap per km with heavy port handling, so it pays on long hauls and for bulk goods.' : 'Air charges by size alone, so it pays for small goods and not for bulk.'}</p>
+            </>}
+          </section>
+        );
+      })}
+    </Panel>
+  );
+}

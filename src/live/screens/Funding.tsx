@@ -1,0 +1,116 @@
+/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it. Laid out as in the sandbox (`src/app/Funding.tsx`); nothing here can be done yet. */
+import { useState } from 'react';
+import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
+import { GRADE_NAMES } from '../names.ts';
+import type { PlayerView } from '../types.ts';
+import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
+
+type FundingView = PlayerView['me']['funding'];
+type Borrowed = FundingView['borrowed'][number];
+const NAMES: Record<Borrowed['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
+const years = (weeks: number): string => `${one(weeks / YEAR_WEEKS).replace('.0', '')} years`;
+const nameOf = (r: Borrowed): string => (r.kind === 'bond' ? `Bond, ${years(r.term ?? 0)}` : NAMES[r.kind]);
+const subOf = (r: Borrowed): string => r.kind === 'creditLine' ? 'repay any time' : r.kind === 'bond' ? `issued ${monthYear(r.issued ?? 0)}` : r.kind === 'overdraft' ? 'at a penalty rate' : 'repaid weekly';
+const driver = (d: FundingView['drivers'][number]): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value).replace('-', '−')}x` : d.value > 2 * YEAR_WEEKS ? 'over 2 yr' : `${one(d.value)} wk`;
+const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 75 ? 'good' : '');
+
+/** `notes` shows the CFO's read under the figures, `chosen` is the row that is open first. */
+export function Funding({ v, notes, chosen }: { v: PlayerView; notes: boolean; chosen?: string }) {
+  const f = v.me.funding, [sel, setSel] = useState(chosen ?? null), pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: Borrowed): string => r.kind + (r.id ?? ''), order = f.bondOrder, s = f.shares;
+  const weakest = [...f.drivers].sort((a, b) => a.points - b.points)[0], held = v.me.money.statements.toDate.balance.bondsHeld;
+  const read = `${f.debt > 0 ? `The company owes ${money(f.debt)}, ${pct(f.debt / Math.max(1, f.debtCap), 0)} of the most a ${f.gradeName} rating allows.` : 'The company owes nothing.'} ${f.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `${weakest ? `What holds the rating back most: ${weakest.name.toLowerCase()}.` : ''}${f.down ? ` It falls to ${f.down.gradeName} under ${f.down.score} points.` : ''} The best a company this size can have is ${f.sizeCap}.`}`;
+  return (
+    <Screen chosen={sel} strip={<Strip cells={[
+      ['Rating', f.gradeName, f.provisional ? 'new company' : `${Math.round(f.ratedScore)} of 100`, '', gradeTone(f.gradeName)], ['Line rate', pct(f.rate), `base + ${one(f.spread * 100)}`],
+      ['Unused', money(f.unused), `of $${short(f.limit)}`], ['Debt', money(f.debt), `cap $${short(f.debtCap)}`, f.debt > f.debtCap ? 'bad' : ''],
+    ]} />} dock={<Detail v={v} sel={sel} idOf={idOf} onClose={close} />}>
+      {f.gradeName === GRADE_NAMES.at(-1) && <div className="pad" style={{ paddingTop: 0 }}><Note bad head="In default.">Put in cash or raise some.</Note></div>}
+      <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
+      <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
+        {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+      </Table>
+      {f.offers.length > 0 && <>
+        <TightSec title="Your bonds on offer" right="sold when a week starts" />
+        <Table cols={[['Offer', 31], ['Unsold', 23], ['Rate', 14], ['Next week', 32]]}>
+          {f.offers.map((o) => <Row key={o.id} sel={sel === 'offer' + o.id} tap={() => pick('offer' + o.id)} head={{ text: `Bond, ${years(o.termTicks)}`, sub: o.posted === v.tick ? 'made this week' : 'tried again weekly' }} cells={[money(o.face), pct(o.couponBp / 10_000), (o.fundBuys ?? 0) > 0 ? { text: `sells $${short(o.fundBuys)}`, tone: 'good' } : { text: 'no buyer yet', tone: 'amber' }]} />)}
+        </Table>
+      </>}
+      <TightSec title="Bonds held" right={f.bondsHeld.length ? money(held) : 'lent to others'} />
+      <Table cols={[['Borrower', 39], ['Lent', 21], ['Rate', 18], ['Left', 22]]}>
+        {f.bondsHeld.map((h) => <Row key={h.id} sel={sel === 'held' + h.id} tap={() => pick('held' + h.id)} head={{ text: h.issuer?.name ?? 'A company', sub: `rated ${h.gradeName}` }} cells={[money(h.face), pct(h.couponBp / 10_000), timeLeft(h.weeksLeft)]} />)}
+        <Row sel={sel === 'standing'} tap={() => pick('standing')} head={{ text: 'Automatic buying', sub: order ? `from ${pct(order.minCouponBp / 10_000)}, ${GRADE_NAMES[order.worstGrade] ?? ''} or better` : 'new bonds of others' }} cells={[order ? { text: money(order.spent), sub: `of $${short(order.limit)}` } : '–', '', !order ? 'OFF' : order.spent >= order.limit ? { text: 'USED UP', tone: 'amber' } : { text: 'ON', tone: 'good' }]} />
+      </Table>
+      {s.listed ? <>
+        <TightSec title={`Shares, ${price(s.price)} each`} right={s.change === null ? undefined : `${pct(s.change, 1, true)} ${s.sinceListing ? 'since listing' : `in ${timeLeft(s.changeWeeks)}`}`} />
+        <Table cols={[['Holder', 27], ['Shares', 20], ['Part', 14], ['Worth', 21], ['Paid / yr', 18]]}>
+          {s.holders.map((h) => <Row key={h.id} sel={sel === h.id} tap={() => pick(h.id)} head={h.id === 'founder' ? { text: 'You', sub: 'the founder' } : { text: 'Outside', sub: 'investors' }} cells={[fewShares(h.shares), pct(h.part), money(h.worth), money(h.paidYear)]} />)}
+        </Table>
+      </> : <>
+        <TightSec title="Shares, not on the market" right={`${s.gates.filter((g) => g.ok).length} of ${s.gates.length} met`} />
+        <Table low cols={[['To go public', 82], ['', 18]]}>
+          {s.gates.map((g) => <Row key={g.id} head={g.text} cells={[g.ok ? { text: 'MET', tone: 'good' } : { text: 'NOT YET', tone: 'amber' }]} />)}
+        </Table>
+      </>}
+      <TightSec title="Rating, looked at monthly" right={f.up && !f.provisional ? `${f.up.gradeName} from ${f.up.score} points` : undefined} />
+      <Table low cols={[['Driver', 44], ['Now', 20], ['Points', 18], ['Counts', 18]]}>
+        {f.drivers.map((d) => <Row key={d.id} head={d.name} cells={[driver(d), { text: String(Math.round(d.points)), tone: points(d.points) }, pct(d.weight, 0)]} />)}
+        {f.notches.map((n) => <Row key={n.id} head={n.why} cells={['', { text: `−${n.count} grade${n.count > 1 ? 's' : ''}`, tone: 'bad' }, '']} />)}
+      </Table>
+      <p className="muted" style={{ margin: 0, padding: '6px 12px 8px', fontSize: 11.5 }}>Borrowing, bonds, shares and dividends come with a later update.</p>
+      {notes && <ExecRead role="CFO" text={read} />}
+    </Screen>
+  );
+}
+/** What the chosen row is about. */
+function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; idOf: (r: Borrowed) => string; onClose: () => void }) {
+  const f = v.me.funding, row = f.borrowed.find((r) => idOf(r) === sel), o = f.offers.find((x) => 'offer' + x.id === sel), h = f.bondsHeld.find((x) => 'held' + x.id === sel), holder = f.shares.holders.find((x) => x.id === sel), w = f.bondOrder;
+  if (row) {
+    const line = row.kind === 'creditLine';
+    return (
+      <Dock title={row.kind === 'bond' ? `${nameOf(row)} · ${rate(row.rate)}` : nameOf(row)} cue={row.weeksLeft === null ? `${pct(row.rate)} a year` : `${timeLeft(row.weeksLeft)} left`} onClose={onClose}>
+        <Ln label="Owed">{usd(row.owed)}</Ln>
+        {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
+        {row.next && <><Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
+        {row.kind === 'taxLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>Last year's tax that was not paid in time. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
+        {row.kind === 'overdraft' && <p className="sub" style={{ margin: '8px 0 0' }}>Cash and the credit line ran out. New cash pays this back first.</p>}
+      </Dock>
+    );
+  }
+  if (o) {
+    return (
+      <Dock title={`On offer · ${rate(o.couponBp / 10_000)}`} cue={years(o.termTicks)} onClose={onClose}>
+        <Ln label="Still for sale">{usd(o.face)}</Ln>{o.face < o.size && <Ln label="Sold so far">{usd(o.size - o.face)} of {usd(o.size)}</Ln>}
+        <Ln label="Household savings would buy next week" tone={(o.fundBuys ?? 0) > 0 ? 'good' : 'amber'}>{usd(o.fundBuys)}</Ln>
+        {o.mode === 'all' && <Ln label="Sold only as a whole">yes</Ln>}
+        <p className="sub" style={{ margin: '8px 0 0' }}>Household savings buy first, then other players' companies that buy automatically. What nobody takes stays on offer until you withdraw it.</p>
+      </Dock>
+    );
+  }
+  if (h) {
+    return (
+      <Dock title={`Bond of ${h.issuer?.name ?? 'a company'}`} cue={<>rated <span className={gradeTone(h.gradeName)}>{h.gradeName}</span></>} onClose={onClose}>
+        <Ln label="Yearly interest">{rate(h.couponBp / 10_000)}</Ln><Ln label="It pays, every quarter">{usd(h.quarterly)}</Ln><Ln label="Paid back in full in">{timeLeft(h.weeksLeft)}</Ln>
+        <Ln label="Lent">{usd(h.face)}</Ln><Ln label="Paid · worth at today's price">{usd(h.cost)} · {usd(h.worth)}</Ln>
+      </Dock>
+    );
+  }
+  if (sel === 'standing') {
+    return (
+      <Dock title="Automatic buying" cue={w ? 'on' : 'off'} onClose={onClose}>
+        <p className="sub" style={{ margin: '0 0 8px' }}>When a week starts, your company buys new bonds that meet all of this and that household savings leave over. It pays from its cash only, and never lends to a company that has lent to yours.</p>
+        {w ? <><Ln label="Spent so far">{usd(w.spent)} of {usd(w.limit)}</Ln><Ln label="Least yearly interest">{rate(w.minCouponBp / 10_000)}</Ln><Ln label="Lowest rating">{GRADE_NAMES[w.worstGrade] ?? ''}</Ln><Ln label="Longest term">{years(w.maxTerm)}</Ln><Ln label="Size of the whole offer">{usd(w.minFace)} to {usd(w.maxFace)}</Ln><Ln label="Lend one company at most">{usd(w.perIssuer)}</Ln></> : <Ln label="Limits">none set</Ln>}
+      </Dock>
+    );
+  }
+  if (holder) {
+    const you = holder.id === 'founder';
+    return (
+      <Dock title={you ? 'Your shares' : 'Outside investors'} cue={`${pct(holder.part)} of the company`} onClose={onClose}>
+        <Ln label="Shares">{f.shares.listed || holder.shares === 0 ? shares(holder.shares) : 'all, not listed'}</Ln><Ln label="Worth">{usd(holder.worth)}</Ln><Ln label="Dividends, last year">{usd(holder.paidYear)}</Ln>
+        <p className="sub" style={{ margin: '8px 0 0' }}>{you ? 'While you hold more than half, nobody can take the company from you.' : 'Household savings, invested through a fund. It gets its part of every dividend.'}</p>
+      </Dock>
+    );
+  }
+  return null;
+}

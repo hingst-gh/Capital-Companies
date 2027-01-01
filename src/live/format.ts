@@ -47,3 +47,28 @@ export function timeOfDay(at: number, now: number): string {
   const t = new Date(at), time = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return t.toDateString() === new Date(now).toDateString() ? time : `${t.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
+
+// --- for OPS, ME and FUNDING: the sandbox's own formats, all of which take a figure that is missing ---------
+/** Whole dollars, for panels and windows: $396,600. */
+export function usd(c: Figure, plus = false): string { if (!ok(c)) return NONE; const r = Math.round(c / 100) || 0; return sign(r, plus) + '$' + Math.abs(r).toLocaleString('en-US'); }
+/** A quantity, which comes in thousandths: 12.5, or 1,250 from a hundred up. */
+export const qty = (milli: Figure): string => (ok(milli) ? (milli / 1000).toLocaleString('en-US', { maximumFractionDigits: milli < 100_000 ? 1 : 0 }) : NONE);
+export const many = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+/** Shares in a table: one decimal at most, none from a million up, and short from ten million up. */
+export function fewShares(n: Figure): string {
+  if (!ok(n)) return NONE;
+  const x = n / 1000;
+  return x > 0 && x < 0.1 ? '<0.1' : x < 9_999_950 ? x.toLocaleString('en-US', { maximumFractionDigits: x < 999_950 ? 1 : 0 }) : x < 9.9995e8 ? fixed(x / 1e6, 1) + 'M' : fixed(x / 1e9, 1) + 'B';
+}
+export const manyShares = (n: Figure): string => `${shares(n)} share${n === 1000 ? '' : 's'}`;
+/** A part of a company, however small. */
+export const partText = (x: Figure): string => (ok(x) && x > 0 && x < 0.0005 ? '<0.1%' : pct(x));
+/** The calendar of the game: 4 weeks to a month, 12 months to a year. */
+export const YEAR_WEEKS = 48, QUARTER_WEEKS = 12, MONTH_WEEKS = 4;
+export const timeLeft = (weeks: Figure): string => (!ok(weeks) ? NONE : weeks >= YEAR_WEEKS ? `${one(weeks / YEAR_WEEKS)} yr` : `${weeks} wk`);
+/** The month that a week fell in: Mar Y2. */
+export function monthYear(tick: number): string { const t = Math.max(0, tick - 1), m = MONTHS[Math.floor((t % YEAR_WEEKS) / MONTH_WEEKS)]; return `${m[0]}${m.slice(1).toLowerCase()} Y${Math.floor(t / YEAR_WEEKS) + 1}`; }
+/** Units of land. */
+export const area = (n: Figure): string => (ok(n) && n < 1 ? fixed(n, 2) : one(n));
+/** A company's name without its legal form, for use inside a sentence. */
+export const briefName = (name: string): string => name.replace(/[ ,]+(LLC|Inc|Ltd|Corp|PLC)\.?$/i, '') || name;

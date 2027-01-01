@@ -110,7 +110,7 @@ const ORDERS = {
   enroll: queued(E.enroll, 'domain', 'level?'),
   resetCompany: queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
-  wipeAccount: queued((c: GameState, opts: { confirmName: string }) => { const refused = E.wipeAccount(c, opts); if (refused === null) E.startingSettings(c); return refused; }, ['confirmName']),
+  wipeAccount: queued(E.wipeAccount, ['confirmName']),
   // Between two weeks
   finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : 'building') } },
   sourceNow: immediate(E.sourceNow, ['credit?']),

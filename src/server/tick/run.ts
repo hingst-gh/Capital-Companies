@@ -15,7 +15,6 @@ import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
-import { giveWelcome } from '../join.ts';
 import { ORDER_TYPES } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { dropAbsences, orderAbsences } from './absence.ts';
@@ -100,7 +99,6 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const engineMs = +now() - +engineStart;
     if (!week.ok) { await dropAbsences(q, worldId, tick); await holdTick(q, worldId, tick, week.error); return { status: 'held', tick, error: week.error }; }
     const { state, saved, applied, rejected, created, notes } = week;
-    for (const c of humansOf(state)) if (c.founder!.replaces !== undefined && !Object.hasOwn(saved.founders, c.founder!.id)) giveWelcome(c, tick - 1);
     await opts.onResolved?.(q, { state, tick, engineMs });
     await writeWorld(q, state, saved);
     await q.query('update game.worlds set engine_sha = $2 where id = $1', [worldId, opts.engineSha]);

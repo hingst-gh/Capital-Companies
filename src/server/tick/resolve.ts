@@ -5,6 +5,8 @@ import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
 import { companyById } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
+import { startingSettings } from '../../engine/world.ts';
+import { giveWelcome } from '../join.ts';
 import { noting, resolveHandles } from '../orders/handles.ts';
 import type { Made } from '../orders/handles.ts';
 import { applyOrder, orderType, SYSTEM_ORDERS } from '../orders/registry.ts';
@@ -41,6 +43,7 @@ export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], 
         const args = resolveHandles(orderType(o.type, types(o)), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
         const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, types(o)));
         const error = c ? noting(c, made, apply) : apply();
+        if (error === null && c && o.type === 'wipeAccount') giveWelcome(startingSettings(c), state.tick); // they start as whoever joins does
         if (error !== null) refused.set(o.seq, error); else created.set(o.seq, made);
       } catch (e) { return { ok: false, threw: o.seq, error: e instanceof Error ? e.message : String(e) }; }
     }

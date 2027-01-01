@@ -17,6 +17,8 @@ export interface LiveState {
   view: Me['view'] | null;
   refused: Refused[];
   orders: Order[];
+  /** The view and the orders are of the same moment. False from when something was sent until the view that knows of it has come. */
+  fresh: boolean;
   /** The names and public rules. Null until they come: the screens then show ids. */
   catalog: Catalog | null;
   account: Account | null;
@@ -25,7 +27,7 @@ export interface LiveState {
   /** Shown on the sign-in screen. */
   said: string;
 }
-const EMPTY: LiveState = { phase: 'starting', clock: null, offset: 0, view: null, refused: [], orders: [], catalog: null, account: null, trouble: null, said: '' };
+const EMPTY: LiveState = { phase: 'starting', clock: null, offset: 0, view: null, refused: [], orders: [], fresh: false, catalog: null, account: null, trouble: null, said: '' };
 
 export interface Surroundings { now(): number; /** Calls back later, and gives a function that calls it off. */ later(work: () => void, ms: number): () => void; /** Nobody is looking at the page. */ hidden(): boolean }
 const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, hidden: () => document.hidden };
@@ -80,7 +82,9 @@ export function createStore(client: Client, { now, later, hidden }: Surroundings
         try {
           const [me, orders, names] = await Promise.all([client.me(state.view !== null), client.orders(), catalog()]);
           if (mine !== run) return;
-          set({ phase: 'playing', orders, catalog: names, ...(me === 'unchanged' ? {} : me) });
+          // Something was sent while this was on its way, so it may be from before that. The next round, already asked for, brings it all.
+          if (stale && state.view) set({ catalog: names, ...(me === 'unchanged' ? {} : { view: me.view, refused: me.refused }) });
+          else set({ phase: 'playing', orders, fresh: !stale, catalog: names, ...(me === 'unchanged' ? {} : me) });
         } catch (e) { stale = true; throw e; }
       } else if (!state.catalog) {
         const names = await catalog();
@@ -106,7 +110,7 @@ export function createStore(client: Client, { now, later, hidden }: Surroundings
     const mine = run;
     try {
       const answer = await work, order = orderOf(answer);
-      if (mine === run) set({ orders: [...state.orders.filter((o) => o.id !== order.id), order].sort((a, b) => a.id - b.id) });
+      if (mine === run) set({ orders: [...state.orders.filter((o) => o.id !== order.id), order].sort((a, b) => a.id - b.id), fresh: false });
       return answer;
     } catch (e) {
       if (mine === run && e instanceof LiveError && e.code === 'not_signed_in') end('You have been signed out. Sign in again.');

@@ -2,24 +2,26 @@
  * Freezing the company of a player who stays away, and waking it when they rejoin. The server decides when; only it may call these.
  *
  * At the freeze every debt of the company is paid off, so that nobody waits for money of a player who is not there. The government buys what
- * the founder and the company hold of others, and sells it on (`governmentSells`). Then the founder's own cash pays the debts, and the
- * government lends only the rest. All of it happens before the first frozen week begins. The steps run in another order, so that two who
+ * the founder and the company hold of others, and sells it on (`governmentSells`). Then the company's cash pays the debts, except what it
+ * needs to start again, after it the founder's own cash, and the government lends only the rest. All of it happens before the first frozen week begins. The steps run in another order, so that two who
  * freeze together and hold each other's paper come out the same: the government puts up the money first (`freezeCompany`), and the part
- * the founders pay comes off its loans when everybody's holdings are sold (`sellHoldingsOfFrozen`). The company's cash is left alone.
+ * companies and founders pay comes off its loans when everybody's holdings are sold (`sellHoldingsOfFrozen`).
  *
  * A frozen company stands still. It makes, buys, sells and hires nothing, so it pays no wages, and nothing that running it would cost comes
  * due: no overhead, upkeep, wear, depreciation, property tax or rent. Building works, courses and the year an empty plot may stand idle wait
  * too. Only its freight lanes, ports and airfields work on, because others use them: they earn their fees and cost what they cost. The
- * company's cash pays first and the government lends what is missing. It also lends the tax of a year that ends. The loan carries no
+ * company's cash pays first, down to what it was left with at the freeze, and the government lends what is missing. The tax of a year that
+ * ends is paid in the same way. The loan carries no
  * interest until the player is back. The calendar goes on: months are closed with the same figures. Survey finds go on the public list
  * (`surveyStep`). Nothing it owns counts in what the realm's land, people and markets follow.
  */
 import { K } from '../data/constants.ts';
 import { F, revolverSpread } from '../data/finance.ts';
 import { TRANSPORT } from '../data/transport.ts';
-import { clearArrears, foundersShare, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent, taxLoanRate } from './absence.ts';
+import { clearArrears, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent, ownShare, taxLoanRate } from './absence.ts';
 import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
 import { bondsIssuedBy, companyOf, payHolders, portfolioOf, settleDues } from './bonds.ts';
+import { weeklyWages } from './company.ts';
 import { endNotches, keyOf } from './credit.ts';
 import { recountLand } from './districts.ts';
 import { chargeTerminalLand } from './land.ts';
@@ -32,7 +34,7 @@ import type { World } from './realm.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { fairValue, fillOrder, perShare, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
-import { beginRest, endRest } from './statements.ts';
+import { beginRest, endRest, workedFrom } from './statements.ts';
 import { surveyStep } from './survey.ts';
 import { chargeTerminals } from './terminals.ts';
 import { lanesOf } from './carriers.ts';
@@ -84,9 +86,10 @@ function replaceDebts(c: GameState, record: AbsenceRecord): void {
   endNotches(c, c.tick);
   c.tax.graceTicksLeft = 0;
 }
-/** The tax of a year that ended goes to the government and comes back as a part of the loan. */
+/** The tax of a year that ended is paid from what the company has beyond the cash it was left with. The rest comes back from the government as a part of the loan. */
 function lendTax(c: GameState, tick: number): void {
-  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear, tick);
+  const kept = c.absence?.company?.kept;
+  lendToAbsent(c, 'tax', -c.ledger.taxesDuePriorYear - (kept === undefined ? 0 : Math.max(0, c.ledger.cash - kept)), tick);
   payTaxBill(c);
   c.tax.graceTicksLeft = 0;
 }
@@ -190,26 +193,44 @@ export function foundersPart(c: GameState, debts: number): { toDebts: number; en
   const entry = tax(low);
   return { toDebts: low - entry, entryTax: entry };
 }
-/** The founder's own cash pays the debts, those with the highest rate first. It is a gift to the company: no new shares, and nothing owed back. */
-function payFromPersonal(c: GameState): void {
-  const a = c.absence!, debts = [...a.replaced, ...(a.before ? [a.before] : [])].sort((x, y) => y.rate - x.rate), owed = debts.reduce((n, d) => n + d.amount, 0);
-  const { toDebts, entryTax: tax } = foundersPart(c, owed), all = toDebts + tax;
-  if (!all) return;
-  // Untaxed, it does not count towards what the founder has put in over the company's life either, so it makes no later deposit dearer.
-  if (K.freezeInjectionPaysEntryTax) takeEntryTax(c, all);
-  c.personal.cash -= all; c.personal.invested += toDebts;
-  a.personal = { toDebts, entryTax: tax };
-  if (!toDebts) return;
-  post(c.ledger, { cash: toDebts, paidIn: -toDebts }, c.cf, 'financing');
-  let left = toDebts, old = 0, year = 0;
-  for (const d of debts) { const part = Math.min(left, d.amount); left -= part; year += (d.amount - part) * d.rate; if (d === a.before) old = part; }
-  foundersShare(c, toDebts, old, owed > toDebts ? year / (owed - toDebts) : 0);
+/**
+ * What a week of running the company costs in cash, as it was set when its player left: wages, goods bought, upkeep, overhead, freight, rent
+ * and property tax, but no interest. It ran on with those settings until now, so this is what its last weeks cost, back to the last month
+ * close at least four weeks ago. If its people had too little to do in them, it is at least the payroll they come back to.
+ */
+export function weeklyRunningCosts(c: GameState): number {
+  const from = workedFrom(c, K.ticksPerMonth), weeks = Math.max(1, c.tick - from.tick);
+  // Stock that was used is in these accounts as well, so with the change in what is in store they come to what was paid.
+  const spent = (['inventory', 'cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
+  const payroll = c.facilities.reduce((a, f) => a + weeklyWages(f), 0) + terminalsOf(c).reduce((a, t) => a + terminalWages(t), 0);
+  return Math.max(0, payroll, Math.ceil(spent / weeks));
 }
-/** Before the week begins: sells what newly frozen companies and their founders hold, in the order of the realm, and then lets the founders pay. By now every debt among them is paid. */
+/**
+ * The company's own cash pays the debts, those with the highest rate first, down to some weeks of running costs. Then the founder's cash
+ * pays. That is a gift to the company: no new shares, and nothing owed back.
+ */
+function payFromOwnCash(c: GameState): void {
+  const a = c.absence!, debts = [...a.replaced, ...(a.before ? [a.before] : [])].sort((x, y) => y.rate - x.rate), owed = debts.reduce((n, d) => n + d.amount, 0);
+  const cash = Math.max(0, c.ledger.cash), keeps = Math.min(cash, K.freezeKeepsCompanyWeeks * weeklyRunningCosts(c)), own = Math.min(owed, cash - keeps);
+  a.company = { toDebts: own, kept: keeps };
+  const { toDebts, entryTax: tax } = foundersPart(c, owed - own), all = toDebts + tax, paid = own + toDebts;
+  if (all) {
+    // Untaxed, it does not count towards what the founder has put in over the company's life either, so it makes no later deposit dearer.
+    if (K.freezeInjectionPaysEntryTax) takeEntryTax(c, all);
+    c.personal.cash -= all; c.personal.invested += toDebts;
+    a.personal = { toDebts, entryTax: tax };
+    if (toDebts) post(c.ledger, { cash: toDebts, paidIn: -toDebts }, c.cf, 'financing');
+  }
+  if (!paid) return;
+  let left = paid, old = 0, year = 0;
+  for (const d of debts) { const part = Math.min(left, d.amount); left -= part; year += (d.amount - part) * d.rate; if (d === a.before) old = part; }
+  ownShare(c, paid, old, owed > paid ? year / (owed - paid) : 0);
+}
+/** Before the week begins: sells what newly frozen companies and their founders hold, in the order of the realm, and then lets the companies and the founders pay. By now every debt among them is paid. */
 export function sellHoldingsOfFrozen(s: GameState): void {
   const fresh = humansOf(s).filter((c) => c.frozen && c.absence && !c.absence.sold);
   for (const c of fresh) sellHoldings(s, c);
-  for (const c of fresh) payFromPersonal(c);
+  for (const c of fresh) payFromOwnCash(c);
 }
 
 // --- a week of standing still ----------------------------------------------------------------------
@@ -222,7 +243,7 @@ export function standStill(c: GameState): StillRun {
   delete c.early; delete c.haulPlan; delete c.hauled;
   return { c, pool: new Map(), revenue: e?.revenue ?? 0, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0) };
 }
-/** Lends what a week of its lanes and terminals cost beyond the company's cash, told apart by what each of the two cost in that week. */
+/** Lends what a week of its lanes and terminals cost beyond the cash the company may spend, told apart by what each of the two cost in that week. */
 function lendServices(c: GameState, short: number, tick: number): void {
   const lanes = lanesOf(c).reduce((a, x) => a + Math.round((c.laneFees?.[x.id] ?? 0) * (TRANSPORT.lanes[x.mode].runningShare + K.sgaRevenueShare)), 0);
   const terminals = terminalsOf(c).reduce((a, t) => a + (t.last ? t.last.upkeep + t.last.wages + t.last.rent + Math.round(t.last.fee * K.sgaRevenueShare) : 0), 0);
@@ -246,7 +267,9 @@ export function frozenWeek(run: StillRun, tick: number): void {
   if (sga) post(l, { sga, cash: -sga }, c.cf, 'operating');
   chargeTerminals(c);
   chargeTerminalLand(c);
-  if (l.cash < 0) lendServices(c, -l.cash, tick);
+  // What it was left with to start again stays there.
+  const kept = c.absence?.company?.kept ?? 0;
+  if (l.cash < kept) lendServices(c, kept - l.cash, tick);
   accrueIncomeTax(c, run.pretaxBefore);
   c.tick = tick;
   closeTaxYear(c, tick);

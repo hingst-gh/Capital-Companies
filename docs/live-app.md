@@ -382,8 +382,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
-- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month, imports apart, over all units companies sold of the product then, the total of `unitShare`; `was` is the month before, null if it is
-  not known. Null when we bought none, when nobody sold any, and until a month has been counted in full.
+- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
+  neither. The parts of all buyers add up to 1. What a maker uses itself is never sold, so it does not count: the only buyer of a raw material whose makers use their own has 1, however much is made (`volume` is the depth of the market, not
+  what was sold). `was` is the month before, null if it is not known. Null when we bought none and until a month has been counted in full.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.

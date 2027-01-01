@@ -136,7 +136,7 @@ export function WhoSold({ s, product, openCompany }: { s: GameState; product: Pr
   const m = E.marketShares(s, product), at = m && monthYear(E.dateOf(m.toTick));
   return (
     <div className="who-sold">
-      <div className="lbl">Who sold to households{at && ` in ${at}`}</div>
+      <div className="lbl">Who sold it{at && ` in ${at}`}</div>
       {!m?.rows.length ? <p className="sub">{m ? `No company sold any in ${at}.` : notYet(s)}</p>
         : <Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>{m.rows.map((x) => <Row key={x.key} tap={() => openCompany({ key: x.key, from: 'PRICES', start: 'total' })} head={x.key === E.keyOf(s) ? 'Us' : x.name} cells={[partText(x.share), points(x), x.avgPrice < 1000_00 ? price(x.avgPrice) : usd(x.avgPrice)]} />)}</Table>}
       <div className="lbl">About</div>

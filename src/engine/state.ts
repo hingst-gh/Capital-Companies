@@ -128,6 +128,8 @@ export interface Facility {
   /** Prospected site grade (deposit, soil, location or capital fit), 0.3 to 1. */
   site: number;
   buildTicksLeft: number;
+  /** Closed for retooling: what it will make, at which level, and the weeks left. Until then it counts as what `recipe` says (see switching.ts). */
+  retool?: { to: ProductId; level: number; left: number };
   /** Gross book value in cents. */
   book: number;
   accumDep: number;
@@ -326,7 +328,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 14;
+export const SAVE_SCHEMA = 15;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */

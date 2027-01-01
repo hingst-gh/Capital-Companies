@@ -109,6 +109,26 @@ describe('a light copy of a sealed world', () => {
   });
 });
 
+describe('what a building could be turned into', () => {
+  it.each(['twenty people', 'two with two years of books and debts', 'one with a building of every sort'])('is the same from a sealed world as from a full copy of the world: %s', (which) => {
+    const s = which === 'twenty people' ? CROWD : which.startsWith('two') ? PAIR : fresh({ args: () => [] }), sealed = sealedCopy(s), before = packed(sealed), was = { ...E.tried };
+    let shown = 0;
+    for (const c of E.humansOf(s)) for (const f of c.facilities.slice(0, 8)) {
+      const me = same(c, sealed), options = E.switchOptions(me, f.id), copy = () => same(c, E.cloneWorld(s));
+      expect(text(options)).toBe(text(E.switchOptions(copy(), f.id)));
+      for (const o of options.flatMap((g) => g.products).slice(0, 3)) {
+        const whole = text(E.switchPreview(copy(), f.id, o.product));
+        expect(text(E.switchPreview(me, f.id, o.product))).toBe(whole);
+        expect(text(E.tryOn(me, (x) => E.switchPreview(x, f.id, o.product)))).toBe(whole); // as the server asks
+        if (o.ok) shown++;
+      }
+    }
+    expect(shown).toBeGreaterThan(0);
+    expect(packed(sealed)).toBe(before);
+    expect(E.tried.light).toBeGreaterThan(was.light);
+  }, 240_000);
+});
+
 describe('what every player of a world sees', () => {
   it.each(['twenty people', 'two with two years of books and debts'])('is the same from a sealed world as from a full copy of the world: %s', (which) => {
     const s = which === 'twenty people' ? CROWD : PAIR, sealed = sealedCopy(s), before = packed(sealed), everybody = publicView(sealed), was = { ...E.tried };

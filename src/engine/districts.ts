@@ -165,7 +165,7 @@ export function trafficOf(c: GameState, recipe: ProductId, city: number): number
   if (c.ai || groupOf(recipe) !== 'shop') return 1;
   let all = 0, seen = 0;
   for (const f of c.facilities) {
-    if (f.recipe !== recipe || (f.city ?? 0) !== city || f.buildTicksLeft > 0 || f.paused) continue;
+    if (f.recipe !== recipe || (f.city ?? 0) !== city || f.buildTicksLeft > 0 || f.paused || f.retool) continue;
     const size = Math.pow(f.level, K.capacityGamma) * (f.count ?? 1);
     all += size; seen += size * trafficIn(recipe, f.land?.district);
   }

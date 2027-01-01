@@ -8,6 +8,7 @@ import { DISTRICT_IDS } from '../data/land.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import { landUnits } from '../data/land.ts';
+import { buildingTypeOf } from '../data/shells.ts';
 import type { DistrictId } from '../data/cities.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
@@ -102,6 +103,27 @@ const works = (order: typeof E.upgrade, cost: (c: GameState, f: E.Facility) => n
 };
 const expand = works(E.upgrade, (c, f) => E.upgradeCost(c, f) + E.upgradeLandCost(c, f), K.upgradeTicks);
 const automate = works(E.automate, (_, f) => E.automationCost(f.recipe, f.level), K.automationTicks);
+/** What a building could make instead, by specialization, and the building type that decides it. */
+const switchOptions = (c: GameState, id: number) => {
+  const f = c.facilities.find((x) => x.id === id), none: { refusal: string } = { refusal: 'No such facility' };
+  if (!f) return none;
+  return {
+    refusal: null, buildingType: E.productTree().find((t) => t.type === buildingTypeOf(f.recipe))?.name ?? '',
+    groups: E.switchOptions(c, id).map((g) => ({ ...pick(g, 'specialization', 'name', 'current'), products: g.products.map((p) => pick(p, 'product', 'name', 'ok', 'reason')) })),
+  };
+};
+/** What changing a building to another product takes by either way, what is lost, and a week at full use: as it runs now, and the present and the new product at prices that last. What it does to the money is asked of the order, with the way chosen. */
+const switchPreview = (c: GameState, id: number, product: ProductId) => {
+  const v = E.switchPreview(c, id, product);
+  if (!v.ok) return { refusal: v.reason };
+  return {
+    refusal: null, ...pick(v, 'sameSpecialization'), level: pick(v.level, 'from', 'to'), topUp: cents(v.topUp), land: { units: num(v.land.units), ...pickCents(v.land, 'cost', 'rentPerWeek') },
+    pay: pickCents(v.pay, 'charge', 'machineSet', 'cashNeeded'), close: { weeks: v.close.weeks, ...pickCents(v.close, 'cashNeeded', 'wagesWhileClosed', 'profitForgone', 'cost') },
+    lost: { features: v.lost.features.map((x) => pick(x, 'id', 'name')), notes: [...v.lost.notes] }, before: estimateOf(v.before), like: estimateOf(v.like), after: estimateOf(v.after),
+  };
+};
+/** All products by building type and specialization. The same for every player. */
+const productTree = () => E.productTree().map((t) => ({ ...pick(t, 'type', 'name'), specializations: t.specializations.map((x) => ({ ...pick(x, 'specialization', 'name'), products: x.products.map((p) => pick(p, 'product', 'name')) })) }));
 /** Every kind of building in its best city, or in one: what it costs and returns. */
 const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
   const b = E.buildBrief(c, id), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
@@ -249,6 +271,9 @@ const PREVIEW_LIST = {
   expand: about({ id: 'building' }, staged(expand, 'id', ['credit?'])),
   automate: about({ id: 'building' }, staged(automate, 'id', ['credit?'])),
   buildList: checked({ city }, staged(buildList, 'city?')),
+  productTree: published(productTree),
+  switchOptions: about({ id: 'building' }, staged(switchOptions, 'id')),
+  switchPreview: about({ id: 'building' }, checked({ product: badProduct }, staged(switchPreview, 'id', 'product'))),
   stockTarget: staged(stockTarget, 'user', 'good', 'min', 'max'),
   land: checked({ city, district: badChoice(DISTRICT_IDS), units: badNumber, tenure: badTenure }, staged(land, 'city', 'district', 'units', 'tenure?', ['credit?'])),
   askForPlot: about({ id: 'plot' }, checked({ price: badCents }, staged(askForPlot, 'id', 'price'))),

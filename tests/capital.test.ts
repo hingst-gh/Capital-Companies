@@ -1368,7 +1368,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     expect(equityValue(s.rivals![0])).toBe(listingOf(s, key)!.fair);
   });
 
-  it('C17 returns 6% to 11% a year on a typical rival share held for five or ten years, and asks more of shares than of bonds and of weak companies than of strong', () => {
+  it('C17 returns 8% to 11% a year on a typical rival share held for five or ten years, and asks more of shares than of bonds and of weak companies than of strong', () => {
     const all = histories(), hold = (weeks: number) => {
       const xs: number[] = [];
       for (const { rivals } of all) for (const r of rivals) for (let from = 0; from + weeks <= WEEKS; from += 48) xs.push(yearly(r.slice(from, from + weeks).reduce((a, g) => a * g, 1) * (1 - ROUND_TRIP), weeks));

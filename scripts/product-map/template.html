@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Product and chain map</title>
+<meta name="claude:search" content="A map of every product in a business simulation game, with its building type tree and its production chains. Pick a product to see everything that goes into it, back to raw materials, and everything that is made from it, up to the stores. Dark terminal look. Also called a tech tree, a supply chain graph or a recipe web.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!-- Filled in by scripts/product-map.ts. Edit this template, not the page it writes. -->
+<style>
+/* --- tokens --- */
+:root {
+  color-scheme: dark;
+  --bg: #0e1318; --panel: #161d24; --line: #2a3642; --text: #e6edf3; --muted: #9aa7b4; --sub: #c3cdd8;
+  --amber: #f2b441; --good: #5cc8a1; --bad: #ff9b7a; --cfo: #6cb6ff;
+  --cpo: #c9b1ff; /* the proposal layer, and nothing else */
+  --edge: #708193; --stock: #c3cdd8;
+  --d-energy: #cf8450; --d-food: #86a84c; --d-make: #8c9db0; --d-tech: #3fa7ad; --d-build: #c2ad7c; --d-media: #cf7199; --d-money: #5c7fd0;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; overflow: hidden; -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--text); font: 13px/1.4 var(--sans); }
+button, input { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+[hidden] { display: none !important; }
+.lbl, h2, h3 { font: 600 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--sub); }
+.dim { color: var(--muted); }
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+/* --- top bar --- */
+#top { flex: none; position: relative; z-index: 5; display: flex; align-items: center; gap: 10px 14px; min-height: 46px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#top h1 { margin: 0; font: 600 14px/1.2 var(--mono); letter-spacing: 0.03em; white-space: nowrap; }
+#counts { font: 11px/1.35 var(--mono); color: var(--muted); min-width: 0; }
+#find { position: relative; flex: 0 1 220px; min-width: 150px; margin-left: auto; }
+#find input { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+#find input::placeholder { color: var(--muted); }
+#hits { position: absolute; top: calc(100% + 4px); left: 0; right: 0; min-width: 260px; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); box-shadow: 0 8px 24px #0009; }
+#hits li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 9px; cursor: pointer; }
+#hits li[aria-selected='true'], #hits li:hover { background: var(--line); }
+#hits li.none { color: var(--muted); cursor: default; background: none; }
+#layers { display: flex; gap: 6px; }
+.toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 12px; line-height: 1.15; }
+.toggle::before { content: ''; flex: none; width: 8px; height: 8px; border: 1px solid var(--muted); border-radius: 2px; }
+.toggle[aria-pressed='true'] { border-color: var(--amber); color: var(--text); }
+.toggle[aria-pressed='true']::before { border-color: var(--amber); background: var(--amber); }
+.toggle.prop[aria-pressed='true'] { border-color: var(--cpo); }
+.toggle.prop[aria-pressed='true']::before { border-color: var(--cpo); background: var(--cpo); }
+#layersBtn { display: none; }
+#banner { flex: none; padding: 6px 14px; border-bottom: 1px solid var(--cpo); background: #c9b1ff1f; color: var(--cpo); font: 500 12px/1.4 var(--mono); }
+#tabs { display: none; }
+
+/* --- columns --- */
+#cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 360px; }
+#cols > * { min-width: 0; min-height: 0; }
+#tree { border-right: 1px solid var(--line); background: var(--panel); }
+#right { border-left: 1px solid var(--line); background: var(--panel); }
+#map { display: flex; flex-direction: column; }
+body.wide #cols { grid-template-columns: minmax(0, 1fr); }
+body.wide :is(#tree, #right) { display: none; }
+
+/* --- tree --- */
+.head { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.head > * + * { margin-top: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { min-height: 28px; padding: 0 10px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 0 -2px var(--amber); }
+.seg button:focus-visible { outline-offset: -2px; }
+.badges { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: var(--muted); }
+.badges span { display: inline-flex; align-items: center; gap: 5px; }
+.dot { flex: none; display: inline-block; width: 8px; height: 8px; border: 1.5px solid var(--amber); border-radius: 50%; }
+.badge { flex: none; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; font: 10px/15px var(--mono); color: var(--sub); white-space: nowrap; }
+.badge.bad { border-color: #ff9b7a80; color: var(--bad); }
+.grp > button { display: flex; align-items: baseline; gap: 7px; width: 100%; min-height: 30px; padding: 6px 12px 5px; border-top: 1px solid var(--line); }
+.grp:first-child > button { border-top: 0; }
+.grp > button b { font-weight: 600; }
+.grp > button .own { margin-left: auto; font-size: 11px; color: var(--muted); text-align: right; }
+.tw { flex: none; width: 9px; color: var(--muted); font: 10px/1 var(--mono); }
+.grp ul { padding-bottom: 6px; }
+.stripe { flex: none; width: 3px; height: 14px; border-radius: 1px; }
+.row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 24px; padding: 2px 10px 2px 27px; }
+.row .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row:hover { background: #2a364266; }
+.row[aria-current='true'] { background: var(--line); box-shadow: inset 2px 0 var(--amber); color: var(--amber); }
+.row:focus-visible { outline-offset: -2px; }
+.spec { padding: 5px 10px 2px 27px; font: 600 11px/1.4 var(--mono); color: var(--sub); }
+.spec.prop { color: var(--cpo); }
+.spec.prop small { font-weight: 400; font-size: 10.5px; }
+.in3 .row { padding-left: 41px; }
+.in3 { box-shadow: inset 28px 0 0 -0px transparent; }
+.ghost { padding: 1px 10px 1px 47px; color: var(--cpo); font-size: 12px; }
+.in3 .ghost { padding-left: 61px; }
+.ghost::before { content: '+ '; font-family: var(--mono); }
+
+/* --- map --- */
+#mapHead { flex: none; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bar .gap { flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; color: var(--sub); font-size: 12px; white-space: nowrap; }
+.btn:hover, .toggle:hover { border-color: var(--muted); }
+.btn[aria-pressed='true'] { border-color: var(--amber); color: var(--text); }
+#legend { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+#legend summary { cursor: pointer; width: max-content; color: var(--sub); }
+#legend .keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
+#legend .keys span { display: inline-flex; align-items: center; gap: 6px; }
+#legend svg { flex: none; }
+#legend p { margin-top: 3px; }
+#mapBox { flex: 1; display: flex; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#mapBox svg { flex: none; display: block; margin: auto; }
+.headback { fill: var(--bg); opacity: 0.92; }
+.colhead { font: 500 10.5px var(--mono); fill: var(--muted); }
+.node { cursor: pointer; }
+.node rect.box { fill: var(--panel); stroke: var(--line); }
+.node text { font: 11px var(--sans); fill: var(--text); }
+.node:hover rect.box { stroke: var(--sub); }
+.node:focus { outline: none; }
+.node:focus-visible rect.box { stroke: var(--text); stroke-width: 2.5; }
+.unmade .node.rival0 rect.box { stroke: var(--amber); stroke-dasharray: 3 3; stroke-opacity: 0.75; }
+.node rect.prop { fill: none; stroke: var(--cpo); stroke-width: 1.3; }
+.node text.tag { font: 10px var(--mono); fill: var(--cpo); }
+.node.up rect.box { stroke: var(--cfo); }
+.node.down rect.box { stroke: var(--good); }
+.node.pick rect.box, .unmade .node.pick rect.box { fill: #3a2f17; stroke: var(--amber); stroke-width: 2; stroke-dasharray: none; stroke-opacity: 1; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1; opacity: 0.3; pointer-events: none; }
+.edge.optional { stroke-dasharray: 5 4; }
+.edge.sub { stroke-dasharray: 1 4; stroke-linecap: round; stroke-width: 1.6; }
+.edge.stocks { stroke: var(--stock); stroke-width: 2.6; opacity: 0.26; }
+.edge.run { stroke: var(--muted); stroke-dasharray: 1.5 3.5; opacity: 0.75; }
+.edge.up { stroke: var(--cfo); opacity: 0.72; }
+.edge.down { stroke: var(--good); opacity: 0.72; }
+.edge.sub.near { stroke: var(--sub); opacity: 0.9; }
+.lit .node:not(.up):not(.down):not(.pick):not(.extra) { opacity: 0.15; }
+.lit .edge:not(.up):not(.down):not(.near):not(.run) { opacity: 0.045; }
+.lit.props .node.hasprop:not(.up):not(.down):not(.pick) { opacity: 0.6; }
+.one .edge.up, .one .edge.down { opacity: 0.4; }
+.one .edge.touch { opacity: 0.95; stroke-width: 1.5; }
+.one .edge.stocks.touch { stroke-width: 2.8; }
+.link { fill: none; stroke: var(--cpo); stroke-width: 1.3; opacity: 0.75; pointer-events: none; }
+.qty, .or { font: 10px var(--mono); fill: var(--sub); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+
+/* --- product detail --- */
+#detail, #findings { padding: 12px 14px; }
+#findings { border-top: 1px solid var(--line); }
+#detail h1 { margin: 0; padding-left: 9px; border-left: 3px solid; font: 600 17px/1.25 var(--sans); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 9px 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.pill { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; color: var(--sub); }
+.pill.yes { border-color: #5cc8a173; color: var(--good); }
+.pill.no { border: 1px dashed #f2b441a0; color: var(--amber); }
+.pill.bad { border-color: #ff9b7a80; color: var(--bad); }
+.note { margin-top: 7px; font-size: 12px; color: var(--muted); }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+section { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--line); }
+section h3 { margin: 9px 0 2px; color: var(--sub); font-weight: 500; }
+.io { display: grid; grid-template-columns: 3px minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; min-height: 24px; padding: 2px 0; }
+.io .stripe { height: 11px; }
+.io .num { font-size: 12px; text-align: right; }
+.io .more { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); }
+.pl { border-radius: 2px; text-decoration: underline; text-decoration-color: #9aa7b466; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.pl:hover { color: var(--amber); text-decoration-color: var(--amber); }
+.sum { margin: 2px 0 6px; font: 12px/1.4 var(--mono); color: var(--sub); }
+.casc ul { margin-left: 8px; padding-left: 7px; border-left: 1px solid var(--line); }
+.casc .c { display: flex; align-items: center; gap: 5px; min-height: 23px; }
+.casc .c > button.open, .casc .c > i { flex: none; width: 16px; text-align: center; font: normal 10px/18px var(--mono); color: var(--muted); }
+.casc .stub { font-size: 11.5px; color: var(--muted); }
+.propbox { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--cpo); border-radius: 4px; background: #c9b1ff12; }
+.propbox h3 { margin: 0 0 4px; color: var(--cpo); font-weight: 600; }
+.propbox p + p { margin-top: 4px; }
+.propbox .pl { text-decoration-color: #c9b1ff80; }
+
+/* --- findings --- */
+details.f { border-top: 1px solid var(--line); }
+details.f > summary { display: flex; gap: 8px; align-items: center; min-height: 30px; cursor: pointer; list-style: none; }
+details.f > summary::-webkit-details-marker { display: none; }
+details.f > summary::before { content: '+'; width: 9px; font: 12px var(--mono); color: var(--muted); }
+details.f[open] > summary::before { content: '-'; }
+details.f > summary .num { margin-left: auto; font-size: 12px; }
+details.f ul { padding: 0 0 8px 17px; }
+details.f li { padding: 3px 0; }
+details.f > p { padding: 0 0 3px 17px; color: var(--muted); font-size: 12px; }
+.read { margin: 8px 0 10px; color: var(--sub); font-size: 12.5px; }
+.read p + p { margin-top: 5px; }
+
+/* --- narrower desktop: the layer buttons take a line of their own --- */
+@media (min-width: 1000px) and (max-width: 1500px) { #counts { max-width: 400px; } .toggle { max-width: 142px; } }
+@media (min-width: 1000px) and (max-width: 1240px) { #top { flex-wrap: wrap; } #counts { max-width: none; } #layers { width: 100%; } .toggle { max-width: none; } }
+
+/* --- phone: one column at a time --- */
+@media (max-width: 999.98px) {
+  #top { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  #top h1 { flex: 1 0 100%; }
+  #counts { display: none; }
+  #find { flex: 1; min-width: 0; margin: 0; }
+  #find input { height: 44px; font-size: 16px; }
+  #hits li { min-height: 44px; }
+  #layersBtn { display: inline-flex; min-height: 44px; }
+  #layers { display: none; }
+  #layers.open { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .toggle { min-height: 44px; }
+  #tabs { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); background: var(--panel); }
+  #tabs button { min-height: 44px; text-align: center; font: 600 11px/1 var(--mono); letter-spacing: 0.05em; color: var(--muted); border-bottom: 2px solid transparent; }
+  #tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--amber); }
+  #tabs button:focus-visible { outline-offset: -2px; }
+  #cols, body.wide #cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #tree, #map, #right, body.wide :is(#tree, #right) { display: none; border: 0; }
+  body[data-tab='tree'] #tree, body[data-tab='product'] #right, body[data-tab='findings'] #right { display: block; }
+  body[data-tab='map'] #map { display: flex; }
+  body[data-tab='findings'] #detail { display: none; }
+  body[data-tab='findings'] #findings { border: 0; }
+  #wideBtn, #toFindings { display: none; }
+  .seg button, .btn { min-height: 44px; }
+  .btn { min-width: 44px; }
+  .grp > button, .row, .io, details.f > summary { min-height: 44px; }
+  .io { align-items: center; }
+  .casc .c { min-height: 44px; }
+  .casc .c > button.open { width: 30px; line-height: 44px; }
+  .casc .c > i { width: 30px; }
+  .casc ul { margin-left: 6px; padding-left: 4px; }
+  .io .pl, .casc .c .pl { min-height: 44px; display: inline-flex; align-items: center; }
+  details.f li { padding: 6px 0; line-height: 1.9; }
+  details.f li .pl { padding: 8px 0; }
+}
+</style>
+</head>
+<body data-tab="map">
+
+<header id="top">
+  <h1>Product and chain map</h1>
+  <div id="counts"></div>
+  <div id="find">
+    <input id="q" type="text" placeholder="Find a product" aria-label="Find a product" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
+    <ul id="hits" role="listbox" aria-label="Products found" hidden></ul>
+  </div>
+  <button id="layersBtn" class="btn" type="button" aria-expanded="false" aria-controls="layers">Layers</button>
+  <div id="layers" role="group" aria-label="Layers">
+    <button class="toggle" type="button" data-layer="running">Power, fuel, water for running</button>
+    <button class="toggle" type="button" data-layer="overhead">Office supplies and software</button>
+    <button class="toggle" type="button" data-layer="unmade">No computer-run maker</button>
+    <button class="toggle prop" type="button" data-layer="props">Proposals</button>
+  </div>
+</header>
+<div id="banner" role="status" hidden>Proposal layer on. None of this is approved or built.</div>
+<div id="tabs" role="tablist" aria-label="Parts of the page">
+  <button type="button" role="tab" data-tab="tree" aria-controls="tree">TREE</button>
+  <button type="button" role="tab" data-tab="map" aria-controls="map">MAP</button>
+  <button type="button" role="tab" data-tab="product" aria-controls="right">PRODUCT</button>
+  <button type="button" role="tab" data-tab="findings" aria-controls="right">FINDINGS</button>
+</div>
+
+<main id="cols">
+  <nav id="tree" class="scroll" aria-label="Building types">
+    <div class="head">
+      <h2>Building types</h2>
+      <div class="seg" role="group" aria-label="Group products by" id="groupBy">
+        <button type="button" data-by="type">Building</button><button type="button" data-by="industry">Industry</button><button type="button" data-by="step">Chain step</button>
+      </div>
+      <div class="badges">
+        <span><i class="dot"></i>no computer-run maker</span>
+        <span><i class="badge">1 use</i>one buyer in total</span>
+        <span><i class="badge bad">dead end</i>no buyer</span>
+        <span><i class="badge">gov only</i>only the government buys</span>
+      </div>
+    </div>
+    <div id="treeBody"></div>
+  </nav>
+
+  <section id="map" style="margin:0;padding:0;border:0" aria-label="Map">
+    <div id="mapHead">
+      <div class="bar">
+        <div class="seg" role="group" aria-label="What the map shows" id="mode">
+          <button type="button" data-mode="all">All products</button><button type="button" data-mode="one">One product</button>
+        </div>
+        <span class="gap"></span>
+        <button class="btn" type="button" id="zoomOut" aria-label="Smaller">-</button>
+        <button class="btn" type="button" id="zoomIn" aria-label="Larger">+</button>
+        <button class="btn" type="button" id="zoomFit">Fit</button>
+        <button class="btn" type="button" id="wideBtn" aria-pressed="false">Wide map</button>
+      </div>
+      <details id="legend" open><summary>Legend</summary><div id="legendBody"></div></details>
+    </div>
+    <div id="mapBox" tabindex="-1"></div>
+  </section>
+
+  <aside id="right" class="scroll" aria-label="Product">
+    <div id="detail"></div>
+    <div id="findings"></div>
+  </aside>
+</main>
+
+<script>
+'use strict';
+const DATA = /*__DATA__*/null;
+
+// --- data, looked up by id ------------------------------------------------------------------------
+const byId = {};
+DATA.products.forEach((p) => { byId[p.id] = Object.assign(p, { ins: [], outs: [] }); });
+DATA.edges.forEach((e) => { byId[e.to].ins.push(e); byId[e.from].outs.push(e); });
+const isChain = (e) => (e.kind === 'ingredient' || e.kind === 'stocks') && !e.broken;
+const chainIn = (id) => byId[id].ins.filter(isChain);
+const chainOut = (id) => byId[id].outs.filter(isChain);
+const CHAIN = DATA.edges.filter(isChain);
+/** Substitutes of things that go into the product. One that only concerns machines is not part of a chain. */
+const SUBS = DATA.substitutes.filter((x) => !x.machine);
+const typeName = {}, specName = {};
+DATA.tree.forEach((t) => { typeName[t.type] = t.name; t.specializations.forEach((s) => { specName[s.specialization] = s; }); });
+const industryName = Object.fromEntries(DATA.industries.map((d) => [d.id, d.name]));
+const HUE = {
+  ENERGY_UTILITIES: 'var(--d-energy)', FOOD_BEV_HOSPITALITY: 'var(--d-food)', MANUFACTURING_LOGISTICS: 'var(--d-make)', TECH_SOFTWARE: 'var(--d-tech)',
+  REAL_ESTATE_CONSTRUCTION: 'var(--d-build)', MEDIA_CREATIVE_RETAIL: 'var(--d-media)', FINANCIAL_SERVICES: 'var(--d-money)',
+};
+const groupOf = {}, splitOf = {};
+DATA.proposals.groups.forEach((g) => g.members.forEach((id) => { groupOf[id] = g; }));
+DATA.proposals.splits.forEach((x) => { splitOf[x.product] = x; });
+function closure(id, next) {
+  const seen = new Set(), todo = next(id);
+  while (todo.length) { const x = todo.pop(); if (!seen.has(x)) { seen.add(x); todo.push(...next(x)); } }
+  return seen;
+}
+const ups = (id) => chainIn(id).map((e) => e.from);
+const downs = (id) => chainOut(id).map((e) => e.to);
+
+// --- state ----------------------------------------------------------------------------------------
+const S = { pick: DATA.start, lit: true, mode: 'all', by: 'type', zoom: 1, layers: { running: false, overhead: false, unmade: true, props: false } };
+const phone = matchMedia('(max-width: 999.98px)');
+
+// --- small DOM helpers ------------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+/** el('p', { class: 'x', onclick: fn }, 'text', node, ...) */
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v);
+  }
+  n.append(...kids.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
+  return n;
+}
+function svg(tag, attrs, ...kids) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  n.append(...kids);
+  return n;
+}
+const stripe = (id) => el('span', { class: 'stripe', style: `background:${HUE[byId[id].domain]}` });
+/** A product's name that picks the product. */
+const link = (id) => el('button', { type: 'button', class: 'pl', title: id, onclick: () => pick(id) }, byId[id].name);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+/** A quantity with its unit. Some units begin with a number of their own ("100 fills"). */
+const amount = (qty, unit) => (/^\d/.test(unit) ? `${qty} \u00d7 ${unit}` : `${qty} ${unit}`);
+const listNames = (ids) => ids.flatMap((id, i) => (i ? [', ', link(id)] : [link(id)]));
+
+// --- picking ----------------------------------------------------------------------------------------
+function pick(id, from) {
+  S.pick = id;
+  S.lit = true;
+  if (phone.matches) setTab('product');
+  drawTree();
+  drawDetail();
+  if (S.mode === 'one') drawMap(); else { light(id); if (from !== 'map') reveal(id); }
+  $('right').scrollTop = 0;
+}
+function setTab(tab) {
+  document.body.dataset.tab = tab;
+  document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  if (phone.matches) $('right').scrollTop = 0;
+  if (tab === 'map') reveal(S.pick);
+}
+function setMode(mode) {
+  S.mode = mode;
+  S.zoom = 1;
+  S.lit = true;
+  drawMap();
+}
+
+// --- left: the tree -----------------------------------------------------------------------------------
+const closed = new Set();
+function badges(p) {
+  const out = [];
+  if (p.deadEnd) out.push(el('span', { class: 'badge bad' }, 'dead end'));
+  if (p.govOnly) out.push(el('span', { class: 'badge' }, 'gov only'));
+  if (p.singleUse) out.push(el('span', { class: 'badge' }, '1 use'));
+  if (!p.madeByComputers) out.push(el('span', { class: 'dot', title: 'No computer-run maker', role: 'img', 'aria-label': 'No computer-run maker' }));
+  return out;
+}
+function productRow(id) {
+  const p = byId[id];
+  const rows = [el('li', {}, el('button', { type: 'button', class: 'row', title: id, 'data-id': id, 'aria-current': S.pick === id ? 'true' : null, onclick: () => pick(id) }, stripe(id), el('span', { class: 'nm' }, p.name), badges(p)))];
+  if (S.layers.props && splitOf[id]) for (const v of splitOf[id].variants) rows.push(el('li', { class: 'ghost' }, v.name + (v.note ? `, ${v.note}` : '')));
+  return rows;
+}
+/** The products of a building type under their specializations. One that holds only its own product gets no line of its own. */
+function typeRows(t) {
+  const out = [], done = new Set();
+  for (const s of t.specializations) {
+    const ids = s.products.map((x) => x.product);
+    for (const id of ids) {
+      if (done.has(id)) continue;
+      const g = S.layers.props ? groupOf[id] : null;
+      if (g) {
+        const here = g.members.filter((m) => byId[m].buildingType === t.type);
+        here.forEach((m) => done.add(m));
+        out.push(el('li', {}, el('div', { class: 'spec prop' }, g.name, ' ', el('small', {}, 'Proposal, not approved')), el('ul', { class: 'in3' }, here.flatMap(productRow))));
+      } else if (ids.length > 1) {
+        const rest = ids.filter((x) => !done.has(x) && !(S.layers.props && groupOf[x]));
+        rest.forEach((m) => done.add(m));
+        out.push(el('li', {}, el('div', { class: 'spec' }, s.name), el('ul', { class: 'in3' }, rest.flatMap(productRow))));
+      } else { done.add(id); out.push(...productRow(id)); }
+    }
+  }
+  return out;
+}
+function drawTree() {
+  document.querySelectorAll('#groupBy button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.by === S.by)));
+  const groups = S.by === 'type'
+    ? DATA.tree.map((t) => {
+      const n = t.specializations.reduce((a, s) => a + s.products.length, 0), own = n > 1 && t.specializations.length === n;
+      return { key: t.type, name: t.name, n, hint: own && !S.layers.props ? 'own specialization each' : '', rows: () => typeRows(t) };
+    })
+    : S.by === 'industry'
+      ? DATA.industries.map((d) => ({ key: d.id, name: d.name, ids: DATA.products.filter((p) => p.domain === d.id).map((p) => p.id) }))
+      : [...new Set(DATA.products.map((p) => p.depth))].sort((a, b) => a - b).map((d) => ({ key: `step${d}`, name: d ? `Step ${d}` : 'Step 0, raw', ids: DATA.products.filter((p) => p.depth === d).map((p) => p.id) }));
+  const body = $('treeBody'), focused = document.activeElement && document.activeElement.closest('#treeBody') ? document.activeElement.dataset.id : null;
+  body.replaceChildren(...groups.map((g) => {
+    const open = !closed.has(g.key), n = g.n ?? g.ids.length;
+    const list = el('ul', { hidden: !open }, g.rows ? g.rows() : g.ids.flatMap(productRow));
+    const tw = el('span', { class: 'tw', 'aria-hidden': 'true' }, open ? '-' : '+');
+    const btn = el('button', { type: 'button', 'aria-expanded': String(open), onclick: () => {
+      const now = closed.has(g.key);
+      if (now) closed.delete(g.key); else closed.add(g.key);
+      list.hidden = !now; tw.textContent = now ? '-' : '+'; btn.setAttribute('aria-expanded', String(now));
+    } }, tw, el('b', {}, g.name), el('span', { class: 'num' }, String(n)), g.hint ? el('span', { class: 'own' }, g.hint) : null);
+    return el('div', { class: 'grp' }, btn, list);
+  }));
+  const cur = body.querySelector('[aria-current]');
+  if (focused && cur && cur.dataset.id === focused) cur.focus({ preventScroll: true });
+  // Brings the picked row into the column, without moving anything else.
+  const box = $('tree');
+  if (cur && cur.offsetParent) {
+    const a = cur.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - b.height / 3;
+  }
+}
+
+// --- middle: laying the map out ---------------------------------------------------------------------
+/**
+ * Puts ids into the columns `colOf` says and orders each column with a few barycenter sweeps: a node moves to the average height of
+ * what it is joined to. Ties keep the order they had, so the same data always gives the same picture.
+ */
+function layout(ids, colOf, edges, size) {
+  const cols = [];
+  ids.forEach((id) => { (cols[colOf(id)] ??= []).push(id); });
+  for (let i = 0; i < cols.length; i++) cols[i] ??= [];
+  const y = {}, most = Math.max(...cols.map((c) => c.length));
+  const place = (c) => c.forEach((id, i) => { y[id] = i - (c.length - 1) / 2; });
+  const order = Object.fromEntries(DATA.industries.map((d, i) => [d.id, i]));
+  cols.forEach((c) => { c.sort((a, b) => order[byId[a].domain] - order[byId[b].domain]); place(c); });
+  const near = {};
+  ids.forEach((id) => { near[id] = { in: [], out: [] }; });
+  edges.forEach((e) => { near[e.to].in.push(e.from); near[e.from].out.push(e.to); });
+  const sweep = (c, sides) => {
+    const score = new Map(c.map((id) => {
+      const xs = sides.flatMap((s) => near[id][s]);
+      return [id, xs.length ? xs.reduce((a, x) => a + y[x], 0) / xs.length : y[id]];
+    }));
+    c.sort((a, b) => score.get(a) - score.get(b) || y[a] - y[b]);
+    place(c);
+  };
+  for (let n = 0; n < 8; n++) {
+    for (let i = 1; i < cols.length; i++) sweep(cols[i], n < 6 ? ['in'] : ['in', 'out']);
+    for (let i = cols.length - 2; i >= 0; i--) sweep(cols[i], n < 6 ? ['out'] : ['in', 'out']);
+  }
+  const pos = {};
+  cols.forEach((c, i) => c.forEach((id) => { pos[id] = { x: size.left + i * (size.w + size.gap), y: size.top + (y[id] + (most - 1) / 2) * size.pitch }; }));
+  return { pos, cols: cols.length, rows: most, width: size.left * 2 + cols.length * size.w + (cols.length - 1) * size.gap, height: size.top + most * size.pitch + 10 };
+}
+const sizes = () => {
+  const h = phone.matches ? 44 : 22, pitch = h + (S.layers.props ? 20 : 8);
+  return { w: S.mode === 'one' ? 146 : 152, h, pitch, gap: S.mode === 'one' ? 86 : 48, left: 20, top: S.layers.props ? 44 : 32 };
+};
+const pen = document.createElement('canvas').getContext('2d');
+function fitText(text, width) {
+  pen.font = "11px 'IBM Plex Sans', system-ui, sans-serif";
+  if (pen.measureText(text).width <= width) return text;
+  let n = text.length;
+  while (n > 1 && pen.measureText(text.slice(0, n).trimEnd() + '\u2026').width > width) n--;
+  return text.slice(0, n).trimEnd() + '\u2026';
+}
+function curve(a, b, size) {
+  const x1 = a.x + size.w, y1 = a.y + size.h / 2, x2 = b.x, y2 = b.y + size.h / 2;
+  if (x2 <= x1) { // Not left to right: leave below and come back in.
+    const r = 50; return `M${x1} ${y1}C${x1 + r} ${y1} ${x2 - r} ${y2} ${x2} ${y2}`;
+  }
+  const bend = Math.min(90, Math.max(24, (x2 - x1) * 0.5));
+  return `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
+}
+
+// --- middle: drawing ----------------------------------------------------------------------------------
+/** What is on the map now: layout, and the elements that change when another product lights up. */
+let M = null;
+function nodeEl(id, at, size, extra) {
+  const p = byId[id], g = S.layers.props ? groupOf[id] : null, x = S.layers.props ? splitOf[id] : null;
+  const n = svg('g', { class: `node${p.madeByComputers ? '' : ' rival0'}${g || x ? ' hasprop' : ''}${extra ? ' extra' : ''}`, transform: `translate(${at.x} ${at.y})`, tabindex: 0, role: 'button', 'aria-label': p.name, 'data-id': id });
+  const title = svg('title'); title.textContent = `${p.name} (${id})`;
+  const text = svg('text', { x: 11, y: size.h / 2 + 4 }); text.textContent = fitText(p.name, size.w - 17);
+  n.append(title);
+  if (g || x) n.append(svg('rect', { class: 'prop', x: -3, y: -3, width: size.w + 6, height: size.h + 6, rx: 6 }));
+  n.append(svg('rect', { class: 'box', width: size.w, height: size.h, rx: 4 }), svg('rect', { x: 3, y: 4, width: 3, height: size.h - 8, rx: 1, style: `fill:${HUE[p.domain]}` }), text);
+  if (g) { const t = svg('text', { class: 'tag', x: 0, y: -6 }); t.textContent = g.name; n.append(t); }
+  if (x) { const t = svg('text', { class: 'tag', x: size.w, y: -6, 'text-anchor': 'end' }); t.textContent = `splits in ${x.variants.length}`; n.append(t); }
+  n.addEventListener('click', (ev) => { ev.stopPropagation(); pick(id, 'map'); });
+  n.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(id, 'map'); focusNode(id); } });
+  if (S.mode === 'all') {
+    n.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') light(id); });
+    n.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') light(S.lit ? S.pick : null); });
+  }
+  return n;
+}
+const focusNode = (id) => { const n = M && M.nodes[id]; if (n && !phone.matches) n.focus({ preventScroll: true }); };
+const edgeClass = (e) => `edge ${e.kind === 'stocks' ? 'stocks' : e.optional ? 'optional' : ''}`;
+function textAt(cls, x, y, value, anchor) { const t = svg('text', { class: cls, x, y, 'text-anchor': anchor || 'start' }); t.textContent = value; return t; }
+
+function drawMap() {
+  document.querySelectorAll('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
+  const size = sizes(), one = S.mode === 'one', me = S.pick;
+  let ids, colOf, edges, L, up = new Set(), down = new Set(), heads;
+  if (one) {
+    up = closure(me, ups); down = closure(me, downs);
+    // Columns by the longest way to the picked product, so every line runs left to right.
+    const far = (next, inside) => { const memo = {}; const f = (id) => (id === me ? 0 : memo[id] ??= 1 + Math.max(...next(id).filter((x) => x === me || inside.has(x)).map(f))); return f; };
+    const before = far(downs, up), after = far(ups, down);
+    const left = Math.max(0, ...[...up].map(before));
+    ids = DATA.products.map((p) => p.id).filter((id) => id === me || up.has(id) || down.has(id));
+    colOf = (id) => (id === me ? left : up.has(id) ? left - before(id) : left + after(id));
+    const inUp = (id) => id === me || up.has(id), inDown = (id) => id === me || down.has(id);
+    edges = CHAIN.filter((e) => (inUp(e.from) && inUp(e.to)) || (inDown(e.from) && inDown(e.to)));
+    L = layout(ids, colOf, edges, size);
+    heads = (i) => (i === left ? 'This product' : i < left ? `${plural(left - i, 'step')} before` : `${plural(i - left, 'step')} after`);
+  } else {
+    ids = DATA.products.map((p) => p.id);
+    colOf = (id) => byId[id].depth;
+    edges = CHAIN;
+    L = layout(ids, colOf, edges, size);
+    heads = (i) => (i ? `Step ${i}` : 'Step 0 raw');
+  }
+  const root = svg('svg', { role: 'group', 'aria-label': one ? `Chain of ${byId[me].name}` : 'All products' });
+  const gHeads = svg('g', { 'pointer-events': 'none' }), gEdges = svg('g'), gExtra = svg('g'), gLinks = svg('g'), gNodes = svg('g'), gText = svg('g');
+  gHeads.append(svg('rect', { class: 'headback', width: L.width, height: 24 }));
+  for (let i = 0; i < L.cols; i++) gHeads.append(textAt('colhead', size.left + i * (size.w + size.gap), 16, heads(i)));
+  M = { L, size, nodes: {}, edges: [], gExtra, gText, gHeads, root, up, down };
+  for (const e of edges) { const path = svg('path', { class: edgeClass(e), d: curve(L.pos[e.from], L.pos[e.to], size) }); M.edges.push({ e, path, base: edgeClass(e) }); gEdges.append(path); }
+  for (const x of SUBS) {
+    if (!L.pos[x.productId] || !L.pos[x.to] || (one && x.to !== me)) continue;
+    const path = svg('path', { class: 'edge sub', d: curve(L.pos[x.productId], L.pos[x.to], size) });
+    M.edges.push({ sub: x, path, base: 'edge sub' }); gEdges.append(path);
+  }
+  if (S.layers.props) for (const g of DATA.proposals.groups) {
+    const at = g.members.map((id) => L.pos[id]).filter(Boolean).sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 1; i < at.length; i++) {
+      const a = at[i - 1], b = at[i], h = size.h / 2;
+      gLinks.append(svg('path', { class: 'link', d: a.x === b.x
+        ? `M${a.x - 3} ${a.y + h}H${a.x - 11}V${b.y + h}H${b.x - 3}`
+        : `M${a.x + size.w + 3} ${a.y + h}C${a.x + size.w + 40} ${a.y + h} ${b.x - 40} ${b.y + h} ${b.x - 3} ${b.y + h}` }));
+    }
+  }
+  for (const id of ids) { M.nodes[id] = nodeEl(id, L.pos[id], size); gNodes.append(M.nodes[id]); }
+  root.append(gEdges, gExtra, gLinks, gNodes, gText, gHeads);
+  root.addEventListener('click', () => { if (!one) { S.lit = false; light(null); } });
+  M.height = L.height;
+  $('mapBox').replaceChildren(root);
+  light(S.lit ? me : null);
+  setZoom(S.zoom);
+  drawLegend();
+  reveal(me, one);
+}
+/** Lights up a product with everything before and after it. With null the map is at rest. */
+function light(id) {
+  if (!M) return;
+  const one = S.mode === 'one', size = M.size, pos = M.L.pos;
+  const up = one ? M.up : id ? closure(id, ups) : new Set(), down = one ? M.down : id ? closure(id, downs) : new Set();
+  M.root.setAttribute('class', `${one ? 'one' : id ? 'lit' : ''} ${S.layers.unmade ? 'unmade' : ''} ${S.layers.props ? 'props' : ''}`);
+  for (const [x, n] of Object.entries(M.nodes)) {
+    n.classList.toggle('pick', x === id); n.classList.toggle('up', up.has(x)); n.classList.toggle('down', down.has(x));
+  }
+  for (const m of M.edges) {
+    const a = m.sub ? m.sub.productId : m.e.from, b = m.sub ? m.sub.to : m.e.to, touch = a === id || b === id;
+    const side = m.sub ? (touch ? 'near' : '') : up.has(a) && (up.has(b) || b === id) ? 'up' : down.has(b) && (down.has(a) || a === id) ? 'down' : '';
+    m.path.setAttribute('class', `${m.base} ${side} ${touch ? 'touch' : ''}`);
+  }
+  // Lines and figures that belong to this product alone.
+  M.gExtra.replaceChildren(); M.gText.replaceChildren();
+  M.height = M.L.height;
+  if (!id) { setZoom(S.zoom); return; }
+  for (const x of SUBS) {
+    if (x.to !== id || !pos[x.productId]) continue;
+    M.gText.append(textAt('or', pos[x.productId].x + size.w + 5, pos[x.productId].y + size.h / 2 - 4, 'or'));
+  }
+  if (one) for (const m of M.edges) {
+    if (m.sub || (m.e.from !== id && m.e.to !== id)) continue;
+    const into = m.e.to === id, at = pos[into ? m.e.from : m.e.to];
+    const words = m.e.kind === 'stocks' ? 'stocked' : String(m.e.qty) + ' ' + shortUnit(byId[m.e.from].unit);
+    M.gText.append(into ? textAt('qty', at.x + size.w + 5, at.y + size.h / 2 - 4, words) : textAt('qty', at.x - 5, at.y + size.h / 2 - 4, words, 'end'));
+  }
+  // Running and office inputs, only for this product. One that has no place on the map is put below it, so nothing moves.
+  const kinds = ['running', 'overhead'].filter((k) => S.layers[k]);
+  let below = 0;
+  const run = (e, a, b) => M.gExtra.append(svg('path', { class: 'edge run', d: curve(a, b, size) }));
+  for (const e of byId[id].ins) {
+    if (!kinds.includes(e.kind)) continue;
+    let at = pos[e.from];
+    if (!at) {
+      const col = Math.max(size.left, pos[id].x - size.w - size.gap);
+      at = { x: col, y: M.L.height + 6 + below++ * size.pitch };
+      M.gExtra.append(nodeEl(e.from, at, size, true));
+    }
+    run(e, at, pos[id]);
+    if (one) M.gText.append(textAt('qty', at.x + size.w + 5, at.y + size.h / 2 - 4, e.qty + ' ' + shortUnit(byId[e.from].unit)));
+  }
+  for (const e of byId[id].outs) if (kinds.includes(e.kind) && pos[e.to]) run(e, pos[id], pos[e.to]);
+  if (below) M.height = M.L.height + 12 + below * size.pitch;
+  setZoom(S.zoom);
+}
+const shortUnit = (u) => (/^\d/.test(u) ? `\u00d7 ${u}` : u);
+function setZoom(z) {
+  S.zoom = Math.min(2, Math.max(0.2, z));
+  const w = M.L.width, h = M.height;
+  M.root.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  M.root.setAttribute('width', Math.round(w * S.zoom));
+  M.root.setAttribute('height', Math.round(h * S.zoom));
+  keepHeads();
+}
+/** The column names stay at the top edge while the map scrolls under them. */
+function keepHeads() { M.gHeads.setAttribute('transform', `translate(0 ${$('mapBox').scrollTop / S.zoom})`); }
+function zoomBy(f) {
+  const box = $('mapBox'), cx = (box.scrollLeft + box.clientWidth / 2) / S.zoom, cy = (box.scrollTop + box.clientHeight / 2) / S.zoom;
+  setZoom(S.zoom * f);
+  box.scrollLeft = cx * S.zoom - box.clientWidth / 2; box.scrollTop = cy * S.zoom - box.clientHeight / 2;
+}
+/** Scrolls the map, and only the map, so that a product can be seen. */
+function reveal(id, always) {
+  const box = $('mapBox'), at = M && M.L.pos[id];
+  if (!at || !box.clientWidth) return;
+  const x = at.x * S.zoom, y = at.y * S.zoom, w = M.size.w * S.zoom, h = M.size.h * S.zoom;
+  if (always || x < box.scrollLeft || x + w > box.scrollLeft + box.clientWidth) box.scrollLeft = x + w / 2 - box.clientWidth / 2;
+  if (always || y < box.scrollTop || y + h > box.scrollTop + box.clientHeight) box.scrollTop = y + h / 2 - box.clientHeight / 2;
+}
+function drawLegend() {
+  const line = (cls, text, color) => el('span', {}, svg('svg', { width: 30, height: 8 }, svg('path', { class: `edge ${cls}`, d: 'M1 4H29', style: `opacity:1${color ? `;stroke:${color}` : ''}` })), text);
+  const box = (style, text) => el('span', {}, svg('svg', { width: 18, height: 12 }, svg('rect', { x: 1, y: 1, width: 16, height: 10, rx: 3, style: `fill:none;${style}` })), text);
+  const keys = [
+    line('', 'required'), line('optional', 'optional'), line('sub', 'or: a substitute in the catalog'), line('stocks', 'store stocks it'),
+    line('', 'goes into it', 'var(--cfo)'), line('', 'made from it', 'var(--good)'),
+  ];
+  if (S.layers.running || S.layers.overhead) keys.push(line('run', 'running or office input'));
+  if (S.layers.unmade) keys.push(box('stroke:var(--amber);stroke-dasharray:3 2', 'no computer-run maker'));
+  if (S.layers.props) keys.push(box('stroke:var(--cpo)', 'Proposal, not approved'));
+  const hues = DATA.industries.map((d) => el('span', {}, el('i', { class: 'stripe', style: `background:${HUE[d.id]};height:11px` }), d.name));
+  const say = [S.mode === 'one' ? 'Left goes into right. Quantities are per unit made. Pick any product to put it in the middle.' : 'Left goes into right. Point at or pick a product to light up its chain. Click an empty spot to clear.'];
+  if (S.layers.running || S.layers.overhead) say.push('Running and office inputs are drawn for the lit product only, because nearly every product has them.');
+  $('legendBody').replaceChildren(el('div', { class: 'keys' }, keys), el('div', { class: 'keys' }, hues), el('p', {}, say.join(' ')));
+}
+
+// --- right: the product ---------------------------------------------------------------------------------
+function inputRow(e, other, per) {
+  const marks = [];
+  if (e.kind === 'stocks') marks.push(other === e.from ? 'on its shelves' : 'stocks it');
+  if (e.optional) marks.push('optional');
+  if (e.engineRequires) marks.push('required by the engine, optional in the catalog');
+  if (e.engineAdded) marks.push('added by the engine');
+  const more = marks.length ? [marks.join(', ')] : [];
+  if (other === e.from) for (const s of DATA.substitutes) if (s.to === e.to && s.instead === e.from && !s.machine) {
+    if (more.length) more.push('. ');
+    more.push('or ', link(s.productId), s.usedByEngine ? '' : ' (in the catalog, not used by the engine)');
+  }
+  return el('div', { class: 'io' }, stripe(other), link(other), el('span', { class: 'num' }, e.qty === null ? '' : amount(e.qty, per)), more.length ? el('div', { class: 'more' }, more) : null);
+}
+/** The chain as an indented tree. A product that was opened out further up is named again and not repeated. */
+function cascade(id, next) {
+  const shown = new Set([id]);
+  const level = (x, depth) => next(x).map((kid) => {
+    const again = shown.has(kid), leaf = !next(kid).length;
+    shown.add(kid);
+    const inner = again || leaf ? null : el('ul', { hidden: depth >= 2 }, level(kid, depth + 1));
+    const head = inner
+      ? el('button', { type: 'button', class: 'open', 'aria-expanded': String(!inner.hidden), 'aria-label': `Open or close ${byId[kid].name}`, onclick: (ev) => {
+        inner.hidden = !inner.hidden; ev.currentTarget.textContent = inner.hidden ? '+' : '-'; ev.currentTarget.setAttribute('aria-expanded', String(!inner.hidden));
+      } }, inner.hidden ? '+' : '-')
+      : el('i', { 'aria-hidden': 'true' }, '\u00b7');
+    return el('li', {}, el('div', { class: 'c' }, head, stripe(kid), link(kid), again && !leaf ? el('span', { class: 'stub' }, '(shown above)') : null), inner);
+  });
+  const root = el('ul', { class: 'casc', style: 'margin:0;padding:0;border:0' }, level(id, 1));
+  const all = el('button', { type: 'button', class: 'btn', onclick: () => {
+    const open = all.textContent === 'Open all';
+    root.querySelectorAll('button.open').forEach((b) => { if ((b.getAttribute('aria-expanded') === 'true') !== open) b.click(); });
+    all.textContent = open ? 'Close all' : 'Open all';
+  } }, 'Open all');
+  return { root, all: root.querySelector('button.open') ? all : null };
+}
+function longestDown(id) { return 1 + Math.max(0, ...downs(id).map(longestDown)); }
+
+function proposalBox(id) {
+  const out = [], g = groupOf[id], x = splitOf[id];
+  if (g) out.push(el('div', { class: 'propbox' },
+    el('h3', {}, 'Proposal, not approved'),
+    el('p', {}, el('b', {}, g.name), ' as one specialization, with free change between ', listNames(g.members), '.'),
+    el('p', {}, g.reason),
+    el('p', {}, g.sameType ? 'All sit in the same building type today.' : 'They sit in different building types today.'),
+    el('p', {}, g.sameCost ? 'They cost the same to build.' : 'They do not cost the same to build. The first rule for a shared specialization asks for that.'),
+    el('p', {}, g.notMade.length ? ['No computer-run company makes ', listNames(g.notMade), '. Goods nobody makes must not share a specialization.'] : 'Computer-run companies make all of them.'),
+    el('p', {}, g.shared.length ? ['Shared ingredients: ', listNames(g.shared), '.'] : 'They share no ingredient.'),
+    g.differ.every((d) => !d.only.length) ? el('p', {}, 'No member takes an ingredient the others do not.') : g.differ.map((d) => el('p', {}, `Only in ${byId[d.id].name}: `, d.only.length ? listNames(d.only) : 'nothing', '.'))));
+  if (x) out.push(el('div', { class: 'propbox' },
+    el('h3', {}, 'Proposal, not approved'),
+    el('p', {}, 'Split into ', x.variants.map((v) => v.name + (v.note ? ` (${v.note})` : '')).join(' and '), '. Each would be a new product with its own recipe.'),
+    el('p', {}, x.reason)));
+  return out;
+}
+function drawDetail() {
+  const id = S.pick, p = byId[id], spec = specName[p.specialization], alone = spec.products.length === 1;
+  const up = closure(id, ups), raw = [...up].filter((x) => !ups(x).length);
+  const pill = (cls, text) => el('span', { class: `pill ${cls}` }, text);
+  const pills = el('div', { class: 'pills' },
+    p.madeByComputers ? pill('yes', 'Computer-run companies make it') : pill('no', 'No computer-run company makes it'),
+    p.household ? pill('yes', p.store ? 'Households shop here' : 'Households buy it') : null,
+    p.government ? pill('yes', 'Government buys it') : null,
+    p.stores.length ? pill('', `Stocked by ${p.stores.map((x) => byId[x].name).join(', ')}`) : null,
+    p.deadEnd ? pill('bad', 'Dead end: only the outside market buys it') : null,
+    p.govOnly ? pill('', 'Government is the only buyer') : null,
+    p.singleUse ? pill('', 'One buyer in total') : null);
+  const kindList = (title, list) => (list.length ? [el('h3', {}, title), ...list] : []);
+  const ins = (k) => p.ins.filter((e) => e.kind === k).map((e) => inputRow(e, e.from, byId[e.from].unit));
+  const outs = (k) => p.outs.filter((e) => e.kind === k).map((e) => inputRow(e, e.to, p.unit));
+  const into = cascade(id, ups), from = cascade(id, downs), down = closure(id, downs);
+  const last = [...down].filter((x) => !downs(x).length);
+  const lots = (title, list) => (list.length > 12 ? [el('details', { class: 'f' }, el('summary', {}, title, el('span', { class: 'num' }, String(list.length))), list)] : kindList(title, list));
+  $('detail').replaceChildren(
+    el('h1', { title: id, style: `border-color:${HUE[p.domain]}` }, p.name),
+    el('dl', {},
+      el('dt', {}, 'Building'), el('dd', {}, typeName[p.buildingType], alone ? el('span', { class: 'dim' }, ', own specialization') : ` > ${spec.name}`),
+      el('dt', {}, 'Facility'), el('dd', {}, p.facilityName),
+      el('dt', {}, 'Industry'), el('dd', {}, industryName[p.domain]),
+      el('dt', {}, 'Chain step'), el('dd', {}, p.depth ? `${p.depth}` : '0, nothing goes into it'),
+      el('dt', {}, 'Unit'), el('dd', {}, p.unit)),
+    pills,
+    ...p.otherUses.map((t) => el('p', { class: 'note' }, `${t}. Not drawn as a chain.`)),
+    el('div', { class: 'acts' },
+      el('button', { type: 'button', class: 'btn', onclick: () => { if (phone.matches) setTab('map'); setMode('one'); } }, 'Show its chain on the map'),
+      el('button', { type: 'button', class: 'btn', id: 'toFindings', onclick: () => $('findings').scrollIntoView({ block: 'start' }) }, 'What the map shows')),
+    ...(S.layers.props ? proposalBox(id) : []),
+    el('section', {}, el('h2', {}, 'Goes into it'),
+      p.ins.length ? el('p', { class: 'note', style: 'margin:0' }, `For one ${/^\d/.test(p.unit) ? `unit (${p.unit})` : p.unit}`) : el('p', { class: 'dim' }, 'Nothing.'),
+      kindList('Ingredients', ins('ingredient')), kindList('On the shelves', ins('stocks')), kindList('Running: power, fuel, water', ins('running')), kindList('Office and software', ins('overhead'))),
+    el('section', {}, el('h2', {}, 'Full chain down to raw materials'),
+      up.size ? el('p', { class: 'sum' }, `${plural(up.size, 'product')} in the chain, ${plural(raw.length, 'raw material')}, longest path ${p.chainLength} steps`) : el('p', { class: 'dim' }, 'The chain starts here.'),
+      up.size ? [into.all, into.root] : null),
+    el('section', {}, el('h2', {}, 'Made from it'),
+      p.outs.length ? null : el('p', { class: 'dim' }, p.household ? 'No product. It goes to households.' : p.government ? 'No product. The government buys it.' : 'Nothing.'),
+      p.outs.length ? el('p', { class: 'note', style: 'margin:0' }, `How much ${p.name} one unit of each takes`) : null,
+      lots('As an ingredient', outs('ingredient')), lots('In stores', outs('stocks')), lots('To run the place', outs('running')), lots('As an office cost', outs('overhead')),
+      down.size ? [el('h3', {}, 'Full chain up to the end'), el('p', { class: 'sum' }, `${plural(down.size, 'product')} further on, ${plural(last.length, 'end point')}, longest path ${longestDown(id)} steps`), from.all, from.root] : null));
+}
+
+// --- right: what the map shows -----------------------------------------------------------------------------
+function drawFindings() {
+  const made = DATA.products.filter((p) => p.madeByComputers).length;
+  $('findings').replaceChildren(
+    el('h2', {}, 'What the map shows'),
+    el('div', { class: 'read' },
+      el('p', {}, 'How to read this: a line means one product goes into another, or a store stocks it. Quantities are per unit of output, as the game uses them.'),
+      el('p', {}, 'Machines and their wear, upkeep and building materials are never drawn. Power, fuel and water that only run the place, and office supplies and software, are behind the two layer buttons. They are always listed under the product.'),
+      el('p', {}, 'Water counts as an ingredient only in beverages. Irrigation, drinking water for animals and process water are running inputs, so farms and mines start at step 0. Optional inputs are drawn but do not count as a step.'),
+      el('p', {}, `Computer-run companies make ${made} of ${DATA.products.length} products as a new world opens (seed ${DATA.seed}).`)),
+    ...DATA.findings.map((f) => el('details', { class: 'f' },
+      el('summary', {}, f.title, el('span', { class: 'num' }, String(f.count ?? f.items.length))),
+      el('p', {}, f.items.length ? f.about : f.none),
+      el('ul', {}, f.items.map((x) => el('li', {}, x.map((y) => (typeof y === 'string' ? y : link(y.p)))))))));
+}
+
+// --- search ---------------------------------------------------------------------------------------------------
+let hits = [], at = 0;
+function drawHits() {
+  const q = $('q').value.trim().toLowerCase(), open = q.length > 0;
+  hits = open ? DATA.products.filter((p) => p.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q))) : [];
+  at = Math.min(at, Math.max(0, hits.length - 1));
+  $('hits').hidden = !open;
+  $('q').setAttribute('aria-expanded', String(open));
+  if (hits.length) $('q').setAttribute('aria-activedescendant', `hit${at}`); else $('q').removeAttribute('aria-activedescendant');
+  $('hits').replaceChildren(...(hits.length ? hits.map((p, i) => el('li', { role: 'option', id: `hit${i}`, 'aria-selected': String(i === at), onpointerdown: (ev) => ev.preventDefault(), onclick: () => take(i) }, stripe(p.id), p.name)) : [el('li', { class: 'none' }, 'No product has that in its name')]));
+  const cur = $(`hit${at}`);
+  if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+function take(i) { if (!hits[i]) return; const { id } = hits[i]; $('q').value = ''; at = 0; drawHits(); $('q').blur(); pick(id); }
+$('q').addEventListener('input', () => { at = 0; drawHits(); });
+$('q').addEventListener('blur', () => { $('hits').hidden = true; $('q').setAttribute('aria-expanded', 'false'); });
+$('q').addEventListener('focus', drawHits);
+$('q').addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); at = Math.max(0, Math.min(hits.length - 1, at + (ev.key === 'ArrowDown' ? 1 : -1))); drawHits(); }
+  else if (ev.key === 'Enter') take(at);
+  else if (ev.key === 'Escape') { $('q').value = ''; drawHits(); }
+});
+
+// --- controls ----------------------------------------------------------------------------------------------------
+function drawLayers() {
+  document.querySelectorAll('[data-layer]').forEach((b) => b.setAttribute('aria-pressed', String(S.layers[b.dataset.layer])));
+  $('banner').hidden = !S.layers.props;
+  $('layersBtn').textContent = `Layers (${Object.values(S.layers).filter(Boolean).length})`;
+}
+document.querySelectorAll('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.layer;
+  S.layers[k] = !S.layers[k];
+  drawLayers();
+  // Only the proposals change what stands where. The others are drawn over the map as it is.
+  if (k === 'props') { drawTree(); drawDetail(); drawMap(); } else { light(S.lit ? S.pick : null); drawLegend(); }
+}));
+$('layersBtn').addEventListener('click', () => $('layersBtn').setAttribute('aria-expanded', String($('layers').classList.toggle('open'))));
+document.querySelectorAll('#groupBy button').forEach((b) => b.addEventListener('click', () => { S.by = b.dataset.by; drawTree(); }));
+document.querySelectorAll('#mode button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('zoomIn').addEventListener('click', () => zoomBy(1.25));
+$('zoomOut').addEventListener('click', () => zoomBy(0.8));
+const fitWidth = () => Math.min(1, ($('mapBox').clientWidth - 12) / M.L.width);
+$('zoomFit').addEventListener('click', () => setZoom(Math.min(fitWidth(), ($('mapBox').clientHeight - 12) / M.height)));
+$('mapBox').addEventListener('scroll', keepHeads, { passive: true });
+$('wideBtn').addEventListener('click', () => { const on = document.body.classList.toggle('wide'); $('wideBtn').setAttribute('aria-pressed', String(on)); setZoom(on && fitWidth() > 0.8 ? fitWidth() : 1); reveal(S.pick); });
+$('mapBox').addEventListener('click', (ev) => { if (ev.target === $('mapBox') && S.mode === 'all') { S.lit = false; light(null); } });
+phone.addEventListener('change', () => { $('legend').open = !phone.matches; drawMap(); });
+
+// --- start ---------------------------------------------------------------------------------------------------------
+const c = DATA.counts;
+$('counts').textContent = `${c.products} products, ${c.types} building types, ${c.specializations} specializations, ${c.ingredientEdges} ingredient links, ${c.stockEdges} store links`;
+if (phone.matches) $('legend').open = false;
+drawLayers();
+drawTree();
+drawDetail();
+drawFindings();
+setTab('map');
+drawMap();
+$('tree').scrollTop = 0;
+// Names are cut to length with the real font once it is there.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { const box = $('mapBox'), x = box.scrollLeft, y = box.scrollTop; drawMap(); box.scrollLeft = x; box.scrollTop = y; });
+</script>
+</body>
+</html>

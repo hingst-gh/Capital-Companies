@@ -239,6 +239,10 @@ Players do get the public rules of the game, numbers included, but from the serv
 `src/stock/parts.tsx` holds what both apps draw of the stock targets. Like `src/help` it may import React and nothing else of the game: each app hands it
 the rows, the names and the way to write money.
 
+`src/switching/parts.tsx` does the same for changing what a building makes: the product list, the two ways side by side, what is lost, the banner of a closed
+building, and the grouping of the build list by building type. The live window asks `switchOptions` for the list, `switchPreview` for the product that was picked, and
+the order itself for the money, once a way is chosen. `productTree` gives the headings of the build list.
+
 Names, units, grades, climates, recipes and the public rules come from `GET /catalog`. `src/live/catalog.ts` holds the one that was fetched and is the only
 place that looks things up in it. What it does not have shows as its id, and a sentence that needs a missing rule leaves the number out.
 

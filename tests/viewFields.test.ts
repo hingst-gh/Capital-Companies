@@ -214,6 +214,8 @@ describe('the page of a building', () => {
   it('counts automation and being over the cap in the hours a unit takes', () => {
     const c = small(), f = at(c, 'M17'); f.automation = 2; f.laborValue = 0.5;
     expect(site(c, 'M17').hoursPerUnit).toEqual({ now: Number((E.hoursPerUnit('M17', 2) * 2).toFixed(1)), normal: Number(E.hoursPerUnit('M17', 2).toFixed(1)) });
+    f.features = [{ id: 'dedicatedLine', ticksLeft: 0, v: 0 }];
+    expect(site(c, 'M17').hoursPerUnit.normal).toBe(Number((E.hoursPerUnit('M17', 2) * FEATURE_RULES.dedicatedHours).toFixed(1)));
   });
   it('tells the season\'s demand for power, in winter as in summer', () => {
     const c = small(), seen = new Set<number>();

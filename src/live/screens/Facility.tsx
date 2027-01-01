@@ -13,6 +13,7 @@ import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffe
 import { StockTargets } from './Targets.tsx';
 import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
+import { RetoolBanner, RetoolOff } from '../../switching/parts.tsx';
 import { SiteWindow } from './siteWindows.tsx';
 import type { SiteAct } from './siteWindows.tsx';
 import { buildingOf, cityOf, condition, failing, goodsOf, isStore, machinesWanted, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
@@ -29,6 +30,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   const r = f.results.month, label = periodLabel(v, 'month'), m = f.machines, g = f.ground, name = productOf(f.recipe), out = goodsOf(v, f.recipe), notice = v.me.notices.find((n) => n.facilityId === f.id);
   const kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
   const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance];
+  // Closed while it changes over: what the closure holds still is off, and the page says why.
+  const off = f.retool ? { to: productOf(f.retool.to), left: f.retool.left, level: f.retool.level === f.level ? undefined : f.retool.level } : null, shut = off !== null;
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
   return (
     <div className="body facility">
@@ -36,11 +39,12 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <button className="step" style={{ flex: 'none', display: 'grid', placeItems: 'center', border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {name} · {cityOf(v, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{siteName(f)}</span></span>
       </div>
+      {off && <RetoolBanner {...off} />}
       {notice && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{notice.note}</span></div>}
       {busy && <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}><SiteTimer v={v} f={f} finish={finish} /></div>}
       {/* The wrappers from here on are for the desktop layout (`desktop.css`). On a phone they have no box. */}
       <div className="contents figs-two"><div className="kpis">
-        <Kpi label="Util" value={f.buildTicksLeft ? '—' : pct(f.lastUtil, 0)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : f.paused ? 'paused' : undefined} tone="amber" />
+        <Kpi label="Util" value={f.buildTicksLeft || shut ? '—' : pct(f.lastUtil, 0)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : off ? 'retooling' : f.paused ? 'paused' : undefined} tone="amber" />
         {m ? <Kpi label="Machines" value={condition(f)} sub={`upkeep ${pct(f.maintFloor, 0)}`} /> : <Kpi label="Soil" value={g ? pct(g.soil, 0) : '—'} sub={g ? `found at ${pct(g.found, 0)}` : undefined} />}
         <Kpi label="Q out" value={f.lastQuality ? count(f.lastQuality) : '—'} sub={g ? `${kind} ${pct(g.now, 0)}` : undefined} />
         <Kpi label="Employees" value={one(f.employees)} sub={`${count(f.hours)} h/wk`} />
@@ -51,14 +55,14 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
       </div></div>
       <div className="contents fac"><div className="contents fac-set"><Sec title="Settings" />
-      <SettingsNote />
+      <SettingsNote />{off && <RetoolOff {...off} />}
       <div className="rows">
-        <Switch v={v} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
-        <Step v={v} of={SETTINGS.staff(f.id)} name="Employees" show={(x) => (f.normalCrew === null ? pct(x / 100, 0) : one((f.normalCrew * x) / 100))} sub={(x) => pct(x / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
-        <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} act={<button className="step" aria-label="Add automation" disabled={maxed || busy || f.costs.automate === null} onClick={() => setAct({ do: 'automate' })}>+</button>} />
+        <Switch v={v} idle={shut} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
+        <Step v={v} idle={shut} of={SETTINGS.staff(f.id)} name="Employees" show={(x) => (f.normalCrew === null ? pct(x / 100, 0) : one((f.normalCrew * x) / 100))} sub={(x) => pct(x / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
+        <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} act={<button className="step" aria-label="Add automation" disabled={maxed || busy || shut || f.costs.automate === null} onClick={() => setAct({ do: 'automate' })}>+</button>} />
         {m && <MachineRow v={v} f={f} m={m} open={() => setEdit('machines')} />}
         {computers && <Step v={v} of={SETTINGS.software(f.id)} name="Enterprise SaaS seats" show={(x) => `${x}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
-        <Pick<Stance> v={v} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
+        <Pick<Stance> v={v} idle={shut} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />
@@ -90,8 +94,10 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
       </div>
       </div>
       <div className="contents fac-up"><Upgrades v={v} f={f} act={setAct} finish={finish} /></div></div>
+      {off && <RetoolOff {...off} />}
       <div className="acts">
-        {f.count === 1 && <button className="btn pri" disabled={busy} onClick={() => setAct({ do: 'expand' })}>EXPAND TO L{f.level + 1} · {money(f.costs.upgrade)}</button>}
+        {f.count === 1 && <button className="btn pri" disabled={busy || shut} onClick={() => setAct({ do: 'expand' })}>EXPAND TO L{f.level + 1} · {money(f.costs.upgrade)}</button>}
+        {f.count === 1 && <button className="btn" disabled={busy || shut} onClick={() => setAct({ do: 'change' })}>CHANGE PRODUCT</button>}
         <button className="btn" onClick={() => setAct({ do: 'divest' })}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {money(f.costs.sale)}</button>
       </div>
       {act && act.do !== 'sellMachine' && <SiteWindow v={v} f={f} act={act} onClose={() => setAct(null)} />}
@@ -135,7 +141,7 @@ function Upgrades({ v, f, act, finish }: { v: PlayerView; f: Site; act: (a: Site
           x.leaving ? 'Being taken out' : x.ticksLeft > 0 ? 'Being built' : x.id === 'aiIntegration' ? `Software did ${pct(f.aiLive ?? 0, 0)} of the crew's hours last week.` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : upgradeOf(x.id)?.blurb ?? null,
         ]} act={!x.leaving && <button className="btn" aria-label={`Take out ${upgradeName(x.id)}`} onClick={() => act({ do: 'remove', upgrade: x.id })}>REMOVE</button>} />
           {x.ticksLeft > 0 && !x.leaving && <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer v={v} goal={{ kind: 'feature', id: f.id, feature: x.id, name: upgradeName(x.id) }} left={x.ticksLeft} word="Works" total={R?.featureWeeks} finish={finish} /></div>}</Fragment>)}
-        {can.map(([id, cost]) => { const u = upgradeOf(id); return <Held key={id} name={upgradeName(id)} value={usd(cost)} notes={[u && `${u.blurb} ${R ? `Takes ${many(R.featureWeeks, 'week')} and adds` : 'Adds'} ${clean(pct(u.addedToExpansion))} to each expansion.`, f.upgrades.length >= slots && (slots > 0 ? 'no slot is free, so it would replace another' : 'no slot is free')]} act={<button className="btn" aria-label={`Add ${upgradeName(id)}`} disabled={slots === 0 || (f.upgrades.length >= slots && f.upgrades.every((x) => x.leaving))} onClick={() => act({ do: 'add', upgrade: id })}>ADD</button>} />; })}
+        {can.map(([id, cost]) => { const u = upgradeOf(id); return <Held key={id} name={upgradeName(id)} value={usd(cost)} notes={[u && `${u.blurb} ${R ? `Takes ${many(R.featureWeeks, 'week')} and adds` : 'Adds'} ${clean(pct(u.addedToExpansion))} to each expansion.`, f.upgrades.length >= slots && (slots > 0 ? 'no slot is free, so it would replace another' : 'no slot is free')]} act={<button className="btn" aria-label={`Add ${upgradeName(id)}`} disabled={!!f.retool || slots === 0 || (f.upgrades.length >= slots && f.upgrades.every((x) => x.leaving))} onClick={() => act({ do: 'add', upgrade: id })}>ADD</button>} />; })}
       </div>
       {R && <p className="muted pad" style={{ margin: 0, fontSize: 11.5 }}>{slots >= R.featureSlotsMax ? `A building holds at most ${R.featureSlotsMax} upgrades.` : `More slots come with higher levels, up to ${R.featureSlotsMax}.`} Removing one takes {many(R.featureWeeks, 'week')} and what it cost is written off.</p>}
     </>
@@ -178,7 +184,7 @@ function MachineWindow({ v, f, m, onClose, sell }: { v: PlayerView; f: Site; m: 
           : better && <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 1 } })}>replace the weakest (Q{count(weakest.q)}): a Q{count(m.quote!.quality)} costs {usd(m.quote!.cost)}, trade-in pays {usd(weakest.tradeIn)}</button>}
         <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
       </>}
-      {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} onClick={sell}>SELL A MACHINE · {usd(m.resale)}</button>}
+      {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={!!f.retool} onClick={sell}>SELL A MACHINE · {usd(m.resale)}</button>}
       <div className="grp">Buying</div>
       <p className="sub" style={{ fontSize: 12, margin: '8px 0 4px' }}>Machines on offer, delivered to {cityOf(v, f.city)}, best value first. A better machine carries more hours and lasts longer.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={m.offers} maxPrice={f.machineMaxPrice} q each={m.unitsEach ?? 1} />
@@ -210,7 +216,7 @@ function LandSettings({ v, f, search }: { v: PlayerView; f: Site; search: () => 
       <>
         <Kv label="Deposit"><span className={low ? 'bad' : ''}>{pct(d.left, 0)} left</span> · {d.weeks === null ? 'holds at the normal take' : `about ${timeLeft(Math.round(d.weeks))} at the normal take`}</Kv>
         <Kv muted label={`Grade now ${pct(d.grade, 0)}, found at ${pct(g!.found, 0)}`}>{R ? `output slows below ${clean(pct(R.depositTail))} left` : 'it fades as the deposit empties'}</Kv>
-        <Held name="New deposit" value={f.search ? `${f.search.weeksLeft} wk` : 'none'} notes={[f.search ? 'search under way · the mine works the old deposit meanwhile' : `a search ${R ? `takes ${many(R.searchWeeks, 'week')} and ` : ''}replaces this deposit with what it finds: grade and size are a roll`, !f.search && f.costs.search !== null && `a search costs ${usd(f.costs.search)}`]} act={!f.search && f.costs.search !== null && <button className="btn" disabled={f.buildTicksLeft > 0} onClick={search}>SEARCH</button>} />
+        <Held name="New deposit" value={f.search ? `${f.search.weeksLeft} wk` : 'none'} notes={[f.search ? 'search under way · the mine works the old deposit meanwhile' : `a search ${R ? `takes ${many(R.searchWeeks, 'week')} and ` : ''}replaces this deposit with what it finds: grade and size are a roll`, !f.search && f.costs.search !== null && `a search costs ${usd(f.costs.search)}`]} act={!f.search && f.costs.search !== null && <button className="btn" disabled={f.buildTicksLeft > 0 || !!f.retool} onClick={search}>SEARCH</button>} />
         <Switch v={v} of={SETTINGS.searchByItself(f.id)} name="Search by itself" notes={[`orders the search when ${R ? `${clean(pct(R.autoSearchAt))} of the deposit is left` : 'the deposit runs low'}, if the cash is there`]} />
       </>
     );

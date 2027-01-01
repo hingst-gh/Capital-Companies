@@ -27,6 +27,7 @@ line. It simulates:
   jobs are. Households spend by class: three kinds of workers, the jobless, and owners who live off company profits. The government buys goods too.
 - **Running buildings.** Output follows the number of Employees, with a best staffing level and less gained beyond it. There are no shifts. Machines are products of their own,
   with a quality, and they wear out with use. Buildings can be expanded, automated and given upgrades.
+  A building can also change to another product of its building type, for a tooling charge or by closing for some weeks.
 - **Land and nature.** Buying or renting land, surveys for better ground, crops that take time to grow, soil that wears out, and mines that run empty.
 - **Trade and freight.** Companies buy from each other, and imports fill gaps. Goods travel by truck, sea and air and the buyer pays for the distance. Companies can run depots, lanes,
   ports and airfields.
@@ -153,6 +154,7 @@ Options go after `--`, as in `npm run tick -- --now`.
 | `src/help` | The help and the tour. Their texts are in `pages` |
 | `src/shared` | The types the server and the live app agree on |
 | `src/stock` | The parts of the stock target screens that both apps draw |
+| `src/switching` | The parts of the "Change product" window that both apps draw |
 | `tests` | The tests and their helpers. `fixtures/saves` has old saved games, to prove that they still open |
 | `scripts` | The programs behind several commands above, and studies that are run by hand, such as `bench-tick.ts` and `takeover-study.ts` |
 | `docs` | The documents listed below |

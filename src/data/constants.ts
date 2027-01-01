@@ -99,6 +99,11 @@ export const K = {
   /** A machine is written down on its own clock: to nothing over five years, whatever state it is kept in. */
   machineDepreciationTicks: 240,
   divestRecovery: 0.7,
+  /**
+   * Turning a building to a product of another specialization (src/engine/switching.ts). Either the player pays `chargeShare` of the price of a
+   * new normal machine set for the new product, or the building closes for `closeTicks` weeks with its crew on full pay.
+   */
+  retool: { chargeShare: 0.3, closeTicks: 3 },
 
   // --- labor -----------------------------------------------------------------
   weeklyWage: { 1: 700_00, 2: 1_100_00, 3: 1_700_00 } as Record<1 | 2 | 3, number>,
@@ -261,6 +266,16 @@ export const K = {
   cuPerExtraKind: 8,
   /** Each further product inside a kind the company already runs. */
   cuPerExtraRecipe: 1.5,
+  /**
+   * Three more charges by the levels of src/data/shells.ts, on top of the two above. All three are PLACEHOLDERS at 0 until the owner picks
+   * values: meant to rise from step to step, so that more products add up slowly, more specializations count, and more building types count a lot.
+   */
+  /** Each further product inside a specialization the company already runs: its products less its specializations. */
+  cuPerExtraProduct: 0,
+  /** Each further specialization inside a building type the company already runs: its specializations less its building types. */
+  cuPerExtraSpecialization: 0,
+  /** Each building type after the first. */
+  cuPerExtraBuildingType: 0,
   cuSectorPenalty: 0.05,
   /** Admin overhead while at or under the Complexity cap, as a share of wages and base overhead. */
   adminBaseRate: 0.08,
@@ -386,8 +401,8 @@ export const K = {
     },
   } as CityTuning,
   /**
-   * Test freight (Drenin): a flat fee per cubic metre per km between cities, until freight carriers
-   * exist. A product's size is the catalog's freight weight, read as m3 per 100 units.
+   * The base rate of freight (Drenin), per cubic metre per km. Bulky goods pay less (`bulkFreightSharePer100Km`), the week's price
+   * level moves it, and lanes and terminals work out their fees from it (src/engine/routes.ts). A product's size is the catalog's freight weight, read as m3 per 100 units.
    */
   freightFeePerM3KmCents: 1_00,
   /** Sellers on the anonymous exchange and the import desk are outside the realm: goods from them travel this far. */
@@ -469,7 +484,7 @@ export const K = {
   aiStartCashWeeks: 8,
   /** Weeks of goods sales a computer-run store starts with in cash, to stock its shelves. */
   aiStoreStockWeeks: 3,
-  /** They add or shed this share of a block's buildings at a time, once a quarter. */
+  /** They add or shed this share of a block's buildings at a time, at most once a month. */
   aiGrowStep: 0.07,
   /** Weeks after a player first sells a product nobody else makes before a computer-run company enters it. */
   aiEntryDelayTicks: 96,

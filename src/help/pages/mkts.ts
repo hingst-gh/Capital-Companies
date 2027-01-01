@@ -70,7 +70,7 @@ export const MKTS: HelpPage[] = [
         why: 'Land gets dearer as a district fills up. It is taken under OPS, LAND, or along with a new building.' },
       { id: 'minerals', title: 'Minerals', at: ['.panel.dock [aria-label="Districts"] ~ .tw'], only: 'live',
         what: 'How good the finds of each mineral are at present, compared with what is usual. The average grade says how rich the ground is.',
-        why: 'It matters for mines, which need a find to dig in. The more everybody searches and digs, the poorer new finds become, in every city alike.' },
+        why: 'It matters for mines. One on a surveyed find gets what was found, and one built without a survey takes its chances. The more everybody searches and digs, the poorer new finds become, in every city alike.' },
       { id: 'terminals', title: 'Port and airfield', at: ['.panel.dock [aria-label="Districts"] ~ .kv'], only: 'live',
         what: 'How full the port and the airfield of the city were last week, those of the city itself and those that companies run. An inland city has no port.',
         why: 'When they are full, goods go by truck instead. Companies can build their own under MKTS, FREIGHT.' },

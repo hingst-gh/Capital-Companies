@@ -1,7 +1,13 @@
 /**
- * Weekly tick resolution, in the PRD's fixed order:
- *  1 quote activation and timers, 2-3 sourcing, 4 production and maintenance,
- *  5 sales, 6 accruals and periodic closes.
+ * Weekly tick resolution. `advanceTick` takes every company of the realm through one week together, in this order:
+ *  1. Before the week: goods made ahead go back, what newly frozen companies hold is sold, computer-run companies enter markets,
+ *     work on their carriers, and set their prices and size, and automatic stocking sets its targets.
+ *  2. Each running company's queued prices take effect and its timers move on (`begin`). Frozen companies stand still.
+ *  3. People, owners, jobs, wages and household demand for the week, then stock targets and the plan for freight.
+ *  4. Company by company: inputs, then machines, production, upkeep and soil (`produce`). Then stores fill their shelves and campaigns run.
+ *  5. Sales: households, then the government, then the exchange between companies. Freight is settled after them.
+ *  6. Each company's remaining sales, accruals, interest, tax and periodic closes (`close`; `frozenWeek` for frozen ones, which go first).
+ *  7. Land, then ratings, bonds and shares, then next week's market prices.
  */
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
@@ -32,6 +38,7 @@ import { absenceWeek, loanWeek } from './absence.ts';
 import { closeAbsence, frozenWeek, sellHoldingsOfFrozen, standStill } from './freeze.ts';
 import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
 import { chargeLand, idleLandStep } from './land.ts';
+import { retoolNote, retoolStep } from './switching.ts';
 import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
@@ -492,7 +499,7 @@ export function sellableIn(s: GameState, id: ProductId, city: number): number {
 export function sellable(s: GameState, id: ProductId): number {
   if (sellsLocally(id)) {
     // Only the cities where we run this business count.
-    const cities = new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused).map((f) => f.city ?? 0));
+    const cities = new Set(s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused && !f.retool).map((f) => f.city ?? 0));
     let total = 0;
     for (const c of cities) total += sellableIn(s, id, c);
     return total;
@@ -623,7 +630,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
   f.lastUtil = 0;
-  f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.paused ? 'Paused' : '';
+  f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.retool ? retoolNote(f.retool.left) : f.paused ? 'Paused' : '';
   if (cap <= 0) return;
   if (isStore(f.recipe)) {
     // A store opens all the shelf space its building, crew and supplies allow. What it uses is settled after the week's sales.
@@ -1472,6 +1479,8 @@ function produce(run: Run, tick: number): void {
     if (others > 0) (serviceYield ??= new Map()).set(id, Math.min(need, others));
   }
   for (const f of inWorkOrder(s)) {
+    // Closed for retooling: the crew is paid at the week's close, and nothing is bought, made, worn or repaired.
+    if (f.retool) { runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par); continue; }
     equip(s, f);
     subscribe(s, f);
     rentUpgradeSeats(s, f);
@@ -1616,7 +1625,7 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
 
 /** One seller of a good to households: a company's stores of one format in one city, or a maker selling direct. `r` is the company's place in the week's list. */
 interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
-const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0);
+const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0 && !x.retool);
 /** How many shoppers a company's stores of one format draw to each of their goods in a city: their shelf space (`open`), better stores and passers-by counting for more. */
 function storeDraw(c: GameState, store: ProductId, city: number, open: number, f: Facility | undefined): number {
   const sq = f?.lastQuality || K.marketQuality;
@@ -2180,7 +2189,7 @@ function close(run: Run, tick: number): void {
     log.push({ tick, offset: askOffsetOf(s, id), price: sellUnitPrice(s, id, q), market: priceOf(s, id), made: fl.produced, sold: fl.sold, cost: fl.produced > 0 ? Math.round(((weekCost.get(id) ?? 0) * 1000) / fl.produced) : 0 });
     if (log.length > K.ticksPerYear) log.splice(0, log.length - K.ticksPerYear);
   }
-  if (!s.ai) { learningStep(s, tick); studyStep(s); }
+  if (!s.ai) { learningStep(s, tick); studyStep(s); retoolStep(s); }
   const rank = { bad: 0, warn: 1, info: 2 };
   s.exceptions.sort((a, b) => rank[a.level] - rank[b.level]);
   assertBalanced(l);

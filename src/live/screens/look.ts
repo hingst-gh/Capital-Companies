@@ -1,6 +1,7 @@
 /** What the OPS screens look up in the player's view, and the periods their figures are over. */
 import { MONTH_WEEKS, MONTHS, QUARTER_WEEKS, YEAR_WEEKS, pct } from '../format.ts';
-import { buildingName as buildingOf, productOf as productIn, rules, storable } from '../catalog.ts';
+import { buildingName as buildingOf, productName, productOf as productIn, rules, storable } from '../catalog.ts';
+import { retoolText } from '../../switching/parts.tsx';
 import { waitingValue } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 
@@ -29,7 +30,7 @@ export function standingOrder(v: PlayerView): PlayerView['me']['funding']['bondO
 }
 /** "Steel Mill L2", and for a block from a takeover how many there are. */
 export const siteName = (f: Site): string => `${buildingOf(f.recipe)} L${f.level}${f.count > 1 ? ` × ${f.count.toLocaleString('en-US')}` : ''}`;
-export const running = (f: Site): boolean => f.buildTicksLeft === 0 && !f.paused;
+export const running = (f: Site): boolean => f.buildTicksLeft === 0 && !f.paused && !f.retool;
 
 const WEEKS: Record<Period, number> = { month: MONTH_WEEKS, quarter: QUARTER_WEEKS, year: YEAR_WEEKS };
 /** What the results of a building are over: the last closed period, or everything so far before one has closed. */
@@ -48,6 +49,7 @@ export function condition(f: Site): string {
 }
 export function siteTag(f: Site): { text: string; tone: string } | null {
   if (f.buildTicksLeft > 0) return { text: `building ${f.buildTicksLeft}w`, tone: 'amber' };
+  if (f.retool) return { text: retoolText(productName(f.retool.to), f.retool.left), tone: 'amber' };
   if (f.paused) return { text: 'paused', tone: 'muted' };
   if (f.lastNote.startsWith('Short')) return { text: 'input short', tone: 'bad' };
   if (f.lastNote.startsWith('Limited')) return { text: 'weak demand', tone: 'amber' };

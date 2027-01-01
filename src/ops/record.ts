@@ -146,7 +146,7 @@ function loansIn(s: GameState, prev?: TickRecord): OpsEventOf<'loan'>[] {
 /**
  * The record of the week just resolved. Reads `s` and changes nothing; the same state and `prev` give the same record.
  * The work grows in step with the number of companies. (The engine's own net-worth and load helpers look through the
- * listings and terminals once per human company, which is once per tick today; a many-player server should index those.)
+ * listings and terminals once per human company; a server with many players should index those.)
  *
  * The deals are those the state holds (`deals`) and those the caller kept. 'explained' events are left out, as the state keeps running
  * totals and not what moved this week, and so are gifts, as the game has none.

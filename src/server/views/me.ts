@@ -119,7 +119,7 @@ function unitCostView(c: GameState, f: Facility) {
 }
 /** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
 function staffHint(c: GameState, f: Facility): 'more' | 'fewer' | 'right' {
-  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0).pretax, now = pay(staff);
+  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax, now = pay(staff);
   return pay(staff + 10) > now ? 'more' : pay(staff - 10) > now ? 'fewer' : 'right';
 }
 /** The level at which a building gets its next upgrade slot. Null once it has all it can have. */
@@ -131,13 +131,13 @@ function nextSlotAt(level: number): number | null {
   return at;
 }
 function facilityView(c: GameState, f: Facility, /** The same building in the published week; undefined for one that is only ordered. */ was: Facility | undefined) {
-  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f), perUnit = E.hoursPerUnit(f.recipe, E.automationOf(f));
+  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f), perUnit = E.siteHoursPerUnit(f);
   return {
     ...pick(f, 'id', 'recipe', 'level', 'stance', 'paused', 'buildTicksLeft', 'book', 'accumDep', 'machineWant', 'replaceNow', 'machineMinQ', 'machineMaxPrice', 'saasPct', 'saasLive', 'aiLive', 'compLive',
       'maintFloor', 'useOptional', 'lastUtil', 'lastQuality', 'lastNote', 'laborValue', 'soilFloor', 'chemCap', 'winterFallow', 'resting', 'autoProspect', 'peaking'),
     city: f.city ?? 0, count: E.countOf(f), staffPct: num(E.staffPctOf(f)), automation: num(E.automationOf(f)), normalCrew: num(E.crewOf(f)), employees: num(E.headcount(f)), hours: num(E.weeklyHours(f)), wages: num(E.weeklyWages(f)),
     upgrades: (f.features ?? []).map((x) => pick(x, 'id', 'ticksLeft', 'leaving')), upgradeSlots: num(E.featureSlots(f.level)), nextSlotAt: nextSlotAt(f.level),
-    /** Work hours for a unit with its automation: now, and `normal` when the company is not over its Complexity cap. */
+    /** Work hours for a unit with its automation and upgrades: now, and `normal` when the company is not over its Complexity cap. */
     hoursPerUnit: { now: shown(perUnit / (f.laborValue ?? 1), 1), normal: shown(perUnit, 1) },
     /** Its floor in m², and the most Employees and work hours a week there is room for. */
     space: { floor: shown(E.floorAreaM2(f.recipe, f.level) * E.countOf(f), 1), employees: shown(E.maxEmployees(f), 1), hours: shown(E.maxWeeklyHours(f), 0) }, staffHint: staffHint(c, f),
@@ -154,6 +154,8 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     search: f.prospect ? { weeksLeft: f.prospect.ticksLeft } : null,
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
+    /** Closed for retooling: what it will make, the level it reopens at, and the weeks left. */
+    retool: f.retool ? pick(f.retool, 'to', 'level', 'left') : null,
     value: pick(value, 'shell', 'machines', 'land', 'total'), land: f.land ? pick(f.land, 'district', 'owned', 'cost', 'rented', 'rent') : null,
     costs: costsView(c, f), results: siteResults(c, f),
   };

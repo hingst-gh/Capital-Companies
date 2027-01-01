@@ -1,7 +1,8 @@
 /** OPS, BUILD: every kind of building with what it costs and returns, and the window that orders one. Laid out as in the sandbox (`src/app/App.tsx`, Build; `Land.tsx`). */
-import { useContext, useState } from 'react';
+import { Fragment, useContext, useState } from 'react';
 import { buildingName, climateName, districtName, industryOf, isStore, optional, productName, productOf, rules, unitOf } from '../catalog.ts';
 import { area, count, money, pct, price, qty, usd } from '../format.ts';
+import { TypeRow, byType } from '../../switching/parts.tsx';
 import { buildLines, buildStrip, demandText, makesText, overLimit, returnTone, supplyText, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
@@ -33,6 +34,8 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
   const tap = useTap(), from = emptyPlots(v).find((p) => p.use.id === plot), [industry, setIndustry] = useState(''), [where, setWhere] = useState<number | null>(from?.city ?? null), [sel, setSel] = useState<string | null>(chosen ?? from?.find?.product ?? null);
   const list = useAsk(preview('buildList', where === null ? {} : { city: where })), { cash } = v.me.money, left = v.me.funding.unused, funds = cash + Math.max(0, left);
   const rows = (list.figures ?? []).filter((r) => !industry || industryOf(r.recipe) === industry).sort(byReturn);
+  // The building types the list is grouped by. It waits for them, so that the rows do not move once it shows, and goes without on a server that does not have them.
+  const tree = useAsk(preview('productTree', {})), ready = list.figures && (tree.figures || tree.error || tree.refusal);
   // Land surveyed for a product decides its city, unless the player has picked one.
   const cityFor = (recipe: string): number => from?.city ?? where ?? emptyPlots(v).find((p) => p.find?.product === recipe)?.city ?? list.figures?.find((r) => r.recipe === recipe)?.city ?? v.cities[0]?.id ?? 0;
   return (
@@ -42,14 +45,14 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>{[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <Chip key={key} on={industry === key} tap={() => setIndustry(key)}>{label}</Chip>)}</div>
       <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · best return first</div>
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}><Chip on={where === null} tap={() => setWhere(null)}>BEST CITY</Chip>{v.cities.map((c) => <Chip key={c.id} on={where === c.id} tap={() => setWhere(c.id)}>{c.name.toUpperCase()}</Chip>)}</div>
-      {list.error ? <p className="amber pad retry" role="alert">{list.error} <button className="btn" onClick={list.retry}>TRY AGAIN</button></p> : !list.figures && <p className="sub pad" role="status">Working out what each building would cost and return…</p>}
+      {list.error ? <p className="amber pad retry" role="alert">{list.error} <button className="btn" onClick={list.retry}>TRY AGAIN</button></p> : !ready && <p className="sub pad" role="status">Working out what each building would cost and return…</p>}
       <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 46], ['Supply', 18], ['Capex', 18], ['Est ROI', 18]]}>
-        {rows.map((r) => {
+        {ready && byType(rows, (r) => r.recipe, tree.figures ?? []).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map((r) => {
           const text = (x: string) => (funds < (r.capex ?? 0) ? <span style={{ opacity: 0.5 }}>{x}</span> : x);
           return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyText(r.room)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
-        })}
+        })}</Fragment>)}
       </Table></div>
-      {list.figures && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${tap} one to see what it takes.`}</p>}
+      {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${tap} one to see what it takes.`}</p>}
       {sel && <BuildWindow key={sel} v={v} recipe={sel} city={cityFor(sel)} plot={from ?? null} onClose={() => setSel(null)} done={done} />}
     </>
   );

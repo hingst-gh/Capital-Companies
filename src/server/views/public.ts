@@ -13,7 +13,7 @@ import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick } from './plain.ts';
 import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
 import type { Period } from './rules.ts';
-import { closedMonths, closedStatements, lastMonthEnd, TICKS, trailingYear } from './statements.ts';
+import { closedMonths, closedStatements, lastMonthEnd, openingLevels, partYear, TICKS, trailingYear } from './statements.ts';
 
 /** The engine's reading functions take a company; for what all share it does not matter which. The world is read through its first. */
 const host = (w: World): GameState => E.companiesOf(w)[0];
@@ -67,7 +67,7 @@ function summaryOf(c: GameState) {
     const f = trailingYear(c, to), grade = c.credit?.history.find((h) => h.tick === to)?.grade;
     return f && { ...f, rating: grade === undefined ? null : GRADE_NAMES[grade], price: num(x?.history.find((h) => h.tick === to)?.mid) };
   };
-  return { sharesNow: num(v?.shares), priceNow: v ? num(Math.round(v.mid)) : null, worthless: v?.worthless ?? null, current: year(end), prior: year(end - TICKS.month), months: closedMonths(c, end, OTHER_BOOKS.summaryMonths) };
+  return { sharesNow: num(v?.shares), priceNow: v ? num(Math.round(v.mid)) : null, worthless: v?.worthless ?? null, current: year(end), prior: year(end - TICKS.month), /** The balance it began with, while `prior` has to wait for a second month. */ opening: openingLevels(c, end), months: closedMonths(c, end, OTHER_BOOKS.summaryMonths) };
 }
 /** A company as everybody sees it. `rules.ts` says which parts are given. */
 export function companyView(c: GameState) {
@@ -100,7 +100,7 @@ export function companyStatements(w: World, asker: GameState, companyId: string)
   if (!statementsShown(E.isPublic(c))) return { refusal: 'A private company does not publish its statements', code: 'statements_private' as const };
   const end = booksEnd(c), statements: Partial<Record<Period, ReturnType<typeof closedStatements>>> = {};
   for (const period of OTHER_BOOKS.periods) statements[period] = closedStatements(c, period, end);
-  return { company: refTo(c), toTick: end, statements };
+  return { company: refTo(c), toTick: end, statements, soFar: OTHER_BOOKS.periods.includes('year') ? partYear(c, end) : null };
 }
 
 export type StatementsRefusal = NonNullable<ReturnType<typeof companyStatements>['code']>;
@@ -115,7 +115,7 @@ export function marketView(w: World) {
     /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
     finds: Object.fromEntries(E.ORES.map((id) => [id, { size: num(E.averageFind(s, id)), grade: num(E.averageGrade(s, id)) }])),
     products: Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, {
-      price: num(E.priceOf(s, id)), history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null,
+      price: num(E.priceOf(s, id)), /** What the price is compared with on the exchange. */ reference: RECIPES[id].referenceUnitPriceCents, history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null,
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
       volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),

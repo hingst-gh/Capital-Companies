@@ -97,27 +97,32 @@ place that looks things up in it. What it does not have shows as its id, and a s
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
 
-## What the view still lacks
+## Where the figures of each screen are
 
-What the sandbox shows and the live app cannot, as neither the view nor the catalog has it. Add it to the server first; do not work it out in the page.
+Served for these screens, and not used by them yet. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
+Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts`).
 
-- **FIN:** spending on each building in a period, for the parts of cash from investing.
-- **FUNDING:** weeks left in a bond's first sale, whether a bond is overdue, the terms for paying a bond back early, what a bond the company holds
-  would sell for, and how the credit line is made up.
-- **MKTS, prices:** the reference price of a product.
-- **MKTS, cities:** how the use of a district splits into homes and city services.
-- **MKTS, freight:** what a port or airfield level can load. A quote to build one comes only from `POST /preview`.
-- **Company page:** a part year before week 48, and the change from the month before until two months have closed.
-- **OPS, facility page:** hours per unit with automation in it, floor area, the largest crew by space and whether more or fewer people would pay; what a
-  software seat costs; the cost of each part of a unit; rated hours by machine quality, weekly wear and what upkeep changes; soil wear, its life, what
-  resting wins back and costs; how much a poor climate takes off; the level that opens the next upgrade slot; how much winter lifts power demand.
-- **OPS, land:** what a plot for nothing yet cost and what the city pays for it now; the deposit and survey fee of a find; the tax on a find if left
-  empty; a mark on our own public offers (matched on price, place and size today). Survey quotes per city come only from `POST /preview`.
-- **OPS, prices:** our price at a percent that waits; the going shelf price at our quality; a store's margin and what a shelf markup applies to.
-- **OPS, stock:** nothing known.
-- **ME:** the fair value of the company; what the next course level does, except for the default one; results of other reset plans; how many companies
-  the founder has closed.
-- **Catalog:** a mark on products without a quality. `graded` in `screens/look.ts` names power itself.
+- **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
+- **FUNDING** (own): `funding.savingsLeft` (what household savings still have for new bonds and shares this week), `funding.borrowed[].overdue`,
+  `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held.
+- **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
+- **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
+  statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.
+- **Facility page** (own): `facilities[]` has `hoursPerUnit`, `space` (floor, largest crew and its hours), `staffHint`, `seatCost`, `climate`, `seasonDemand`, `nextSlotAt`;
+  `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
+- **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
+  `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
+- **Our prices** (own): `products[id].ask` (`next` is the price a waiting setting leads to), `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
+- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan.
+
+## What is not served, and why
+
+- **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
+- **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
+- **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
+- **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on
+  output, the highest shelf price, power demand in the other seasons, the usual shelf markup of a good not in stock.** These are tuning numbers or curves.
+- **The value of another company that is not listed.** `rules.ts` does not allow it.
 
 ## Moving a screen over
 

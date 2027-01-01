@@ -11,6 +11,8 @@ type Flat<T> = { [K in keyof T]-?: T[K] extends Scalar | readonly Scalar[] ? K :
 
 /** JSON has no infinity and no NaN: both become null. */
 export const num = (n: number | null | undefined): number | null => (typeof n === 'number' && Number.isFinite(n) ? n + 0 : null);
+/** A number with as many decimals as the screens print. The exact one would tell the tuning behind it. One too small for that keeps its first digit. */
+export const shown = (n: number, digits: number): number => Number(n.toFixed(digits)) || Number(n.toPrecision(1)) || 0;
 function plain(v: unknown): unknown {
   if (typeof v === 'number') return num(v);
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;

@@ -16,16 +16,16 @@ import { TRANSPORT } from '../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { World } from '../engine/index.ts';
-import { pick } from './views/plain.ts';
+import { pick, shown } from './views/plain.ts';
 
-/** A number as the screens print it. The exact one would tell the tuning behind it. One too small for that keeps its first digit. */
-const shown = (n: number, digits: number): number => Number(n.toFixed(digits)) || Number(n.toPrecision(1));
 const named = <I extends string>(names: Record<I, string>) => (Object.keys(names) as I[]).map((id) => ({ id, name: names[id] }));
 
 function productOf(id: ProductId) {
   const def = RECIPES[id], t = tunedRecipes()[id], ag = def.agriculture, store = isStore(id);
   return {
     ...pick(def, 'id', 'name', 'unitLabel', 'storable'), industry: def.domain,
+    /** False for what has no quality to compare or set a limit on, like power. */
+    graded: def.qualityModel !== 'QUALITYLESS_CAPACITY',
     /** Households buy it, and the stores that sell it to them. */
     consumer: isConsumerProduct(id), soldIn: storesFor(id),
     /** The building that makes it. A store makes nothing: what it sells is in `sells`. */
@@ -58,7 +58,7 @@ const rules = () => ({
   freight: {
     perM3Km: K.freightFeePerM3KmCents, capPer100Km: K.bulkFreightSharePer100Km, publicPremium: TRANSPORT.publicPremium - 1,
     lanes: (['sea', 'air'] as LaneMode[]).map((mode) => ({ mode, runningShare: TRANSPORT.lanes[mode].runningShare })),
-    terminals: (['port', 'airport'] as TerminalKind[]).map((kind) => ({ kind, name: E.TERMINAL_NAME[kind], district: TRANSPORT.terminals[kind].district })),
+    terminals: (['port', 'airport'] as TerminalKind[]).map((kind) => ({ kind, name: E.TERMINAL_NAME[kind], district: TRANSPORT.terminals[kind].district, /** Cents of handling a week that one level can do. */ levelRoom: TRANSPORT.terminals[kind].capacityCents })),
   },
   credit: { baseRate: K.baseRate, defaultOverdraftShare: F.defaultOverdraftShare, defaultWeeks: F.defaultWeeks, cureWeeks: F.cureWeeks, windUpWeeks: F.windUpWeeks, autoCreditStart: K.autoCreditStart, autoCreditWarn: K.autoCreditWarn },
   bonds: { lot: F.bondLot, min: F.bondMin, termWeeks: [...F.bondTerms], fee: F.bondFee },

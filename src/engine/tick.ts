@@ -1406,7 +1406,8 @@ function produce(run: Run, tick: number): void {
       s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${have.toFixed(have % 1 ? 1 : 0)} of ${norm} machines`}`,
         note: want <= have + 0.01
-          ? `A building goes up empty and makes nothing without machines. Set how many it should hold: ${norm} carry a normal crew.`
+          ? have < 0.01 ? `A building goes up empty and makes nothing without machines. Set how many it should hold: ${norm} carry a normal crew.`
+            : `It is set to hold fewer machines than its crew needs, so part of the crew has none to work on. Set it to hold ${norm} to carry a normal crew.`
           : 'It could not buy the machines it is set to hold: cash ran short, or no offer met its machine quality and max price.' });
     }
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {

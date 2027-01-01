@@ -7,7 +7,14 @@ import { clean, count, money, pct, price, rate, shares } from './format.ts';
 const made = (id: unknown): boolean => typeof id === 'number' && id >= 1e12;
 /** The buildings seen so far, by company and id. The view has the waiting orders carried out, so a building that is being sold is not in it any more. */
 const seen = new Map<string, string>();
-export function remember(v: PlayerView): void { for (const f of v.me.facilities) seen.set(`${v.me.company.id} ${f.id}`, f.recipe); }
+/** The same for surveys, which leave the view once they are reviewed. */
+const surveys = new Map<string, { product: string; city: number }>();
+type Land = PlayerView['me']['land'];
+const surveysOf = (l: Land): (Land['searching'][number] | Land['found'][number])[] => [...l.searching, ...l.found];
+export function remember(v: PlayerView): void {
+  for (const f of v.me.facilities) seen.set(`${v.me.company.id} ${f.id}`, f.recipe);
+  for (const x of surveysOf(v.me.land)) surveys.set(`${v.me.company.id} ${x.id}`, x);
+}
 /** Looks things up by the ids that orders carry. What is not found keeps its id, so that two orders can still be told apart. */
 const namer = (v: PlayerView) => {
   const building = (id: unknown): string => buildingName(String(id)), city = (id: unknown): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`;
@@ -18,6 +25,7 @@ const namer = (v: PlayerView) => {
       const all = v.me.facilities, f = all.find((x) => x.id === id);
       return f ? building(f.recipe) + (all.filter((x) => x.recipe === f.recipe).length > 1 ? `, ${city(f.city)}` : '') : made(id) ? 'a new building' : seen.has(`${v.me.company.id} ${id}`) ? building(seen.get(`${v.me.company.id} ${id}`)) : `building ${id}`;
     },
+    survey(id: unknown): string | null { const x = surveysOf(v.me.land).find((y) => y.id === id) ?? surveys.get(`${v.me.company.id} ${id}`); return x ? `${productName(x.product)} in ${city(x.city)}` : null; },
     district: (at: unknown, id: unknown): string => v.cities.find((c) => c.id === at)?.districts.find((d) => d.id === id)?.name ?? String(id),
     company: (id: unknown): string => v.companies.find((c) => c.id === id)?.name ?? `company ${id}`,
     plot(id: unknown): string { const h = v.me.land.holdings.find((x) => x.use.kind === 'empty' && x.use.id === id); return h ? `${h.districtName}, ${h.cityName}` : made(id) ? 'new land' : `plot ${id}`; },
@@ -100,7 +108,7 @@ const PHRASES: Record<string, Say> = {
   enroll: (a) => `Take a course: ${industryName(String(a.domain))}`,
   resetCompany: (a) => `Close the company and start a new one${n(a.give) > 0 ? `, giving up ${part(a.give)} of the cash` : ''}`,
   wipeAccount: () => 'Wipe everything and start over',
-  finishNow: () => 'Finish a building at once',
+  finishNow: (a, k) => { const what = a.kind === 'survey' ? k.survey(a.id) : null; return what ? `Finish the survey for ${what} now` : a.kind === 'survey' ? 'Finish a land survey at once' : 'Finish a building at once'; },
   sourceNow: () => 'Buy supplies at once',
   buyShares: (a, k) => `Buy shares of ${k.company(a.key)}: ${shares(n(a.n))}`,
   sellShares: (a, k) => `Sell shares of ${k.company(a.key)}: ${shares(n(a.n))}`,

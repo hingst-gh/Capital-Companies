@@ -92,28 +92,46 @@ fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` 
 
 **Naming the company** (`door/Join.tsx`, its rules and words in `door/join.ts`). An account without a company gets this page. The back button signs out.
 It checks only the length of the name; the server judges the rest. Signed in as a test account it also has a button for `POST /dev/claim`.
-The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes. Nothing reads `freezeAfterDays` yet.
+The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes.
 
 **The wait** (`door/SettingUp.tsx`). While a week is resolved, `POST /join` answers `{ waiting: true, name, opensAt }`, and `GET /me` then
 `{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
 four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
-The page does not show `opensAt` yet, so nothing on it says how long the wait is, or that a week is held.
+The page does not show `opensAt`, on purpose: the owner wants the setup messages and nothing else. To see the wait, stop the server, set a week
+to held (`update game.ticks set status = 'held' where number = ...`) and start it again; afterwards run `npm run tick -- --now` the same way.
 
 **A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
 
-- `old`: `company.frozen` is set, but without any of the details below. That is today's server: it has no `/rejoin` and resumes the company with the next week
+- `old`: `company.frozen` is set, but without any of the details below. That is a server from before `/rejoin`, which resumes the company with the next week
   once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
-- `frozen`: at least one detail is there. The server has to send the details and `/rejoin` in the same release, as the details bring up the button.
-- `rejoining`: the player has pressed it.
+- `frozen`: at least one detail is there, as today's server always sends them. They bring up the button.
+- `rejoining`: the player has pressed it. Orders that wait for the week are taken. Share and bond trades, Finish now and Source now are refused with the
+  code `frozen` until the company resumes, so their buttons stay off and say so. `freezeBlock(company, atOnce, times)` decides both, and `frozenRefusal`
+  has the words for such a refusal.
 
 In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
-session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
-`company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
-left out. The server also sends `paidFromPersonal`, what the founder's own cash paid of those debts, and `entryTaxPaid` if that was taxed; the notice does not show them yet.
+session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details stand beside
+`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
+without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
-`tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
-details of a freeze. Until then a freeze is of the `old` kind.
+- An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
+- `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
+- In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
+- `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
+  month, if there was one. It moves with the profit: "about". The loan has no last week.
+- `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
+  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
+
+**Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
+`resumesInWeek` and `govLoan.firstPaymentWeek` are right, also while a week is held. `resumesWith` in `frozen.ts` works out from the clock whether it is this week or the
+next, and the notice, the line on the Brief and the note in the windows follow it. While a week is held, null can mean either week, so those name none.
+
+`tests/liveJoin.test.ts` covers all of it, once with what the server really sends. `tests/join.test.ts` runs the store against the server through a wait.
+
+**To see a freeze**, put the world of `pair()` in `tests/freezeWorld.ts` into a database from a throwaway test, as above, with an account for each founder (`insert
+into game.accounts (id, world_id, founder_id, last_seen_tick)`). A company freezes with the next week when `last_seen_tick` is more than 40 weeks back; set it with the
+server stopped and run `npm run tick -- --now`. Some weeks later its airfields have used up the cash and a tax year has ended, which brings up every row.
 
 ## What the owner sets up for sign-in
 
@@ -199,8 +217,9 @@ A plain setting is one value on something the company owns, changed without a wi
   A typed number goes out on Enter or when the field is left.
 - **Back to the value in force** cancels the waiting order, as does "undo".
 - **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
-- **What is in force.** The view has the waiting orders carried out already, and only asks, shelf prices and direct selling come with both values. For
-  the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
+- **What is in force.** The server now gives every setting as it is in force, and what waits in `me.waiting` (see "Settings on the server"). `setting.ts` still
+  expects the older view, with the waiting orders carried out, and has to move over: read `view` as the value in force and the waiting one from `me.waiting`.
+  Until then only asks, shelf prices and direct selling show right while an order waits. It was built so that for the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
   that was applied. On another device it may say "value in force not known on this device".
 - **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
@@ -243,48 +262,74 @@ freight and the quick start.
   `clientId`, so that an order that did arrive is not carried out twice.
 - **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
   and the new week, when the market is closed. Everything else waits for the week: "Counts from next week", or after the cutoff "from the week after".
+- **Finish now for surveys.** `quickStart.finishNow.items` lists a survey only in the company's first round and while the boost lasts. Only those rows in OPS > LAND get a
+  timer and FINISH NOW. The order is `finishNow` with `{ kind: 'survey', id }`. The finds can be reviewed once the whole round is back.
+- **A new service fills up.** When the `build` preview has `estimate.opening.weeks`, the build window says over how many weeks the building gains its customers. Without it there is no line.
 - **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
 
 To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and
 the order, and the order's words in `orders.ts`. An order without a named preview uses `effect(name, args)`, which gives cash and debt before and after.
 
+The server now has the preview `payTaxes` and the field `sharesAfter` in `newShares`, `ownShareSale` and `tender`; the windows do not use them yet.
+
 **What the previews lack.** These show as "–" or as today's value:
 
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
-- new shares, selling own shares and a buyback: how many shares there are afterwards;
 - paying something without enough cash: why no bond can be issued for it;
-- a new building and an expansion: the complexity load afterwards;
-- an expansion, automation and a larger terminal: the weeks they take;
-- a lane: the fees to expect. A terminal: its expected use and profit;
-- Source now: amount and cost for each seller;
+- a terminal: its expected use and profit;
+- Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`);
 - selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
-- a survey: what one more plot would cost. The window asks for a second preview with one more;
-- paying taxes: how much cash is short. It has no named preview, so the window takes what is due less the company's cash, both as the server gives them;
 - a bond held: interest that is overdue.
 
-## What the view still lacks
+## Settings on the server
 
-What the sandbox shows and the live app cannot, as neither the view nor the catalog has it. Add it to the server first; do not work it out in the page.
+- **In force and waiting.** In `GET /me` every setting has the value in force. `me.waiting` lists what waits, in the order it is carried out: `order` (the id for
+  `DELETE /orders/:id`), `week`, `name` and `of` (what it is a setting of), `key` (orders with the same key replace each other) and `values` by the name of the
+  argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
+  Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
+  `POST /preview` with the order tells what it changes. The older fields with both values (`pendingAskOffset`, `pendingAskPrice`, `pendingCityOffset`,
+  `pendingRetail`, `ask.next`, `shelf.next`) stay.
+- **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused beyond the limit, the others held to it.
+- **Held values.** The answer to `POST /orders` has `held: [{ field, to }]` for each number of a setting that the server held to a limit. Rounding is not in it.
+- **Machines for a building just ordered.** Send `build`, read `GET /me`: the ordered building is in `me.facilities[]` with an `id` that stays while it waits and is still taken after the
+  week. Then send `setMachineWant` with `{ id, want }`. These are two requests: if the page closes between them, only the building is ordered.
+- **Words.** What the engine says goes through `src/server/words.ts`: no ticks, no codes in the names of buildings. Finish now and Source now are refused during the
+  week's resolution with `market_paused` and "This week is being resolved. Try again in a moment."
+- **Orders that wait for a week are always taken** while the week resolves and while the game is held (both for the next week). From a frozen company none are, with the code
+  `frozen`, until its player has pressed rejoin. Previews work all the time.
 
-- **Settings:** the value in force while an order waits (staffing, pay, upkeep, optional inputs, software seats, soil care, search by itself, peaker, machines and
-  their limits, buying limits, weeks of inputs and of unsold stock, marketing, credit for automations); the most weeks of inputs and of unsold stock;
-  the range of an ask, a shelf markup and a direct markup; the top of the quality scale; the highest price and the most marketing or soil spending taken.
-- **FIN:** spending on each building in a period, for the parts of cash from investing.
-- **FUNDING:** weeks left in a bond's first sale, whether a bond is overdue, the terms for paying a bond back early, what a bond the company holds
-  would sell for, and how the credit line is made up.
-- **MKTS, prices:** the reference price of a product.
-- **MKTS, cities:** how the use of a district splits into homes and city services.
-- **MKTS, freight:** what a port or airfield level can load. A quote to build one comes only from `POST /preview`.
-- **Company page:** a part year before week 48, and the change from the month before until two months have closed.
-- **OPS, facility page:** hours per unit with automation in it, floor area, the largest crew by space and whether more or fewer people would pay; what a
-  software seat costs; the cost of each part of a unit; rated hours by machine quality, weekly wear and what upkeep changes; soil wear, its life, what
-  resting wins back and costs; how much a poor climate takes off; the level that opens the next upgrade slot; how much winter lifts power demand.
-- **OPS, land:** what a plot for nothing yet cost and what the city pays for it now; the deposit and survey fee of a find; the tax on a find if left
-  empty; a mark on our own public offers (matched on price, place and size today). Survey quotes per city come only from `POST /preview`.
-- **OPS, prices:** our price at a percent that waits; the going shelf price at our quality; a store's margin and what a shelf markup applies to.
-- **OPS, stock:** nothing known.
-- **ME:** the fair value of the company; what the next course level does, except for the default one; how many companies the founder has closed.
-- **Catalog:** a mark on products without a quality. `graded` in `screens/look.ts` names power itself.
+## Where the figures of each screen are
+
+Served for these screens, and not used by them yet. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
+Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts`).
+
+- **FIN** (own): `facilities[].results[period].spent`, what went into a building. Null where an old save did not keep it.
+- **FUNDING** (own): `funding.savingsLeft` (what household savings still have for new bonds and shares this week), `funding.borrowed[].overdue`,
+  `funding.lineOn` (the worth of assets and the stock that the line is drawn on). Previews: `bondCall` for paying a bond back early, `heldBondSale` for one held,
+  `payTaxes` (due, cash after, what is short); `newShares`, `ownShareSale` and `tender` have `sharesAfter`, all shares there are afterwards.
+- **Building** (previews): `build`, `expand` and `automate` have `weeks` and `complexity`: the load `before`, `underWay` (a building under way has no crew) and `after` (open, with
+  its machines and the whole crew at the staffing set), the `limit`, `over`, `dragBefore`/`dragAfter` (the admin rate) and `adminBefore`/`adminAfter` (that rate on the payroll, in cents
+  a week, as the sandbox shows it for a takeover). Null where the building cannot go up whatever it costs. `expand` and `automate` also have `refusal`, `cost` and what is short.
+  `build` has `estimate.opening.weeks`, how long a new service takes to gain its customers, where the engine gives one.
+- **Terminals, lanes, surveys** (previews): `terminal.weeks`; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
+- **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
+- **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
+  statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.
+- **Facility page** (own): `facilities[]` has `hoursPerUnit`, `space` (floor, largest crew and its hours), `staffHint`, `seatCost`, `climate`, `seasonDemand`, `nextSlotAt`;
+  `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
+- **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
+  `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
+- **Our prices** (own): `products[id].ask` (`next` is the price a waiting setting leads to), `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
+- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan.
+
+## What is not served, and why
+
+- **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
+- **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
+- **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
+- **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on
+  output, the shelf price at which nobody buys, power demand in the other seasons, the usual shelf markup of a good not in stock.** These are tuning numbers or curves.
+- **The value of another company that is not listed.** `rules.ts` does not allow it.
 
 ## Moving a screen over
 

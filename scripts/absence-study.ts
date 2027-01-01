@@ -1,5 +1,5 @@
 /**
- * Does it pay to go away on purpose? Usage: node scripts/absence-study.ts [cost] [debt] [timing] [friends] [jolt] [own] [table]
+ * Does it pay to go away on purpose? Usage: node scripts/absence-study.ts [cost] [debt] [timing] [friends] [jolt] [own] [table] [terms]
  * Three sample companies stop playing for 40 weeks. Then each is frozen for some weeks and comes back, against the same company whose player
  * stayed without doing anything, and whose player went on playing. `own` is about the founder's own cash paying the debts first. Wealth is the founder's money, holdings and part of the company at book value.
  */
@@ -126,8 +126,8 @@ if (wanted('own')) for (const [name, make] of Object.entries(SAMPLES)) {
     for (const beginner of name === 'large' ? [false, true] : [false]) {
       const g = gone(s, n, { beginner }), a = g.absence!, p = a.personal ?? { toDebts: 0, entryTax: 0 }, had = s.personal.cash + a.sold!.personal.reduce((x, y) => x + y.proceeds, 0), now = wealth(g) + spent, l = -g.ledger.absenceLoan, loan = g.absenceLoan;
       console.log(`     ${beginner ? 'with a beginner\'s allowance: ' : ''}debts ${usd(a.replaced.reduce((x, y) => x + y.amount, 0))}; own cash ${usd(had)}, pays ${usd(p.toDebts)} (${pct(p.toDebts, had)}) and entry tax ${usd(p.entryTax)} (${pct(p.entryTax, had)}), keeps ${usd(g.personal.cash)}; loan ${usd(l)}, interest spared ${usd(spared(g))}; after ${n} frozen weeks ${usd(now)}, ${usd(now - plain)} against leaving without paying themselves, ${usd(now - idle - spent)} against staying idle`);
-      const pay = loan ? E.loanWeek(l, { ...loan, ticksLeft: K.absenceLoanTicks }) : { interest: 0, principal: 0 };
-      console.log(`       back with company cash ${usd(g.ledger.cash)}; the loan costs ${usd(pay.interest + pay.principal)} a week, ${pct(pay.interest + pay.principal, profit)} of the profit`);
+      const pay = loan ? E.loanAhead(l, { rate: loan.rate, graceLeft: K.absenceGraceTicks }, E.absencePrincipal(g, l)).first : 0;
+      console.log(`       back with company cash ${usd(g.ledger.cash)}; the loan costs ${usd(pay)} a week, ${pct(pay, profit)} of the profit`);
     }
   }
 }
@@ -161,6 +161,34 @@ if (wanted('own')) {
   Object.assign(K, { freezeKeepsPersonal: 1e15 }); freeze(twin); run(twin, 1); Object.assign(K, { freezeKeepsPersonal: kept });
   const gift = s.absence!.personal!.toDebts, more = E.fairValue(s) - E.fairValue(twin);
   console.log(`\n== large and listed, ${(outside * 100).toFixed(1)}% held by others: the founder puts in ${usd(gift)}, ${usd(gift * outside)} of it is theirs at book; the fair value is ${usd(more)} higher for it, so their shares are worth ${usd(more * outside)} more`);
+}
+
+/** Whether a company can pay what the loan asks after the return, and whether the loan is cheap debt for somebody who goes away for it once. */
+if (wanted('terms')) {
+  /** The same as mid, but with costs that leave it a small profit. */
+  const thin = (s: GameState, n: number, bot?: E.Strategy): GameState => { for (let i = 0; i < n; i++) { E.post(s.ledger, { sga: THIN, cash: -THIN }, s.cf, 'operating'); run(s, 1, bot); } return s; }, THIN = 650_00;
+  const marginal = (): GameState => thin(run(E.newGame(42), 92, manager), 52, manager);
+  for (const [name, make] of Object.entries({ ...SAMPLES, marginal })) {
+    const go = name === 'marginal' ? thin : run, bot = name === 'small' ? cafes : manager, start = make(), w = E.working(start, 48), profit = w.income.netIncome / (w.toTick - w.fromTick);
+    const debts = E.debtsToReplace(start), before = debts.reduce((a, d) => a + (d.amount * d.rate) / 48, 0) + (start.taxLoan.ticksLeft ? -start.ledger.taxLoan / start.taxLoan.ticksLeft : 0) + (start.takeoverLoan ? -start.ledger.acquisitionLoan / start.takeoverLoan.ticksLeft : 0);
+    // The player leaves, and is frozen after 41 weeks or, here, at once: then the debts are the ones it had while it was played. Own cash stays out of it, so that there is a loan to look at.
+    const kept = K.freezeKeepsPersonal, g = copy(start);
+    Object.assign(K, { freezeKeepsPersonal: 1e15 }); freeze(g); run(g, 41); Object.assign(K, { freezeKeepsPersonal: kept });
+    const loan = -g.ledger.absenceLoan, rate = g.absenceLoan?.rate ?? 0, back = { rate, graceLeft: K.absenceGraceTicks }, first = (principal: number): number => (loan ? E.loanAhead(loan, back, principal).first : 0);
+    const top = loan * Math.pow(1 + rate / 48, K.absenceGraceTicks), share = (x: number): number => (E.absencePrincipal(g, 1e15) / K.absenceLoanProfitShare) * x;
+    console.log(`\n== ${name}: profit ${usd(profit)} a week; debts ${usd(debts.reduce((a, d) => a + d.amount, 0))} (${debts.map((d) => d.kind).join(', ')}) cost ${usd(before)} a week before leaving; loan ${usd(loan)} at ${(rate * 100).toFixed(2)}%`);
+    console.log(`   first payment: level over 96 weeks ${usd(first(top / 96))}, 240 ${usd(first(top / 240))}, 480 ${usd(first(top / 480))}; interest and half of profit ${usd(first(share(0.5)))}, a quarter ${usd(first(share(0.25)))}, interest alone as the old debts mostly had ${usd(first(0))}`);
+    wake(g);
+    /** Interest over 240 weeks of play, against what was owed in them. */
+    const cost = (s: GameState): string => {
+      let paid = 0, sum = 0, low = Infinity, over = 0, resets = s.founder!.resets.length, worst = 0;
+      for (let i = 0; i < 240; i++) { const was = s.ledger.interest; go(s, 1, bot); paid += s.ledger.interest - was; sum += E.debtOf(s); low = Math.min(low, s.ledger.cash + E.creditAvailable(s)); if (s.ledger.overdraft < 0) over++; worst = Math.max(worst, s.credit?.grade ?? 0); }
+      return `interest ${usd(paid)} on ${usd(sum / 240)} owed on average, ${((paid / (sum / 240) / 5) * 100).toFixed(2)}% a year; debt at the end ${usd(E.debtOf(s))}, of it absence loan ${usd(-s.ledger.absenceLoan)}; least cash and credit ${usd(low)}, ${over} weeks overdrawn, worst grade ${worst}, ${s.founder!.resets.length - resets} times wound up; wealth ${usd(wealth(s))}`;
+    };
+    console.log(`   back and played for 5 years: ${cost(g)}`);
+    console.log(`   stayed and played for 5 years: ${cost(copy(start))}`);
+    console.log(`   the ${usd(loan)} alone over those 5 years: interest at the same rate ${usd(loan * rate * 5)} if refinanced, 41 weeks without it are worth ${usd((loan * rate * 41) / 48)}`);
+  }
 }
 
 if (wanted('timing')) for (const [name, make] of Object.entries(SAMPLES)) {

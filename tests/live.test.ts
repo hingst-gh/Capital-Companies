@@ -272,7 +272,7 @@ describe('words and numbers', () => {
     known();
     for (const id of ALL_PRODUCT_IDS) {
       const r = RECIPES[id], inputs = tunedRecipes()[id].inputs;
-      expect([C.productName(id), C.buildingName(id), C.unitOf(id), C.industryOf(id), C.storable(id), C.isStore(id)]).toEqual([r.name, r.facilityName, r.unitLabel, r.domain, r.storable, STORE_RECIPES.includes(id)]);
+      expect([C.productName(id), C.buildingName(id), C.unitOf(id), C.industryOf(id), C.storable(id), C.isStore(id)]).toEqual([r.name, r.facilityName.replace(/ \(\w+\)$/, ''), r.unitLabel, r.domain, r.storable, STORE_RECIPES.includes(id)]);
       for (const i of inputs) { expect(C.optional(id, i.productId), `${id} ${i.productId}`).toBe(!!i.optional); expect(C.usedIn(i.productId)).toContain(id); }
     }
     expect(C.productIds()).toEqual(ALL_PRODUCT_IDS);

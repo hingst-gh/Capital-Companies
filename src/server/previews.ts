@@ -3,6 +3,7 @@
  * with the arguments read by the same function. Every answer is put together from named fields. Never in one: what another company keeps to
  * itself, and how a roll of the dice will come out (the copies they run on do not know: see `dice` in `stagedView`).
  */
+import { K } from '../data/constants.ts';
 import { DISTRICT_IDS } from '../data/land.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
@@ -18,6 +19,7 @@ import { argList, carryOut } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, studyView } from './views/me.ts';
 import { num, pick } from './views/plain.ts';
+import { worded } from './words.ts';
 
 type Tenure = 'buy' | 'rent';
 type Side = 'buy' | 'sell';
@@ -43,10 +45,34 @@ const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger
 const fundsOf = (v: E.Funds) => pick(v, 'cashShort', 'creditAvailable', 'canIssueBond');
 const terms = (v: E.LandQuote) => pick(v, 'units', 'price', 'cost', 'rent', 'weekly');
 
+/** The company with plenty of cash, so that an order it cannot pay yet can still be tried out. */
+const rich = (c: GameState): GameState => { const x = E.cloneWorld(c); x.ledger.cash += 1e13; return x; };
+/** What admin overhead costs a week: its rate on the payroll, as the sandbox reckons it for a takeover. */
+const adminOf = (c: GameState): number | null => num(Math.round(E.complexity(c).adminRate * c.facilities.reduce((a, f) => a + E.weeklyWages(f), 0)));
+/** A building open with its whole crew. One without machines hires nobody, so it is given the normal number to be staffed for. */
+function staffUp(f: E.Facility): void {
+  f.buildTicksLeft = 0; f.laborFill = 1;
+  if (f.machines && E.machineCount(f) <= 0) f.machines = [{ n: E.normalMachines(f.recipe, f.level) * E.countOf(f), q: K.marketQuality }];
+}
+/**
+ * The Complexity load before an order, while what it builds is under way, and once that is open. A building has no crew while it is under way, so
+ * `after` counts the whole crew, its machines bought, at the staffing the player has set, and that of what else opens by then. Null where the order would be refused for
+ * another reason than cash. `limit` is the cap once open: it goes by the shape of the company. `admin` is cents a week, `drag` its rate.
+ */
+function complexityAfter(c: GameState, order: (x: GameState) => string | null, built: (x: GameState) => E.Facility | undefined) {
+  const x = rich(c), now = E.complexity(c);
+  if (order(x) !== null) return null;
+  const underWay = E.complexity(x), weeks = built(x)?.buildTicksLeft ?? 0;
+  for (const f of x.facilities) if (f.buildTicksLeft > 0 && f.buildTicksLeft <= weeks) staffUp(f);
+  const open = E.complexity(x);
+  return { before: num(now.total), underWay: num(underWay.total), after: num(open.total), limit: num(open.cap), over: open.ratio > 1, dragBefore: num(now.adminRate), dragAfter: num(open.adminRate), adminBefore: adminOf(c), adminAfter: adminOf(x) };
+}
+
 // --- buildings and land -------------------------------------------------------------------------
 const estimateOf = (e: E.Estimate) => ({
   ...pick(e, 'capex', 'machines', 'machineQ', 'landUnits', 'district', 'tenure', 'land', 'rent', 'weeklyRevenue', 'materials', 'wages', 'freight', 'afterTax', 'roic', 'demandLimited'),
   stock: num(e.stock), /** While nobody else makes it: the share over the going price it can ask, and the return a year at that. */ early: e.early ? pick(e.early, 'premium', 'roic') : null, runningCosts: num(e.maintenance + e.depreciation + e.overhead + e.propertyTax),
+  /** How many weeks a new one takes to gain its customers; not there for what sells in full at once. */ ...(e.opening ? { opening: pick(e.opening, 'weeks') } : {}),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */
@@ -56,13 +82,23 @@ function build(c: GameState, recipe: ProductId, city?: number, site: { district?
   const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.cloneWorld(c), recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
-    refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e),
+    refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e), weeks: K.buildTicks,
+    complexity: complexityAfter(c, (x) => E.build(x, recipe, where, { ...site, credit: undefined }), (x) => x.facilities.at(-1)),
     /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. */
     market: pick(brief, 'local', 'tier', 'households', 'business', 'capacity', 'room'),
     cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'capacity', 'price', 'wage', 'free'), room: num(brief.roomByCity[i]), roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
     districts: DISTRICT_IDS.filter((id) => E.districtOf(c, where, id)).map((id) => ({ id, land: terms(E.quoteLand(c, where, id, need)), roic: num(at(c, recipe, where, { district: id, tenure }).roic) })),
   };
 }
+/** A building made one level larger, or automated by one more level: the bill, the weeks it is closed for and the load afterwards. */
+const works = (order: typeof E.upgrade, cost: (c: GameState, f: E.Facility) => number, weeks: number) => (c: GameState, id: number, opts: E.Paying = {}) => {
+  const f = c.facilities.find((x) => x.id === id);
+  if (!f) return { refusal: 'No such facility' };
+  const due = cost(c, f);
+  return { refusal: order(E.cloneWorld(c), id, opts), ...fundsOf(E.payCheck(c, due, opts.credit)), cost: num(due), weeks, complexity: complexityAfter(c, (x) => order(x, id), (x) => x.facilities.find((y) => y.id === id)) };
+};
+const expand = works(E.upgrade, (c, f) => E.upgradeCost(c, f) + E.upgradeLandCost(c, f), K.upgradeTicks);
+const automate = works(E.automate, (_, f) => E.automationCost(f.recipe, f.level), K.automationTicks);
 /** Every kind of building in its best city, or in one: what it costs and returns. */
 const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
   const b = E.buildBrief(c, id), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
@@ -78,15 +114,16 @@ const askForPlot = (c: GameState, id: number, price: number) => {
 };
 const survey = (c: GameState, where: number, product: ProductId, plots?: number, opts: E.Paying = {}) => {
   const v = E.surveyPreview(c, where, product, plots, opts);
-  return { ...fundsOf(v), ...pick(v, 'refusal', 'companyCashAfter', 'cost', 'weeks', 'size', 'average', 'bigOdds', 'climate'), grade: v.grade.map(num), reserve: v.reserve?.map(num) ?? null, land: terms(v.land) };
+  return { ...fundsOf(v), ...pick(v, 'refusal', 'companyCashAfter', 'cost', 'weeks', 'size', 'average', 'bigOdds', 'climate'), /** One more plot in the round. Null at the most this founder may order. */ next: num(v.next), grade: v.grade.map(num), reserve: v.reserve?.map(num) ?? null, land: terms(v.land) };
 };
 const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = [], opts: E.Paying = {}) => pick(E.reviewPreview(c, takes, opts), 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'cost', 'weekly', 'tax', 'kept', 'lost', 'passed', 'companyCashAfter');
 
 // --- freight ------------------------------------------------------------------------------------
 const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.terminalQuote(c, kind, where, levels, tenure), funds = E.payCheck(c, q.cost, opts.credit);
-  return { refusal: q.error ?? funds.refusal, ...fundsOf(funds), ...pick(q, 'cost', 'works', 'land', 'rent', 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom') };
+  return { refusal: q.error ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, ...pick(q, 'cost', 'works', 'land', 'rent', 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom') };
 };
+/** `traffic` is what this lane's traffic would pay in fees a week. */
 const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying = {}) => {
   const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.cloneWorld(c), mode, a, b, opts);
   return { refusal, ...fundsOf(E.payCheck(c, q.cost)), ...pick(q, 'km', 'cost', 'capacity', 'traffic', 'reach', 'room', 'priceRatio') };
@@ -95,6 +132,11 @@ const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying
 // --- money --------------------------------------------------------------------------------------
 const dividend = (c: GameState, amount: number) => pick(E.dividendPreview(c, amount), 'amount', 'refusal', 'toFounder', 'outside', 'perShare', 'companyCashAfter', 'ownCashAfter', 'most', 'limit');
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
+/** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
+const payTaxes = (c: GameState, opts: E.Paying = {}) => {
+  const due = -c.ledger.taxesDuePriorYear || 0, funds = E.payCheck(c, due, opts.credit);
+  return { refusal: E.payTaxes(E.cloneWorld(c), opts), ...fundsOf(funds), due: num(due), fromCredit: num(funds.creditUsed), companyCashAfter: num(c.ledger.cash + funds.creditUsed - due) };
+};
 const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter', 'accepted', 'interestSaved');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
   const v = E.bondIssuePreview(c, amount, years, coupon, mode);
@@ -106,9 +148,11 @@ const bondIssue = (c: GameState, amount: number, years: number, coupon: number, 
 const bondCall = (c: GameState, id: number, opts: E.Paying = {}) => { const v = E.bondCallPreview(c, id, opts); return v ? pick(v, 'cashShort', 'creditAvailable', 'canIssueBond', 'refusal', 'principal', 'interest', 'premium', 'total', 'companyCashAfter', 'fromCredit') : { refusal: 'No such bond' }; };
 const heldBondSale = (c: GameState, id: number, face: number) => { const q = E.heldBondQuote(c, id, face); return { refusal: q.error, cash: num(q.cash), companyCashAfter: num(c.ledger.cash + q.cash) }; };
 const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pick(q, 'price', 'cash', 'fee', 'founderAfter', 'most', 'controlAtRisk', 'warning') });
-const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), companyCashAfter: num(q.companyCashAfter) }; };
-const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
+/** All shares there are once `more` have been added. Null for a company without a listing. */
+const sharesAfter = (c: GameState, more: number) => { const x = E.listingOf(c); return { sharesAfter: x?.public ? num(x.shares + more) : null }; };
+const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), ...sharesAfter(c, n), companyCashAfter: num(q.companyCashAfter) }; };
+const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ...sharesAfter(c, 0), ownCashAfter: num(c.personal.cash + q.cash) }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'market', 'offered', 'taken', 'companyCashAfter') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
@@ -174,6 +218,8 @@ function wipe(c: GameState) {
 
 const PREVIEW_LIST = {
   build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?']))),
+  expand: about({ id: 'building' }, staged(expand, 'id', ['credit?'])),
+  automate: about({ id: 'building' }, staged(automate, 'id', ['credit?'])),
   buildList: checked({ city }, staged(buildList, 'city?')),
   land: checked({ city, district: badChoice(DISTRICT_IDS), units: badNumber, tenure: badTenure }, staged(land, 'city', 'district', 'units', 'tenure?', ['credit?'])),
   askForPlot: about({ id: 'plot' }, checked({ price: badCents }, staged(askForPlot, 'id', 'price'))),
@@ -186,6 +232,7 @@ const PREVIEW_LIST = {
   dividend: checked({ amount: badCents }, staged(dividend, 'amount')),
   inject: checked({ amount: badCents }, staged(inject, 'amount')),
   debt: checked({ kind: badChoice(['borrow', 'repay', 'repayTakeoverLoan', 'repayAbsenceLoan']), amount: badCents }, staged(debt, 'kind', 'amount')),
+  payTaxes: staged(payTaxes, ['credit?']),
   bondIssue: checked({ amount: badCents, years: badNumber, coupon: badNumber, mode: badChoice(['all', 'partial']) }, staged(bondIssue, 'amount', 'years', 'coupon', 'mode')),
   bondCall: staged(bondCall, 'id', ['credit?']),
   heldBondSale: checked({ face: badCents }, staged(heldBondSale, 'id', 'face')),
@@ -217,7 +264,7 @@ export function wrongArgs(type: PreviewType, c: GameState, args: Args): string |
 }
 
 /** The answer to a preview. `c` is a copy: some of the engine's reading functions fill in settings that are missing. */
-export const runPreview = (type: PreviewType, c: GameState, args: Args): unknown => (type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args));
+export const runPreview = (type: PreviewType, c: GameState, args: Args): unknown => worded((type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args)));
 
 /** What any order would do to the money, for those that have no preview of their own. `c` is a copy, which is changed. */
 export function orderEffect(type: OrderType, c: GameState, args: Args) {

@@ -120,7 +120,7 @@ export function wakeCompany(w: World, companyId: string): Result {
   delete c.frozen;
   endRest(c);
   if (c.absence) c.absence.back = c.tick;
-  if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks, ticksLeft: K.absenceLoanTicks });
+  if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks });
   recountLand(c);
   return null;
 }
@@ -195,8 +195,8 @@ function payFromPersonal(c: GameState): void {
   const a = c.absence!, debts = [...a.replaced, ...(a.before ? [a.before] : [])].sort((x, y) => y.rate - x.rate), owed = debts.reduce((n, d) => n + d.amount, 0);
   const { toDebts, entryTax: tax } = foundersPart(c, owed), all = toDebts + tax;
   if (!all) return;
-  // It counts towards what the founder has put in over the company's life, with or without the tax.
-  if (K.freezeInjectionPaysEntryTax) takeEntryTax(c, all); else if (c.founder) c.founder.run.putIn = (c.founder.run.putIn ?? 0) + all;
+  // Untaxed, it does not count towards what the founder has put in over the company's life either, so it makes no later deposit dearer.
+  if (K.freezeInjectionPaysEntryTax) takeEntryTax(c, all);
   c.personal.cash -= all; c.personal.invested += toDebts;
   a.personal = { toDebts, entryTax: tax };
   if (!toDebts) return;

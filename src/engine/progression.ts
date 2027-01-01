@@ -385,6 +385,7 @@ export function startAgain(s: GameState): number {
   s.personal = { cash: K.startingPersonalCash, invested: 0, dividends: 0 };
   s.name = freeName(w, DEFAULT_COMPANY_NAME, s);
   delete s.surveyLimit; // a founder's own, so a new one has the ordinary limit
+  delete s.nextSurveyId; // and a first round of surveys again (`inFirstRound`), which an ordinary reset does not give
   s.autoCredit = K.autoCreditStart;
   s.history = [];
   startFounder(s);

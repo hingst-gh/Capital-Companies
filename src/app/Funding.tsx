@@ -122,7 +122,7 @@ function LoanPanel({ s, act, title, row, onClose }: { s: GameState; act: Act; ti
   const kind = row.kind === 'absenceLoan' ? 'repayAbsenceLoan' : 'repayTakeoverLoan', base = E.debtMovePreview(s, kind, 0), most = Math.floor(base.most / 100), [typed, setTyped] = useState<number | null>(null), n = typed ?? Math.min(100_000, most), amount = n === most ? base.most : n * 100, p = E.debtMovePreview(s, kind, amount);
   const refusal = n <= 0 && most > 0 ? 'Enter an amount' : p.refusal;
   return (
-    <Panel title={title} cue={`${pct(row.rate)} · ${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E[kind](s, amount))}>PAY {usd(amount)} EARLY</button>}>
+    <Panel title={title} cue={row.weeksLeft === null ? `${pct(row.rate)} a year` : `${pct(row.rate)} · ${timeLeft(row.weeksLeft)} left`} onClose={onClose} foot={<button className="btn go" disabled={!!refusal} onClick={() => doing(act, onClose)(E[kind](s, amount))}>PAY {usd(amount)} EARLY</button>}>
       <Stepper label="Pay some of it early" note={`at most ${dollars(most)}`} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
       {row.next && <Ln label="Next weekly payment">{usd(row.next.amount)}</Ln>}<Ln label="Owed"><To from={usd(p.owed)} to={usd(p.owedAfter)} /></Ln><Ln label="Interest a week"><To from={usd(p.weekly)} to={usd(p.weeklyAfter)} /></Ln><Ln label="Company cash afterwards">{usd(p.companyCashAfter)}</Ln>
       {refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{refusal}.</p>}

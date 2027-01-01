@@ -111,19 +111,19 @@ export interface Gate { block: string | null; note: string }
 export function gateOf(s: LiveState | null, now: number, atOnce: boolean): Gate {
   if (!s?.clock || !s.view) return { block: 'Waiting for the game.', note: '' };
   const { week, resolvesAt } = s.clock, stage = stageOf(s.clock, now + s.offset), shut = (block: string): Gate => ({ block, note: '' });
-  const frozen = freezeBlock(s.view.me.company), back = resumeNote(s, now);
+  const frozen = freezeBlock(s.view.me.company, atOnce, { now, offset: s.offset }), back = resumeNote(s, now);
   if (frozen) return shut(frozen);
   if (atOnce) {
     if (stage === 'held') return shut('Trading is paused while a problem with the game is fixed.');
     if (stage === 'closed') return shut(`Trading is paused while the week is resolved. It goes on shortly after ${timeOfDay(Date.parse(resolvesAt!) - s.offset, now)}.`);
     if (stage === 'resolving') return shut('Trading is paused while the week is resolved. It goes on in a moment.');
-    return { block: null, note: back ?? `Happens at once${s.orders.some((o) => o.status === 'queued') ? ', before your orders that wait for the week' : ''}.` };
+    return { block: null, note: `Happens at once${s.orders.some((o) => o.status === 'queued') ? ', before your orders that wait for the week' : ''}.` };
   }
   if (stage === 'held') return shut('The game is paused while a problem is fixed. Orders can be given again when the week is out.');
   if (stage === 'resolving') return shut('The week is being resolved. Orders can be given again in a moment.');
   return { block: null, note: back ?? (stage === 'closed' ? `Orders for week ${week} have closed. This counts ${fromWeek(week + 1, week)}.` : `Counts ${fromWeek(week, week)}. Figures as things stand today.`) };
 }
-/** What to tell once the server has an order. `week` is the one that is open. `back`: the company is frozen and on its way back. */
+/** What to tell once the server has an order. `week` is the one that is open. `back`: the company is on its way back from a freeze, and this is carried out as it resumes. */
 export function sentText(r: Sent, week: number, back = false): string {
   if (r.order.status !== 'queued') return 'Done.';
   return r.wouldRefuse ? `Sent, but it would be refused as things stand: ${sentence(r.wouldRefuse.text)}` : back ? 'Sent. It applies when your company resumes.' : `Sent. It counts ${fromWeek(r.order.week, week)}.`;

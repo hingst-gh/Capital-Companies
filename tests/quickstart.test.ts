@@ -143,6 +143,88 @@ describe('finish now', () => {
     expect(E.finishNow(s, { kind: 'building', id: f.id })).toBe('The welcome boost has ended. Building takes its normal time.');
     expect(s).toEqual(before);
   });
+
+  const survey = (id: number) => ({ kind: 'survey' as const, id });
+  it('ends the first round of surveys at once and changes nothing else, and the finds are the ones a full wait brings', () => {
+    for (const product of ['M1', 'F1'] as const) {
+      const s = E.newGame(1);
+      E.advance(s, 2);
+      expect(E.surveyLand(s, 0, product, 2)).toBeNull();
+      const waited = copy(s), want = copy(s);
+      expect(E.finishNowPreview(s).items).toEqual([1, 2].map((id) => ({ target: survey(id), recipe: product, city: 0, weeksLeft: 4 })));
+      // The round is back when all of it is.
+      expect(E.finishNow(s, survey(1))).toBeNull();
+      want.surveys![0].ticksLeft = 0;
+      expect(s).toEqual(want);
+      expect(E.surveyFinds(s)).toEqual([]);
+      expect(E.reviewSurvey(s)).toMatch(/4 wk left/);
+      expect(E.finishNowPreview(s).items.map((x) => x.target)).toEqual([survey(2)]);
+      expect(E.finishNow(s, survey(2))).toBeNull();
+      E.advance(waited, 4);
+      expect(s.surveys).toEqual(waited.surveys);
+      const told = waited.exceptions.filter((x) => x.text.startsWith('Survey found'));
+      expect(told.length).toBe(1);
+      want.surveys![1].ticksLeft = 0; want.exceptions.push(...told);
+      expect(s).toEqual(want);
+      expect(E.finishNow(s, survey(2))).toBe('No such survey is under way');
+      expect(E.reviewSurvey(s, [{ id: 1, tenure: 'rent' }])).toBeNull();
+      expect(s.plots![0].find).toMatchObject({ grade: waited.surveys![0].grade });
+      expect(s.plots![0].find!.reserve).toBe(waited.surveys![0].reserve);
+      sound(s);
+    }
+  });
+  it('gives the same weeks as when the last week of a survey had passed', () => {
+    const s = E.newGame(1);
+    E.surveyLand(s, 0, 'M1', 2);
+    const waited = copy(s);
+    for (const x of waited.surveys!) x.ticksLeft = 0;
+    for (const id of [1, 2]) expect(E.finishNow(s, survey(id))).toBeNull();
+    E.advance(s, 3); E.advance(waited, 3);
+    expect(saved(s)).toEqual(saved(waited));
+  });
+  it('leaves every later round its normal time, also after a reset', () => {
+    const later = 'Only a company\'s first surveys can be finished at once';
+    for (const between of [(s: GameState) => E.reviewSurvey(s), (s: GameState) => E.resetCompany(s)]) {
+      const s = E.newGame(1);
+      E.surveyLand(s, 0, 'M1', 2);
+      for (const id of [1, 2]) expect(E.finishNow(s, survey(id))).toBeNull();
+      expect(between(s)).toBeNull();
+      expect(E.surveyLand(s, 0, 'M1', 2)).toBeNull();
+      const before = copy(s);
+      expect(E.welcomeLeft(s)).toBe(K.welcomeTicks);
+      expect(E.finishNowPreview(s).items).toEqual([]);
+      for (const x of s.surveys!) expect(E.finishNow(s, survey(x.id))).toBe(later);
+      expect(s).toEqual(before);
+      E.advance(s, 3);
+      expect(E.surveyFinds(s)).toEqual([]);
+      E.advanceTick(s);
+      expect(E.surveyFinds(s).length).toBe(2);
+      expect(E.reviewSurvey(s)).toBeNull();
+    }
+  });
+  it('gives a wiped account its first round again', () => {
+    const s = E.newGame(1);
+    E.surveyLand(s, 0, 'M1');
+    E.finishNow(s, survey(1)); E.reviewSurvey(s);
+    expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull();
+    expect(E.surveyLand(s, 0, 'M1', 2)).toBeNull();
+    for (const id of [1, 2]) expect(E.finishNow(s, survey(id))).toBeNull();
+    expect(E.surveyFinds(s).length).toBe(2);
+    sound(s);
+  });
+  it('refuses a survey after the first days, and one that is not there', () => {
+    const s = E.newGame(1);
+    E.surveyLand(s, 0, 'M1');
+    const before = copy(s);
+    for (const id of [0, 2, -1, 1.5, NaN, '1', null, undefined, {}]) expect(E.finishNow(s, survey(id as number))).toBe('No such survey is under way');
+    for (const kind of ['surveys', 'building', 'feature', 'terminal', null, undefined]) expect(E.finishNow(s, { kind, id: 1 } as unknown as E.BuildTarget)).toBe('Nothing is being built there');
+    for (const bad of [null, undefined, 1, 'survey', []]) expect(E.finishNow(s, bad as unknown as E.BuildTarget)).toMatch(/cannot be read/);
+    expect(s).toEqual(before);
+    s.founder!.welcomeUntil = s.tick;
+    expect(E.finishNowPreview(s).items).toEqual([]);
+    expect(E.finishNow(s, survey(1))).toBe('The welcome boost has ended. Building takes its normal time.');
+    expect(s.surveys).toEqual(before.surveys);
+  });
 });
 
 describe('source now', () => {

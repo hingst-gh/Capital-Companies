@@ -144,7 +144,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   goPublic: { args: (s) => [{ newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000, founderShares: 10 }] },
   followOn: { args: () => [1000], listed: true }, sellFounderShares: { args: () => [1000], listed: true }, buyback: { args: () => [100, 0.2, { credit: 1000_00 }], listed: true },
   enroll: plain('MANUFACTURING_LOGISTICS', 1), repayTakeoverLoan: plain(1000_00), repayAbsenceLoan: plain(1000_00),
-  finishNow: [{ args: (s) => [{ kind: 'feature', id: at(s, 'M17').id, feature: 'shipHome' }], prepare: welcome }, { args: (s) => [{ kind: 'building', id: at(s, 'F18').id }], prepare: (s) => { welcome(s); at(s, 'F18').buildTicksLeft = 3; } }],
+  finishNow: [{ args: (s) => [{ kind: 'feature', id: at(s, 'M17').id, feature: 'shipHome' }], prepare: welcome }, { args: (s) => [{ kind: 'building', id: at(s, 'F18').id }], prepare: (s) => { welcome(s); at(s, 'F18').buildTicksLeft = 3; } }, { args: (s) => [{ kind: 'survey', id: s.surveys![0].id }], prepare: (s) => { welcome(s); s.surveys![0].ticksLeft = 3; } }],
   sourceNow: [plain({ credit: 1000_00 }), { args: () => [], prepare: (s) => { welcome(s); at(s, 'M17').machineWant = 3; } }],
   wipeAccount: [plain({ confirmName: E.DEFAULT_COMPANY_NAME }), { args: () => [{ confirmName: E.DEFAULT_COMPANY_NAME }], listed: true }],
   resetCompany: plain({ give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 }, injection: 100_000_00 }),

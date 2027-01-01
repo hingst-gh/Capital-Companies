@@ -7,7 +7,7 @@
  * quote the action uses, or runs the real action on a copy, so the two cannot drift apart. A `refusal` is the sentence the
  * action itself would return, or null when it would go through.
  */
-import { loanAhead, loanWeek, repayAbsenceLoan } from './absence.ts';
+import { absencePrincipal, loanAhead, loanWeek, repayAbsenceLoan } from './absence.ts';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
 import { CCC, D, F, GRADE_NAMES, SHARE, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
@@ -22,7 +22,7 @@ import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuot
 import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
 import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
-import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
+import { climateSuits, districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
 import { dateOf, equity } from './ledger.ts';
 import type { CalendarDate } from './ledger.ts';
 import { averageReserve } from './physical.ts';
@@ -580,13 +580,16 @@ function borrowedOf(s: GameState, rate: number): BorrowedRow[] {
     const principal = weeks >= b.weeksLeft ? b.face : 0, interest = late ? (principal ? b.accrued : b.overdue) : quarterCoupon(b);
     out.push({ kind: 'bond', id: b.id, issued: b.issued, term: b.matures - b.issued, owed: b.face, rate: b.couponBp / 10000, next: { amount: interest + principal, principal, weeks }, weeksLeft: b.weeksLeft, capped: true });
   }
-  const loan = (kind: 'takeoverLoan' | 'absenceLoan' | 'taxLoan', owed: number, t: { ticksLeft: number; rate: number; graceLeft?: number } | undefined, capped: boolean): void => {
+  const loan = (kind: 'takeoverLoan' | 'taxLoan', owed: number, t: { ticksLeft: number; rate: number } | undefined, capped: boolean): void => {
     if (owed <= 0 || !t) return;
-    const wait = t.graceLeft ?? 0, { first, firstPrincipal } = loanAhead(owed, { ...t, graceLeft: wait });
-    out.push({ kind, owed, rate: t.rate, next: { amount: first, principal: firstPrincipal, weeks: wait + 1 }, weeksLeft: wait + t.ticksLeft, capped });
+    const { interest, principal } = loanWeek(owed, t);
+    out.push({ kind, owed, rate: t.rate, next: { amount: interest + principal, principal, weeks: 1 }, weeksLeft: t.ticksLeft, capped });
   };
   loan('takeoverLoan', -l.acquisitionLoan, s.takeoverLoan, true);
-  loan('absenceLoan', -l.absenceLoan, s.absenceLoan, true);
+  if (s.absenceLoan) {
+    const away = -l.absenceLoan, { first, firstPrincipal } = loanAhead(away, s.absenceLoan, absencePrincipal(s, away));
+    out.push({ kind: 'absenceLoan', owed: away, rate: s.absenceLoan.rate, next: { amount: first, principal: firstPrincipal, weeks: s.absenceLoan.graceLeft + 1 }, weeksLeft: null, capped: true });
+  }
   loan('taxLoan', -l.taxLoan, s.taxLoan, false);
   if (over > 0) out.push({ kind: 'overdraft', owed: over, rate: K.baseRate + K.overdraftSpread, next: { amount: week(over, K.baseRate + K.overdraftSpread), principal: 0, weeks: 1 }, weeksLeft: null, capped: false });
   return out;
@@ -638,7 +641,7 @@ export interface DebtMove {
   weekly: number; weeklyAfter: number;
   /** What of `amount` would be taken: no more than is owed. Nothing when it is refused. */
   accepted: number;
-  /** For the government's absence loan: interest that is then never due, over all weeks the loan still has. */
+  /** For the government's absence loan: interest that is then not due over the coming year, if as much is paid back each week as now. */
   interestSaved: number | null;
 }
 /** What drawing on the credit line, paying it down, or paying a takeover loan or the government's absence loan down would do. Paying more than is owed pays all of it. */
@@ -647,7 +650,7 @@ export function debtMovePreview(s: GameState, kind: DebtMove['kind'], amount: nu
   const t = trial(s), refusal = (kind === 'borrow' ? borrow : kind === 'repay' ? repay : kind === 'repayTakeoverLoan' ? repayTakeoverLoan : repayAbsenceLoan)(t, amount);
   const account = kind === 'repayTakeoverLoan' ? 'acquisitionLoan' : kind === 'repayAbsenceLoan' ? 'absenceLoan' : 'revolver', owed = (g: GameState): number => -g.ledger[account] || 0;
   const rate = kind === 'repayTakeoverLoan' ? s.takeoverLoan?.rate ?? 0 : kind === 'repayAbsenceLoan' ? s.absenceLoan?.rate ?? 0 : creditView(s).rate, week = (cents: number): number => Math.round((cents * rate) / K.ticksPerYear);
-  const ahead = (g: GameState): number => (g.absenceLoan ? loanAhead(owed(g), g.absenceLoan).interest : 0);
+  const ahead = (g: GameState): number => (g.absenceLoan ? loanAhead(owed(g), g.absenceLoan, absencePrincipal(s, owed(s))).interest : 0);
   return {
     kind, amount, refusal, most: kind === 'borrow' ? creditAvailable(s) : Math.min(owed(s), Math.max(0, s.ledger.cash)), owed: owed(s), owedAfter: owed(t), unusedAfter: creditAvailable(t),
     companyCashAfter: t.ledger.cash, weekly: week(owed(s)), weeklyAfter: week(owed(t)), accepted: Math.abs(owed(s) - owed(t)),
@@ -761,7 +764,8 @@ export function landView(s: GameState, city: number): LandView {
   });
   holdings.sort((a, b) => a.city - b.city || DISTRICT_IDS.indexOf(a.district) - DISTRICT_IDS.indexOf(b.district));
   const idle = holdings.filter((r) => r.use.kind === 'empty'), waits = idle.flatMap((r) => (r.weeksLeft === null ? [] : [r.weeksLeft]));
-  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
+  // What grows here comes first, as the survey window opens on the first crop.
+  const options = ALL_PRODUCT_IDS.filter(canSurvey).sort((a, b) => Number(climateSuits(s, b, city)) - Number(climateSuits(s, a, city))).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
   const emptyTax = (at: number, district: DistrictId, units: number, cost: number, paid?: number): number => {
     const land = { district, owned: units, cost, rented: 0, rent: 0 };
     return plotTax(s, { ...land, id: 0, city: at, since: s.tick, ...(paid === undefined ? {} : { paid }) });

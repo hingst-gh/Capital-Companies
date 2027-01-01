@@ -36,7 +36,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || r.next.weeks > 1 ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
       </Table>
       <TightSec title="Credit for automations" right="for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
@@ -109,7 +109,7 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
         <Ln label="Owed">{usd(row.owed)}</Ln>
         {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
         {row.next && <><Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
-        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
+        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. Each week you pay the interest and a part of last month's profit. Without a profit you pay the interest alone.</p>}
         {row.kind === 'taxLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>Last year's tax that was not paid in time. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
         {row.kind === 'overdraft' && <p className="sub" style={{ margin: '8px 0 0' }}>Cash and the credit line ran out. New cash pays this back first.</p>}
       </Dock>

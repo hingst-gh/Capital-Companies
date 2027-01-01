@@ -235,7 +235,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   buyer.taxLoan = blend(buyer.taxLoan, -l.taxLoan, target.taxLoan, -t.taxLoan);
   buyer.takeoverLoan = blend(buyer.takeoverLoan, -l.acquisitionLoan, target.takeoverLoan, -t.acquisitionLoan);
   if (l.acquisitionLoan + t.acquisitionLoan === 0) delete buyer.takeoverLoan;
-  if (l.absenceLoan + t.absenceLoan < 0) buyer.absenceLoan = { ...blend(buyer.absenceLoan, -l.absenceLoan, target.absenceLoan, -t.absenceLoan), graceLeft: Math.max(buyer.absenceLoan?.graceLeft ?? 0, target.absenceLoan?.graceLeft ?? 0) };
+  if (l.absenceLoan + t.absenceLoan < 0) buyer.absenceLoan = { rate: (l.absenceLoan * (buyer.absenceLoan?.rate ?? 0) + t.absenceLoan * (target.absenceLoan?.rate ?? 0)) / (l.absenceLoan + t.absenceLoan), graceLeft: Math.max(buyer.absenceLoan?.graceLeft ?? 0, target.absenceLoan?.graceLeft ?? 0) };
   post(l, { ppe: plant, accumDep: -off, inventory: stock, land, surveys: fees, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
   buyer.goodwillWeekly = Math.ceil(l.goodwill / F.goodwillTicks);
   buyer.tax.ytdPretax += Math.max(0, target.tax.ytdPretax);

@@ -5,12 +5,13 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { sayError, sentence } from './client.ts';
+import { LiveError, sayError, sentence } from './client.ts';
 import type { Item } from './consequences.ts';
 import { count, pct, shares, usd } from './format.ts';
-import { freezeMode } from './frozen.ts';
+import { frozenRefusal } from './frozen.ts';
 import { NOTHING, createAsker, effect, gateOf, payOf, sentText } from './preview.ts';
 import type { Answer, Ask, Funds, Gate, Pay, Wanted } from './preview.ts';
+import { onReturn } from './setting.ts';
 import type { LiveState } from './store.ts';
 import type { Args, OrderArgs, OrderEffect, OrderName, Sent } from './types.ts';
 import { Chev, CloseButton, Ln, Note, Setting, To } from './ui.tsx';
@@ -62,6 +63,8 @@ export interface Acts {
   /** Orders machines for a building that has just been ordered, as soon as it is in the view. */
   equip?: (job: { recipe: string; city: number; want: number }) => void;
 }
+/** The client knows no company, so what it says of a refusal as `frozen` is put right here, where it is known how things stand with the freeze. */
+export const refusedIn = (s: LiveState, e: unknown): unknown => (e instanceof LiveError && e.code === 'frozen' ? new LiveError('frozen', frozenRefusal(s.view?.me.company, { now: Date.now(), offset: s.offset })) : e);
 /** Without it windows show no figures and send nothing. */
 export const Acting = createContext<Acts | null>(null);
 const never = (): (() => void) => () => {}, zero = (): number => 0;
@@ -76,7 +79,7 @@ export type Asked<R> = Answer<R> & { retry: () => void };
 export function useAsk<R>(ask: Wanted<R>, once = false): Asked<R> {
   const acts = useContext(Acting), now = useRef(acts), off = acts === null, moment = acts?.s.view ?? null;
   now.current = acts;
-  const asker = useMemo(() => (off ? null : createAsker((body) => now.current!.ask(body))), [off]);
+  const asker = useMemo(() => (off ? null : createAsker((body) => { const { s, ask } = now.current!; return ask(body).catch((e: unknown) => { throw refusedIn(s, e); }); })), [off]);
   useSyncExternalStore(asker?.subscribe ?? never, asker?.version ?? zero, zero);
   const key = ask === null || ask === 'soon' ? String(ask) : JSON.stringify(ask.body);
   useEffect(() => { asker?.want(ask, moment, once); }, [asker, key, moment]);
@@ -119,7 +122,7 @@ export function useGive(atOnce = false): { off: boolean; give: (order: Order) =>
   const give = async (order: Order) => {
     const week = acts!.s.clock!.week;
     setBusy(true);
-    try { acts!.tell(sentText(await acts!.send(order.name, order.args as Args, week), week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); } catch (e) { acts!.tell(`Not sent. ${sayError(e)}`); }
+    try { acts!.tell(sentText(await acts!.send(order.name, order.args as Args, week), week, onReturn(acts!.s, Date.now()))); } catch (e) { acts!.tell(`Not sent. ${sayError(refusedIn(acts!.s, e))}`); }
     if (here.current) setBusy(false);
   };
   return { off: !acts || busy || gate.block !== null, give: (order) => void give(order) };
@@ -149,8 +152,8 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);
-    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); if (here.current) { onClose(); done?.(); } } catch (e) {
-      const text = `Not sent. ${sayError(e)}`;
+    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, onReturn(acts!.s, Date.now()))); if (here.current) { onClose(); done?.(); } } catch (e) {
+      const text = `Not sent. ${sayError(refusedIn(acts!.s, e))}`;
       if (here.current) { setBusy(false); setFailed(text); } else acts?.tell(text);
     }
   };

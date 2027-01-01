@@ -3,6 +3,7 @@ import { useContext, useState } from 'react';
 import { buildingName, productName, rules } from '../catalog.ts';
 import { Changing, SettingsNote } from '../controls.tsx';
 import { count, many, price, qty, usd } from '../format.ts';
+import { freezeBlock } from '../frozen.ts';
 import { amount, boostOn, boostText, finishLines, foundText, lackText, sourceLabel, sourceLines, startItems, underWay } from '../physical.ts';
 import type { Target } from '../physical.ts';
 import { preview } from '../preview.ts';
@@ -10,7 +11,7 @@ import type { Figures } from '../preview.ts';
 import { SETTINGS } from '../setting.ts';
 import type { OrderArgs, PlayerView } from '../types.ts';
 import { Chev } from '../ui.tsx';
-import { ActionWindow, Items, Window, useAsk, useFunded } from '../window.tsx';
+import { Acting, ActionWindow, Items, Window, useAsk, useFunded } from '../window.tsx';
 import { AskRow } from './Goods.tsx';
 import { cityOf, goodsOf, marketOf, siteName } from './look.ts';
 import type { Site } from './look.ts';
@@ -40,7 +41,7 @@ export function FinishWindow({ goal, onClose }: { goal: Goal; onClose: () => voi
   const p = useAsk(preview('finishNow', {})), args = { kind: goal.kind, id: goal.id, ...(goal.feature ? { feature: goal.feature } : {}) } as OrderArgs['finishNow'];
   const gone = p.figures !== null && p.current && !p.figures.items.some((x) => x.target.kind === goal.kind && x.target.id === goal.id && (x.target.feature ?? null) === goal.feature);
   return (
-    <ActionWindow title="Finish now" cue={goal.name} onClose={onClose} answer={p} atOnce missing={gone ? 'Nothing is being built there any more.' : null} label="FINISH IT · $0" order={{ name: 'finishNow', args }}>
+    <ActionWindow title="Finish now" cue={goal.name} onClose={onClose} answer={p} atOnce missing={gone ? (goal.kind === 'survey' ? 'That survey is no longer under way.' : 'Nothing is being built there any more.') : null} label="FINISH IT · $0" order={{ name: 'finishNow', args }}>
       <Items items={finishLines(p.figures, goal)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
@@ -52,16 +53,18 @@ export function BoostLines({ v }: { v: PlayerView }) { const t = boostText(v.me.
 export const withoutMachines = (v: PlayerView): Site[] => v.me.facilities.filter((f) => f.machines && (f.machines.count ?? 0) < 0.01 && !f.machineWant && !f.paused);
 /** The line above the buildings, and the windows behind it. */
 export function SourceBar({ v }: { v: PlayerView }) {
-  const settings = useContext(Changing), p = useAsk(preview('sourceNow', {})), x = p.figures, [open, setOpen] = useState(false), [result, setResult] = useState<Source | null>(null), q = v.me.quickStart, s = q.sourceNow;
+  const settings = useContext(Changing), acts = useContext(Acting), p = useAsk(preview('sourceNow', {})), x = p.figures, [open, setOpen] = useState(false), [result, setResult] = useState<Source | null>(null), q = v.me.quickStart, s = q.sourceNow;
   if (!v.me.facilities.length) return null;
+  // The server's answer knows neither that it takes the player to rejoin nor when the company resumes.
+  const ice = freezeBlock(v.me.company, true, { now: Date.now(), offset: acts?.s.offset ?? 0 });
   // Short of cash is no reason to keep the window shut: it offers the credit line.
-  const why = p.current && p.refusal !== null && !((x?.cashShort ?? 0) > 0) ? (x?.lines.length === 0 && v.me.facilities.every((f) => f.buildTicksLeft > 0) ? 'Nothing to buy until a building is finished.' : p.refusal) : null;
+  const why = ice ?? (p.current && p.refusal !== null && !((x?.cashShort ?? 0) > 0) ? (x?.lines.length === 0 && v.me.facilities.every((f) => f.buildTicksLeft > 0) ? 'Nothing to buy until a building is finished.' : p.refusal) : null);
   // One reason for each thing that is short can make a long answer, so the first sentence stands for all and equal ones are said once.
-  const said = why && [...new Set((/[.!?]$/.test(why) ? why : `${why}.`).split(/(?<=\.) (?=[A-Z])/))];
+  const said = ice ? [ice] : why && [...new Set((/[.!?]$/.test(why) ? why : `${why}.`).split(/(?<=\.) (?=[A-Z])/))];
   return (<>
     <div className="srcbar">
-      <div><span><b>Next buying when the week starts</b><small>{x ? lackText(x) : p.error ?? '–'}</small></span><button className="btn go" disabled={!x || why !== null} onClick={() => setOpen(true)}>SOURCE NOW</button></div>
-      {!s.free && <small>Costs a little extra for speed · {s.available ? <span className="good">available now</span> : <span className="amber">next use in {many(s.wait ?? 0, 'week')}</span>}</small>}
+      <div><span><b>Next buying when the week starts</b><small>{ice ? 'Nothing is bought while the company is frozen.' : x ? lackText(x) : p.error ?? '–'}</small></span><button className="btn go" disabled={!x || why !== null} onClick={() => setOpen(true)}>SOURCE NOW</button></div>
+      {!s.free && !ice && <small>Costs a little extra for speed · {s.available ? <span className="good">available now</span> : <span className="amber">next use in {many(s.wait ?? 0, 'week')}</span>}</small>}
       {said && <small className="sub">{said[0]}</small>}
       {said && said.length > 1 && <details className="lim"><summary>Why</summary>{said.slice(1).map((t) => <small className="sub" key={t}>{t}</small>)}</details>}
       {withoutMachines(v).map((f) => {

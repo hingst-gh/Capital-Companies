@@ -9,7 +9,7 @@ import type { Cell } from '../figures.tsx';
 import type { City, PlayerView } from '../types.ts';
 import { Kpi, Panel, Sec } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
-import { Grade, NONE, ROUGH, WithCompany, isRough, movedPart, notYet, partOf, shortIndustry } from './Company.tsx';
+import { Grade, NONE, ROUGH, WithCompany, isRough, movedPart, notYet, partOf, shortIndustry, wasRough } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -72,7 +72,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
   );
 }
 function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
-  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, moved = ours ? movedPart(v, id, ours, ours.rough) : NONE, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
+  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, moved = ours ? movedPart(ours, ours.rough, ours.roughBefore) : NONE, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
@@ -98,8 +98,8 @@ function WhoSold({ v, id, open }: { v: PlayerView; id: string; open: OpenCompany
       <div className="lbl">Who sold it{at && ` in ${at}`}</div>
       {!m?.rows.length ? <p className="sub">{at ? `No company sold any in ${at}.` : notYet(v)}</p>
         : <><Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>
-          {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, ownRough), movedPart(v, id, mine, ownRough), NONE]} />}
-          {m.rows.map((x) => { const who = x.company, ours = who?.id === us && !!mine, part = ours ? mine : x, tenths = ours ? ownRough : rough; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(part.share, tenths), movedPart(v, id, part, tenths), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
+          {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, ownRough), movedPart(mine, ownRough, wasRough(v, id, true)), NONE]} />}
+          {m.rows.map((x) => { const who = x.company, ours = who?.id === us && !!mine, part = ours ? mine : x, tenths = ours ? ownRough : rough; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(part.share, tenths), movedPart(part, tenths, wasRough(v, id, ours)), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
         </Table>{rough && <p className="sub">{ROUGH}</p>}</>}
       <div className="lbl">About</div>
     </div>
@@ -174,7 +174,7 @@ function CityLand({ v, c }: { v: PlayerView; c: City }) {
       <Lbl>Port and airfield · last week</Lbl>
       {KINDS.map(([kind, name]) => {
         const u = c.terminals[kind];
-        return <Kv key={kind} label={name}>{!u?.cityRoom ? 'none, the city is inland' : <>city's own {pct(part(u.cityUsed, u.cityRoom), 0)} full of {money(u.cityRoom)}/wk<br />{u.companyRoom ? `companies' ${pct(part(u.companyUsed, u.companyRoom), 0)} full of ${money(u.companyRoom)}/wk` : 'no company runs one'}</>}</Kv>;
+        return <Kv key={kind} label={name}>{!u?.cityRoom ? 'none, the city is inland' : <>city's own {u.rough ? '~' : ''}{pct(part(u.cityUsed, u.cityRoom), 0)} full of {money(u.cityRoom)}/wk<br />{u.rough ? 'privately owned ones too' : u.companyRoom ? `companies' ${pct(part(u.companyUsed, u.companyRoom), 0)} full of ${money(u.companyRoom)}/wk` : 'no company runs one'}</>}</Kv>;
       })}
     </>
   );
@@ -263,7 +263,7 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
           const u = c.terminals[kind];
           if (!u?.cityRoom) return [];
           const full = part(u.cityUsed, u.cityRoom);
-          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${terminals.some((t) => t.kind === kind && t.city === c.id) ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{terminals.some((t) => t.kind === kind && t.city === c.id) ? 'OURS' : 'QUOTE'}</button> }]} />];
+          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${u.rough ? '~' : ''}${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.rough ? { text: 'some', sub: 'private' } : u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${terminals.some((t) => t.kind === kind && t.city === c.id) ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{terminals.some((t) => t.kind === kind && t.city === c.id) ? 'OURS' : 'QUOTE'}</button> }]} />];
         }))}
       </Table>
 

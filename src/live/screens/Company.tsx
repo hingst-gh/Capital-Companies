@@ -180,16 +180,16 @@ function SummaryTab({ v, c, s, b, per, setPer, open }: { v: PlayerView; c: Compa
 export const notYet = (v: PlayerView): string => `Figures appear after ${v.tick < MONTH ? 'the first' : 'this'} month closes.`;
 /** A share of a product's sales by units, and how it moved in a month. */
 export const sharePoints = (x: { share: number | null; was: number | null }): Cell => moved({ now: x.share, was: x.was }, ' pt', 'good') ?? NONE;
+type Sold = PlayerView['market']['products'][string]['lastMonth'];
+const soldOf = (v: PlayerView, id: string): Sold | undefined => (v.market.products as Partial<Record<string, PlayerView['market']['products'][string]>>)[id]?.lastMonth;
 /** Whether a part of a product's market is in tenths: everybody's figures, or those that only we see of ourselves. */
-export const isRough = (v: PlayerView, id: string, own: boolean): boolean => (own ? (v.me.about.rough as string[]).includes(id) : !!(v.market.products as Partial<Record<string, PlayerView['market']['products'][string]>>)[id]?.lastMonth?.rough);
+export const isRough = (v: PlayerView, id: string, own: boolean): boolean => (own ? (v.me.about.rough as string[]).includes(id) : !!soldOf(v, id)?.rough);
+/** The same for the month before. */
+export const wasRough = (v: PlayerView, id: string, own: boolean): boolean => (own ? (v.me.about.roughBefore as string[]).includes(id) : !!soldOf(v, id)?.roughBefore);
 /** A part of the market. The server gives tenths where the exact part would tell what one private company sells. */
 export const partOf = (share: number, rough: boolean): string => (!rough ? partText(share) : share === 0 ? 'under 5%' : `~${pct(share, 0)}`);
-const inTenths = (x: number): boolean => Math.abs(x * 10 - Math.round(x * 10)) < 1e-9;
-/** How a part moved. Nothing where one of the two months is in tenths. The server does not say so of the month before, but then every part it gives of that month is a whole tenth. */
-export function movedPart(v: PlayerView, id: string, x: { share: number; was: number | null }, rough: boolean): Cell {
-  const before = (v.market.products as Partial<Record<string, PlayerView['market']['products'][string]>>)[id]?.lastMonth?.rows.flatMap((r) => r.was ?? []) ?? [];
-  return rough || (x.was !== null && x.was !== x.share && inTenths(x.was) && before.length > 0 && before.every(inTenths)) ? NONE : sharePoints(x);
-}
+/** How a part moved. Nothing where one of the two months is in tenths. */
+export const movedPart = (x: { share: number; was: number | null }, rough: boolean, before: boolean): Cell => (rough || before ? NONE : sharePoints(x));
 /** Why some parts are not exact. */
 export const ROUGH = '~ means about. Too few private companies sell this to show exact figures.';
 /** A company's part of the units sold of each product it sold in the last closed month. */
@@ -197,7 +197,7 @@ function ShareTable({ v, c, low }: { v: PlayerView; c: Company; low?: boolean })
   const rows = Object.entries(c.unitShare ?? {}), own = c.id === v.me.company.id, rough = (id: string): boolean => isRough(v, id, own);
   if (!rows.length) return <p className="pad sub" style={{ margin: 0 }}>{c.unitShare ? 'It sold nothing that month.' : notYet(v)}</p>;
   return <>
-    <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partOf(x.share, rough(id)), movedPart(v, id, x, rough(id))]} />)}</Table>
+    <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partOf(x.share, rough(id)), movedPart(x, rough(id), wasRough(v, id, own))]} />)}</Table>
     {rows.some(([id]) => rough(id)) && <p className="pad sub" style={{ margin: 0 }}>~ means about. Too few private companies sell {rows.length === 1 ? 'this' : 'such a product'} to show exact figures.</p>}
   </>;
 }

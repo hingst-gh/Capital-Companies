@@ -22,7 +22,7 @@ import { plainWords, worded } from '../words.ts';
 import { mainCityOf, ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
 import type { Period } from './rules.ts';
-import { boughtShareOf, monthsOf, roughFor, sharesOf } from './shares.ts';
+import { boughtShareOf, monthsOf, roughBeforeFor, roughFor, sharesOf } from './shares.ts';
 import type { Months } from './shares.ts';
 import { closedStatements, fullStatement, lastMonthEnd, TICKS } from './statements.ts';
 
@@ -459,7 +459,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
       ...absenceView(published, next),
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     /** What others see of a listed company only, for ours: see `shares.ts` for the products whose parts are in tenths here. */
-    about: { mainCity: mainCityOf(c), ...sharesOf(c, months, true), rough: roughFor(c, months) },
+    about: { mainCity: mainCityOf(c), ...sharesOf(c, months, true), rough: roughFor(c, months), /** The same for the month before: `was` and `marketShareBefore`. */ roughBefore: roughBeforeFor(c, months) },
     /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
     waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
     notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product', 'listing'))),

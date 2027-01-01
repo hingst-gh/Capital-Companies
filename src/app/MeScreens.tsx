@@ -211,6 +211,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
         {t.loan > 0 ? <Ln kind="s" label={`${one(t.loanWeeks / 48).replace('.0', '')}-year loan at ${pct(t.loanRate)}`} tone="amber">{usd(t.loan)} · {usd(t.loanWeekly)} a week</Ln> : <Ln kind="s" label="with a loan">none needed</Ln>}
         <Ln label={`All other shares become shares of ${name}, at`}>{price(t.buyerPrice)}</Ln>
         <Ln kind="s" label="new shares for you">{shares(t.newForYou)}</Ln><Ln kind="s" label="new shares for the other holders">{shares(t.newForOthers)}</Ln>
+        {t.entryTax > 0 && <><Ln label="Entry tax, from your own cash" tone="amber">{usd(t.entryTax)}</Ln><Ln kind="s" label="on what you paid for your shares in all">{usd(t.counted)}</Ln></>}
         {t.lists && <p className="sub" style={{ margin: '4px 0' }}>{name} is private. This makes it public, because the other holders get shares of it.</p>}
         <Ln label={`${name} gets`}>{many(t.buildings, 'building')} · {usd(t.cashGained)} cash</Ln>
         <Ln kind="s" label="and takes on debts and taxes of" tone={t.debtsAssumed > 0 ? 'amber' : ''}>{usd(t.debtsAssumed)}</Ln>

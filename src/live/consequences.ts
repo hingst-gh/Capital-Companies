@@ -152,7 +152,7 @@ export function dividendStrip(p: Figures<'dividend'> | null, listed: boolean): C
 }
 export const dividendLines = (p: Figures<'dividend'> | null): Item[] => list(
   p?.limit && p.refusal === null && you(`What stops more: ${p.limit[0].toLowerCase()}${p.limit.slice(1)}.`),
-  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
+  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), p !== null && p.taxOwed > 0 && row('of that, kept for tax owed', usd(p.taxOwed), { kind: 's' }), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
   you('Every share gets the same. You pay no tax on it until you close the company.'),
 );
 export const depositLines = (p: Figures<'inject'> | null): Item[] => list(
@@ -194,6 +194,7 @@ function takeoverLines(t: NonNullable<Figures<'shareOrder'>['takeover']>, name: 
     row('from its cash', usd(t.fromCash), { kind: 's' }), row('from its credit line', usd(t.fromCredit), { kind: 's', tone: tone(t.fromCredit > 0, 'amber') }),
     t.loan > 0 ? row(`${years(t.loanWeeks).replace(/ years$/, '')}-year loan at ${pct(t.loanRate)}`, `${usd(t.loan)} · ${usd(t.loanWeekly)} a week`, { kind: 's', tone: 'amber' }) : row('with a loan', 'none needed', { kind: 's' }),
     row(`All other shares become shares of ${name}, at`, price(t.buyerPrice)), row('new shares for you', shares(t.newForYou), { kind: 's' }), row('new shares for the other holders', shares(t.newForOthers), { kind: 's' }),
+    t.entryTax > 0 && row('Entry tax, from your own cash', usd(t.entryTax), { tone: 'amber' }), t.entryTax > 0 && row('on what you paid for your shares in all', usd(t.counted), { kind: 's' }),
     t.lists && you(`${name} is private. This makes it public, because the other holders get shares of it.`),
     row(`Your part of ${name}`, pct(t.ownPartAfter), { from: pct(t.ownPartBefore), tone: t.ownPartAfter < t.ownPartBefore ? 'amber' : 'good' }),
     row(`Buildings and cash ${name} gets`, GAP), row('and takes on debts and taxes of', GAP, { kind: 's' }), row('All its debt', GAP, { from: usd(f.allDebt) }), row('Complexity load', GAP, { from: pct(t.loadBefore) }), row('Credit rating', GAP, { from: t.gradeBefore }),

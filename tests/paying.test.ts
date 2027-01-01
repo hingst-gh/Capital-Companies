@@ -87,6 +87,9 @@ const start = (name: string): GameState => {
   if (name === 'buyback') {
     s.founder!.clearances = ['ipo'];
     expect(E.goPublic(s, { newShares: E.ipoPreview(s, { newShares: 0, founderShares: 0 }).leastNew + 1000 * SHARE, founderShares: 0 })).toBeNull();
+    // No tax is owed, which would have to stay in cash.
+    E.post(s.ledger, { incomeTax: s.ledger.taxesPayable, taxesPayable: -s.ledger.taxesPayable });
+    s.tax.ytdPretax = s.tax.ytdAccrued = 0;
     // The wait after selling shares is over, and the price is the average of the last weeks, whatever cash the company has today.
     const x = E.listingOf(s)!;
     x.lastIssue = x.lastFounderSale = -1000;

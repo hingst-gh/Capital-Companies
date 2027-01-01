@@ -13,7 +13,7 @@ import {
 } from '../src/engine/index.ts';
 import { blockedGrowth, cashUse, forSale, reserveOf, rivalPayouts, sharesForMoney, splitPayment } from '../src/engine/index.ts';
 import { heldBondQuote, heldBondsOf, heldBondsWorth, lendsTo, offersOf, quarterCoupon, sellHeldBond, setBondOrder, settleOffers, shareOut, withdrawOffer } from '../src/engine/index.ts';
-import { nameOf, nameOfId } from '../src/engine/index.ts';
+import { entryTax, founderOf, nameOf, nameOfId, shareOrderPreview } from '../src/engine/index.ts';
 import * as E from '../src/engine/index.ts';
 import type { BondOrder, BondStandingOrder, Facility, GameState, LandHolding, Plot, World } from '../src/engine/index.ts';
 import { LAND, homeDistrict } from '../src/data/land.ts';
@@ -1204,7 +1204,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
       expect(founderNetWorth(s)).toBe(net);
       const values = s.facilities.map((f) => marketValue(s, f)), land = values.reduce((a, v) => a + saleProceeds(v.land), 0);
       const assets = Math.round(values.reduce((a, v) => a + v.shell + v.machines, 0) * K.resetAssetFloor) + land, stock = Math.round(l.inventory * K.resetInventoryFloor);
-      const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable), proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
+      const debts = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable) || 0, proceeds = Math.max(0, assets + stock + l.cash - debts), given = Math.round(proceeds * 0.3);
       const tax = exitTax(Math.max(0, s.personal.cash) + proceeds - given, restartAllowance(fo.skills), fo.taxedCash ?? 0);
       expect(resetPreview(s, 0.3)).toMatchObject({ assets, land, stock, cash: l.cash, debts, proceeds, given, tax, payout: proceeds - given - tax, outside: 0, founderPart: proceeds, grantBack: 0 });
       const c = copy(s);
@@ -1453,6 +1453,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
 
   it('T1 sets off a takeover exactly past half, only when it is confirmed, and does what the preview said', () => {
     const { s, c, key } = withShares(true), x = listingOf(s, key)!;
+    s.personal.cash += 20_000_000_00; // for the entry tax
     toHalf(s, key);
     expect(x.held.personal * 2 === x.shares || x.held.personal * 2 === x.shares - 1).toBe(true);
     checkBooks(s);
@@ -1483,6 +1484,55 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(s.capital!.listings.map((y) => y.key)).toEqual([keyOf(s)]);
     advance(s, 60);
     checkBooks(s);
+  });
+
+  it('T1a taxes what the founder paid for the shares like a deposit, from their own cash, and refuses an order they cannot pay it on', () => {
+    const { s, key } = withShares(true), fo = founderOf(s);
+    s.personal.cash += 20_000_000_00;
+    toHalf(s, key);
+    const paid = s.personal.portfolio!.shares[key].cost, putIn = fo.run.putIn ?? 0, before = fo.run.entryTaxPaid ?? 0, n = 1_000 * SH;
+    expect(shareTradeQuote(s, key, n, 'sell').entryTax).toBe(0);
+    const q = shareTradeQuote(s, key, n, 'buy'), v = takeoverPreview(s, key, n), due = entryTax(s, paid + q.cash);
+    expect(due).toBeGreaterThan(0);
+    expect(q.entryTax).toBe(due);
+    expect(v).toMatchObject({ error: null, counted: paid + q.cash, entryTax: due });
+    const shown = shareOrderPreview(s, key, n, 'buy');
+    expect(shown.takeover).toMatchObject({ counted: paid + q.cash, entryTax: due });
+    expect(shown.ownCashAfter).toBe(s.personal.cash - q.cash - due);
+    // A cent short: refused, and nothing is charged to the company instead.
+    const poor = copy(s);
+    poor.personal.cash = q.cash + due - 1;
+    refuses(poor, () => buyShares(poor, key, n, { confirmTakeover: true }), /entry tax on it is/);
+    poor.personal.cash = q.cash + due;
+    expect(buyShares(poor, key, n, { confirmTakeover: true })).toBeNull();
+    expect(poor.personal.cash).toBe(0);
+    const all = money(s), taxes = s.gov!.taxesReceived;
+    expect(buyShares(s, key, n, { confirmTakeover: true })).toBeNull();
+    checkBooks(s);
+    expect(s.personal.cash).toBe(shown.ownCashAfter);
+    expect(fo.run.putIn).toBe(putIn + paid + q.cash);
+    expect(fo.run.entryTaxPaid).toBe(before + due);
+    expect(s.gov!.taxesReceived).toBe(taxes + due);
+    expect(money(s)).toBe(all);
+  });
+
+  it('T1c takes no entry tax within the allowance, nor on what the company pays', () => {
+    const { s, c, key } = withShares(true), x = listingOf(s, key)!, fo = founderOf(s);
+    // A cheap company, half of which was bought for little, whose own founder holds the other half: the company pays that one, and no tax falls on it.
+    const half = Math.floor(x.shares / 2), rest = x.shares - half;
+    x.held = { founder: rest - 2 * SH, pool: 2 * SH, personal: half };
+    s.personal.portfolio = { ...s.personal.portfolio!, shares: { [key]: { n: half, cost: 10_000_00 } } };
+    fo.run.putIn = 100_000_00;
+    const q = shareTradeQuote(s, key, SH, 'buy'), v = takeoverPreview(s, key, SH);
+    expect(q).toMatchObject({ takeover: true, entryTax: 0, error: null });
+    expect(v.bill).toBeGreaterThan(1_000_000_00);
+    const own = s.personal.cash, taxes = s.gov!.taxesReceived, was = fo.run.entryTaxPaid ?? 0;
+    expect(buyShares(s, key, SH, { confirmTakeover: true, credit: 1e13 })).toBeNull();
+    expect(s.personal.cash).toBe(own - q.cash);
+    expect(fo.run.entryTaxPaid ?? 0).toBe(was);
+    expect(fo.run.putIn).toBe(100_000_00 + 10_000_00 + q.cash);
+    expect(s.gov!.taxesReceived).toBe(taxes);
+    expect(s.rivals).not.toContain(c);
   });
 
   it('T1b never lets a player take over a computer-run company, not even from a holding of half', () => {

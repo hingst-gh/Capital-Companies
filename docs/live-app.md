@@ -47,14 +47,51 @@ The pages show only what the server offers. `GET /info`, asked without signing i
 { clock, date: { month, year }, baseRate: 0.0425, companies: 41, signIn: { methods: ["email", "google", "passkey"], remember: true } }
 ```
 
-where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it, with `methods` `["email"]` or, on a
-development server, `["dev"]`, and `remember` false. **Waiting on the server:**
+where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it. `methods` has `google` when its two
+settings are there, and `passkey` unless the game's address is a bare number; on a development server it is `["dev"]`, and `remember` is false.
 
-- `remember` in the body of `POST /sign-in` is sent already and ignored: every session lasts 30 days. Until `signIn.remember` is true, the line under
-  "Stay signed in" says that one stays signed in either way. The choice counts from the next sign-in, as no route changes a running session.
-- Fingerprint or face sign-in and Google. They stay hidden until `methods` lists them. The routes and bodies are at the top of `door/auth.ts`.
-- `google` in `GET /account` (an address, or null for not linked) shows the Google row in the settings. There is no route to unlink yet, so no button.
-- Google's mark is an empty square. Google's branding rules for the button apply before launch.
+- **Staying signed in.** `remember` true: a cookie for 30 days from the last visit. False: a cookie that goes with the browser, and a session that ends
+  on the server after 24 hours without a visit. The choice counts from the next sign-in, as no route changes a running session.
+- **Google.** `GET /sign-in/google/start` and back to `/?signin=ok` or `/?signin=failed` at the game's address. A Google account with the address of an
+  existing account signs in to that one; there is one account for each address. `DELETE /account/google` removes the link.
+- **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
+- `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
+
+**Waiting on the page:** `SignInSettings.tsx` was written for `google` as an address or null, and shows "linked, false" for what the server sends. It has
+no button to unlink. Nothing reads `?signin=failed` yet. Google's mark is an empty square; Google's branding rules for the button apply before launch.
+
+## What the owner sets up for sign-in
+
+Nothing of this is done yet, and the emailed code works without it. `<app address>` is where players open the game, `<api address>` where the server
+answers, each `https://` and a host without a path. On the server they are `ALLOWED_ORIGIN` and `API_ADDRESS`.
+
+**Google.** In the Google Cloud console, in a project for the game:
+
+1. The consent screen (Google Auth Platform: Branding, Audience, Data access):
+   - App name: Operating Capital. User support email and developer contact: an address the owner reads.
+   - Application home page: `<app address>`. Privacy policy and terms of service: pages on the same domain, needed before it is published.
+   - Authorised domain: the domain `<app address>` is on, and that of `<api address>` if it is another.
+   - Audience: External. While it is in testing, only the test users listed there can sign in; publish it before launch.
+   - Scopes: `openid` and `.../auth/userinfo.email`, and no others. These need no security review by Google; a logo may need a check of the brand.
+2. An OAuth client (Clients, Create client):
+   - Type: Web application.
+   - Authorised JavaScript origin: `<app address>`.
+   - Authorised redirect URI: `<api address>/sign-in/google/callback`, letter for letter. To try it on one's own machine, a second client with
+     `http://localhost:5173` and `http://localhost:8787/sign-in/google/callback`.
+3. Of what Google then shows, the client ID goes into `GOOGLE_CLIENT_ID` and the client secret into `GOOGLE_CLIENT_SECRET`, in the server's settings
+   and nowhere else. With both there, and `API_ADDRESS`, "Continue with Google" appears.
+
+**Domains.**
+
+- A passkey works on one domain only and cannot be moved. So players open the game at one address. A second domain redirects there and never serves the
+  game itself: passkeys made on one would not work on the other.
+- Passkeys belong to the host of `<app address>`. If the game may move to another host of the same domain, set `PASSKEY_RP_ID` to that domain before
+  the first player adds one. Changed later, it makes every passkey useless, and people go back to the emailed code.
+- Browsers open `.app` domains over https only. So the host that forwards needs a certificate as well, or the redirect is never reached.
+- The redirect URI and the JavaScript origin at Google use the main domain, never the one that forwards.
+- `<app address>` and `<api address>` have to be on the same domain, such as two hosts of it. Otherwise browsers do not send the sign-in cookie.
+
+**Emails.** They come from the address in `EMAIL_FROM`, which has to be on a domain the email provider has confirmed.
 
 ## Settings of the build
 

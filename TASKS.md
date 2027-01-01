@@ -467,6 +467,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
   - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
   - [x] Sign-in by emailed code (local; no email provider chosen, so production does not start yet): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
+  - [x] More ways in (local; the owner has yet to make the OAuth client, `docs/live-app.md`): staying signed in or not, Google (`src/server/http/google.ts`), passkeys (`src/server/http/passkeys.ts`), tables in `008_google_and_passkeys.sql`, tested against stand-ins in `tests/signInWays.test.ts`
   - [x] Interface for the browser app (local): `/catalog` (only what the screens show), `/companies/:id/statements`, `/preview` (`src/server/previews.ts`), `wouldRefuse` on a waiting order, `/dev/claim` in development, and `src/shared/api.ts` with the types and no code; market shares by units and by money for two closed months; a setting given again replaces the one that waits, and what is only ordered has a stable id (`src/server/orders/handles.ts`); `tests/iface.test.ts`. Real joining is `joinAccount`
 - [ ] 9. Cloud setup
 
@@ -479,7 +480,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] The route `GET /companies/:id/statements`; the page already asks for it and draws what `companyStatements` gives
 - [ ] What the view still lacks on FIN, MKTS and the company page: reference prices, recipes, last month's market shares, the month end before the first one
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
-- [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
+- [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
+- [ ] The page's side: `google` in `GET /account` is true or false, a button to unlink, a word for `?signin=failed`, and Google's mark by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [ ] Plain settings: prices, staffing, stock and buying limits
 - [ ] Preview windows: orders that show what they would do before they are sent

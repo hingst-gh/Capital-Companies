@@ -12,7 +12,6 @@ import { ALL_PRODUCT_IDS, RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
-import { rowIdOf } from '../../db/worldRows.ts';
 import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
 import { byCity, byProduct, num, pick } from './plain.ts';
@@ -42,7 +41,7 @@ function moneyView(c: GameState) {
 // --- buildings ------------------------------------------------------------------------------
 /** An offer as a buyer reads it: who, from where, at what price and quality. */
 const offerView = (c: GameState, id: ProductId, limits: BuyLimit) => (o: InputOffer) => {
-  const seller = o.kind === 'company' ? E.companyByKey(E.worldOf(c), o.from) : undefined;
+  const seller = o.seller !== undefined ? E.companyById(E.worldOf(c), o.seller) : undefined;
   // The import desk has no end of stock, which is no number to send.
   const left = o.kind === 'exchange' || (seller && allowed('offerStock', E.isPublic(seller))) ? num(o.left) : null;
   return { ...pick(o, 'kind', 'city', 'unit', 'freight', 'quality'), seller: seller ? refTo(seller) : null, left, inReach: E.offerPasses(id, o, limits) };
@@ -210,7 +209,7 @@ function fundingView(c: GameState) {
     borrowed: v.borrowed.map((b) => ({ ...pick(b, 'kind', 'id', 'issued', 'term', 'owed', 'rate', 'weeksLeft', 'capped'), next: b.next && pick(b.next, 'amount', 'principal', 'weeks') })),
     /** Bonds on offer. `fundBuys` is what the savings fund alone would take: the engine's own forecast counts other companies' standing orders, which are theirs to know. */
     offers: E.offersOf(c).map((o) => ({ ...pick(o, 'id', 'size', 'face', 'couponBp', 'termTicks', 'mode', 'posted'), fundBuys: num(fundBuys(c, o)) })),
-    bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyByKey(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
+    bondsHeld: E.heldBondsOf(c).map((h) => { const by = E.companyById(E.worldOf(c), h.issuer); return { ...pick(h, 'id', 'gradeName', 'couponBp', 'weeksLeft', 'face', 'cost', 'worth', 'quarterly'), issuer: by ? refTo(by) : null }; }),
     bondOrder: c.bondOrder ? pick(c.bondOrder, 'minCouponBp', 'worstGrade', 'minFace', 'maxFace', 'maxTerm', 'limit', 'perIssuer', 'spent') : null,
     shares: {
       ...pick(v.shares, 'listed', 'total', 'price', 'change', 'changeWeeks', 'sinceListing', 'worth', 'paidYear', 'unmet'),
@@ -240,7 +239,7 @@ export function meView(company: GameState, published: GameState = company) {
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
   const load = E.complexity(c);
   return {
-    company: { id: rowIdOf(c), name: E.nameOf(c), rating: ratingOf(c), load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
+    company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c), load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
     money: moneyView(c),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),

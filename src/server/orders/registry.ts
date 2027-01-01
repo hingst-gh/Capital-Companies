@@ -64,7 +64,7 @@ export const ORDER_TYPES: Registry = {
   buyPlot: queued(E.buyPlot, 'city', 'district', 'units', 'tenure?', ['credit?']),
   sellPlot: queued(E.sellPlot, 'id'),
   askForPlot: queued(E.askForPlot, 'id', 'price'),
-  buyOffer: queued(E.buyOffer, 'seller', 'id', ['credit?']),
+  buyOffer: queued(E.buyOffer, 'id', ['credit?']),
   surveyLand: queued(E.surveyLand, 'city', 'id', 'plots?', ['credit?']),
   reviewSurvey: queued(E.reviewSurvey, { is: 'list', name: 'takes?', fields: ['id', 'tenure'] }, ['credit?']),
   takeListed: queued(E.takeListed, 'id', 'tenure?', ['credit?']),

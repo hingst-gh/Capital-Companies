@@ -10,6 +10,14 @@ export async function accountById(q: Queryable, id: string, worldId: number): Pr
     `select a.id as "accountId", f.company_id as "companyId" from game.accounts a
      left join game.founders f on f.world_id = a.world_id and f.id = a.founder_id and f.world_id = $2 where a.id = $1::uuid`, [id, worldId]))[0];
 }
+/** Makes the account of somebody who has signed in for the first time. Afterwards it does nothing. */
+export async function createAccount(q: Queryable, id: string): Promise<void> {
+  await q.query('insert into game.accounts (id) values ($1::uuid) on conflict (id) do nothing', [id]);
+}
+/** What a person may read about their own account, and nobody else. An account made for development has no email address. */
+export async function ownAccount(q: Queryable, id: string): Promise<{ email: string | null; joinedAt: Date } | undefined> {
+  return (await q.query<{ email: string | null; joinedAt: Date }>('select u."email", a.created_at as "joinedAt" from game.accounts a left join auth."user" u on u."id" = a.id where a.id = $1::uuid', [id]))[0];
+}
 /** The founder who runs a company. */
 export async function founderOf(q: Queryable, worldId: number, companyId: string): Promise<string | undefined> {
   return (await q.query<{ id: string }>('select id from game.founders where world_id = $1 and company_id = $2', [worldId, companyId]))[0]?.id;
@@ -22,7 +30,8 @@ export async function markSeen(q: Queryable, id: string, at: Date): Promise<void
 export function accountsForFounders(db: Db, worldId: number): Promise<{ id: string; companyId: string }[]> {
   return db.tx(async (q) => {
     await q.query(
-      `insert into game.accounts (world_id, founder_id) select world_id, id from game.founders where world_id = $1
+      `insert into game.accounts (world_id, founder_id) select f.world_id, f.id from game.founders f
+       join game.companies c on c.world_id = f.world_id and c.id = f.company_id and c.status = 'active' where f.world_id = $1
        on conflict (world_id, founder_id) do nothing`, [worldId]);
     return q.query(
       `select a.id, f.company_id as "companyId" from game.accounts a join game.founders f on f.world_id = a.world_id and f.id = a.founder_id

@@ -21,6 +21,7 @@ import { CONSUMER_PRODUCTS, FOOD_INDEX_PRODUCTS, HOUSEHOLD_BASKET, householdClas
 import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewKept, crewOf, staffPctOf } from './company.ts';
+import { keyOf } from './credit.ts';
 import { companiesOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 
@@ -198,7 +199,7 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
     for (const f of s.facilities) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
     // Ports and airfields that companies run hire general labor.
     const docks = (s.haul?.terminals ?? []).filter((t) => t.city === city.id);
-    for (const t of docks) { want[0] += terminalCrew(t); if (t.owner === 'you') playerWant[0] += terminalCrew(t); }
+    for (const t of docks) { want[0] += terminalCrew(t); if (t.owner === keyOf(s)) playerWant[0] += terminalCrew(t); }
     const gov = city.people.map((p) => Math.floor(p * K.governmentShare)) as Tier3;
     const other = (s.otherJobs?.[city.id] ?? city.people.map((p) => Math.floor(p * K.otherEmployersShare))) as Tier3;
     const spare = city.people.map((p, k) => p - gov[k] - other[k]) as Tier3;

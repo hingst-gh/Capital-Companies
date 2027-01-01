@@ -7,6 +7,7 @@
  */
 import { K } from '../data/constants.ts';
 import { keyOf } from './credit.ts';
+import { companiesOf } from './realm.ts';
 import { livingCosts } from './economy.ts';
 import type { GameState } from './state.ts';
 
@@ -46,7 +47,7 @@ export function payOwners(s: GameState, cents: number): void {
   const rows = s.owners!;
   if (cents <= 0 || !rows.length) return;
   let weights = rows.map(() => 0);
-  for (const c of [s, ...(s.rivals ?? [])]) {
+  for (const c of companiesOf(s)) {
     const x = s.capital?.listings.find((y) => y.key === keyOf(c));
     if (x?.held.pool) plantByCity(c, rows.length).forEach((v, i) => { weights[i] += v * (x.held.pool / x.shares); });
   }

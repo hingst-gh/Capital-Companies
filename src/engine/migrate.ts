@@ -13,9 +13,9 @@ import { ensureHouseholds } from './owners.ts';
 import { machineUnitCost } from './company.ts';
 import { seedRivals } from './rivals.ts';
 import { ensureGround } from './survey.ts';
-import { linkWorld } from './realm.ts';
+import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
 import { founderOf } from './skills.ts';
-import { companiesOf, linkRealm, packState } from './tick.ts';
+import { linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { RECIPES } from '../data/recipes.ts';
 
@@ -29,7 +29,6 @@ export class SaveRefused extends Error {}
  * missing. Finished: a save already numbered 1 never comes through here, so anything new to add to saves needs its own entry below.
  */
 function upgradeUnnumbered(s: GameState): void {
-  s.companyName ??= DEFAULT_COMPANY_NAME;
   for (const f of s.facilities) f.city ??= 0;
   // Accounts added since the save was made start at nothing, for every company and in every past close.
   const open = (l: Ledger): void => { l.freight ??= 0; l.land ??= 0; l.rent ??= 0; };
@@ -43,7 +42,15 @@ function upgradeUnnumbered(s: GameState): void {
   // Farms already standing keep their full harvests, whatever the climate turns out to be.
   if (landless) for (const c of [s, ...(s.rivals ?? [])]) for (const f of c.facilities) if (isCrop(f.recipe)) f.legacyClimate = true;
   // Saves from before computer-run companies get them now.
-  if (!s.rivals) seedRivals(s);
+  if (!s.rivals) {
+    seedRivals(s);
+    // Lanes and terminals such a save already had belong to the new companies of the same names.
+    for (const x of [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])]) {
+      const c = computersOf(s).find((r) => r.name === s.gone?.[x.owner]);
+      if (c) x.owner = c.id;
+    }
+    for (const c of computersOf(s)) for (const [id, name] of Object.entries(s.gone ?? {})) if (name === c.name) delete s.gone![id];
+  }
   linkRealm(s);
   for (const f of s.facilities) {
     if (f.land) continue;
@@ -133,11 +140,60 @@ function upgradeWelcome(s: GameState): void {
   founderOf(s).welcomeUntil ??= K.welcomeTicks;
   s.account ??= { wipes: 0 };
 }
-/** Shape 6 to 7: a limit on what automations may borrow, and what they borrowed. A game from before it has neither, which is how it always played. */
+
+/** A company as saves had it before shape 7: known by its name, or as 'you'. */
+type Named = GameState & { companyName?: string; ai?: { name?: string } };
+/**
+ * Gives every company and founder an id, and puts it wherever a book or record named a company. It runs before the numbered upgrades, whatever shape
+ * the save is in, because the engine functions they call file what they make under ids.
+ */
+function giveIds(s: GameState): void {
+  if (s.nextCompanyId !== undefined) return; // it has them, whatever its number says
+  s.nextCompanyId = 1; s.nextFounderId = 1; s.nextLandOfferId = 1;
+  const ids = new Map<string, string>(), all: Named[] = [s, ...(s.rivals ?? [])];
+  for (const c of all) {
+    c.id = takeCompanyId(s);
+    c.kind = c.ai ? 'computer' : 'human';
+    c.name = c.ai?.name ?? c.companyName ?? DEFAULT_COMPANY_NAME;
+    ids.set(c.ai?.name ?? 'you', c.id);
+    delete c.ai?.name; delete c.companyName;
+    if (c.founder) c.founder.id = takeFounderId(s);
+  }
+  // A company that is gone still stands in old records: it gets an id too, and its name is kept with it.
+  const idOf = (key: string): string => {
+    let id = ids.get(key);
+    if (id === undefined) { ids.set(key, id = takeCompanyId(s)); (s.gone ??= {})[id] = key; }
+    return id;
+  };
+  const refile = <T>(by: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(by).map(([key, x]) => [idOf(key), x]));
+  const book = s.capital;
+  for (const x of [...(book?.bonds ?? []), ...(book?.closed ?? []), ...(book?.offers ?? [])]) x.issuer = idOf(x.issuer);
+  for (const b of book?.bonds ?? []) if (b.held.companies) b.held.companies = refile(b.held.companies);
+  for (const d of book?.dues ?? []) if (d.to !== undefined) d.to = idOf(d.to);
+  for (const x of book?.listings ?? []) { x.key = idOf(x.key); if (x.bought) x.bought.by = refile(x.bought.by); }
+  for (const x of [...(book?.takeovers ?? []), ...(s.trades ?? []), ...all.flatMap((c) => c.early?.trades ?? [])] as { buyer: string; target?: string; seller?: string }[]) {
+    x.buyer = idOf(x.buyer);
+    if (x.target !== undefined) x.target = idOf(x.target);
+    if (x.seller !== undefined) x.seller = idOf(x.seller);
+  }
+  for (const x of [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])]) x.owner = idOf(x.owner);
+  for (const c of all) {
+    if (c.personal.portfolio) c.personal.portfolio.shares = refile(c.personal.portfolio.shares);
+    for (const p of c.plots ?? []) if (p.from !== undefined) p.from = idOf(p.from);
+    for (const r of c.founder?.resets ?? []) if (r.soldTo !== undefined) r.soldTo = idOf(r.soldTo);
+  }
+}
+/** Shape 6 to 7: a founder behind every person's company, an id for each offer of land, and a count of the month's sales that starts now: past closes have none. The ids of companies and founders are given out by then (`giveIds`). */
+function upgradeIds(s: GameState): void {
+  for (const c of humansOf(s)) founderOf(c);
+  for (const c of companiesOf(s)) c.monthSales ??= {};
+  for (const c of companiesOf(s)) for (const p of c.plots ?? []) if (p.ask !== undefined) p.offerId ??= takeLandOfferId(s);
+}
+/** Shape 7 to 8: a limit on what automations may borrow, and what they borrowed. A game from before it has neither, which is how it always played. */
 function upgradeAutoCredit(): void { /* unset means the whole line */ }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeAutoCredit] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {
@@ -148,9 +204,10 @@ export function checkSchema(s: { schema?: unknown }): number {
 }
 /** Makes a loaded save ready to play: every upgrade it has not had, in order. Throws `SaveRefused`, changing nothing, on a newer save. */
 export function upgradeSave(s: GameState): GameState {
-  for (let n = checkSchema(s); n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
+  const from = checkSchema(s);
+  if (from < 7) giveIds(s);
+  for (let n = from; n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
   linkRealm(s); // a save leaves out what computer-run companies share with the player
-  linkWorld(s);
   return s;
 }
 
@@ -186,9 +243,10 @@ export function importSave(text: string): GameState | string {
   try { if (isObject(raw)) checkSchema(raw); } catch (e) { return (e as SaveRefused).message; }
   if (!hasCompanyParts(raw) || !isObject(raw) || !isWhole(raw.rng) || !isObject(raw.market) || raw.ai !== undefined) return DAMAGED_SAVE;
   if (raw.rivals !== undefined && !(Array.isArray(raw.rivals) && raw.rivals.every((r) => hasCompanyParts(r) && isObject(r) && isObject(r.ai)))) return DAMAGED_SAVE;
-  if (typeof raw.companyName !== 'string' || companyNameRefusal(raw.companyName)) raw.companyName = DEFAULT_COMPANY_NAME;
   try {
     const s = upgradeSave(raw as unknown as GameState);
+    for (const c of humansOf(s)) if (typeof c.name !== 'string' || companyNameRefusal(c.name)) c.name = DEFAULT_COMPANY_NAME;
+    assertIds(s);
     for (const c of companiesOf(s)) assertBalanced(c.ledger);
     assertCapitalConserved(s);
     return s;

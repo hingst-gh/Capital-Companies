@@ -14,7 +14,7 @@ const area = (n: number): string => (n < 1 ? n.toFixed(2) : one(n));
 export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; build: (p: Plot) => void; openSite: (id: number) => void }) {
   const [city, setCity] = useState(0), [sel, setSel] = useState<string | null>(null), [open, setOpen] = useState<'order' | 'review' | null>(null), v = E.landView(s, city), cities = s.cities ?? [];
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: E.LandRow) => r.use.kind + r.use.id;
-  const held = v.holdings.find((r) => idOf(r) === sel), listed = v.listed.find((r) => 'listed' + r.id === sel), offer = v.offers.find((r) => 'offer' + r.seller + '-' + r.id === sel), search = v.searching.find((r) => 'search' + r.id === sel);
+  const held = v.holdings.find((r) => idOf(r) === sel), listed = v.listed.find((r) => 'listed' + r.id === sel), offer = v.offers.find((r) => 'offer' + r.id === sel), search = v.searching.find((r) => 'search' + r.id === sel);
   const tenure = (r: E.LandRow): string => (r.bought > 0 ? (r.rented > 0 ? 'part rented' : 'bought') : 'rented');
   const head = (r: E.LandRow): Cell => ({
     text: `${r.cityName}, ${r.districtName}`, subTone: r.use.kind === 'empty' ? 'bad' : undefined,
@@ -47,7 +47,7 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
         <Sec title="Public list" right="open to every company" />
         <Table cols={[['Land', 43], ['Grade', 16], ['Deposit', 21], ['Price', 20]]}>
           {v.listed.map((f) => <Row key={'l' + f.id} sel={sel === 'listed' + f.id} tap={() => pick('listed' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `listed for ${f.weeksLeft} more wk` }} cells={[...ground(f), money(f.claimCost)]} />)}
-          {v.offers.map((o) => { const id = 'offer' + o.seller + '-' + o.id; return <Row key={id} sel={sel === id} tap={() => pick(id)} head={{ text: `${o.find || o.districtName}, ${o.cityName}`, sub: o.grade === null ? 'by a company, not surveyed' : 'sold by a company' }} cells={[...ground(o), money(o.ask)]} />; })}
+          {v.offers.map((o) => { const id = 'offer' + o.id; return <Row key={id} sel={sel === id} tap={() => pick(id)} head={{ text: `${o.find || o.districtName}, ${o.cityName}`, sub: o.grade === null ? 'by a company, not surveyed' : 'sold by a company' }} cells={[...ground(o), money(o.ask)]} />; })}
           {!v.listed.length && !v.offers.length && <Row head={{ text: 'Empty', sub: 'finds companies pass on' }} cells={['–', '–', '–']} />}
         </Table>
         <Sec title="District prices" right={`per unit · ${v.climateName.toLowerCase()}`} />
@@ -143,9 +143,9 @@ function ListedPanel({ s, f, act, onClose }: { s: GameState; f: E.FindRow; act: 
   );
 }
 function OfferPanel({ s, o, act, onClose }: { s: GameState; o: E.OfferRow; act: Act; onClose: () => void }) {
-  const short = E.offerRefusal(s, o.seller, o.id);
+  const short = E.offerRefusal(s, o.id);
   return (
-    <Panel title={`${o.find || o.districtName}, ${o.cityName}`} cue="sold by a company" onClose={onClose} foot={<button className="btn go" disabled={!!short} onClick={() => doing(act, onClose)(E.buyOffer(s, o.seller, o.id))}>BUY IT · {usd(o.ask)}</button>}>
+    <Panel title={`${o.find || o.districtName}, ${o.cityName}`} cue="sold by a company" onClose={onClose} foot={<button className="btn go" disabled={!!short} onClick={() => doing(act, onClose)(E.buyOffer(s, o.id))}>BUY IT · {usd(o.ask)}</button>}>
       {o.grade !== null && <Ln label="Grade" tone="good">{pct(o.grade, 0)}</Ln>}{o.deposit !== null && <Ln label="Deposit, against an average one">{pct(o.deposit, 0)}</Ln>}
       <Ln label="Land">{area(o.units)} units of {o.districtName}</Ln><Ln label="Worth as plain land">{usd(o.worth)}</Ln>
       <Empty tax={o.idleTax} weeks={o.weeksLeft ?? undefined} />

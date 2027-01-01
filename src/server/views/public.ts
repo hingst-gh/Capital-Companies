@@ -8,7 +8,6 @@ import type { ProductId } from '../../data/recipes.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import { TRANSPORT } from '../../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../../data/transport.ts';
-import { companyById, rowIdOf } from '../../db/worldRows.ts';
 import * as E from '../../engine/index.ts';
 import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick } from './plain.ts';
@@ -19,8 +18,8 @@ import { closedMonths, closedStatements, lastMonthEnd, TICKS, trailingYear } fro
 /** The engine's reading functions take a company; for what all share it does not matter which. The world is read through its first. */
 const host = (w: World): GameState => E.companiesOf(w)[0];
 /** A company as others refer to it. */
-export const refTo = (c: GameState) => ({ id: rowIdOf(c), name: E.nameOf(c) });
-const refByKey = (w: World, key: string) => { const c = E.companyByKey(w, key); return c ? refTo(c) : null; };
+export const refTo = (c: GameState) => ({ id: E.keyOf(c), name: E.nameOf(c) });
+const refById = (w: World, key: string) => { const c = E.companyById(w, key); return c ? refTo(c) : null; };
 export const ratingOf = (c: GameState) => ({ grade: GRADE_NAMES[c.credit?.grade ?? BBB], provisional: c.credit?.provisional ?? true });
 
 // --- companies ------------------------------------------------------------------------------
@@ -36,14 +35,19 @@ function mostOf<T extends string | number>(c: GameState, of: (f: GameState['faci
   for (const f of c.facilities) if (f.buildTicksLeft === 0) size.set(of(f), (size.get(of(f)) ?? 0) + E.countOf(f) * f.level);
   return [...size].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
 }
-/**
- * Its part of what all companies sold of each product in the last closed month. Always null for now, meaning not known: the engine keeps
- * what a computer-run company sold for the running week only (`flows`), which others may not see, and its month-end closes have no sales by
- * product. Once they do, work it out from them here.
- */
-const marketShareOf = (_c: GameState): Partial<Record<ProductId, number>> | null => null;
 /** The last month end others may see the books of. */
 const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
+/**
+ * Its part, from 0 to 1, of the money all companies together took for each product in the last closed month, by the closes alone. Only what
+ * it sold is listed. Null until it has closed a month. A company that has ended since is in nobody's sum.
+ */
+function marketShareOf(c: GameState): Partial<Record<ProductId, number>> | null {
+  const end = booksEnd(c), salesOf = (x: GameState) => x.history.find((h) => h.tick === end)?.sales, mine = salesOf(c);
+  if (!mine) return null;
+  const all = E.companiesOf(E.worldOf(c)).map(salesOf), out: Partial<Record<ProductId, number>> = {};
+  for (const id of ALL_PRODUCT_IDS) if (mine[id]?.revenue) out[id] = mine[id].revenue / all.reduce((a, x) => a + (x?.[id]?.revenue ?? 0), 0);
+  return out;
+}
 /** A company's main figures. Its shares and their price are today's, as on the board; all else is as of a closed month. */
 function summaryOf(c: GameState) {
   const end = booksEnd(c), key = E.keyOf(c), v = E.isPublic(c) ? E.shareView(c, key) : null, x = E.listingOf(c);
@@ -57,9 +61,9 @@ function summaryOf(c: GameState) {
 export function companyView(c: GameState) {
   const listed = E.isPublic(c), show = <T>(rule: Parameters<typeof allowed>[0], get: () => T): T | null => (allowed(rule, listed) ? get() : null);
   return {
-    id: rowIdOf(c), listed,
+    id: E.keyOf(c), listed,
     name: show('name', () => E.nameOf(c)),
-    kind: show('kind', () => (c.ai ? 'computer' : 'human')),
+    kind: show('kind', () => c.kind),
     products: show('products', () => productsOf(c)),
     cities: show('cities', () => [...new Set(c.facilities.filter((f) => f.buildTicksLeft === 0).map((f) => f.city ?? 0))].sort((a, b) => a - b)),
     rating: show('rating', () => ratingOf(c)),
@@ -76,7 +80,7 @@ export function companyView(c: GameState) {
  */
 export function companyStatements(w: World, asker: GameState, companyId: string) {
   if (asker.ai || !E.companiesOf(w).includes(asker)) throw new Error('Only a person in this world can ask for statements');
-  const c = companyById(w, companyId);
+  const c = E.companyById(w, companyId);
   if (!c) return { refusal: 'There is no such company' };
   if (!statementsShown(E.isPublic(c))) return { refusal: 'A private company does not publish its statements' };
   const end = booksEnd(c), statements: Partial<Record<Period, ReturnType<typeof closedStatements>>> = {};
@@ -149,7 +153,7 @@ export function landListView(w: World) {
   return {
     finds: (w.listed ?? []).map((x) => ({ id: x.id, product: x.recipe, city: x.city, grade: num(x.grade), deposit: depositOf(x), weeksLeft: Math.max(0, x.until - w.tick) })),
     offers: E.plotsForSale(E.companiesOf(w)).map(({ plot: p }) => ({
-      city: p.city, district: p.district, units: num(p.owned), worth: num(Math.round(p.owned * E.landPrice(s, p.city, p.district))), ask: num(p.ask), product: p.find?.recipe ?? null, grade: num(p.find?.grade), deposit: depositOf(p.find),
+      id: p.offerId!, city: p.city, district: p.district, units: num(p.owned), worth: num(Math.round(p.owned * E.landPrice(s, p.city, p.district))), ask: num(p.ask), product: p.find?.recipe ?? null, grade: num(p.find?.grade), deposit: depositOf(p.find),
       weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - w.tick) : null,
     })),
   };
@@ -166,7 +170,7 @@ export function freightView(w: World) {
       a: x.id, b: y.id, km: num(E.laneQuote(s, 'air', x.id, y.id).km), traffic: num(book?.lastPair?.[E.pairKey(x.id, y.id)]?.[0] ?? 0), sea: link('sea', x.id, y.id), air: link('air', x.id, y.id),
     }))),
     /** What a lane earned is its owner's business. */
-    lanes: (book?.lanes ?? []).map((l) => ({ ...pick(l, 'id', 'mode', 'a', 'b', 'level'), owner: refByKey(w, l.owner), room: num(l.level * TRANSPORT.lanes[l.mode].capacityCents) })),
+    lanes: (book?.lanes ?? []).map((l) => ({ ...pick(l, 'id', 'mode', 'a', 'b', 'level'), owner: refById(w, l.owner), room: num(l.level * TRANSPORT.lanes[l.mode].capacityCents) })),
   };
 }
 
@@ -175,8 +179,8 @@ export function freightView(w: World) {
 export function securitiesView(w: World) {
   const s = host(w);
   return {
-    shares: E.shareBoard(s).map((v) => ({ company: refByKey(w, v.key), rating: v.gradeName, price: num(Math.round(v.mid)), ...pick(v, 'shares', 'worthless', 'yearChange', 'dividendYield') })),
-    bonds: E.bondBoard(s).map((b) => ({ id: b.id, issuer: refByKey(w, b.issuer), rating: b.gradeName, coupon: num(b.couponBp / 10000), yield: num(b.yieldBp / 10000), weeksLeft: b.weeksLeft, price: num(Math.round(b.price * 100)), onOffer: num(b.pool) })),
+    shares: E.shareBoard(s).map((v) => ({ company: refById(w, v.key), rating: v.gradeName, price: num(Math.round(v.mid)), ...pick(v, 'shares', 'worthless', 'yearChange', 'dividendYield') })),
+    bonds: E.bondBoard(s).map((b) => ({ id: b.id, issuer: refById(w, b.issuer), rating: b.gradeName, coupon: num(b.couponBp / 10000), yield: num(b.yieldBp / 10000), weeksLeft: b.weeksLeft, price: num(Math.round(b.price * 100)), onOffer: num(b.pool) })),
   };
 }
 

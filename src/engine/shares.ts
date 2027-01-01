@@ -16,6 +16,7 @@ import { equity, netIncome, post } from './ledger.ts';
 import { callOwners } from './owners.ts';
 import { badPaying, pay, payCheck } from './paying.ts';
 import type { Paying } from './paying.ts';
+import { companiesOf, computersOf } from './realm.ts';
 import { hasClearance } from './skills.ts';
 import type { GameState, Snapshot } from './state.ts';
 import { statementsBetween, trailing } from './statements.ts';
@@ -95,7 +96,7 @@ function monthResults(closes: Snapshot[]): NonNullable<Listing['results']> {
 export function ensureListings(s: GameState): void {
   const book = s.capital;
   if (!book) return;
-  for (const c of [s, ...(s.rivals ?? [])]) {
+  for (const c of companiesOf(s)) {
     if (book.listings.some((x) => x.key === keyOf(c))) continue;
     const cost = c.ai ? Math.max(0, -c.ledger.paidIn) : 0;
     book.pool.contributed += cost;
@@ -121,7 +122,7 @@ export function fadePressure(x: { pressure: number }): void {
 export function repriceAll(s: GameState, tick: number): void {
   const book = s.capital;
   if (!book) return;
-  for (const c of [s, ...(s.rivals ?? [])]) {
+  for (const c of companiesOf(s)) {
     const x = listingOf(s, keyOf(c));
     if (!x) continue;
     if (c.ai && tick % K.ticksPerMonth === 0) {
@@ -475,7 +476,7 @@ export function reserveOf(c: GameState): number {
 export function rivalPayouts(s: GameState, tick: number): void {
   const book = s.capital;
   if (!book || !F.rivalDividends) return;
-  for (const c of s.rivals ?? []) {
+  for (const c of computersOf(s)) {
     const l = c.ledger, x = listingOf(s, keyOf(c)), grade = c.credit?.grade ?? D;
     if (!x || l.overdraft < 0 || c.credit?.missed || grade > 4 || (book.offers ?? []).some((o) => o.issuer === x.key && o.posted === tick)) continue;
     let excess = l.cash - reserveOf(c);

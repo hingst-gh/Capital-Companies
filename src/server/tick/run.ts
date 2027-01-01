@@ -9,7 +9,8 @@ import { gzipSync } from 'node:zlib';
 import type { Db, Queryable } from '../../db/client.ts';
 import { ordersFor, settleOrders } from '../../db/orders.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
-import { readWorld, rowIdOf, writeWorld } from '../../db/worldRows.ts';
+import { readWorld, writeWorld } from '../../db/worldRows.ts';
+import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import { packState } from '../../engine/tick.ts';
@@ -88,7 +89,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     await recordSnapshot(q, worldId, tick - 1, { ...writeSnapshot(opts.snapshotDir, worldId, before.state), engineSha: opts.engineSha });
 
     const engineStart = now();
-    const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(rowIdOf), tick);
+    const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(keyOf), tick);
     let first: typeof before | null = before;
     const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; return w; };
     const week = await resolveWeek(load, orders, registry);

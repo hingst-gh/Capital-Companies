@@ -22,7 +22,9 @@ import { F } from '../data/finance.ts'; // capital-markets:
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
+import { keyOf } from './credit.ts';
 import { newLedger, post } from './ledger.ts';
+import { freeName, nameOf, renewId, worldOf } from './realm.ts';
 import { DEFAULT_COMPANY_NAME, startFounder } from './state.ts';
 import type { GameState } from './state.ts';
 import { ensureCapital } from './capital.ts';
@@ -261,7 +263,7 @@ function emptyCompany(s: GameState): void {
   s.salesLog = {}; s.brand = {}; s.lastLocal = {};
   s.parByType = {}; s.buyLimits = {};
   s.parTicks = K.parTicks;
-  s.exceptions = [];
+  s.exceptions = []; s.monthSales = {};
   s.lastAdminRate = 0;
   s.frozen = false;
   delete s.ahead; delete s.creditWeek;
@@ -333,13 +335,13 @@ export function bidRefusal(s: GameState, key: string): string | null {
 export function sellToBidder(s: GameState, key: string, opts: { weights?: Partial<Spans>; injection?: number } = {}): string | null {
   const refused = badReset(opts) ?? bidRefusal(s, key);
   if (refused) return refused;
-  const buyer = companyOf(s, key)!, fo = founderOf(s), price = takeoverPrice(s, 'you') * (1 + F.controlPremium), deal = takeOver(s, buyer, s);
+  const buyer = companyOf(s, key)!, fo = founderOf(s), price = takeoverPrice(s, keyOf(s)) * (1 + F.controlPremium), deal = takeOver(s, buyer, s);
   const back = Math.min(deal.toFounder, fo.run.grant ?? 0);
   if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; }
   fo.run.grant = undefined;
   resetCompany(s, opts);
   fo.resets.at(-1)!.soldTo = key;
-  s.exceptions.push({ level: 'bad', role: 'CFO', amount: deal.toFounder, text: `${key} took over your company`, note: `It passed half of the shares and paid $${(price / 100).toFixed(2)} for each of yours, ${Math.round(F.controlPremium * 100)}% above the market value. You keep your skills and your money, and a new company is ready.` });
+  s.exceptions.push({ level: 'bad', role: 'CFO', amount: deal.toFounder, text: `${nameOf(buyer)} took over your company`, note: `It passed half of the shares and paid $${(price / 100).toFixed(2)} for each of yours, ${Math.round(F.controlPremium * 100)}% above the market value. You keep your skills and your money, and a new company is ready.` });
   return null;
 }
 
@@ -363,14 +365,19 @@ export function startAgain(s: GameState): number {
   payOut(s, resetPreview(s, 0, {}, true));
   emptyCompany(s);
   releasePortfolio(s);
+  // The new company and founder are nobody the world has seen: old records go on naming the ones before.
+  const w = worldOf(s), was = founderOf(s).id, x = listingOf(s);
+  renewId(w, s);
+  if (x) x.key = keyOf(s);
   const left = s.personal.cash;
   if (s.gov) { s.gov.wipedOut = (s.gov.wipedOut ?? 0) + left; s.gov.wipeStarts = (s.gov.wipeStarts ?? 0) + K.startingPersonalCash; }
   s.personal = { cash: K.startingPersonalCash, invested: 0, dividends: 0 };
-  s.companyName = DEFAULT_COMPANY_NAME;
+  s.name = freeName(w, DEFAULT_COMPANY_NAME, s);
   delete s.surveyLimit; // a founder's own, so a new one has the ordinary limit
   s.autoCredit = K.autoCreditStart;
   s.history = [];
   startFounder(s);
-  ensureCapital(s);
+  s.founder!.replaces = was;
+  ensureCapital(w as GameState);
   return left;
 }

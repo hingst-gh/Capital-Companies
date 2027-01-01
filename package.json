@@ -36,7 +36,9 @@
   },
   "dependencies": {
     "@hono/node-server": "2.2.0",
+    "better-auth": "1.7.32",
     "hono": "5.0.7",
+    "kysely": "0.29.10",
     "pg": "8.23.1"
   }
 }

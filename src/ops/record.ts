@@ -15,7 +15,7 @@ import { newFounder, tuitionPaid } from '../engine/skills.ts';
 import type { Spans } from '../engine/skills.ts';
 import { zeroSitePnl } from '../engine/state.ts';
 import type { GameState } from '../engine/state.ts';
-import { companiesOf } from '../engine/tick.ts';
+import { companiesOf } from '../engine/realm.ts';
 
 export interface FounderRow {
   id: string; companyKey: string;
@@ -131,7 +131,9 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
   const sellers = new Map<string, { key: string; units: number }[]>();
 
   for (const c of companiesOf(s)) {
-    const key = keyOf(c), human = !c.ai, l = c.ledger, founderId = human ? `founder:${key}` : undefined;
+    const key = keyOf(c), human = !c.ai, l = c.ledger;
+    // Reading must not give a founder to a company that lacks one.
+    const v = c.founder ? c : { ...c, founder: newFounder(`founder:${key}`) }, fo = v.founder!, founderId = human ? fo.id : undefined;
     const tiers = new Set<string>(), recipes = new Set<string>();
     let buildings = 0;
     for (const f of c.facilities) { tiers.add(RECIPES[f.recipe].tier); recipes.add(f.recipe); buildings += countOf(f); }
@@ -148,8 +150,7 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
     }
     if (!founderId) continue;
 
-    // Saves from before founders get one on first use; reading must not be that use.
-    const v = c.founder ? c : { ...c, founder: newFounder() }, fo = v.founder!, was = before.get(founderId);
+    const was = before.get(founderId);
     const chosen = (r: (typeof fo.resets)[number]): boolean => !r.forced && !r.soldTo;
     rec.founders.push({
       id: founderId, companyKey: key, netWorth: founderNetWorth(v), personalCash: c.personal.cash, securities: portfolioWorth(v),

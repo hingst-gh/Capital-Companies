@@ -7,7 +7,6 @@ import { tunedRecipes } from '../data/balance.ts';
 import { K, machineHoursAt, machineWorkLeft, touchTuning, wearRateAt } from '../data/constants.ts';
 import { outboundFreight } from '../engine/freight.ts';
 import type { GameState } from '../engine/state.ts';
-import { linkWorld } from '../engine/realm.ts';
 import { advanceTick, linkRealm, packState } from '../engine/tick.ts';
 import { recordTick } from './record.ts';
 import type { FounderRow, TickRecord } from './record.ts';
@@ -44,7 +43,6 @@ export interface CompareResult {
 export function copyWorld(s: GameState): GameState {
   const c = structuredClone(packState(s));
   linkRealm(c);
-  linkWorld(c);
   return c;
 }
 

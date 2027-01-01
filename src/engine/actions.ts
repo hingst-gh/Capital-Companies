@@ -15,7 +15,8 @@ import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, 
 import { badPaying, pay } from './paying.ts';
 import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
-import { companyNameRefusal, policyOf, zeroSitePnl } from './state.ts';
+import { humanNameRefusal, worldOf } from './realm.ts';
+import { policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, Tenure } from './state.ts';
 import { dropCrop, isCrop, isExtraction, isRenewable, openDeposit, prospectCost, rollGrade, startProspect, POWER } from './physical.ts';
 import { dividendRefusal } from './bonds.ts'; // capital-markets:
@@ -537,11 +538,11 @@ export function payDividend(s: GameState, amount: number): Result {
   s.personal.dividends += amount;
   return null;
 }
-/** Gives the company another name. It is only a label: no book or market goes by it. */
+/** Gives the company another name, which no other person's company in the world may have. It is only a label: no book or market goes by it. */
 export function renameCompany(s: GameState, name: string): Result {
   if (typeof name !== 'string') return 'Enter a name';
-  const next = name.normalize('NFC').trim(), refused = companyNameRefusal(next);
+  const next = name.normalize('NFC').trim(), refused = humanNameRefusal(worldOf(s), next, s);
   if (refused) return refused;
-  s.companyName = next;
+  s.name = next;
   return null;
 }

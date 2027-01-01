@@ -19,7 +19,7 @@ import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, f
 import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
 import { complexity, creditAssets, creditAvailable, laborValueAt } from './company.ts';
-import { computerRun, creditView, debtOf, rerate, scoreOf } from './credit.ts';
+import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
 import { districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
 import { dateOf, equity } from './ledger.ts';
@@ -34,15 +34,14 @@ import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName,
 import type { Founder, Span, Spans } from './skills.ts';
 import { companyNameOf } from './state.ts';
 import type { GameState, LandHolding, Plot, Tenure } from './state.ts';
-import { askForPlot, buyFromCompany, idleTax } from './land.ts';
+import { askRefusal, buyFromCompany, idleTax } from './land.ts';
 import { canSurvey, plotsForSale, reviewCost, reviewSurvey, surveyBlock, surveyCost, surveyFinds, surveyLand, surveyLimitOf, surveyQuote, takeListed } from './survey.ts';
 import { badPaying, callBond, callCheck, payCheck } from './paying.ts';
 import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
-import { linkCompany, worldOf } from './realm.ts';
-import { companiesOf } from './tick.ts';
+import { companiesOf, linkCompany, nameOfId, replaceCompanies, worldOf } from './realm.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -61,21 +60,19 @@ const sum = <T>(rows: readonly T[], of: (row: T) => number): number => rows.redu
 const fundsOf = ({ cashShort, creditAvailable, canIssueBond }: Funds): Funds => ({ cashShort, creditAvailable, canIssueBond });
 const ratio = (part: number, whole: number): number => (whole > 0 ? part / whole : 0);
 /** The founder, without creating one on an old save that has none. */
-const founderIn = (s: GameState): Founder => s.founder ?? newFounder();
+const founderIn = (s: GameState): Founder => s.founder ?? newFounder('');
 /** The same game with the founder in place, for engine functions that would otherwise add one. */
-const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder() });
+const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder('') });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it, except the books of those that hold bonds, which a repayment pays: only actions that leave the rest alone may run on it. */
 function trial(s: GameState): GameState {
   const t: GameState = {
     ...s, ledger: { ...s.ledger }, cf: { ...s.cf }, tax: { ...s.tax }, taxLoan: { ...s.taxLoan }, gov: s.gov && { ...s.gov },
     personal: structuredClone(s.personal), credit: structuredClone(s.credit), capital: structuredClone(s.capital), founder: structuredClone(founderIn(s)),
     history: [...s.history], exceptions: [...s.exceptions],
-    rivals: s.rivals?.map((c) => (c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c)),
   };
   // A spread loses the way to the world, which only the player's own state can do without.
   if (worldOf(s) !== s) linkCompany(t, worldOf(s));
-  // The copied bondholders live in the copy; the companies it shares with the game keep their own world.
-  t.rivals?.forEach((c, i) => { if (c !== s.rivals![i]) linkCompany(c, t); });
+  replaceCompanies(t, (c) => (c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
   return t;
 }
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */
@@ -104,7 +101,7 @@ export interface OwnStake {
  */
 export function ownStake(s: GameState): OwnStake {
   const h = holdersOf(s), shares = h?.shares ?? F.privateShares, held = h?.founder ?? shares, listed = h?.public ?? false;
-  const book = listed ? Math.floor(equity(s.ledger) * (held / shares)) : equity(s.ledger), mid = listed ? shareView(s, 'you')!.mid : 0;
+  const book = listed ? Math.floor(equity(s.ledger) * (held / shares)) : equity(s.ledger), mid = listed ? shareView(s, keyOf(s))!.mid : 0;
   const market = listed ? Math.floor((mid * held) / SHARE) : null;
   return { listed, shares, held, part: held / shares, price: listed ? Math.round(mid) : null, worth: market ?? book, market, book };
 }
@@ -220,9 +217,9 @@ export function wealthView(s: GameState): WealthView {
   const paid = dividendsOfYear(s), outside = outsidePart(s, paid);
   const rows: WealthRow[] = [
     { kind: 'cash', id: '', name: 'Own cash', units: 0, part: null, worth: s.personal.cash, share: 0, income: 0, yield: null },
-    { kind: 'own', id: 'you', name: companyNameOf(s), units: own.held, part: own.part, worth: own.worth, book: own.book, share: 0, income: paid - outside, yield: null },
+    { kind: 'own', id: keyOf(s), name: companyNameOf(s), units: own.held, part: own.part, worth: own.worth, book: own.book, share: 0, income: paid - outside, yield: null },
     ...p.shares.map((v): WealthRow => ({ kind: 'share', id: v.key, name: v.name, units: v.mine, part: v.stake, worth: v.worth, share: 0, income: shareOf(dividendsOfYear(companyOf(s, v.key)!), v.mine, v.shares), yield: null })),
-    ...p.bonds.map((b): WealthRow => ({ kind: 'bond', id: String(b.id), name: `${b.issuer === 'you' ? companyNameOf(s) : b.issuer} bond`, units: b.mine, part: b.mine / b.face, worth: b.worth, share: 0, income: Math.round((b.mine * b.couponBp) / 10000), yield: null, weeksLeft: b.weeksLeft })),
+    ...p.bonds.map((b): WealthRow => ({ kind: 'bond', id: String(b.id), name: `${nameOfId(worldOf(s), b.issuer)} bond`, units: b.mine, part: b.mine / b.face, worth: b.worth, share: 0, income: Math.round((b.mine * b.couponBp) / 10000), yield: null, weeksLeft: b.weeksLeft })),
   ];
   const total = sum(rows, (r) => r.worth);
   for (const r of rows) { r.share = ratio(r.worth, total); r.yield = r.kind === 'cash' || r.worth <= 0 ? null : r.income / r.worth; }
@@ -287,11 +284,11 @@ export function brokerageView(s: GameState): BrokerageView {
   return {
     ownCash: s.personal.cash, holdings: p.shares.length + p.bonds.length, cost: p.cost, sellsFor: p.worth, gain: p.worth - p.cost, gainPct: p.cost > 0 ? p.worth / p.cost - 1 : null, received: p.dividends + p.coupons,
     companies: shareBoard(s).map((v) => ({
-      key: v.key, name: v.key === 'you' ? companyNameOf(s) : v.name, runBy: v.key === 'you' ? 'you' : computerRun(companyOf(s, v.key)!) ? 'computer' : 'player', gradeName: v.gradeName, price: Math.round(v.mid), worthless: v.worthless,
+      key: v.key, name: v.key === keyOf(s) ? companyNameOf(s) : v.name, runBy: v.key === keyOf(s) ? 'you' : computerRun(companyOf(s, v.key)!) ? 'computer' : 'player', gradeName: v.gradeName, price: Math.round(v.mid), worthless: v.worthless,
       yearChange: v.yearChange, dividendYield: v.dividendYield, mine: v.mine, part: v.mine / v.shares, canBuy: v.roomToBuy, capRoom: v.capRoom,
     })),
-    bonds: bondBoard(s).filter((b) => b.issuer !== 'you' || b.mine > 0).map((b) => ({
-      id: b.id, issuer: b.issuer, name: b.issuer === 'you' ? companyNameOf(s) : b.issuer, gradeName: b.gradeName, coupon: b.couponBp / 10000, yield: b.yieldBp / 10000,
+    bonds: bondBoard(s).filter((b) => b.issuer !== keyOf(s) || b.mine > 0).map((b) => ({
+      id: b.id, issuer: b.issuer, name: nameOfId(worldOf(s), b.issuer), gradeName: b.gradeName, coupon: b.couponBp / 10000, yield: b.yieldBp / 10000,
       weeksLeft: b.weeksLeft, yearsLeft: b.weeksLeft / K.ticksPerYear, price: Math.round(b.price * 100), onOffer: b.pool, mine: b.mine,
     })),
     weeklyLimit: F.buyPerTick, ownershipCap: F.aiOwnershipCap,
@@ -341,7 +338,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const x = listingOf(s, companyId), v = shareView(s, companyId), q = shareTradeQuote(s, companyId, shares, side), held = v?.mine ?? 0, total = x?.shares ?? 0;
   // A quote that cannot be made carries no cash; the holding then stays as it is.
   const filled = q.cash > 0 || q.error === null, heldAfter = filled ? held + (side === 'buy' ? shares : -shares) : held;
-  const plan = q.takeover && !q.error ? takeoverPreview(s, companyId, shares) : null, own = companyId === 'you', c = companyOf(s, companyId);
+  const plan = q.takeover && !q.error ? takeoverPreview(s, companyId, shares) : null, own = companyId === keyOf(s), c = companyOf(s, companyId);
   const most = largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null);
   const out: ShareOrderPreview = {
     key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, refusal: q.error ?? plan?.error ?? null,
@@ -594,7 +591,7 @@ function borrowedOf(s: GameState, rate: number): BorrowedRow[] {
 /** How the company is paid for: what it owes, who owns it and how lenders rate it. */
 export function fundingView(s: GameState): FundingView {
   const v = creditView(s), { score, parts, inputs } = scoreOf(s), borrowed = borrowedOf(s, v.rate), own = ownStake(s), x = listingOf(s), paid = dividendsOfYear(s);
-  const outsidePaid = outsidePart(s, paid), mid = own.listed ? shareView(s, 'you')!.mid : 0, worth = own.listed ? Math.floor((mid * own.shares) / SHARE) : own.worth;
+  const outsidePaid = outsidePart(s, paid), mid = own.listed ? shareView(s, keyOf(s))!.mid : 0, worth = own.listed ? Math.floor((mid * own.shares) / SHARE) : own.worth;
   const first = own.listed ? x!.history[0] : undefined, gates = own.listed ? [] : ipoGates(s);
   const holder = (id: HolderRow['id'], shares: number, w: number, paidYear: number): HolderRow => ({ id, shares, part: shares / own.shares, worth: w, paidYear });
   return {
@@ -716,7 +713,7 @@ export interface LandRow {
 }
 export interface FindRow { id: number; product: ProductId; name: string; city: number; cityName: string; grade: number; /** Deposit against an average one; null for farmland. */ deposit: number | null; units: number; /** Cents to buy the land, or to rent it for a week. */ claimCost: number; claimRent: number; /** Tax a week while it is bought and nothing stands on it. */ idleTax: number; /** Weeks it stays on the public list; null for a find that waits for our review. */ weeksLeft: number | null }
 /** Land another company sells at its own price. */
-export interface OfferRow { seller: number; id: number; city: number; cityName: string; districtName: string; units: number; worth: number; ask: number; /** Tax a week for the buyer until something is built on it. */ idleTax: number; find: string; grade: number | null; deposit: number | null; /** Weeks left to build on it: the year does not start over. */ weeksLeft: number | null }
+export interface OfferRow { /** The offer's own id, for `buyOffer`. */ id: string; city: number; cityName: string; districtName: string; units: number; worth: number; ask: number; /** Tax a week for the buyer until something is built on it. */ idleTax: number; find: string; grade: number | null; deposit: number | null; /** Weeks left to build on it: the year does not start over. */ weeksLeft: number | null }
 export interface SearchRow { id: number; product: ProductId; name: string; city: number; cityName: string; weeksLeft: number; paid: number }
 export interface DistrictRow { id: DistrictId; name: string; /** Cents for a unit this week, before the surcharge for land already held there, and a year's rent for it. */ price: number; rentYear: number; /** Part in use, homes and the city itself included. It can pass 1. */ full: number; /** Shoppers against a commercial street. */ shoppers: number }
 export interface LandView {
@@ -754,7 +751,7 @@ export function landView(s: GameState, city: number): LandView {
   });
   holdings.sort((a, b) => a.city - b.city || DISTRICT_IDS.indexOf(a.district) - DISTRICT_IDS.indexOf(b.district));
   const idle = holdings.filter((r) => r.use.kind === 'empty'), waits = idle.flatMap((r) => (r.weeksLeft === null ? [] : [r.weeksLeft]));
-  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null, companies = companiesOf(s);
+  const options = ALL_PRODUCT_IDS.filter(canSurvey).map((product) => ({ product, name: RECIPES[product].name, cost: surveyCost(product) })), climate = s.cities?.[city]?.climate ?? null;
   const emptyTax = (at: number, district: DistrictId, units: number, cost: number, paid?: number): number => {
     const land = { district, owned: units, cost, rented: 0, rent: 0 };
     return plotTax(s, { ...land, id: 0, city: at, since: s.tick, ...(paid === undefined ? {} : { paid }) });
@@ -769,8 +766,8 @@ export function landView(s: GameState, city: number): LandView {
     found: surveyFinds(s).map((x) => findRow(x, null)),
     searching: (s.surveys ?? []).filter((x) => x.ticksLeft > 0).map((x) => ({ id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), weeksLeft: x.ticksLeft, paid: x.fee ?? 0 })),
     listed: (s.listed ?? []).map((x) => findRow(x, Math.max(0, x.until - s.tick))),
-    offers: plotsForSale(companies.filter((c) => c !== s)).map(({ seller, plot: p }) => ({
-      seller: companies.indexOf(seller), id: p.id, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!, idleTax: emptyTax(p.city, p.district, p.owned, p.ask!, p.ask!),
+    offers: plotsForSale(companiesOf(worldOf(s)).filter((c) => c !== s)).map(({ plot: p }) => ({
+      id: p.offerId!, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!, idleTax: emptyTax(p.city, p.district, p.owned, p.ask!, p.ask!),
       find: p.find ? RECIPES[p.find.recipe].name : '', grade: p.find?.grade ?? null, deposit: p.find?.reserve === undefined ? null : p.find.reserve / averageReserve(p.find.recipe, 1), weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null,
     })),
     survey: { weeks: LAND.surveyWeeks, from: Math.min(...options.map((o) => o.cost)), limit: surveyLimitOf(s), blocked: surveyBlock(s), options },
@@ -798,20 +795,20 @@ export function reviewPreview(s: GameState, takes: { id: number; tenure: Tenure 
 }
 /** Why the company cannot take a find from the public list now, or null. */
 export const listedRefusal = (s: GameState, id: number, tenure: Tenure, opts: Paying = {}): string | null => takeListed(landTrial(s), id, tenure, opts);
-/** The company with this number in the realm, if there is one. Text or a list that reads like a number is none. */
-const sellerIn = (s: GameState, n: unknown): GameState | undefined => (Number.isInteger(n) ? companiesOf(s)[n as number] : undefined);
-/** Why the company cannot buy this land of another company now, or null. `seller` counts the companies of the realm as `landView` does. */
-export function offerRefusal(s: GameState, seller: number, id: number, opts: Paying = {}): string | null {
-  const from = sellerIn(s, seller);
-  return from ? buyFromCompany(landTrial(s), from === s ? from : landTrial(from), id, opts) : 'No longer for sale';
+/** The plot that is for sale under this id, and who sells it. An offer that was taken back, sold or given another price is not found. */
+const offerIn = (s: GameState, id: string): { seller: GameState; plot: Plot } | undefined => plotsForSale(companiesOf(worldOf(s))).find((x) => x.plot.offerId === id);
+/** Why the company cannot buy this land of another company now, or null. */
+export function offerRefusal(s: GameState, id: string, opts: Paying = {}): string | null {
+  const x = offerIn(s, id);
+  return x ? buyFromCompany(landTrial(s), x.seller === s ? s : landTrial(x.seller), x.plot.id, opts) : 'No longer for sale';
 }
 /** Buys land another company offers in the public list. */
-export function buyOffer(s: GameState, seller: number, id: number, opts: Paying = {}): string | null {
-  const from = sellerIn(s, seller);
-  return from ? buyFromCompany(s, from, id, opts) : 'No longer for sale';
+export function buyOffer(s: GameState, id: string, opts: Paying = {}): string | null {
+  const x = offerIn(s, id);
+  return x ? buyFromCompany(s, x.seller, x.plot.id, opts) : 'No longer for sale';
 }
 /** What asking a price for empty land would mean: the gain or loss before tax if another company pays it, and what the city would pay instead is in `saleProceeds`. */
 export function askPreview(s: GameState, id: number, price: number): { refusal: string | null; paid: number; fee: number; gain: number } {
   const p = s.plots?.find((x) => x.id === id), paid = p?.cost ?? 0, fee = p?.find?.fee ?? 0;
-  return { refusal: askForPlot(landTrial(s), id, price), paid, fee, gain: price - paid - fee };
+  return { refusal: askRefusal(s, id, price), paid, fee, gain: price - paid - fee };
 }

@@ -53,7 +53,7 @@ describe('numbered saves', () => {
     for (const file of FILES) {
       const s = E.upgradeSave(read(file));
       expect(s.founder!.welcomeUntil).toBe(K.welcomeTicks);
-      expect(s.account).toEqual({ wipes: 0 });
+      expect({ ...s.account, grants: undefined }).toEqual({ wipes: 0 }); // the grant reserve has its own tests
       expect(E.welcomeLeft(s)).toBe(Math.max(0, K.welcomeTicks - s.tick));
     }
     expect(E.welcomeLeft(E.upgradeSave(read('v0-fresh.json.gz')))).toBeGreaterThan(0);

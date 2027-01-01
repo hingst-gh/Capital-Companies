@@ -120,6 +120,11 @@ function termsOfDeal(s: GameState, buyer: GameState, target: GameState, bought =
  * debt cap (`debtRoom`, as the funding screen shows it), which the credit line and the takeover loan share. What the bought company owns does not count.
  */
 export const buyoutFunds = (buyer: GameState): number => Math.max(0, buyer.ledger.cash) + Math.max(0, creditAvailable(buyer), debtRoom(buyer));
+/** What a takeover costs the buying company in cash after its founder buys `bought` more shares. */
+export function takeoverBill(s: GameState, buyer: GameState, target: GameState, bought = 0): number {
+  const { cash } = termsOfDeal(s, buyer, target, bought);
+  return cash.founder + cash.pool + cash.personal + cash.others + cash.gov;
+}
 /** Why a private company may not go past half of another one: it would have to pay `cost` to every other shareholder together and can pay `funds`. */
 export interface BuyoutGap {
   cost: number; funds: number; short: number;
@@ -130,7 +135,7 @@ export interface BuyoutGap {
 /** What keeps a private company from buying out everyone else after its founder buys `bought` more shares, or null when it can pay, or is public and pays in shares. */
 export function buyoutGap(s: GameState, buyer: GameState, target: GameState, bought = 0): BuyoutGap | null {
   if (takeoverPath(s, buyer) === 'shares') return null;
-  const { cash } = termsOfDeal(s, buyer, target, bought), cost = cash.founder + cash.pool + cash.personal + cash.others + cash.gov, funds = buyoutFunds(buyer), short = cost - funds;
+  const cost = takeoverBill(s, buyer, target, bought), funds = buyoutFunds(buyer), short = cost - funds;
   if (short <= 0) return null;
   const usd = (cents: number): string => `$${Math.ceil(cents / 100).toLocaleString('en-US')}`, listing = ipoGates(buyer).find((g) => !g.ok)?.text ?? null;
   return { cost, funds, short, listing, why: `Your company is private, so it can hold at most half of this one unless it goes public first or buys out every other shareholder. To go public: ${listing === null ? 'it meets every condition, so you can do that now' : `still missing: ${listing}`}. To buy them out it needs ${usd(cost)}, which is ${usd(short)} more than its cash and what its rating lets it borrow` };

@@ -177,7 +177,7 @@ const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying
 };
 
 // --- money --------------------------------------------------------------------------------------
-const dividend = (c: GameState, amount: number) => { const v = E.dividendPreview(c, amount); return { ...pick(v, 'amount', 'refusal', 'toFounder', 'outside', 'companyCashAfter', 'ownCashAfter', 'most', 'limit'), ...pickCents(v, 'perShare') }; };
+const dividend = (c: GameState, amount: number) => { const v = E.dividendPreview(c, amount); return { ...pick(v, 'amount', 'refusal', 'toFounder', 'outside', 'companyCashAfter', 'ownCashAfter', 'most', 'limit', 'taxOwed'), ...pickCents(v, 'perShare') }; };
 const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount), 'amount', 'refusal', 'newShares', 'partBefore', 'partAfter', 'companyCashAfter', 'ownCashAfter', 'tax', 'reaches', 'freeLeft', 'putIn', 'taxPaid');
 /** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
 const payTaxes = (c: GameState, opts: E.Paying = {}) => {
@@ -201,7 +201,7 @@ const deal = (q: E.ShareDeal) => ({ refusal: q.error, ...pickCents(q, 'price', '
 const sharesAfter = (c: GameState, more: number) => { const x = E.listingOf(c); return { sharesAfter: x?.public ? num(x.shares + more) : null }; };
 const newShares = (c: GameState, n: number) => { const q = E.newSharesPreview(c, n); return { ...deal(q), ...sharesAfter(c, n), companyCashAfter: num(q.companyCashAfter) }; };
 const ownShareSale = (c: GameState, n: number) => { const q = E.founderSaleQuote(c, n); return { ...deal(q), ...sharesAfter(c, 0), ownCashAfter: num(c.personal.cash + q.cash) }; };
-const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'offered', 'taken', 'companyCashAfter'), ...pickCents(q, 'market') }; };
+const tender = (c: GameState, n: number, premium = 0, opts: E.Paying = {}) => { const q = E.tenderPreview(c, n, premium, opts); return { ...deal(q), ...sharesAfter(c, -q.taken), ...fundsOf(q), ...pick(q, 'premium', 'offered', 'taken', 'companyCashAfter', 'taxOwed'), ...pickCents(q, 'market') }; };
 const listing = (c: GameState, plan: { newShares: number; founderShares: number }) => {
   const v = E.ipoPreview(c, plan);
   return {
@@ -223,8 +223,8 @@ function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Pa
   return {
     ...pick(v, 'key', 'name', 'side', 'shares', 'trades', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
-    stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'why'),
-    takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'entryTax', 'ownShort', 'why'),
+    takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'counted', 'entryTax', 'total', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
   };
 }
 /** How many shares an amount of money buys, or has to be sold for it. */

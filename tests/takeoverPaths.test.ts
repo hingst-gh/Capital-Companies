@@ -106,7 +106,8 @@ describe('a private buyer', () => {
     expect(q).toMatchObject({ shares: left, takeover: false, error: null });
     expect(gap).toMatchObject({ cost, funds: E.buyoutFunds(ash), short: cost - E.buyoutFunds(ash), listing: gate });
     const usd = (c: number): string => `$${Math.ceil(c / 100).toLocaleString('en-US')}`;
-    expect(gap.why).toBe(`Your company is private, so it can hold at most half of this one unless it goes public first or buys out every other shareholder. To go public: still missing: ${gate}. To buy them out it needs ${usd(cost)}, which is ${usd(gap.short)} more than its cash and what its rating lets it borrow`);
+    expect(gap.why).toBe(`Your company is private, so it can hold at most half of this one unless it goes public first or buys out every other shareholder. To go public: still missing: ${gate}. To buy them out it needs ${usd(cost)}, which is ${usd(gap.short)} more than its cash and what its rating lets it borrow. You would also pay ${usd(gap.entryTax)} of entry tax, from your own cash`);
+    expect([gap.entryTax > 0, gap.ownShort]).toEqual([true, 0]);
     expect(E.takeoverPreview(ash, key, n)).toMatchObject({ error: gap.why, deal: null });
     // What the screens show, and the server sends, is the order that is booked.
     const p = E.shareOrderPreview(ash, key, n, 'buy'), room = E.roomThisWeek(ash, x);
@@ -168,6 +169,88 @@ describe('a public buyer', () => {
     expect(d).toMatchObject({ toFounder: paidFor(d.price, held.founder), newShares: { pool: give(held.pool - n), personal: give(theirs) } });
     expect('toOthers' in d).toBe(false);
     expect([E.sharesHeldBy(cedar, E.keyOf(ash)), cedar.personal.cash]).toEqual([give(theirs), cash]);
+  });
+});
+
+describe('the entry tax of a takeover', () => {
+  const n = 30_000 * SHARE;
+  /** What an order of `k` shares and its entry tax cost Ash, from their own cash. */
+  const due = (c: GameState, key: string, k = n): { order: number; tax: number } => { const p = E.takeoverPreview(c, key, k); return { order: p.order, tax: p.entryTax }; };
+
+  it('comes on top of a full buyout, from the founder\'s own cash, and is in what the previews say it costs', () => {
+    const { s, ash, key } = stage(), paid = E.portfolioOf(ash).shares[key].cost, plan = E.takeoverPreview(ash, key, n), tax = E.entryTax(ash, paid + plan.order);
+    expect(tax).toBeGreaterThan(0);
+    expect(plan).toMatchObject({ error: null, counted: paid + plan.order, entryTax: tax, total: plan.order + tax + plan.bill });
+    const shown = E.shareOrderPreview(ash, key, n, 'buy'), sent = runPreview(PREVIEWS.shareOrder, ash, { key, n, side: 'buy', credit: 1e12 }), terms = { path: 'cash', bill: plan.bill, counted: plan.counted, entryTax: tax, total: plan.total };
+    expect(shown).toMatchObject({ stopped: null, ownCashAfter: ash.personal.cash - plan.order - tax, takeover: terms });
+    expect(sent).toMatchObject({ refusal: null, stopped: null, ownCashAfter: shown.ownCashAfter, takeover: terms });
+    const own = ash.personal.cash, company = ash.ledger.cash, taxes = s.gov!.taxesReceived, putIn = ash.founder!.run.putIn ?? 0, paidBefore = ash.founder!.run.entryTaxPaid ?? 0;
+    expect(E.buyShares(ash, key, n, yes)).toBeNull();
+    sound(s);
+    const d = s.capital!.takeovers!.at(-1)!;
+    // The founder pays the order and the tax; the company pays the bill and no part of the tax.
+    expect(own - ash.personal.cash).toBe(plan.order + tax);
+    expect(company + d.cashGained - ash.ledger.cash).toBe(d.cash);
+    // The government also gets the exit tax of the founder who was bought out.
+    expect(s.gov!.taxesReceived - taxes).toBe(tax + E.humansOf(s)[1].founder!.resets.at(-1)!.tax);
+    expect([ash.founder!.run.putIn! - putIn, ash.founder!.run.entryTaxPaid! - paidBefore]).toEqual([paid + plan.order, tax]);
+    for (let t = 0; t < 4; t++) { E.advanceTick(s); sound(s); }
+  });
+
+  it('stops the order at half when the founder can pay all but the tax, private or public, and names what is missing', () => {
+    for (const open of [false, true]) {
+      const { s, ash, key, x } = stage(), left = half(x) - E.sharesHeldBy(ash, key);
+      if (open) E.listingOf(ash)!.public = true;
+      const { order, tax } = due(ash, key), missing = 123_456_00, usd = (c: number): string => `$${Math.ceil(c / 100).toLocaleString('en-US')}`;
+      // The company could pay the whole bill.
+      expect(E.buyoutGap(s, ash, E.humansOf(s)[1], n)).toBeNull();
+      ash.personal.cash = order + tax - missing;
+      const q = E.shareTradeQuote(ash, key, n, 'buy'), stopped = q.stopped!;
+      expect(q).toMatchObject({ shares: left, takeover: false, entryTax: 0, error: null });
+      expect(stopped).toMatchObject({ short: 0, listing: null, entryTax: tax, ownShort: missing });
+      expect(stopped.why).toBe(`Not enough personal cash: what you paid for these shares goes into your company with the takeover, and the entry tax on it is ${usd(tax)}. You are ${usd(missing)} short`);
+      expect(E.takeoverPreview(ash, key, n)).toMatchObject({ error: stopped.why, deal: null });
+      expect(E.shareOrderPreview(ash, key, n, 'buy')).toMatchObject({ trades: left, stopped, refusal: null, takeover: null, heldAfter: half(x), ownCashAfter: ash.personal.cash - q.cash });
+      expect(runPreview(PREVIEWS.shareOrder, ash, { key, n, side: 'buy' })).toMatchObject({ trades: left, refusal: null, takeover: null, stopped });
+      // To the cent: with one less it stops, with all of it it goes through and leaves nothing.
+      const exact = E.cloneWorld(s), one = E.humansOf(exact)[0];
+      one.personal.cash = order + tax - 1;
+      expect(E.shareTradeQuote(one, key, n, 'buy').stopped).toMatchObject({ ownShort: 1 });
+      one.personal.cash = order + tax;
+      expect(E.buyShares(one, key, n, yes)).toBeNull();
+      sound(exact);
+      expect([one.personal.cash, exact.capital!.takeovers!.length]).toEqual([0, 1]);
+      // The short one buys up to half, pays no tax, and is then refused.
+      const cash = ash.personal.cash, taxes = s.gov!.taxesReceived;
+      expect(E.buyShares(ash, key, n, yes)).toBeNull();
+      sound(s);
+      expect([E.sharesHeldBy(ash, key), cash - ash.personal.cash, s.gov!.taxesReceived - taxes, s.capital!.takeovers]).toEqual([half(x), q.cash, 0, undefined]);
+      ash.personal.cash = 1_000_00;
+      refused(s, () => E.buyShares(ash, key, 1, yes), /the entry tax on it is \$[\d,]+\. You are \$[\d,]+ short/);
+    }
+  });
+
+  it('names both gaps when the company and the founder are short, and refuses an order that cannot be paid even without the tax', () => {
+    const { s, ash, key } = stage(), { order, tax } = due(ash, key);
+    ash.personal.cash = order - 1;
+    refused(s, () => E.buyShares(ash, key, n, yes), /^Not enough personal cash$/);
+    ash.personal.cash = order + tax - 1;
+    leave(ash, 1_000_000_00);
+    const gap = E.shareTradeQuote(ash, key, n, 'buy').stopped!;
+    expect(gap).toMatchObject({ ownShort: 1, entryTax: tax });
+    expect(gap.short).toBeGreaterThan(0);
+    expect(gap.why).toMatch(/To buy them out it needs .* lets it borrow\. Not enough personal cash: .* You are \$1 short$/);
+  });
+
+  it('a smaller order past half can pass where the tax stops a larger one, and the largest possible order is found', () => {
+    const { ash, key, x } = stage(), cross = half(x) - E.sharesHeldBy(ash, key) + 1, small = cross + 1_000 * SHARE, { order, tax } = due(ash, key, small);
+    ash.personal.cash = order + tax;
+    expect(E.shareTradeQuote(ash, key, small, 'buy')).toMatchObject({ takeover: true, stopped: null, error: null });
+    expect(E.shareTradeQuote(ash, key, small + 1_000, 'buy').stopped).toMatchObject({ short: 0 });
+    const { most } = E.shareOrderPreview(ash, key, 1, 'buy');
+    expect(most).toBeGreaterThanOrEqual(small);
+    expect(most).toBeLessThan(small + 1_000);
+    expect(E.shareTradeQuote(ash, key, most, 'buy')).toMatchObject({ takeover: true, stopped: null, error: null });
   });
 });
 

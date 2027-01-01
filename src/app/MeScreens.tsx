@@ -216,6 +216,8 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
           <Ln label={`All other shares become shares of ${name}, at`}>{price(t.buyerPrice)}</Ln>
           <Ln kind="s" label="new shares for you">{shares(t.newForYou)}</Ln><Ln kind="s" label="new shares for the other holders">{shares(t.newForOthers)}</Ln>
         </> : <p className="sub" style={{ margin: '4px 0' }}>{name} stays private and gives out no shares. What you hold of the other company goes into it.</p>}
+        {t.entryTax > 0 && <><Ln label="Entry tax, from your own cash" tone="amber">{usd(t.entryTax)}</Ln><Ln kind="s" label="on what you paid for your shares in all">{usd(t.counted)}</Ln></>}
+        <Ln kind="b" label={`All it costs: this order${t.entryTax > 0 ? ', the entry tax' : ''} and what ${name} pays`}>{usd(t.total)}</Ln>
         <Ln label={`${name} gets`}>{many(t.buildings, 'building')} · {usd(t.cashGained)} cash</Ln>
         <Ln kind="s" label="and takes on debts and taxes of" tone={t.debtsAssumed > 0 ? 'amber' : ''}>{usd(t.debtsAssumed)}</Ln>
         <Ln label="All its debt"><To from={usd(E.debtOf(s))} to={usd(t.debtAfter)} tone="amber" /></Ln>

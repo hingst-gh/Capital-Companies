@@ -25,7 +25,7 @@ import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { QUIET, fresh, named, ORDERS } from './orderCases.ts';
+import { QUIET, fresh, named, ORDERS, overLimit } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -335,10 +335,10 @@ describe('every order there is', () => {
     expect(faults).toEqual([]);
   });
 
-  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did, and still do. */
+  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did. The live app's price rows still read these. */
   const settled = (me: any): unknown => {
     const { waiting: _, ...rest } = plain(me) as any;
-    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; for (const part of [p.ask, p.shelf]) if (part) delete part.next; }
+    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; }
     return rest;
   };
   const settings = cases.filter(([, name, o]) => replaceKey(name, ORDER_TYPES[name], named(ORDER_TYPES[name], o.args(fresh(o)))) !== null);
@@ -352,7 +352,7 @@ describe('every order there is', () => {
     expect(settled(seen)).toEqual(settled(before));
     const of = ORDER_TYPES[name].sets ?? ['id'], set = Object.fromEntries(Object.entries(args).filter(([k]) => !of.includes(k) && k !== 'credit'));
     expect(seen.waiting).toEqual([{ order: first.body.order.id, week: s.tick + 1, name, key: replaceKey(name, ORDER_TYPES[name], args), of: Object.fromEntries(of.map((k) => [k, args[k]])), values: set }]);
-    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect([p.settings.pendingAskOffset ?? p.settings.pendingAskPrice, typeof p.ask.next]).toEqual([args.offset ?? args.price, 'number']); }
+    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect(p.settings.pendingAskOffset ?? p.settings.pendingAskPrice).toBe(args.offset ?? args.price); }
     // The handle takes it back, from the other session too.
     expect((await ask('DELETE', `/orders/${seen.waiting[0].order}`, { of: elsewhere })).body.order.status).toBe('cancelled');
     expect((await ask('GET', '/me')).body.view.me).toEqual(before);
@@ -379,33 +379,39 @@ describe('every order there is', () => {
     const s = fresh({ args: () => [] }), site = (r: string) => s.facilities.find((f) => f.recipe === r)!.id, mill = site('M17'), farm = site('F1');
     await start(s);
     const { settings: r, work } = (await ask('GET', '/catalog')).body.rules;
-    type Case = [string, Args, string, { least: number; most: number; refused?: boolean }, number];
-    const cases: Case[] = [
-      ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks, 1], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks, 1],
-      ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset, 0.01], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset, 0.01],
-      ['setShelf', { good: 'M17' }, 'markup', r.shelfMarkup, 0.01], ['setDirect', { good: 'M17' }, 'markup', r.directMarkup, 0.01],
-      ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'minQ', r.quality, 1], ['setMachineLimits', { id: mill }, 'minQ', r.quality, 1], ['setReplaceBelow', { id: mill }, 'q', r.replaceBelow, 1],
-      ['setAskPrice', { product: 'M17' }, 'price', r.unitPrice, 1], ['setShelf', { good: 'M17' }, 'price', r.unitPrice, 1], ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'maxPrice', r.unitPrice, 1],
-      ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice, 1], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing, 1], ['setSoilCare', { id: farm }, 'cap', r.soilSpend, 1],
-      ['configure', { id: mill }, 'staffPct', { least: 0, most: work.staffMaxPct }, 1], ['configure', { id: mill }, 'maintFloor', { least: 0, most: 1 }, 0.1], ['setSoilCare', { id: farm }, 'floor', { least: 0, most: 1 }, 0.1],
+    type Limit = { least: number; most: number; refused?: boolean; step?: number; stepShare?: number };
+    const office = s.facilities.find((f) => E.usesComputers(f.recipe))!.id, { room } = (await ask('GET', '/me')).body.view.me.facilities.find((f: { id: number }) => f.id === mill).machines;
+    expect(r.machinesWanted.most).toBeUndefined(); // it is the building's own
+    r.machinesWanted.most = room;
+    const cases: [string, Args, string, Limit][] = [
+      ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks],
+      ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset],
+      ['setShelf', { good: 'M17' }, 'markup', r.shelfMarkup], ['setDirect', { good: 'M17' }, 'markup', r.directMarkup],
+      ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'minQ', r.quality], ['setMachineLimits', { id: mill }, 'minQ', r.quality], ['setReplaceBelow', { id: mill }, 'q', r.replaceBelow],
+      ['setAskPrice', { product: 'M17' }, 'price', r.askPrice], ['setShelf', { good: 'M17' }, 'price', r.unitPrice], ['setBuyLimit', { recipe: 'M17', input: 'M4' }, 'maxPrice', r.unitPrice],
+      ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing], ['setSoilCare', { id: farm }, 'cap', r.soilSpend],
+      ['configure', { id: mill }, 'staffPct', r.staff], ['configure', { id: mill }, 'maintFloor', r.upkeep], ['setSoilCare', { id: farm }, 'floor', r.soilFloor],
+      ['setSaas', { id: office }, 'pct', r.softwareSeats], ['setMachineWant', { id: mill }, 'want', r.machinesWanted], ['setAutoCredit', {}, 'cents', r.autoCredit],
     ];
-    expect(new Set(cases.map(([, , , x]) => x)).size).toBeGreaterThanOrEqual(Object.keys(r).length);
+    expect(r.staff.most).toBe(work.staffMaxPct);
     for (const key of Object.keys(r)) if (key !== 'stockTarget') expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
     // A stock target has its limit per good, in the player's own view, and is refused above it.
     const row = (await ask('GET', '/me')).body.view.me.stock.rows.find((x: { user: string }) => x.user === 'F18');
     expect(r.stockTarget).toEqual({ least: 0, mostWeeks: K.stockMaxWeeks, refused: true });
     expect((await send('setStockTarget', { user: 'F18', good: row.good, min: 0, max: row.most })).body).toMatchObject({ wouldRefuse: null, held: [] });
     for (const t of [{ min: 0, max: row.most + 1 }, { min: -1, max: 5 }, { min: 6, max: 5 }]) expect((await send('setStockTarget', { user: 'F18', good: row.good, ...t })).body).toMatchObject({ wouldRefuse: { code: 'order_refused' }, held: [] });
-    for (const [name, of, field, limit, step] of cases) {
-      const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body;
+    for (const [name, of, field, limit] of cases) {
+      const say = `${name} ${field}`, give = async (x: number) => (await send(name, { ...of, [field]: x })).body, step = limit.step ?? 1, no = { wouldRefuse: { code: 'order_refused' }, held: [] };
+      expect((limit.step ?? limit.stepShare)!, say).toBeGreaterThan(0);
       for (const x of [limit.least, limit.most]) expect(await give(x), say).toMatchObject({ wouldRefuse: null, held: [] });
       const over = await give(limit.most + step);
-      if (limit.refused) expect(over, say).toMatchObject({ wouldRefuse: { code: 'order_refused' }, held: [] }); else {
+      if (limit.refused) expect(over, say).toMatchObject(no); else {
         expect(over, say).toMatchObject({ wouldRefuse: null, held: [{ field, to: limit.most }] });
         expect((await ask('GET', '/me')).body.view.me.waiting.find((w: { order: number }) => w.order === over.order.id).values, say).toEqual({ [field]: limit.most });
       }
-      // Below the least: a limit that is off at zero comes out as none.
-      if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
+      // Below the least: a limit that is off at zero comes out as none, and no credit is less than none.
+      if (name === 'setAutoCredit') expect(await give(limit.least - step), say).toMatchObject(no);
+      else if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
     }
     // Rounding to whole weeks is no limit.
     expect((await send('setStockWeeks', { product: 'M17', weeks: 7.4 })).body.held).toEqual([]);
@@ -422,6 +428,19 @@ describe('every order there is', () => {
     expect((await world()).surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String)).toEqual(secret);
     texts.push((await ask('GET', '/me')).text, (await ask('GET', '/orders')).text);
     for (const t of texts) for (const x of secret) expect(t.includes(x)).toBe(false);
+  });
+});
+
+describe('a bond past what the rating allows', () => {
+  it('is refused like any order, and by the preview in the same words', async () => {
+    const s = fresh({ args: () => [] }), good = [ORDERS.issueBond].flat()[0].args(s)[0] as { face: number; termTicks: number; couponBp: number; mode: string };
+    overLimit(s);
+    await start(s);
+    const text = 'The company owes more than this rating allows', shown = await ask('POST', '/preview', { body: { preview: 'bondIssue', args: { amount: good.face, years: good.termTicks / K.ticksPerYear, coupon: good.couponBp / 10_000, mode: good.mode } } });
+    expect(shown.body.result).toMatchObject({ refusal: text, sells: 0 });
+    expect((await send('issueBond', { ...good })).body.wouldRefuse).toEqual({ code: 'order_refused', text });
+    expect((await ask('GET', '/me')).body.refused).toMatchObject([{ name: 'issueBond', reason: text }]);
+    expect((await tick()).rejected).toMatchObject([{ reason: text }]);
   });
 });
 

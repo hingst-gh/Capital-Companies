@@ -22,6 +22,7 @@ import { ORDER_TYPES } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { dropAbsences, orderAbsences } from './absence.ts';
 import type { Absent } from './absence.ts';
+import { rebalanceOf, rebalanceStep, settleRebalance } from './rebalance.ts';
 import { inTurn, resolveWeek } from './resolve.ts';
 
 /** Six hours. */
@@ -98,7 +99,14 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const orders = inTurn(await ordersFor(q, worldId, tick), humansOf(before.state).map(keyOf), tick);
     let first: typeof before | null = before;
     const load = async (): Promise<typeof before> => { const w = first ?? await readWorld(q, worldId); first = null; await recallWipes(q, worldId, w.state); return w; };
-    const week = await resolveWeek(load, orders, registry, await madeBefore(q, worldId, orders, registry));
+    const made = await madeBefore(q, worldId, orders, registry), rebalance = await rebalanceOf(q, worldId);
+    let week: Awaited<ReturnType<typeof resolveWeek>> | null = null, failed: string | null = null;
+    // A step of the operator's rebalance comes before the orders. The week does not wait for one that fails.
+    if (rebalance) try {
+      week = await resolveWeek(async () => { const w = await load(); rebalanceStep(w.state, rebalance.plan, rebalance.done + 1, rebalance.weeks); return w; }, orders, registry, made);
+      if (!week.ok) { failed = week.error; week = null; }
+    } catch (e) { failed = e instanceof Error ? e.message : String(e); }
+    week ??= await resolveWeek(load, orders, registry, made);
     const engineMs = +now() - +engineStart;
     if (!week.ok) { await dropAbsences(q, worldId, tick); await holdTick(q, worldId, tick, week.error); return { status: 'held', tick, error: week.error }; }
     const { state, saved, applied, rejected, created, notes } = week;
@@ -106,6 +114,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     await writeWorld(q, state, saved);
     await q.query('update game.worlds set engine_sha = $2 where id = $1', [worldId, opts.engineSha]);
     await settleOrders(q, tick, applied, rejected, created);
+    if (rebalance) { await settleRebalance(q, worldId, tick, rebalance, failed, now()); if (failed !== null) notes.push(`The rebalance ended: ${failed}`); }
     const totalMs = +now() - +start;
 
     if (waitUntil && now() < resolvesAt) await waitUntil(resolvesAt);

@@ -30,10 +30,18 @@ export async function takePending<T>(q: Queryable, key: string, now: Date): Prom
 /**
  * The account a Google account belongs to. `sub` is Google's id for it, which stays when its email address changes. So a link that is there
  * counts first; otherwise whoever has the address here gets the link, and only an address nobody has makes a new account.
+ * With `only`, the account somebody is signed in to, it links that one or none: null, with nothing changed, when the address is not that
+ * account's or the Google account belongs to another.
  */
-export function accountForGoogle(db: Db, sub: string, email: string): Promise<string> {
+export function accountForGoogle(db: Db, sub: string, email: string): Promise<string>;
+export function accountForGoogle(db: Db, sub: string, email: string, only: string | null): Promise<string | null>;
+export function accountForGoogle(db: Db, sub: string, email: string, only: string | null = null): Promise<string | null> {
   return db.tx(async (q) => {
     const [linked] = await q.query<{ id: string }>(`select "userId" as id from auth."account" where "providerId" = 'google' and "accountId" = $1`, [sub]);
+    if (only !== null) {
+      const [same] = await q.query('select 1 from auth."user" where "id" = $1 and "email" = $2', [only, email]);
+      if (!same || (linked && linked.id !== only)) return null;
+    }
     if (linked) return linked.id;
     await q.query(`insert into auth."user" ("name", "email", "emailVerified") values ('', $1, true) on conflict ("email") do nothing`, [email]);
     const [{ id }] = await q.query<{ id: string }>('select "id" as id from auth."user" where "email" = $1', [email]);

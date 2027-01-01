@@ -99,6 +99,11 @@ export interface MeWaiting { joining: { name: string; opensAt: string | null } }
 export type RejoinAnswer = { rejoining: true; resumesAt: string | null } | { rejoining: false };
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
+/**
+ * What `?signin=` says at the game's address after the way to Google and back. `mismatch`: somebody who was signed in chose a Google account
+ * with another address than theirs. Nothing was changed, and they are still signed in.
+ */
+export type SignInReturn = 'ok' | 'failed' | 'mismatch';
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
 const TICKET = { google: '__Secure-capital.google', passkey: '__Secure-capital.passkey' } as const;
 const iso = (d: Date | null): string | null => d && d.toISOString();
@@ -286,7 +291,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     const { google, passkeys, limit } = signIn;
     if (google) {
       /** Both routes are opened as pages, so whatever happens leads to a page: Google's, or the game's, which is told no more than how it went. */
-      const back = (c: Ctx, how: 'ok' | 'failed'): Response => c.redirect(`${allowedOrigin}/?signin=${how}`);
+      const back = (c: Ctx, how: SignInReturn): Response => c.redirect(`${allowedOrigin}/?signin=${how}`);
       const orBack = (work: (c: Ctx) => Promise<Response>) => async (c: Ctx): Promise<Response> => {
         try { count(addressOf(c), 'signedOut'); return await discreet(() => work(c)); } catch (e) {
           if (!(e instanceof ApiError)) log('sign-in with Google', e);
@@ -295,7 +300,8 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       };
       app.get('/sign-in/google/start', orBack(async (c) => {
         await limit('googleStarts', addressOf(c), time());
-        const { location, ticket } = await google.start(!['0', 'false'].includes(c.req.query('remember') ?? ''), time());
+        const who = await signIn.who(c.req.raw), { location, ticket } = await google.start(!['0', 'false'].includes(c.req.query('remember') ?? ''), who?.accountId ?? null, time());
+        setCookies(c, who?.cookies);
         giveTicket(c, TICKET.google, ticket, GOOGLE_MINUTES);
         return c.redirect(location);
       }));
@@ -303,8 +309,10 @@ export function createApp(opts: AppOptions): Hono<Vars> {
         const ticket = getCookie(c, TICKET.google);
         giveTicket(c, TICKET.google, '', 0);
         await limit('googleReturns', addressOf(c), time());
-        const { sub, email, remember } = await google.finish(ticket, { code: c.req.query('code'), state: c.req.query('state') }, time());
-        setCookies(c, (await signIn.open(await accountForGoogle(db, sub, email), remember)).cookies);
+        const { sub, email, remember, account } = await google.finish(ticket, { code: c.req.query('code'), state: c.req.query('state') }, time());
+        const id = await accountForGoogle(db, sub, email, account);
+        if (id === null) return back(c, 'mismatch');
+        setCookies(c, (await signIn.open(id, remember)).cookies);
         return back(c, 'ok');
       }));
     }

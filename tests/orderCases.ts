@@ -37,6 +37,9 @@ const goodWeeks = (s: GameState, n: number): void => {
   }
 };
 
+/** Puts a company's debt past what its rating allows, by a loss the credit line paid for. */
+export const overLimit = (s: GameState): void => { const loss = E.debtRoom(s) + 1_00; E.post(s.ledger, { sga: loss, revolver: -loss }, s.cf, 'operating'); expect(E.debtRoom(s)).toBeLessThan(0); };
+
 const rated = (s: GameState): void => { s.credit = { ...s.credit!, grade: 3, provisional: false }; };
 
 export const KINDS: ProductId[] = ['F1', 'M1', 'E3', 'C5', 'M17', 'T11', 'F18', 'M28'];

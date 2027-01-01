@@ -13,18 +13,18 @@ export type Item =
   | { label: string; value: string; /** What it is now, before the action. */ from?: string; /** `b` a total, `s` part of the line above. */ kind?: 'b' | 's'; tone?: string }
   | { head: string } | { say: string; tone?: string } | { note: string; text: string; bad?: boolean };
 type Row = Extract<Item, { label: string }>;
-const GAP = '–';
+export const GAP = '–';
 type More = Pick<Row, 'kind' | 'tone' | 'from'>;
-const row = (label: string, value: string, more: More = {}): Row => ({ label, value, ...more });
+export const row = (label: string, value: string, more: More = {}): Row => ({ label, value, ...more });
 /** A figure of a preview, or the gap where the preview is not there yet. */
-const of = <P, T>(p: P | null, get: (p: P) => T | null | undefined, show: (x: T) => string): string => { const x = p === null ? null : get(p); return x === null || x === undefined ? GAP : show(x); };
-const list = (...items: (Item | false | null | undefined | '' | 0)[]): Item[] => items.filter((x) => !!x);
+export const of = <P, T>(p: P | null, get: (p: P) => T | null | undefined, show: (x: T) => string): string => { const x = p === null ? null : get(p); return x === null || x === undefined ? GAP : show(x); };
+export const list = (...items: (Item | false | null | undefined | '' | 0)[]): Item[] => items.filter((x) => !!x);
 const years = (weeks: number): string => `${one(weeks / YEAR_WEEKS).replace('.0', '')} years`;
 const tone = (bad: boolean | undefined, word: string): string | undefined => (bad ? word : undefined);
 type Funding = PlayerView['me']['funding'];
 /** What the founder holds of their own company today. */
 export const ownPart = (f: Funding): number => f.shares.holders.find((h) => h.id === 'founder')?.part ?? 1;
-const you = (s: string): Item => ({ say: s });
+export const you = (s: string): Item => ({ say: s });
 /** A word about losing control, in the server's own sentence. */
 const control = (p: { warning: string | null } | null): Item | null => (p?.warning ? { note: 'You could lose the company.', text: p.warning, bad: true } : null);
 
@@ -84,12 +84,14 @@ export function standingLines(o: { minCouponBp: number; worstGrade: number; maxT
   );
 }
 
-/** `due` is from the view: paying taxes has no preview of its own, only what any order does to the money. */
-export const taxLines = (p: OrderEffect | null, due: number, credit: number): Item[] => list(
-  row("Last year's taxes, paid in full", usd(due), { kind: 'b' }), credit > 0 && row('of that, from the credit line', usd(credit), { kind: 's', tone: 'amber' }),
+/** What an order does to the company's money, before and after. `credit` is what the player would draw for it. */
+export const moneyRows = (p: OrderEffect | null, credit: number): Item[] => list(
+  credit > 0 && row('of that, from the credit line', usd(credit), { kind: 's', tone: 'amber' }),
   row('Company cash', of(p, (x) => x.after?.companyCash, usd), { from: of(p, (x) => x.before.companyCash, usd) }), row('All debt', of(p, (x) => x.after?.debt, usd), { from: of(p, (x) => x.before.debt, usd) }),
   row('Credit line left to draw', of(p, (x) => x.after?.creditLeft, usd), { from: of(p, (x) => x.before.creditLeft, usd) }),
 );
+/** `due` is from the view: paying taxes has no preview of its own, only what any order does to the money. */
+export const taxLines = (p: OrderEffect | null, due: number, credit: number): Item[] => [row("Last year's taxes, paid in full", usd(due), { kind: 'b' }), ...moneyRows(p, credit)];
 
 // --- shares of the own company --------------------------------------------------------------
 type Deal = Figures<'newShares'> | Figures<'ownShareSale'>;

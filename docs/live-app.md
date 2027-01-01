@@ -199,7 +199,8 @@ the tick job or open the folder while the server runs: two programs on one `pgli
 ## Actions with a window
 
 What has several consequences opens a window from the bottom: it lists them all, and CANCEL and a button that names the action stay in place below. All of
-FIN > FUNDING and ME works this way, and so do PAY TAXES in FIN > TAX and BUY and SELL on the company page.
+FIN > FUNDING and ME works this way, and so do PAY TAXES in FIN > TAX, BUY and SELL on the company page, and everything physical: building, land, surveys,
+freight and the quick start.
 
 - **`window.tsx`** has `Window` (the frame, with the focus kept inside, Escape and a tap outside to close) and `ActionWindow`, which adds the preview's state,
   the note on timing and the confirm button. `useAsk` asks for a preview, `useFunded` one that may need the credit line (shown by `PayChoice`). `Stepper`,
@@ -208,7 +209,14 @@ FIN > FUNDING and ME works this way, and so do PAY TAXES in FIN > TAX and BUY an
   is there the figures are dimmed and the button is off. `gateOf` says whether anything can be ordered now, and when it counts.
 - **`consequences.ts`** turns an answer into lines. It computes no consequence: what the preview leaves out shows as "–".
 - **The windows** are in `screens/moneyWindows.tsx` (money and the company's own shares) and `screens/tradeWindows.tsx` (trades). The course window and
-  the last check before a reset are in `screens/Me.tsx`.
+  the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
+  (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
+  `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
+  borrow the amount shown. Nothing goes over to credit by itself.
+- **A new building's machines** are an order of their own that names the building, and the building has an id only once the server has shown it. `equip.ts` waits for
+  that and `App.tsx` then sends the order. If the page is closed in between, the machines are not ordered and have to be set on the building's page.
+- **Things a waiting order makes** are in the view at once, with an id from 1e12 up that holds only until the week runs. `orders.ts` calls them "a new building" and "new land".
 - **Refusals** are the server's sentence, and turn the button off. If sending fails, the window stays open with the reason. Pressing again sends the same
   `clientId`, so that an order that did arrive is not carried out twice.
 - **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
@@ -223,6 +231,12 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - new shares, selling own shares and a buyback: how many shares there are afterwards;
 - paying something without enough cash: why no bond can be issued for it;
+- a new building and an expansion: the complexity load afterwards;
+- an expansion, automation and a larger terminal: the weeks they take;
+- a lane: the fees to expect. A terminal: its expected use and profit;
+- Source now: amount and cost for each seller;
+- selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
+- a survey: what one more plot would cost. The window asks for a second preview with one more;
 - paying taxes: how much cash is short. It has no named preview, so the window takes what is due less the company's cash, both as the server gives them;
 - a bond held: interest that is overdue.
 
@@ -257,4 +271,4 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
 3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts tests/liveBuild.test.ts`.

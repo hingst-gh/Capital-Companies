@@ -489,12 +489,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
 - [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
-- [ ] Preview windows for building, upgrades, land, surveys and freight, on the same window
+- [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
 - [ ] What the previews still lack: the list in `docs/live-app.md`
-- [ ] The build sheet
+- [x] The build sheet: what can be built in which city, land to buy or rent, and cash or credit (`src/live/screens/Build.tsx`)
 - [x] Share and bond trades, which happen at once
-- [ ] Quick start: what else happens at once
+- [x] Quick start: Finish now and Source now, with what is left of the welcome boost (`src/live/screens/Quickstart.tsx`)
+- [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
 

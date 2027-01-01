@@ -136,10 +136,10 @@ export function Ln({ label, kind, tone, children }: { label: ReactNode; kind?: '
 export function To({ from, to, tone }: { from: string; to: string; tone?: string }) { return from === to ? <>{to}</> : <>{from} → <span className={tone}>{to}</span></>; }
 export function Note({ bad, head, children }: { bad?: boolean; head: string; children: ReactNode }) { return <div role="alert" className={'note' + (bad ? ' bad' : '')}><b>{head}</b> {children}</div>; }
 /** A setting as it stands, where the sandbox has its stepper. */
-export function Held({ name, notes = [], value, sub, faint }: { name: ReactNode; notes?: ReactNode[]; value: ReactNode; sub?: ReactNode; faint?: boolean }) {
+export function Held({ name, notes = [], value, sub, faint, act }: { name: ReactNode; notes?: ReactNode[]; value: ReactNode; sub?: ReactNode; faint?: boolean; /** What can be done with it. */ act?: ReactNode }) {
   return (
-    <div className="ctl held"><span><span className="t1">{name}</span>{notes.map((t, n) => t !== null && t !== '' && t !== false && <span className="t2" key={n}>{t}</span>)}</span>
-      <span className="v" style={faint ? { opacity: 0.5 } : undefined}>{value}{sub !== undefined && <small>{sub}</small>}</span></div>
+    <div className={'ctl held' + (act ? ' acts-on' : '')}><span><span className="t1">{name}</span>{notes.map((t, n) => t !== null && t !== '' && t !== false && <span className="t2" key={n}>{t}</span>)}</span>
+      <span className="v" style={faint ? { opacity: 0.5 } : undefined}>{value}{sub !== undefined && <small>{sub}</small>}</span>{act}</div>
   );
 }
 /** The sub-tabs of a tab. Those in `off` are still to come. */

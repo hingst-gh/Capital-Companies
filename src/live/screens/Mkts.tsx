@@ -1,5 +1,5 @@
-/** MKTS: prices, cities, the other companies and freight, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
-import { useState } from 'react';
+/** MKTS: prices, cities, the other companies and freight, with the lanes, ports and airfields a carrier can build. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
+import { Fragment, useState } from 'react';
 import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn } from '../catalog.ts';
 import type { Client } from '../client.ts';
 import { clean, money, one, pct, price, short } from '../format.ts';
@@ -10,6 +10,9 @@ import { Kpi, Panel, Sec } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
 import { Grade, NONE, WithCompany, notYet, sharePoints, shortIndustry } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
+import { BuildTimer, FinishWindow } from './Quickstart.tsx';
+import type { Goal } from './Quickstart.tsx';
+import { CloseLaneWindow, CloseTerminalWindow, LaneWindow, TerminalWindow, ownLane } from './freightWindows.tsx';
 
 const TABS = ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const;
 type Tab = (typeof TABS)[number];
@@ -187,17 +190,19 @@ function Rivals({ v, open }: { v: PlayerView; open: OpenCompany }) {
 // --- freight --------------------------------------------------------------------------------
 type Route = PlayerView['freight']['routes'][number];
 const KINDS = [['port', 'Port'], ['airport', 'Airfield']] as const, MODE = { sea: 'Sea', air: 'Air' } as const;
-export function Freight({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
+type Work = { on: 'lane'; mode: 'sea' | 'air'; a: number; b: number } | { on: 'closeLane'; id: number } | { on: 'terminal' | 'closeTerminal'; kind: 'port' | 'airport'; city: number };
+export function Freight({ v, open, first = null, work = null }: { v: PlayerView; open: OpenCompany; first?: string | null; /** The window that is open. */ work?: Work | null }) {
+  const [doing, setDoing] = useState(work), [finishing, finish] = useState<Goal | null>(null), shut = () => setDoing(null), lane = doing?.on === 'closeLane' ? v.me.freight.lanes.find((l) => l.id === doing.id) : undefined, place = doing?.on === 'closeTerminal' ? v.me.freight.terminals.find((t) => t.kind === doing.kind && t.city === doing.city) : undefined;
   const [sel, setSel] = useState(first), { index, publicPrice, lastWeek: w, routes, lanes } = v.freight, { carrier, lanes: ours, terminals } = v.me.freight;
-  const name = (id: number): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`, coast = (id: number): boolean => !!v.cities.find((c) => c.id === id)?.coastal, key = (r: Route): string => `${r.a}:${r.b}`;
+  const name = (id: number): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`, coast = (id: number): boolean => !!v.cities.find((c) => c.id === id)?.coastal, key = (r: { a: number; b: number }): string => `${r.a}:${r.b}`;
   const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, premium = rules()?.freight.publicPremium, chosen = routes.find((r) => key(r) === sel);
   const cell = (r: Route, mode: 'sea' | 'air'): Cell => {
     const q = r[mode];
     if ('refusal' in q) return { text: mode === 'sea' && !(coast(r.a) && coast(r.b)) ? 'inland' : fit('too short', 8), tone: 'muted' };
     return q.room > 0 ? { text: pct(Math.min(1, q.room / Math.max(1, q.traffic)), 0), sub: 'served' } : { text: 'none' };
   };
-  return (
-    <Screen chosen={sel} dock={chosen && <RoutePanel r={chosen} title={`${name(chosen.a)} – ${name(chosen.b)}`} onClose={() => setSel(null)} />}>
+  return (<>
+    <Screen chosen={sel} dock={chosen && <RoutePanel v={v} r={chosen} title={`${name(chosen.a)} – ${name(chosen.b)}`} onClose={() => setSel(null)} act={setDoing} />}>
       <Sec title="Freight" right={w ? `price level ${index === null ? 'n/a' : index.toFixed(2)} × base` : 'starts next week'} />
       {w && (
         <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
@@ -230,18 +235,19 @@ export function Freight({ v, open, first = null }: { v: PlayerView; open: OpenCo
       <Sec title="Our ports and airfields" right={terminals.length ? String(terminals.length) : 'none'} />
       {terminals.length > 0 && <Table cols={[['Terminal', 42], ['Crew', 22], ['Use', 14], ['Week', 22]]}>
         {terminals.map((t) => {
-          const x = t.lastWeek, net = x ? x.fee - x.upkeep - x.wages - x.depreciation - x.propertyTax - x.rent : 0;
-          return <Row key={t.id} head={{ text: `${t.kind === 'port' ? 'Port' : 'Airfield'}, ${name(t.city)}`, sub: `level ${t.level}${t.adding ? ` · +${t.adding.levels} in ${t.adding.ticksLeft} wk` : ''}` }}
-            cells={[`${one(t.staff)} of ${t.crew ?? 'n/a'}`, t.level > 0 ? pct((x?.fee ?? 0) / Math.max(1, (t.room ?? 0) * (index ?? 1)), 0) : '–', x ? { text: money(net), tone: net < 0 ? 'bad' : 'good' } : NONE]} />;
+          const label = `${t.kind === 'port' ? 'Port' : 'Airfield'}, ${name(t.city)}`, x = t.lastWeek, net = x ? x.fee - x.upkeep - x.wages - x.depreciation - x.propertyTax - x.rent : 0;
+          return <Fragment key={t.id}><Row tap={() => setDoing({ on: 'terminal', kind: t.kind, city: t.city })} head={{ text: label, sub: `level ${t.level}${t.adding ? ` · +${t.adding.levels} in ${t.adding.ticksLeft} wk` : ''}` }}
+            cells={[`${one(t.staff)} of ${t.crew ?? 'n/a'}`, t.level > 0 ? pct((x?.fee ?? 0) / Math.max(1, (t.room ?? 0) * (index ?? 1)), 0) : '–', x ? { text: money(net), tone: net < 0 ? 'bad' : 'good' } : NONE]} />
+            {t.adding && t.adding.ticksLeft > 0 && <tr className="under"><td colSpan={4} style={{ paddingTop: 8 }}><BuildTimer v={v} goal={{ kind: 'terminal', id: t.id, feature: null, name: label }} left={t.adding.ticksLeft} word="Opens" total={rules()?.buildings.buildWeeks} finish={finish} /></td></tr>}</Fragment>;
         })}
       </Table>}
       <p className="sub pad" style={{ margin: 0 }}>Ports load sea freight and airfields load air freight, for a fee. Companies' own work first; the city's takes what is left, up to its room. When all are full, the rest goes by truck.</p>
-      <Table cols={[['City', 30], ["City's room", 35], ["Companies'", 35]]}>
+      <Table cols={[['City', 27], ["City's room", 26], ["Companies'", 26], ['', 21]]}>
         {v.cities.flatMap((c) => KINDS.flatMap(([kind, label]) => {
           const u = c.terminals[kind];
           if (!u?.cityRoom) return [];
           const full = part(u.cityUsed, u.cityRoom);
-          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE]} />];
+          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${terminals.some((t) => t.kind === kind && t.city === c.id) ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{terminals.some((t) => t.kind === kind && t.city === c.id) ? 'OURS' : 'QUOTE'}</button> }]} />];
         }))}
       </Table>
 
@@ -249,19 +255,26 @@ export function Freight({ v, open, first = null }: { v: PlayerView; open: OpenCo
       {lanes.length ? <Table cols={[['Lane', 52], ['Room/wk', 22], ['Fees last wk', 26]]}>
         {lanes.map((l) => {
           const mine = l.owner?.id === v.me.company.id, fees = ours.find((x) => x.id === l.id)?.fees ?? 0;
-          return <Row key={l.id} tap={l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'no owner'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
+          return <Row key={l.id} tap={mine ? () => setSel(key(l)) : l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'no owner'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
         })}
       </Table> : <p className="sub pad" style={{ margin: 0 }}>No carrier has opened a sea or air lane yet, so everything moves by truck.</p>}
     </Screen>
-  );
+    {doing?.on === 'lane' && <LaneWindow v={v} mode={doing.mode} a={doing.a} b={doing.b} onClose={shut} />}
+    {lane && <CloseLaneWindow v={v} lane={lane} onClose={shut} />}
+    {doing?.on === 'terminal' && <TerminalWindow v={v} kind={doing.kind} city={doing.city} onClose={shut} close={() => setDoing({ on: 'closeTerminal', kind: doing.kind, city: doing.city })} />}
+    {place && <CloseTerminalWindow v={v} terminal={place} onClose={shut} />}
+    {finishing && <FinishWindow goal={finishing} onClose={() => finish(null)} />}
+  </>);
 }
 /** The part of a lane's fees that goes on running it. */
 const running = (mode: 'sea' | 'air'): string => { const part = rules()?.freight.lanes.find((l) => l.mode === mode)?.runningShare; return part === undefined ? '' : ` ${clean(pct(part))} of a lane's fees go on running it.`; };
-function RoutePanel({ r, title, onClose }: { r: Route; title: string; onClose: () => void }) {
+function RoutePanel({ v, r, title, onClose, act }: { v: PlayerView; r: Route; title: string; onClose: () => void; act: (w: Work) => void }) {
+  // A lane needs a working depot of ours at one of its ends.
+  const depot = v.me.facilities.some((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused && (f.city === r.a || f.city === r.b));
   return (
     <Panel title={title} onClose={onClose}>
       {(['sea', 'air'] as const).map((mode) => {
-        const q = r[mode];
+        const q = r[mode], own = ownLane(v, mode, r.a, r.b);
         return (
           <section key={mode} aria-label={`${MODE[mode]} lane`}>
             <Kv label={<b>{MODE[mode]} lane</b>}>{r.km === null ? '' : `${whole(r.km)} km`}</Kv>
@@ -272,6 +285,8 @@ function RoutePanel({ r, title, onClose }: { r: Route; title: string; onClose: (
               <Kv label="One level carries">{usd(q.capacity)} a week</Kv>
               <Kv label="One level costs">{usd(q.cost)}</Kv>
               <p className="sub" style={{ margin: '6px 0 10px' }}>{mode === 'sea' ? 'Sea is cheap per km with heavy port handling, so it pays on long hauls and for bulk goods.' : 'Air charges by size alone, so it pays for small goods and not for bulk.'}{running(mode)}</p>
+              {!depot && !own && <p className="amber" style={{ margin: '0 0 8px' }}>It takes a working {buildingName('M28')} of ours in one of the two cities.</p>}
+              <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}><button className="btn pri" style={{ flex: 1 }} disabled={!depot} onClick={() => act({ on: 'lane', mode, a: r.a, b: r.b })}>{own ? '+ ADD A LEVEL' : `OPEN ${mode.toUpperCase()} LANE`} · {usd(q.cost)}</button>{own && <button className="btn" onClick={() => act({ on: 'closeLane', id: own.id })}>CLOSE</button>}</div>
             </>}
           </section>
         );

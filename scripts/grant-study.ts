@@ -1,5 +1,5 @@
 /**
- * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [cap]
+ * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [cap] [reinvest] [buyin] [unpaid]
  * A report only: it changes no rule. A is the player who resets, B the friend (or second account) who receives. Both start as anyone who joins does, unless a part says otherwise (money or a listing set up by hand),
  * and everything they do goes through the orders a player can send. Wealth is the founder's money, holdings and company at book value, taxes owed taken off (`founderNetWorth`).
  */
@@ -250,4 +250,81 @@ if (wanted('cap')) {
   }
   const gain = wealth(a, b) - wealth(idle.a, idle.b);
   console.log(`  grants ${paid.filter((g) => g.n >= 1_000_00).map((g) => `${usd(g.n)} at tick ${g.tick}`).join(', ')}; pair gains ${usd(gain)} in ${weeks} ticks (without the rule about ${usd(0.75 * START * weeks)})`);
+}
+
+/** The founder's cash goes into shares of computer-run companies, and bonds if `bonds`. Returns what was spent. */
+function hide(c: GameState, bonds = false): number {
+  const had = c.personal.cash;
+  for (const v of E.shareBoard(c).filter((x) => x.capRoom !== null)) for (let n = v.roomToBuy; n > 1000; n = Math.floor(n / 2)) if (tryOrder(c, 'buyShares', { key: v.key, n }) === null) break;
+  if (bonds) for (const b of E.bondBoard(c)) for (let n = 1e10; n >= F.bondLot; n = Math.floor(n / 2 / F.bondLot) * F.bondLot) if (tryOrder(c, 'buyBond', { id: b.id, face: n }) === null) break;
+  return had - c.personal.cash;
+}
+function cashOut(c: GameState): void {
+  for (const h of E.portfolioView(c).shares) for (let left = h.mine; left > 0;) { let n = left; while (n > 0 && tryOrder(c, 'sellShares', { key: h.key, n }) !== null) n = Math.floor(n / 2); if (!n) break; left -= n; }
+}
+/** Gives the company this much cash, by hand. */
+const endow = (c: GameState, cash: number): void => E.post(c.ledger, { cash: cash - c.ledger.cash, paidIn: c.ledger.cash - cash }, c.cf, 'financing');
+const taxOwed = (c: GameState): number => -(c.ledger.taxesPayable + c.ledger.taxesDuePriorYear + c.ledger.taxLoan);
+
+if (wanted('reinvest')) {
+  console.log('\n== reinvest: does the entry tax take what the exit tax missed?');
+  for (const rich of [5_000_000_00, 20_000_000_00]) {
+    const make = (): ReturnType<typeof pair> => { const w = pair(); allIn(w.a); endow(w.a, rich); return w; };
+    const h = make(); order(h.a, 'resetCompany', { injection: 1e12 });
+    const honest = h.a.founder!.resets[0].tax + (h.a.founder!.run.entryTaxPaid ?? 0);
+    console.log(`  ${usd(rich)}, honest: exit and entry tax ${usd(honest)}, in the new company ${usd(h.a.ledger.cash)}; a second reset right after costs ${usd(E.resetPreview(h.a).tax)} more`);
+    const w = make(), { s, a } = w; order(a, 'payDividend', { amount: a.ledger.cash });
+    let weeks = 0; for (; a.personal.cash > START && weeks < 30; weeks++) { hide(a, true); if (a.personal.cash > START) week(s); }
+    const left = a.personal.cash, worth = E.portfolioWorth(a);
+    order(a, 'resetCompany', { injection: 0 }); const exit = a.founder!.resets.at(-1)!.tax; week(s);
+    console.log(`    trick: ${weeks} weeks of buying, ${usd(left)} still cash, securities worth ${usd(worth)}; exit tax ${usd(exit)}`);
+    const split = structuredClone(E.packState(s)) as GameState; E.linkRealm(split); const a2 = E.humansOf(split)[0];
+    for (let i = 0; i < 40 && E.portfolioView(a).shares.length; i++) { cashOut(a); if (E.portfolioView(a).shares.length) week(s); }
+    for (const b of E.portfolioView(a).bonds) tryOrder(a, 'sellBond', { id: b.id, face: b.mine });
+    const cash = a.personal.cash; allIn(a); const entry = a.founder!.run.entryTaxPaid ?? 0;
+    console.log(`    sold for ${usd(cash)} and put in: entry tax ${usd(entry)}, in the new company ${usd(a.ledger.cash)}; total tax ${usd(exit + entry)}; a second reset right after costs ${usd(E.resetPreview(a).tax)} more`);
+    // The same in 200 small deposits, and what a year in securities brings.
+    let in2 = 0; cashOut(a2); const all = a2.personal.cash; for (let i = 0; i < 200; i++) { const n = i < 199 ? Math.floor(all / 200) : a2.personal.cash; order(a2, 'inject', { amount: n }); in2 += n; }
+    console.log(`    in 200 deposits of ${usd(in2)}: entry tax ${usd(a2.founder!.run.entryTaxPaid ?? 0)}`);
+  }
+  for (const wait of [0, 240, 480]) { // a young world's share prices are still finding their level
+    const { s, a } = pair(); week(s, wait); allIn(a); endow(a, 5_000_000_00); order(a, 'payDividend', { amount: a.ledger.cash }); hide(a);
+    order(a, 'resetCompany', { injection: 0 }); week(s); const out: string[] = [], dividends = a.personal.cash, tick = s.tick;
+    for (let m = 0; m < 2; m++) { out.push(usd(wealth(a))); week(s, MONTH); }
+    console.log(`  $5,000,000 kept in shares from tick ${tick}, every thirty real days: ${[...out, usd(wealth(a))].join(' -> ')}, of it dividends in cash ${usd(a.personal.cash - dividends)}`);
+  }
+}
+
+if (wanted('buyin')) {
+  console.log('\n== buyin: personal money buys just over half of another player\'s public company, which then merges into the buyer\'s (listing set up by hand)');
+  const { s, a, b } = pair(); allIn(a); allIn(b); endow(b, 5_000_000_00); endow(a, 5_000_000_00);
+  const x = E.listingOf(b)!, shares = 500_000 * SHARE, pool = Math.floor(shares * 0.6);
+  Object.assign(x, { public: true, shares, held: { founder: shares - pool, pool, personal: 0 }, poolCost: 0 }); E.reprice(b, x);
+  a.personal.cash += 5_000_000_00; week(s);
+  const before = a.personal.cash, due = (n: number): number => E.entryTax(a, n), gov = E.worldOf(s).gov!.taxesReceived;
+  for (let i = 0; i < 12 && !s.capital!.takeovers?.length; i++) { const r = tryOrder(a, 'buyShares', { key: E.keyOf(b), n: E.shareView(a, E.keyOf(b))!.roomToBuy, confirmTakeover: true, credit: 1e12 }); if (r) { console.log(`  refused: ${r}`); break; } if (!s.capital!.takeovers?.length) week(s); }
+  const spent = before - a.personal.cash, own = E.listingOf(a)!;
+  console.log(`  A spent ${usd(spent)} of personal money; A's company now has ${usd(a.ledger.cash)} in cash and debt ${usd(-a.ledger.revolver - a.ledger.acquisitionLoan)}, and A owns ${((100 * own.held.founder) / own.shares).toFixed(0)}% of it; entry tax paid ${usd(a.founder!.run.entryTaxPaid ?? 0)}, taxes received ${usd(E.worldOf(s).gov!.taxesReceived - gov)}; putting the same money in would have cost ${usd(due(spent))}`);
+}
+
+if (wanted('unpaid')) {
+  console.log('\n== unpaid: company tax at a reset. A company with $100,000 of taxable profit a week, booked by hand');
+  const earn = (c: GameState, n: number): void => { for (let i = 0; i < n; i++) { E.post(c.ledger, { cash: 100_000_00, revenue: -100_000_00 }, c.cf, 'operating'); c.tax.ytdPretax += 100_000_00; week(E.worldOf(c) as GameState); } };
+  for (const [what, n] of [['just before the year ends', 42], ['in the last week of grace', 54], ['a year later, with a tax loan', 90]] as const) {
+    const out: string[] = [];
+    for (const how of ['tax paid first by the reset', 'dividend, shares, reset', 'dividend less the tax owed, shares, reset'] as const) {
+      const { s, a } = pair(); allIn(a); week(s); earn(a, n);
+      const owed = taxOwed(a), got = E.worldOf(s).gov!.taxesReceived, tick = s.tick;
+      if (how !== 'tax paid first by the reset') { order(a, 'payDividend', { amount: a.ledger.cash - (how.includes('less') ? owed : 0) }); week(s); hide(a); }
+      const p = E.resetPreview(a); order(a, 'resetCompany', { injection: 0 });
+      out.push(`    ${how}: tick ${tick}, owed ${usd(owed)}, exit tax ${usd(p.tax)}, written off ${usd(p.shortfall)}, government got ${usd(E.worldOf(s).gov!.taxesReceived - got)}, founder's wealth ${usd(a.personal.cash + E.portfolioWorth(a))} and grant ${usd(a.founder!.run.grant ?? 0)}`);
+    }
+    console.log(`  ${what}:\n${out.join('\n')}`);
+  }
+  const { s, a, b } = pair(); allIn(a); allIn(b); order(b, 'buyPlot', { city: 0, district: 'outskirts', units: LAND.minUnits });
+  const p = b.plots!.at(-1)!; order(b, 'askForPlot', { id: p.id, price: START }); order(b, 'payDividend', { amount: b.ledger.cash }); const start = wealth(a, b); week(s); hide(b);
+  order(a, 'buyOffer', { id: String(p.offerId) }); order(a, 'resetCompany');
+  console.log(`  a land gain of ${usd(START)} and a reset in the same week: taxable profit ${usd(b.tax.ytdPretax)}, tax on the books ${usd(taxOwed(b))}`);
+  order(b, 'resetCompany', { injection: 0 }); week(s);
+  console.log(`    after B's reset: exit tax ${usd(b.founder!.resets.at(-1)!.tax)}, tax owed ${usd(taxOwed(b))}; pair gains ${usd(wealth(a, b) - start)}`);
 }

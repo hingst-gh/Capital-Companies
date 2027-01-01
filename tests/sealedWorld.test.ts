@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { recallWipes } from '../src/db/accounts.ts';
+import { recallAccounts } from '../src/db/accounts.ts';
 import { pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
@@ -231,7 +231,7 @@ describe('in the database', () => {
       for (const [id, v] of await versions()) expect([id, v - old.get(id)!]).toEqual([id, changed.has(id) ? 1 : 0]);
       if (i % 10 === 0) {
         const a = await db.tx((q) => readKept(q, 2, reader)), b = await db.tx((q) => readWorld(q, 2));
-        await recallWipes(db, 2, a.state); await recallWipes(db, 2, b.state);
+        await recallAccounts(db, 2, a.state); await recallAccounts(db, 2, b.state);
         expect(packed(a.state)).toBe(packed(b.state));
         expect(a.saved).toEqual(b.saved);
       }

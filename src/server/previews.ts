@@ -16,7 +16,7 @@ import type { GameState } from '../engine/index.ts';
 import { badChoice, badCents, badCity, badCredit, badNumber, badProduct, badTenure } from '../engine/validate.ts';
 import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
-import { argList, carryOut } from './orders/registry.ts';
+import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick } from './views/plain.ts';
@@ -33,6 +33,8 @@ export interface PreviewType {
   /** Checks on single arguments that the engine's preview would take on trust. One that is left out passes. */
   checks?: Readonly<Record<string, Check>>;
   refers?: OrderType['refers'];
+  /** The orders that may not be waiting, as on the order it is for. */
+  notAfter?: OrderType['notAfter'];
 }
 type Run = PreviewType['run'];
 type Typed<F extends Run, A extends Arg[]> = PreviewType & { sent?: ArgsOf<F, A>; gives?: ReturnType<F> };
@@ -263,7 +265,7 @@ function wipe(c: GameState) {
     ...pick(v, 'refusal', 'wait', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
     /** Weeks there have to be from one wipe to the next. `wait` is how many are left of them. */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
-    education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), reserve: reserveView(v.reserve),
+    education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), /** The part of that start which comes from the government. */ grant: num(v.grant), reserve: reserveView(v.reserve),
   };
 }
 
@@ -300,7 +302,7 @@ const PREVIEW_LIST = {
   bondOrder: checked({ face: badCents, side }, published(bondOrder, 'id', 'face', 'side')),
   finishNow: published(finishNowView),
   sourceNow: published(sourceNow, ['credit?']),
-  reset: checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])),
+  reset: { ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter },
   course: checked({ domain: badChoice(Object.keys(E.INDUSTRY_NAMES)), level: badNumber }, staged(course, 'domain', 'level?')),
   wipe: staged(wipe),
 } satisfies Record<string, PreviewType>;

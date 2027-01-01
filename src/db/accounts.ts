@@ -1,4 +1,6 @@
 /** The people who sign in, and which company each of them plays. */
+import { reserveMoved } from '../engine/grants.ts';
+import type { GrantRecord } from '../engine/grants.ts';
 import { humansOf } from '../engine/realm.ts';
 import type { GameState } from '../engine/state.ts';
 import type { Db, Queryable } from './client.ts';
@@ -67,13 +69,38 @@ export async function linkFounder(q: Queryable, worldId: number, w: WaitingJoin,
     [w.accountId, worldId, founder.id, at, founder.welcomeUntil, w.askedAt, tick]);
 }
 /**
- * Puts each player's record of wipes into the world as the accounts have it. The engine counts its limit from there, so what a world holds
- * from elsewhere does not matter.
+ * Puts what belongs to each player's account into the world as the accounts have it: the wipes, and what was drawn from the grant reserve. The
+ * engine counts its limits from there, so what a world holds from elsewhere does not matter. Only where no reserve is written down for the
+ * account does the world's own record stay. For everybody who reads a world to show it or to change it (`keepReserves` is the way back). A
+ * company whose record is right already is not touched.
  */
-export async function recallWipes(q: Queryable, worldId: number, state: GameState): Promise<void> {
-  const rows = await q.query<{ founderId: string; wipes: number; tick: number | null }>('select founder_id as "founderId", wipe_count as wipes, last_wipe_tick as tick from game.accounts where world_id = $1 and founder_id is not null', [worldId]);
+export async function recallAccounts(q: Queryable, worldId: number, state: GameState): Promise<void> {
+  const rows = await q.query<{ founderId: string; wipes: number; tick: number | null; reserve: GrantRecord | null }>(
+    'select founder_id as "founderId", wipe_count as wipes, last_wipe_tick as tick, grant_reserve as reserve from game.accounts where world_id = $1 and founder_id is not null', [worldId]);
   const by = new Map(rows.map((r) => [r.founderId, r]));
-  for (const c of humansOf(state)) { const r = by.get(c.founder!.id); if (r) c.account = { wipes: r.wipes, ...(r.tick === null ? {} : { lastWipeTick: r.tick }) }; }
+  for (const c of humansOf(state)) {
+    const r = by.get(c.founder!.id);
+    if (!r) continue;
+    const grants = r.reserve ? recordOf(r.reserve) : c.account?.grants;
+    const account = { wipes: r.wipes, ...(r.tick === null ? {} : { lastWipeTick: r.tick }), ...(grants ? { grants } : {}) };
+    if (JSON.stringify(c.account ?? { wipes: 0 }) !== JSON.stringify(account)) c.account = account;
+  }
+}
+/** The database gives the fields back in an order of its own, and the same world has to give the same bytes. */
+const recordOf = ({ missing, recent, tick }: GrantRecord): GrantRecord => ({ missing, recent, tick });
+/** Writes down what was drawn from the grant reserves of these founders, who stand as `recallAccounts` and the engine left them. Nothing when a reserve is full. */
+export async function keepReserves(q: Queryable, worldId: number, companies: GameState[]): Promise<void> {
+  if (!companies.length) return;
+  await q.query(
+    `update game.accounts a set grant_reserve = r.reserve::jsonb from unnest($2::text[], $3::text[]) as r (id, reserve)
+     where a.world_id = $1 and a.founder_id = r.id and a.grant_reserve is distinct from r.reserve::jsonb`,
+    [worldId, companies.map((c) => c.founder!.id), companies.map((c) => (c.account?.grants ? JSON.stringify(recordOf(c.account.grants)) : null))]);
+}
+/** When a world goes to another tick: what each reserve has got back until `from` stays, and goes on coming back from `to`. For who plays in this world, and who plays in none and may come back to it. */
+export async function moveReserves(q: Queryable, worldId: number, from: number, to: number): Promise<void> {
+  const rows = await q.query<{ id: string; reserve: GrantRecord }>('select id, grant_reserve as reserve from game.accounts where grant_reserve is not null and (world_id = $1 or world_id is null) order by id for update', [worldId]);
+  const moved = rows.map((r) => reserveMoved(r.reserve, from, to));
+  await q.query('update game.accounts a set grant_reserve = r.reserve::jsonb from unnest($1::uuid[], $2::text[]) as r (id, reserve) where a.id = r.id', [rows.map((r) => r.id), moved.map((m) => m && JSON.stringify(m))]);
 }
 /** For development: gives every founder without an account one, and lists the accounts of a world. */
 export function accountsForFounders(db: Db, worldId: number): Promise<{ id: string; companyId: string }[]> {

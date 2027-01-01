@@ -13,7 +13,7 @@ import type { GameState } from '../src/engine/index.ts';
 import { handleOf } from '../src/server/orders/handles.ts';
 import { applyOrder, argList, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
-import { fresh, named, NOT_ORDERS, ORDERS } from './orderCases.ts';
+import { fresh, named, NOT_AFTER, NOT_ORDERS, ORDERS } from './orderCases.ts';
 
 /** What the engine's functions take that no player may send. */
 const ENGINE_ONLY: Record<string, string[]> = { callBond: ['realm'], sellHeldBond: ['realm'], buyback: ['owner'] };
@@ -103,6 +103,19 @@ const count = async (): Promise<number> => (await db.query<{ n: number }>('selec
 
 describe('sending an order', () => {
   beforeEach(newWorld);
+  it.each(NOT_AFTER)('refuses $order while $waits waits, until that is taken back or dealt with', async ({ order: name, waits, says }) => {
+    const args = (n: string) => named(ORDER_TYPES[n], [ORDERS[n]].flat()[0].args(game)), first = order(waits, args(waits)), had = taken(await submitOrder(db, first, BEFORE));
+    for (const sent of [args(name), {}]) expect(await submitOrder(db, order(name, sent), BEFORE)).toEqual({ ok: false, code: 'order_refused', error: says });
+    // While the week is being resolved it would be for the next one, and the player has not seen the new company yet.
+    expect(await submitOrder(db, order(name, {}), LATE)).toEqual({ ok: false, code: 'order_refused', error: says });
+    expect(await count()).toBe(1);
+    expect(taken(await submitOrder(db, first, BEFORE))).toEqual(had); // the same one sent twice is no second one
+    taken(await cancelOrder(db, { worldId: 1, founderId: founder, seq: had.seq }, BEFORE));
+    const again = await send(name, {});
+    await db.query(`update game.orders set status = 'applied', applied_tick = 1 where seq = $1`, [again.seq]);
+    await send(name, {}, LATE);
+    expect(Object.values(ORDER_TYPES).flatMap((t) => Object.keys(t.notAfter ?? {}))).toHaveLength(NOT_AFTER.length);
+  });
   it('stores it for the open week with only the arguments it takes', async () => {
     const o = order('build', { recipe: 'F18', city: 0, tenure: 'rent', forced: true });
     expect(taken(await submitOrder(db, o, BEFORE))).toEqual({

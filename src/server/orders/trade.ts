@@ -1,4 +1,5 @@
 /** The orders the registry marks `immediate`, which happen at once: the founder's own trades, Source Now and Finish now. */
+import { recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { admitOrder, madeBefore, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
 import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';
@@ -54,6 +55,7 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
     if (typeof week !== 'number') return week;
 
     const { state, saved, parts } = await readKept(q, o.worldId, kept), company = companyById(state, o.companyId);
+    await recallAccounts(q, o.worldId, state); // shares bought can close a takeover, and then the founder who sold starts again
     if (!company || company.ai) return refuse('not_your_company', 'This is not your company');
     // The player has rejoined, or the order would not have come this far. What happens at once cannot wait, so it is for when the company goes on.
     if (company.frozen) return refuse('frozen', 'The company goes on with the new week. This can be done after that');

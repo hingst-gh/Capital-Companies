@@ -298,6 +298,8 @@ export interface WipePreview {
   resets: number; history: number;
   /** What the new founder starts with: cash in the company and in their own pocket, and the ticks of their first days. */
   start: { company: number; personal: number; welcome: number };
+  /** What the government gives toward that, in cents: what the founder's own money does not cover. */
+  grant: number;
   /** The player's grant reserve, which gives what their own money does not cover of the start. */
   reserve: GrantReserveView;
 }
@@ -315,7 +317,7 @@ export function wipePreview(s: GameState): WipePreview {
     skills: { ...fo.skills }, speed: { ...fo.speed }, expertise: { ...fo.expertise }, education: structuredClone(fo.education ?? {}), ...(fo.study ? { study: { ...fo.study } } : {}), clearances: [...(fo.clearances ?? [])],
     resets: fo.resets.length, history: s.history.length,
     start: { company: then.ledger.cash, personal: then.personal.cash, welcome: K.welcomeTicks },
-    reserve: reserveChange(s, then),
+    grant: s.ai ? 0 : then.ledger.cash + then.personal.cash - Math.min(Math.max(0, discarded), K.startingPersonalCash), reserve: reserveChange(s, then),
   };
 }
 /**

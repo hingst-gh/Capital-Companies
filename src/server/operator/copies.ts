@@ -1,6 +1,7 @@
 /** Whole worlds kept in the database (`game.world_copies`), and putting one back. Nothing here looks at who signs in, or how. */
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { keepReserves, moveReserves, recallAccounts } from '../../db/accounts.ts';
 import type { Queryable } from '../../db/client.ts';
 import { dropRecords } from '../../db/records.ts';
 import { fromRows, readWorld, writeWorld } from '../../db/worldRows.ts';
@@ -34,7 +35,7 @@ const COLUMNS = {
   },
   /** Only what ties an account to this world. An account is known by its id alone. */
   accounts: {
-    id: 'uuid', founder_id: 'text', joined_at: 'timestamptz', welcome_until: 'int', wipe_count: 'int', last_wipe_at: 'timestamptz', last_wipe_tick: 'int', boost_used: 'json',
+    id: 'uuid', founder_id: 'text', joined_at: 'timestamptz', welcome_until: 'int', wipe_count: 'int', last_wipe_at: 'timestamptz', last_wipe_tick: 'int', boost_used: 'json', grant_reserve: 'jsonb',
     last_seen_at: 'timestamptz', last_seen_tick: 'int', away: 'boolean', join_name: 'text', join_asked_at: 'timestamptz',
   },
 } as const;
@@ -118,7 +119,17 @@ export async function lookAtCopy(q: Queryable, worldId: number, name: string): P
   return { ties: await tiesOf(q, worldId, p), companies: active.length, players: active.filter((c) => c.kind === 'human').length, waitingOrders: p.orders.filter((o) => o.status === 'queued').length };
 }
 
-/** Ties nobody to this world any more: each account is as one that has just been made, and its player sees the join page. With `waiting: 'keep'`, those who wait for a company go on waiting. */
+/**
+ * Before players are taken out of a world: writes down for each account what is drawn from its grant reserve, as the world and the accounts have it
+ * together. An account keeps that wherever it plays next. With `to`, the world is about to go to that tick, and the reserves go with it.
+ */
+export async function carryReserves(q: Queryable, worldId: number, to?: number): Promise<void> {
+  const { state } = await readWorld(q, worldId);
+  await recallAccounts(q, worldId, state);
+  await keepReserves(q, worldId, humansOf(state));
+  if (to !== undefined && to !== state.tick) await moveReserves(q, worldId, state.tick, to);
+}
+/** Ties nobody to this world any more: each account is as one that has just been made, and its player sees the join page. Only its grant reserve stays as it is (`carryReserves` comes first). With `waiting: 'keep'`, those who wait for a company go on waiting. */
 export async function detachPlayers(q: Queryable, worldId: number, waiting: 'keep' | 'drop'): Promise<void> {
   await q.query(
     `update game.accounts set world_id = null, founder_id = null, joined_at = null, welcome_until = null, boost_used = '{}', wipe_count = 0, last_wipe_at = null, last_wipe_tick = null,
@@ -143,6 +154,7 @@ export async function openWeek(q: Queryable, worldId: number, number: number, ti
 /** Puts a copy in the place of the world. `keep` gives today's accounts the companies they had in it; otherwise everybody goes to the join page and orders that wait are cancelled. */
 export async function restoreCopy(q: Queryable, worldId: number, name: string, players: 'keep' | 'detach', at: Date): Promise<Ties> {
   const p = await unpack(q, worldId, name), info = (await copyInfo(q, worldId, name))!, ties = await tiesOf(q, worldId, p), times = await openTimes(q, worldId, at);
+  await carryReserves(q, worldId, p.world.tick);
   await detachPlayers(q, worldId, 'drop');
   // The files of the weeks that are played again are written over, so what was known of them goes too; those of earlier weeks stay.
   const version = await clearWorld(q, worldId);
@@ -154,14 +166,14 @@ export async function restoreCopy(q: Queryable, worldId: number, name: string, p
   if (p.rebalance) await startRebalance(q, worldId, p.rebalance.plan, p.rebalance.weeks, p.rebalance.done);
   if (players === 'keep') {
     const kept = new Set([...ties.back, ...ties.waiting]), rows = p.accounts.filter((a) => kept.has(a.id as string)), cols = Object.entries(COLUMNS.accounts).filter(([c]) => c !== 'id');
-    // When somebody was last here is true whatever the world is. The week they were last here is one of this world.
-    for (const a of rows) await q.query(
-      `update game.accounts set world_id = $2, ${cols.map(([c, type], i) => `${c} = ${c === 'last_seen_at' ? `greatest(last_seen_at, $${i + 3}::text::${type})` : `$${i + 3}::text::${type}`}`).join(', ')} where id = $1::uuid`,
-      [a.id, worldId, ...cols.map(([c]) => a[c])]);
+    // A copy from before there was a column leaves what the account has now. When somebody was last here is true whatever the world is. The week they were last here is one of this world.
+    for (const a of rows) { const had = cols.filter(([c]) => a[c] !== undefined); await q.query(
+      `update game.accounts set world_id = $2, ${had.map(([c, type], i) => `${c} = ${c === 'last_seen_at' ? `greatest(last_seen_at, $${i + 3}::text::${type})` : `$${i + 3}::text::${type}`}`).join(', ')} where id = $1::uuid`,
+      [a.id, worldId, ...had.map(([c]) => a[c])]); }
   }
   // An older save is brought up to date here, and written so.
   const { state, saved } = await readWorld(q, worldId);
-  if (p.world.schema !== SAVE_SCHEMA) await writeWorld(q, state, saved);
+  if (p.world.schema !== SAVE_SCHEMA) { await recallAccounts(q, worldId, state); await writeWorld(q, state, saved); }
   else if (worldHash(state) !== info.worldHash) throw new Error(`The copy ${name} gives another world than the one it was made of`);
   if (players === 'keep' && ties.back.some((id) => !humansOf(state).some((c) => c.founder!.id === p.accounts.find((a) => a.id === id)!.founder_id))) throw new Error('An account would play a company that is not there');
   return ties;

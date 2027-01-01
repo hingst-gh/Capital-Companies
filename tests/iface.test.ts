@@ -271,6 +271,8 @@ describe('a setting given again', () => {
     expect(key('configure', { id: 1, staffPct: 90 })).toBe(key('configure', { id: 1, staffPct: 80 }));
     expect(key('configure', { id: 1, staffPct: 90 })).not.toBe(key('configure', { id: 1, paused: true })); // both hold
     expect(key('configure', { id: 1, staffPct: 90 })).not.toBe(key('configure', { id: 2, staffPct: 90 }));
+    expect(key('setAutoCredit', { cents: 5 })).toBe(key('setAutoCredit', { cents: null }));
+    expect(key('prospect', { id: 1, auto: true, credit: 5 })).toBe(key('prospect', { id: 1, auto: false }));
     // What does something, rather than set something, is done as often as it is asked for.
     const acts = Object.entries(ORDERS).filter(([name, o]) => key(name, plain(named(ORDER_TYPES[name], [o].flat()[0].args(fresh([o].flat()[0])))) as Args) === null).map(([name]) => name).sort();
     expect(acts).toEqual([

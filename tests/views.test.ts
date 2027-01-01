@@ -106,7 +106,7 @@ describe('what is private about another company', () => {
     // A second person plays too. Each looks and each is looked at, with shares and bonds of their own.
     const start = world();
     expect(E.joinWorld(start, { name: 'Second Street' })).toEqual(expect.any(Object));
-    for (const c of E.humansOf(start)) expect(E.build(c, 'F18')).toBeNull();
+    for (const c of E.humansOf(start)) expect(E.build(c, 'F18', undefined, E.wholeLine(c))).toBeNull();
     E.advance(start, 6);
     const later = start, third = E.computersOf(start)[3], people = E.humansOf(start).length, all = E.companiesOf(start).length;
     expect([people, all]).toEqual([2, E.companiesOf(played).length + 1]);
@@ -442,7 +442,8 @@ describe('the shape of a view', () => {
       [v.me.land.survey, 'weeks from limit blocked options'],
       [v.land, 'finds offers'],
       [v.me.freight, 'carrier lanes terminals'],
-      [v.me.funding, 'gradeName provisional score ratedScore rate baseRate spread unused limit debt debtCap room allDebt sizeCap borrowed standing offers bondsHeld bondOrder shares drivers up down notches'],
+      [v.me.funding, 'gradeName provisional score ratedScore rate baseRate spread unused limit debt debtCap room allDebt sizeCap borrowed standing autoCredit offers bondsHeld bondOrder shares drivers up down notches'],
+      [v.me.funding.autoCredit, 'allowed drawn used left owed lineFree lastWeek'],
       [v.me.funding.standing, 'inDefault missed overdraftWeeks defaultWeeks cureWeeks'],
       [v.me.founder, 'wealth investing skills closing paidIn takenOut'],
       [v.me.founder.wealth.entry, 'putIn paid free left'],

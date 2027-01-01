@@ -432,7 +432,7 @@ export function setStockTarget(s: GameState, user: ProductId, good: ProductId, t
   if (!stockGoods(user).includes(good)) return `${RECIPES[user].facilityName} does not stock ${RECIPES[good].name}`;
   if (min > max) return 'The stock to buy at cannot be above the stock to buy up to';
   const most = mostStock(s, user, good);
-  if (max > most) return `That is more than ${STOCK_TARGET.mostWeeks} weeks of all it could sell. Enter ${Math.floor(most / 1000).toLocaleString('en-US')} ${RECIPES[good].unitLabel} or less`;
+  if (max > most) return `That is more than it could sell in a long while. Enter ${(most / 1000).toLocaleString('en-US', { maximumFractionDigits: 3 })} or less`;
   (s.stockTargets ??= {})[stockKey(user, good)] = { min: Math.round(min), max: Math.round(max) };
   return null;
 }

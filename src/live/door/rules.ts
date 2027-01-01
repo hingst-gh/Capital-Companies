@@ -2,7 +2,7 @@
 import { LiveError, sayError } from '../client.ts';
 import { stageOf, timeText } from '../clock.ts';
 import { MONTHS, count, rate } from '../format.ts';
-import type { Clock } from '../types.ts';
+import type { Account, Clock } from '../types.ts';
 
 export type Method = 'email' | 'google' | 'passkey';
 const METHODS: readonly Method[] = ['email', 'google', 'passkey'];
@@ -46,6 +46,29 @@ export function waysIn(info: Info, byEmail: boolean | null, device: { supported:
   if (!methods) return null;
   const on = (m: Method): boolean => methods.includes(m);
   return { passkey: on('passkey') && device.supported && device.registered, google: on('google'), email: on('email'), dev: devAlways || methods.length === 0 };
+}
+
+// --- Google ---------------------------------------------------------------------------------
+export type Back = 'ok' | 'failed';
+/** What the address says after the way to Google and back, and the address without it. Null when it says nothing of the kind. */
+export function googleReturn(href: string): { came: Back; address: string } | null {
+  const u = new URL(href), came = u.searchParams.get('signin');
+  if (came !== 'ok' && came !== 'failed') return null;
+  u.searchParams.delete('signin');
+  return { came, address: u.pathname + u.search + u.hash };
+}
+export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again, or use your email.';
+/** For a player who is still signed in, and wanted to link Google. */
+export const LINK_FAILED = 'Google sign-in did not finish. Nothing was changed.';
+/**
+ * The Google row of the settings, or null when the server does not say whether an account is linked. `on`: the server offers Google sign-in.
+ * LINK is the same as signing in with Google, and the server goes by the email address: another Google account would lead to another account of the game.
+ */
+export function googleRow(account: Account | null, on: boolean): { note: string; act: 'LINK' | 'UNLINK' | null } | null {
+  const { google } = object(account), email = account?.email;
+  if (google === true) return { note: email ? `Linked, ${email}` : 'Linked', act: 'UNLINK' };
+  if (google !== false) return null;
+  return { note: on && email ? `Not linked. Use the Google account for ${email}.` : 'Not linked', act: on ? 'LINK' : null };
 }
 
 // --- the world now --------------------------------------------------------------------------
@@ -94,6 +117,8 @@ export function sayDoor(e: unknown): string {
     if (e.code === 'bad_email') return 'That is not a full email address. It looks like name@example.com.';
     if (e.code === 'too_many_requests') return `Too many tries. You can go on in ${timeText((e.retryAfter ?? 60) * 1000)}.`;
     if (e.code === 'origin_not_allowed') return 'You cannot sign in from this page. Open the game at its usual address.';
+    if (e.code === 'passkey_refused') return 'That fingerprint or face sign-in was not accepted. Use your email instead.';
+    if (e.code === 'too_many_passkeys') return 'You have 10 already. Remove one first.';
     return sayError(e);
   }
   if (e instanceof DOMException) {
@@ -103,6 +128,10 @@ export function sayDoor(e: unknown): string {
   }
   return sayError(e);
 }
+
+/** When adding a fingerprint went wrong. The player is signed in already then, so the advice to use an email address instead does not fit. */
+export const sayAdd = (e: unknown): string =>
+  (e instanceof DOMException && e.name !== 'InvalidStateError') || (e instanceof LiveError && e.code === 'passkey_refused') ? 'It was not added. You can try again.' : sayDoor(e);
 
 /** The line under "Stay signed in". `honoured`: the server ends the session with the browser when the box is off. Until it does, the page must not say so. */
 export const stayNote = (on: boolean, honoured: boolean): string =>

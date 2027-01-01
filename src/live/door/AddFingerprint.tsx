@@ -5,7 +5,7 @@ import type { LiveState, Store } from '../store.ts';
 import { canAddPasskey, createAuth } from './auth.ts';
 import { loadDevice, saveDevice } from './device.ts';
 import { askInfo, DoorPage, Finger, Title, Wide } from './parts.tsx';
-import { sayDoor } from './rules.ts';
+import { sayAdd } from './rules.ts';
 
 /** Whether to ask now, and what to call when it was answered. It also remembers that somebody has signed in here. `dev` is a test account, which has no sign-in. */
 export function useFingerprintOffer(client: Client, store: Store, s: LiveState, dev: boolean): [show: boolean, done: () => void] {
@@ -48,5 +48,3 @@ export function AddFingerprint({ client, email, done }: { client: Client; email:
     </DoorPage>
   );
 }
-/** The player is signed in already here, so the advice to use an email address instead does not fit. */
-export const sayAdd = (e: unknown): string => (e instanceof DOMException && e.name !== 'InvalidStateError' ? 'It was not added. You can try again.' : sayDoor(e));

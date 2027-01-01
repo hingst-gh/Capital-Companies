@@ -566,3 +566,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings
 - [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)
+
+## Stock targets and automatic stocking (`src/engine/stock.ts`, `src/engine/stockView.ts`, `tests/stock.test.ts`)
+- [x] Stores hold each good to a target the player sets (buy below `min`, up to `max`); targets never follow sales by themselves. Computer-run companies and bots keep the rule from before (`stocksBySales`), proven with `scripts/parity.ts`
+- [x] Cafés, restaurants, filling stations and the supplies of stores hold targets too; weeks of capacity stay for factories, farms, mines and power plants, and `setParWeeks` is refused for the others
+- [x] Starting targets once, when a building type opens, with a Brief note; saves of version 11 fill in what each company held until now
+- [x] Forecast from the company's own last twelve weeks, a suggestion, and both risks of a target (missed sales, money tied up), shown to everyone
+- [x] Automatic stocking: sets every target to the suggestion each tick and nothing else. One gate for a later premium check (`autoStockAllowed`), open to everyone now
+- [x] Orders `setStockTarget` and `setStockAuto`, `me.stock`, the preview `stockTarget`, limits in the catalog; own sales and forecast are in no other player's view
+- [x] Brief notes: ran out with a target below the forecast, and far more stock than sells
+- [x] Study of what automatic stocking is worth (`npm run study:stock`, `docs/stock-study.md`)
+- [ ] Screens for targets, forecast, risks and the switch; the OPS · STOCK page and its help still speak of weeks (Par) for stores and cafés
+- [ ] Owner to decide who gets automatic stocking

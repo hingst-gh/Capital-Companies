@@ -92,3 +92,7 @@ export function Window({ title, cue, onClose, confirm, children }: { title: stri
     </div></div>
   );
 }
+
+// --- added for the statements and the company page --------------------------------------------
+/** More of what this device remembers: the sub-tab of FIN, the period of its statements and what they are compared with, and how figures are shown. */
+export interface Prefs { fin?: string; report?: 'month' | 'quarter' | 'year'; versus?: 'prior' | 't12m' | 'yoy'; partsBy?: 'building' | 'product'; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share' }

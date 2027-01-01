@@ -6,6 +6,8 @@ import type { Client } from './client.ts';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { Orders } from './Orders.tsx';
+import { Fin } from './screens/Fin.tsx';
+import { Mkts } from './screens/Mkts.tsx';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
 import type { LiveState, Store } from './store.ts';
@@ -78,7 +80,10 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
       </div>
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
-      {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} /> : <>
+      {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
+        : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
+        : tab === 'fin' ? <Fin v={v} prefs={prefs} setPrefs={setPrefs} />
+        : <>
         <div className="soon">This screen is coming to the live game.</div>
         <div className="subnav">{LATER[tab].map((t) => <button key={t} disabled>{t}</button>)}</div>
       </>}

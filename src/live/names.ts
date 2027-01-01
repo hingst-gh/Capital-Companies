@@ -119,3 +119,24 @@ export const INDUSTRY_NAMES: Record<string, string> = {
   MEDIA_CREATIVE_RETAIL: 'Media and retail',
   FINANCIAL_SERVICES: 'Finance',
 };
+/** What one of a product is counted in. */
+export const UNITS: Record<string, string> = {
+  E1: 'bbl', E2: 'MMBtu', E3: 'MWh', E4: 'kGal', E5: 'bbl-eq', E6: '100 fills', F1: 'ton', F2: 'ton', F3: 'bale', F4: 'ton',
+  F5: 'ton', F6: 'ton', F7: 'head-eq', F8: 'kL', F9: 'ton', F10: 'ton', F11: 'kL', F12: 'crate', F13: 'pallet', F14: 'pallet',
+  F15: 'case', F16: 'case', F17: 'case', F18: '100 orders', F19: '100 meals', M1: 'ton', M2: 'ton', M3: 'kg-eq', M4: 'ton', M5: 'ton',
+  M6: 'ton', M7: 'set', M8: 'drum', M9: 'ton', M10: 'pallet', M11: 'ton', M12: 'bolt', M13: 'hide-lot', M14: 'carton', M15: 'unit',
+  M16: 'frame', M17: 'case', M18: 'rack', M19: 'collection', M20: 'case', M21: 'suite', M22: 'unit', M23: 'vehicle', M24: 'vehicle', M25: 'truck',
+  M26: 'machine', M27: 'rig-unit', M28: '100 ton-mi', M29: '10 jobs', M30: 'bus', M31: 'aircraft', M32: 'rail unit', T1: 'ton', T2: 'ton', T3: 'cassette',
+  T4: 'tray', T5: 'lot', T6: 'pack', T7: 'crate', T8: 'crate', T9: 'suite', T10: 'rack', T11: '100 CU', T12: '100 subs', T13: '100 seats',
+  T14: 'blueprint-pt', T15: 'satellite', T16: 'system', R1: 'ton', R2: 'm3', R3: 'ton', R4: 'board-lot', R5: 'bay-kit', R6: 'system', R7: 'L1 shell',
+  R8: 'L1 shell', R9: 'L1 shell', R10: '10 jobs', R11: 'portfolio-blk', C1: '100 imp.', C2: '100 subs', C3: 'store-batch', C4: 'store-batch', C5: 'store-batch', C6: 'lot-batch',
+  C7: 'fulfillment-blk', K1: '10 retainers', K2: 'loan-book blk', K3: 'banking-charter', K4: 'reit-trust', K5: 'fund-vehicle',
+};
+/** The industry a product belongs to: its id begins with the industry's letter. */
+const INDUSTRY_LETTERS: Record<string, string> = {
+  E: 'ENERGY_UTILITIES', F: 'FOOD_BEV_HOSPITALITY', M: 'MANUFACTURING_LOGISTICS', T: 'TECH_SOFTWARE', R: 'REAL_ESTATE_CONSTRUCTION', C: 'MEDIA_CREATIVE_RETAIL', K: 'FINANCIAL_SERVICES',
+};
+export const industryOf = (product: string): string => INDUSTRY_LETTERS[product[0]] ?? '';
+export const CLIMATE_NAMES: Record<string, string> = {
+  TEMPERATE: 'Temperate', CONTINENTAL: 'Continental', MEDITERRANEAN: 'Mediterranean', SUBTROPICAL: 'Subtropical', TROPICAL: 'Tropical', ARID_IRRIGATED: 'Dry, irrigated',
+};

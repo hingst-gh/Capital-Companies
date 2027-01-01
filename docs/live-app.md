@@ -56,11 +56,14 @@ compares it with the catalog. It goes when the server sends one.
   while the page is hidden. It asks for the view when the week changes or the player has sent something.
 - `clock.ts` turns the clock into words by the server's time, not the phone's. `orders.ts` does the same for orders.
 
+- `screens/` has one file for each tab, and the company page. `figures.tsx` has the tables and number formats they share, and `glossary.ts` the
+  notes on statement lines. The company page asks for `GET /companies/:id/statements`; while the server has no such route it says so.
+
 ## Moving a screen over
 
 1. Take its layout from `src/app`, and its figures from `PlayerView` (`src/server/views`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
-2. Write it as a component of `{ v }`, as `Brief.tsx` is, and put it in place of the placeholder in `App.tsx`.
+2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and put it in place of the placeholder in `App.tsx`.
 3. A change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
 4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveBundle.test.ts`.

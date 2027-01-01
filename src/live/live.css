@@ -33,3 +33,5 @@
 .order small { display: block; font-size: 11.5px; color: var(--muted); }
 .order small.amber { color: var(--amber); }
 .order .btn { flex: none; }
+/* The sellers of a product stand in a docked panel here, in the sandbox in a window. */
+.dock .who-sold .tw.fx { margin: 0; }

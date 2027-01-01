@@ -8,7 +8,7 @@ import { createClient, LiveError, sayError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
 import { clockOffset, clockText, pollDelay, stageOf, timeText } from '../src/live/clock.ts';
 import { bare, money, rate, setExact, shares } from '../src/live/format.ts';
-import { CATALOG, INDUSTRY_NAMES, UPGRADE_NAMES } from '../src/live/names.ts';
+import { CATALOG, CLIMATE_NAMES, INDUSTRY_NAMES, UNITS, UPGRADE_NAMES, industryOf } from '../src/live/names.ts';
 import { hasPhrase, orderText, resultText } from '../src/live/orders.ts';
 import { createStore } from '../src/live/store.ts';
 import type { Clock, Me, Order } from '../src/live/types.ts';
@@ -234,6 +234,9 @@ describe('words and numbers', () => {
     expect(CATALOG).toEqual(Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, [RECIPES[id].name, RECIPES[id].facilityName]])));
     expect(UPGRADE_NAMES).toEqual(Object.fromEntries(FEATURE_IDS.map((id) => [id, FEATURES[id].name])));
     expect(INDUSTRY_NAMES).toEqual(E.INDUSTRY_NAMES);
+    expect(CLIMATE_NAMES).toEqual(E.CLIMATE_NAMES);
+    for (const id of ALL_PRODUCT_IDS) expect([id, UNITS[id], industryOf(id)]).toEqual([id, RECIPES[id].unitLabel, RECIPES[id].domain]);
+    expect(Object.keys(UNITS)).toHaveLength(ALL_PRODUCT_IDS.length);
   });
   it('says in plain words what an order does', () => {
     const s = fresh({ args: () => [] }), v = playerView(s), say = (name: string, args = {}) => orderText(name, args, v), bread = ALL_PRODUCT_IDS[10], name = RECIPES[bread].name;

@@ -70,6 +70,7 @@ function WipeWindow({ s, act, wiped, onClose }: { s: GameState; act: Act; wiped:
       <div className="grp">What happens, in order</div>
       {steps.map(([head, note], n) => <div className="nums" key={head}><b>{n + 1}</b><span>{head}<small>{note}</small></span></div>)}
       <Ln label="Leaves the game with you, in all">{usd(p.discarded)}</Ln>
+      {p.reserve.fullInAfter > 0 && <Ln label="Left in your grant reserve">{usd(p.reserve.after)}, full in {days(p.reserve.fullInAfter)}</Ln>}
       <p className="bad" style={{ margin: '8px 0' }}>Allowed once every {days(K.wipeEveryTicks)}. A normal reset keeps your skills; this does not.</p>
       {p.refusal ? <p className="amber" style={{ margin: '8px 0 12px' }}>It can be done again in {days(p.wait)}.</p> : <>
         <label htmlFor="wipe-name" style={{ display: 'block', margin: '0 0 6px' }}>Type <b className="mono" style={{ fontWeight: 600 }}>{p.company}</b> to confirm</label>

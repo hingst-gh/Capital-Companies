@@ -75,7 +75,8 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
   }, [s]);
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
 
-  const go = (to: Place) => { setAt(to); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };
+  /** `trip` makes a screen that is open already start over at the new place: the desk leads there from every page. */
+  const [trip, setTrip] = useState(0), go = (to: Place) => { setAt(to); setTrip((n) => n + 1); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const wide = useDesktop(); useKeys(wide);
@@ -118,11 +119,11 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
           : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} open={(e) => go(placeOf(v, e))} openSite={(site) => go({ site })} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} product={at && 'product' in at ? at.product : null} />
-          : tab === 'ops' ? <Ops v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
+          : tab === 'ops' ? <Ops key={trip} v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} start={at && 'me' in at ? 'WEALTH' : undefined} openCompany={open} />}</WithCompany>
-          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
+          : <Fin key={trip} v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
       </Acting></Changing>
-      {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} />}
+      {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} open={(e) => go(placeOf(v, e))} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
       {!wide && tabs}

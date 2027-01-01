@@ -5,10 +5,11 @@ import { sayError } from './client.ts';
 import { stageOf, timeText } from './clock.ts';
 import { weekGone } from './door/rules.ts';
 import { bare, timeOfDay, usd } from './format.ts';
+import type { Notice } from './notice.ts';
 import { orderText, resultText } from './orders.ts';
 import type { LiveState } from './store.ts';
 import type { Clock, Order, PlayerView } from './types.ts';
-import { Badge } from './ui.tsx';
+import { Badge, Chev } from './ui.tsx';
 import { useNow } from './window.tsx';
 
 /** What can be said of the week: when its orders close, when it is resolved, and when shares can be traded. `here` is this device's time, and the server's clock is `offset` ahead of it. */
@@ -29,7 +30,7 @@ export function doneWith(orders: Order[], week: number): { title: string; list: 
   return { title: last.length ? `Done with · week ${week - 1}` : 'Done with', list: (last.length ? last : past).slice(-PAST).reverse() };
 }
 
-export function Desk({ s, v, brief, cancel }: { s: LiveState; v: PlayerView; /** The Brief is open, which lists what needs the player itself. */ brief: boolean; cancel: (id: number) => Promise<void> }) {
+export function Desk({ s, v, brief, cancel, open }: { s: LiveState; v: PlayerView; /** The Brief is open, which lists what needs the player itself. */ brief: boolean; cancel: (id: number) => Promise<void>; /** Goes to the place a line is about, as the Brief does. */ open?: (e: Notice) => void }) {
   const [busy, setBusy] = useState<number | null>(null), [said, setSaid] = useState<{ id: number; text: string } | null>(null);
   const back = async (id: number) => { setBusy(id); setSaid(null); try { await cancel(id); } catch (e) { setSaid({ id, text: sayError(e) }); } setBusy(null); };
   const week = s.clock!.week, waiting = s.orders.filter((o) => o.status === 'queued'), done = doneWith(s.orders, week), { notices, money: { cash, cashLastWeek: wk, tax } } = v.me;
@@ -49,8 +50,8 @@ export function Desk({ s, v, brief, cancel }: { s: LiveState; v: PlayerView; /**
       </section>
       {!brief ? <section className="needs"><h2>Needs you · {notices.length}</h2>
         {notices.length === 0 && <p>Nothing needs you.</p>}
-        {notices.map((e, n) => <div className="order" key={n}><Badge role={e.role} /><span>{e.text}</span>
-          <em className={e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : ''}>{e.amount !== undefined ? bare(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</em></div>)}
+        {notices.map((e, n) => <button className="order" key={n} onClick={() => open?.(e)}><Badge role={e.role} /><span>{e.text}</span>
+          <em className={e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : ''}>{e.amount !== undefined ? bare(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</em><Chev /></button>)}
       </section>
       : done.list.length > 0 && <section className="past"><h2>{done.title}</h2>
         {done.list.map((o) => <div className="order" key={o.id}><span>{orderText(o.name, o.args, v)}<small className={o.status === 'rejected' ? 'amber' : ''}>{resultText(o)}</small></span></div>)}

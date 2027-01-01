@@ -45,7 +45,7 @@ sample data. Nothing is sent." Windows have figures for what was recorded, which
 anything else. Signing out leads to the landing page, and SIGN IN there straight back in. The live build holds none of this (`tests/liveBundle.test.ts`).
 
 To record again, for another company or after the server's answers have changed, run a development server with a company in it and
-`npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account, so the files in
+`npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account (the earlier periods of FIN too, kept as `past` in `world.json`), so the files in
 `src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes about a quarter of an hour, as a server lets one
 account ask 120 times a minute. When a window asks for something new, add the question to `scripts/record-sample.ts`.
 
@@ -242,6 +242,12 @@ phone's, unchanged.
 - `src/live/desktop.css` holds every rule of it. Each is for `.app.live`, so the sandbox, which shares `app.css`, stays as it is. Wrappers with the class `contents` have no box on a phone and are columns on a desktop.
 - The right column shows the desk (`Desk.tsx`: the week, waiting orders, what needs the player, cash) until something is docked. A panel (`.dock`) takes its place, and a window (`.sheet`) opens as a drawer over it.
 - `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs. While help is on they do nothing, because help has its own.
+- **MKTS, PRICES** adds the week, the volume, our price, our share and "City low–high" (`market.products[].cityRange`, a dash where there is one price everywhere). The last three need 1280 pixels: on a narrower
+  page they would cut the names, and the product's panel has the range as a line. The phone has neither; its panel lists the price of each city.
+- **FIN** shows the current period, up to six before it, the last 12 months and each line's part of sales. How many fit depends on the longest figure (`pastFit` in `screens/Fin.tsx`, `roomOf` in `desktop.ts`): six from 1280
+  pixels and three from 1024 on the income statement, and fewer with exact numbers. The period that VERSUS asks for always stays. A line's panel has bars for up to twelve periods, the current one included.
+  `past.ts` asks for the earlier periods (`GET /me/statements`) when a statement is opened on a wide page, once per report until the next week. Until they come, and if they do not, the page shows what `GET /me` has,
+  without a word about it. A phone never asks.
 - On the Brief, `BriefTables.tsx` stands beside the P&L. Where a text says "Tap", `useTap()` says "Click" on a desktop, and the help does the same with its own texts.
 - The help panel stands at the foot of the right column (`src/help/help.css`), and the steps for the desk are in `src/help/pages/desk.ts`.
 

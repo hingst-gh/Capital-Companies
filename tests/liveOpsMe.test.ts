@@ -66,7 +66,7 @@ describe('the OPS, ME and FUNDING screens', () => {
     const v = played[week], all = expectSound(v);
     expect(v.tick).toBe(week);
     expect(v.me.facilities.length).toBeGreaterThan(0);
-    for (const f of v.me.facilities) expect(all['OPS SITES']).toContain(f.recipe in RECIPES ? RECIPES[f.recipe].facilityName.replace(/&/g, '&amp;') : f.recipe);
+    for (const f of v.me.facilities) expect(all['OPS SITES']).toContain(f.recipe in RECIPES ? RECIPES[f.recipe].facilityName.replace(/ \(\w+\)$/, '').replace(/&/g, '&amp;') : f.recipe);
     expect(all['OPS SITES']).toContain(`CONTRIB · ${week === 4 ? 'JAN Y1' : 'MAR Y2'}`);
     expect(all['OPS COMPARE']).toContain('Return on book');
     expect(all['ME WEALTH']).toContain('Net worth');

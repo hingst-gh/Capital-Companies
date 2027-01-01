@@ -10,11 +10,15 @@ import { resolveHandles } from './handles.ts';
 import { carryOut, ORDER_TYPES } from './registry.ts';
 import type { Registry } from './registry.ts';
 
+/** What a company does between two weeks is no trade on the market, so its refusal does not speak of one. */
+const NO_TRADE = new Set(['finishNow', 'sourceNow']);
+const RESOLVING = 'This week is being resolved. Try again in a moment.';
+
 /** The week trades belong to, or the refusal: from the cutoff until the week is published the world is being computed and must not change. */
-async function trading(q: Queryable, worldId: number, now?: () => Date): Promise<number | Refusal> {
+async function trading(q: Queryable, worldId: number, now?: () => Date, closed = 'The market is closed while the week is resolved'): Promise<number | Refusal> {
   const week = await currentWeek(q, worldId, now?.());
   if (!week) throw new Error(`World ${worldId} has no week open`);
-  return week.open ? week.number : refuse('market_paused', 'The market is closed while the week is resolved', { reopensAt: week.status === 'held' ? null : week.resolvesAt });
+  return week.open ? week.number : refuse('market_paused', closed, { reopensAt: week.status === 'held' ? null : week.resolvesAt });
 }
 
 /**
@@ -22,15 +26,15 @@ async function trading(q: Queryable, worldId: number, now?: () => Date): Promise
  * The tick job closes the week before it takes the world's lock, and keeps that lock until it publishes. With the week held open here the job
  * cannot have the lock, so the only wait is for others who are doing the same.
  */
-export async function betweenWeeks(q: Queryable, worldId: number, now?: () => Date): Promise<number | Refusal> {
-  const first = await trading(q, worldId, now);
+export async function betweenWeeks(q: Queryable, worldId: number, now?: () => Date, closed?: string): Promise<number | Refusal> {
+  const first = await trading(q, worldId, now, closed);
   if (typeof first !== 'number') return first;
   await keepWeek(q, worldId, first);
-  const held = await trading(q, worldId, now);
+  const held = await trading(q, worldId, now, closed);
   if (typeof held !== 'number') return held;
   if (held !== first) return refuse('market_paused', 'A new week has just begun. Look at the new prices first');
   await lockWorld(q, worldId);
-  return trading(q, worldId, now); // the cutoff may have passed while waiting
+  return trading(q, worldId, now, closed); // the cutoff may have passed while waiting
 }
 
 /**
@@ -43,7 +47,7 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
   return db.tx(async (q) => {
     const answer = await admitOrder(q, o, read.text);
     if (answer) return answer;
-    const week = await betweenWeeks(q, o.worldId, now);
+    const week = await betweenWeeks(q, o.worldId, now, NO_TRADE.has(o.type) ? RESOLVING : undefined);
     if (typeof week !== 'number') return week;
 
     const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);

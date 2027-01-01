@@ -6,6 +6,7 @@
  */
 import * as E from '../../engine/index.ts';
 import type { GameState } from '../../engine/index.ts';
+import { plainWords } from '../words.ts';
 import type { ArgsOf } from './args.ts';
 import type { Kind } from './handles.ts';
 
@@ -202,7 +203,10 @@ export function replaceKey(name: string, type: OrderType, args: Args): string | 
 }
 
 /** Does what an order of this type says. The company's world may be half changed when it throws. */
-export const carryOut = (type: OrderType, c: GameState, args: Args): string | null => (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+export function carryOut(type: OrderType, c: GameState, args: Args): string | null {
+  const refusal = (type.act as (c: GameState, ...args: unknown[]) => string | null)(c, ...argList(type, args));
+  return refusal === null ? null : plainWords(refusal);
+}
 
 /** Carries out a queued order on its company: null, or a sentence on why it was refused. If it throws, the company's world may be half changed and must be thrown away. */
 export function applyOrder(c: GameState | undefined, order: { type: string; args: Args }, registry: Registry = ORDER_TYPES): string | null {

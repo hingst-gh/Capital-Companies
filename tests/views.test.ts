@@ -318,6 +318,7 @@ describe('what is private about another company', () => {
   describe('is in no preview', () => {
     /** What to ask about in the small world. A name that is missing here fails the test. */
     const ASK: { [N in keyof PreviewArgs]: (s: GameState) => PreviewArgs[N][] } = {
+      expand: (s) => [...s.facilities.slice(0, 3).map((f) => ({ id: f.id })), { id: 99_999 }], automate: (s) => s.facilities.slice(0, 3).map((f) => ({ id: f.id })),
       build: (s) => [{ recipe: 'M17' }, { recipe: 'F18', city: 0, district: 'downtown', tenure: 'rent' }, { recipe: 'F18', plotId: s.plots![0].id }], buildList: () => [{}, { city: 1 }],
       land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
       survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],

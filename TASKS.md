@@ -481,6 +481,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The screens show what the server now serves: costs of a building, recipes, last month's market shares, default standing, credit for automations, entry tax, cost and gain of holdings, and the public rules in their sentences
 - [x] What the view still lacked: the figures of each screen (`tests/viewFields.test.ts`), what is not served and why, and no word of when a computer-run rival will enter a product
 - [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
+- [x] Previews of building, expansion and automation with the Complexity load once open, weeks, and one more survey plot; refusals in plain words (`src/server/words.ts`, `tests/viewFields.test.ts`)
 - [ ] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google

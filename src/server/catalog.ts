@@ -18,6 +18,7 @@ import * as E from '../engine/index.ts';
 import type { World } from '../engine/index.ts';
 import { ASK_OFFSET, LEAST_MARKUP, MAX_ORDER_CENTS, MAX_UNIT_CENTS, TOP_QUALITY } from '../engine/validate.ts';
 import { pick, shown } from './views/plain.ts';
+import { plainWords } from './words.ts';
 
 const named = <I extends string>(names: Record<I, string>) => (Object.keys(names) as I[]).map((id) => ({ id, name: names[id] }));
 
@@ -31,7 +32,7 @@ function productOf(id: ProductId) {
     consumer: isConsumerProduct(id), soldIn: storesFor(id),
     /** The building that makes it. A store makes nothing: what it sells is in `sells`. */
     building: {
-      name: def.facilityName, store, sells: store ? merchOf(id) : [], landUse: groupOf(id), homeDistrict: homeDistrict(id), districts: suitedDistricts(id), land: landUnits(id, 1),
+      name: plainWords(def.facilityName), store, sells: store ? merchOf(id) : [], landUse: groupOf(id), homeDistrict: homeDistrict(id), districts: suitedDistricts(id), land: landUnits(id, 1),
       /** At level 1 with a normal crew: output a week in milli-units, work hours for one unit, and Employees. `labor` is the index of their tier. */
       output: t.capacityMilli, hoursPerUnit: shown(E.hoursPerUnit(id), 1), crew: t.fteTenths / 10, labor: t.wageTier - 1,
       machine: E.usesMachines(id) ? { product: def.maintenanceOemId, normal: E.normalMachines(id, 1) } : null, features: FEATURE_IDS.filter((f) => E.featureFits(id, f)),

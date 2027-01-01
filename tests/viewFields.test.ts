@@ -2,6 +2,7 @@
  * The figures the sandbox works out on its screens and the server sends to the live app. Each is compared with what the sandbox would show for the
  * same world: where a screen works a figure out itself, its lines are repeated here (`src/app/App.tsx` unless it says otherwise).
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { FEATURE_RULES } from '../src/data/features.ts';
@@ -13,6 +14,7 @@ import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
 import { catalogOf } from '../src/server/catalog.ts';
 import { applyOrder } from '../src/server/orders/registry.ts';
+import { plainWords } from '../src/server/words.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import type { PreviewName, PreviewResults } from '../src/shared/api.ts';
@@ -330,6 +332,114 @@ describe('ME', () => {
     }
     const weights = { workforce: 1, footprint: 2, vertical: 0 }, r = E.resetView(s, 0.5, weights);
     expect(ask(s, 'reset', { give: 0.5, weights })).toMatchObject({ payout: r.payout, points: r.points, given: r.given, tax: r.tax, pointsWhenReady: r.pointsWhenReady });
+  });
+});
+
+describe('what is built', () => {
+  const overhead = (c: GameState) => Math.round(E.complexity(c).adminRate * c.facilities.reduce((a, f) => a + E.weeklyWages(f), 0));
+  /** `way` is the company with the order carried out; then the building opens with its whole crew. */
+  const loads = (before: GameState, way: GameState, id: number) => {
+    const then = E.cloneWorld(way), f = then.facilities.find((x) => x.id === id)!; f.buildTicksLeft = 0; f.laborFill = 1;
+    if (!f.machines?.length) f.machines = [{ n: 1, q: 50 }]; // a building with no machine at all hires nobody
+    const a = E.complexity(before), b = E.complexity(then);
+    return { before: a.total, underWay: E.complexity(way).total, after: b.total, limit: b.cap, over: b.ratio > 1, dragBefore: E.adminRateAt(a.ratio), dragAfter: E.adminRateAt(b.ratio), adminBefore: overhead(before), adminAfter: overhead(then) };
+  };
+  it('previews the load a new building brings, as `estimate` reckons it, and its weeks', () => {
+    const c = small(), before = JSON.stringify(c), v = ask(c, 'build', { recipe: 'M17', city: 0 }), then = E.cloneWorld(c);
+    expect(E.build(then, 'M17', 0)).toBeNull();
+    expect(v.complexity).toEqual(loads(c, then, then.facilities.at(-1)!.id));
+    expect(v.complexity!.underWay!).toBeLessThan(v.complexity!.after!);
+    const extra = E.complexity(c, { recipe: 'M17', level: 1, crew: E.normalCrew('M17', 1) });
+    expect(v.complexity!.after).toBeCloseTo(extra.total, 9); expect(v.complexity!.limit).toBeCloseTo(extra.cap, 9);
+    expect(v.complexity!.after!).toBeGreaterThan(v.complexity!.before!);
+    expect(v.weeks).toBe(then.facilities.length && K.buildTicks);
+    expect(JSON.stringify(c) === before).toBe(true);
+    // Too little cash leaves the load to see; a building that cannot go there has none.
+    c.ledger.cash = 0;
+    const poor = ask(c, 'build', { recipe: 'M17', city: 0 });
+    expect(poor.refusal).not.toBeNull(); expect(poor.complexity).toEqual(v.complexity);
+  });
+  it('previews the load the engine itself reckons in the week the building has opened with its crew: a new one, then its level 2', () => {
+    const c = E.newGame(3, { rivals: false, personalCash: 900_000_000_00, injection: 600_000_000_00, spans: 200 }), crews: number[] = [];
+    expect(E.build(c, 'F18', 0)).toBeNull(); expect(E.setMachineWant(c, c.facilities[0].id, 1)).toBeNull();
+    /** Weeks go by until the building is open and everybody is hired. */
+    const opened = (f: Facility) => { for (let i = 0; i < 40 && (f.buildTicksLeft > 0 || (f.laborFill ?? 1) < 1 || E.headcount(f) === 0); i++) E.advanceTick(c); return f.buildTicksLeft === 0 && (f.laborFill ?? 1) === 1 && E.headcount(f) > 0; };
+    expect(opened(c.facilities[0])).toBe(true);
+    /** The engine's own load today, for a founder who has learned nothing since `then`: what is learned in the meantime lightens the load a little. */
+    const load = (then: GameState) => { const x = E.cloneWorld(c); E.founderOf(x).expertise = structuredClone(E.founderOf(then).expertise); return E.complexity(x).total; };
+    const start = E.cloneWorld(c), first = ask(c, 'build', { recipe: 'M17', city: 0 }).complexity!;
+    expect(E.build(c, 'M17', 0)).toBeNull();
+    const f = c.facilities.at(-1)!;
+    expect(E.setMachineWant(c, f.id, E.normalMachines('M17', 1))).toBeNull();
+    expect(E.complexity(c).total).toBe(first.underWay);
+    expect(opened(f)).toBe(true); crews.push(E.headcount(f));
+    expect(load(start)).toBeCloseTo(first.after!, 9);
+    expect(E.configure(c, f.id, { staffPct: 120 })).toBeNull();
+    const later = E.cloneWorld(c), second = ask(c, 'expand', { id: f.id }) as Extract<PreviewResults['expand'], { cost: unknown }>;
+    expect(E.upgrade(c, f.id)).toBeNull();
+    expect(E.complexity(c).total).toBe(second.complexity!.underWay);
+    expect(opened(f)).toBe(true); crews.push(E.headcount(f));
+    expect(f.level).toBe(2);
+    expect(load(later)).toBeCloseTo(second.complexity!.after!, 9);
+    expect(crews[0]).toBeGreaterThan(0); expect(crews[1]).toBeGreaterThan(crews[0] * 1.2);
+  });
+  it('says when the load goes over the limit', () => {
+    const c = small(), over = new Set<boolean>();
+    for (let i = 0; i < 40 && over.size < 2; i++) {
+      const v = ask(c, 'build', { recipe: 'M17', city: 0 }).complexity;
+      if (v) over.add(v.over);
+      c.ledger.cash += 1e12; c.facilities.push({ ...structuredClone(at(c, 'M17')), id: 50_000 + i, level: 3 });
+    }
+    expect([...over].sort()).toEqual([false, true]);
+  });
+  it('previews a larger and an automated building: cost, weeks and load', () => {
+    for (const [name, order, cost] of [['expand', E.upgrade, (c: GameState, f: Facility) => E.upgradeCost(c, f) + E.upgradeLandCost(c, f)], ['automate', E.automate, (_: GameState, f: Facility) => E.automationCost(f.recipe, f.level)]] as const) {
+      const c = small(), f = at(c, 'F18'), v = ask(c, name, { id: f.id }) as Extract<PreviewResults['expand'], { cost: unknown }>, then = E.cloneWorld(c), g = then.facilities.find((x) => x.id === f.id)!;
+      expect(order(then, f.id)).toBeNull();
+      expect([v.refusal, v.cost, v.weeks]).toEqual([null, cost(c, f), g.buildTicksLeft]);
+      expect(v.cost).toBe(c.ledger.cash - then.ledger.cash);
+      expect(v.complexity).toEqual(loads(c, then, f.id));
+    }
+  });
+  it('previews the weeks of a terminal, the fees of a lane and one more plot in a survey', () => {
+    const c = small(), then = E.cloneWorld(c); then.ledger.cash += 1e12;
+    expect(E.openTerminal(then, 'airport', 1)).toBeNull();
+    expect(ask(c, 'terminal', { kind: 'airport', city: 1 }).weeks).toBe(E.terminalsOf(then).at(-1)!.adding!.ticksLeft);
+    expect(ask(c, 'lane', { mode: 'air', a: 0, b: 2 }).traffic).toBe(E.laneQuote(c, 'air', 0, 2).traffic); // 'Fees this lane's traffic would pay a week'
+    const most = E.surveyLimitOf(c);
+    for (const plots of [1, most]) expect(ask(c, 'survey', { city: 0, product: 'F1', plots }).next).toBe(E.surveyPreview(c, 0, 'F1', plots).next ?? null);
+    expect(ask(c, 'survey', { city: 0, product: 'F1', plots: most }).next).toBeNull();
+  });
+});
+
+describe('the words players read', () => {
+  /** What no sentence may hold: the engine's word for a week, and the code of a product or building. */
+  const INTERNAL = /\bticks?\b|\b[A-Z]\d{1,2}\b/i;
+  const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
+  const without = (file: string): string => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/^import .*$/gm, '');
+  /** Texts in quotes that read as a sentence: a capital first and a space somewhere. */
+  const sentences = (code: string): string[] => [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|`([^`]*)`/g)].map((m) => (m[1] ?? m[2]).replace(/\$\{[^}]*\}/g, '…')).filter((t) => /^[A-Z…][^<>=]* /.test(t));
+  it('have no tick and no code in a refusal the server writes', () => {
+    const files = sources('src/server').filter((f) => !/server\/tick\/|\/main\.ts$|words\.ts$/.test(f)), all = [...files, 'src/db/orders.ts'].flatMap((f) => sentences(without(f)));
+    expect(all.length).toBeGreaterThan(40);
+    expect(all.filter((t) => INTERNAL.test(t))).toEqual([]);
+  });
+  it('nor in one the engine writes, once it leaves the server', () => {
+    const said = sources('src/engine').flatMap((f) => [...without(f).matchAll(/'[^'\n]*\btick\b[^'\n]*'|`[^`\n]*\btick\b[^`\n]*`/g)].map((m) => m[0].replace(/\$\{[^}]*\}/g, '…'))).filter((t) => / the (next )?tick\b/.test(t));
+    expect(said.length).toBeGreaterThan(3);
+    for (const t of said) expect(plainWords(t)).not.toMatch(/\btick\b/);
+    for (const id of ALL_PRODUCT_IDS) expect(plainWords(RECIPES[id].facilityName), id).not.toMatch(/\([A-Z]\d/);
+  });
+  it('nor anywhere in the view, the catalog or a preview of what is bought early', () => {
+    const texts = (v: unknown): string[] => (typeof v === 'string' ? [v] : typeof v === 'object' && v !== null ? Object.values(v).flatMap(texts) : []);
+    const c = small(), shop = at(c, 'C5');
+    c.exceptions.push({ level: 'warn', role: 'COO', facilityId: shop.id, text: `${RECIPES.C5.facilityName} cond. 20% < 50% floor`, note: 'Bought at the tick' });
+    at(c, 'M17').machineWant = 4;
+    const all = [playerView(c), catalogOf(E.worldOf(c)), ask(c, 'sourceNow', {})].flatMap(texts);
+    expect(all.some((t) => t.startsWith('Commercial Storefront cond.'))).toBe(true);
+    expect(all.filter((t) => / tick\b|\([A-Z]\d+\)/.test(t))).toEqual([]);
+    expect(E.renameCompany(c, 'Sold at the tick')).toBeNull();
+    expect(JSON.stringify(playerView(c))).toContain('Sold at the tick'); // a name somebody chose stays as it is
   });
 });
 

@@ -280,6 +280,8 @@ describe('the founder\'s own trades', () => {
     const paused = await trade();
     expect(code(paused)).toEqual([409, 'market_paused']);
     expect(paused.body.error.reopensAt).toBe(new Date(T0).toISOString());
+    // What a company does between two weeks is no trade, so the answer does not speak of the market.
+    for (const a of [await send('sourceNow'), await send('finishNow', { kind: 'building', id: 1 })]) expect(a.body.error).toMatchObject({ code: 'market_paused', message: 'This week is being resolved. Try again in a moment.' });
     await raw.query("update game.ticks set status = 'closed' where status = 'open'");
     clock = CUTOFF - 1000; // closed is closed, whatever the clock says
     expect(code(await trade())).toEqual([409, 'market_paused']);

@@ -18,6 +18,7 @@ import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
 import type { WaitingSetting } from '../../db/orders.ts';
 import { byCity, byProduct, num, pick, shown } from './plain.ts';
+import { plainWords, worded } from '../words.ts';
 import { ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
 import type { Period } from './rules.ts';
@@ -236,7 +237,7 @@ function landView(c: GameState, published: GameState) {
     ...pick(v, 'units', 'cities', 'worth', 'weekly', 'idleUnits', 'idleWeeksLeft'),
     holdings: v.holdings.map((r) => ({
       ...pick(r, 'city', 'cityName', 'district', 'districtName', 'units', 'bought', 'rented', 'worth', 'rent', 'tax', 'weekly', 'weeksLeft', 'ask'),
-      use: pick(r.use, 'kind', 'id', 'name', 'building'), empty: emptyPlot(c, r), find: r.find ? pick(r.find, 'product', 'name', 'grade') : null,
+      use: { ...pick(r.use, 'kind', 'id', 'building'), name: plainWords(r.use.name) }, empty: emptyPlot(c, r), find: r.find ? pick(r.find, 'product', 'name', 'grade') : null,
     })),
     found: v.found.map((r) => pick(r, 'id', 'product', 'name', 'city', 'cityName', 'grade', 'deposit', 'units', 'claimCost', 'claimRent', 'idleTax')),
     /** What the land of each find on the public list would cost us. The finds themselves are in the part everybody sees. */
@@ -375,7 +376,7 @@ export function meView(company: GameState, published: GameState = company, stage
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
     waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
-    notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
+    notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product'))),
     money: moneyView(c),
     quickStart: quickStartView(E.cloneWorld(published)),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),

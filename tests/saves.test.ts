@@ -67,6 +67,21 @@ describe('numbered saves', () => {
     expect(last.account).toEqual({ wipes: 0 });
   });
 
+  it('leaves automations the whole credit line in a save from before there was a limit', () => {
+    const last = E.newGame(1);
+    last.schema = 7;
+    E.upgradeSave(last);
+    expect(last.schema).toBe(E.SAVE_SCHEMA);
+    expect(last).not.toHaveProperty('autoCredit');
+    expect(last).not.toHaveProperty('creditWeek');
+    // One that has a limit keeps it, and what was borrowed under it.
+    E.setAutoCredit(last, 5000_00);
+    E.advance(last, 1);
+    const back = E.upgradeSave(JSON.parse(packed(last)) as GameState);
+    expect([back.autoCredit, back.creditWeek]).toEqual([5000_00, last.creditWeek]);
+    expect(back.creditWeek).toBeDefined();
+  });
+
   it('turns the surveys and ore of a save numbered 2 into a round that waits for its review', () => {
     type Old = { surveys: { expires?: number; ticksLeft: number }[]; cities: { ore: Record<string, { left: number }> }[]; ledger: Record<string, number> };
     const was = read('v2-surveys.json.gz') as unknown as Old, s = E.upgradeSave(read('v2-surveys.json.gz')), cash = s.ledger.cash;

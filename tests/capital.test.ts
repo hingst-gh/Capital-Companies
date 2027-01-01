@@ -1699,7 +1699,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect([fairValue(s), fairValue(c)]).toEqual([10_000_000_00, 4_000_000_00]);
     const before = money(s), debt = debtOf(s), share = y.held.founder / y.shares;
     expect(share).toBeGreaterThan(0.5);
-    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
     checkBooks(s);
     const deal = s.capital!.takeovers![0];
     expect(deal).toMatchObject({ toFounder: 1_840_000_00, premium: 240_000_00, exchanged: 2_400_000_00, newShares: { founder: 204_000 * SH, pool: 36_000 * SH, personal: 0, others: 0 }, listed: false });
@@ -1719,7 +1719,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     // Without the premium the deal is even, and the same new shares are issued.
     const { s: t, y: z } = example();
     F.controlPremium = 0;
-    try { expect(buyShares(t, idOf(t, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull(); } finally { F.controlPremium = 0.15; }
+    try { expect(buyShares(t, idOf(t, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(t) })).toBeNull(); } finally { F.controlPremium = 0.15; }
     const plain = t.capital!.takeovers![0];
     expect(plain).toMatchObject({ toFounder: 1_600_000_00, premium: 0, exchanged: deal.exchanged, newShares: deal.newShares });
     expect(z.shares).toBe(y.shares);
@@ -1733,7 +1733,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
   it('V2 carries over what everyone paid for their shares, with no gain and no loss', () => {
     const { s, c, y } = example(), order = shareTradeQuote(s, idOf(s, 'Quiet Co'), 20_000 * SH, 'buy').cash;
     const p = s.personal.portfolio!, invested = s.personal.invested, gains = p.gains, sold = p.sold;
-    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
     expect(s.personal.invested - invested).toBe(1_500_000_00 + order);
     expect(p.sold - sold).toBe(1_500_000_00 + order);
     expect(p.gains).toBe(gains);
@@ -1759,7 +1759,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     Object.assign(y, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
     const v = takeoverPreview(s, idOf(s, 'Quiet Co'), 20_000 * SH);
     expect(v.deal).toMatchObject({ listed: true, toFounder: 1_840_000_00 });
-    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
     checkBooks(s);
     expect(y).toMatchObject({ public: true, shares: 1_240_000 * SH, held: { founder: 1_204_000 * SH, pool: 36_000 * SH } });
     advance(s, 4);
@@ -1768,7 +1768,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     const { s: t, x, y: mine } = example();
     Object.assign(mine, { public: false, shares: F.privateShares, held: { founder: F.privateShares, pool: 0, personal: 0 } });
     x.held.founder += 90_000 * SH; x.held.pool = 20_000 * SH;
-    expect(buyShares(t, idOf(t, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    expect(buyShares(t, idOf(t, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(t) })).toBeNull();
     checkBooks(t);
     expect(mine).toMatchObject({ public: false, shares: F.privateShares });
     expect(t.capital!.takeovers![0]).toMatchObject({ listed: false, newShares: { founder: 0, pool: 0 } });
@@ -1780,7 +1780,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     // Both have paid out all their credit line would give, so the deal needs a loan.
     for (const { s } of [plain, before]) { const n = creditAvailable(s); expect(n).toBeGreaterThan(0); post(s.ledger, { revolver: -n, paidIn: n }, s.cf, 'financing'); }
     raise(before.s);
-    for (const { s } of [plain, before]) expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true })).toBeNull();
+    for (const { s } of [plain, before]) expect(buyShares(s, idOf(s, 'Quiet Co'), 20_000 * SH, { confirmTakeover: true, ...E.wholeLine(s) })).toBeNull();
     const [a, b] = [plain, before].map(({ s }) => s.capital!.takeovers![0]);
     // Cash raised first means less to borrow.
     expect(b.cash).toBeGreaterThan(a.cash);

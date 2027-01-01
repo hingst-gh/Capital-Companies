@@ -21,7 +21,9 @@ import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
 import { GearIcon, Settings } from './Settings.tsx';
-import { Badge, Chev, ExecRead, gradeTone, setExact } from './kit.tsx';
+import { Badge, Chev, Choice, ExecRead, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
+import type { Bill } from './kit.tsx';
+import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quickstart.tsx';
 import { Freight } from './Freight.tsx';
 import { Rivals } from './Rivals.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
@@ -64,7 +66,7 @@ function cityName(s: GameState, id: number | undefined): string {
   return s.cities?.[id ?? 0]?.name ?? '';
 }
 function fresh(): GameState {
-  const s = E.newGame(Math.floor(Math.random() * 1e9) + 1);
+  const s = E.newGame(Math.floor(Math.random() * 1e9) + 1, { autoCredit: K.autoCreditStart });
   E.refreshPrices(s);
   return E.upgradeSave(s);
 }
@@ -118,7 +120,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const game = useRef<GameState>(null as unknown as GameState);
   if (!game.current) game.current = opened ?? fresh();
   const s = game.current;
-  const [, setV] = useState(0);
+  const [rev, setV] = useState(0);
   const [ui, setUiState] = useState<UiPrefs>(() => ({ ...DEFAULT_UI, ...(loadJson<UiPrefs>(UI_KEY) ?? {}) }));
   const [tab, setTab] = useState<Tab>('brief');
   const [site, setSite] = useState<number | null>(null);
@@ -128,6 +130,8 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const [settings, setSettings] = useState(false);
   /** The company looked up. Its page covers the screen the player came from, which stays as it was. */
   const [company, setCompany] = useState<CompanyLink | null>(null);
+  /** A purchase that cash does not cover, and a window of FIN, FUNDING to open there. */
+  const [bill, setBill] = useState<Bill | null>(null), [fundingAt, setFundingAt] = useState<'bond' | 'auto' | null>(null);
   setExact(!!ui.exact);
 
   const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
@@ -138,7 +142,8 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
     commit();
   };
   /** Puts another game in place of this one. */
-  const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setCompany(null); setTab('brief'); setUi({ copySaved: undefined }); commit(); };
+  const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setCompany(null); setBill(null); setFundingAt(null); setTab('brief'); setUi({ copySaved: undefined, cmpSites: [] }); commit(); };
+  const toFunding = (open: 'bond' | 'auto') => { setBill(null); setCompany(null); setUi({ fin: 'FUNDING' }); setFundingAt(open); setTab('fin'); };
   useEffect(() => { window.claude?.hot?.snapshot(() => ({ game: game.current })); }, []);
   useEffect(() => { if (!auto) return; const t = setInterval(() => step(1), auto); return () => clearInterval(t); });
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
@@ -148,12 +153,14 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const finCount = s.exceptions.filter((e) => e.role === 'CFO').length;
   const openException = (e: Exception) => {
     if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
+    else if (aboutAutoCredit(e)) toFunding('auto');
     else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'FUNDING' }); setTab('fin'); }
     // Surveys, offers and empty land are looked after on the land screen.
     else { setSite(null); setUi({ ops: /^(Survey (found|of|finds)|Idle |The city took back)/.test(e.text) ? 'LAND' : 'PRICES' }); setTab('ops'); }
   };
   const nav: [Tab, string, number][] = [['brief', 'BRIEF', s.exceptions.length], ['ops', 'OPS', opsCount], ['mkts', 'MKTS', 0], ['fin', 'FIN', finCount], ['me', 'ME', 0]];
   return (
+    <Spending.Provider value={{ toFunding, ask: setBill }}>
     <div className="app">
       <div className="hdr app-hdr"><span className="co">{E.companyNameOf(s)}</span><span className={'rated ' + (gradeTone(rated) || 'good')} title="Credit rating">{rated}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{(K.baseRate * 100).toFixed(2)}%<button className="icon-btn sub" aria-label="Settings" onClick={() => setSettings(true)}><GearIcon /></button></span></div>
       <div className="clock">
@@ -167,20 +174,25 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
       {tab === 'brief' && <Brief s={s} ui={ui} setUi={setUi} open={openException} go={setTab} />}
       {tab === 'ops' && (site !== null && s.facilities.some((f) => f.id === site)
         ? <FacilityScreen s={s} f={s.facilities.find((f) => f.id === site)!} act={act} back={() => setSite(null)} />
-        : <Ops s={s} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
+        : <Ops s={s} rev={rev} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
       {tab === 'mkts' && <Markets s={s} act={act} openCompany={setCompany} />}
-      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} />}
+      {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} fundingAt={fundingAt} opened={() => setFundingAt(null)} />}
       {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} openCompany={setCompany} />}
       </div>
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
         {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => { setTab(key); setCompany(null); if (key === 'ops') setSite(null); }}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
-      {settings && <Settings s={s} ui={ui} setUi={setUi} act={act} load={swap} newGame={() => swap(fresh())} onClose={() => setSettings(false)} />}
+      {settings && <Settings s={s} ui={ui} setUi={setUi} act={act} load={swap} newGame={() => swap(fresh())} wiped={() => { swap(s); setToast('You start again as a new founder'); }} onClose={() => setSettings(false)} />}
       {tuning && <Tuning onClose={() => { setTuning(false); commit(); }} />}
+      {bill && <PayWindow s={s} act={act} bill={bill} onClose={() => setBill(null)} />}
     </div>
+    </Spending.Provider>
   );
 }
+
+/** Exceptions whose fix is the limit on what automations may borrow. */
+const aboutAutoCredit = (e: Exception): boolean => e.role === 'CFO' && /^(Buying cut|Automations have used)/.test(e.text);
 
 // --- shared pieces ----------------------------------------------------------------------
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
@@ -308,7 +320,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
         {s.exceptions.map((e, n) => (
           <button key={n} className="xrow" onClick={() => open(e)}>
             <Badge role={e.role} />
-            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{ui.notes && <span className="n">{e.note}</span>}</span>
+            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{ui.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}</span>
             <span className={'mono ' + (e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : '')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{e.amount !== undefined ? k(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</span>
             <span className="muted" style={{ display: 'flex' }}><Chev /></span>
           </button>
@@ -332,10 +344,14 @@ function siteTag(s: GameState, f: Facility): { text: string; tone: string } | nu
   if (E.siteResult(s, f, p.from, p.to).contribution < 0) return { text: 'losing money', tone: 'bad' };
   return null;
 }
-function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
+function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes whenever the game does. */ rev: number; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
   const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'];
   // Empty land the player chose to build on, handed to the build sheet.
   const [onPlot, setOnPlot] = useState<Plot | null>(null);
+  const [sourcing, setSourcing] = useState(false), [pricing, setPricing] = useState<ProductId | null>(null);
+  // Buildings stand together by city and district.
+  const places = new Map<string, Facility[]>();
+  for (const f of s.facilities) { const at = `${cityName(s, f.city)} · ${DISTRICT_NAME[f.land?.district ?? homeDistrict(f.recipe)]}`; places.set(at, [...(places.get(at) ?? []), f]); }
   const per = sitePeriod(s, 4);
   const cur = tabs.includes(ui.ops) ? ui.ops : 'SITES';
   const cu = E.complexity(s);
@@ -353,22 +369,27 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
               <Kpi label="Employees" value={staff.toFixed(1)} sub={`${(staff * K.hoursPerEmployeeWeek).toFixed(0)} h/wk`} />
               <Kpi label="CU load" value={`${cu.total.toFixed(0)}/${cu.cap.toFixed(1)}`} sub={`drag ${pct(cu.adminRate, 1)}`} tone={cu.ratio > 1 ? 'amber' : ''} />
             </div>
-            <div className="tw" style={{ paddingTop: 4 }}><table className="t">
+            <SourceBar s={s} act={act} rev={rev} open={() => setSourcing(true)} />
+            {s.facilities.length > 0 && <div className="tw" style={{ paddingTop: 4, paddingBottom: 0 }}><table className="t">
               <thead><tr><th scope="col">Facility</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th><th scope="col" style={{ width: 14 }} /></tr></thead>
-              <tbody>{s.facilities.map((f) => {
-                const tag = siteTag(s, f), r = E.siteResult(s, f, per.from, per.to);
+              <tbody>{[...places].map(([at, here]) => <Fragment key={at}>
+                <tr className="grp-row"><th scope="rowgroup" colSpan={3}>{at}</th><td colSpan={2}>{here.length} SITE{here.length === 1 ? '' : 'S'}</td></tr>
+                {here.map((f) => {
+                const building = f.buildTicksLeft > 0, tag = building ? null : siteTag(s, f), r = E.siteResult(s, f, per.from, per.to);
                 const run = f.buildTicksLeft === 0 && !f.paused;
                 return (
-                  <tr key={f.id} className="tap" onClick={() => openSite(f.id)}>
-                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span><br /><span className="tag muted">{RECIPES[f.recipe].name} · {cityName(s, f.city)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
-                    <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{run ? pct(f.lastUtil) : '—'}</td>
-                    <td className={(f.machineQ ?? K.marketQuality) < K.machineWarnQ ? 'bad' : ''}>{E.usesMachines(f.recipe) ? (E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none') : `soil ${pct(E.soilOf(f))}`}</td>
-                    <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{r.ticks ? k(r.contribution) : '—'}</td>
+                  <Fragment key={f.id}><tr className={'tap' + (building ? ' open-below' : '')} onClick={() => openSite(f.id)}>
+                    <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{RECIPES[f.recipe].facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span><br /><span className="tag muted">{RECIPES[f.recipe].name}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+                    <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? '' : run ? pct(f.lastUtil) : '—'}</td>
+                    <td className={(f.machineQ ?? K.marketQuality) < K.machineWarnQ ? 'bad' : ''}>{building ? '' : E.usesMachines(f.recipe) ? (E.machineCount(f) > 0 ? `Q${(f.machineQ ?? K.marketQuality).toFixed(0)}` : 'none') : `soil ${pct(E.soilOf(f))}`}</td>
+                    <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{building ? '' : r.ticks ? k(r.contribution) : '—'}</td>
                     <td className="muted"><Chev /></td>
                   </tr>
+                  {building && <tr className="under"><td colSpan={5}><BuildTimer s={s} act={act} target={{ kind: 'building', id: f.id }} left={f.buildTicksLeft} {...worksOf(f)} /></td></tr>}</Fragment>
                 );
-              })}</tbody>
-            </table></div>
+              })}</Fragment>)}</tbody>
+            </table></div>}
+            <BoostLines s={s} />
             {s.facilities.length === 0 && <div className="pad sub">No sites yet.</div>}
             <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {per.label}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
             <div className="acts"><button className="btn pri" onClick={() => setUi({ ops: 'BUILD' })}>+ BUILD</button><button className="btn" disabled={s.facilities.length < 2} onClick={() => setUi({ ops: 'COMPARE' })}>COMPARE P&L</button></div>
@@ -379,6 +400,8 @@ function Ops({ s, ui, setUi, act, openSite }: { s: GameState; ui: UiPrefs; setUi
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
       </div>}
+      {sourcing && cur === 'SITES' && <SourceWindow s={s} act={act} rev={rev} setPrice={setPricing} onClose={() => (pricing ? setPricing(null) : setSourcing(false))} />}
+      {pricing && <Sheet title={`${RECIPES[pricing].name} · selling`} onClose={() => setPricing(null)}><div className="rows"><AskStepper s={s} id={pricing} act={act} /></div><div className="lbl" style={{ paddingTop: 8 }}>The price publishes next cycle.</div></Sheet>}
       <div className="subnav">{tabs.map((t) => <button key={t} className={cur === t ? 'on' : ''} onClick={() => { setOnPlot(null); setUi({ ops: t }); }}>{t}</button>)}</div>
     </>
   );
@@ -439,6 +462,8 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
   const [site, setSite] = useState<SitePick | null>(start ? { district: start.district, tenure: start.owned > 0 ? 'buy' : 'rent', plot: start } : null);
   // The list ranks every product in its best city, or in one city the player wants to look at.
   const [where, setWhere] = useState<number | null>(null);
+  // A new building holds no machines until told to, and makes nothing. Here it is told at once, unless the player says otherwise.
+  const [equip, setEquip] = useState<'yes' | 'no'>('yes');
   const T = tunedRecipes();
   const funds = s.ledger.cash + E.creditAvailable(s);
   const cities = s.cities ?? [];
@@ -459,10 +484,10 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
   const roiIn = (c: number) => (sel ? E.estimate(s, sel, 1, 100, true, 0, c, undefined, { district: E.districtOf(s, c, spot.district) ? spot.district : homeDistrict(sel), tenure: spot.tenure }).roic : NaN);
   const e = sel ? E.estimate(s, sel, 1, 100, true, 0, city, undefined, spot) : null;
   const now = sel ? payNow(s, sel, city, spot) : 0;
-  const local = sel ? E.sellsLocally(sel) : false;
+  const local = sel ? E.sellsLocally(sel) : false, pay = usePay(s, now);
   return (
     <>
-      <Sec title="Build a facility" right={`funds ${k(funds)} · site ${s.facilities.length + 1}`} />
+      <Sec title="Build a facility" right={`cash ${k(s.ledger.cash)} · credit ${k(E.creditAvailable(s))}`} />
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         <button className={'btn sm' + (!domain ? ' on' : '')} onClick={() => setDomain('')}>ALL</button>
         {DOMAINS.map(([key, l]) => <button key={key} className={'btn sm' + (domain === key ? ' on' : '')} onClick={() => setDomain(key)}>{l}</button>)}
@@ -521,10 +546,15 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
           {e.stock ? <div className="kv"><span>Goods on the shelves, bought as it opens</span><span>{k(e.stock)}</span></div> : null}
           {E.usesMachines(sel) ? <>
           <div className="kv"><span>Machines, expected · {E.normalMachines(sel, 1)} × {RECIPES[RECIPES[sel].maintenanceOemId].name} at Q{e.machineQ.toFixed(0)}, the best value on offer</span><span>{k(e.machines)}</span></div>
-          <p className="sub" style={{ margin: '6px 0 0' }}>It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close.</p>
+          <div style={{ margin: '8px 0 6px' }}>Order its normal {E.normalMachines(sel, 1).toLocaleString()} machines when it opens</div>
+          <Choice label="Order its normal machines when it opens" value={equip} set={setEquip} options={[['yes', 'ORDER THEM'], ['no', 'NOT YET']]} />
+          <p className="sub" style={{ margin: '6px 0 0' }}>{equip === 'yes' ? `About ${k(e.machines)}, on top of the price of the building. They are bought at the week's close once it is open, or sooner with Source Now. Their number, quality and max price can be set on the building's screen.`
+            : "It goes up without machines and makes nothing until you set, on the building's screen, how many it should hold, their target quality and max price. It then buys them at the week's close."}</p>
           </> : <p className="sub" style={{ margin: '6px 0 0' }}>A farm runs on its land and has no machines to buy or repair. Its soil is what wears: chemicals or a winter's rest keep it up.</p>}
+          <div className="kv"><span>Company cash afterwards</span><span>{k(Math.max(0, s.ledger.cash - now))}</span></div>
+          {pay.block && <div style={{ marginTop: 12 }}>{pay.block}</div>}
           <div className="acts" style={{ padding: '12px 0 0' }}>
-            <button className="btn pri" disabled={now > funds} onClick={() => { const r = E.build(s, sel, city, { district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id }); act(r); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(now)} · {K.buildTicks} WK</button>
+            <button className="btn pri" disabled={!pay.ready} onClick={() => { const r = E.build(s, sel, city, { district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id, credit: pay.credit }), f = s.facilities.at(-1); act(r ?? (equip === 'yes' && f && E.usesMachines(f.recipe) ? E.setMachineWant(s, f.id, E.normalMachines(f.recipe, f.level)) : null)); if (!r) { setSel(null); done(); } }}>BUILD IN {cityName(s, city).toUpperCase()} · {k(now)} · {K.buildTicks} WK</button>
           </div>
         </Sheet>
       )}
@@ -660,6 +690,7 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
 }
 /** A building's upgrade slots: what is installed, what is being built or taken out, and what could go in a free slot. */
 function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][number]; act: Act }) {
+  const spend = useSpend(s, act);
   if (!f.features) return null;
   const slots = E.featureSlots(f.level), held = f.features;
   const can = FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !held.some((x) => x.id === id && !x.leaving));
@@ -671,15 +702,16 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
       <Sec title="Upgrades" right={`${held.length} of ${slots} slot${slots === 1 ? '' : 's'} used`} />
       <div className="rows">
         {held.map((x) => (
-          <div className="ctl" key={x.id + (x.leaving ? 'x' : '')}>
+          <Fragment key={x.id + (x.leaving ? 'x' : '')}><div className="ctl">
             <span><span className="t1">{FEATURES[x.id].name}</span><span className="t2">{x.leaving ? `Being taken out, slot free in ${x.ticksLeft} wk` : x.ticksLeft > 0 ? `Being built, works in ${x.ticksLeft} wk` : x.id === 'aiIntegration' ? `Software did ${Math.round((f.aiLive ?? 0) * 100)}% of the crew's hours last week. ${(f.aiLive ?? 0) <= 0 ? 'No seats were bought: check the Enterprise SaaS buying limits.' : ''}` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : FEATURES[x.id].blurb}</span></span>
             {!x.leaving && <button className="lnk" onClick={() => act(E.removeFeature(s, f.id, x.id))}>remove</button>}
           </div>
+          {x.ticksLeft > 0 && !x.leaving && <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer s={s} act={act} target={{ kind: 'feature', id: f.id, feature: x.id }} left={x.ticksLeft} word="Works" total={FEATURE_RULES.buildTicks} /></div>}</Fragment>
         ))}
         {can.map((id) => (
           <div className="ctl" key={id}>
             <span><span className="t1">{FEATURES[id].name} · {k(E.featureCost(s, f, id))}</span><span className="t2">{FEATURES[id].blurb} Takes {FEATURE_RULES.buildTicks} wk and adds {Math.round(FEATURES[id].costShare * 100)}% to each expansion.</span></span>
-            <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0} onClick={() => act(E.addFeature(s, f.id, id))}>{free > 0 ? 'add' : 'no slot'}</button>
+            <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0} onClick={() => spend({ title: `Add ${FEATURES[id].name}`, label: 'ADD', cost: () => E.featureCost(s, f, id), run: (credit) => E.addFeature(s, f.id, id, undefined, { credit }) })}>{free > 0 ? 'add' : 'no slot'}</button>
           </div>
         ))}
       </div>
@@ -925,7 +957,7 @@ function UnitCost({ s, f }: { s: GameState; f: Facility }) {
   );
 }
 function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: Act; back: () => void }) {
-  const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe];
+  const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe], spend = useSpend(s, act);
   const staff = E.staffPctOf(f), normal = E.crewOf(f), auto = E.automationOf(f);
   const emp = (normal * staff) / 100, hrs = emp * K.hoursPerEmployeeWeek;
   const life = E.machineLifeHours(f.recipe, f.level);
@@ -948,6 +980,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <button className="step" style={{ border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {def.name} · {cityName(s, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{def.facilityName} L{f.level}{E.countOf(f) > 1 ? ` × ${E.countOf(f).toLocaleString()}` : '' /* capital-markets: */}</span></span>
       </div>
+      {f.buildTicksLeft > 0 && <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer s={s} act={act} target={{ kind: 'building', id: f.id }} left={f.buildTicksLeft} {...worksOf(f)} /></div>}
       {ex && <div className="banner"><span><span className="lbl bad" style={{ fontWeight: 600 }}>Exception </span>{ex.note}</span></div>}
       {ex && /machines$/.test(ex.text) && f.machines && (() => {
         const norm = E.normalMachines(f.recipe, f.level) * E.countOf(f), want = f.machineWant ?? 0, quote = E.machineQuote(s, f);
@@ -995,7 +1028,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <StaffCurve recipe={f.recipe} staff={staff} />
         <div className="ctl"><span><span className="t1">Automation</span><span className="t2">each level cuts hours per unit {pct(K.automationHoursCut)}{auto >= K.automationMaxLevel && ' · maxed'}</span>{auto < K.automationMaxLevel && <span className="cost">+ costs ${k(E.automationCost(f.recipe, f.level))}</span>}</span>
           <span /><span className="v">{auto} of {K.automationMaxLevel}</span>
-          <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0} onClick={() => act(E.automate(s, f.id))}>+</button></div>
+          <button className="step" aria-label="Add automation" disabled={auto >= K.automationMaxLevel || f.buildTicksLeft > 0} onClick={() => spend({ title: `Automate the ${def.facilityName}`, label: 'AUTOMATE', cost: () => E.automationCost(f.recipe, f.level), run: (credit) => E.automate(s, f.id, { credit }) })}>+</button></div>
         {E.usesMachines(f.recipe) && (() => {
           const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(s, f);
           const working = E.workingMachines(f), all = E.machineCount(f), carry = E.machineHoursCap(f);
@@ -1124,7 +1157,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <FacilityLand s={s} f={f} />
       <Upgrades s={s} f={f} act={act} />
       <div className="acts">
-        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => act(E.divest(s, f.id, n))}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => act(E.upgrade(s, f.id))}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
+        {E.countOf(f) > 1 ? [0.1, 0.5].map((x) => { const n = Math.max(1, Math.round(E.countOf(f) * x)); return <button key={x} className="btn" onClick={() => act(E.divest(s, f.id, n))}>SELL {n.toLocaleString()} OF {E.countOf(f).toLocaleString()}</button>; }) /* capital-markets: a block from a takeover */ : <button className="btn pri" disabled={f.buildTicksLeft > 0} onClick={() => spend({ title: `Expand the ${def.facilityName}`, label: `EXPAND TO L${f.level + 1}`, cost: () => E.upgradeCost(s, f) + E.upgradeLandCost(s, f), run: (credit) => E.upgrade(s, f.id, { credit }) })}>EXPAND TO L{f.level + 1} · {k(E.upgradeCost(s, f) + E.upgradeLandCost(s, f))}</button>}
         <button className="btn" onClick={() => act(E.configure(s, f.id, { paused: !f.paused }))}>{f.paused ? 'RESUME' : 'PAUSE'}</button>
         <button className="btn" onClick={() => { act(E.divest(s, f.id)); back(); }}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
@@ -1298,14 +1331,14 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     default: return { drivers: [], basis: '' };
   }
 }
-function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void; openMe: () => void }) {
+function Finance({ s, ui, setUi, act, openSite, openOps, openMe, fundingAt, opened }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void; openOps: (sub: string) => void; openMe: () => void; /** A window to open on FUNDING, and what to call once it is. */ fundingAt: 'bond' | 'auto' | null; opened: () => void }) {
   const tabs = ['IS', 'BS', 'CF', 'FUNDING', 'TAX'];
   const cur = ui.fin === 'CREDIT' ? 'FUNDING' : tabs.includes(ui.fin) ? ui.fin : 'IS'; // an older version called it CREDIT
   const [help, setHelp] = useState<string | null>(null);
   const c = compare(s, ui.report, ui.versus);
   const i = c.cur.income, p = c.cmp?.income;
   const om = i.revenue ? i.ebit / i.revenue : NaN, pom = p && p.revenue ? p.ebit / p.revenue : NaN;
-  const due = -s.ledger.taxesDuePriorYear;
+  const due = -s.ledger.taxesDuePriorYear, spend = useSpend(s, act);
   const statement = cur === 'IS' || cur === 'BS' || cur === 'CF';
   const names: Record<string, string> = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
   const partsBy = ui.partsBy ?? 'building';
@@ -1316,7 +1349,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
   useEffect(() => { if (help) bodyRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [help]);
   return (
     <>
-      {cur === 'FUNDING' && <Funding s={s} ui={ui} act={act} openTax={() => setUi({ fin: 'TAX' })} />}
+      {cur === 'FUNDING' && <Funding s={s} ui={ui} act={act} openTax={() => setUi({ fin: 'TAX' })} start={fundingAt} started={opened} />}
       {cur !== 'FUNDING' && <div className="body" ref={bodyRef}>
         {statement && (
           <>
@@ -1344,7 +1377,7 @@ function Finance({ s, ui, setUi, act, openSite, openOps, openMe }: { s: GameStat
               <Kpi label="This year" value={k(-s.ledger.taxesPayable)} sub="accrued" /><Kpi label="Due" value={k(due)} tone={due > 0 ? 'bad' : ''} sub={due > 0 ? `in ${s.tax.graceTicksLeft}w` : 'none'} />
               <Kpi label="Tax loan" value={k(-s.ledger.taxLoan)} sub={s.taxLoan.ticksLeft ? `${s.taxLoan.ticksLeft}w left` : undefined} /><Kpi label="Cash" value={k(s.ledger.cash)} />
             </div>
-            <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={() => act(E.payTaxes(s))}>PAY {k(due)} NOW</button></div>
+            <div className="acts"><button className="btn pri" disabled={due <= 0} onClick={() => spend({ title: 'Pay the taxes due', label: 'PAY', cost: () => -s.ledger.taxesDuePriorYear, run: (credit) => E.payTaxes(s, { credit }) })}>PAY {k(due)} NOW</button></div>
             {ui.notes && <div className="pad sub">Tax builds up each week without leaving cash. It locks at year end, then you have {K.taxGraceTicks} weeks to pay before it becomes a loan at {pct(K.baseRate + K.taxLoanSpread, 1)} with a {pct(K.taxLoanFee)} fee.</div>}
           </>
         )}
@@ -1392,7 +1425,7 @@ function Tuning({ onClose }: { onClose: () => void }) {
 
 /** Physical rules on the building screen: a farm's crop and soil, a mine's deposit, a power plant's peaker reserve. */
 function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: string | null) => void }) {
-  const def = RECIPES[f.recipe];
+  const def = RECIPES[f.recipe], spend = useSpend(s, act);
   if (E.isCrop(f.recipe)) {
     const ag = def.agriculture!, crop = E.cropInGround(f), soil = E.soilOf(f), floor = f.soilFloor ?? 0;
     const hold = E.soilUpkeepShare(f.recipe) * (f.site / K.typicalSoil) * (E.capacityOf({ ...f, resting: false, paused: false }, s.tick + 1) / 1000) * E.priceOf(s, f.recipe);
@@ -1426,7 +1459,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grade now {pct(E.depositGrade(f))}, found at {pct(f.site)}</span><span>output slows below {pct(K.reserveTailShare)} left</span></div>
         <div className="ctl"><span><span className="t1">New deposit</span><span className="t2">{f.prospect ? `search under way · ${f.prospect.ticksLeft} wk left · the mine works the old deposit meanwhile` : `a search takes ${K.prospectTicks} weeks and replaces this deposit with what it finds: grade and size are a roll`}</span>{!f.prospect && <span className="cost">+ costs ${k(cost)}</span>}</span>
           <span /><span className="v">{f.prospect ? `${f.prospect.ticksLeft} wk` : 'search'}</span>
-          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0} onClick={() => act(E.prospect(s, f.id))}>+</button></div>
+          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
         <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
           <button className="step" aria-label="Toggle automatic prospecting" onClick={() => act(E.prospect(s, f.id, !f.autoProspect))}>{f.autoProspect ? '−' : '+'}</button></div>
       </>

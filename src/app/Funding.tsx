@@ -1,19 +1,20 @@
 /** FIN, FUNDING: what the company owes, who owns it and how lenders rate it, with borrowing, bonds, shares and dividends. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
-import { Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, Setting, ShareStepper, Stepper, Strip, Table, To, Window, count, fewShares, gradeTone, many, manyShares, money, monthYear, niceStep, one, pct, price, rate, shares, short, timeLeft, usd } from './kit.tsx';
+import { Choice, ExecRead, Ln, Note, Panel, Row, Screen, Sec, Setting, ShareStepper, Stepper, Strip, Table, To, Window, count, fewShares, gradeTone, many, manyShares, money, monthYear, niceStep, one, pct, price, rate, shares, short, timeLeft, usd, usePay, useSpend } from './kit.tsx';
 import type { Act, KitPrefs } from './kit.tsx';
 
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
 const dollars = (n: number): string => '$' + count(n);
-type Win = 'bond' | 'standing' | 'sell' | 'buyback' | 'dividend' | null;
+type Win = 'bond' | 'standing' | 'sell' | 'buyback' | 'dividend' | 'auto' | null;
 
-export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; act: Act; openTax: () => void }) {
+export function Funding({ s, ui, act, openTax, start, started }: { s: GameState; ui: KitPrefs; act: Act; openTax: () => void; /** A window another screen asked for, and what to call once it is open. */ start: 'bond' | 'auto' | null; started: () => void }) {
   const v = E.fundingView(s), [sel, setSel] = useState<string | null>(null), [win, setWin] = useState<Win>(null);
-  const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: E.BorrowedRow) => r.kind + (r.id ?? '');
+  useEffect(() => { if (start) { setSel(null); setWin(start); started(); } }, [start]);
+  const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), auto = E.autoCreditView(s), idOf = (r: E.BorrowedRow) => r.kind + (r.id ?? '');
   const offers = E.offersOf(s), held = E.heldBondsOf(s), order = s.bondOrder, offer = offers.find((o) => 'offer' + o.id === sel), lent = held.find((h) => 'held' + h.id === sel);
   const row = v.borrowed.find((r) => idOf(r) === sel), holder = v.shares.holders.find((h) => h.id === sel);
   const names: Record<E.BorrowedRow['kind'], string> = { creditLine: 'Credit line', bond: 'Bond', takeoverLoan: 'Takeover loan', taxLoan: 'Government tax loan', overdraft: 'Overdraft' };
@@ -50,6 +51,10 @@ export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; a
           {v.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
             cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
         </Table>
+        <Sec title="Credit for automations" right="for weekly buying" />
+        <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
+          <Row tap={() => { close(); setWin('auto'); }} head={{ text: 'They may use', sub: auto.allowed === null ? 'the whole line' : auto.allowed === 0 ? 'none, cash only' : `up to ${money(auto.allowed)}` }} cells={[money(auto.drawn), money(auto.left), auto.lastWeek ? { text: money(auto.lastWeek.short), sub: 'last week', tone: auto.lastWeek.short > 0 ? 'amber' : '' } : '–']} />
+        </Table>
         {offers.length > 0 && <>
           <Sec title="Your bonds on offer" right="sold when a week starts" />
           <Table cols={[['Offer', 31], ['Unsold', 23], ['Rate', 14], ['Next week', 32]]}>
@@ -82,6 +87,7 @@ export function Funding({ s, ui, act, openTax }: { s: GameState; ui: KitPrefs; a
         {ui.notes && <div style={{ paddingTop: 6 }}><ExecRead role="CFO" text={read} /></div>}
       </Screen>
       {win === 'bond' && <BondWindow s={s} ui={ui} act={act} onClose={() => setWin(null)} />}
+      {win === 'auto' && <AutoCreditWindow s={s} act={act} onClose={() => setWin(null)} />}
       {win === 'standing' && <StandingWindow s={s} act={act} onClose={() => setWin(null)} />}
       {win === 'sell' && <SellSharesWindow s={s} act={act} start="new" onClose={() => setWin(null)} />}
       {win === 'buyback' && <BuybackWindow s={s} act={act} onClose={() => setWin(null)} />}
@@ -124,14 +130,16 @@ function LoanPanel({ s, act, row, onClose }: { s: GameState; act: Act; row: E.Bo
   );
 }
 function BondPanel({ s, act, row, title, onClose }: { s: GameState; act: Act; row: E.BorrowedRow; title: string; onClose: () => void }) {
-  const q = E.bondCallPreview(s, row.id!), b = E.bondsOf(s).find((x) => x.id === row.id);
+  const spend = useSpend(s, act), f = E.callCheck(s, row.id!), covers = !!f && f.cashShort <= f.creditAvailable;
+  // Shown with the credit it would need; whether to use it is asked when the button is pressed.
+  const q = E.bondCallPreview(s, row.id!, { credit: f && covers ? f.cashShort : 0 }), b = E.bondsOf(s).find((x) => x.id === row.id);
   if (!q || !b) return null;
   return (
-    <Panel title={`${title} · ${rate(row.rate)}`} cue={`${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn" disabled={!!q.refusal} onClick={() => doing(act, onClose)(E.callBond(s, row.id!))}>PAY BACK NOW FOR {usd(q.total)}</button>}>
+    <Panel title={`${title} · ${rate(row.rate)}`} cue={`${timeLeft(row.weeksLeft ?? 0)} left`} onClose={onClose} foot={<button className="btn" disabled={covers && !!q.refusal} onClick={() => spend({ title: 'Pay a bond back early', label: 'PAY BACK', cost: () => E.bondCallPreview(s, row.id!)?.total ?? 0, funds: () => E.callCheck(s, row.id!)!, run: (credit) => E.callBond(s, row.id!, { credit }), done: onClose })}>PAY BACK NOW FOR {usd(q.total)}</button>}>
       {row.next && <Ln label="Next payment">{usd(row.next.amount)} in {row.next.weeks} wk</Ln>}
       {b.overdue > 0 && <Ln label="Overdue interest" tone="bad">{usd(b.overdue)}</Ln>}
       <Ln label="Paid back in full, early">{usd(q.principal)}</Ln><Ln kind="s" label="interest so far">{usd(q.interest)}</Ln><Ln kind="s" label="extra charge for paying early">{usd(q.premium)}</Ln>
-      {q.fromCredit > 0 && <Ln label="Drawn on the credit line for it" tone="amber">{usd(q.fromCredit)}</Ln>}
+      {q.fromCredit > 0 && <Ln label="It would need from the credit line" tone="amber">{usd(q.fromCredit)}</Ln>}
       <Ln label="Company cash afterwards">{usd(q.companyCashAfter)}</Ln>
       {q.refusal && <p className="amber" style={{ margin: '8px 0 0' }}>{q.refusal}.</p>}
     </Panel>
@@ -257,11 +265,11 @@ function GoPublic({ s, act, onClose }: { s: GameState; act: Act; onClose: () => 
   );
 }
 function BuybackWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
-  const own = E.ownStake(s), outside = own.shares - own.held, [typed, setTyped] = useState<number | null>(null), [premium, setPremium] = useState(20), n = typed ?? Math.min(outside, 10_000 * SHARE), q = E.tenderPreview(s, n, premium / 100);
+  const own = E.ownStake(s), outside = own.shares - own.held, [typed, setTyped] = useState<number | null>(null), [premium, setPremium] = useState(20), n = typed ?? Math.min(outside, 10_000 * SHARE), base = E.tenderPreview(s, n, premium / 100), pay = usePay(s, base.cash, { funds: base }), q = E.tenderPreview(s, n, premium / 100, { credit: pay.need });
   return (
     <Window title="Buy back shares" cue="an offer to all holders" onClose={onClose} strip={<Strip cells={[
       ['Market', q.market ? price(q.market) : '–', 'a share'], ['Your offer', q.price ? price(q.price) : '–', `${pct(premium / 100, 0, true)}`], ['Costs', money(q.cash), 'the company'], ['You hold', pct(own.listed ? q.founderAfter : 1), 'afterwards'],
-    ]} />} confirm={{ label: `OFFER FOR ${manyShares(n).toUpperCase()}`, refusal: q.refusal, run: () => doing(act, onClose)(E.buyback(s, n, premium / 100)) }}>
+    ]} />} confirm={{ label: `OFFER FOR ${manyShares(n).toUpperCase()}`, refusal: q.refusal, pay, run: () => doing(act, onClose)(E.buyback(s, n, premium / 100, { credit: pay.credit })) }}>
       <ShareStepper label="Shares wanted" note={`outside holders have ${shares(outside)}`} value={n} set={setTyped} step={niceStep(Math.max(1, outside))} max={outside} />
       <Stepper label="Over the market price" note={`from 0% to ${pct(F.tenderMaxPremium, 0)}`} value={premium} set={setPremium} step={5} max={F.tenderMaxPremium * 100} typed={false} show={(x) => `${x}%`} />
       <Ln label="Holders would hand in">{manyShares(q.offered)}</Ln><Ln kind="b" label="The company buys">{shares(q.taken)} of {shares(n)}</Ln>
@@ -269,6 +277,27 @@ function BuybackWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: (
       <Ln label="All shares"><To from={shares(own.shares)} to={shares(own.shares - q.taken)} /></Ln>
       {own.listed && <Ln label="Your part of the company"><To from={pct(own.part, 2)} to={pct(q.founderAfter, 2)} tone="good" /></Ln>}
       <p className="sub" style={{ margin: '8px 0' }}>The shares handed in are cancelled, so everyone else owns a larger part. The more you offer, the more they hand in.</p>
+    </Window>
+  );
+}
+/** How much of the credit line the week's automatic buying may use, and what it did last week. */
+function AutoCreditWindow({ s, act, onClose }: { s: GameState; act: Act; onClose: () => void }) {
+  const v = E.autoCreditView(s), [how, setHow] = useState<'none' | 'amount' | 'all'>(v.allowed === null ? 'all' : v.allowed === 0 ? 'none' : 'amount');
+  const [n, setN] = useState(v.allowed ? Math.round(v.allowed / 100) : Math.max(1000, Math.min(50_000, Math.floor(v.lineFree / 100_000) * 1000))), cents = how === 'all' ? null : how === 'none' ? 0 : n * 100, w = v.lastWeek, next = E.autoCreditView(s, cents);
+  return (
+    <Window title="Credit the automations may use" onClose={onClose} strip={<Strip cells={[
+      ['Allowed', v.allowed === null ? 'all' : money(v.allowed), 'now'], ['Used', money(v.drawn), v.used === null ? 'by them' : `${pct(v.used, 0)} of it`, v.used !== null && v.used > K.autoCreditWarn ? 'amber' : ''], ['Line free', money(v.lineFree), 'to draw'], ['Cut', w ? money(w.short) : '–', 'last week', w && w.short > 0 ? 'amber' : ''],
+    ]} />} confirm={{ label: how === 'all' ? 'ALLOW THE WHOLE LINE' : how === 'none' ? 'ALLOW NONE' : `ALLOW ${usd(n * 100)}`, refusal: how === 'amount' && n <= 0 ? 'Enter an amount, or choose none' : null, run: () => doing(act, onClose)(E.setAutoCredit(s, cents)) }}>
+      <p className="sub" style={{ margin: '8px 0' }}>Each week the company buys inputs, machines and repairs by itself. It spends cash first, then the credit line, until it has drawn this much and not paid it back. What you drew yourself does not count.</p>
+      <Choice label="How much" value={how} set={setHow} options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} />
+      {how === 'amount' && <Stepper label="At most" note={`${usd(v.drawn)} of it is used`} value={n} set={setN} step={Math.max(1000, niceStep(n))} show={dollars} width={90} />}
+      <Ln label="Drawn by automations, still owed">{usd(v.drawn)}</Ln><Ln label="They could still draw now"><To from={usd(v.left)} to={usd(next.left)} /></Ln>
+      <Ln label="Owed on the line in all">{usd(v.owed)}</Ln><Ln label="Free on the line">{usd(v.lineFree)}</Ln>
+      {how === 'amount' && n > 0 && next.left <= 0 && <p className="amber" style={{ margin: '8px 0 0' }}>{v.lineFree > 0 ? 'They have drawn that much already, so they could draw nothing more until some is paid back.' : 'Nothing is left on the line to draw.'}</p>}
+      <div className="grp">Last week</div>
+      {w ? <><Ln label="Buying cut for lack of cash" tone={w.short > 0 ? 'amber' : ''}>{usd(w.short)}</Ln><Ln label="Drawn by automations">{usd(w.auto)}</Ln><Ln label="Drawn by fixed costs">{usd(w.fixed)}</Ln></>
+        : <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{v.allowed === null ? 'Counted only while a limit is set.' : 'No week has passed under this limit yet.'}</p>}
+      <p className="sub" style={{ margin: '8px 0' }}>Wages, taxes and loan payments can always draw on the line, and do not count here. What you pay back counts for your own borrowing first.</p>
     </Window>
   );
 }

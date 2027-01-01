@@ -1,0 +1,112 @@
+/** Orders in plain words: "Ask price for Bread: +4%". */
+import { CATALOG, INDUSTRY_NAMES, UPGRADE_NAMES } from './names.ts';
+import type { Args, Order, PlayerView } from './types.ts';
+import { clean, count, money, pct, price, shares } from './format.ts';
+
+/** Looks things up by the ids that orders carry. What is not found keeps its id, so that two orders can still be told apart. */
+const namer = (v: PlayerView) => {
+  const building = (id: unknown): string => CATALOG[String(id)]?.[1] ?? String(id), city = (id: unknown): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`;
+  return {
+    product: (id: unknown): string => CATALOG[String(id)]?.[0] ?? String(id), building, city,
+    /** One of the player's own buildings. The city is named when there are several of the kind. */
+    site(id: unknown): string {
+      const all = v.me.facilities, f = all.find((x) => x.id === id);
+      return f ? building(f.recipe) + (all.filter((x) => x.recipe === f.recipe).length > 1 ? `, ${city(f.city)}` : '') : `building ${id}`;
+    },
+    district: (at: unknown, id: unknown): string => v.cities.find((c) => c.id === at)?.districts.find((d) => d.id === id)?.name ?? String(id),
+    company: (id: unknown): string => v.companies.find((c) => c.id === id)?.name ?? `company ${id}`,
+    plot(id: unknown): string { const h = v.me.land.holdings.find((x) => x.use.kind === 'empty' && x.use.id === id); return h ? `${h.districtName}, ${h.cityName}` : `plot ${id}`; },
+  };
+};
+type Names = ReturnType<typeof namer>;
+type Say = (a: Args, n: Names) => string;
+
+const n = (x: unknown): number => (typeof x === 'number' ? x : NaN);
+const cash = (x: unknown): string => money(n(x)), share = (x: unknown): string => clean(pct(n(x), 1, true)), onOff = (x: unknown): string => (x ? 'on' : 'off');
+const part = (x: unknown): string => clean(pct(n(x))), weeks = (x: unknown): string => `${n(x)} week${n(x) === 1 ? '' : 's'}`, whole = (x: unknown): string => count(n(x));
+/** What is set at once in one order: only the parts that were sent. */
+const parts = (...of: [sent: unknown, text: () => string][]): string => of.filter(([sent]) => sent !== undefined).map(([, text]) => text()).join(', ') || 'no change';
+/** A limit that can be taken off with null. */
+const limit = (x: unknown, text: (x: unknown) => string): string => (x === null ? 'none' : text(x));
+const rented = (x: unknown): string => (x === 'rent' ? ', rented land' : x === 'buy' ? ', bought land' : '');
+const portName = (kind: unknown): string => (kind === 'port' ? 'port' : 'airfield');
+
+const PHRASES: Record<string, Say> = {
+  build: (a, k) => `Build: ${k.building(a.recipe)}${a.city === undefined ? '' : ` in ${k.city(a.city)}`}${rented(a.tenure)}`,
+  upgrade: (a, k) => `Add a level: ${k.site(a.id)}`,
+  automate: (a, k) => `Automate further: ${k.site(a.id)}`,
+  addFeature: (a, k) => `Upgrade for ${k.site(a.id)}: ${UPGRADE_NAMES[String(a.feature)] ?? a.feature}`,
+  removeFeature: (a, k) => `Take out of ${k.site(a.id)}: ${UPGRADE_NAMES[String(a.feature)] ?? a.feature}`,
+  divest: (a, k) => `Sell building: ${k.site(a.id)}${n(a.count) > 1 ? `, ${whole(a.count)} of them` : ''}`,
+  configure: (a, k) => `${k.site(a.id)}: ${parts([a.paused, () => (a.paused ? 'pause' : 'start again')], [a.staffPct, () => `staffing ${n(a.staffPct)}%`], [a.stance, () => `pay ${a.stance}`], [a.maintFloor, () => `upkeep ${part(a.maintFloor)}`], [a.useOptional, () => `optional inputs ${onOff(a.useOptional)}`])}`,
+  setSoilCare: (a, k) => `Soil care at ${k.site(a.id)}: ${parts([a.floor, () => `keep at ${part(a.floor)}`], [a.cap, () => `most a week ${limit(a.cap, cash)}`], [a.winterFallow, () => `winter rest ${onOff(a.winterFallow)}`])}`,
+  prospect: (a, k) => `Search for a new deposit: ${k.site(a.id)}`,
+  setPeaker: (a, k) => `Extra output at ${k.site(a.id)}: ${a.on ? (a.minPrice === undefined ? 'on' : `from a price of ${price(n(a.minPrice))}`) : 'off'}`,
+  setSaas: (a, k) => `Rented software at ${k.site(a.id)}: up to ${n(a.pct)}%`,
+  setMachineWant: (a, k) => `Machines at ${k.site(a.id)}: ${whole(a.want)}`,
+  setMachineLimits: (a, k) => `Machine limits at ${k.site(a.id)}: ${parts([a.minQ, () => `least quality ${limit(a.minQ, whole)}`], [a.maxPrice, () => `most paid ${limit(a.maxPrice, cash)}`])}`,
+  setReplaceBelow: (a, k) => `Replace machines at ${k.site(a.id)}: ${a.q === null ? 'the usual rule' : n(a.q) === 0 ? 'never by itself' : `below quality ${whole(a.q)}`}`,
+  replaceMachines: (a, k) => `Replace machines now at ${k.site(a.id)}: ${whole(a.count)}`,
+  sellMachine: (a, k) => `Sell a machine: ${k.site(a.id)}`,
+  setAskOffset: (a, k) => `Ask price for ${k.product(a.product)}: ${share(a.offset)}`,
+  setAskPrice: (a, k) => `Ask price for ${k.product(a.product)}: ${a.price === null ? 'follow the market' : `fixed at ${price(n(a.price))}`}`,
+  setCityAskOffset: (a, k) => `Ask price for ${k.product(a.product)} in ${k.city(a.city)}: ${a.offset === null ? 'same as elsewhere' : share(a.offset)}`,
+  setStockWeeks: (a, k) => `Unsold stock of ${k.product(a.product)}: hold ${weeks(a.weeks)}`,
+  setShelf: (a, k) => `Shelf price for ${k.product(a.good)}: ${parts([a.price ?? undefined, () => `fixed at ${price(n(a.price))}`], [a.markup ?? undefined, () => `${share(a.markup)} on cost`]).replace('no change', 'follow the market')}`,
+  setMarketing: (a, k) => `Ads for ${k.product(a.good)}: ${cash(a.weeklyCents)} a week`,
+  setDirect: (a, k) => `${k.product(a.good)} straight to homes: ${parts([a.on, () => onOff(a.on)], [a.markup, () => `${share(a.markup)} on our price`])}`,
+  setSell: (a, k) => `${k.product(a.product)}: ${a.sell ? 'sell it' : 'keep it for our own use'}`,
+  setAllowImport: (a, k) => `Imports of ${k.product(a.product)}: ${a.allow ? 'allowed' : 'not allowed'}`,
+  setParWeeks: (a, k) => `Supplies for ${k.building(a.recipe)}: keep ${weeks(a.weeks)}`,
+  setBuyLimit: (a, k) => `Buying ${k.product(a.input)} for ${k.building(a.recipe)}: ${parts([a.maxPrice, () => `most paid ${limit(a.maxPrice, (x) => price(n(x)))}`], [a.minQ, () => `least quality ${limit(a.minQ, whole)}`])}`,
+  buyPlot: (a, k) => `Take land: ${k.district(a.city, a.district)}, ${k.city(a.city)}${rented(a.tenure)}`,
+  sellPlot: (a, k) => `Give up land: ${k.plot(a.id)}`,
+  askForPlot: (a, k) => `Land on offer, ${k.plot(a.id)}: ${a.price === null ? 'take it off the list' : cash(a.price)}`,
+  buyOffer: () => 'Buy land that is on offer',
+  surveyLand: (a, k) => `Survey for ${k.product(a.id)} in ${k.city(a.city)}${n(a.plots) > 1 ? `: ${whole(a.plots)} plots` : ''}`,
+  reviewSurvey: (a) => { const took = Array.isArray(a.takes) ? a.takes.length : 0; return `Survey review: ${took ? `take ${whole(took)}, pass on the rest` : 'pass on all finds'}`; },
+  takeListed: (a) => `Take land with a find${rented(a.tenure)}`,
+  openTerminal: (a, k) => `Build ${a.kind === 'port' ? 'a' : 'an'} ${portName(a.kind)}: ${k.city(a.city)}`,
+  expandTerminal: () => 'Enlarge a port or airfield',
+  closeTerminal: () => 'Close a port or airfield',
+  openLane: (a, k) => `Open ${a.mode === 'sea' ? 'a sea' : 'an air'} route: ${k.city(a.a)} to ${k.city(a.b)}`,
+  closeLane: () => 'Close a freight route',
+  borrow: (a) => `Borrow on the credit line: ${cash(a.amount)}`,
+  repay: (a) => `Pay back the credit line: ${cash(a.amount)}`,
+  setAutoCredit: (a) => `Credit line for the weekly automatic buying: ${a.cents === null ? 'all of it' : n(a.cents) === 0 ? 'none of it' : `up to ${cash(a.cents)}`}`,
+  payTaxes: () => 'Pay the taxes that are due',
+  inject: (a) => `Put your own cash into the company: ${cash(a.amount)}`,
+  payDividend: (a) => `Pay a dividend: ${cash(a.amount)}`,
+  repayTakeoverLoan: (a) => `Pay back the takeover loan: ${cash(a.amount)}`,
+  issueBond: (a) => `Offer a bond: ${cash(a.face)} at ${pct(n(a.couponBp) / 1e4, 2)} a year`,
+  withdrawOffer: () => 'Withdraw a bond offer',
+  callBond: () => 'Pay a bond back early',
+  sellHeldBond: (a) => `Sell a bond the company holds: ${cash(a.face)}`,
+  setBondOrder: (a) => (a.order === null ? 'Automatic bond buying: off' : 'Automatic bond buying: new terms'),
+  goPublic: (a) => `Go public: ${shares(n(a.newShares))} new shares`,
+  followOn: (a) => `Sell new shares: ${shares(n(a.n))}`,
+  sellFounderShares: (a) => `Sell your own shares in the company: ${shares(n(a.n))}`,
+  buyback: (a) => `Buy back shares: ${shares(n(a.n))}${n(a.premium) > 0 ? ` at ${part(a.premium)} above the price` : ''}`,
+  renameCompany: (a) => `Rename the company: ${a.name}`,
+  enroll: (a) => `Take a course: ${INDUSTRY_NAMES[String(a.domain)] ?? a.domain}`,
+  resetCompany: () => 'Close the company and start a new one',
+  wipeAccount: () => 'Wipe everything and start over',
+  finishNow: () => 'Finish a building at once',
+  sourceNow: () => 'Buy supplies at once',
+  buyShares: (a, k) => `Buy shares of ${k.company(a.key)}: ${shares(n(a.n))}`,
+  sellShares: (a, k) => `Sell shares of ${k.company(a.key)}: ${shares(n(a.n))}`,
+  buyBond: (a) => `Buy a bond: ${cash(a.face)}`,
+  sellBond: (a) => `Sell a bond: ${cash(a.face)}`,
+};
+/** For an order this version of the app has no words for: its name taken apart, and the first plain value. */
+function unknown(name: string, args: Args): string {
+  const words = name.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).trim(), first = Object.values(args).find((v) => typeof v === 'string' || typeof v === 'number');
+  return words[0].toUpperCase() + words.slice(1) + (first === undefined ? '' : `: ${first}`);
+}
+/** What a purchase may draw on the credit line, for every order that can say so. */
+const onCredit = (a: Args): string => (n(a.credit) > 0 ? `, up to ${cash(a.credit)} from the credit line` : '');
+export const orderText = (name: string, args: Args, v: PlayerView): string => (Object.hasOwn(PHRASES, name) ? PHRASES[name](args, namer(v)) + onCredit(args) : unknown(name, args));
+export const hasPhrase = (name: string): boolean => Object.hasOwn(PHRASES, name);
+
+/** What became of an order that waits no longer. */
+export const resultText = (o: Order): string => (o.status === 'applied' ? `Done in week ${o.week}` : o.status === 'cancelled' ? 'Cancelled' : `Refused in week ${o.week}: ${o.reason ?? 'no reason was given'}`);

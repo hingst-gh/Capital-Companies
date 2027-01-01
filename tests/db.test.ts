@@ -134,6 +134,20 @@ describe('a world as rows', () => {
     expect(packed(back) === packed(s)).toBe(true);
   });
 
+  it('keeps the limit on what automations may borrow, and what they borrowed, with the company', () => {
+    const s = E.newGame(1);
+    expect(E.setAutoCredit(s, 5000_00)).toBeNull();
+    E.advance(s, 2);
+    expect(s.creditWeek).toBeDefined();
+    const rows = toRows(s), back = fromRows(rows), text = (r: { text: string }): Record<string, unknown> => JSON.parse(r.text);
+    expect(packed(back)).toBe(packed(s));
+    const { shared } = text(rows.world) as { shared: Record<string, unknown> }, mine = text(rows.companies[0]), person = text(rows.founders[0]);
+    expect([mine.autoCredit, mine.creditWeek]).toEqual([5000_00, s.creditWeek]);
+    for (const k of ['autoCredit', 'creditWeek']) { expect(person).not.toHaveProperty(k); expect(shared).not.toHaveProperty(k); }
+    E.advance(s, 3); E.advance(back, 3);
+    expect(packed(back) === packed(s)).toBe(true);
+  });
+
   it('keeps shares in thousandths, bond offers, standing orders, bonds companies hold and past takeovers', () => {
     // A saved game with a takeover and a founder who holds shares and a bond, in which another player's company now sells the player's a bond.
     const s = E.upgradeSave(saved('v4-week-123.json.gz')), book = s.capital!, other = s.rivals!.slice().sort((a, b) => b.ledger.cash - a.ledger.cash)[0], key = E.keyOf(other);
@@ -384,7 +398,9 @@ describe('the browser game', () => {
     const src = new URL('../src/', import.meta.url).pathname;
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    // `shared/api.ts` names their types and has no code (`iface.test.ts`).
-    expect(files.filter((f) => f !== 'shared/api.ts' && /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    // `shared/api.ts` names their types and has no code (`iface.test.ts`). The live app takes the types of the server's answers from it, in one
+    // file. They are gone before anything runs (tests/liveBundle.test.ts).
+    const code = (f: string): string => { const text = readFileSync(join(src, f), 'utf8'); return f === 'live/types.ts' ? text.replace(/^import type [^;]*;$/gm, '') : text; };
+    expect(files.filter((f) => f !== 'shared/api.ts' && /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(code(f)))).toEqual([]);
   });
 });

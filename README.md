@@ -12,6 +12,7 @@ npm test           # invariant, determinism and balance tests
 npm run typecheck
 npm run playtest   # headless balance report: 96 recipes alone, then growth strategies
 npm run build      # one self-contained dist/index.html
+npm run dev:live   # the live app, which needs the server: docs/live-app.md
 ```
 
 - `src/data/recipes.ts` is the designer's 91-item catalog, unmodified, plus five products made for the government (M30 to M32, T15, T16).

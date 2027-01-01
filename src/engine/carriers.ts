@@ -16,10 +16,12 @@ import type { LaneMode } from '../data/transport.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { distanceKm } from '../data/cities.ts';
 import { post } from './ledger.ts';
+import { badPaying, pay } from './paying.ts';
+import type { Paying } from './paying.ts';
 import { computersOf } from './realm.ts';
 import type { GameState, Holding } from './state.ts';
 import { qualityMult } from './market.ts';
-import { blockCost, capacityOf, creditAvailable, setLaneWorth } from './company.ts';
+import { blockCost, capacityOf, setLaneWorth } from './company.ts';
 import { sellUnitPrice } from './tick.ts';
 import { addBlock } from './rivals.ts';
 import { handlingAt, isCoastal, linkCapacity, linkEnds, linkKey, linkShares, newHaulBook, ownerKey, pairKey, roomOfTerminal, terminalKey } from './routes.ts';
@@ -301,16 +303,16 @@ export function lanesOf(s: GameState): Lane[] {
 }
 
 /** Opens a sea or air lane between two cities, or adds a level to one we already run. Needs a working depot at one end. */
-export function openLane(s: GameState, mode: LaneMode, a: number, b: number): string | null {
-  const bad = badMode(mode) ?? badCity(s, a) ?? badCity(s, b);
+export function openLane(s: GameState, mode: LaneMode, a: number, b: number, opts: Paying = {}): string | null {
+  const bad = badMode(mode) ?? badCity(s, a) ?? badCity(s, b) ?? badPaying(opts);
   if (bad) return bad;
   const q = laneQuote(s, mode, a, b);
   if (q.error) return q.error;
   if (!depots(s).some((f) => (f.city ?? 0) === a || (f.city ?? 0) === b)) return `Needs a working ${RECIPES[FREIGHT].facilityName} in one of the two cities.`;
   const mine = lanesOf(s).find((l) => l.mode === mode && l.a === Math.min(a, b) && l.b === Math.max(a, b));
   if (mine && mine.level >= TRANSPORT.laneMaxLevel) return 'This lane is at its largest size.';
-  if (q.cost > s.ledger.cash + creditAvailable(s)) return 'Not enough cash or credit.';
-  if (q.cost > s.ledger.cash) { const draw = q.cost - s.ledger.cash; post(s.ledger, { cash: draw, revolver: -draw }, s.cf, 'financing'); }
+  const refused = pay(s, q.cost, opts.credit);
+  if (refused) return refused;
   addLane(s, s, mode, a, b, 1);
   return null;
 }

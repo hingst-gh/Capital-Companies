@@ -247,7 +247,8 @@ phone's, unchanged.
 - The right column shows the desk (`Desk.tsx`: the week, waiting orders, what needs the player, cash) until something is docked. A panel (`.dock`) takes its place, and a window (`.sheet`) opens as a drawer over it.
 - `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs. While help is on they do nothing, because help has its own.
 - **MKTS, PRICES** adds the week, the volume, our price, our share and "City low–high" (`market.products[].cityRange`, a dash where there is one price everywhere). The last three need 1280 pixels: on a narrower
-  page they would cut the names, and the product's panel has the range as a line. The phone has neither; its panel lists the price of each city.
+  page they would cut the names. From 1440 pixels "We bought" stands between the last two (`me.products[id].boughtShare`), and is left out when there is no such figure for any product. The product's panel has the range and what
+  we bought, with the change on the month, as lines from 1024 pixels. The phone has none of these; its panel lists the price of each city.
 - **FIN** shows the current period, up to six before it, the last 12 months and each line's part of sales. How many fit depends on the longest figure (`pastFit` in `screens/Fin.tsx`, `roomOf` in `desktop.ts`): six from 1280
   pixels and three from 1024 on the income statement, and fewer with exact numbers. The period that VERSUS asks for always stays. A line's panel has bars for up to twelve periods, the current one included.
   `past.ts` asks for the earlier periods (`GET /me/statements`) when a statement is opened on a wide page, once per report until the next week. Until they come, and if they do not, the page shows what `GET /me` has,
@@ -389,8 +390,6 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 ## What is not served, and why
 
 - **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
-- **Our part of all that was bought of a product in a month** (`boughtShare`). Nothing keeps it: a close has the month's sales of each product (`Snapshot.sales`) but not the purchases, `flows` has the last week only,
-  and the week's trades are not saved. It would take a count of the units bought of each product over the month, kept at each close beside the sales.
 - **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
 - **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
 - **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on

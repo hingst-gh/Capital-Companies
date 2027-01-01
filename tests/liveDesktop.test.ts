@@ -122,11 +122,17 @@ describe('the wide pages', () => {
   });
   it('adds the week, the volume, our price and our share to the prices', () => {
     const prices = createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES' });
-    expect(heads(prices)).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share', 'City low–high']); expect(say(prices)).toMatch(/\nask \$/); expect(say(prices)).toMatch(/\nbid \$/);
+    expect(heads(prices).filter((h) => h !== 'We bought')).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share', 'City low–high']); expect(say(prices)).toMatch(/\nask \$/); expect(say(prices)).toMatch(/\nbid \$/);
+  });
+  it('adds what we bought of a product, where any was', () => {
+    const shown = (boughtShare: { share: number; was: number | null } | null, product: string | null = null) => createElement(Mkts, { v: { ...v, me: { ...v.me, products: Object.fromEntries(Object.entries(v.me.products).map(([id, p]) => [id, { ...p, boughtShare: id === 'F12' ? boughtShare : null }])) } } as PlayerView, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES', product });
+    expect(heads(shown({ share: 0.123, was: 0.1 }))).toEqual(['Item', '48w', 'Price', 'Week', '48 wk', 'Vol/w', 'Our price', 'Our share', 'We bought', 'City low–high']); expect(say(shown({ share: 0.123, was: 0.1 }))).toMatch(/\n12\.3%\n/);
+    expect(heads(shown(null))).not.toContain('We bought');
+    expect(say(shown({ share: 0.123, was: 0.1 }, 'F12'))).toMatch(/We bought, of all sold in Mar Y2\n12\.3% · \+2\.3 pt/); expect(say(shown({ share: 0.123, was: null }, 'F12'))).toMatch(/Mar Y2\n12\.3%\n[^ ]/); expect(say(shown(null, 'F12'))).not.toContain('We bought');
   });
   it('gives the lowest and highest price of a city, and a dash where there is one price', () => {
     const shown = (range: { low: number; high: number } | null, product: string | null = null): string => say(createElement(Mkts, { v: { ...v, market: { ...v.market, products: { F18: { ...v.market.products.F18, cityRange: range } } } }, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES', product }));
-    expect(shown({ low: 410, high: 485 })).toContain('\n$4.10–$4.85\n'); expect(shown(null)).toMatch(/sold\n–\nPRICES/);
+    expect(shown({ low: 410, high: 485 })).toContain('\n$4.10–$4.85\n'); expect(shown(null)).toMatch(/sold\n(–\n)+PRICES/);
     expect(shown({ low: 410, high: 485 }, 'F18')).toContain('City low–high\n$4.10–$4.85\nHouseholds buy'); expect(shown(null, 'F18').match(/City low–high/g)).toHaveLength(1);
   });
   it('puts the strip of buildings over an open one, with the sub-tabs', () => {

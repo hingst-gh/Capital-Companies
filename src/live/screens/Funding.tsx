@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { gradeAt, rules } from '../catalog.ts';
 import { Pick, SettingsNote, Step } from '../controls.tsx';
 import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
-import { SETTINGS } from '../setting.ts';
+import { SETTINGS, chosen } from '../setting.ts';
+import { standingOrder } from './look.ts';
 import type { PlayerView } from '../types.ts';
 import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
 import type { FundingWindow } from '../window.tsx';
@@ -24,7 +25,7 @@ const points = (n: number): string => (n < 40 ? 'bad' : n < 50 ? 'amber' : n >= 
 export function Funding({ v, notes, chosen, start = null, started }: { v: PlayerView; notes: boolean; chosen?: string; start?: FundingWindow | null; started?: () => void }) {
   const [win, setWin] = useState<Win | null>(start);
   useEffect(() => { if (start) { setWin(start); started?.(); } }, [start]);
-  const f = v.me.funding, [sel, setSel] = useState(chosen ?? null), pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: Borrowed): string => r.kind + (r.id ?? ''), order = f.bondOrder, s = f.shares, auto = f.autoCredit;
+  const f = v.me.funding, [sel, setSel] = useState(chosen ?? null), pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: Borrowed): string => r.kind + (r.id ?? ''), order = standingOrder(v), s = f.shares, auto = f.autoCredit;
   const weakest = [...f.drivers].sort((a, b) => a.points - b.points)[0], held = v.me.money.statements.toDate.balance.bondsHeld;
   const read = `${f.debt > 0 ? `The company owes ${money(f.debt)}, ${pct(f.debt / Math.max(1, f.debtCap), 0)} of the most a ${f.gradeName} rating allows.` : 'The company owes nothing.'} ${f.provisional ? 'It is too young to be scored, so it is rated BBB for now.' : `${weakest ? `What holds the rating back most: ${weakest.name.toLowerCase()}.` : ''}${f.down ? ` It falls to ${f.down.gradeName} under ${f.down.score} points.` : ''} The best a company this size can have is ${f.sizeCap}.`}`;
   return (<>
@@ -100,7 +101,7 @@ function Standing({ s }: { s: FundingView['standing'] }) {
 /** What the chosen row is about. */
 function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | null; idOf: (r: Borrowed) => string; onClose: () => void; open: (w: Win) => void }) {
   const button = (text: string, w: Win, off = false) => <button className="btn" disabled={off} onClick={() => open(w)}>{text}</button>;
-  const f = v.me.funding, row = f.borrowed.find((r) => idOf(r) === sel), o = f.offers.find((x) => 'offer' + x.id === sel), h = f.bondsHeld.find((x) => 'held' + x.id === sel), holder = f.shares.holders.find((x) => x.id === sel), w = f.bondOrder;
+  const f = v.me.funding, row = f.borrowed.find((r) => idOf(r) === sel), o = f.offers.find((x) => 'offer' + x.id === sel), h = f.bondsHeld.find((x) => 'held' + x.id === sel), holder = f.shares.holders.find((x) => x.id === sel), w = standingOrder(v);
   if (row) {
     const line = row.kind === 'creditLine';
     return (
@@ -134,7 +135,7 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
     );
   }
   if (sel === 'auto') {
-    const a = f.autoCredit, warn = rules()?.credit.autoCreditWarn, of = SETTINGS.autoCredit(), step = a.allowed === null ? 1000_00 : Math.max(1000_00, 10 ** (Math.floor(Math.log10(Math.max(1, a.allowed))) - 1));
+    const a = f.autoCredit, allowed = chosen(v, SETTINGS.autoCredit()) ?? null, warn = rules()?.credit.autoCreditWarn, of = SETTINGS.autoCredit(), step = allowed === null ? 1000_00 : Math.max(1000_00, 10 ** (Math.floor(Math.log10(Math.max(1, allowed))) - 1));
     // Where an amount starts: some of what is free on the line, in whole thousands, as in the sandbox.
     const first = Math.max(1000_00, Math.min(50_000_00, Math.floor(a.lineFree / 1000_00) * 1000_00));
     return (
@@ -143,7 +144,7 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
         <SettingsNote inset />
         <div style={{ margin: '0 -12px' }}>
           <Pick<number | null> v={v} of={of} name="They may use" label="Credit the automations may use" options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} get={(x) => (x === null ? 'all' : x === 0 ? 'none' : 'amount')} put={(key, x) => (key === 'all' ? null : key === 'none' ? 0 : x || first)} show={(x) => (x === null ? 'the whole line' : x === 0 ? 'none' : usd(x))} />
-          {!!a.allowed && <Step<number | null> v={v} of={of} quiet name="At most" label="At most, for automations" step={step} min={step} typed={100} show={usd} />}
+          {!!allowed && <Step<number | null> v={v} of={of} quiet name="At most" label="At most, for automations" step={step} min={step} typed={100} show={usd} />}
         </div>
         <Ln label="Drawn by automations, still owed" tone={a.used !== null && warn !== undefined && a.used > warn ? 'amber' : ''}>{usd(a.drawn)}{a.used !== null && ` · ${pct(a.used, 0)} of it`}</Ln><Ln label="They could still draw now">{usd(a.left)}</Ln>
         <Ln label="Owed on the line in all">{usd(a.owed)}</Ln><Ln label="Free on the line">{usd(a.lineFree)}</Ln>

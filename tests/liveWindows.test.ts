@@ -11,7 +11,7 @@ import * as C from '../src/live/consequences.ts';
 import type { Item } from '../src/live/consequences.ts';
 import { price, setExact, shares, usd } from '../src/live/format.ts';
 import { hasPhrase, orderText } from '../src/live/orders.ts';
-import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, mostDollars, niceStep, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
+import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, isEffect, mostDollars, niceStep, orEffect, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
 import type { Ask } from '../src/live/preview.ts';
 import { CreditWindow, SellSharesWindow, TaxWindow } from '../src/live/screens/moneyWindows.tsx';
 import { ShareOrder } from '../src/live/screens/tradeWindows.tsx';
@@ -54,6 +54,15 @@ function asking() {
   return { asker, open, pass, pay: (amount: number) => preview('dividend', { amount }) };
 }
 describe('asking for a preview', () => {
+  it('asks an older server for the order instead, when it does not have the preview', async () => {
+    const { asker, open } = asking(), m = {}, ask = orEffect(preview('payTaxes', {}), effect('payTaxes', {}));
+    asker.want(ask, m); expect(open[0].body).toEqual({ preview: 'payTaxes', args: {} });
+    open[0].no(new LiveError('unknown_preview', 'There is no such preview')); await settle();
+    expect(open[1].body).toEqual({ order: 'payTaxes', args: {} });
+    open[1].ok({ refusal: null, before: { companyCash: 5 }, after: null }); await settle();
+    const a = asker.answer(ask, m); expect(a).toMatchObject({ current: true, error: null }); expect(isEffect(a.figures!)).toBe(true); expect(isEffect({ due: 1 })).toBe(false);
+    const other = asking(); other.asker.want(preview('payTaxes', {}), m); other.open[0].no(new LiveError('unknown_preview', 'There is no such preview')); await settle(); expect(other.open).toHaveLength(1); expect(other.asker.answer(preview('payTaxes', {}), m).error).not.toBeNull();
+  });
   it('asks at once, then only after the last of several taps', async () => {
     const { asker, open, pass, pay } = asking(), m = {};
     for (const n of [100, 200, 300, 400]) asker.want(pay(n), m);
@@ -213,6 +222,8 @@ describe('the consequences, from the real previews', () => {
     expect(p.refusal).toBeNull(); expect(line(items, "Last year's taxes")).toBe(usd(due)); expect(text(items)).toContain(`Company cash: ${usd(rich.ledger.cash)} → ${usd(rich.ledger.cash - due)}`); expect(text(items)).not.toContain('from the credit line');
     const b = owing(rich.ledger.cash + 1000_00 - has), all = plain(playerView(b)).me.money.tax.due!, no = serve(b, effect('payTaxes', {})), short = all - no.before.companyCash!; expect(no.refusal).not.toBeNull(); expect(no.after).toBeNull(); expect(short).toBe(1000_00);
     const q = serve(b, effect('payTaxes', { credit: short })), lent = C.taxLines(q, all, short); sound(lent); expect(q.refusal).toBeNull(); expect(line(lent, 'of that, from the credit line')).toBe('$1,000'); expect(line(lent, 'Company cash')).toBe('$0');
+    // The preview of its own says what is due and short, where the page had to work it out.
+    expect(serve(b, preview('payTaxes', {}))).toMatchObject({ due: all, cashShort: short }); expect(serve(b, preview('payTaxes', { credit: short }))).toMatchObject({ refusal: null, fromCredit: short, companyCashAfter: 0 });
   });
   it('a bond, with who buys, the fee, and what it does to the debt and the rating', () => {
     const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
@@ -232,6 +243,8 @@ describe('the consequences, from the real previews', () => {
   it('new shares, own shares, an offer to buy back and going public', () => {
     const a = serve(listed, preview('newShares', { n: 1000 })), b = serve(listed, preview('ownShareSale', { n: 1000 })), c = serve(listed, preview('tender', { n: 1000, premium: 0.2 })), f = lv.me.funding;
     const fresh = C.newSharesLines(a, f), own = C.ownSaleLines(b, f), back = C.tenderLines(c, 1000, f); for (const x of [fresh, own, back]) sound(x);
+    expect(line(fresh, 'All shares')).toBe(shares(a.sharesAfter!)); expect(text(fresh)).toContain(`All shares: ${shares(f.shares.total)} → `); expect(line(back, 'All shares')).toBe(shares(c.sharesAfter!)); expect(a.sharesAfter!).toBeGreaterThan(c.sharesAfter!);
+    expect(text(C.newSharesLines({ ...a, sharesAfter: undefined } as unknown as typeof a, f))).toContain(`All shares, today: ${shares(f.shares.total)}`);
     expect(line(fresh, 'Cash the company gets')).toBe(usd(a.cash)); expect(line(own, 'Cash you get')).toBe(usd(b.cash)); expect(line(back, 'The company buys')).toBe(`${shares(c.taken)} of 1`);
     expect(text(C.newSharesLines({ ...a, controlAtRisk: true, warning: 'You would hold half or less' }, f))).toContain('You could lose the company.');
     const q = serve(rich, preview('listing', { newShares: 0, founderShares: 0 })), items = [...C.gateLines(q.gates, q.quarters), ...C.listingLines(q)]; sound(items); expect(line(items, 'The company is worth')).toBe(usd(q.fair)); expect(text(items)).toMatch(/MET/);

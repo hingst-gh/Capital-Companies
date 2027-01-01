@@ -21,8 +21,10 @@ const list = (x: unknown): Loose[] => (Array.isArray(x) ? x.map(object) : []);
  */
 export type FreezeMode = 'none' | 'old' | 'frozen' | 'rejoining';
 const DETAILS: (keyof AbsenceView)[] = ['frozenSinceWeek', 'findsReleased', 'debtsReplaced', 'govLoan', 'paidWhileAway', 'holdingsSold'];
+/** What is read here of `company`, by the server's own names: none of it is sure to be there, but a name the server does not have is an error. */
+type Told = Partial<Record<keyof AbsenceView | 'frozen' | 'rejoining', unknown>>;
 /** The details stand in `frozen`, or beside it. */
-const freezeIn = (c: Loose): Loose => ({ ...c, ...object(c.frozen) });
+const freezeIn = (c: Loose): Told => ({ ...c, ...object(c.frozen) });
 /** From `company` of the view. */
 export function freezeMode(company: unknown): FreezeMode {
   const c = object(company), f = freezeIn(c);
@@ -106,7 +108,8 @@ export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'company' | 'own
  */
 export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null): FrozenRow[] {
   const { lanes = 0, terminals = 0 } = Object.fromEntries(f.paid.split);
-  const rows: FrozenRow[] = [], { debts, loan, paid } = f, settled = f.fromCompany + f.fromOwn, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
+  // While the company stands still its loan bears no interest: what it holds beyond the costs paid later is debt that nobody's own cash covered.
+  const rows: FrozenRow[] = [], { debts, loan, paid } = f, settled = f.fromCompany + f.fromOwn, rest = loan !== null && loan.balance > paid.total, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
   if (f.sinceWeek !== null) { const ago = week - f.sinceWeek; rows.push({ id: 'frozen', title: 'The company was frozen.', note: days === null ? '' : `You had been away for ${many(days, 'day')}.`, value: ago > 0 ? `${many(ago, 'week')} ago` : 'this week' }); }
   if (f.finds > 0) rows.push({ id: 'finds', title: 'Survey finds were released.', note: 'They went on the public list.', value: count(f.finds) });
   if (debts.total > 0) {
@@ -119,7 +122,7 @@ export function frozenRows(f: Frozen, week: number, cash: { own: number | null; 
     // The server's figure is the first payment, which moves with the profit until the last month before it closes.
     const from = loan.firstWeek !== null ? `From week ${loan.firstWeek}` : loan.grace !== null ? `After ${many(loan.grace, 'week')}` : 'Some weeks later', pays = `${from} you pay ${loanTerms(loan.share)}${loan.weekly ? `, about ${usd(loan.weekly)} to start` : ''}.`;
     const rests = loan.firstWeek !== null && loan.grace ? `, and nothing is due for the first ${many(loan.grace, 'week')}` : '';
-    rows.push({ id: 'loan', title: settled > 0 && settled < debts.total ? 'You owe a government loan for the rest.' : debts.total > 0 && !(settled > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes${rests}. ${pays}`, value: usd(loan.balance) });
+    rows.push({ id: 'loan', title: settled > 0 && rest ? 'You owe a government loan for the rest.' : debts.total > 0 && !(settled > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes${rests}. ${pays}`, value: usd(loan.balance) });
     rows.push({ id: 'interest', title: 'No interest built up while away.', note: 'The loan is frozen with the company.', value: usd(0) });
   }
   if (paid.total > 0) {
@@ -128,10 +131,13 @@ export function frozenRows(f: Frozen, week: number, cash: { own: number | null; 
   }
   if (sold > 0) rows.push({ id: 'sold', title: 'Your investments were sold for cash.', note: `${holdings ? `${many(holdings, 'holding')} in other companies, bought` : 'Bought'} by the government.`, value: usd(sold), opens: holdings ? 'sold' : undefined });
   if (cash.own !== null) rows.push({ id: 'cash', title: 'Cash', note: `Your own cash${personal.total > 0 ? ', with that sale added' : ''}${f.fromOwn > 0 ? `${personal.total > 0 ? ' and' : ','} what you paid for the company taken off` : ''}.`, value: usd(cash.own) });
-  // The government only pays for lanes, ports and airfields once the company's own cash is gone.
-  const services = [...new Set([lanes > 0 && COSTS.lanes, terminals > 0 && COSTS.terminals])].filter((x) => x !== false), spent = services.length > 0 && cash.company === 0;
-  const went = f.fromCompany > 0, off = listed([went && 'what went to its debts', services.length > 0 && `the cost of ${listed(services)}`].filter((x) => x !== false));
-  if ((company.total > 0 || spent || went) && cash.company !== null) rows.push({ id: 'companyCash', title: 'Company cash', note: spent ? `${company.total > 0 ? 'The sale of its own holdings was added. ' : ''}${upper(listed([...(went ? ['its debts'] : []), ...services]))} used it up.` : company.total > 0 ? `With the sale of its own holdings added${off && `, and ${off} taken off`}.` : `With ${off} taken off.`, value: usd(cash.company) });
+  // At the freeze the company keeps a reserve. Its cash pays for lanes, ports and airfields only with what it has beyond that, and it has nothing beyond when it could not pay all its debts alone.
+  const services = listed([lanes > 0 && COSTS.lanes, terminals > 0 && COSTS.terminals].filter((x) => x !== false)), went = f.fromCompany > 0, bore = services !== '' && went && f.fromOwn === 0 && !rest;
+  const off = listed([went && 'what went to its debts', bore && `the cost of ${services}`].filter((x) => x !== false)), none = services !== '' && !bore && cash.company === 0;
+  if ((company.total > 0 || went || none) && cash.company !== null) {
+    const moved = company.total > 0 ? `With the sale of its own holdings added${off && `, and ${off} taken off`}.` : off && `With ${off} taken off.`;
+    rows.push({ id: 'companyCash', title: 'Company cash', note: [moved, none && `There was none for ${services}.`].filter(Boolean).join(' '), value: usd(cash.company) });
+  }
   return rows;
 }
 /** What was sold, in a line: "1,200 shares at $24.60". A bond's units are cents of what it pays back, and its price is for $100 of that. */

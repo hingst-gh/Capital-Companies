@@ -8,9 +8,10 @@ import type { ReactNode } from 'react';
 import { LiveError, sayError, sentence } from './client.ts';
 import type { Item } from './consequences.ts';
 import { count, pct, shares, usd } from './format.ts';
-import { freezeMode, frozenRefusal } from './frozen.ts';
+import { frozenRefusal } from './frozen.ts';
 import { NOTHING, createAsker, effect, gateOf, payOf, sentText } from './preview.ts';
 import type { Answer, Ask, Funds, Gate, Pay, Wanted } from './preview.ts';
+import { onReturn } from './setting.ts';
 import type { LiveState } from './store.ts';
 import type { Args, OrderArgs, OrderEffect, OrderName, Sent } from './types.ts';
 import { Chev, CloseButton, Ln, Note, Setting, To } from './ui.tsx';
@@ -121,7 +122,7 @@ export function useGive(atOnce = false): { off: boolean; give: (order: Order) =>
   const give = async (order: Order) => {
     const week = acts!.s.clock!.week;
     setBusy(true);
-    try { acts!.tell(sentText(await acts!.send(order.name, order.args as Args, week), week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); } catch (e) { acts!.tell(`Not sent. ${sayError(refusedIn(acts!.s, e))}`); }
+    try { acts!.tell(sentText(await acts!.send(order.name, order.args as Args, week), week, onReturn(acts!.s, Date.now()))); } catch (e) { acts!.tell(`Not sent. ${sayError(refusedIn(acts!.s, e))}`); }
     if (here.current) setBusy(false);
   };
   return { off: !acts || busy || gate.block !== null, give: (order) => void give(order) };
@@ -151,7 +152,7 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);
-    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); if (here.current) { onClose(); done?.(); } } catch (e) {
+    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, onReturn(acts!.s, Date.now()))); if (here.current) { onClose(); done?.(); } } catch (e) {
       const text = `Not sent. ${sayError(refusedIn(acts!.s, e))}`;
       if (here.current) { setBusy(false); setFailed(text); } else acts?.tell(text);
     }

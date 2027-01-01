@@ -5,14 +5,16 @@ import { briefName, fewShares, gradeTone, many, manyShares, money, one, partText
 import type { PlayerView } from '../types.ts';
 import { Chev, Choice, Dock, ExecRead, Ln, Row, Screen, Setting, Strip, SubNav, Table, TightSec, To, useKept } from '../ui.tsx';
 import type { Cell } from '../ui.tsx';
+import type { OpenCompany as OpenFrom } from './Company.tsx';
 
-/** Opens the page of a company, where the app has one. */
-export type OpenCompany = (id: string) => void;
+/** Opens the page of a company. The sub-tab that it was opened from stands on the way back. */
+type OpenCompany = (id: string) => void;
 const TABS = ['WEALTH', 'INVEST', 'SKILLS', 'RESET'] as const;
 export type MeTab = (typeof TABS)[number];
 /** `start` and `chosen` are the sub-tab and the row that are open first. */
-export function Me({ v, notes, start, chosen, openCompany }: { v: PlayerView; notes: boolean; start?: MeTab; chosen?: string; openCompany?: OpenCompany }) {
+export function Me({ v, notes, start, chosen, openCompany: openFrom }: { v: PlayerView; notes: boolean; start?: MeTab; chosen?: string; openCompany?: OpenFrom }) {
   const [kept, keep] = useKept<MeTab>('me', 'WEALTH'), [first, setFirst] = useState(start), tab = first ?? kept, go = (t: MeTab) => { setFirst(undefined); keep(t); };
+  const openCompany = openFrom && ((id: string) => openFrom(id, tab));
   return (
     <>
       {tab === 'WEALTH' && <Wealth v={v} chosen={chosen} notes={notes} openInvest={() => go('INVEST')} openCompany={openCompany} />}
@@ -25,7 +27,7 @@ export function Me({ v, notes, start, chosen, openCompany }: { v: PlayerView; no
 }
 const gainTone = (x: number | null): string => (x === null || x === 0 ? '' : x > 0 ? 'good' : 'bad');
 const Grade = ({ name }: { name: string }) => <span className={'mono ' + gradeTone(name)} style={{ fontSize: 11 }}>{name}</span>;
-/** The way in to a company's own page. Off while the app has no such page. */
+/** The way in to a company's own page. Off where the screen was given no way to open it. */
 const CompanyButton = ({ id, open }: { id: string; open?: OpenCompany }) => <button className="more way-in" disabled={!open} onClick={() => open?.(id)}>COMPANY FIGURES<Chev /></button>;
 const Later = ({ children }: { children: ReactNode }) => <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>{children}</p>;
 

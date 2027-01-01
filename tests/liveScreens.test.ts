@@ -35,7 +35,7 @@ const page = (v: PlayerView, id: string, prefs: Partial<Prefs> = {}): string => 
 
 /** Every screen and sub-tab, every panel a row can open, and every company's page both ways. */
 function everything(v: PlayerView): void {
-  for (const tab of ['IS', 'BS', 'CF', 'TAX']) for (const report of ['month', 'quarter', 'year'] as const) for (const versus of ['prior', 't12m', 'yoy'] as const) fin(v, { fin: tab, report, versus });
+  for (const tab of ['IS', 'BS', 'CF', 'FUNDING', 'TAX']) for (const report of ['month', 'quarter', 'year'] as const) for (const versus of ['prior', 't12m', 'yoy'] as const) fin(v, { fin: tab, report, versus });
   for (const line of Object.keys(GLOSSARY)) for (const partsBy of ['building', 'product'] as const) for (const report of ['month', 'quarter', 'year'] as const) shown(createElement(Fin, { v, prefs: { ...PREFS, partsBy, report }, setPrefs: nothing, first: line }), line);
   for (const tab of ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const) mkts(v, tab);
   for (const id of ALL_PRODUCT_IDS) shown(createElement(screens.Prices, { v, open: nothing, first: id }), id);
@@ -87,6 +87,10 @@ describe('the figure screens', () => {
     expect(fin(v, { versus: 't12m' })).toContain('Last 12M');
     expect(fin(at[0])).toContain('Income statement · to date');
     expect(fin(v, { fin: 'TAX' })).toContain('Paying comes with the next update.');
+    const funding = fin(v, { fin: 'FUNDING' });
+    expect(funding).toContain('Money borrowed');
+    expect(funding).not.toContain('Income statement');
+    expect(funding.trim().split('\n').slice(-5)).toEqual(['IS', 'BS', 'CF', 'FUNDING', 'TAX']);
   });
   it('say what a statement line is made of, from the results of the buildings', () => {
     const text = shown(createElement(Fin, { v: at[60], prefs: PREFS, setPrefs: nothing, first: 'Wages' }), 'Wages');

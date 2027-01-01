@@ -6,6 +6,7 @@ import type { Client } from './client.ts';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { Orders } from './Orders.tsx';
+import { WithCompany } from './screens/Company.tsx';
 import { Fin } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
@@ -81,7 +82,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
       {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
         : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
         : tab === 'ops' ? <Ops v={v} />
-        : tab === 'me' ? <Me v={v} notes={prefs.notes} />
+        : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>
         : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}

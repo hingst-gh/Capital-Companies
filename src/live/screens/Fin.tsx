@@ -1,4 +1,4 @@
-/** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is still to come. */
+/** FIN: our own statements and taxes, read-only. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
 import { MONTHS, bare, count, one, pct } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
@@ -8,6 +8,7 @@ import { CATALOG } from '../names.ts';
 import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
+import { Funding } from './Funding.tsx';
 
 type Report = 'month' | 'quarter' | 'year';
 type Versus = NonNullable<Prefs['versus']>;
@@ -107,14 +108,14 @@ function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | '
       const before = money.statements[report].prior, a = before?.toTick === c.cur.fromTick ? before.balance : null, b = c.cur.balance;
       if (!a) break;
       const debt = (who: string, d: number, go?: Tab): [string, string, number, Tab?] => [who, d >= 0 ? 'borrowed from them' : 'repaid to them', d, go];
-      return list([debt('The bank · credit line', b.revolver - a.revolver), debt('The bank · overdraft', b.overdraft - a.overdraft), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan),
+      return list([debt('The bank · credit line', b.revolver - a.revolver, 'FUNDING'), debt('The bank · overdraft', b.overdraft - a.overdraft, 'FUNDING'), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, 'FUNDING'),
         ['You, the owner · money paid in', 'from your personal cash', b.paidIn - a.paidIn], ['The owners · dividends', 'paid out', b.retained - a.retained - c.cur.income.netIncome]], at);
     }
     case 'Net change in cash': return list([['Operations', 'selling less running costs', c.cur.cashFlow.operating], ['Investing', 'buildings and machines', c.cur.cashFlow.investing], ['Financing', 'debt and owner money', c.cur.cashFlow.financing]], at);
     case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost]] : []))), 'stock at cost now');
     case 'SG&A and admin': return list(Object.entries(products).map(([id, p]) => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick)]), `marketing budgets · ${at}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return list([['Credit line', 'drawn', -now.revolver], ['Overdraft', 'penalty rate', -now.overdraft], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan],
+      return list([['Credit line', 'drawn', -now.revolver, 'FUNDING'], ['Overdraft', 'penalty rate', -now.overdraft, 'FUNDING'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, 'FUNDING'],
         ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', -(now.taxesPayable + now.taxesDuePriorYear), 'TAX'] as [string, string, number, Tab]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
       return list([['Tax accrued this year', 'not yet due', -now.taxesPayable, 'TAX'], ['Tax due from last year', 'pay within the grace weeks', -now.taxesDuePriorYear, 'TAX'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX']], 'balances now');
@@ -199,15 +200,15 @@ function Tax({ v, notes }: { v: PlayerView; notes: boolean }) {
 }
 /** `first` is the line that is explained from the start. */
 export function Fin({ v, prefs, setPrefs, first = null }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null }) {
-  const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
+  const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
   const [help, setHelp] = useState(first), c = periodOf(v, report, prefs.versus ?? 'prior');
   const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); };
   return (
     <>
-      <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={open} onClose={() => setHelp(null)} />}>
         {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
-      </Screen>
-      <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} off={['FUNDING']} />
+      </Screen>}
+      <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />
     </>
   );
 }

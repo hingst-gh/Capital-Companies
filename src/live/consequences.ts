@@ -3,9 +3,10 @@
  * the server gave, and "–" stands for one that it has not given or does not give. No React here, so that each list can be tested against the real preview.
  */
 import { gradeAt, rules } from './catalog.ts';
-import { YEAR_WEEKS, briefName, fewShares, fine, gradeTone, many, manyShares, money, monthYear, one, partText, pct, price, rate, shares, short, timeLeft, usd } from './format.ts';
+import { YEAR_WEEKS, briefName, fewShares, fine, gradeTone, many, manyShares, money, monthYear, one, partText, pct, price, rate, realTime, shares, short, timeLeft, usd } from './format.ts';
 import type { Figures, Side } from './preview.ts';
-import type { OrderEffect, PlayerView } from './types.ts';
+import type { LiveState } from './store.ts';
+import type { Order, OrderEffect, PlayerView } from './types.ts';
 import type { Cell4 } from './ui.tsx';
 
 /** One line, a heading, a sentence, or a warning that stands out. */
@@ -143,17 +144,19 @@ export function tenderStrip(p: Figures<'tender'> | null): Cell4[] {
 /** `n` is how many shares the offer is for. */
 export const tenderLines = (p: Figures<'tender'> | null, n: number, f: Funding): Item[] => list(
   row('Holders would hand in', of(p, (x) => x.offered, manyShares)), row('The company buys', of(p, (x) => x.taken, (x) => `${shares(x)} of ${shares(n)}`), { kind: 'b' }), row('Costs the company', of(p, (x) => x.cash, usd), { kind: 'b' }),
-  row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd), { tone: tone(p !== null && p.companyCashAfter < 0, 'bad') }), row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: 'good' }), allShares(p, f),
+  row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd), { tone: tone(p !== null && p.companyCashAfter < 0, 'bad') }), p !== null && p.taxOwed > 0 && keptForTax(p.taxOwed), row('Your part of the company', of(p, (x) => x.founderAfter, fine), { from: fine(ownPart(f)), tone: 'good' }), allShares(p, f),
   you('The shares handed in are cancelled, so everyone else owns a larger part. The more you offer, the more they hand in.'),
 );
 
+/** Tax owed has to stay in cash, whatever is paid to owners. */
+const keptForTax = (owed: number): Row => row('of that, kept for tax owed', usd(owed), { kind: 's' });
 // --- money between the founder and the company ----------------------------------------------
 export function dividendStrip(p: Figures<'dividend'> | null, listed: boolean): Cell4[] {
   return [['Pays out', of(p, (x) => x.amount, money), 'to everyone'], ['Per share', listed ? of(p, (x) => x.perShare, price) : GAP, listed ? 'same for all' : 'not listed'], ['You get', of(p, (x) => x.toFounder, money), 'to own cash', 'good'], ['Outside', of(p, (x) => x.outside, money), 'investors']];
 }
 export const dividendLines = (p: Figures<'dividend'> | null): Item[] => list(
   p?.limit && p.refusal === null && you(`What stops more: ${p.limit[0].toLowerCase()}${p.limit.slice(1)}.`),
-  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), p !== null && p.taxOwed > 0 && row('of that, kept for tax owed', usd(p.taxOwed), { kind: 's' }), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
+  row('You get', of(p, (x) => x.toFounder, usd), { kind: 'b' }), row('Outside holders get', of(p, (x) => x.outside, usd)), row('Company cash afterwards', of(p, (x) => x.companyCashAfter, usd)), p !== null && p.taxOwed > 0 && keptForTax(p.taxOwed), row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
   you('Every share gets the same. You pay no tax on it until you close the company.'),
 );
 export const depositLines = (p: Figures<'inject'> | null): Item[] => list(
@@ -226,6 +229,28 @@ export function courseLines(p: Figures<'course'> | null, money: OrderEffect | nu
   );
 }
 type Closing = PlayerView['me']['founder']['closing'];
+type Reserve = Closing['reserve'];
+/** What a new start leaves in the grant reserve, and when that is full again. */
+export const reserveLines = (r: Reserve): Item[] => list(
+  row('Left in your grant reserve', usd(r.after)), r.fullInAfter > 0 ? row('full again in', realTime(r.fullInAfter), { kind: 's' }) : row('the reserve is then', 'full', { kind: 's' }),
+);
+/** When the grant takes all there is before the reserve has filled up. How much more waiting would bring is not known: what a founder lacks by then is not either. */
+const notFull = (r: Reserve): Item | false => r.fullIn > 0 && r.after === 0 && { say: `Your grant reserve is not full yet, so the grant is all that is in it. If you wait, it is full in ${realTime(r.fullIn)}.`, tone: 'amber' };
+/** The grant in what a wiped account starts with: the start money that does not come from what the player gives up. */
+export const wipeGrant = (p: Figures<'wipe'>): number => Math.max(0, p.start.company + p.start.personal - Math.max(0, p.discarded));
+export function wipeLines(p: Figures<'wipe'> | null): Item[] {
+  return list(row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)), row('Government grant for the new start', of(p, wipeGrant, usd)), ...(p ? [...reserveLines(p.reserve), notFull(p.reserve)] : []));
+}
+const STARTS = ['resetCompany', 'wipeAccount'];
+/**
+ * For a waiting order that starts over: the grant it brings and what stays in the reserve. The view has waiting orders carried out, so `closing` there is
+ * of the company that comes next, and its reserve now is what this start leaves. Null for other orders, for one that would be refused, and until the view knows of it.
+ */
+export function startText(o: Order, s: Pick<LiveState, 'fresh' | 'refused' | 'orders'>, v: PlayerView): string | null {
+  const starts = s.orders.filter((x) => x.status === 'queued' && STARTS.includes(x.name)), { closing: { reserve: r }, wealth } = v.me.founder;
+  if (!s.fresh || starts.at(-1)?.id !== o.id || s.refused.some((x) => x.id === o.id)) return null;
+  return `${o.name === 'resetCompany' ? `Government grant for the new company: ${usd(wealth.grantOwed)}. ` : ''}Left in your grant reserve: ${usd(r.now)}, ${r.fullIn > 0 ? `full again in ${realTime(r.fullIn)}` : 'so it is full'}.`;
+}
 export const SPANS = ['workforce', 'footprint', 'vertical'] as const;
 export const SPAN_SHORT = { workforce: 'Workforce', footprint: 'Footprint', vertical: 'Vertical' };
 /** A bonus to learning speed, with a second decimal while it is too small for one. */
@@ -242,7 +267,7 @@ export function closingLines(v: Closing, company: string, give: number, heldAt: 
     { head: 'Yours' }, row(`Your part, ${pct(v.part)}`, usd(v.founderPart)), v.grantBack > 0 && minus('Restart grant goes back', v.grantBack), minus(`Given up for a bonus, ${give}%`, v.given), minus('Exit tax', v.tax),
     row('on the cash you would hold, your own included', usd(v.taxed), { kind: 's' }), row(v.taxedBefore > v.allowance ? 'free, as it was taxed at an earlier exit, up to' : 'free of tax, up to', usd(v.taxFree), { kind: 's' }), row('You take home', usd(v.payout), { kind: 'b', tone: v.payout < 0 ? 'bad' : 'good' }),
     { head: 'Cash you put into it' }, row('Put in so far', usd(v.entry.putIn)), row('tax paid on the way in, not given back', usd(v.entry.paid), { kind: 's', tone: tone(v.entry.paid > 0, 'amber') }), row('could still go in tax-free', usd(v.entry.left), { kind: 's' }),
-    { head: 'Kept and new start' }, row('You keep', 'skills, experience, courses'), row('and your investments', usd(v.investments), { kind: 's' }), row('New company starts with', `${usd(v.nextInjection)} of your cash`), row('and a government grant', usd(v.grant), { kind: 's' }), row('Left in your grant reserve', usd(v.reserve.after)), v.reserve.fullInAfter > 0 && row('full again in', many(v.reserve.fullInAfter, 'week'), { kind: 's' }), row('Your own cash after that', usd(v.ownCashAfter), { kind: 's' }),
+    { head: 'Kept and new start' }, row('You keep', 'skills, experience, courses'), row('and your investments', usd(v.investments), { kind: 's' }), row('New company starts with', `${usd(v.nextInjection)} of your cash`), row('and a government grant', usd(v.grant), { kind: 's' }), ...reserveLines(v.reserve), row('Your own cash after that', usd(v.ownCashAfter), { kind: 's' }), notFull(v.reserve),
     { say: `It happens when the week is resolved. Until orders close you can take it back under Orders; after that it cannot be undone. Every building, contract and share of ${name} is then gone${v.weeksNeeded > 0 && v.weeksAtCap > 0 ? `, and the ${many(v.weeksAtCap, 'week')} start again from 0` : ''}.`, tone: 'bad' },
   );
 }

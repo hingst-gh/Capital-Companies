@@ -348,6 +348,8 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] It fills more slowly the more was drawn in the last 90 days (`K.grantForgetTicks`): twice as long after two full grants, four times after three. In the long run nobody draws much more than one full grant in 90 days
 - [x] A wipe starts with the money the player gives up, and the reserve adds what is missing to $700k; the record goes on with the new founder
 - [x] The reset and wipe windows show the grant, what is left and when the reserve is full again
+- [x] Live app: both windows, the waiting order and ME > RESET tell the grant, what is left and when the reserve is full again, in real days; the buyback window lists the tax owed, as the dividend window did
+- [ ] On the server the reserve is always full for a player with an account: `recallWipes` (`src/db/accounts.ts`) replaces `account` and drops `account.grants` whenever a world is read, in the tick job too
 - [x] Passing money to a friend before each reset: $30.9M a month before, at most about $0.26M a month with the reserve (`node scripts/grant-study.ts curve steady`)
 - [x] Old saves start with a full reserve, less a grant that is still in the company, counted from the week it was paid
 

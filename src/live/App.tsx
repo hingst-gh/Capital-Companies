@@ -1,0 +1,117 @@
+/** The frame of the live game: header, week clock, one of five tabs and the navigation. Everything shown comes from the server, through the store. */
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
+import { Brief } from './Brief.tsx';
+import type { Client } from './client.ts';
+import { clockText, stageOf, timeText } from './clock.ts';
+import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+import { Orders } from './Orders.tsx';
+import { Settings } from './Settings.tsx';
+import { SignIn } from './SignIn.tsx';
+import type { LiveState, Store } from './store.ts';
+import type { Args, Clock, PlayerView } from './types.ts';
+import { GearIcon, Panel, loadPrefs, savePrefs } from './ui.tsx';
+import type { Prefs } from './ui.tsx';
+
+type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
+/** The screens of the sandbox that are still to be moved over, by tab. */
+const LATER: Record<Exclude<Tab, 'brief'>, string[]> = {
+  ops: ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'], mkts: ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'], fin: ['IS', 'BS', 'CF', 'FUNDING', 'TAX'], me: ['WEALTH', 'INVEST', 'SKILLS', 'RESET'],
+};
+const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'The code was right, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
+
+/** This device's time, once a second. */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return now;
+}
+
+/** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. */
+export function App({ client, store, firstAccount, devAlways }: { client: Client; store: Store; firstAccount: string; devAlways: boolean }) {
+  const s = useSyncExternalStore(store.subscribe, store.get), v = s.view;
+  const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [toast, setToast] = useState('');
+  const setPrefs = (patch: Partial<Prefs>) => setAllPrefs((p) => { const next = { ...p, ...patch }; savePrefs(next); return next; });
+  setExact(prefs.exact);
+
+  /** Starts as a test account, or as whoever the cookie says with null. */
+  const enter = (account: string | null, unknown = '') => { client.actAs(account); setDev(account); setPrefs(account ? { devAccount: account, devIn: true } : { devIn: false }); setOpen(null); setTab('brief'); store.start(unknown); };
+  useEffect(() => {
+    const account = firstAccount || (prefs.devIn ? prefs.devAccount : '');
+    enter(account || null, account ? ACCOUNT_GONE : '');
+    const look = () => { if (!document.hidden) store.poke(); };
+    document.addEventListener('visibilitychange', look); window.addEventListener('online', look);
+    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); };
+  }, []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4500); return () => clearTimeout(t); }, [toast]);
+
+  const signOut = async (everywhere: boolean) => { await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
+  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(r.message ? `${r.message}.` : r.order.status === 'queued' ? `Sent. It is carried out when week ${r.order.week} is resolved.` : 'Done.'); };
+
+  if (s.phase === 'signedOut') return <div className="app"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
+  if (s.phase === 'noCompany') {
+    return (
+      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
+        <h1>Your account has no company yet</h1>
+        <p>You are signed in. Founding a company is still being built, and it will start from this screen.</p>
+        {(dev || import.meta.env.DEV) && <p className="muted">Development only: the server has no route that gives an account a company. Sign in as a test account that it lists when it starts, or follow docs/live-app.md.</p>}
+        <button className="btn go" onClick={store.poke}>LOOK AGAIN</button>
+        <button className="btn" onClick={() => void signOut(false).catch(() => setToast('You are still signed in, because the game does not answer.'))}>SIGN OUT</button>
+      </main>{toast && <div className="toast">{toast}</div>}</div>
+    );
+  }
+  if (!v || !s.clock) {
+    return (
+      <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
+        <h1>Capital Companies</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
+      </main></div>
+    );
+  }
+  const waiting = s.orders.filter((o) => o.status === 'queued').length, cfo = v.me.notices.filter((e) => e.role === 'CFO').length, all = v.me.notices.length;
+  const nav: [Tab, string, number][] = [['brief', 'BRIEF', all], ['ops', 'OPS', all - cfo], ['mkts', 'MKTS', 0], ['fin', 'FIN', cfo], ['me', 'ME', 0]];
+  return (
+    <div className="app">
+      <Header v={v} settings={() => setOpen('settings')} />
+      <div className="clock">
+        <ClockLine s={s} onTap={() => setOpen(open === 'clock' ? null : 'clock')} open={open === 'clock'} />
+        <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
+      </div>
+      {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
+      {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} /> : <>
+        <div className="soon">This screen is coming to the live game.</div>
+        <div className="subnav">{LATER[tab].map((t) => <button key={t} disabled>{t}</button>)}</div>
+      </>}
+      {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
+      {toast && <div className="toast" role="status">{toast}</div>}
+      <nav className="nav" aria-label="Main">
+        {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
+      </nav>
+      {open === 'orders' && <Orders s={s} v={v} cancel={store.cancel} onClose={() => setOpen(null)} />}
+      {open === 'settings' && <Settings prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} send={send} signOut={signOut} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function Header({ v, settings }: { v: PlayerView; settings: () => void }) {
+  const { name, rating } = v.me.company, d = v.date;
+  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}<button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
+}
+function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: boolean }) {
+  const now = useNow() + s.offset, stage = stageOf(s.clock!, now);
+  return <button className={'live-clock' + (stage === 'open' ? '' : ' amber')} aria-expanded={open} onClick={onTap}>{clockText(s.clock!, now)}</button>;
+}
+function ClockPanel({ s, clock: c, onClose }: { s: LiveState; clock: Clock; onClose: () => void }) {
+  const here = useNow(), stage = stageOf(c, here + s.offset), at = (time: string): string => timeOfDay(Date.parse(time) - s.offset, here);
+  const text: ReactNode[] = stage === 'held' ? ['A problem came up while the week was resolved, so the figures of the week before still stand.', 'You can still send orders, and they wait. Share and bond trades are paused until the week is published.'] : [
+    stage === 'open' ? (c.ordersCloseAt ? <>Orders for week {c.week} close at <b>{at(c.ordersCloseAt)}</b>. An order sent after that applies the following week.</> : <>Orders for week {c.week} are open.</>) : <>Orders for week {c.week} have closed. An order sent now applies the following week.</>,
+    c.resolvesAt && <>The week is resolved at <b>{at(c.resolvesAt)}</b>, and the new figures follow shortly after.</>,
+    stage === 'open' ? 'Share and bond trades happen at once. They pause from the close until the week is published.' : 'Share and bond trades are paused until the week is published.',
+  ];
+  return <Panel title="The week and its orders" onClose={onClose}>{text.map((t, n) => t && <p key={n} style={{ margin: '0 0 8px', fontSize: 13 }}>{t}</p>)}</Panel>;
+}
+/** What went wrong, and when it is tried again. */
+function Trouble({ t, retry }: { t: NonNullable<LiveState['trouble']>; retry: () => void }) {
+  const left = t.retryAt - useNow();
+  return <div className="trouble" role="alert"><span>{t.text} {left > 0 ? `Trying again in ${timeText(left)}.` : 'Trying again…'}</span>{!t.wait && <button className="btn" onClick={retry}>TRY NOW</button>}</div>;
+}

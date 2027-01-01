@@ -398,6 +398,8 @@ describe('the browser game', () => {
     const src = new URL('../src/', import.meta.url).pathname;
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !/^(db|server)\//.test(f));
     expect(files.length).toBeGreaterThan(40);
-    expect(files.filter((f) => /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    // The live app takes the types of the server's answers from it, in one file. They are gone before anything runs (tests/liveBundle.test.ts).
+    const code = (f: string): string => { const text = readFileSync(join(src, f), 'utf8'); return f === 'live/types.ts' ? text.replace(/^import type [^;]*;$/gm, '') : text; };
+    expect(files.filter((f) => /from '(pg|hono[^']*|@hono\/[^']*|@electric-sql\/[^']*|[^']*\/(db|server)\/[^']*)'/.test(code(f)))).toEqual([]);
   });
 });

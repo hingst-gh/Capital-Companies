@@ -1,0 +1,104 @@
+/** The one way to the server. Every other file asks this one, and gets plain answers or a `LiveError` with a sentence for the player. */
+import { timeText } from './clock.ts';
+import { timeOfDay } from './format.ts';
+import type { Account, Args, Clock, ErrorCode, Me, Order, Sent } from './types.ts';
+
+export class LiveError extends Error {
+  readonly code: ErrorCode;
+  /** Seconds to wait before asking again, when the server says so. */
+  readonly retryAfter: number | null;
+  /** When trading goes on, with `market_paused`. */
+  readonly reopensAt: string | null;
+  constructor(code: ErrorCode, message: string, more: { retryAfter?: number | null; reopensAt?: string | null } = {}) {
+    super(message); this.code = code; this.retryAfter = more.retryAfter ?? null; this.reopensAt = more.reopensAt ?? null;
+  }
+}
+/** What went wrong, for the player, with the time to wait or to come back if the server named one. */
+export function sayError(e: unknown): string {
+  if (!(e instanceof LiveError)) return 'Something went wrong in the app. Try again.';
+  if (e.reopensAt) return `${e.message} Trading goes on around ${timeOfDay(Date.parse(e.reopensAt), Date.now())}.`;
+  return e.retryAfter ? `${e.message} You can go on in ${timeText(e.retryAfter * 1000)}.` : e.message;
+}
+/** Trying again later may help, and nothing is wrong with what was asked. */
+export const passing = (e: unknown): boolean => e instanceof LiveError && ['offline', 'server_down', 'internal'].includes(e.code);
+
+export interface Client {
+  clock(): Promise<Clock>;
+  /** The player's view. With `had`, for a caller who still has the one given last: "unchanged" when that one still holds. */
+  me(had?: boolean): Promise<Me | 'unchanged'>;
+  orders(): Promise<Order[]>;
+  /** Sends one order. If the answer gets lost it is sent again under the same id, which the server takes as the same order. */
+  send(name: string, args?: Args): Promise<Sent>;
+  cancel(id: number): Promise<Order>;
+  account(): Promise<Account>;
+  /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
+  signsInByEmail(): Promise<boolean>;
+  signInCode(email: string): Promise<void>;
+  signIn(email: string, code: string): Promise<void>;
+  signOut(everywhere?: boolean): Promise<void>;
+  /** Development only: the account to be, or null to go by the cookie. */
+  actAs(account: string | null): void;
+}
+
+const TIMEOUT_MS = 15_000;
+const DOWN = 'The game does not answer right now.';
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
+
+export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId = () => crypto.randomUUID() }: { base: string; fetch?: typeof fetch; newId?: () => string }): Client {
+  const root = base.replace(/\/+$/, '');
+  let account: string | null = null, etag: string | null = null;
+
+  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+    let r: Response;
+    try {
+      r = await ask(root + path, {
+        method, credentials: 'include', signal: AbortSignal.timeout(TIMEOUT_MS), body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { ...(account ? { 'x-dev-account': account } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+      });
+    } catch { throw new LiveError('offline', 'The game cannot be reached. Check your connection.'); }
+    if (r.ok || r.status === 304) return r;
+    const sent = (await r.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown; retryAfter?: unknown; reopensAt?: unknown } } | null, e = sent?.error;
+    // What answers without the server's own kind of error is something between it and us.
+    if (typeof e?.code !== 'string' || typeof e.message !== 'string') throw new LiveError('server_down', DOWN);
+    const wait = Number(r.headers.get('retry-after') ?? e.retryAfter);
+    throw new LiveError(e.code as ErrorCode, sentence(e.message), { retryAfter: wait > 0 ? wait : r.status === 429 ? 60 : null, reopensAt: typeof e.reopensAt === 'string' ? e.reopensAt : null });
+  }
+  const read = async <T>(r: Response): Promise<T> => { try { return (await r.json()) as T; } catch { throw new LiveError('server_down', DOWN); } };
+  const get = async <T>(path: string): Promise<T> => read<T>(await call('GET', path));
+  const post = async <T>(path: string, body: unknown): Promise<T> => read<T>(await call('POST', path, body));
+
+  return {
+    clock: () => get('/clock'),
+    async me(had = true) {
+      const as = account, r = await call('GET', '/me', undefined, had && etag ? { 'if-none-match': etag } : {});
+      if (r.status === 304) return 'unchanged';
+      const me = await read<Me>(r);
+      if (as === account) etag = r.headers.get('etag');
+      return me;
+    },
+    orders: async () => (await get<{ orders: Order[] }>('/orders')).orders,
+    async send(name, args = {}) {
+      const order = { name, args, clientId: newId() };
+      try { return await post<Sent>('/orders', order); } catch (e) { if (!passing(e)) throw e; }
+      return post<Sent>('/orders', order);
+    },
+    cancel: async (id) => (await read<{ order: Order }>(await call('DELETE', `/orders/${id}`))).order,
+    account: () => get('/account'),
+    async signsInByEmail() {
+      // No route tells. Without an address the sign-in route refuses, and a server that has no such route says that instead.
+      try { await post('/sign-in/code', {}); } catch (e) {
+        if (!(e instanceof LiveError)) throw e;
+        if (e.code === 'not_found') return false;
+        if (e.code !== 'bad_email') throw e;
+      }
+      return true;
+    },
+    signInCode: async (email) => { await post('/sign-in/code', { email }); },
+    signIn: async (email, code) => { await post('/sign-in', { email, code }); etag = null; },
+    async signOut(everywhere = false) {
+      if (!account) await call('POST', everywhere ? '/sign-out/everywhere' : '/sign-out');
+      account = null; etag = null;
+    },
+    actAs(id) { account = id; etag = null; },
+  };
+}

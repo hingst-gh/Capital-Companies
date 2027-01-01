@@ -4,8 +4,8 @@ import type { Db, Queryable } from '../../db/client.ts';
 import { stagedView } from '../../db/orders.ts';
 import type { Staged } from '../../db/orders.ts';
 import { RESUMES } from '../rejoin.ts';
-import { readWorld } from '../../db/worldRows.ts';
-import { companyById } from '../../engine/realm.ts';
+import { KeptRows, readKept } from '../../db/worldRows.ts';
+import { companyById, sealWorld, worldOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import type { Registry } from '../orders/registry.ts';
 
@@ -36,6 +36,8 @@ export interface Reader {
   world(): Promise<{ version: number; state: GameState }>;
   /** Changes whenever `mine` would. Cheap to ask for. */
   mark(companyId: string): Promise<string>;
+  /** What is kept of the world's rows, for who carries out a trade. */
+  kept: KeptRows;
   /** Null when the world has no such company, or the computer runs it. */
   mine(companyId: string): Promise<Mine | null>;
 }
@@ -44,11 +46,12 @@ export interface Reader {
 const MAX_STAGED = 8;
 
 export function reader(db: Db, worldId: number, registry?: Registry, now: () => Date = () => new Date()): Reader {
+  const rows = new KeptRows();
   let last: { version: number; state: Promise<GameState> } | null = null;
   const at = (q: Queryable, version: number): Promise<GameState> => {
     if (last?.version !== version) {
       // Kept as a promise, so that everybody who comes for a new week waits for one reading of it.
-      const next = { version, state: readWorld(q, worldId).then(async ({ state }) => { await recallWipes(q, worldId, state); return state; }) };
+      const next = { version, state: readKept(q, worldId, rows).then(async ({ state }) => { await recallWipes(q, worldId, state); sealWorld(state); return state; }) };
       next.state.catch(() => { if (last === next) last = null; });
       last = next;
     }
@@ -63,6 +66,7 @@ export function reader(db: Db, worldId: number, registry?: Registry, now: () => 
     return !!state && !!companyById(state, companyId)?.frozen;
   };
   return {
+    kept: rows,
     world: () => moment(async (q) => {
       const [r] = await q.query<{ version: number }>('select version from game.worlds where id = $1', [worldId]);
       if (!r) throw new Error(`There is no world ${worldId}`);
@@ -75,7 +79,8 @@ export function reader(db: Db, worldId: number, registry?: Registry, now: () => 
       return moment(async (q) => {
         const { version, mark, rejoining, next } = await markOf(q, worldId, companyId, still(companyId, q), now), published = companyById(await at(q, version), companyId);
         if (!published || published.ai) return null;
-        const mine = { mark, published, staged: await stagedView(q, published, { worldId, companyId }, registry, { dice: 'fixed' }), rejoining, next };
+        const staged = await stagedView(q, published, { worldId, companyId }, registry, { dice: 'fixed' }), mine = { mark, published, staged, rejoining, next };
+        for (const c of new Set([staged.company, staged.inForce])) sealWorld(c);
         kept.delete(companyId); kept.set(companyId, mine);
         if (kept.size > MAX_STAGED) kept.delete(kept.keys().next().value!);
         return mine;

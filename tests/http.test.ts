@@ -17,13 +17,14 @@ import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
-import { createWorld, loadWorld } from '../src/db/worldRows.ts';
+import { createWorld, loadWorld, writeWorld } from '../src/db/worldRows.ts';
 import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp, MAX_BODY } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { reader } from '../src/server/http/reader.ts';
 import { readConfig } from '../src/server/http/config.ts';
 import { stopServer } from '../src/server/http/stop.ts';
 import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
@@ -32,7 +33,7 @@ import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { QUIET, fresh, named, ORDERS, overLimit } from './orderCases.ts';
+import { QUIET, at, fresh, named, ORDERS, overLimit } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -178,25 +179,58 @@ describe('the player\'s own view', () => {
     expect(await name()).toBe('Third');
   });
 
-  it('shares what everybody sees between players, and is right for each of them after a trade and a week', async () => {
-    await start(fresh({ args: () => [] }));
+  it('shares what everybody sees between players, and shows each of them at once what one does between two weeks', async () => {
+    const start0 = fresh({ args: () => [] });
+    start0.founder!.welcomeUntil = start0.tick + 5; at(start0, 'M17').machineWant = 3;
+    await start(start0);
     const [{ id: other }] = await raw.query<{ id: string }>('insert into game.accounts default values returning id');
     expect((await ask('POST', '/join', { as: other, body: { name: 'Next Door' } })).status).toBe(200);
-    const right = async (): Promise<string[]> => {
-      const s = await world(), texts: string[] = [];
-      for (const [as, c] of [[me, E.humansOf(s)[0]], [other, E.humansOf(s).find((x) => E.nameOf(x) === 'Next Door')!]] as const) {
-        const page = await ask('GET', '/me', { as });
-        expect(page.body.view).toEqual(plain(playerView(c)));
-        texts.push(JSON.stringify(page.body.view.securities));
-      }
-      expect(texts[0]).toBe(texts[1]);
-      return texts;
+    /** Both pages, each checked against one made from the database without anything kept. Asked twice, so that the second time everything kept is used. */
+    const pages = async (): Promise<{ mine: any; theirs: any }> => {
+      const s = await world(), read = async (as: string, c: GameState): Promise<any> => { await ask('GET', '/me', { as }); const { view } = (await ask('GET', '/me', { as })).body; expect(view).toEqual(plain(playerView(c))); return view; };
+      const mine = await read(me, E.humansOf(s)[0]), theirs = await read(other, E.humansOf(s).find((x) => E.nameOf(x) === 'Next Door')!);
+      const open = ({ me: _, ...rest }: any): unknown => rest;
+      expect(open(theirs)).toEqual(open(mine));
+      return { mine, theirs };
     };
-    const before = await right();
-    expect((await send('sellShares', { key: QUIET, n: 1 })).status).toBe(200);
-    const traded = await right();
+    const poolOf = (v: any): number => v.securities.bonds[0].onOffer;
+    const first = await pages(), bond = first.mine.securities.bonds[0].id;
+    expect((await send('buyBond', { id: bond, face: 1000_00 })).status).toBe(200);
+    const traded = await pages();
+    for (const who of ['mine', 'theirs'] as const) expect(poolOf(traded[who])).toBe(poolOf(first[who]) - 1000_00);
+    expect(traded.mine.me.founder.wealth.ownCash).toBeLessThan(first.mine.me.founder.wealth.ownCash);
+    expect(traded.theirs.me).toEqual(first.theirs.me);
+
+    // The neighbour has machines to sell, so that Source Now buys from a person. Stock is private and prices move at the tick, so
+    // it changes nothing that all see: the seller sees it in their own part.
+    const { state, saved } = await loadWorld(raw, 1), seller = E.humansOf(state).find((c) => E.nameOf(c) === 'Next Door')!;
+    const h = E.holdingOf(seller, 'M26'), qty = 50_000, cost = E.valueOf(qty, 100);
+    h.qty += qty; h.cost += cost; h.quality = 90; E.placeOf(seller, 'M26')[0] += qty;
+    E.post(seller.ledger, { inventory: cost, paidIn: -cost });
+    Object.assign(E.policyOf(seller, 'M26'), { sell: true, askPrice: 100 });
+    await writeWorld(raw, state, saved);
+    const stocked = await pages();
+    expect((await send('sourceNow')).status).toBe(200);
+    const sourced = await pages();
+    expect(sourced.mine.me.money.cash).toBeLessThan(stocked.mine.me.money.cash);
+    expect(sourced.theirs.me.money.cash).toBeGreaterThan(stocked.theirs.me.money.cash);
     await tick();
-    expect(new Set([before[0], traded[0], (await right())[0]]).size).toBeGreaterThan(1);
+    expect((await pages()).theirs.tick).toBe(sourced.theirs.tick + 1);
+  });
+  it('comes from another world object after every change, and from the same one until then', async () => {
+    await start(fresh({ args: () => [] }));
+    const of = reader(raw, 1), one = await of.world();
+    expect((await of.world()).state).toBe(one.state);
+    await send('renameCompany', { name: 'Waits' }); // an order that waits changes nothing that is published
+    expect((await of.world()).state).toBe(one.state);
+    expect((await send('sellShares', { key: QUIET, n: 1 })).status).toBe(200);
+    const two = await of.world();
+    expect(two.version).toBe(one.version + 1);
+    expect(two.state).not.toBe(one.state);
+    const mine = (await of.mine(E.keyOf(two.state)))!;
+    expect(E.worldOf(mine.published)).toBe(two.state);
+    await tick();
+    expect((await of.world()).state).not.toBe(two.state);
   });
 
   it('is new when a week is published, though the tick job is another program', async () => {
@@ -531,22 +565,22 @@ describe('what the host asks', () => {
   it('is answered to anybody, however often, without the world and without a sign-in', async () => {
     let asked = 0;
     const of = make({ limits: { read: 1, order: 1, trade: 1, signedOut: 1 }, db: { ...db, query: (sql, params) => { asked++; return raw.query(sql, params); } }, resolveAccount: () => { throw new Error('nobody asks who it is'); } });
-    for (let i = 0; i < 5; i++) expect(await plainText('/healthz', of)).toEqual([200, 'ok']);
+    for (let i = 0; i < 5; i++) expect(await plainText('/health', of)).toEqual([200, 'ok']);
     expect(asked).toBe(0);
-    const all = await Promise.all(Array.from({ length: 50 }, () => plainText('/readyz', of)));
+    const all = await Promise.all(Array.from({ length: 50 }, () => plainText('/ready', of)));
     expect(all.every(([status, text]) => status === 200 && text === 'ok')).toBe(true);
     expect(asked).toBe(1); // a crowd at this address is no load on the database
     clock += 2_000;
-    await plainText('/readyz', of);
+    await plainText('/ready', of);
     expect(asked).toBe(2);
   });
   it('says when the database is away, and nothing about why', async () => {
     let up = false;
     const of = make({ db: { ...db, query: (sql, params) => (up ? raw.query(sql, params) : Promise.reject(new Error('password wrong at db.internal'))) } });
-    expect(await plainText('/readyz', of)).toEqual([503, 'not ready']);
-    expect(await plainText('/healthz', of)).toEqual([200, 'ok']);
+    expect(await plainText('/ready', of)).toEqual([503, 'not ready']);
+    expect(await plainText('/health', of)).toEqual([200, 'ok']);
     up = true; clock += 2_000;
-    expect(await plainText('/readyz', of)).toEqual([200, 'ok']);
+    expect(await plainText('/ready', of)).toEqual([200, 'ok']);
   });
 });
 

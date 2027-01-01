@@ -176,7 +176,7 @@ try {
   const http = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {
     if (gone || i > 200) throw new Error(`${gone ?? 'The server does not start'}\n${faults.join('\n')}`);
-    if (await fetch(`${http}/readyz`).then((r) => r.ok, () => false)) break;
+    if (await fetch(`${http}/ready`).then((r) => r.ok, () => false)) break;
     await sleep(100);
   }
   const people = accounts.map((a, i) => new Player(http, a.id, i));

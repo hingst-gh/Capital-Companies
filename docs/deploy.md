@@ -5,7 +5,7 @@ PostgreSQL. **Nothing of this has been set up or tried in the cloud yet.** The i
 PostgreSQL 16 there. Words in `<angle brackets>` are placeholders. This repository is public: real names, addresses and keys never go in it.
 
 - [Not built yet](#not-built-yet) · [The image](#the-image) · [Settings](#settings) · [Database](#database)
-- [First start](#first-start) · [Service](#the-service) · [Tick job](#the-tick-job) · [Operator](#operators-commands) · [Load test](#load-test)
+- [First start](#first-start) · [Service](#the-service) · [Tick job](#the-tick-job) · [Operator](#operators-commands) · [Load test](#load-test) · [Known limits](#known-limits)
 
 ## Not built yet
 
@@ -93,12 +93,12 @@ For a new version: migrations, then the tick job's image, then the service, and 
 | Instances | least 1, most 1 | How often somebody may ask is counted in the process, and so is the world that is kept ready. Two would also need twice the connections |
 | Requests at once | 250 | One player's page sends up to three together, and there is no second instance to take the rest |
 | Timeout | 30 s | The page gives up after 15 |
-| Startup probe | `GET /readyz` | 200 when the database answers, 503 when not |
-| Liveness probe | `GET /healthz` | 200 while the process answers. It does not ask the database, so an outage there does not restart the server |
+| Startup probe | `GET /ready` | 200 when the database answers, 503 when not |
+| Liveness probe | `GET /health` | 200 while the process answers. It does not ask the database, so an outage there does not restart the server |
 | Who may call it | everybody | The server does its own sign-in |
 
-Neither address needs a sign-in or counts toward a limit, and they say `ok` or `not ready`. Google advises against paths that end in `z`, as it
-keeps some for itself. Probes come from inside and should not be affected; for a check from outside use `GET /info`.
+Neither address needs a sign-in or counts toward a limit, and they say `ok` or `not ready`. They do not end in `z`, because
+Cloud Run keeps some such paths for itself.
 
 **Stopping.** On SIGTERM the server takes no new connections, finishes what is under way for up to 8 seconds, closes the database connections and exits with 0. Cloud
 Run allows 10.
@@ -158,3 +158,30 @@ Results with 100 players, 112 companies and 529 buildings (2027-01-01, Node 22.2
 - **300 players on at once are too many for one CPU**: at a visit each within five minutes most requests took longer than the 15 seconds the page waits, and at most 29 of the 300 had their new page a minute after the cutoff. Memory reached 609 MB. No week was lost.
 - A shared CPU of the cloud database cannot be imitated here. The database used 11 to 18 seconds of CPU a week, and the tick job 1 to 2.
 - The database grew by 1.1 MB a week, mostly orders and rows that Postgres has yet to clear away. Orders are never deleted. At four weeks a day that is about 1.6 GB a year at most.
+
+## Known limits
+
+**What "100 players on at once" means.** In the load test every player is signed in and busy, and all of them come back within seconds of the cutoff and of the new week. In
+real play people look in a few times a day, each for some minutes. If everybody spent ten minutes in the game in each six-hour week, one in 36 would be on at
+an average moment: 100 at once would be some 3,600 players. That is a bound for the quiet hours only: **the number that matters is how many wait for the new week at the hour it is published**, and that can be a large part of
+the players. The size of the world also counts by itself: 300 companies are slower to load than 100, however few are looking.
+
+| | 100 on at once | 300 on at once |
+| --- | --- | --- |
+| Failed or too slow | none | most requests over 15 s |
+| Everybody has the new page after the cutoff | 14 to 20 s; 29 s on the small container | not within a minute: 17 and 29 of 300 had it |
+| Server CPU a week | about 175 s | about 450 to 467 s |
+| Memory | up to 420 MB | 609 MB |
+| Size of `GET /me`, before packing | 196 KB | 247 KB |
+| Database growth a week | 1.1 MB | 3.55 MB |
+
+Two costs make up most of this. Neither is fixed.
+
+| | Copying the world | Each trade rewrites the world |
+| --- | --- | --- |
+| What happens | Previews, orders and each player's page work on a copy of the world, as the engine writes into what it is given. About 60% of the server's CPU (95 of 162 s in a profile): 16 to 38 ms a copy at 100 players, and more as the world grows | An immediate order (shares, bonds, Source Now) loads the whole world, works the order out, compares every company and writes those that changed, one trade at a time. Afterwards the world has to be loaded again and every player's page is out of date |
+| Starts to matter at | About 100 on at once, in the rush after a new week. At 300 one CPU is not enough | By the same estimate about 100 on at once if they all trade. It grows with the trades and with the size of the world, so three times the players cost more than three times as much. Not measured by itself |
+| What a fix takes | Engine functions that only read must stop filling in settings, so that they need no copy; or a copy that is made part by part when something is written. It is a large change, as it touches many of the engine's reading functions | Load and write only the companies a trade touches, with a lock for each, and mark only what changed as out of date. Shares and bonds first, as they touch two or three. A change to how the world is stored, so with care |
+| Until then | More CPU helps one program only up to one core for this work, so a faster core, not more cores. Spreading the page's first request after a new week over some seconds should help; it has not been tried | The same. Each player's trades are already limited (`src/server/http/limits.ts`) |
+
+The player numbers at which they start to matter are read from two sizes, 100 and 300; nothing between was measured.

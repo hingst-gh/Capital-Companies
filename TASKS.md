@@ -606,8 +606,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Hosting (`Dockerfile`, `docs/deploy.md`)
 - [x] One image for the server, the tick job, the migrations and the operator, tried with Docker on one machine (`tests/deploy.test.ts`)
-- [x] `GET /healthz` and `GET /readyz`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
+- [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
+- [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
+- [ ] Known limits above about 100 players on at once: copies of the whole world, and a trade that loads and checks all of it (`docs/deploy.md`)
 - [ ] An email provider, without which the server does not start in production
 - [ ] Before 300 players are on at once: cheaper copies of the world (`trialWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world
 - [ ] Put it in the cloud

@@ -9,7 +9,7 @@ import { setCatalog } from '../src/live/catalog.ts';
 import { LiveError, createClient } from '../src/live/client.ts';
 import * as C from '../src/live/consequences.ts';
 import type { Item } from '../src/live/consequences.ts';
-import { price, setExact, shares, usd } from '../src/live/format.ts';
+import { price, realTime, setExact, shares, usd } from '../src/live/format.ts';
 import { hasPhrase, orderText } from '../src/live/orders.ts';
 import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, isEffect, mostDollars, niceStep, orEffect, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
 import type { Ask } from '../src/live/preview.ts';
@@ -17,7 +17,7 @@ import { Funding } from '../src/live/screens/Funding.tsx';
 import { AbsenceLoanWindow, CreditWindow, SellSharesWindow, TaxWindow } from '../src/live/screens/moneyWindows.tsx';
 import { ShareOrder } from '../src/live/screens/tradeWindows.tsx';
 import type { LiveState } from '../src/live/store.ts';
-import type { Args, Catalog, Clock, OrderEffect, PlayerView, Sent } from '../src/live/types.ts';
+import type { Args, Catalog, Clock, Order, OrderEffect, PlayerView, Sent } from '../src/live/types.ts';
 import { ActionWindow, Acting, Items, PayChoice, Window, refusedIn } from '../src/live/window.tsx';
 import type { Acts } from '../src/live/window.tsx';
 import { catalogOf } from '../src/server/catalog.ts';
@@ -309,6 +309,43 @@ describe('the consequences, from the real previews', () => {
     const p = serve(rich, preview('reset', { give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 } })), items = C.closingLines(p as never, v.me.company.name, 50, 0.9); sound(items);
     expect(line(items, 'Given up for a bonus, 50%')).toBe(usd(-p.given!)); expect(line(items, 'You take home')).toBe(usd(p.payout)); expect(text(items)).toMatch(/Until orders close you can take it back under Orders; after that it cannot be undone/);
     for (const head of ['Sold', 'Paid first', 'Yours', 'Cash you put into it', 'Kept and new start']) expect(text(items)).toContain(`[${head}]`);
+  });
+  it('tells what an offer to buy back leaves of cash, what of it is kept for tax, and why too little left refuses it', () => {
+    const s = E.cloneWorld(listed), f = lv.me.funding, ask = preview('tender', { n: 100_000, premium: 0.2 }), owes = (n: number): void => { E.post(s.ledger, { incomeTax: n, taxesPayable: -n }, s.cf, 'operating'); };
+    owes(1_000_00); const p = serve(s, ask), items = C.tenderLines(p, 100_000, f); sound(items); expect(p.refusal).toBeNull(); expect(p.taxOwed).toBeGreaterThanOrEqual(1_000_00);
+    expect(items.findIndex((x) => 'label' in x && x.label === 'of that, kept for tax owed')).toBe(items.findIndex((x) => 'label' in x && x.label === 'Company cash afterwards') + 1); expect(line(items, 'of that, kept for tax owed')).toBe(usd(p.taxOwed));
+    expect(text(C.tenderLines({ ...p, taxOwed: 0 }, 100_000, f))).not.toContain('kept for tax'); expect(text(C.tenderLines(null, 1000, f))).not.toContain('kept for tax');
+    owes(s.ledger.cash - p.taxOwed); expect(serve(s, ask).refusal).toMatch(/^This would leave less cash than the \$[\d,]+ of tax the company owes$/); expect(serve(s, preview('dividend', { amount: 1_000_00 })).refusal).toMatch(/^This would leave less cash than/);
+  });
+  it('tells the restart grant, what stays in its reserve and when that is full, in real days', () => {
+    expect([1, 3, 4, 5, 6, 48, 120].map(realTime)).toEqual(['about 6 hours', 'about 18 hours', 'about 1 day', 'about 1 day', 'about 2 days', 'about 12 days', 'about 30 days']);
+    const lose = (s: GameState, left: number): void => { const c = s.ledger.cash - left; E.post(s.ledger, { disposal: c, cash: -c }, s.cf, 'operating'); s.personal.cash = 0; };
+    const closing = (s: GameState) => { const p = serve(s, preview('reset', {})), items = C.closingLines(p as never, 'Us', 0, 1); sound(items); return { p, items }; };
+    const s = E.newGame(1, { rivals: false }), rich_ = closing(s); expect(line(rich_.items, 'the reserve is then')).toBe('full'); expect(text(rich_.items)).not.toMatch(/full again|not full yet/);
+    lose(s, 300_000_00); const a = closing(s);
+    expect(a.p.grant).toBeGreaterThan(0); expect(line(a.items, 'and a government grant')).toBe(usd(a.p.grant)); expect(line(a.items, 'Left in your grant reserve')).toBe(usd(a.p.reserve.after)); expect(line(a.items, 'full again in')).toMatch(/^about \d+ days$/); expect(text(a.items)).not.toContain('not full yet');
+    // Everything is lost, so the first grant is a full one. Some weeks later that is lost too.
+    lose(s, 0); expect(E.resetCompany(s)).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s);
+    lose(s, 0); const b = closing(s); expect(b.p.reserve).toMatchObject({ after: 0, fullIn: 80 }); expect(b.p.grant).toBe(b.p.reserve.now);
+    expect(text(b.items)).toContain('Your grant reserve is not full yet, so the grant is all that is in it. If you wait, it is full in about 20 days.');
+  });
+  it('tells the grant in the start after a wipe, which is what the reserve gives', () => {
+    for (const [lost, resets] of [[0, 0], [500_000_00, 0], [700_000_00, 1]]) {
+      const s = E.newGame(1, { rivals: false }); s.personal.cash = 0; if (lost) E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating');
+      if (resets) { expect(E.resetCompany(s)).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s); E.post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); s.personal.cash = 0; }
+      const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); const given = C.wipeGrant(p); expect(given).toBe(p.reserve.now - p.reserve.after); expect(line(items, 'Government grant for the new start')).toBe(usd(given));
+      expect(text(items).includes('not full yet')).toBe(!!resets);
+    }
+    expect(text(C.wipeLines(null))).toBe('Leaves the game with you, in all: –\nGovernment grant for the new start: –');
+  });
+  it('says what a waiting close or wipe brings, once the view knows of it', () => {
+    const s = E.newGame(1, { rivals: false }), lost = s.ledger.cash; E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating'); s.personal.cash = 0;
+    const p = serve(s, preview('reset', {})), after = E.cloneWorld(s); expect(E.resetCompany(after)).toBeNull(); const x = plain(playerView(after));
+    const o = (id: number, name: string): Order => ({ id, name, args: {}, status: 'queued', week: 3 }) as Order, close = o(7, 'resetCompany'), all = { fresh: true, refused: [], orders: [o(5, 'borrow'), close] as Order[] };
+    const said = C.startText(close, all, x); expect(said).toBe(`Government grant for the new company: ${usd(p.grant)}. Left in your grant reserve: ${usd(p.reserve.after)}, full again in ${realTime(p.reserve.fullInAfter)}.`);
+    for (const [who, how] of [[all.orders[0], all], [close, { ...all, fresh: false }], [close, { ...all, refused: [{ id: 7, name: 'resetCompany', reason: 'No' }] }]] as const) expect(C.startText(who, how as never, x)).toBeNull();
+    const erased = E.cloneWorld(s), q = serve(s, preview('wipe', {})); expect(E.wipeAccount(erased, { confirmName: q.company })).toBeNull();
+    const wipe = o(8, 'wipeAccount'); expect(C.startText(wipe, { ...all, orders: [wipe] }, plain(playerView(erased)))).toBe(`Left in your grant reserve: ${usd(q.reserve.after)}, full again in ${realTime(q.reserve.fullInAfter)}.`);
   });
   it('shows two decimals of a small part when exact figures are asked for', () => {
     const p = serve(rich, preview('shareOrder', { key: QUIET, n: 10_000, side: 'buy' })), own = { name: 'Us', funding: v.me.funding };

@@ -332,6 +332,10 @@ freight and the quick start.
   the last check before a reset are in `screens/Me.tsx`. The physical ones are in `screens/Build.tsx` (the build list and the build window), `siteWindows.tsx`
   (expand, automate, upgrades, machines, search, selling a building), `landWindows.tsx`, `freightWindows.tsx` and `Quickstart.tsx`, with their lines in
   `physical.ts`. `Wipe.tsx` starts an account over and asks for the company's name first.
+- **Starting again.** The last checks before a reset and a wipe list the government grant, what stays in the player's grant reserve and when that is full again, in real time (`realTime` in `format.ts`: four weeks of the game
+  are a day). A grant that takes all there is before the reserve has filled up is explained. The preview `wipe` has no `grant`: the window takes what is given up off the start money. Once the order waits, ME > RESET and the order lists say the same (`startText`).
+  The view then already belongs to the next company, so the grant is `wealth.grantOwed` and what is left is `closing.reserve.now`.
+- **Tax owed** stays in cash when owners are paid: the dividend and buyback windows list it (`taxOwed`) under the cash left.
 - **Taking out an upgrade** pays nothing. The window says $0 and shows cash, debt and what is left of the credit line, which shrinks as the upgrade is written off.
 - **Cash or credit.** What costs money goes through `usePriced` or `useMoney` in `window.tsx`. When cash is short the button stays off until the player agrees to
   borrow the amount shown. Nothing goes over to credit by itself.

@@ -68,6 +68,8 @@ export const partText = (x: Figure): string => (ok(x) && x > 0 && x < 0.0005 ? '
 /** The calendar of the game: 4 weeks to a month, 12 months to a year. */
 export const YEAR_WEEKS = 48, QUARTER_WEEKS = 12, MONTH_WEEKS = 4;
 export const timeLeft = (weeks: Figure): string => (!ok(weeks) ? NONE : weeks >= YEAR_WEEKS ? `${one(weeks / YEAR_WEEKS)} yr` : `${weeks} wk`);
+/** Real time, for what fills up by itself whatever is played: a week of the game takes 6 hours. "about 12 days", or "about 18 hours" under a day. */
+export function realTime(weeks: number): string { const days = Math.round(weeks / 4); return `about ${weeks < 4 ? many(weeks * 6, 'hour') : many(days, 'day')}`; }
 /** The month that a week fell in: Mar Y2. */
 export function monthYear(tick: number): string { const t = Math.max(0, tick - 1), m = MONTHS[Math.floor((t % YEAR_WEEKS) / MONTH_WEEKS)]; return `${m[0]}${m.slice(1).toLowerCase()} Y${Math.floor(t / YEAR_WEEKS) + 1}`; }
 /** Units of land. */

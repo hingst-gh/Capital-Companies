@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { sayError } from './client.ts';
 import { stageOf, timeText } from './clock.ts';
+import { startText } from './consequences.ts';
 import { weekGone } from './door/rules.ts';
 import { bare, timeOfDay, usd } from './format.ts';
 import type { Notice } from './notice.ts';
@@ -41,9 +42,9 @@ export function Desk({ s, v, brief, cancel, open }: { s: LiveState; v: PlayerVie
       <section className="waits"><h2>Waiting orders · {waiting.length}</h2>
         {waiting.length === 0 && <p>Nothing is waiting. What you order is carried out when the week is resolved.</p>}
         {waiting.map((o) => {
-          const text = orderText(o.name, o.args, v), no = refusal(o.id);
+          const text = orderText(o.name, o.args, v), no = refusal(o.id), start = startText(o, s, v);
           return <div className="order" key={o.id}>
-            <span>{text}{o.week > week && <small>applies in week {o.week}</small>}{no && <small className="amber">Would be refused as things stand: {no}</small>}{said?.id === o.id && <small className="amber" role="alert">{said.text}</small>}</span>
+            <span>{text}{o.week > week && <small>applies in week {o.week}</small>}{start && <small>{start}</small>}{no && <small className="amber">Would be refused as things stand: {no}</small>}{said?.id === o.id && <small className="amber" role="alert">{said.text}</small>}</span>
             <button className="lnk cancel" disabled={busy !== null} aria-label={`Cancel: ${text}`} onClick={() => void back(o.id)}>CANCEL</button>
           </div>;
         })}

@@ -1,6 +1,7 @@
 /** The player's orders: those that wait for the week, which can be taken back, and what became of the last ones. */
 import { useState } from 'react';
 import { sayError } from './client.ts';
+import { startText } from './consequences.ts';
 import { orderText, resultText } from './orders.ts';
 import type { LiveState } from './store.ts';
 import type { PlayerView } from './types.ts';
@@ -23,12 +24,12 @@ export function Orders({ s, v, cancel, onClose }: { s: LiveState; v: PlayerView;
       </>}
       <div className="grp" style={PAD}>Waiting for the week</div>
       {waiting.length === 0 && <p className="sub" style={{ margin: '10px 0 14px' }}>Nothing is waiting. What you order is carried out when the week is resolved.</p>}
-      {waiting.map((o) => (
+      {waiting.map((o) => { const start = startText(o, s, v); return (
         <div className="order" key={o.id}>
-          <span>{orderText(o.name, o.args, v)}{o.week > week && <small>applies in week {o.week}</small>}{said?.id === o.id && <small className="amber" role="alert">{said.text}</small>}</span>
+          <span>{orderText(o.name, o.args, v)}{o.week > week && <small>applies in week {o.week}</small>}{start && <small>{start}</small>}{said?.id === o.id && <small className="amber" role="alert">{said.text}</small>}</span>
           <button className="btn" disabled={busy !== null} aria-label={`Cancel: ${orderText(o.name, o.args, v)}`} onClick={() => void back(o.id)}>CANCEL</button>
         </div>
-      ))}
+      ); })}
       {past.length > 0 && <>
         <div className="grp" style={PAD}>Done with</div>
         {past.map((o) => <div className="order" key={o.id}><span>{orderText(o.name, o.args, v)}<small className={o.status === 'rejected' ? 'amber' : ''}>{resultText(o)}</small></span></div>)}

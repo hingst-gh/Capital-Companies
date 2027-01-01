@@ -81,7 +81,7 @@ Both have the same five main tabs:
 
 - **Published prices** (asks, service prices by city, shelf prices and direct-sale settings) wait in a queue and become active when the next tick begins. Until then the old price stands. **Changed:** the original held new prices back until after the coming tick.
 - **Internal settings** (crew size, pay, upkeep, soil care, buying limits, stock targets) apply when the next tick resolves. **Changed:** limits on what a company will pay are in this group, not in the queue.
-- **Other company business** (ordering a building, taking land, paying down debt or tax, putting money in, paying a dividend, issuing bonds or shares, resetting) waits in the live game as an order, and is carried out just before the next tick resolves. In the sandbox it is booked as soon as the player presses the button. Building still takes weeks to finish.
+- **Other company business** (ordering a building, changing what one makes, taking land, paying down debt or tax, putting money in, paying a dividend, issuing bonds or shares, resetting) waits in the live game as an order, and is carried out just before the next tick resolves. In the sandbox it is booked as soon as the player presses the button. Building still takes weeks to finish.
 - **At once, in both apps:** the founder's own trades in shares and bonds, Finish Now and Source Now.
 - **Source Now** is a deliberate exception to the weekly rhythm. See [section 6](#6-onboarding-skills-and-education).
 
@@ -247,7 +247,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 12. **The government buys** from what companies still have to sell.
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
-15. **Each company closes its week:** wages, overhead, depreciation, rent, interest, loan payments and tax accrual. Cash below zero goes onto the credit line and then the overdraft. At the right weeks this step also closes the month, fixes the tax bill, turns unpaid tax into a loan and awards learning.
+15. **Each company closes its week:** wages, overhead, depreciation, rent, interest, loan payments and tax accrual. Cash below zero goes onto the credit line and then the overdraft. At the right weeks this step also closes the month, fixes the tax bill, turns unpaid tax into a loan and awards learning. A building closed to change its product has one week less to go, and after the last one it reopens on the new product.
 16. **Land.** Plots left empty too long go back to the city, and new land prices and rents are published.
 17. **Capital markets.** Bond payments, household saving into the investor pool, ratings, defaults and wind-ups, sales of bonds on offer, dividends from computer-run companies, and new share and bond prices.
 18. **New market prices** are published.
@@ -263,6 +263,19 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - Pay follows one of three stances: budget, standard or elite.
 - Automation has a limited number of levels, and each cuts the hours of work a unit takes.
 - **Added:** seven upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration and Special menu ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats.
+
+### Changing what a building makes
+
+- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Three levels decide what that takes: the building type, the specialization inside it, and the product ([src/data/shells.ts](../src/data/shells.ts)). Today every product is a specialization of its own.
+- Inside one specialization a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
+- A building can never change to a product of another building type. The player has to sell it and build a new one.
+- The machines stay, because all products of a building type run on the same kind of machine. They may be too few or more than enough for the new product.
+- The building keeps what it is worth and not its level, so it can come out larger or smaller. Where even the first level costs more for the new product, the player pays the difference as building work. Land it lacks is taken in the same district, bought or rented like the land it has.
+- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start.
+- A crop farm can change only while no crop is in the ground, such as in the week its harvest comes in. Mines, wells, quarries, forests and fisheries cannot change, because nobody knows of a deposit of anything else under them. The player surveys land for the other product and builds there.
+- Buildings that came with a takeover and are run as one block cannot be changed. Computer-run companies never change a building: they sell and build.
+- The player picks the product and the way in a "Change product" window on the building's page, which shows the cost, what is lost and the expected return first. The build list is grouped by building type.
+- **Not built:** a "Dedicated line" upgrade, and putting used machines up for sale to other companies.
 
 ### Machines
 

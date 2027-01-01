@@ -122,10 +122,10 @@ function buildingRows(c: GameState, key: string, out: BuildingRow[]): void {
 /**
  * The record of the week just resolved. Reads `s` and changes nothing; the same state and `prev` give the same record.
  * The work grows in step with the number of companies. (The engine's own net-worth and load helpers look through the
- * listings and terminals once per human company, which is once per tick today; a many-player server should index those.)
+ * listings and terminals once per human company; a server with many players should index those.)
  *
- * Trade, loan and share events between people cannot be read from today's state, which has one human company: they are
- * left out here and the server has to emit them. The same goes for 'explained' events: the state keeps running totals,
+ * Trade, loan and share events between people are not recorded here, though the state can have many human companies: the
+ * server has to emit them. The same goes for 'explained' events: the state keeps running totals,
  * not what moved this week.
  */
 export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: RecordOptions = {}): TickRecord {

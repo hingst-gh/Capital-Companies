@@ -10,6 +10,7 @@ import type { GameState } from '../src/engine/index.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
 import { orderEffect, PREVIEWS, runPreview } from '../src/server/previews.ts';
 import type { PreviewResults } from '../src/server/previews.ts';
+import { demandText } from '../src/live/physical.ts';
 import { Freight, Prices } from '../src/live/screens/Mkts.tsx';
 import { setCatalog } from '../src/live/catalog.ts';
 import { catalogOf } from '../src/server/catalog.ts';
@@ -168,10 +169,98 @@ describe('who sold what', () => {
       expect(v.companies.find((c) => c.name === 'Ben')).toMatchObject({ marketShare: null, marketShareBefore: null, unitShare: null });
     }
   });
+  it('says of each month whether its parts are in tenths', () => {
+    const w = month({ [c1]: 400_000, Ben: 100_000, Cleo: 200_000, [c2]: 300_000 }, [c1]), BEFORE = END - 4, then: Record<string, number> = { [c1]: 630_000, Ben: 100_000, Cleo: 270_000 };
+    for (const c of E.companiesOf(w)) {
+      const close = c.history.find((h) => h.tick === BEFORE)!, n = then[E.nameOf(c)]; close.sales = { ...close.sales }; delete close.sales[id];
+      if (n) close.sales[id] = { units: n, revenue: E.valueOf(n, 200) } as never;
+    }
+    const ben = named(w, 'Ben'); w.monthTraded!.closes.find((x) => x.tick === BEFORE)!.units[id] = 1_000_000;
+    for (const t of [BEFORE, END]) { const close = ben.history.find((h) => h.tick === t)!; close.bought = { ...close.bought, [id]: 50_000 }; }
+    const v = plain(playerView(ben)), last = v.market.products[id].lastMonth!, rival = v.companies.find((c) => c.name === c1)!;
+    expect(last).toMatchObject({ rough: false, roughBefore: true }); expect(last.rows[0]).toMatchObject({ share: 0.4, was: 0.6 });
+    expect(rival.unitShare![id]).toEqual({ share: 0.4, was: 0.6 }); expect(rival.marketShareBefore![id]).toBe(0.6);
+    expect(v.me.about.rough).not.toContain(id); expect(v.me.about.roughBefore).toContain(id);
+    expect(v.me.products[id]!.boughtShare).toEqual({ share: 0.05, was: 0.1, rough: false, roughBefore: true });
+  });
   it('the list of companies follows the same rule for the listed ones', () => {
     const of = (sold: Record<string, number>) => publicView(E.worldOf(month(sold, [c1]))).companies.find((c) => c.name === c1)!;
     expect(of({ [c1]: 430_000, Ben: 570_000 })).toMatchObject({ marketShare: { [id]: 0.4 }, unitShare: { [id]: { share: 0.4 } } });
     expect(of({ [c1]: 430_000 }).marketShare![id]).toBe(1);
+  });
+});
+
+describe('what one private company can make, and its ports and airfields', () => {
+  /** Every company holds what all share. */
+  const made = (w: GameState, sites: GameState['realmSites']): void => { for (const c of E.companiesOf(w)) c.realmSites = sites; };
+  /** Who has how many levels of a building for a product in city 0. Nobody else makes it. */
+  function makers(id: ProductId, levels: Record<string, number>, listed: string[] = []): { ben: GameState; w: GameState } {
+    const w = E.cloneWorld(base);
+    for (const c of E.companiesOf(w)) {
+      const like = E.humansOf(w).flatMap((x) => x.facilities)[0], n = levels[E.nameOf(c)];
+      c.facilities = c.facilities.filter((f) => f.recipe !== id);
+      if (n) c.facilities.push({ ...structuredClone(like), id: 9_000, recipe: id, city: 0, level: n, count: 1 });
+      if (listed.includes(E.nameOf(c))) E.listingOf(c)!.public = true;
+    }
+    made(w, E.realmSitesOf(E.runningOf(w), w.cities!.length));
+    return { ben: named(w, 'Ben'), w };
+  }
+  const builds = (c: GameState, id: ProductId) => {
+    const b = plain(runPreview(PREVIEWS.build, E.cloneWorld(c), { recipe: id, city: 0 })) as PreviewResults['build'], row = (plain(runPreview(PREVIEWS.buildList, E.cloneWorld(c), { city: 0 })) as PreviewResults['buildList']).find((r) => r.recipe === id)!;
+    return { market: b.market, cities: b.cities.map(({ city, capacity, room, rough }) => ({ city, capacity, room, rough })), room: row.room, rough: row.rough };
+  };
+  const wanted = (id: ProductId): number => { const b = E.buildBrief(named(base, 'Ben'), id); return b.local ? b.cities[0].demand + (b.households ? (b.business * b.cities[0].demand) / b.households : 0) : b.households + b.business; };
+  const oneLevel = (id: ProductId): number => E.realmSitesOf([named(makers(id, { Cleo: 1 }).w, 'Cleo')], 1)[id]![0], levelsFor = (id: ProductId, part: number): number => (part * wanted(id)) / oneLevel(id);
+  /** Something that sells only where it is made, and that many buildings are needed for. */
+  const local = (): ProductId => (Object.keys(RECIPES) as ProductId[]).find((id) => E.sellsLocally(id) && wanted(id) > 5 * oneLevel(id))!;
+
+  it('what a city can make is the same to others however much its one private maker has', () => {
+    for (const id of ['M1', local()] as ProductId[]) {
+      const seen = (part: number, own = 0) => { const { ben } = makers(id, { Cleo: levelsFor(id, part), Ben: own }); return { all: plain(playerView(ben)).cities.map((c) => c.capacity), ...builds(ben, id) }; };
+      const few = seen(0.45); expect(few).toEqual(seen(0.55)); expect(few.all[0][id]).toBeNull();
+      expect(few.cities[0]).toMatchObject({ rough: true }); expect(few.rough).toBe(true); expect(few.room).toBeCloseTo(0.5, 6); expect(few.market.rough).toBe(true);
+      // Past all that is wanted nothing more is told, and our own buildings do not help to take the rest away.
+      expect(seen(1.1)).toEqual(seen(3)); expect(seen(0.45, 2)).toEqual(seen(0.55, 2));
+      // Nor do buildings we have ordered and could take back: they move what we see only by what they can make.
+      const at = (own: number) => { const { ben, w } = makers(id, { Cleo: levelsFor(id, 0.45), Ben: own }); made(w, makers(id, { Cleo: levelsFor(id, 0.45) }).w.realmSites); return builds(ben, id).cities[0].capacity; };
+      expect(at(5)).toBe(at(0));
+    }
+  });
+  it('and is exact where no single private company can be traced', () => {
+    const id: ProductId = 'M1', some = { Cleo: 7, Ben: 3 }, exact = (levels: Record<string, number>, listed: string[] = []) => { const { ben, w } = makers(id, levels, listed), b = builds(ben, id), real = w.realmSites![id]![0]; return { told: publicView(E.worldOf(w)).cities[0].capacity[id] === real, asked: b.cities[0].capacity === real && !b.market.rough && !b.cities[0].rough }; };
+    const first = E.nameOf(E.humansOf(base)[0]), robot = E.nameOf(E.computersOf(base)[0]);
+    expect(exact(some)).toEqual({ told: false, asked: false });
+    expect(exact({ Ben: 3 })).toEqual({ told: false, asked: true });
+    expect(exact({ Cleo: 7, [first]: 2 })).toEqual({ told: false, asked: true });
+    expect(exact({ Cleo: 7, Ben: 3, [first]: 2 })).toEqual({ told: true, asked: true });
+    expect(exact({ [robot]: 7 }, [robot])).toEqual({ told: true, asked: true });
+  });
+
+  /** An airfield in city 0 for each of these, by levels, with all lanes bringing it as much as last week. */
+  function airfields(levels: Record<string, number>, building = 0): GameState {
+    const w = E.cloneWorld(base), book = w.haul!; book.terminals = (book.terminals ?? []).filter((t) => t.kind !== 'airport' || t.city !== 0);
+    for (const [name, level] of Object.entries(levels)) book.terminals.push({ id: 900 + book.terminals.length, kind: 'airport', city: 0, owner: E.keyOf(E.companiesOf(w).find((c) => E.nameOf(c) === name)!), level, book: 0, accumDep: 0, opened: 1, ...(building ? { adding: { levels: building, ticksLeft: 2 } } : {}) });
+    book.lastTermPaid = { ...book.lastTermPaid, 'airport:0': E.publicTerminalRoom(w, 'airport', 0) * 0.5 * (book.index || 1) };
+    return named(w, 'Ben');
+  }
+  const ports = (c: GameState) => ({ view: plain(playerView(c)).cities[0].terminals.airport, quote: plain(runPreview(PREVIEWS.terminal, E.cloneWorld(c), { kind: 'airport', city: 0 })) as PreviewResults['terminal'] });
+  it('the room of the one private airfield in a city is not told, nor does the quote for another give it away', () => {
+    const few = ports(airfields({ Cleo: 1 })); expect(few).toEqual(ports(airfields({ Cleo: 2 }))); expect(few.quote).toEqual(ports(airfields({ Cleo: 1 }, 1)).quote);
+    expect(few.view).toMatchObject({ companyRoom: null, companyUsed: null, rough: true }); expect(few.quote.rough).toBe(true); expect(few.quote.companyRoom).toBeGreaterThan(0);
+    const mine = ports(airfields({ Cleo: 1, Ben: 2 })); expect(mine).toEqual(ports(airfields({ Cleo: 2, Ben: 2 }))); expect(mine.view.rough).toBe(true);
+  });
+  it('the screens say that these are about right, or that there are some', () => {
+    setCatalog(plain(catalogOf(base)));
+    const v = plain(playerView(airfields({ Cleo: 1 }))), page = renderToStaticMarkup(createElement(Freight, { v, open: () => {} })).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
+    expect(page).toContain('|some|private|'); expect(page).toContain('~50% full');
+    const id: ProductId = 'M1', says = (part: number): string => demandText(plain(runPreview(PREVIEWS.build, E.cloneWorld(makers(id, { Cleo: levelsFor(id, part) }).ben), { recipe: id, city: 0 })) as PreviewResults['build'], 'X');
+    expect(says(0.45)).toMatch(/can make ~\S+: ~50% short\. ~ means about/); expect(says(0.01)).toContain('can make little: ~100% short'); expect(says(3)).toContain('enough made');
+  });
+  it('the owner sees its own exactly, and so does everybody where there are more', () => {
+    const first = E.nameOf(E.humansOf(base)[0]), own = airfields({ Ben: 2 }), x = ports(own);
+    expect(playerView(own).me.freight.terminals).toMatchObject([{ kind: 'airport', city: 0, level: 2 }]); expect(x.view.rough).toBe(true); expect(x.quote).toMatchObject({ rough: false, companyRoom: E.companyTerminalRoom(own, 'airport', 0) });
+    const three = airfields({ Ben: 2, Cleo: 1, [first]: 1 }), y = ports(three);
+    expect(y.view).toMatchObject({ rough: false, companyRoom: E.companyTerminalRoom(three, 'airport', 0) }); expect(y.quote).toMatchObject({ rough: false, companyRoom: y.view.companyRoom });
   });
 });
 

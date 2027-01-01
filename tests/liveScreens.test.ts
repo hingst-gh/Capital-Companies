@@ -181,7 +181,7 @@ describe('the company page', () => {
   });
   it('reads our own home city and market share where only we see them', () => {
     const v = sent(at[60]), us = v.me.company.id, city = v.cities[v.cities.length - 1]; expect(v.companies.find((c) => c.id === us)).toMatchObject({ mainCity: null, unitShare: null });
-    v.me.about = { ...v.me.about, mainCity: city.id, unitShare: { M17: { share: 0.123, was: 0.11 }, F18: { share: 0.3, was: 0.2 } }, rough: ['F18'] };
+    v.me.about = { ...v.me.about, mainCity: city.id, unitShare: { M17: { share: 0.123, was: 0.11 }, F18: { share: 0.3, was: 0.2 } }, rough: ['F18'], roughBefore: [] };
     const text = page(v, us); expect(text).toContain(`\nCity\n${city.name}\nhome city\n`); expect(text).toContain('\n12.3%\n+1.3 pt\n'); expect(text).toContain('\n~30%\n–\n'); expect(text).toContain('~ means about. Too few private companies sell such a product');
     // Once listed, the list has figures for everybody, and ours are still the better ones.
     const listed = v.companies.find((c) => c.listed && c.summary?.current)!, own = v.companies.findIndex((c) => c.id === us); v.companies[own] = { ...listed, id: us, unitShare: { M17: { share: 0.1, was: 0.1 } } };
@@ -189,18 +189,18 @@ describe('the company page', () => {
   });
   it('marks the parts of a listed company that the server gives in tenths', () => {
     const v = sent(at[60]), c = v.companies.find((x) => x.listed && x.summary?.current)!, id = 'M17', row = (share: number, was: number | null) => ({ company: { id: c.id, name: c.name! }, units: null, share, was, avgPrice: 100 });
-    c.unitShare = { [id]: { share: 0.6, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: null, rough: true, rows: [row(0.6, 0.5)] };
+    c.unitShare = { [id]: { share: 0.6, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: null, rough: true, roughBefore: true, rows: [row(0.6, 0.5)] };
     expect(page(v, c.id)).toContain('\n~60%\n–\n');
     // The month before was in tenths and this one is not: the two cannot be compared.
-    c.unitShare = { [id]: { share: 0.634, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: 1, rough: false, rows: [row(0.634, 0.5)] };
+    c.unitShare = { [id]: { share: 0.634, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: 1, rough: false, roughBefore: true, rows: [row(0.634, 0.5)] };
     expect(page(v, c.id)).toContain('\n63.4%\n–\n');
-    c.unitShare = { [id]: { share: 0.634, was: 0.512 } }; v.market.products[id].lastMonth!.rows = [row(0.634, 0.512)];
-    expect(page(v, c.id)).toContain('\n63.4%\n+12.2 pt\n');
+    // An exact part that happens to be a whole tenth is compared.
+    v.market.products[id].lastMonth!.roughBefore = false; expect(page(v, c.id)).toContain('\n63.4%\n+13.4 pt\n');
   });
   it('puts all private sellers in one last row that opens nothing', () => {
     const v = sent(at[60]), id = 'M17', listed = v.companies.find((c) => c.listed)!, panel = (rough: boolean): string => {
-      v.me.about = { ...v.me.about, unitShare: {}, rough: [] };
-      v.market.products[id].lastMonth = { toTick: 60, units: rough ? null : 900, rough, rows: [{ company: { id: listed.id, name: listed.name! }, units: rough ? null : 500, share: rough ? 0.6 : 0.56, was: null, avgPrice: 100 }, { company: null, units: rough ? null : 400, share: rough ? 0.4 : 0.44, was: null, avgPrice: rough ? null : 120 }] };
+      v.me.about = { ...v.me.about, unitShare: {}, rough: [], roughBefore: [] };
+      v.market.products[id].lastMonth = { toTick: 60, units: rough ? null : 900, rough, roughBefore: false, rows: [{ company: { id: listed.id, name: listed.name! }, units: rough ? null : 500, share: rough ? 0.6 : 0.56, was: null, avgPrice: 100 }, { company: null, units: rough ? null : 400, share: rough ? 0.4 : 0.44, was: null, avgPrice: rough ? null : 120 }] };
       const html = renderToStaticMarkup(createElement(screens.Prices, { v, open: nothing, first: id })); return html.slice(html.indexOf('who-sold'), html.indexOf('>About<'));
     };
     for (const rough of [true, false]) {

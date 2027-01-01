@@ -20,6 +20,7 @@ import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick, shown } from './views/plain.ts';
+import { quoteFor, supplyFor } from './views/room.ts';
 import { worded } from './words.ts';
 
 type Tenure = 'buy' | 'rent';
@@ -84,15 +85,15 @@ const at = (c: GameState, recipe: ProductId, where: number, site: { district?: D
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */
 function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number } & E.Paying = {}) {
   const plot = site.plotId === undefined ? undefined : c.plots?.find((p) => p.id === site.plotId), where = plot?.city ?? city ?? E.bestCityFor(c, recipe);
-  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, spot), brief = E.buildBrief(c, recipe), need = landUnits(recipe, 1);
+  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, spot), brief = E.buildBrief(c, recipe), supply = supplyFor(c, recipe, brief), need = landUnits(recipe, 1);
   const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.trialWorld(c), recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
     refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e), weeks: K.buildTicks,
     complexity: complexityAfter(c, (x) => E.build(x, recipe, where, { ...site, credit: undefined }), (x) => x.facilities.at(-1)),
-    /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. */
-    market: pick(brief, 'local', 'tier', 'households', 'business', 'capacity', 'room'),
-    cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'capacity', 'price', 'wage', 'free'), room: num(brief.roomByCity[i]), roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
+    /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. With `rough` what one private company can make is in quarters of what is wanted, and never more than all of it: see `views/room.ts`. */
+    market: { ...pick(brief, 'local', 'tier', 'households', 'business'), ...supply.all },
+    cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'price', 'wage', 'free'), ...supply.cities[i], roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
     districts: DISTRICT_IDS.filter((id) => E.districtOf(c, where, id)).map((id) => ({ id, land: terms(E.quoteLand(c, where, id, need)), roic: num(at(c, recipe, where, { district: id, tenure }).roic) })),
   };
 }
@@ -128,8 +129,8 @@ const switchPreview = (c: GameState, id: number, product: ProductId) => {
 const productTree = () => E.productTree().map((t) => ({ ...pick(t, 'type', 'name'), specializations: t.specializations.map((x) => ({ ...pick(x, 'specialization', 'name'), products: x.products.map((p) => pick(p, 'product', 'name')) })) }));
 /** Every kind of building in its best city, or in one: what it costs and returns. */
 const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
-  const b = E.buildBrief(c, id), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
-  return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), room: num(b.local ? b.roomByCity[where] : b.room) };
+  const b = E.buildBrief(c, id), supply = supplyFor(c, id, b), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
+  return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
 });
 const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.quoteLand(c, where, district, units);
@@ -158,7 +159,7 @@ const stockTarget = (c: GameState, user: ProductId, good: ProductId, min: number
  * in the estimate of `build`. `profit` is after tax, `otherCosts` are all but the crew. These are null where nothing can be built.
  */
 const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: { plotId?: number } & E.Paying = {}) => {
-  const q = E.terminalQuote(c, kind, where, levels, tenure), plot = opts.plotId === undefined ? undefined : c.plots?.find((p) => p.id === opts.plotId);
+  const q = quoteFor(c, kind, where, levels, tenure), plot = opts.plotId === undefined ? undefined : c.plots?.find((p) => p.id === opts.plotId);
   let wrong: string | null = q.error ?? null, { land, rent } = q;
   if (opts.plotId !== undefined && !wrong) {
     const x = rich(c);
@@ -168,7 +169,7 @@ const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, t
   }
   const week = (x: number): number | null => (q.error ? null : cents(x)), part = (x: number): number | null => (q.error ? null : num(x)), cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
   return {
-    refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: cents(cost), works: cents(q.works), land: cents(land), rent: cents(rent), ...pick(q, 'landUnits', 'crew'), ...pickCents(q, 'capacity', 'traffic', 'publicRoom', 'companyRoom'),
+    refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: cents(cost), works: cents(q.works), land: cents(land), rent: cents(rent), ...pick(q, 'landUnits', 'crew'), ...pickCents(q, 'capacity', 'traffic', 'publicRoom', 'companyRoom'), /** The room of the one private company there is in quarters of the city's own, and the week goes by that. */ rough: q.rough,
     use: part(q.use), fee: week(q.fee), wages: week(q.wages), otherCosts: week(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead), profit: week(q.afterTax), roic: part(q.roic),
   };
 };

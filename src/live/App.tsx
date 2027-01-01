@@ -11,6 +11,7 @@ import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 import { equipNow, loadJobs, saveJobs } from './equip.ts';
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
 import { Orders } from './Orders.tsx';
@@ -93,6 +94,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   return (
     <div className="app">
       <Header v={v} settings={() => setOpen('settings')} />
+      <HelpLayer app="live" />
       {!notice && <div className="clock">
         <ClockLine s={s} onTap={() => setOpen(open === 'clock' ? null : 'clock')} open={open === 'clock'} />
         <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
@@ -119,7 +121,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
 
 function Header({ v, settings }: { v: PlayerView; settings: () => void }) {
   const { name, rating } = v.me.company, d = v.date;
-  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}<button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
+  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}<HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
 }
 function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: boolean }) {
   const now = useNow() + s.offset, stage = stageOf(s.clock!, now);

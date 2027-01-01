@@ -553,7 +553,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
 - [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone
 - [x] Build preview for a good nobody makes yet: lasting return at the price an entrant will set, and the return while sole maker beside it; week-0 open-field check matches week 1
+
 - [x] Build preview for another site of a service: idle hours of a site still gaining customers no longer count against it, and a service sold to households is held back by our sites in the same city only (`idleService`)
 - [x] Build sheet says about how many weeks a new service takes to gain its customers (`Estimate.opening`)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
+
+## Help and tour (`src/help`, `tests/help.test.ts`)
+- [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
+- [x] Tour of the game, offered once and started again from the settings
+- [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)

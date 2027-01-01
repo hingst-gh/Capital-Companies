@@ -13,7 +13,8 @@ import { price, setExact, shares, usd } from '../src/live/format.ts';
 import { hasPhrase, orderText } from '../src/live/orders.ts';
 import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, isEffect, mostDollars, niceStep, orEffect, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
 import type { Ask } from '../src/live/preview.ts';
-import { CreditWindow, SellSharesWindow, TaxWindow } from '../src/live/screens/moneyWindows.tsx';
+import { Funding } from '../src/live/screens/Funding.tsx';
+import { AbsenceLoanWindow, CreditWindow, SellSharesWindow, TaxWindow } from '../src/live/screens/moneyWindows.tsx';
 import { ShareOrder } from '../src/live/screens/tradeWindows.tsx';
 import type { LiveState } from '../src/live/store.ts';
 import type { Args, Catalog, Clock, OrderEffect, PlayerView, Sent } from '../src/live/types.ts';
@@ -33,6 +34,8 @@ beforeAll(() => {
   setCatalog(plain(catalogOf(E.worldOf(E.newGame(1))) as Catalog));
   rich = fresh({ args: () => [] }); listed = fresh({ args: () => [], listed: true }); v = plain(playerView(rich)); lv = plain(playerView(listed));
 });
+/** The rich company with a government loan from an absence, four weeks before its first payment. */
+function lentTo(): GameState { const s = E.cloneWorld(rich); E.lendToAbsent(s, 'debts', 5_000_55, s.tick, 0.064); return s; }
 /** What the server answers, as it does in `http/app.ts`. */
 function serve<R>(s: GameState, ask: Ask<R>): R {
   const b = ask.body, c = E.cloneWorld(s);
@@ -216,6 +219,15 @@ describe('the consequences, from the real previews', () => {
     expect(text(b)).toContain(`Owed: ${usd(p.owed)} → ${usd(p.owed + 5000_00)}`); expect(line(b, 'Company cash')).toBe(usd(rich.ledger.cash + 5000_00)); expect(line(b, 'Interest a week')).toBe(usd(p.weeklyAfter)); expect(line(b, 'Left to draw')).toBe(usd(p.unusedAfter));
     sound(C.debtLines(serve(rich, preview('debt', { kind: 'repayTakeoverLoan', amount: 100_00 })), 'repayTakeoverLoan'));
   });
+  it('the government loan, paid back early in part and in full', () => {
+    const s = lentTo(), owed = -s.ledger.absenceLoan, ask = (amount: number) => serve(s, preview('debt', { kind: 'repayAbsenceLoan', amount })), p = ask(1000_00), items = C.earlyLines(p, 1000_00); sound(items);
+    expect(items.map((x) => 'label' in x && x.label)).toEqual(['You pay, from company cash', 'Interest saved over a year', 'Owed afterwards']);
+    expect([line(items, 'You pay'), line(items, 'Interest saved'), line(items, 'Owed afterwards')]).toEqual(['$1,000', usd(p.interestSaved), usd(owed - 1000_00)]); expect(p.interestSaved).toBeGreaterThan(0);
+    const over = ask(owed + 500_00), all = C.earlyLines(over, owed + 500_00); expect([line(all, 'You pay'), line(all, 'Accepted'), line(all, 'Owed afterwards')]).toEqual([usd(owed + 500_00), usd(owed), '$0']);
+    expect(C.earlyLines(ask(owed), owed).some((x) => 'label' in x && x.label === 'Accepted')).toBe(false); sound(C.earlyLines(null, 0));
+    // Refused: nothing is accepted, and the window says why instead.
+    const poor = E.cloneWorld(s); E.post(poor.ledger, { paidIn: poor.ledger.cash, cash: -poor.ledger.cash }); const no = serve(poor, preview('debt', { kind: 'repayAbsenceLoan', amount: 1000_00 })); expect(no).toMatchObject({ refusal: 'Not enough corporate cash', most: 0 }); expect(text(C.earlyLines(no, 1000_00))).not.toContain('Accepted');
+  });
   it('taxes paid from cash, and with the credit line for what cash does not cover', () => {
     const owing = (due: number): GameState => { const s = E.cloneWorld(rich); E.post(s.ledger, { incomeTax: due, taxesDuePriorYear: -due }); return s; }, has = plain(playerView(rich)).me.money.tax.due ?? 0;
     const a = owing(1000_00), due = plain(playerView(a)).me.money.tax.due!, p = serve(a, effect('payTaxes', {})), items = C.taxLines(p, due, 0); sound(items); expect(due).toBe(has + 1000_00);
@@ -229,6 +241,11 @@ describe('the consequences, from the real previews', () => {
     const probe = serve(rich, preview('bondIssue', { amount: 1000_00 * 100, years: 5, coupon: 0, mode: 'partial' })), p = serve(rich, preview('bondIssue', { amount: 200_000_00, years: 5, coupon: probe.leastCoupon!, mode: 'partial' })), items = C.bondIssueLines(p, false); sound(items);
     expect(p.refusal).toBeNull(); expect(text(items)).toMatch(/sold when the next week starts: to household savings first, then to other players/);
     expect([line(items, 'Cash the company gets'), line(items, 'Selling fee'), line(items, 'Household savings can take')]).toEqual([usd(p.cash), usd(-p.fee), usd(p.canTake)]); expect(line(items, 'Debt afterwards')).toBe(`${usd(p.debtAfter)} of ${usd(p.debtCapAfter)} allowed`);
+    // Past what the rating allows it cannot be offered. What household savings leave, other companies may still buy.
+    const none = { ...p, sells: 0, buys: 0, soldInFull: false, why: 'Investors have no more money for new issues this week.' }, past = { ...none, debtAfter: p.debtCapAfter + 1_00 };
+    for (const x of [p, none, { ...past, refusal: 'No' }, { ...p, debtAfter: p.debtCapAfter }]) expect(C.bondIssueMissing(x)).toBeNull(); expect(C.bondIssueMissing(past)).toMatch(/^The company owes .* and its rating allows/);
+    expect(C.bondIssueLines(none, false)).toContainEqual({ note: 'Household savings would take none of this.', text: "It sells only if other companies' automatic bond orders buy it." }); expect(text(C.bondIssueLines(none, false))).not.toContain('Other players may buy the rest');
+    expect(text(C.bondIssueLines({ ...none, buys: 50_000_00 }, false))).toContain('take only $50,000 of this'); for (const x of [p, past]) expect(text(C.bondIssueLines(x, false))).not.toContain('It sells only if');
     expect(readArgs(ORDER_TYPES.issueBond, p.order as unknown as Args)).toEqual(p.order);
   });
   it('a bond paid back early, one sold, and an offer taken back', () => {
@@ -320,12 +337,21 @@ describe('the window', () => {
     const html = draw(createElement(Window, { title: 'Orders', onClose: () => {}, children: 'x' })); expect(html).toMatch(/role="dialog" aria-modal="true" aria-label="Orders"/); expect(html).not.toContain('CANCEL');
     expect(draw(createElement(Items, { items: [{ label: 'A', value: '2', from: '1', tone: 'good' }], dim: true }))).toMatch(/class="dim"[^]*1 → <span class="good">2/);
   });
+  it('tells the government loan in FUNDING by its terms, without an end, and opens its window', () => {
+    const lv_ = (company: object = {}, weeks?: number): PlayerView => { const x = plain(playerView(lentTo())); Object.assign(x.me.company, company); if (weeks) x.me.funding.borrowed.find((b) => b.kind === 'absenceLoan')!.next!.weeks = weeks; return x; };
+    const shownFor = (x: PlayerView): string => draw(createElement(Funding, { v: x, notes: false, chosen: 'absenceLoan' })).replace(/<!-- -->/g, ''), plainOne = lv_(), t = plainOne.tick, now = shownFor(plainOne);
+    expect(now).toContain(`From week ${t + 5} you pay each week&#x27;s interest plus part of your average weekly profit.`); expect(now).toContain('REPAY EARLY'); expect(now).toMatch(/about \$[\d,]+ in 5 wk/); expect(now).toContain('paid from profit'); expect(now).not.toMatch(/It pays itself back|NaN|undefined/);
+    // The part of the profit if it is told, and the week the notice names, which is later for who comes back after the cutoff.
+    const late = shownFor(lv_({ govLoan: { firstPaymentWeek: t + 6, profitShare: 0.25 } })); expect(late).toContain(`From week ${t + 6} you pay each week&#x27;s interest plus 25% of your average weekly profit.`); expect(late).toMatch(/about \$[\d,]+ in 6 wk/); expect(late).not.toContain('in 5 wk');
+    const paying = shownFor(lv_({}, 1)); expect(paying).toContain('You pay each week&#x27;s interest plus part of'); expect(paying).toContain('each wk');
+  });
   it('shows gaps and sends nothing before the first answer', () => {
+    const loan = plain(playerView(lentTo())), asked = draw(createElement(AbsenceLoanWindow, { v: loan, row: loan.me.funding.borrowed.find((b) => b.kind === 'absenceLoan')!, onClose: () => {} })); expect(asked).toMatch(/Interest saved over a year[^]*–[^]*REPAY \$0 EARLY/); expect(confirmOf(asked)).toContain('disabled');
     const none = (x: ReactNode) => { const html = draw(x); expect(html).toContain('–'); expect(confirmOf(html)).toContain('disabled'); expect(html).not.toMatch(/NaN|undefined|\[object/); return html; }, p = { onClose: () => {} };
     none(createElement(CreditWindow, { v, start: 'borrow', ...p })); none(createElement(TaxWindow, { v: { ...v, me: { ...v.me, money: { ...v.me.money, tax: { ...v.me.money.tax, due: 500_00 } } } }, ...p })); none(createElement(SellSharesWindow, { v: lv, start: 'own', ...p })); expect(none(createElement(SellSharesWindow, { v, start: 'new', ...p }))).toContain('Go public'); expect(none(createElement(ShareOrder, { v, company: QUIET, start: 'buy', ...p }))).toContain('MOST');
   });
   it('has plain words in the tray for every order it sends', () => {
-    const args: Record<string, Args> = { borrow: { amount: 1 }, repay: { amount: 1 }, repayTakeoverLoan: { amount: 1 }, issueBond: { face: 200_000_00, termTicks: 96, couponBp: 650, mode: 'all' }, withdrawOffer: { id: 1 }, callBond: { id: 1, credit: 5000_00 }, sellHeldBond: { id: 1, face: 1 }, setBondOrder: { order: null }, goPublic: { newShares: 1, founderShares: 0 }, followOn: { n: 1 }, sellFounderShares: { n: 1 }, buyback: { n: 1, premium: 0.2 }, payDividend: { amount: 1 }, inject: { amount: 1 }, payTaxes: { credit: 5000_00 }, enroll: { domain: 'MANUFACTURING_LOGISTICS', level: 1 }, resetCompany: { give: 0.5 }, buyShares: { key: QUIET, n: 1000 }, sellShares: { key: QUIET, n: 1000 }, buyBond: { id: 1, face: 1 }, sellBond: { id: 1, face: 1 } };
+    const args: Record<string, Args> = { borrow: { amount: 1 }, repay: { amount: 1 }, repayTakeoverLoan: { amount: 1 }, repayAbsenceLoan: { amount: 1 }, issueBond: { face: 200_000_00, termTicks: 96, couponBp: 650, mode: 'all' }, withdrawOffer: { id: 1 }, callBond: { id: 1, credit: 5000_00 }, sellHeldBond: { id: 1, face: 1 }, setBondOrder: { order: null }, goPublic: { newShares: 1, founderShares: 0 }, followOn: { n: 1 }, sellFounderShares: { n: 1 }, buyback: { n: 1, premium: 0.2 }, payDividend: { amount: 1 }, inject: { amount: 1 }, payTaxes: { credit: 5000_00 }, enroll: { domain: 'MANUFACTURING_LOGISTICS', level: 1 }, resetCompany: { give: 0.5 }, buyShares: { key: QUIET, n: 1000 }, sellShares: { key: QUIET, n: 1000 }, buyBond: { id: 1, face: 1 }, sellBond: { id: 1, face: 1 } };
     for (const [name, a] of Object.entries(args)) { expect(ORDER_TYPES[name], name).toBeDefined(); expect(hasPhrase(name)).toBe(true); expect(orderText(name, a, v)).not.toMatch(/NaN|undefined|null/); }
     expect(orderText('setBondOrder', { order: { minCouponBp: 600, worstGrade: 3, limit: 500_000_00 } }, v)).toBe('Automatic bond buying: 6.0% or more, BBB or better, up to $500.0k in all');
     expect(orderText('resetCompany', { give: 0.5 }, v)).toBe('Close the company and start a new one, giving up 50% of the cash'); expect(orderText('goPublic', { newShares: 2000, founderShares: 1000 }, v)).toBe('Go public: 2 new shares and 1 of your own');

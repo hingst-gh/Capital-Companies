@@ -55,7 +55,7 @@ function AddUpgrade({ v, f, id, onClose }: Props & { id: string }) {
 }
 function RemoveUpgrade({ f, id, onClose }: Props & { id: string }) {
   const p = usePriced('removeFeature', { id: f.id, feature: id as Feature }, 0);
-  return <ActionWindow title={`Take out ${upgradeName(id)}`} onClose={onClose} answer={p} danger label="TAKE IT OUT" order={{ name: 'removeFeature', args: { id: f.id, feature: id as Feature } }}><Items items={removeLines(id)} /></ActionWindow>;
+  return <ActionWindow title={`Take out ${upgradeName(id)}`} cue="cannot be undone" onClose={onClose} answer={p} danger label="TAKE IT OUT" order={{ name: 'removeFeature', args: { id: f.id, feature: id as Feature } }}><Items items={removeLines(id)} /></ActionWindow>;
 }
 function Search({ v, f, onClose }: Props) {
   const p = usePriced('prospect', { id: f.id }, f.costs.search);

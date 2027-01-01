@@ -4,13 +4,16 @@ import type { HelpPage } from '../types.ts';
 export const MKTS: HelpPage[] = [
   { // both apps. A product opens a panel in the live app and a window in the sandbox
     key: 'mkts/PRICES', title: 'MKTS · PRICES',
-    intro: 'The going price of every product on The OpsX, and where it has been heading. The OpsX is the market where companies buy from and sell to each other.',
+    intro: 'The going price of every product on The OpsX, and where it has been heading. The OpsX is the market where companies buy from and sell to each other. A look each week of the game shows what has moved.',
     steps: [
       { id: 'phase', title: 'The state of the economy', at: ['.body > .sec'],
         what: 'The small word names where the economy stands: expansion, late cycle, contraction or recovery. It goes round and round over the years.',
         why: 'There is nothing to tap. Many prices rise in good times and fall in bad ones, some products much more than others.' },
-      { id: 'industries', title: 'The industries', at: ['.body > .sec + .pad'],
+      { id: 'industries', title: 'The industries', at: ['.body > .sec + .pad'], only: 'sandbox',
         what: 'A filter for the list, with one button for each industry. FIN here means banks and insurers, not the FIN tab.',
+        why: 'Tap one to see only the products of that industry, or ALL to have the whole list back.' },
+      { id: 'industries-live', title: 'The industries', at: ['.body > .sec + .pad'], only: 'live',
+        what: 'A filter for the list, with one button for each industry. FINANCE means banks and insurers.',
         why: 'Tap one to see only the products of that industry, or ALL to have the whole list back.' },
       { id: 'columns', title: 'The columns', at: ['.body > .tw thead'], only: 'sandbox',
         what: 'The small chart is the price over the past weeks, green when it ended higher than it began. The last column compares the price with the usual one, the reference price.',
@@ -35,7 +38,7 @@ export const MKTS: HelpPage[] = [
   },
   { // both apps. A city opens a panel in the live app and a window in the sandbox
     key: 'mkts/CITIES', title: 'MKTS · CITIES',
-    intro: 'The cities of this world: how many people live there, what they earn, and who is looking for work.',
+    intro: 'The cities of this world: how many people live there, what they earn, and who is looking for work. It matters most before a building is placed.',
     steps: [
       { id: 'columns', title: 'The columns', at: ['.body > .tw thead'],
         what: 'How many people live in the city, the part of them without a job, and what all its households together have coming in each week.',
@@ -81,7 +84,7 @@ export const MKTS: HelpPage[] = [
   },
   { // both apps
     key: 'mkts/RIVALS', title: 'MKTS · RIVALS',
-    intro: 'The companies you compete with, and a way to look each of them up.',
+    intro: 'The companies you compete with, and a way to look each of them up. Their figures change when a month closes.',
     steps: [
       { id: 'columns', title: 'The columns', at: ['.body > .tw thead'],
         what: 'Sales and net profit cover the last full year of closed months, or less for a young company. Net profit is what was left after all costs and taxes.',

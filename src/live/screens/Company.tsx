@@ -2,7 +2,7 @@
  * One company as anyone may look it up: its main figures, then its statements, all as of the last closed month. Laid out as in the sandbox
  * (`src/app/Company.tsx`). The figures are those of `view.companies`, and the full statements are asked for when one is opened.
  */
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { gradePlace, industryName, productName } from '../catalog.ts';
 import { LiveError, sayError } from '../client.ts';
@@ -11,7 +11,8 @@ import { gradeTone, money, one, pct, price } from '../format.ts';
 import { Chev, MONTH, Row, Strip, Table, Title, YEAR_MONTHS, fewShares, lastClose, many, monthOf, monthYear, partText, usd } from '../figures.tsx';
 import type { Cell, Cell4 } from '../figures.tsx';
 import type { Company, CompanyStatements, PlayerView, Statement } from '../types.ts';
-import { Choice } from '../ui.tsx';
+import { GLOSSARY } from '../glossary.ts';
+import { Badge, Choice, Panel } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
 import { ShareOrder } from './tradeWindows.tsx';
 
@@ -79,8 +80,9 @@ const cents = (c: number): string => { const text = price(c); return text.length
 
 // --- the page -------------------------------------------------------------------------------
 export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start = 'SUMMARY' }: PageProps & { id: string; from: string; back: () => void; start?: Tab }) {
-  const [order, setOrder] = useState<'buy' | 'sell' | null>(null);
-  const [tab, setTab] = useState<Tab>(start), c = v.companies.find((x) => x.id === id), b = c ? booksOf(v, c) : null, got = useStatements(client, id, v.tick, tab !== 'SUMMARY' && b !== null);
+  const [order, setOrder] = useState<'buy' | 'sell' | null>(null), [line, setLine] = useState<string | null>(null), body = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (line) body.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [line]);
+  const [tab, show] = useState<Tab>(start), setTab = (t: Tab) => { setLine(null); show(t); }, c = v.companies.find((x) => x.id === id), b = c ? booksOf(v, c) : null, got = useStatements(client, id, v.tick, tab !== 'SUMMARY' && b !== null);
   const limit = v.me.founder.investing.ownershipCap, mine = id === v.me.company.id, held = v.me.founder.investing.companies.find((x) => x.key === id)?.mine ?? 0, s = c?.summary;
   const about = c && [
     c.listed && (c.industry ? shortIndustry(c.industry) : 'no buildings yet'), c.listed && c.ageWeeks !== null && `founded Y${monthOf(v.tick - c.ageWeeks + 1).year}`,
@@ -94,11 +96,12 @@ export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start 
       </div>
       {!c ? <div className="body"><p className="pad sub">This company no longer exists.</p></div> : !c.listed || !s ? <Private v={v} c={c} /> : <>
         <Strip cells={marketCells(c, s, b)} />
-        <div className="body">
+        <div className="body" ref={body}>
           {!b ? <p className="pad sub">Its first month has not closed yet, so there are no figures to show.</p>
             : tab === 'SUMMARY' ? <SummaryTab v={v} c={c} s={s} b={b} per={(prefs.figures ?? 'total') === 'share'} setPer={(figures) => setPrefs({ figures })} open={setTab} />
-            : got.st ? <StatementTab tab={tab} st={got.st} s={s} b={b} /> : <p className="pad sub">{got.said || 'Loading the statements…'}{got.retry && <button className="btn" style={{ display: 'block', marginTop: 10 }} onClick={got.retry}>TRY AGAIN</button>}</p>}
+            : got.st ? <StatementTab tab={tab} st={got.st} s={s} b={b} line={line} explain={setLine} /> : <p className="pad sub">{got.said || 'Loading the statements…'}{got.retry && <button className="btn" style={{ display: 'block', marginTop: 10 }} onClick={got.retry}>TRY AGAIN</button>}</p>}
         </div>
+        {line && tab !== 'SUMMARY' && got.st && <LineNote line={line} onClose={() => setLine(null)} />}
         {!mine && !s.worthless && <div style={{ flex: 'none' }}>
           <div className="co-hold">
             <div>{held > 0 ? <><span>You hold <span className="mono">{fewShares(held)}</span> share{fewShares(held) === '1' ? '' : 's'}</span><small>{partText(over(held, s.sharesNow))} · {money(s.priceNow === null ? null : (s.priceNow * held) / 1000)}</small></> : <span>You hold none</span>}</div>
@@ -221,8 +224,16 @@ const CASH: Line<Statement>[] = [
 ];
 interface Figures { label: string; now: number | null; was: number | null; last: number | null; bold?: boolean; sub?: boolean; rise: Means; sized?: boolean; perShare?: boolean; noChange?: boolean }
 const shown = (r: Figures, c: number | null): string => (c === null ? '–' : r.perShare ? cents(c) : usd(c));
+/** The names that FIN has for lines that are called something shorter here. */
+const IN_FIN: Record<string, string> = { 'Operating profit': 'Operating profit (EBIT)', 'Net profit': 'Net income', 'Bonds and interest': 'Bonds and interest owed' };
+/** What a line of a company's statements means: the note that FIN has for it. */
+export const noteOf = (label: string): string | undefined => GLOSSARY[IN_FIN[label] ?? label];
+interface Explaining { /** The line whose note is open. */ line?: string | null; explain?: (label: string) => void }
+export function LineNote({ line, onClose }: { line: string; onClose: () => void }) {
+  return <Panel title={line} onClose={onClose}><div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{noteOf(line)}</span></div></Panel>;
+}
 /** Statement tables: whole dollars, with each column set just small enough for its longest amount. The parts are widths in percent. */
-function Lines({ cols, parts, balance }: { cols: [string, number][]; parts: Figures[][]; balance?: boolean }) {
+function Lines({ cols, parts, balance, line, explain }: { cols: [string, number][]; parts: Figures[][]; balance?: boolean } & Explaining) {
   const other = (r: Figures) => (balance ? r.was : r.last), all = parts.flat();
   const size = (width: number, of: (r: Figures) => number | null) => ({ fontSize: `min(12px, calc(((min(100vw, 480px) - 12px) * ${width / 100} - 9px) / ${(Math.max(...all.map((r) => shown(r, of(r)).length)) * 0.602).toFixed(2)}))` });
   const a = size(cols[1][1], (r) => r.now), b = size(cols[balance ? 2 : 3][1], other);
@@ -232,14 +243,14 @@ function Lines({ cols, parts, balance }: { cols: [string, number][]; parts: Figu
       <Table low cols={n > 0 ? cols.map(([, w]) => ['', w]) : cols}>
         {rows.map((r) => {
           const by: Cell = r.noChange ? NONE : change(r.now, r.was, r.rise, r.sized), now: Cell = { text: <span style={a}>{shown(r, r.now)}</span> }, then: Cell = { text: <span style={b}>{shown(r, other(r))}</span>, tone: r.bold ? '' : 'sub' };
-          return <Row key={r.label} bold={r.bold} head={r.sub ? { text: <span className="in">{r.label}</span> } : r.label} cells={balance ? [now, then, by] : [now, by, then]} />;
+          return <Row key={r.label} bold={r.bold} sel={line === r.label} tap={explain && noteOf(r.label) ? () => explain(r.label) : undefined} head={r.sub ? { text: <span className="in">{r.label}</span> } : r.label} cells={balance ? [now, then, by] : [now, by, then]} />;
         })}
       </Table>
     </Fragment>
   ));
 }
 const TITLE = { INCOME: 'Income statement', BALANCE: 'Balance sheet', 'CASH FLOW': 'Cash flow' };
-export function StatementTab({ tab, st, s, b }: { tab: Exclude<Tab, 'SUMMARY'>; st: CompanyStatements; s: Summary; b: Books }) {
+export function StatementTab({ tab, st, s, b, ...taps }: { tab: Exclude<Tab, 'SUMMARY'>; st: CompanyStatements; s: Summary; b: Books } & Explaining) {
   const now = st.statements.month?.current, was = st.statements.month?.prior ?? null, year = st.statements.year?.current ?? null;
   if (!now) return <p className="pad sub">There is no closed month to show.</p>;
   const at = monthYear(st.toTick), prior = monthYear(st.toTick - MONTH), means = (l: { cost?: boolean; neither?: boolean }): Means => (l.neither ? 'neither' : l.cost ? 'bad' : 'good');
@@ -251,11 +262,11 @@ export function StatementTab({ tab, st, s, b }: { tab: Exclude<Tab, 'SUMMARY'>; 
   return (
     <div className="stmt">
       <Head title={TITLE[tab]} toTick={st.toTick}><span className="co-right">{b.young && tab !== 'BALANCE' ? covered(b) : 'whole company'}</span></Head>
-      {tab === 'BALANCE' ? <Lines balance cols={[['Line', 36], [at, 24], [prior, 24], ['Change', 16]]} parts={[
+      {tab === 'BALANCE' ? <Lines {...taps} balance cols={[['Line', 36], [at, 24], [prior, 24], ['Change', 16]]} parts={[
         BALANCE.map((l) => ({ ...l, now: l.get(now.balance), was: was && l.get(was.balance), last: null, rise: means(l), hide: l.hideZero })).filter((r) => !r.hide || !!r.now || !!r.was),
-      ]} /> : tab === 'INCOME' ? <Lines cols={cols} parts={[flows(INCOME), [
+      ]} /> : tab === 'INCOME' ? <Lines {...taps} cols={cols} parts={[flows(INCOME), [
         { label: 'EBITDA', now: ebitda(now), was: ebitda(was), last: ebitda(year), rise: 'good' }, { label: 'Profit per share', now: each(now), was: each(was), last: each(year), rise: 'good', perShare: true },
-      ]]} /> : <Lines cols={cols} parts={[flows(CASH), [
+      ]]} /> : <Lines {...taps} cols={cols} parts={[flows(CASH), [
         { label: 'Dividends paid', now: paid, was: before, last: b.young ? null : b.now.dividends, rise: 'good', noChange: (paid === 0) !== (before === 0) },
         { label: 'Cash at the end', now: now.balance.cash, was: was && was.balance.cash, last: year && year.balance.cash, rise: 'good' },
       ]]} />}

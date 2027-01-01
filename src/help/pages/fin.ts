@@ -11,7 +11,7 @@ const VERSUS: HelpStep = { id: 'versus', title: 'Versus', at: ['[aria-label="Ver
 const RATIOS: HelpStep = { id: 'ratios', title: 'The four ratios', at: ['.kpis'],
   what: 'Return on invested capital, operating margin, interest cover and tax rate. They are the same on all three statements.',
   why: 'There is nothing to tap. Each of them is explained on the income statement, under IS.' };
-const NOTES: HelpStep = { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'],
+const NOTES: HelpStep = { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'], only: 'sandbox',
   what: 'The switch for the comments of your officers, for the whole game. This statement has none of its own.',
   why: 'Tap it to hide or show the comments on the other pages, such as those on BRIEF.' };
 const SPLIT: HelpStep = { id: 'split', title: 'BUILDING or PRODUCT', at: ['.panel .seg'],
@@ -23,7 +23,7 @@ const PARTS: HelpStep[] = [
     why: 'Tap a part to go where you can do something about it, such as the building, its prices, or a loan.' },
   { id: 'parts-live', title: 'The largest parts', at: ['.panel > div:nth-child(3)'], only: 'live',
     what: 'What the line is mostly made of, largest first.',
-    why: 'A part with an arrow opens the page that says more, such as FUNDING for a loan. The others are there to read.' },
+    why: 'Tap a part with an arrow to go to the building, the product or the loan it names. The others are there to read.' },
 ];
 const panel = (missing: string): HelpStep => ({ id: 'panel', title: 'About one line', at: ['.panel'], missing,
   what: 'What the line you tapped means, in the words of your finance chief. For most lines, their largest parts are listed too.',
@@ -31,7 +31,7 @@ const panel = (missing: string): HelpStep => ({ id: 'panel', title: 'About one l
 
 export const FIN: HelpPage[] = [
   { // both apps
-    key: 'fin/IS', title: 'FIN · INCOME STATEMENT', intro: 'What the company sold, what that cost, and the profit that was left.',
+    key: 'fin/IS', title: 'FIN · INCOME STATEMENT', intro: 'What the company sold, what that cost, and the profit that was left. There is something new to read each time a month has closed.',
     steps: [
       REPORT, VERSUS,
       { id: 'roic', title: 'ROIC', at: ['.kpis .kpi:nth-child(1)'],
@@ -90,7 +90,7 @@ export const FIN: HelpPage[] = [
     ],
   },
   { // both apps. The buttons and the details of a chosen row take each other's place, so the steps of one of the two are left out
-    key: 'fin/FUNDING', title: 'FIN · FUNDING', intro: 'How the company gets money from others: loans, bonds and shares. It also shows how far lenders trust it.',
+    key: 'fin/FUNDING', title: 'FIN · FUNDING', intro: 'How the company gets money from others: loans, bonds and shares. It also shows how far lenders trust it. One comes here when cash is short or something large is planned.',
     steps: [
       { id: 'figures', title: 'Rating, rate, room and debt', at: ['.strip'],
         what: 'The credit rating of the company, what its credit line costs in a year, how much of that line is still free, and its debt. The cap is the most debt its rating allows.',
@@ -98,8 +98,11 @@ export const FIN: HelpPage[] = [
       { id: 'warning', title: 'Warning of default', at: ['.note.bad'],
         what: 'Lenders are losing patience. Default means that the company has not paid what it owes, or owes too much for too long.',
         why: 'There is nothing to tap. It says what went wrong, how long is left, and what puts an end to it.' },
-      { id: 'borrowed', title: 'Money borrowed', at: ['sec:Money borrowed'],
+      { id: 'borrowed', title: 'Money borrowed', at: ['sec:Money borrowed'], only: 'sandbox',
         what: 'Every loan of the company: what is owed, the interest for a year, the next payment, and the time left. The credit line is always listed, even when nothing is owed on it.',
+        why: 'Tap a loan to see its details. For most kinds you can also pay it back from there, which saves interest.' },
+      { id: 'borrowed-live', title: 'Money borrowed', at: ['sec:Money borrowed'], only: 'live',
+        what: 'Every loan of the company: what is owed, the interest for a year, the next payment, and the time left. The credit line is always listed, even when nothing is owed on it. After a long absence, what the government paid for you stands here too. That loan has no end date: each week takes the interest and a part of the profit, if there is one.',
         why: 'Tap a loan to see its details. For most kinds you can also pay it back from there, which saves interest.' },
       { id: 'automations', title: 'Credit for automations', at: ['sec:Credit for automations'],
         what: 'Each week your buildings buy what they need by themselves. This is how far they may use the credit line for it when cash runs out. Cut is what they had to leave unbought last week.',
@@ -176,7 +179,7 @@ export const FIN: HelpPage[] = [
     ],
   },
   { // both apps
-    key: 'fin/TAX', title: 'FIN · TAX', intro: 'The tax the company owes, and when it has to be paid. Nothing is taken from your cash until you pay it here.',
+    key: 'fin/TAX', title: 'FIN · TAX', intro: 'The tax the company owes, and when it has to be paid. Nothing is taken from your cash until you pay it here, so it is worth a look on each visit.',
     steps: [
       { id: 'year', title: 'This year', at: ['.kpis .kpi:nth-child(1)'],
         what: 'Tax that has built up since the year began, on profit and on property. Accrued means that it is counted already, but not to be paid yet.',
@@ -198,7 +201,7 @@ export const FIN: HelpPage[] = [
         why: 'Tap it to open a window that shows what paying does to your cash. Paying in time keeps the bill from turning into a loan.' },
       { id: 'rules', title: 'How it works', at: ['.body .pad.sub'],
         what: 'The course of a tax year in short: tax builds up, is fixed at the end of the year, and then has to be paid within a time of grace.',
-        why: 'There is nothing to tap. It is one of the notes that EXEC NOTES hides and shows, a switch on BRIEF and on the statements.' },
+        why: 'There is nothing to tap. It is one of the notes that EXEC NOTES hides and shows, a switch on BRIEF and on the income statement.' },
     ],
   },
 ];

@@ -199,7 +199,7 @@ function Skills({ v, chosen }: { v: PlayerView; chosen?: string }) {
       <TightSec title="Studying now" right="one course at a time" />
       <Table cols={[['Course', 40], ['Done', 19], ['Left', 18], ['Levels', 23]]}>
         {k.study ? <Row tap={() => setSel(k.study!.domain)} head={{ text: k.study.name, sub: `in ${k.study.industry}` }} cells={[`${k.study.weeksDone} wk`, `${k.study.weeksLeft} wk`, k.study.levels > 0 ? { text: `+${one(k.study.levels)}`, tone: 'good' } : '–']} />
-          : <Row head={{ text: 'Nothing', sub: 'courses are listed by industry' }} cells={['–', '–', '–']} />}
+          : <Row head={{ text: 'Nothing', sub: 'choose an industry below' }} cells={['–', '–', '–']} />}
       </Table>
       <TightSec title="Industry experience" right="best known counts in full" />
       <Table cols={[['Industry', 37], ['Level', 16], ['Workforce', 22], ['Off load', 25]]}>
@@ -250,14 +250,14 @@ function Reset({ v }: { v: PlayerView }) {
   const minus = (c: number): Cell => (c > 0 ? { text: usd(-c), tone: 'bad' } : { text: '$0' }), gated = r.weeksNeeded > 0, ready = r.weeksShort === 0;
   return (<>
     <Screen strip={<Strip cells={[
-      gated ? [`Held ${pct(v.me.founder.skills.heldAt, 0)}`, `${r.weeksAtCap} of ${r.weeksNeeded}`, ready ? 'bonus is open' : `${r.weeksShort} wk short`, ready ? 'good' : 'amber'] : ['Exit tax', money(r.tax), `over $${short(r.taxFree)}`],
+      gated ? [`Held ${pct(v.me.founder.skills.heldAt, 0)}`, `${r.weeksAtCap} of ${r.weeksNeeded}`, ready ? 'bonus is open' : `${r.weeksShort} wk short`, ready ? 'good' : 'amber'] : ['Exit tax', money(r.tax), `$${short(r.taxFree)} free`],
       ['Take home', money(r.payout), r.payout < 0 ? 'you pay in' : 'after tax', r.payout < 0 ? 'bad' : ''], ['Growth', pct(r.growth, 1, true), 'this run', r.growth > 0 ? 'good' : ''],
       ['Bonus', bonus(r.pointsWhenReady), ready ? 'if closed' : `after ${r.weeksNeeded} wk`, ready && r.points > 0 ? 'good' : ''],
     ]} />} dock={
       <aside className="panel dock" aria-label="Reset plan" style={{ paddingTop: 8 }}>
         <div className="dh" style={{ minHeight: 24, marginRight: 0 }}><h2>Reset plan</h2><span>bonus <span className={r.points > 0 ? 'good' : 'amber'}>{ready ? (r.points > 0 ? `${bonus(r.points)} learning speed` : 'none: no growth yet') : `none until ${r.weeksNeeded} weeks`}</span></span></div>
         <Stepper label="Give up cash" note={`${usd(r.given)}${give === 0 ? ' · a larger bonus for cash' : r.pointsWhenReady > 0 ? ` · makes the bonus ${pct(r.giveLift)} larger` : ' · there is no bonus to raise'}`} value={give} set={setGive} step={5} max={100} typed={false} width={62} show={(x) => `${x}%`} />
-        {SPANS.map((k) => <Stepper key={k} label={SPAN_SHORT[k]} note={`${bonus(r.gainedWhenReady[k])} speed · clears ${pct(r.rest[k].cleared, 0)} of slowdown`} value={w[k]} set={(n) => setW({ ...w, [k]: n })} step={1} max={99} typed={false} width={62} show={(x) => `${x} of ${parts}`} />)}
+        {SPANS.map((k) => <Stepper key={k} label={SPAN_SHORT[k]} note={`${bonus(r.gainedWhenReady[k])} speed · slowdown cleared ${pct(r.rest[k].cleared, 0)}`} value={w[k]} set={(n) => setW({ ...w, [k]: n })} step={1} max={99} typed={false} width={62} show={(x) => `${x} of ${parts}`} />)}
         {p.error && <p className="amber" role="alert" style={{ margin: '8px 0 0', fontSize: 12.5 }}>{p.error} <button className="lnk" onClick={p.retry}>Try again</button></p>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8 }}><button className="btn stop" style={{ flex: 'none', width: 138 }} onClick={() => setAsking(true)}>CLOSE COMPANY</button><span className="muted" style={{ fontSize: 11.5 }}>The bonus follows how much your skills grew in this run{gated ? `, once ${r.weeksNeeded} weeks are held` : ''}. A last check opens first.</span></div>
       </aside>
@@ -274,7 +274,7 @@ function Reset({ v }: { v: PlayerView }) {
         <Row bold head="Your part" cells={[{ text: pct(r.part), tone: 'muted' }, usd(r.founderPart)]} />
         {r.grantBack > 0 && <Row head="Restart grant goes back" cells={['', minus(r.grantBack)]} />}
         <Row head="Cash given up for bonus" cells={[{ text: `${give}%`, tone: 'muted' }, minus(r.given)]} />
-        <Row head="Exit tax on all your cash" cells={[{ text: `over $${short(r.taxFree)}`, tone: 'muted' }, minus(r.tax)]} />
+        <Row head="Exit tax on all your cash" cells={[{ text: `above $${short(r.taxFree)}`, tone: 'muted' }, minus(r.tax)]} />
         <Row bold head="Take home" cells={[{ text: 'to own cash', tone: 'muted' }, { text: usd(r.payout), tone: r.payout < 0 ? 'bad' : 'good' }]} />
       </Table></div>
       <TightSec title="Cash you put in" right="over this company's life" />

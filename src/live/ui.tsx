@@ -70,8 +70,8 @@ export function StatementTable({ lines, c }: { lines: Line[]; c: Compared }) {
 
 // --- panels (the bottom window is in window.tsx) ---------------------------------------------------------------------
 /** A detail docked above the navigation, under a screen that stays in use. */
-export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return <aside className="panel dock" aria-label={title}><div className="dh"><h2>{title}</h2><CloseButton onClose={onClose} /></div>{children}</aside>;
+export function Panel({ title, onClose, tall, children }: { title: string; onClose: () => void; /** As high as a window where there is that much to read, with the chosen row still in view. */ tall?: boolean; children: ReactNode }) {
+  return <aside className={'panel dock' + (tall ? ' tall' : '')} aria-label={title}><div className="dh"><h2>{title}</h2><CloseButton onClose={onClose} /></div>{children}</aside>;
 }
 // --- added for the statements and the company page --------------------------------------------
 /** More of what this device remembers: the sub-tab of FIN, the period of its statements and what they are compared with, and how figures are shown. */

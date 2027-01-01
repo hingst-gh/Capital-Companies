@@ -8,16 +8,15 @@ import { preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice, Row, Sec, Strip, Table } from '../ui.tsx';
 import { Acting, ActionWindow, Items, creditOf, useAsk, leftAfter, useFunded, useMoney } from '../window.tsx';
-import { cityOf, marketOf } from './look.ts';
+import { INDUSTRIES, cityOf, marketOf } from './look.ts';
 
-const INDUSTRIES: [string, string][] = [
-  ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'], ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FIN'],
-];
 const Chip = ({ on, tap, children }: { on: boolean; tap: () => void; children: string }) => <button className={'btn' + (on ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={on} onClick={tap}>{children}</button>;
 type Plot = PlayerView['me']['land']['holdings'][number];
 /** Land we hold that nothing stands on. */
 export const emptyPlots = (v: PlayerView): Plot[] => v.me.land.holdings.filter((h) => h.use.kind === 'empty');
 const plotTenure = (p: Plot): Tenure => (p.bought > 0 ? 'buy' : 'rent');
+/** The best return first. What nothing is known of comes last. */
+export const byReturn = (a: { roic: number | null }, b: { roic: number | null }): number => (a.roic === null || b.roic === null ? Number(a.roic === null) - Number(b.roic === null) : b.roic - a.roic);
 interface Site { district: string; tenure: Tenure; plot: number | null }
 /**
  * Where a building goes when the player has not said: on a plot of ours in the city with a find for it, or else one in its usual district without a find,
@@ -32,7 +31,7 @@ export function usualSite(v: PlayerView, recipe: string, city: number): Site {
 export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; plot?: number | null; chosen?: string | null; done: () => void }) {
   const from = emptyPlots(v).find((p) => p.use.id === plot), [industry, setIndustry] = useState(''), [where, setWhere] = useState<number | null>(from?.city ?? null), [sel, setSel] = useState<string | null>(chosen ?? from?.find?.product ?? null);
   const list = useAsk(preview('buildList', where === null ? {} : { city: where })), { cash } = v.me.money, left = v.me.funding.unused, funds = cash + Math.max(0, left);
-  const rows = (list.figures ?? []).filter((r) => !industry || industryOf(r.recipe) === industry).sort((a, b) => (where === null ? (a.capex ?? 0) - (b.capex ?? 0) : (b.roic ?? 0) - (a.roic ?? 0)));
+  const rows = (list.figures ?? []).filter((r) => !industry || industryOf(r.recipe) === industry).sort(byReturn);
   // Land surveyed for a product decides its city, unless the player has picked one.
   const cityFor = (recipe: string): number => from?.city ?? where ?? emptyPlots(v).find((p) => p.find?.product === recipe)?.city ?? list.figures?.find((r) => r.recipe === recipe)?.city ?? v.cities[0]?.id ?? 0;
   return (
@@ -40,7 +39,7 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <Sec title="Build a facility" right={`cash ${money(cash)} · credit ${money(left)}`} />
       {from && <p className="amber pad" style={{ paddingTop: 0 }}>For your empty land in {from.cityName}, {from.districtName}{from.find ? `, surveyed for ${from.find.name}` : ''}. Choose what goes on it.</p>}
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>{[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <Chip key={key} on={industry === key} tap={() => setIndustry(key)}>{label}</Chip>)}</div>
-      <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · ranks by return when a city is picked</div>
+      <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · best return first</div>
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}><Chip on={where === null} tap={() => setWhere(null)}>BEST CITY</Chip>{v.cities.map((c) => <Chip key={c.id} on={where === c.id} tap={() => setWhere(c.id)}>{c.name.toUpperCase()}</Chip>)}</div>
       {list.error ? <p className="amber pad retry" role="alert">{list.error} <button className="btn" onClick={list.retry}>TRY AGAIN</button></p> : !list.figures && <p className="sub pad" role="status">Working out what each building would cost and return…</p>}
       <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 46], ['Supply', 18], ['Capex', 18], ['Est ROI', 18]]}>

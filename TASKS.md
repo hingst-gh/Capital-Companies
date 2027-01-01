@@ -502,9 +502,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
 - [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
 - [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
-- [ ] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts. The notice has its row already (`frozenRows` in `src/live/frozen.ts`)
-- [ ] From the server: `paidFromCompany`, what the company's own cash paid of the debts before the owner's. The notice has no row for it, and its loan row says "in their place" when only the company paid a part
-- [ ] Paying back the government absence loan early from FUNDING (`repayAbsenceLoan`): the server takes it, and the live app has no window for it
+- [x] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts, in the notice (`frozenRows` in `src/live/frozen.ts`), and the loan's terms in words: each week's interest and a part of the profit, without an end
+- [x] Paying back the government absence loan early from FUNDING (`AbsenceLoanWindow` in `src/live/screens/moneyWindows.tsx`)
+- [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
@@ -517,6 +517,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
+### Spots that confused the people who wrote the help
+- [x] Amounts go to M at a million and B at a billion; cues say "cannot be undone"; the erase window says it is allowed once in a set number of weeks
+- [x] A bond is not offered past the debt limit, and a note says when household savings would take none of it; the build list has the best return first
+- [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
+- [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
+- [ ] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
@@ -564,8 +570,18 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
 - [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)
 
+## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
+- [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)
+- [x] Saved copies of a world with its orders, in the database and without sign-in data (`010_operator.sql`); restoring keeps or detaches today's players
+- [x] Reset all players while the economy carries on, and how much that shakes it (`scripts/reset-jolt.ts`)
+- [x] Reset the whole world, sign-ins kept
+- [x] Worked out, not built: rebalance in place, economy-only reset, what still forces a full reset
+- [ ] Report of who gains and who loses, run on a saved copy
+- [ ] Rebalance phased in over some weeks
+
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings
 - [x] The texts of every page in the five tabs, the building and company pages, the settings and the windows (`src/help/README.md` says how)
+- [x] The tour follows the round of a visit, explains every sub-tab in working order (land, building, staff first), and draws examples where a new player has nothing; "?" on a page shows only what is there
 - [x] The sandbox screens ask before something is sold, closed or taken out (`AskFirst` in `src/app/kit.tsx`), say "next week" everywhere, and the confusing spots the help writers found are cleared up

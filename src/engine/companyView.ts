@@ -13,7 +13,6 @@ import { K } from '../data/constants.ts';
 import { BBB, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
-import { isStore, merchOf } from '../data/retail.ts';
 import { companyOf } from './bonds.ts';
 import { countOf } from './company.ts';
 import { computerRun, keyOf, weeksOnBooks } from './credit.ts';
@@ -22,7 +21,7 @@ import type { CalendarDate } from './ledger.ts';
 import { INDUSTRY_NAMES } from './screens.ts';
 import { equityValue, fairValue, listingOf, perShare } from './shares.ts';
 import { companiesOf, nameOf, worldOf } from './realm.ts';
-import type { GameState, Snapshot } from './state.ts';
+import type { GameState, MonthSales, Snapshot } from './state.ts';
 import { statementsBetween } from './statements.ts';
 import type { Statements } from './statements.ts';
 
@@ -55,12 +54,6 @@ function levels(at: Snapshot): Levels {
 export const centsPerShare = (total: number, shares: number): number => Math.round(perShare(total, shares)) || 0;
 
 // --- who it is ---------------------------------------------------------------------------------------
-/** What a company's finished buildings put on sale. A store sells the goods on its shelves. */
-function productsOf(c: GameState): ProductId[] {
-  const sold = new Set<ProductId>();
-  for (const f of c.facilities) if (f.buildTicksLeft === 0) { if (isStore(f.recipe)) for (const id of merchOf(f.recipe)) sold.add(id); else if (c.policy[f.recipe]?.sell) sold.add(f.recipe); }
-  return ALL_PRODUCT_IDS.filter((id) => sold.has(id));
-}
 /** What most of its finished buildings have in common; null before the first is finished. */
 function mostOf<T extends string | number>(c: GameState, of: (f: GameState['facilities'][number]) => T): T | null {
   const size = new Map<T, number>();
@@ -103,8 +96,8 @@ export interface CompanySummary {
   /** The city most of its buildings are in. */
   city: string | null;
   ageWeeks: number; founded: CalendarDate;
-  /** How many products it sells. */
-  products: number;
+  /** How many products it sold in the last closed month; null until a month with its sales has closed. */
+  products: number | null;
   /** The rest is null for a private company, which publishes nothing. */
   shares: number | null;
   market: CompanyMarket | null;
@@ -132,10 +125,11 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
   const c = companyOf(s, companyId), x = listingOf(s, companyId);
   if (!c) return null;
   const industry = mostOf(c, (f) => RECIPES[f.recipe].domain as IndustryDomain) ?? (c.ai?.domain as IndustryDomain | undefined) ?? null, city = mostOf(c, (f) => f.city ?? 0), listed = !!x?.public;
+  const sold = salesAt(c, closedEnd(s));
   const who: CompanySummary = {
     key: companyId, name: nameOf(c), runBy: c === s ? 'you' : computerRun(c) ? 'computer' : 'player', listed,
     industry, industryName: industry && INDUSTRY_NAMES[industry], city: city === null ? null : s.cities?.[city]?.name ?? null,
-    ageWeeks: weeksOnBooks(c), founded: dateOf((c.history[0]?.tick ?? c.tick) + 1), products: productsOf(c).length, shares: null, market: null, books: null, holding: null,
+    ageWeeks: weeksOnBooks(c), founded: dateOf((c.history[0]?.tick ?? c.tick) + 1), products: sold ? Object.values(sold).filter((x) => x.units > 0).length : null, shares: null, market: null, books: null, holding: null,
   };
   if (!x || !listed) return who;
   const books = booksOf(c, x.shares), worthless = equityValue(c, x) <= 0, mid = worthless ? 0 : perShare(fairValue(c, x), x.shares) * (1 + x.pressure), ago = x.history.find((h) => h.tick === s.tick - MONTH)?.mid || null;
@@ -151,6 +145,42 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
     },
     holding: { shares: mine, part: mine / x.shares, value: Math.round((mid * mine) / SHARE), canTrade: c !== s && !s.ai && !worthless },
   };
+}
+
+// --- market share ------------------------------------------------------------------------------------------
+/** Units sold in the last closed month, in thousandths, the part of all companies' units that is, and the part the month before: null when that is not known or nobody sold any. */
+export interface MonthShare { units: number; share: number; was: number | null }
+export interface MarketShares {
+  /** The month end the figures are as of. */
+  toTick: number;
+  /** Every company that sold some, the largest first. `avgPrice`: cents a unit over the month. */
+  rows: (MonthShare & { key: string; name: string; avgPrice: number })[];
+}
+export interface CompanyShares { toTick: number; rows: (MonthShare & { product: ProductId })[] }
+const closedEnd = (s: GameState): number => Math.floor(s.tick / MONTH) * MONTH;
+const salesAt = (c: GameState, tick: number): MonthSales | undefined => closeAt(c, tick)?.sales;
+/** What all companies of the realm sold of a product in the month that closed then. A company that has ended since is in neither month. */
+const soldBy = (all: GameState[], product: ProductId, tick: number): number => all.reduce((a, c) => a + (salesAt(c, tick)?.[product]?.units ?? 0), 0);
+function shareOf(c: GameState, all: GameState[], product: ProductId, end: number): MonthShare | null {
+  const at = (tick: number) => salesAt(c, tick)?.[product]?.units ?? 0, units = at(end);
+  return units > 0 ? { units, share: units / soldBy(all, product, end), was: over(at(end - MONTH), soldBy(all, product, end - MONTH)) } : null;
+}
+/** Who sold a product in the last closed month, private companies too. Null until a month with its sales has closed. */
+export function marketShares(s: GameState, product: ProductId): MarketShares | null {
+  const all = companiesOf(worldOf(s)), toTick = closedEnd(s);
+  if (!all.some((c) => salesAt(c, toTick))) return null;
+  const rows = all.flatMap((c) => {
+    const x = shareOf(c, all, product, toTick);
+    return x ? [{ ...x, key: keyOf(c), name: nameOf(c), avgPrice: Math.round((salesAt(c, toTick)![product]!.revenue * 1000) / x.units) }] : [];
+  });
+  return { toTick, rows: rows.sort((a, b) => b.units - a.units) };
+}
+/** A company's share of every product it sold in the last closed month, the largest share first. Null when it has not closed that month. */
+export function companyShares(s: GameState, companyId: string): CompanyShares | null {
+  const c = companyOf(s, companyId), all = companiesOf(worldOf(s)), toTick = closedEnd(s);
+  if (!c || !salesAt(c, toTick)) return null;
+  const rows = ALL_PRODUCT_IDS.flatMap((product) => { const x = shareOf(c, all, product, toTick); return x ? [{ ...x, product }] : []; });
+  return { toTick, rows: rows.sort((a, b) => b.share - a.share) };
 }
 
 // --- the list of companies --------------------------------------------------------------------------------

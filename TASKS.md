@@ -469,6 +469,16 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 9. Cloud setup
 
 
+## Live web app (`docs/live-app.md`)
+- [x] The shell: a second build (`src/live`, `npm run build:live`) that talks to the server over HTTP and fails if it would load the engine, its tuning or the server (`tests/liveBundle.test.ts`); sign-in by emailed code or as a test account, the week clock with its cutoff, the navigation, the waiting orders with what became of the last ones, settings, and BRIEF read-only from the player view (`tests/live.test.ts`)
+- [ ] The other read-only screens
+- [ ] Plain settings: prices, staffing, stock and buying limits
+- [ ] Preview windows: orders that show what they would do before they are sent
+- [ ] The build sheet
+- [ ] Trades and quick start: what happens at once
+- [ ] Names of products, buildings and upgrades from the server instead of `src/live/names.ts`
+
+
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)
 - [x] Company owners: a class paid from what the investors give back each quarter, through one purse per city; its number moves slowly with that income, and the purses pay first when a computer-run company asks its owners for money

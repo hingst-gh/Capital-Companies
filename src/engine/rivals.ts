@@ -17,12 +17,12 @@ import { isConsumerProduct } from '../data/households.ts';
 import { post } from './ledger.ts';
 import { bookRights, ownersWillFund } from './shares.ts'; // capital-markets:
 import { blockRent, climateSuits, climateYield, fitOf, publishLand, recountLand } from './districts.ts';
+import { computersOf, humansOf, worldOf } from './realm.ts';
+import type { World } from './realm.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { rivalQualityGap, baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, naturalQuality } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
-import { computersOf, worldOf } from './realm.ts';
-import type { World } from './realm.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
@@ -170,22 +170,23 @@ export function seedRivals(s: GameState): void {
  * that trade (or the richest one, if the trade has none) opens a small block; its usual growth rule takes over from there.
  */
 export function entryStep(s: GameState): void {
-  if (!s.rivals?.length) return;
+  const rivals = computersOf(s), people = humansOf(s);
+  if (!rivals.length) return;
   const T = tunedRecipes();
   const first = (s.firstSale ??= {});
   for (const id of ALL_PRODUCT_IDS) {
-    if (s.rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
-    if (first[id] === undefined) { if ((s.flows[id]?.sold ?? 0) > 0) first[id] = s.tick; continue; }
+    if (rivals.some((r) => r.facilities.some((f) => f.recipe === id))) continue;
+    if (first[id] === undefined) { if (people.some((c) => (c.flows[id]?.sold ?? 0) > 0)) first[id] = s.tick; continue; }
     if (s.tick - first[id]! < K.aiEntryDelayTicks || s.tick % K.ticksPerMonth !== 0) continue;
-    const mine = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0), lost = s.orphaned?.[id] !== undefined;
+    const mine = people.flatMap((c) => c.facilities).filter((f) => f.recipe === id && f.buildTicksLeft === 0), lost = s.orphaned?.[id] !== undefined;
     if (!mine.length && !lost) continue;
     let cap = 0;
     for (const f of mine) cap += capacityOf(f, s.tick + 1);
     if (lost) cap = Math.max(cap, (realmSiteNeeds(s)[id] ?? 0) * T[id].capacityMilli); // capital-markets: its last computer-run maker was taken over, so the whole realm is short of one
     const count = Math.max(1, Math.round((cap * K.aiEntryShare) / T[id].capacityMilli));
     const cost = blockCost(id, 1, 1) * count;
-    const trade = s.rivals.filter((r) => r.ai!.domain === RECIPES[id].domain);
-    const pick = (trade.length ? trade : s.rivals).filter((r) => r.ledger.cash * 0.5 > cost).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
+    const trade = rivals.filter((r) => r.ai!.domain === RECIPES[id].domain);
+    const pick = (trade.length ? trade : rivals).filter((r) => r.ledger.cash * 0.5 > cost).sort((a, b) => b.ledger.cash - a.ledger.cash)[0];
     if (!pick) continue;
     let where = mine.length ? mine.reduce((a, b) => (capacityOf(b, s.tick + 1) > capacityOf(a, s.tick + 1) ? b : a)).city ?? 0 : Math.max(0, cheapestCity(pick, id, count));
     // Beside the player, unless the crop does not grow there.

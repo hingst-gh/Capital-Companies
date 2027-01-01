@@ -37,7 +37,7 @@ import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, computersOf, linkWorld, nameOf, worldOf } from './realm.ts';
+import { companiesOf, computersOf, humansOf, linkWorld, nameOf, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -2157,7 +2157,7 @@ export function advanceTick(s: GameState): void {
   }
   for (const run of runs) close(run, tick);
   // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
-  idleLandStep(s);
+  for (const c of humansOf(s)) idleLandStep(c);
   recountLand(s);
   publishLand(s);
   capitalStep(s, tick, windUpPlayer); // capital-markets: pool, ratings, bonds and shares, after every company has closed and land is priced

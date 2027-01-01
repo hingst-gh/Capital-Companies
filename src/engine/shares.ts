@@ -8,7 +8,7 @@
  */
 import { K } from '../data/constants.ts';
 import { D, F, GRADE_NAMES, MAX_SHARES, SHARE, onCurve, termsOf } from '../data/finance.ts';
-import { blockedGrowth, bondsIssuedBy, dividendRefusal, quarterCoupon, shareOf } from './bonds.ts';
+import { blockedGrowth, bondsIssuedBy, dividendRefusal, portfolioOf, quarterCoupon, shareholders, shareOf, splitAmong } from './bonds.ts';
 import type { CapitalBook, Listing } from './capital.ts';
 import { blockCost, countOf, heldBondsWorth, siteWorth } from './company.ts';
 import { computerRun, keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
@@ -103,13 +103,23 @@ export function ensureListings(s: GameState): void {
     book.listings.push(newListing(c, cost));
   }
 }
-/** The player's company ends: outside shareholders get `outside`, and the next company starts private. The cash is taken by the caller. */
+/** A company ends: the other founders who held shares of it are paid `amount` for them, and hold none any more. */
+export function endHoldings(c: GameState, amount: number): void {
+  const key = keyOf(c), holders = shareholders(c, key), parts = splitAmong(amount, holders);
+  holders.forEach(({ c: h }, i) => {
+    const p = portfolioOf(h);
+    h.personal.cash += parts[i]; p.sold += parts[i]; p.gains += parts[i] - p.shares[key].cost;
+    delete p.shares[key];
+  });
+}
+/** A player's company ends: outside shareholders get `outside`, and the next company starts private. The cash is taken by the caller. */
 export function closeListing(s: GameState, outside: number): void {
   const book = s.capital, i = book?.listings.findIndex((x) => x.key === keyOf(s)) ?? -1;
   if (!book || i < 0) return;
-  const { pool, others = 0 } = book.listings[i].held, away = shareOf(outside, others, pool + others);
-  book.pool.cash += outside - away;
-  book.pool.income += outside - away - book.listings[i].poolCost;
+  const { pool, personal, others = 0 } = book.listings[i].held, all = pool + personal + others, away = shareOf(outside, others, all), toFounders = pool > 0 ? shareOf(outside, personal, all) : outside - away;
+  endHoldings(s, toFounders);
+  book.pool.cash += outside - away - toFounders;
+  book.pool.income += outside - away - toFounders - book.listings[i].poolCost;
   if (away) book.others = (book.others ?? 0) + away;
   book.listings[i] = blankListing(keyOf(s), F.privateShares, false);
 }
@@ -153,13 +163,13 @@ export function splitPayment(x: Listing, amount: number): { founder: number; poo
   const pool = held.founder > 0 ? shareOf(amount, held.pool, x.shares) : amount - personal - others;
   return { founder: amount - pool - personal - others, pool, personal, others };
 }
-/** Pays the holders of `c` their parts of money that has just left its books. The founder of the player's own company is paid by the caller. */
-function payOut(s: GameState, c: GameState, x: Listing, amount: number): number {
-  const part = splitPayment(x, amount), book = s.capital!;
+/** Pays the outside holders of `c` their parts of money that has just left its books. Returns its own founder's part, which the caller pays. */
+function payOut(c: GameState, x: Listing, amount: number): number {
+  const part = splitPayment(x, amount), book = c.capital!;
   book.pool.cash += part.pool; book.pool.income += part.pool;
   if (part.others) book.others = (book.others ?? 0) + part.others;
-  if (part.personal) { s.personal.cash += part.personal; s.personal.portfolio!.dividends += part.personal; }
-  if (c !== s) c.personal.cash += part.founder;
+  const holders = part.personal ? shareholders(c, x.key) : [], parts = splitAmong(part.personal, holders);
+  holders.forEach(({ c: h }, i) => { h.personal.cash += parts[i]; portfolioOf(h).dividends += parts[i]; });
   return part.founder;
 }
 
@@ -352,10 +362,10 @@ export function sellFounderShares(s: GameState, n: number): string | null {
 export interface TenderQuote extends ShareDeal {
   /** The premium over the market price that `price` contains. */
   premium: number; market: number;
-  /** Shares holders hand in at this premium, and how many of them the offer takes: from the investors, and from another founder who holds some. */
+  /** Shares holders hand in at this premium, and how many of them the offer takes: from the investors, and from other founders who hold some. */
   offered: number; taken: number; fromPool: number; fromHolder: number; holderCash: number;
 }
-/** Shares each kind of holder hands in at a premium: investors a part that grows with it, another founder all or nothing (`F.tenderHolderPremium`). */
+/** Shares each kind of holder hands in at a premium: investors a part that grows with it, other founders all or nothing (`F.tenderHolderPremium`). */
 export function tenderedAt(x: Listing, premium: number): { pool: number; holder: number } {
   return { pool: Math.floor(onCurve(F.tenderCurve, premium) * x.held.pool), holder: premium >= F.tenderHolderPremium ? x.held.personal : 0 };
 }
@@ -376,7 +386,7 @@ export function buybackQuote(c: GameState, n: number, premium = 0, credit = 0): 
   const fine = premium >= 0 && premium <= F.tenderMaxPremium, market = Math.max(perShare(fair, x.shares) * Math.max(1, 1 + x.pressure), averageMid(x)), price = market * (1 + (fine ? premium : 0));
   const by = tenderedAt(x, fine ? premium : 0), offered = by.pool + by.holder, taken = ok ? Math.min(n, offered) : 0;
   const fromHolder = shareOf(taken, by.holder, offered), fromPool = taken - fromHolder, holderCash = Math.ceil((price * fromHolder) / SHARE), cash = Math.ceil((price * fromPool) / SHARE) + holderCash;
-  const since = Math.max(x.lastIssue, x.lastFounderSale), left = x.shares - taken;
+  const since = Math.max(x.lastIssue, x.lastFounderSale), left = x.shares - taken, holders = shareholders(c, x.key), handed = splitAmong(fromHolder, holders);
   const error = !ok ? BAD_COUNT
     : !fine ? `The premium can be from 0% to ${Math.round(F.tenderMaxPremium * 100)}%`
     : fair <= 0 ? NO_QUOTE
@@ -384,15 +394,15 @@ export function buybackQuote(c: GameState, n: number, premium = 0, credit = 0): 
     : waiting(c, x.lastBuyback) ? `The next offer has to wait ${waiting(c, x.lastBuyback)} weeks`
     : taken === 0 ? 'Nobody would hand in shares at this price'
     : left <= 0 ? 'The company cannot buy back all of its shares'
-    : x.held.personal - fromHolder > F.controlShare * left ? 'It would leave another holder with more than half of the company'
+    : holders.some((h, i) => h.n - handed[i] > F.controlShare * left) ? 'It would leave another holder with more than half of the company'
     : payRefusal(c, cash, credit);
   return { price, cash, fee: 0, founderAfter: x.held.founder / Math.max(1, left), most: offered, controlAtRisk: false, warning: null, error, premium, market, offered, taken, fromPool, fromHolder, holderCash };
 }
 /**
- * Buys back up to `n` shares at a premium and cancels them. With the last outside share the company is private again. `owner` is the
- * player, who may be a shareholder of the computer-run company `c`; no computer-run company makes such offers by itself yet.
+ * Buys back up to `n` shares at a premium and cancels them. With the last outside share the company is private again. Founders who
+ * hold shares of it hand theirs in in the same proportion. No computer-run company makes such offers by itself yet.
  */
-export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {}, owner: GameState = c): string | null {
+export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {}): string | null {
   const bad = badNumber(premium) ?? badPaying(opts);
   if (bad) return bad;
   const q = buybackQuote(c, n, premium, opts.credit), refused = q.error ?? pay(c, q.cash, opts.credit);
@@ -402,10 +412,13 @@ export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {},
   pool.cash += toPool; pool.income += toPool - cost;
   x.poolCost -= cost; x.held.pool -= q.fromPool; x.held.personal -= q.fromHolder; x.shares -= q.taken;
   if (q.fromHolder) {
-    const p = owner.personal.portfolio!, mine = p.shares[x.key], was = costPart(mine.cost, q.fromHolder, mine.n);
-    owner.personal.cash += q.holderCash; p.sold += q.holderCash; p.gains += q.holderCash - was;
-    mine.n -= q.fromHolder; mine.cost -= was;
-    if (mine.n === 0) delete p.shares[x.key];
+    const holders = shareholders(c, x.key), handed = splitAmong(q.fromHolder, holders), paid = splitAmong(q.holderCash, holders.map((h, i) => ({ c: h.c, n: handed[i] })));
+    holders.forEach(({ c: h }, i) => {
+      const p = portfolioOf(h), mine = p.shares[x.key], was = costPart(mine.cost, handed[i], mine.n);
+      h.personal.cash += paid[i]; p.sold += paid[i]; p.gains += paid[i] - was;
+      mine.n -= handed[i]; mine.cost -= was;
+      if (mine.n === 0) delete p.shares[x.key];
+    });
   }
   x.lastBuyback = c.tick;
   if (!c.ai && x.held.pool + x.held.personal + (x.held.others ?? 0) === 0) { x.public = false; x.pressure = 0; }
@@ -434,7 +447,7 @@ export function injectForShares(s: GameState, amount: number, /** What reaches t
 export function payDividendProRata(s: GameState, amount: number): string | null {
   const x = listingOf(s)!;
   post(s.ledger, { dividends: amount, cash: -amount }, s.cf, 'financing');
-  const mine = payOut(s, s, x, amount);
+  const mine = payOut(s, x, amount);
   s.personal.cash += mine;
   s.personal.dividends += mine;
   reprice(s, x);
@@ -487,7 +500,7 @@ export function rivalPayouts(s: GameState, tick: number): void {
     const amount = Math.floor(Math.min(excess, F.payoutShare * made));
     if (amount <= 0 || dividendRefusal(c, amount)) continue;
     post(l, { dividends: amount, cash: -amount }, c.cf, 'financing');
-    payOut(s, c, x, amount);
+    c.personal.cash += payOut(c, x, amount);
   }
 }
 

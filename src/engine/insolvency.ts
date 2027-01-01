@@ -12,8 +12,8 @@ import { keyOf, newCreditFile, weeklyCosts } from './credit.ts';
 import { ASSET_ACCOUNTS, LIABILITY_ACCOUNTS, newLedger, post } from './ledger.ts';
 import { clearHeldBonds, dropOffers } from './offers.ts';
 import { callOwners } from './owners.ts';
-import { nameOf, renewId } from './realm.ts';
-import { listingOf, newListing, splitPayment } from './shares.ts';
+import { humansOf, nameOf, renewId, worldOf } from './realm.ts';
+import { endHoldings, listingOf, newListing, splitPayment } from './shares.ts';
 import type { GameState } from './state.ts';
 
 const NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -25,7 +25,7 @@ export function successorName(name: string): string {
 
 /** Winds up a computer-run company and puts its successor in the same place. */
 export function windUpRival(s: GameState, c: GameState, tick: number): void {
-  const book = s.capital!, l = c.ledger, old = keyOf(c), name = nameOf(c), x = listingOf(s, old)!, p = s.personal.portfolio!;
+  const book = s.capital!, l = c.ledger, old = keyOf(c), name = nameOf(c), x = listingOf(s, old)!;
   const w = waterfallOf(c), costs = Math.ceil(weeklyCosts(c));
   // 1. The buildings, lanes and terminals go at a distressed price, the stock at cost.
   if (l.ppe || l.accumDep) post(l, { cash: w.buildings, accumDep: -l.accumDep, disposal: l.ppe + l.accumDep - w.buildings, ppe: -l.ppe }, c.cf, 'investing');
@@ -41,17 +41,14 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
     if (s.gov && a !== 'revolver' && a !== 'overdraft' && a !== 'acquisitionLoan') s.gov.taxesReceived += paid;
   }
   // 3. Bondholders. 4. Shareholders.
-  settleBonds(c, s);
-  const left = l.cash, { pool: toPool, personal: mine, others, founder } = splitPayment(x, left);
+  settleBonds(c);
+  const left = l.cash, { pool: toPool, personal: toFounders, others, founder } = splitPayment(x, left);
   if (left) post(l, { dividends: left, cash: -left }, c.cf, 'financing');
   book.pool.cash += toPool;
   book.pool.income += toPool - x.poolCost;
   if (others) book.others = (book.others ?? 0) + others;
   c.personal.cash += founder;
-  if (p.shares[old]) {
-    s.personal.cash += mine; p.sold += mine; p.gains += mine - p.shares[old].cost;
-    delete p.shares[old];
-  }
+  endHoldings(c, toFounders);
   for (const a of [...ASSET_ACCOUNTS, ...LIABILITY_ACCOUNTS]) if (l[a] !== 0) throw new Error(`${name} was wound up with ${l[a]} left in ${a}`);
 
   // The successor: funded by a capital call on the investors, it buys what the old company sold.
@@ -81,5 +78,5 @@ export function windUpRival(s: GameState, c: GameState, tick: number): void {
   book.pool.contributed += funds;
   callOwners(s, funds, c);
   book.listings[book.listings.indexOf(x)] = newListing(c, funds);
-  s.exceptions.push({ level: 'info', role: 'CFO', text: `${name} failed`, note: `Its lenders and shareholders shared what was left. ${nameOf(c)} took over its buildings and stock.` });
+  for (const h of humansOf(worldOf(s))) h.exceptions.push({ level: 'info', role: 'CFO', text: `${name} failed`, note: `Its lenders and shareholders shared what was left. ${nameOf(c)} took over its buildings and stock.` });
 }

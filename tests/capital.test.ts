@@ -866,7 +866,7 @@ describe('stage C: shares, brokerage, failure and reset', () => {
     advance(s, 12);
     keeps(s, () => buyShares(s, key, cap));
     // The company buys back other people's shares: the founder's part passes 5% and stays as it is.
-    keeps(s, () => buyback(c, 30_000 * SH, 0.05, {}, s));
+    keeps(s, () => buyback(c, 30_000 * SH, 0.05));
     expect(x.held.personal).toBe(cap);
     expect(x.held.personal / x.shares).toBeGreaterThan(F.aiOwnershipCap);
     advance(s, 4);
@@ -1564,6 +1564,7 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     s.credit!.grade = D;
     const other = keyOf(asPlayers(s.rivals![0])), y = listingOf(s, other)!;
     y.held.personal = Math.floor(y.shares / 2); y.held.pool -= y.held.personal;
+    s.personal.portfolio!.shares[other] = { n: y.held.personal, cost: 0 };
     s.personal.cash = 1e13;
     expect(shareTradeQuote(s, other, 10, 'buy')).toMatchObject({ takeover: true, error: expect.stringMatching(/in default/) });
   }, 60_000);
@@ -1852,13 +1853,13 @@ describe('stage T: takeovers, tender offers and the restart grant', () => {
     expect(tenderedAt(x, 0.1).holder).toBe(x.held.personal);
     const n = Math.floor(x.shares * 0.1), q = buybackQuote(c, n, 0.1), cash = s.personal.cash, mine = x.held.personal;
     expect(q.fromHolder).toBe(Math.floor((n * mine) / q.offered));
-    keeps(s, () => buyback(c, n, 0.1, {}, s));
+    keeps(s, () => buyback(c, n, 0.1));
     expect(s.personal.cash - cash).toBe(q.holderCash);
     expect(mine - x.held.personal).toBe(q.fromHolder);
     // Held at 49%, cancelling other people's shares would make a majority: refused.
     buyUp(s, key, Math.floor(x.shares * 0.49) - x.held.personal);
     advance(s, 12);
-    refuses(s, () => buyback(c, x.shares, 0.09, {}, s), /more than half/);
+    refuses(s, () => buyback(c, x.shares, 0.09), /more than half/);
   });
 
   it('T6b gives a founder who was bought out the same grant as any other reset, with their shares counted at what they would fetch', () => {

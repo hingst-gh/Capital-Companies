@@ -6,16 +6,17 @@
  */
 import { K } from '../data/constants.ts';
 import { complexity } from './company.ts';
+import { humansOf } from './realm.ts';
 import type { GameState } from './state.ts';
 
 type Tier3 = [number, number, number];
 
 /** People the realm should hold on top of its opening population, for the companies in it today. */
 export function populationTarget(s: GameState): number {
-  const c = complexity(s);
-  // A company counts for as much of its cap as it has put to use.
-  const mine = s.frozen ? 0 : c.cap * Math.min(1, c.ratio);
-  // Stand-ins are other players' companies, taken as running at their full cap. They exist to test waves of joiners.
+  // A company counts for as much of its cap as it has put to use, so the people a joiner brings come as it grows.
+  let mine = 0;
+  for (const h of humansOf(s)) { const c = complexity(h); mine += h.frozen ? 0 : c.cap * Math.min(1, c.ratio); }
+  // Stand-ins are players' companies that are not there, taken as running at their full cap. They exist to test waves of joiners.
   const others = (s.standIns ?? 0) * K.cuCap;
   return K.popPerCu * (mine + others);
 }

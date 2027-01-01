@@ -12,7 +12,7 @@ import { openDb } from '../../db/client.ts';
 import { migrate } from '../../db/migrate.ts';
 import { openFirstTick } from '../../db/ticks.ts';
 import { createWorld } from '../../db/worldRows.ts';
-import { newGame } from '../../engine/state.ts';
+import { newWorld } from '../../engine/world.ts';
 import { MIN_LEAD_MS, nextTimes, runTick, WEEK_MS } from './run.ts';
 import type { TickOptions, TickRun } from './run.ts';
 
@@ -51,7 +51,7 @@ try {
     await migrate(db);
     const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
     if (!there) {
-      await createWorld(db, worldId, newGame(worldId));
+      await createWorld(db, worldId, newWorld(worldId));
       // The timetable runs from midnight UTC, so the weeks of the live game end at 0, 6, 12 and 18 o'clock.
       await openFirstTick(db, worldId, nextTimes(now(), new Date(0), weekMs, opts.minLeadMs!));
     }

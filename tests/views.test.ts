@@ -3,11 +3,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import type { GameState } from '../src/engine/index.ts';
-import { applyOrder } from '../src/server/orders/registry.ts';
+import { applyOrder, ORDER_TYPES } from '../src/server/orders/registry.ts';
+import type { Args } from '../src/server/orders/registry.ts';
+import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../src/server/previews.ts';
+import type { PreviewArgs, PreviewResults } from '../src/server/previews.ts';
 import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
 import { byProduct, pick } from '../src/server/views/plain.ts';
 import { OTHER_BOOKS } from '../src/server/views/rules.ts';
-import { at, fresh } from './orderCases.ts';
+import { QUIET, at, fresh } from './orderCases.ts';
 
 const text = (v: unknown): string => JSON.stringify(v);
 type Bag = Record<string, unknown>;
@@ -53,7 +56,7 @@ const PUBLIC = [
   /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // products and cities, once a building is finished
   /^credit\.grade$/, // an index, shown as the rating
   /^history\.0\.tick$/, // when its books began: its age
-  /^history\.\d+\.(tick|sales\.\w+\.revenue)$/, // its share of the sales of a closed month, never the money itself
+  /^history\.\d+\.(tick|sales\.\w+\.(revenue|units))$/, // its share of the sales of a closed month, the units and the average price
   /^policy\.\w+\.(askPrice|askOffset|cityAsk\.\d+|cityOffset\.\d+)$/, /^inv\.\w+\.quality$/, // the offers it makes this week
   /^flows\.\w+\.avgPrice$/, // what its goods went for last week
   /^plots\.0\.(city|district|owned|since|ask|offerId|find\.(recipe|grade|reserve))$/, // the land `privateDealings` puts up for sale
@@ -100,13 +103,19 @@ describe('what is private about another company', () => {
   });
 
   it.each(['listed', 'private'] as const)('is nowhere in the view of any player, when the company is %s', (how) => {
-    const later = midMonth();
-    // Today one person plays in a world. Once there can be more, each looks and each is looked at.
-    for (let a = 0; a < E.humansOf(played).length; a++) for (let i = 0; i < E.companiesOf(played).length; i++) {
-      if (E.companiesOf(played)[i] === E.humansOf(played)[a]) continue;
+    // A second person plays too. Each looks and each is looked at, with shares and bonds of their own.
+    const start = world();
+    expect(E.joinWorld(start, { name: 'Second Street' })).toEqual(expect.any(Object));
+    for (const c of E.humansOf(start)) expect(E.build(c, 'F18', undefined, E.wholeLine(c))).toBeNull();
+    E.advance(start, 6);
+    const later = start, third = E.computersOf(start)[3], people = E.humansOf(start).length, all = E.companiesOf(start).length;
+    expect([people, all]).toEqual([2, E.companiesOf(played).length + 1]);
+    for (const [n, c] of E.humansOf(start).entries()) { c.personal.cash += 1_000_000_00; expect(E.buyShares(c, E.keyOf(third), 1_000 * (n + 2))).toBeNull(); }
+    for (let a = 0; a < people; a++) for (let i = 0; i < all; i++) {
+      if (i === a) continue; // people come first in the list of companies
       const s = E.cloneWorld(later), asker = E.humansOf(s)[a], other = E.companiesOf(s)[i];
       listing(other).public = how === 'listed';
-      expect(plantAll(other).count).toBeGreaterThan(500);
+      expect(plantAll(other).count).toBeGreaterThan(other.ai || i === 0 ? 500 : 200); // a young company has less to hide
       const view = playerView(asker);
       expectClean(view);
       expectClean(opened(asker, other));
@@ -201,8 +210,8 @@ describe('what is private about another company', () => {
       const base = seen();
       if (!listed) {
         expect(companyView(x).summary).toBeNull();
-        expect(opened(w, x)).toEqual({ refusal: expect.stringMatching(/private/) });
-        plant(x.history, (p) => /^\d+\.(tick|sales\.\w+\.revenue)$/.test(p), done); // its age, and its share of the market
+        expect(opened(w, x)).toEqual({ refusal: expect.stringMatching(/private/), code: 'statements_private' });
+        plant(x.history, (p) => /^\d+\.(tick|sales\.\w+\.(revenue|units))$/.test(p), done); // its age, and its share of the market
         plant(x.credit!.history, () => false, done); plant(listing(x).history, () => false, done);
       }
       // The books and sales of the running week, and a close in the middle of a month, should the engine ever keep one.
@@ -229,7 +238,7 @@ describe('what is private about another company', () => {
     expect(companyView(c)).toMatchObject({ listed: false, name: E.nameOf(c), kind: 'computer', rating: { grade: expect.any(String) }, industry: domain, mainCity: expect.any(Number), ageWeeks: 106, summary: null });
     expect(companyView(s)).toMatchObject({ kind: 'human', summary: null });
     expect(opened(s, s)).toHaveProperty('refusal');
-    expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company' });
+    expect(companyStatements(E.worldOf(s), s, 'nobody')).toEqual({ refusal: 'There is no such company', code: 'no_such_company' });
     expect(() => companyStatements(E.worldOf(s), c, E.keyOf(s))).toThrow(/Only a person/);
   });
 
@@ -303,6 +312,52 @@ describe('what is private about another company', () => {
     for (const o of theirs) expect(o).toMatchObject({ left: null, seller: { name: expect.any(String) }, unit: expect.any(Number), quality: expect.any(Number) });
   });
 
+  describe('is in no preview', () => {
+    /** What to ask about in the small world. A name that is missing here fails the test. */
+    const ASK: { [N in keyof PreviewArgs]: (s: GameState) => PreviewArgs[N][] } = {
+      build: (s) => [{ recipe: 'M17' }, { recipe: 'F18', city: 0, district: 'downtown', tenure: 'rent' }, { recipe: 'F18', plotId: s.plots![0].id }], buildList: () => [{}, { city: 1 }],
+      land: () => [{ city: 0, district: 'downtown', units: 5 }], askForPlot: (s) => [{ id: s.plots![0].id, price: 50_000_00 }, { id: 99, price: 1 }],
+      survey: () => [{ city: 0, product: 'M1', plots: 2 }, { city: 0, product: 'F1' }], review: (s) => [{}, { takes: s.surveys!.map((x) => ({ id: x.id, tenure: 'rent' as const })) }], takeListed: () => [{ id: 1 }], buyOffer: () => [{ id: 'x' }],
+      terminal: () => [{ kind: 'airport', city: 1 }], lane: () => [{ mode: 'air', a: 0, b: 2 }, { mode: 'sea', a: 0, b: 0 }],
+      dividend: () => [{ amount: 1000_00 }], inject: () => [{ amount: 1000_00 }], debt: () => [{ kind: 'borrow', amount: 1000_00 }, { kind: 'repayTakeoverLoan', amount: 1000_00 }],
+      bondIssue: () => [{ amount: 200_000_00, years: 5, coupon: 8, mode: 'partial' }], bondCall: (s) => [{ id: s.capital!.bonds[1].id }, { id: 12345 }], heldBondSale: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00 }],
+      newShares: () => [{ n: 1000 }], ownShareSale: () => [{ n: 1000 }], tender: () => [{ n: 100, premium: 0.2 }], listing: () => [{ newShares: 1000, founderShares: 0 }],
+      shareOrder: () => [{ key: QUIET, n: 100, side: 'buy' }, { key: QUIET, n: 1e9, side: 'buy' }, { key: QUIET, n: 50, side: 'sell' }, { key: 'nobody', n: 1, side: 'buy' }], sharesFor: () => [{ key: QUIET, cents: 1000_00, side: 'buy' }],
+      bondOrder: (s) => [{ id: s.capital!.bonds[0].id, face: 1000_00, side: 'buy' }], finishNow: () => [{}], sourceNow: () => [{}, { credit: 1000_00 }],
+      reset: () => [{}, { give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 } }], course: () => [{ domain: 'MANUFACTURING_LOGISTICS' }, { domain: 'MANUFACTURING_LOGISTICS', level: 1 }], wipe: () => [{}],
+    };
+    it.each(Object.keys(PREVIEWS) as (keyof PreviewArgs)[])('%s: plain JSON, every number a number, and nothing of another company\'s', (name) => {
+      for (const listed of [true, false]) {
+        const s = fresh({ args: () => [] }), other = s.rivals![0];
+        s.founder!.welcomeUntil = s.tick + 5; at(s, 'M17').machineWant = 4;
+        const args = ASK[name](s);
+        listing(other).public = listed;
+        plantAll(other);
+        for (const x of s.surveys!) { x.grade = Number(`${MARK}1`); x.reserve = Number(`${MARK}2`); x.ticksLeft = Math.max(1, x.ticksLeft); }
+        s.rng = Number(MARK); s.credit!.target = Number(MARK) as 0;
+        for (const a of args) {
+          const c = E.cloneWorld(s);
+          expect(wrongArgs(PREVIEWS[name], c, a as Args)).toBeNull();
+          const r = runPreview(PREVIEWS[name], c, a as Args);
+          expect(JSON.parse(text(r)), text(a)).toStrictEqual(r);
+          expectClean(r);
+        }
+      }
+    });
+    it('nor does a takeover, in its preview or as an order, tell what comes with the company', () => {
+      const s = fresh({ args: () => [] }), other = s.rivals![0], x = listing(other), half = Math.floor(x.shares / 2), from = half - x.held.personal;
+      other.kind = 'human'; // computer-run companies cannot be taken over
+      const pool = Math.min(from, x.held.pool); x.held.pool -= pool; x.held.founder -= from - pool; x.held.personal = half;
+      s.personal.portfolio!.shares[QUIET].n = half;
+      const args = { key: QUIET, n: 1000, side: 'buy' }, r = runPreview(PREVIEWS.shareOrder, E.cloneWorld(s), args) as PreviewResults['shareOrder'];
+      expect(r).toMatchObject({ refusal: null, crossesControl: true, takeover: { bill: expect.any(Number), fromCash: expect.any(Number) } });
+      expect(text(r)).not.toMatch(/cashGained|debtsAssumed|buildings|After":[^,]*"?(grade|debt|load)|loadAfter|debtAfter|gradeAfter/);
+      const effect = orderEffect(ORDER_TYPES.buyShares, E.cloneWorld(s), { key: QUIET, n: 1000, confirmTakeover: true });
+      expect(effect).toMatchObject({ refusal: null, after: null });
+      expect(orderEffect(ORDER_TYPES.borrow, E.cloneWorld(s), { amount: 1000_00 }).after).toMatchObject({ companyCash: s.ledger.cash + 1000_00 });
+    });
+  });
+
   it('tells two companies of the same name apart by their ids, and is refused only when two have the same id', () => {
     const s = world(), [a, b] = s.rivals!;
     a.name = b.name = E.nameOf(s);
@@ -372,12 +427,14 @@ describe('the shape of a view', () => {
   it('has the keys written down here and no others: add one only after deciding who may see it', () => {
     const v = playerView(fresh({ args: () => [], listed: true })), big = playerView(world()), them = big.companies[1], f = v.me.facilities[0];
     const s = world(), books = opened(s, s.rivals![0]), month = books.statements!.month!.current!;
+    const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
       [v.me, 'company notices money facilities products buying land freight funding founder'],
       [v.me.company, 'id name rating load'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
-      [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land results'],
+      [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines value land costs results'],
+      [f.costs, 'upgrade automate features search sale'],
       [f.ground, 'found now soil deposit capacity'],
       [Object.values(v.me.products)[0], 'stock stockByCity inWork lastWeek soldDirect price priceByCity shelfPrice directPrice shipsHome bid settings sales marketing'],
       [v.me.buying[0], 'building parWeeks deliveredTo inputs'],
@@ -385,14 +442,21 @@ describe('the shape of a view', () => {
       [v.me.land.survey, 'weeks from limit blocked options'],
       [v.land, 'finds offers'],
       [v.me.freight, 'carrier lanes terminals'],
-      [v.me.funding, 'gradeName provisional score ratedScore rate baseRate spread unused limit debt debtCap room allDebt sizeCap borrowed offers bondsHeld bondOrder shares drivers up down notches'],
+      [v.me.funding, 'gradeName provisional score ratedScore rate baseRate spread unused limit debt debtCap room allDebt sizeCap borrowed standing autoCredit offers bondsHeld bondOrder shares drivers up down notches'],
+      [v.me.funding.autoCredit, 'allowed drawn used left owed lineFree lastWeek'],
+      [v.me.funding.standing, 'inDefault missed overdraftWeeks defaultWeeks cureWeeks'],
       [v.me.founder, 'wealth investing skills closing paidIn takenOut'],
+      [v.me.founder.wealth.entry, 'putIn paid free left'],
+      [v.me.founder.investing.held.shares[0], 'key cost worth'],
+      [v.me.founder.investing.held.bonds[0], 'id cost worth'],
       [v.me.funding.bondsHeld[0], 'id issuer gradeName couponBp weeksLeft face cost worth quarterly'],
       [big.market, 'phase baseRate finds products'],
-      [Object.values(big.market.products)[0], 'price history cityPrices volume businessNeed shelfPrice adLift computerMakers sellers'],
+      [Object.values(big.market.products)[0], 'price history cityPrices volume businessNeed shelfPrice adLift computerMakers sellers lastMonth'],
+      [sold, 'toTick units rows'],
+      [sold!.rows[0], 'company units share was avgPrice'],
       [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],
       [big.cities[0].economy, 'wage unemployed companyJobs otherJobs governmentJobs basketGap benefit income ownerIncome owners spending demand governmentBought'],
-      [them, 'id listed name kind products cities rating industry mainCity ageWeeks marketShare summary'],
+      [them, 'id listed name kind products cities rating industry mainCity ageWeeks marketShare marketShareBefore unitShare summary'],
       [them.summary!, 'sharesNow priceNow worthless current prior months'],
       [them.summary!.current!, 'toTick monthsCovered revenue ebitda netIncome dividends debt cash totalAssets equity rating price'],
       [them.summary!.months[0], 'toTick revenue ebitda netIncome dividends debt cash totalAssets equity'],

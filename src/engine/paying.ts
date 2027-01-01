@@ -68,8 +68,8 @@ export function callCheck(s: GameState, id: number, credit = 0): PayCheck | null
   const line = Math.max(0, Math.min(creditLimit(s) + s.ledger.revolver, debtRoom(s) + q.principal));
   return { ...check(s, q.total, credit, line), canIssueBond: canIssueBond(s) };
 }
-/** Repays a whole issue early (see bonds.ts), from cash and as much of the credit line as the player allows. `realm` is the state that holds every company, when that is not the issuer. */
-export function callBond(s: GameState, id: number, opts: Paying = {}, realm = s): string | null {
+/** Repays a whole issue early (see bonds.ts), from cash and as much of the credit line as the player allows. */
+export function callBond(s: GameState, id: number, opts: Paying = {}): string | null {
   const refusal = badPaying(opts) ?? callCheck(s, id, opts.credit)?.refusal;
-  return refusal ?? callFromFunds(s, id, realm);
+  return refusal ?? callFromFunds(s, id);
 }

@@ -17,14 +17,15 @@ import { companyOf, heldBondsBid, settleBonds } from './bonds.ts'; // capital-ma
 import { clearHeldBonds, dropOffers } from './offers.ts'; // capital-markets:
 import { portfolioWorth, realizedOf, releasePortfolio } from './brokerage.ts'; // capital-markets:
 import { closeListing, fairValue, isPublic, keepsControl, listingOf, splitPayment } from './shares.ts'; // capital-markets:
-import { takeOver, takeoverPrice, takeoverRefusal } from './takeover.ts'; // capital-markets:
+import { onPlayerSold, takeOver, takeoverRefusal } from './takeover.ts'; // capital-markets:
+import type { TakeoverRecord } from './takeover.ts'; // capital-markets:
 import { F } from '../data/finance.ts'; // capital-markets:
 import { K } from '../data/constants.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { keyOf } from './credit.ts';
 import { newLedger, post } from './ledger.ts';
-import { freeName, nameOf, renewId, worldOf } from './realm.ts';
+import { freeName, nameOfId, renewId, worldOf } from './realm.ts';
 import { DEFAULT_COMPANY_NAME, startFounder } from './state.ts';
 import type { GameState } from './state.ts';
 import { ensureCapital } from './capital.ts';
@@ -328,20 +329,27 @@ export function bidRefusal(s: GameState, key: string): string | null {
     : takeoverRefusal(s, buyer, s);
 }
 /**
- * capital-markets: a company in the realm buys the player's company. The founder is paid for their shares with the control premium, any restart grant goes back,
- * and the player starts a new company by the ordinary reset: with the bonus for the run's skill growth, and with the exit tax. Nothing in the
- * game calls this yet (`F.aiTakeovers`): it stands ready for other players, and for computer-run bidders if the owner wants them.
+ * capital-markets: what follows for the founder of a company that `takeOver` has just emptied. They were paid for their shares with the
+ * control premium; any restart grant goes back, and they start a new company by the ordinary reset: with the bonus for the run's skill
+ * growth, and with the exit tax.
+ */
+function startAfterSale(s: GameState, deal: TakeoverRecord, opts: { weights?: Partial<Spans>; injection?: number } = {}): void {
+  const fo = founderOf(s), back = Math.min(deal.toFounder, fo.run.grant ?? 0), price = deal.price * (1 + F.controlPremium);
+  if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; }
+  fo.run.grant = undefined;
+  resetCompany(s, opts);
+  fo.resets.at(-1)!.soldTo = deal.buyer;
+  s.exceptions.push({ level: 'bad', role: 'CFO', amount: deal.toFounder, text: `${nameOfId(worldOf(s), deal.buyer)} took over your company`, note: `It passed half of the shares and paid $${(price / 100).toFixed(2)} for each of yours, ${Math.round(F.controlPremium * 100)}% above the market value. You keep your skills and your money, and a new company is ready.` });
+}
+onPlayerSold(startAfterSale); // another player's order for shares closes a takeover by itself (`buyShares`)
+/**
+ * capital-markets: a computer-run company in the realm buys the player's company. Nothing in the game calls this yet (`F.aiTakeovers`): it
+ * stands ready for computer-run bidders if the owner wants them. Another player's company takes over through `buyShares`.
  */
 export function sellToBidder(s: GameState, key: string, opts: { weights?: Partial<Spans>; injection?: number } = {}): string | null {
   const refused = badReset(opts) ?? bidRefusal(s, key);
   if (refused) return refused;
-  const buyer = companyOf(s, key)!, fo = founderOf(s), price = takeoverPrice(s, keyOf(s)) * (1 + F.controlPremium), deal = takeOver(s, buyer, s);
-  const back = Math.min(deal.toFounder, fo.run.grant ?? 0);
-  if (back) { s.personal.cash -= back; if (s.gov) s.gov.grantsPaid = (s.gov.grantsPaid ?? 0) - back; }
-  fo.run.grant = undefined;
-  resetCompany(s, opts);
-  fo.resets.at(-1)!.soldTo = key;
-  s.exceptions.push({ level: 'bad', role: 'CFO', amount: deal.toFounder, text: `${nameOf(buyer)} took over your company`, note: `It passed half of the shares and paid $${(price / 100).toFixed(2)} for each of yours, ${Math.round(F.controlPremium * 100)}% above the market value. You keep your skills and your money, and a new company is ready.` });
+  startAfterSale(s, takeOver(s, companyOf(s, key)!, s), opts);
   return null;
 }
 

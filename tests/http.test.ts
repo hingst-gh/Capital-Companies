@@ -102,7 +102,7 @@ describe('the player\'s own view', () => {
     const before = await ask('GET', '/me'), name = async () => (await ask('GET', '/me')).body.view.me.company.name;
     const sent = await send('renameCompany', { name: 'Bakers & Co' });
     expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false });
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name: 'renameCompany', args: { name: 'Bakers & Co' }, week: 1, status: 'queued', reason: null, receivedAt: new Date(clock).toISOString() }, appliesNextWeek: false, wouldRefuse: null });
     const staged = await ask('GET', '/me', { headers: { 'if-none-match': before.headers.get('etag')! } });
     expect([staged.status, staged.body.view.me.company.name]).toEqual([200, 'Bakers & Co']);
     expect((await world()).name).not.toBe('Bakers & Co');
@@ -275,7 +275,7 @@ describe('every order there is', () => {
     expect((type.act as (...a: unknown[]) => unknown)(twin, ...good)).toBeNull();
     const sent = await send(name, args);
     expect(sent.status, sent.text).toBe(200);
-    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false });
+    expect(sent.body).toEqual({ order: { id: 1, clientId: expect.any(String), name, args, week: s.tick + 1, status: now ? 'applied' : 'queued', reason: null, receivedAt: expect.any(String) }, appliesNextWeek: false, wouldRefuse: null });
     const published = await world(), staged = await stagedView(raw, published, { worldId: 1, companyId: E.keyOf(published) });
     expect(packed(published) === packed(now ? twin : s)).toBe(true);
     expect((await ask('GET', '/me')).body).toEqual({ view: plain(playerView(published, staged.company)), refused: [] });

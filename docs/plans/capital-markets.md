@@ -701,7 +701,7 @@ cashUse   = max(0, 2 * blockedGrowth(c) - cash)                                 
 - Entry on the company: Dr cash, Cr paidIn (financing). What the growth does not need goes straight to the credit line: Dr revolver, Cr cash. An overdraft is paid first.
 - An order larger than `held.pool + issueRoom` is refused, and the refusal says how much is available. The price effect of the part bought is the existing one. No company is ever created because of share demand.
 - The 5% limit is checked on the shares there are before the issue. A holder diluted under 5% can buy back up to it.
-- `Listing.issued?: { tick, n }`, `Listing.held.others?` and `CapitalBook.others?`: shares held by other players' own accounts, and cash paid to them. Both are absent in a realm with one player.
+- `Listing.issued?: { tick, n }`, `Listing.held.others?` and `CapitalBook.others?`: shares held by other players' own accounts, and cash paid to them. Both stay absent: players in this realm each hold shares in their own portfolio (`personal.portfolio`), and `held.personal` is what all of them hold together.
 
 **In today's realm this rarely shows.** One player may hold 5% and investors hold the other 95%, so there is always enough for sale. It matters once many players hold shares. Measured with a stream of new players buying everything on offer for ten years (seed 1), the shares outstanding grow by: Meridian Energy 53%, Halcyon Energy 44%, Ironvale Foods 7%, Crestline Foods 2%, Bluewater 26%, Summit 28%, Arden Tech 128%, Kestrel Tech 56%, Lumen Property 74%, Vantage Property 76%, both retailers 0%. None of the 12 failed.
 

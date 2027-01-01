@@ -24,6 +24,7 @@ import { buyPlot, landError, pay, shortOf, writeOffFee } from './land.ts';
 import { post } from './ledger.ts';
 import { averageReserve, isCrop, isExtraction, isRenewable, rollGrade, rollReserve } from './physical.ts';
 import { realmSiteNeeds } from './rivals.ts';
+import { worldOf } from './realm.ts';
 import type { GameState, Plot, Survey, Tenure } from './state.ts';
 import { badCity, badList, badNumber, badProduct, badTenure } from './validate.ts';
 
@@ -209,7 +210,8 @@ function takeFind(s: GameState, x: { city: number; recipe: ProductId; grade: num
 /** A week of searching. A company that is frozen reviews nothing: its finds go on the public list as they come in. Runs at the start of the week. */
 export function surveyStep(s: GameState): void {
   const tick = s.tick + 1;
-  if (s.listed) s.listed = s.listed.filter((x) => x.until > tick);
+  const w = worldOf(s);
+  if (w.listed) w.listed = w.listed.filter((x) => x.until > tick);
   if (!s.surveys?.length) return;
   const waiting = surveyFinds(s).length > 0;
   for (const x of s.surveys) if (x.ticksLeft > 0) x.ticksLeft--;
@@ -232,19 +234,20 @@ export function surveyStep(s: GameState): void {
 
 /** Puts a find nobody owns on the list, for `listWeeks` weeks from `now`. */
 export function listFind(s: GameState, x: { city: number; recipe: ProductId; grade: number; reserve?: number }, now = s.tick): void {
-  s.nextListedId ??= 1;
-  (s.listed ??= []).push({ id: s.nextListedId++, city: x.city, recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }), until: now + LAND.listWeeks });
+  const w = worldOf(s);
+  w.nextListedId ??= 1;
+  (w.listed ??= []).push({ id: w.nextListedId++, city: x.city, recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }), until: now + LAND.listWeeks });
 }
 /**
- * Takes a find from the list at the normal land price, bought or rented. The realm has one company that can ask for it, so it is
- * settled at once. With several, offers would be gathered for the week and handed here: the highest, and of equal ones the earliest.
+ * Takes a find from the list at the normal land price, bought or rented. It is settled at once, so the
+ * first to ask for it gets it.
  */
 export function takeListed(s: GameState, id: number, tenure: Tenure = defaultTenure()): string | null {
-  const x = s.listed?.find((y) => y.id === id);
+  const w = worldOf(s), x = w.listed?.find((y) => y.id === id);
   if (!x) return 'No longer on the list';
   const bad = takeFind(s, x, tenure);
   if (bad) return bad;
-  s.listed = s.listed!.filter((y) => y !== x);
+  w.listed = w.listed!.filter((y) => y !== x);
   return null;
 }
 /** Empty land that companies ask a price for, the cheapest first. */

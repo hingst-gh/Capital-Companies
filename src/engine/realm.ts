@@ -1,6 +1,6 @@
 /**
  * The world and the companies in it. Code asks here who is in the world instead of reading the state's shape, so that the shape can
- * change later. Today the world is still the player's own state, with the computer-run companies in its `rivals`.
+ * change later. Today the world is still the player's own state, with all other companies in its `rivals`: a person's has no `ai`.
  */
 import { companyNameOf, companyNameRefusal } from './state.ts';
 import type { GameState } from './state.ts';
@@ -43,6 +43,11 @@ export const hasComputers = (w: World): boolean => !!(w as GameState).rivals?.so
 /** Every company, always in the same order: those people run, then the computer-run ones, each in the order they joined. Pass the world (`worldOf`), not one of its companies. */
 export function companiesOf(w: World): GameState[] { return [...humansOf(w), ...computersOf(w)]; }
 
+/** Puts a new company in the world, after all that are there. */
+export function addCompany(w: World, c: GameState): void {
+  ((w as GameState).rivals ??= []).push(c);
+  linkCompany(c, w);
+}
 /** Takes a computer-run company that no longer exists out of the world. */
 export function removeCompany(w: World, c: GameState): void {
   rememberGone(w, c);

@@ -39,7 +39,7 @@ import { canSurvey, plotsForSale, reviewSurvey, surveyBlock, surveyCost, surveyF
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
-import { companiesOf, linkCompany, nameOfId, replaceCompanies, worldOf } from './realm.ts';
+import { companiesOf, nameOfId, replaceCompanies, worldOf } from './realm.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -62,15 +62,16 @@ const founderIn = (s: GameState): Founder => s.founder ?? newFounder('');
 const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder('') });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it, except the books of those that hold bonds, which a repayment pays: only actions that leave the rest alone may run on it. */
 function trial(s: GameState): GameState {
-  const t: GameState = {
-    ...s, ledger: { ...s.ledger }, cf: { ...s.cf }, tax: { ...s.tax }, taxLoan: { ...s.taxLoan }, gov: s.gov && { ...s.gov },
-    personal: structuredClone(s.personal), credit: structuredClone(s.credit), capital: structuredClone(s.capital), founder: structuredClone(founderIn(s)),
-    history: [...s.history], exceptions: [...s.exceptions],
-  };
-  // A spread loses the way to the world, which only the player's own state can do without.
-  if (worldOf(s) !== s) linkCompany(t, worldOf(s));
-  replaceCompanies(t, (c) => (c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
-  return t;
+  const host = worldOf(s) as GameState, capital = structuredClone(s.capital), at = companiesOf(host).indexOf(s);
+  const own = (c: GameState): GameState => ({
+    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov }, capital,
+    personal: structuredClone(c.personal), credit: structuredClone(c.credit), founder: structuredClone(founderIn(c)), bondsOwned: structuredClone(c.bondsOwned),
+    history: [...c.history], exceptions: [...c.exceptions],
+  });
+  // Every founder is copied, as a payment to holders reaches each of them.
+  const t = own(host);
+  replaceCompanies(t, (c) => (!c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
+  return companiesOf(t)[at];
 }
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */
 function largest(most: number, passes: (n: number) => boolean): number {
@@ -745,7 +746,7 @@ export function landView(s: GameState, city: number): LandView {
     idleUnits: roundUnits(sum(idle, (r) => r.units)), idleWeeksLeft: waits.length ? Math.min(...waits) : null, holdings,
     found: surveyFinds(s).map((x) => findRow(x, null)),
     searching: (s.surveys ?? []).filter((x) => x.ticksLeft > 0).map((x) => ({ id: x.id, product: x.recipe, name: RECIPES[x.recipe].name, city: x.city, cityName: nameOf(x.city), weeksLeft: x.ticksLeft, paid: x.fee ?? 0 })),
-    listed: (s.listed ?? []).map((x) => findRow(x, Math.max(0, x.until - s.tick))),
+    listed: (worldOf(s).listed ?? []).map((x) => findRow(x, Math.max(0, x.until - s.tick))),
     offers: plotsForSale(companiesOf(worldOf(s)).filter((c) => c !== s)).map(({ plot: p }) => ({
       id: p.offerId!, city: p.city, cityName: nameOf(p.city), districtName: DISTRICT_NAMES[p.district], units: roundUnits(p.owned), worth: landValue(s, p.city, p), ask: p.ask!, idleTax: emptyTax(p.city, p.district, p.owned, p.ask!, p.ask!),
       find: p.find ? RECIPES[p.find.recipe].name : '', grade: p.find?.grade ?? null, deposit: p.find?.reserve === undefined ? null : p.find.reserve / averageReserve(p.find.recipe, 1), weeksLeft: LAND.useIt ? Math.max(0, p.since + LAND.idleWeeks - s.tick) : null,
@@ -760,7 +761,9 @@ export function landView(s: GameState, city: number): LandView {
 }
 /** A trial copy on which land can be searched, taken, listed and sold as well. */
 function landTrial(s: GameState): GameState {
-  return Object.assign(trial(s), { cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), listed: structuredClone(s.listed), ground: structuredClone(s.ground) });
+  const t = Object.assign(trial(s), { cities: structuredClone(s.cities), plots: structuredClone(s.plots), surveys: structuredClone(s.surveys), ground: structuredClone(s.ground) }), w = worldOf(t);
+  w.listed = structuredClone(w.listed);
+  return t;
 }
 /** What a round of surveys would cost and could find, and what the company has left after paying for it. */
 export function surveyPreview(s: GameState, city: number, product: ProductId, plots = 1): SurveyQuote & { refusal: string | null; companyCashAfter: number } {

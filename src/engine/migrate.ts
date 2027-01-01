@@ -240,7 +240,7 @@ export function importSave(text: string): GameState | string {
   // Before looking at its parts: a newer shape may not have them.
   try { if (isObject(raw)) checkSchema(raw); } catch (e) { return (e as SaveRefused).message; }
   if (!hasCompanyParts(raw) || !isObject(raw) || !isWhole(raw.rng) || !isObject(raw.market) || raw.ai !== undefined) return DAMAGED_SAVE;
-  if (raw.rivals !== undefined && !(Array.isArray(raw.rivals) && raw.rivals.every((r) => hasCompanyParts(r) && isObject(r) && isObject(r.ai)))) return DAMAGED_SAVE;
+  if (raw.rivals !== undefined && !(Array.isArray(raw.rivals) && raw.rivals.every((r) => hasCompanyParts(r) && isObject(r) && (isObject(r.ai) || (r.ai === undefined && isObject(r.founder) && isWhole(r.rng)))))) return DAMAGED_SAVE;
   try {
     const s = upgradeSave(raw as unknown as GameState);
     for (const c of humansOf(s)) if (typeof c.name !== 'string' || companyNameRefusal(c.name)) c.name = DEFAULT_COMPANY_NAME;

@@ -78,3 +78,9 @@
 .six.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* A message stands over an open window, not on its buttons. */
 .app:has(.sheet) .toast { top: 54px; bottom: auto; }
+
+/* A setting with a button beside its value, and links in windows that a finger can hit. */
+.ctl.held.acts-on { grid-template-columns: minmax(0, 1fr) auto auto; }
+.ctl.held.acts-on .btn { min-width: 64px; padding: 0 8px; font-size: 11px; }
+.win button.lnk { position: relative; font-size: 12px; text-align: left; }
+.win button.lnk::before { content: ''; position: absolute; inset: -10px 0; }

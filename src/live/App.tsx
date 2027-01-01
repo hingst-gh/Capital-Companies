@@ -1,5 +1,5 @@
 /** The frame of the live game: header, week clock, one of five tabs and the navigation. Everything shown comes from the server, through the store. */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Brief } from './Brief.tsx';
 import { setCatalog } from './catalog.ts';
@@ -11,20 +11,22 @@ import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
+import { equipNow } from './equip.ts';
+import type { EquipJob } from './equip.ts';
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
-import { freezeMode } from './frozen.ts';
 import { Orders } from './Orders.tsx';
+import { remember } from './orders.ts';
 import { WithCompany } from './screens/Company.tsx';
 import { Fin } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
 import { Ops } from './screens/Ops.tsx';
-import { createSender, sentText } from './preview.ts';
-import { createSettings } from './setting.ts';
+import { createSender } from './preview.ts';
+import { SETTINGS, createSettings } from './setting.ts';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
 import type { LiveState, Store } from './store.ts';
-import type { Args, Clock, PlayerView } from './types.ts';
+import type { Clock, PlayerView } from './types.ts';
 import { GearIcon, Panel, loadPrefs, savePrefs } from './ui.tsx';
 import type { Prefs } from './ui.tsx';
 import { Acting, useNow } from './window.tsx';
@@ -56,8 +58,15 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   useEffect(() => { if (!said.text) return; const t = setTimeout(() => sayToast({ text: '' }), 4500); return () => clearTimeout(t); }, [said]);
 
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
-  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(sentText(r, s.clock!.week, freezeMode(v?.me.company) === 'rejoining')); };
-  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); } };
+  useEffect(() => { if (v) remember(v); }, [v]);
+  // Machines ordered along with a building wait for the server to show that building.
+  const jobs = useRef<EquipJob[]>([]);
+  useEffect(() => {
+    if (!v || !s.fresh || !jobs.current.length || settings.blocked()) return;
+    const { ready, waiting } = equipNow(jobs.current, v);
+    jobs.current = waiting; for (const { id, want } of ready) settings.set(SETTINGS.machines(id), want);
+  }, [s]);
+  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { jobs.current = [...jobs.current, { ...job, had: v?.me.facilities.map((f) => f.id) ?? [] }]; } };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
@@ -101,7 +110,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
       {open === 'orders' && <Orders s={s} v={v} cancel={store.cancel} onClose={() => setOpen(null)} />}
-      {open === 'settings' && <Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} send={send} signOut={signOut} onClose={() => setOpen(null)} />}
+      {open === 'settings' && <Acting value={acts}><Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} company={v.me.company.name} signOut={signOut} onClose={() => setOpen(null)} /></Acting>}
     </div>
   );
 }

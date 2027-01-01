@@ -1,6 +1,6 @@
 /** What OPS and the building page both show of goods: the price asked and how it sold, the stock held, and what is on offer of an input. */
 import { rules } from '../catalog.ts';
-import { SettingsNote, Step } from '../controls.tsx';
+import { SettingsNote, Step, Switch } from '../controls.tsx';
 import { clean, count, pct, price, qty, usd } from '../format.ts';
 import { SETTINGS } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
@@ -88,6 +88,7 @@ export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; buil
       <div className="rows" style={{ margin: '0 -12px' }}>
         <Step v={v} of={SETTINGS.maxPrice(building, input)} name="Max price" notes={['skip any offer above this']} step={priceStep(dearest)} min={1} none="any" start={dearest} clear="no limit" typed={100} show={price} />
         {q && <Step v={v} of={SETTINGS.minQuality(building, input)} name="Min Q" notes={['skip any offer below this']} step={5} none="any" start={5} offAt={0} show={(x) => `Q${count(x)}`} />}
+        {goodsOf(v, input) && <Switch v={v} of={SETTINGS.allowImport(input)} name="Import desk" label={`Imports of ${good}`} notes={['off, we buy only from makers in this realm']} />}
       </div>
       {i.maxPrice !== undefined && need > 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0' }}>Maximum cost for {qty(need)} at {price(i.maxPrice)}: <b>{usd((need / 1000) * i.maxPrice)}</b> a week</p>}
     </Window>

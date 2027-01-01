@@ -9,10 +9,10 @@ import { sayError, sentence } from './client.ts';
 import type { Item } from './consequences.ts';
 import { count, pct, shares, usd } from './format.ts';
 import { freezeMode } from './frozen.ts';
-import { NOTHING, createAsker, gateOf, payOf, sentText } from './preview.ts';
+import { NOTHING, createAsker, effect, gateOf, payOf, sentText } from './preview.ts';
 import type { Answer, Ask, Funds, Gate, Pay, Wanted } from './preview.ts';
 import type { LiveState } from './store.ts';
-import type { Args, OrderArgs, OrderName, Sent } from './types.ts';
+import type { Args, OrderArgs, OrderEffect, OrderName, Sent } from './types.ts';
 import { Chev, CloseButton, Ln, Note, Setting, To } from './ui.tsx';
 
 // --- the window itself ----------------------------------------------------------------------
@@ -59,6 +59,8 @@ export interface Acts {
   tell: (text: string) => void;
   /** Goes to FUNDING, and opens one of its windows there. */
   toFunding: (open: FundingWindow | null) => void;
+  /** Orders machines for a building that has just been ordered, as soon as it is in the view. */
+  equip?: (job: { recipe: string; city: number; want: number }) => void;
 }
 /** Without it windows show no figures and send nothing. */
 export const Acting = createContext<Acts | null>(null);
@@ -91,8 +93,37 @@ export function useFunded<R>(make: (credit: number | undefined) => Wanted<R>, ne
 }
 /** The answer to a question that could only be asked once `first` was answered. */
 export const following = <R,>(first: Asked<unknown>, then: Asked<R>): Asked<R> => ({ ...then, current: first.current && then.current, error: first.error ?? then.error, retry: first.error ? first.retry : then.retry });
+/** The credit an order may draw, as an argument of it: nothing unless the player has agreed to some. */
+export const creditOf = (pay: Pay): { credit?: number } => (pay.credit > 0 ? { credit: pay.credit } : {});
+/**
+ * For an order without a preview of its own, whose price the server gives elsewhere: what it does to the money. What cash does not cover is that price
+ * beyond the cash the server says is there. `cost` is null until it is known.
+ */
+export function usePriced<N extends OrderName>(name: N, args: OrderArgs[N], cost: number | null): Funded<OrderEffect> {
+  const p = useFunded((credit) => (cost === null ? 'soon' : effect(name, { ...args, ...(credit ? { credit } : {}) } as OrderArgs[N])), ({ before: b }) => ({ funds: { cashShort: Math.max(0, (cost ?? 0) - (b.companyCash ?? 0)), creditAvailable: b.creditLeft ?? 0, canIssueBond: false } }));
+  return leftAfter(p, p);
+}
+/** What a purchase adds to the company raises its credit line, so what is left on it afterwards is the server's figure once that is there. */
+export const leftAfter = <R,>(p: Funded<R>, m: Asked<OrderEffect>): Funded<R> => { const left = m.current ? m.figures?.after?.creditLeft ?? null : null; return p.pay.left === null || left === null ? p : { ...p, pay: { ...p.pay, left } }; };
+/** The money before and after, for an order whose own preview does not tell it. It is asked once that one is answered, with the same credit. */
+export function useMoney<N extends OrderName>(name: N, args: OrderArgs[N], p: Funded<unknown>): Asked<OrderEffect> {
+  return useAsk(p.figures !== null && p.current ? effect(name, { ...args, ...(p.pay.need > 0 ? { credit: p.pay.need } : {}) } as OrderArgs[N]) : 'soon', true);
+}
 /** Whether an order can be given now, kept up to date as the clock runs. */
 function useGate(atOnce: boolean): Gate { const acts = useContext(Acting), now = useNow(); return gateOf(acts?.s ?? null, now, atOnce); }
+
+/** For an order with a single consequence, which the button itself names: sends it without a window. */
+export function useGive(atOnce = false): { off: boolean; give: (order: Order) => void } {
+  const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const give = async (order: Order) => {
+    const week = acts!.s.clock!.week;
+    setBusy(true);
+    try { acts!.tell(sentText(await acts!.send(order.name, order.args as Args, week), week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); } catch (e) { acts!.tell(`Not sent. ${sayError(e)}`); }
+    if (here.current) setBusy(false);
+  };
+  return { off: !acts || busy || gate.block !== null, give: (order) => void give(order) };
+}
 
 // --- a window that does something -----------------------------------------------------------
 export type Order = { [N in OrderName]: { name: N; args: OrderArgs[N] } }[OrderName];
@@ -103,7 +134,7 @@ interface ActionProps {
   /** Why it cannot go, known without asking: no amount is entered, or there is none to enter. */
   missing?: string | null;
   /** For what the company pays for: how to cover what cash does not. */
-  pay?: { pay: Pay; agree: (to: boolean) => void; rate: number | null };
+  pay?: PayProps;
   /** What the button does, in capitals, and what it sends. */
   label: string; order: Order; danger?: boolean;
   /** The server carries it out at once. */
@@ -114,7 +145,7 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
   const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), here = useRef(true), key = JSON.stringify(order);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   useEffect(() => setFailed(null), [key]);
-  const refusal = answer?.refusal ?? null, says = gate.block ?? missing ?? (refusal === null ? null : sentence(refusal)), ready = !answer || answer.current, settled = !pay || pay.pay.ready;
+  const refusal = answer?.refusal ?? null, says = gate.block ?? missing ?? (refusal === null ? null : sentence(refusal)), ready = !answer || answer.current, settled = !pay || pay.pay.ready || !!pay.part?.on;
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);
@@ -136,15 +167,18 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
     }}>{children}</Window>
   );
 }
+/** `part`: for what can also be bought in part, with the cash there is. */
+interface PayProps { pay: Pay; agree: (to: boolean) => void; rate: number | null; part?: { on: boolean; set: (on: boolean) => void; note: string } }
 /** What cash does not cover, and how to cover it. Nothing while cash does. */
-export function PayChoice({ pay: p, agree, rate }: { pay: Pay; agree: (to: boolean) => void; rate: number | null }) {
+export function PayChoice({ pay: p, agree, rate, part }: PayProps) {
   const acts = useContext(Acting);
   if (p.short <= 0) return null;
-  const covers = p.left !== null, on = p.ready, line = p.want > 0 ? `${usd(p.want)} from the credit line` : '', loan = p.loan > 0 ? `a ${usd(p.loan)} takeover loan` : '';
+  const covers = p.left !== null, on = p.ready && !part?.on, line = p.want > 0 ? `${usd(p.want)} from the credit line` : '', loan = p.loan > 0 ? `a ${usd(p.loan)} takeover loan` : '';
   return (
     <div className="pay">
-      <p role="alert"><b>Short {usd(p.short)} of cash.</b> {covers ? 'Agree to borrow it to go on.' : 'The credit line does not cover it.'}</p>
-      <button type="button" className={'opt' + (on ? ' on' : '')} role="checkbox" aria-checked={on} disabled={!covers} onClick={() => agree(!on)}><i aria-hidden="true" /><span>Use {[line, loan].filter(Boolean).join(' and ')}<small>{covers ? `${usd(p.left)} left on the line after${rate === null ? '' : ` · ${pct(rate)} a year`}` : 'not enough is left on the line'}</small></span></button>
+      <p role="alert"><b>Short {usd(p.short)} of cash.</b> {part ? (covers ? 'Borrow it, or buy a part.' : 'The credit line does not cover it, so only a part can be bought.') : covers ? 'Agree to borrow it to go on.' : 'The credit line does not cover it.'}</p>
+      <button type="button" className={'opt' + (on ? ' on' : '')} role="checkbox" aria-checked={on} disabled={!covers} onClick={() => { part?.set(false); agree(!on); }}><i aria-hidden="true" /><span>Use {[line, loan].filter(Boolean).join(' and ')}<small>{covers ? `${usd(p.left)} left on the line after${rate === null ? '' : ` · ${pct(rate)} a year`}` : 'not enough is left on the line'}</small></span></button>
+      {part && <button type="button" className={'opt' + (part.on ? ' on' : '')} role="checkbox" aria-checked={part.on} onClick={() => { agree(false); part.set(!part.on); }}><i aria-hidden="true" /><span>Buy only what cash covers<small>{part.note}</small></span></button>}
       <button type="button" className="opt" onClick={() => acts?.toFunding('bond')}><span>Issue new debt instead<small>A bond sells when the next week starts, so it cannot pay for this now.</small></span><Chev /></button>
     </div>
   );

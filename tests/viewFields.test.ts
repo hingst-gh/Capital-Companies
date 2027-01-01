@@ -462,14 +462,27 @@ describe('what is built', () => {
       expect(v.complexity).toEqual(loads(c, then, f.id));
     }
   });
+  it('names the limit on a bond, and what it leaves room for', () => {
+    const c = small(), face = 100_000_000_00, of = (s: GameState) => ask(s, 'bondIssue', { amount: face, years: 5, coupon: E.floorBpOf(s, 240) / 10_000, mode: 'partial' }), seen = new Set<string>();
+    const set: ((s: GameState) => void)[] = [() => {}, (s) => { s.capital!.pool.weekLeft = 3_000_000_00; }, (s) => { s.capital!.pool.cash = 0; for (const b of s.capital!.bonds) b.poolCost = 0; }, (s) => { const more = E.debtRoom(s) - 2_000_000_00; s.ledger.revolver -= more; }];
+    for (const change of set) {
+      const s = E.cloneWorld(c); change(s);
+      const v = of(s), q = E.bondQuote(s, v.order), least = Math.min(...Object.values(q.limits));
+      expect([v.limit, v.limitRoom, v.why]).toEqual([q.binding, least, q.why]);
+      expect(v.limitRoom).toBe(v.canTake); seen.add(v.limit);
+    }
+    expect([...seen].length).toBeGreaterThan(1);
+    const s = E.cloneWorld(c); set[3](s);
+    expect(of(s)).toMatchObject({ limit: 'debtCap', limitRoom: 2_000_000_00, why: 'The credit line and bonds together would pass the most this rating allows.' });
+  });
   /** The lines of the sandbox's quote (`src/app/Freight.tsx`, Terminals). */
-  const quoted = (q: E.TerminalQuote) => ({ use: q.use, fee: q.fee, wages: q.wages, otherCosts: q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead, profit: q.afterTax, roic: q.roic });
+  const quoted = (q: E.TerminalQuote) => ({ use: q.use, fee: Math.round(q.fee), wages: Math.round(q.wages), otherCosts: Math.round(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead), profit: Math.round(q.afterTax), roic: q.roic });
   it('previews the week a terminal should have, as the sandbox quotes it', () => {
     const c = small();
     for (const [levels, tenure] of [[1, 'buy'], [3, 'rent']] as const) {
       const q = E.terminalQuote(c, 'airport', 1, levels, tenure), v = ask(c, 'terminal', { kind: 'airport', city: 1, levels, tenure });
       expect(v).toMatchObject({ cost: q.cost, works: q.works, land: q.land, rent: q.rent, ...quoted(q) });
-      expect(v.fee! - v.wages! - v.otherCosts!).toBeCloseTo(q.pretax, 4);
+      expect(Math.abs(v.fee! - v.wages! - v.otherCosts! - q.pretax)).toBeLessThan(2); // each is rounded
       for (const k of ['upkeep', 'depreciation', 'propertyTax', 'overhead', 'pretax']) expect(v).not.toHaveProperty(k); // the other costs in one sum, as on the screen
     }
     const inland = (c.cities ?? []).find((x) => !E.isCoastal(x))!.id;

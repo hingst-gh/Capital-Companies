@@ -315,8 +315,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   `DELETE /orders/:id`), `week`, `name` and `of` (what it is a setting of), `key` (orders with the same key replace each other) and `values` by the name of the
   argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
-  `POST /preview` with the order tells what it changes. The older fields with the waiting value, `settings.pendingAskOffset`,
-  `pendingAskPrice`, `pendingCityOffset` and `pendingRetail`, are still served, and the page reads none of them.
+  `POST /preview` with the order tells what it changes.
 - **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused above `most`, the others held to it.
   Below `least` a value is held, or the limit is taken off; only `autoCredit` is refused there. `step` is one press of the sandbox's buttons. `stepShare` is that as a part of the product's
   `market.products[].reference`, or of the price itself for a fixed shelf price. For `soilSpend` and `autoCredit` the sandbox's step grows with the amount, and `step` is the least. `staff` (percent of the normal crew),
@@ -359,6 +358,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
+  `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`.
+- **Money in a preview** is in whole cents, also where the engine reckons in parts of one.
 
 ## What is not served, and why
 

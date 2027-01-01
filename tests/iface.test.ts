@@ -273,7 +273,7 @@ describe('a setting given again', () => {
     await start(small()); await join_();
     const one = await send('setAskOffset', { product: 'F18', offset: 0.02 }), other = await send('setAskOffset', { product: 'M17', offset: 0.03 }), two = await send('setAskOffset', { product: 'F18', offset: 0.05 });
     expect((await orders()).map(({ id, status, replacedBy }) => [id, status, replacedBy])).toEqual([[one.order.id, 'replaced', two.order.id], [other.order.id, 'queued', undefined], [two.order.id, 'queued', undefined]]);
-    expect((await mine()).view.me.products.F18!.settings.pendingAskOffset).toBe(0.05);
+    expect((await mine()).view.me.waiting.filter((w) => w.of.product === 'F18').map((w) => w.values)).toEqual([{ offset: 0.05 }]);
     expect(code(await ask('DELETE', `/orders/${one.order.id}`))).toEqual([409, 'order_settled']);
     expect((await tick()).applied).toEqual([other.order.id, two.order.id]);
     await send('setAskOffset', { product: 'F18', offset: 0.01 }); // the week's own orders are left alone

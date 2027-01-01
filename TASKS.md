@@ -530,6 +530,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
 - [x] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures (`weeksBetweenWipes` of the `wipe` preview)
 - [x] Server, for the desktop pages: `market.products[].cityRange` and `GET /me/statements` (earlier closed periods of our own books)
+- [x] Previews: money in whole cents, and the limit on a bond by name (`bondIssue.limit`, `limitRoom`); the older waiting fields are gone from `/me`
 - [ ] `boughtShare`: needs a count of units bought of each product a month, kept at each close
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)

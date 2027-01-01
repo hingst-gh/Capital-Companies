@@ -335,12 +335,7 @@ describe('every order there is', () => {
     expect(faults).toEqual([]);
   });
 
-  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did. The live app's price rows still read these. */
-  const settled = (me: any): unknown => {
-    const { waiting: _, ...rest } = plain(me) as any;
-    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; }
-    return rest;
-  };
+  const settled = (me: any): unknown => { const { waiting: _, ...rest } = plain(me) as any; return rest; };
   const settings = cases.filter(([, name, o]) => replaceKey(name, ORDER_TYPES[name], named(ORDER_TYPES[name], o.args(fresh(o)))) !== null);
   it('knows where the value of each setting is', () => { expect([...new Set(settings.map(([, name]) => name))].sort()).toEqual(Object.keys(SETTING_VALUES).sort()); });
   it.each(settings)('%s: a second session of the account sees the value in force and the one that waits', async (_, name, o) => {
@@ -352,7 +347,6 @@ describe('every order there is', () => {
     expect(settled(seen)).toEqual(settled(before));
     const of = ORDER_TYPES[name].sets ?? ['id'], set = Object.fromEntries(Object.entries(args).filter(([k]) => !of.includes(k) && k !== 'credit'));
     expect(seen.waiting).toEqual([{ order: first.body.order.id, week: s.tick + 1, name, key: replaceKey(name, ORDER_TYPES[name], args), of: Object.fromEntries(of.map((k) => [k, args[k]])), values: set }]);
-    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect(p.settings.pendingAskOffset ?? p.settings.pendingAskPrice).toBe(args.offset ?? args.price); }
     // The handle takes it back, from the other session too.
     expect((await ask('DELETE', `/orders/${seen.waiting[0].order}`, { of: elsewhere })).body.order.status).toBe('cancelled');
     expect((await ask('GET', '/me')).body.view.me).toEqual(before);

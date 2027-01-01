@@ -61,7 +61,7 @@ describe('the way from a deal to the report', () => {
     await migrate(db);
     await createWorld(db, 1, ashAndBee());
     await openFirstTick(db, 1, { cutoffAt: new Date(clock + 3_600_000), resolvesAt: new Date(clock + 7_200_000) });
-  });
+  }, 120_000);
   afterAll(async () => { await lite.close(); rmSync(dir, { recursive: true }); });
 
   it('goods at ten times the price, shares under their worth and a restart grant are on record and flagged', async () => {

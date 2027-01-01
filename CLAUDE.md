@@ -1,7 +1,7 @@
-# CLAUDE.md — Architectural Guardrails for Capital Companies (v1.3)
+# CLAUDE.md — Architectural Guardrails for Operating Capital (v1.3)
 
 ## 1. Project Identity
-Capital Companies (v1.3) is a deterministic, shared-world enterprise and corporate finance simulation MMO with a mobile-first financial terminal UI. All economic outcomes emerge deterministically from market supply/demand, operating leverage, equipment/soil wear, resource depletion, debt maturities, and macro cycles.
+Operating Capital (v1.3) is a deterministic, shared-world enterprise and corporate finance simulation MMO with a mobile-first financial terminal UI. All economic outcomes emerge deterministically from market supply/demand, operating leverage, equipment/soil wear, resource depletion, debt maturities, and macro cycles.
 
 ## 2. Non-Negotiable Simulation Invariants
 1. **No Random Event Cards:** Do not introduce RNG pop-up dilemma or disaster cards. Stochasticity is restricted exclusively to explicit Geological/Land Prospecting rolls; tick clearing and accounting are strictly deterministic.

@@ -1,7 +1,7 @@
-# Product Requirements Document (PRD): Capital Companies (v1.3)
+# Product Requirements Document (PRD): Operating Capital (v1.3)
 
 ## 1. Product Overview & Core Loop
-**Capital Companies** is a persistent, mobile-first economic and financial simulation MMO inspired by *Capitalism Lab*, *Virtonomics*, and *Sim Companies*. Players progress from a Phase 0 starter role (Specialist employee or Garage Sole Proprietor) to scaling multi-region supply chains, issuing stocks and rated corporate bonds, operating Chartered Banks or Public REITs, and eventually exiting via a voluntary 6-to-12-month company liquidation/reset loop.
+**Operating Capital** (working title: Capital Companies) is a persistent, mobile-first economic and financial simulation MMO inspired by *Capitalism Lab*, *Virtonomics*, and *Sim Companies*. Players progress from a Phase 0 starter role (Specialist employee or Garage Sole Proprietor) to scaling multi-region supply chains, issuing stocks and rated corporate bonds, operating Chartered Banks or Public REITs, and eventually exiting via a voluntary 6-to-12-month company liquidation/reset loop.
 
 ### Core UX Principles
 - **Day-1 Financial Transparency:** Full 3-Statement Accounting (Income Statement, Balance Sheet, Cash Flow Statement) and FP&A diagnostics (ROIC, WACC, FFO, unit contribution margins, itemized SG&A, Taxes Payable float, and Macro Telemetry) are unlocked from Tick 1. Clicking any line item opens a non-blocking **"Real-World Finance Parallel"** drawer explaining the metric and its gameplay impact.

@@ -1,11 +1,14 @@
-/** The OPS tab: our buildings, side by side too, land, prices and stock. Laid out as in the sandbox (`src/app/App.tsx` and `LandOps.tsx`); nothing here can be changed yet. */
+/** The OPS tab: our buildings, side by side too, land, prices and stock. Laid out as in the sandbox (`src/app/App.tsx` and `LandOps.tsx`). */
 import { Fragment, useState } from 'react';
+import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
-import { rules } from '../catalog.ts';
+import { rules, upgradeName } from '../catalog.ts';
+import { SETTINGS } from '../setting.ts';
+import type { Shelf } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Chev, Choice, Held, Kpi, Sec, SubNav, opens, useKept } from '../ui.tsx';
 import { Facility } from './Facility.tsx';
-import { AskRow, BuyWindow, SalesByPrice, StockRow } from './Goods.tsx';
+import { AskRow, BuyWindow, SalesByPrice, StockRow, priceStep } from './Goods.tsx';
 import { Land } from './Land.tsx';
 import { cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable } from './look.ts';
 import type { Period, Site } from './look.ts';
@@ -113,18 +116,34 @@ const plus = (x: number): string => clean(pct(x, 1, true));
 function ShelfRow({ v, id }: { v: PlayerView; id: string }) {
   const g = goodsOf(v, id), going = marketOf(v, id)?.shelfPrice ?? null;
   if (!g) return null;
-  const p = g.settings, pend = p.pendingRetail, fixed = (pend?.shelfPrice !== undefined ? pend.shelfPrice : p.shelfPrice) ?? null, markup = (pend?.shelfMarkup !== undefined ? pend.shelfMarkup : p.shelfMarkup) ?? null;
-  const held = g.stock && g.stock.qty > 0 ? g.stock : null, rule = fixed !== null ? `Fixed price: stays at ${price(fixed)} whatever our cost or the market does.` : markup !== null ? 'Markup: it moves when that cost moves.' : 'Going: matches other stores for this quality, never below cost.';
-  return <Held name={productOf(id)} value={fixed !== null ? price(fixed) : markup !== null ? plus(markup) : 'GOING'} sub={fixed !== null ? 'FIXED' : markup !== null ? 'ON COST' : undefined} notes={[
-    <>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{held && ` · cost ${price((held.cost * 1000) / held.qty)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}{pend && (pend.shelfMarkup !== undefined || pend.shelfPrice !== undefined) && <span className="amber"> · publishes next cycle</span>}</>, rule,
-  ]} />;
+  const of = SETTINGS.shelf(id), { markup, price: fixed } = of.view(v)!, held = g.stock && g.stock.qty > 0 ? g.stock : null, cost = held && (held.cost * 1000) / held.qty;
+  // A good we make is marked up from our own wholesale price; one we buy in, from what the stock cost us.
+  const own = v.me.facilities.some((f) => f.recipe === id), basis = own ? g.price : cost ?? marketOf(v, id)?.price ?? null, shelf = g.shelfPrice ?? going, first = basis !== null && basis > 0 && shelf !== null ? Math.round((shelf / basis - 1) * 100) / 100 : 0;
+  const rule = fixed !== null ? `Fixed price: stays at ${price(fixed)} whatever our cost or the market does.` : markup !== null ? `Markup on ${own ? 'our wholesale price' : 'cost'}: it moves when that moves.` : 'Going: matches other stores for this quality, never below cost.';
+  const say = (x: Shelf): string => (x.price !== null ? price(x.price) : x.markup !== null ? `${plus(x.markup)} on cost` : 'going price');
+  return (
+    <>
+      <Pick<Shelf> v={v} of={of} name={productOf(id)} label={`${productOf(id)}: how its shelf price is set`} show={say} options={[['going', 'GOING'], ['markup', 'MARKUP'], ['fixed', 'FIXED']]} get={(x) => (x.price !== null ? 'fixed' : x.markup !== null ? 'markup' : 'going')}
+        put={(key) => (key === 'going' ? { markup: null, price: null } : key === 'markup' ? { markup: markup ?? first, price: null } : shelf === null ? null : { markup: null, price: fixed ?? shelf })}
+        notes={[<>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{cost !== null && ` · cost ${price(cost)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}</>, rule]} />
+      {fixed !== null ? <Step<Shelf> v={v} of={of} quiet name="Shelf price" label={`${productOf(id)} shelf price`} step={priceStep(going)} min={1} typed={100} get={(x) => x.price} put={(n) => ({ markup: null, price: n })} show={price} />
+        : markup !== null && <Step<Shelf> v={v} of={of} quiet name={own ? 'Markup on our wholesale price' : 'Markup on cost'} label={`${productOf(id)} shelf markup`} step={0.01} get={(x) => x.markup} put={(n) => ({ markup: n, price: null })} show={plus} />}
+    </>
+  );
 }
 /** A good we make, sold straight to households at a markup on our wholesale price. */
 function DirectRow({ v, id }: { v: PlayerView; id: string }) {
   const g = goodsOf(v, id);
   if (!g) return null;
-  const p = g.settings, pend = p.pendingRetail, on = (pend?.direct ?? p.direct) !== false && g.shipsHome, markup = pend?.directMarkup ?? p.directMarkup ?? rules()?.selling.directMarkup;
-  return <Held name={productOf(id)} value={!on ? 'OFF' : markup === undefined ? 'usual' : plus(markup)} sub={on && markup === undefined ? 'markup' : undefined} notes={[<>{on ? `direct ${price(g.directPrice)} · wholesale ${price(g.price)} · going shelf ${price(marketOf(v, id)?.shelfPrice ?? null)} · sold direct ${qty(g.soldDirect)}` : 'sold to companies only'}{pend && <span className="amber"> · publishes next cycle</span>}</>]} />;
+  const on = SETTINGS.direct(id).view(v) !== false && g.shipsHome;
+  return (
+    <>
+      <Switch v={v} of={SETTINGS.direct(id)} name={productOf(id)} label={`${productOf(id)} straight to households`} idle={!g.shipsHome} get={(x) => x && g.shipsHome} notes={[
+        on ? `direct ${price(g.directPrice)} · wholesale ${price(g.price)} · going shelf ${price(marketOf(v, id)?.shelfPrice ?? null)} · sold direct ${qty(g.soldDirect)}` : 'sold to companies only', !g.shipsHome && `needs the upgrade "${upgradeName('shipHome')}" at a building that makes it`,
+      ]} />
+      {on && <Step v={v} of={SETTINGS.directMarkup(id)} name="Markup on our wholesale price" label={`${productOf(id)} direct markup`} step={0.01} show={plus} />}
+    </>
+  );
 }
 function Prices({ v }: { v: PlayerView }) {
   const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(id)))];
@@ -132,6 +151,7 @@ function Prices({ v }: { v: PlayerView }) {
   const r = rules()?.selling;
   return (
     <>
+      <SettingsNote />
       <Sec title="Ask vs market" right="prices publish next cycle" />
       <div className="rows">{outputs.length === 0 && <div className="pad sub">Nothing made for sale yet.</div>}{outputs.map((id) => <Fragment key={id}><AskRow v={v} id={id} /><details className="lim"><summary>Past sales by price · {productOf(id)}</summary><SalesByPrice v={v} id={id} /></details></Fragment>)}</div>
       {outputs.length > 0 && <div className="lbl" style={{ padding: '6px 12px' }}>Unit cost is last week's direct cost per unit made: inputs at market price, wages, upkeep, depreciation and property tax. Admin overhead, interest and income tax are not in it.</div>}
@@ -150,7 +170,7 @@ function Prices({ v }: { v: PlayerView }) {
       </>}
       {ads.length > 0 && <>
         <Sec title="Marketing" right="spend a week on ad campaigns" />
-        <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Held key={id} name={productOf(id)} value={`${usd(g?.settings.adBudget ?? 0)}/wk`} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
+        <div className="rows">{ads.map((id) => { const g = goodsOf(v, id); return <Step key={id} v={v} of={SETTINGS.marketing(id)} name={productOf(id)} label={`Marketing for ${productOf(id)}, a week`} step={250_00} min={0} typed={100} show={usd} notes={[`remembered ${bare(g?.marketing.remembered ?? 0)} · our foot traffic +${pct(g?.marketing.lift ?? 0)} · share of the need +${pct(marketOf(v, id)?.adLift ?? 0)}`]} />; })}</div>
         <p className="sub pad">Campaigns are bought each week and remembered for a while{r && `, fading ${clean(pct(r.marketingFadeAWeek))} a week`}. They pull shoppers to us for that good, and every seller's campaigns together raise how much of the household need the good fills.</p>
       </>}
       {kept.length > 0 && <>
@@ -174,11 +194,13 @@ function Stock({ v, chosen }: { v: PlayerView; chosen?: string }) {
       </table></div>}
       {held.length === 0 && <div className="pad sub">Empty.</div>}
       <Sec title="Buying" right="how much, at what price and Q" />
+      <SettingsNote />
       {v.me.buying.map((b) => {
         const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));
         return inputs.length > 0 && (
           <div className="rows" key={b.building}>
-            <Held name={productOf(b.building)} value={stored ? `${b.parWeeks} wk` : ''} notes={[stored ? 'input par · weeks of supply kept on hand' : 'inputs are bought as they are used']} />
+            {stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} step={1} min={1} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
+              : <Held name={productOf(b.building)} value="" notes={['inputs are bought as they are used']} />}
             {inputs.map((i) => {
               const ok = i.offers.filter((o) => o.inReach).length;
               return (
@@ -193,7 +215,7 @@ function Stock({ v, chosen }: { v: PlayerView; chosen?: string }) {
           </div>
         );
       })}
-      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">Tap an input to see who is offering it and the limits set for it.</p>}
+      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">Tap an input to see who is offering it and to set limits for it.</p>}
       {open && <BuyWindow v={v} building={building} input={input} onClose={() => setOpen(null)} />}
     </>
   );

@@ -1,5 +1,5 @@
 /**
- * Capital Companies (v1.3) — Complete 96-Item Product, Retail & Financial Service Matrix
+ * Operating Capital (v1.3) — Complete 96-Item Product, Retail & Financial Service Matrix
  *
  * Pure zero-DOM declarative data catalog for `/src/engine`.
  * All prices are stored in integer cents (100 = $1.00) to preserve strict accounting invariants.

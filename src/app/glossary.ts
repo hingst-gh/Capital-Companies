@@ -1,6 +1,6 @@
 /** "Real-World Finance Parallel" notes shown when a statement line is tapped. */
 export const GLOSSARY: Record<string, string> = {
-  Revenue: 'Money earned from goods and services sold this period. In the game it is every sale cleared on the exchange. It is recognised when the sale happens, not when you produce.',
+  Revenue: 'Money earned from goods and services sold this period. In the game it is every sale cleared on the OpsX. It is recognised when the sale happens, not when you produce.',
   'Cost of goods sold': 'What the units you sold cost you in materials and power, at the average cost of your inventory. Stock you made but have not sold sits on the balance sheet instead.',
   'Gross profit': 'Revenue less cost of goods sold. It shows whether each unit is worth making before paying for people and overhead.',
   Wages: 'Pay for every Employee, paid whether or not the line ran at full speed. This fixed cost is your operating leverage: profit swings harder than sales.',

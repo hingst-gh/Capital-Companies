@@ -109,4 +109,4 @@ export const orderText = (name: string, args: Args, v: PlayerView): string => (O
 export const hasPhrase = (name: string): boolean => Object.hasOwn(PHRASES, name);
 
 /** What became of an order that waits no longer. */
-export const resultText = (o: Order): string => (o.status === 'applied' ? `Done in week ${o.week}` : o.status === 'cancelled' ? 'Cancelled' : `Refused in week ${o.week}: ${o.reason ?? 'no reason was given'}`);
+export const resultText = (o: Order): string => (o.status === 'applied' ? `Done in week ${o.week}` : o.status === 'cancelled' ? 'Cancelled' : o.status === 'replaced' ? 'A later order took its place' : `Refused in week ${o.week}: ${o.reason ?? 'no reason was given'}`);

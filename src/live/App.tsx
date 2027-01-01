@@ -1,10 +1,11 @@
 /** The frame of the live game: header, week clock, one of five tabs and the navigation. Everything shown comes from the server, through the store. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Brief } from './Brief.tsx';
 import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
+import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { Orders } from './Orders.tsx';
@@ -13,6 +14,7 @@ import { Fin } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
 import { Ops } from './screens/Ops.tsx';
+import { createSettings } from './setting.ts';
 import { Settings } from './Settings.tsx';
 import { SignIn } from './SignIn.tsx';
 import type { LiveState, Store } from './store.ts';
@@ -32,7 +34,7 @@ function useNow(): number {
 
 /** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. */
 export function App({ client, store, firstAccount, devAlways }: { client: Client; store: Store; firstAccount: string; devAlways: boolean }) {
-  const s = useSyncExternalStore(store.subscribe, store.get), v = s.view;
+  const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]);
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [toast, setToast] = useState('');
   const setPrefs = (patch: Partial<Prefs>) => setAllPrefs((p) => { const next = { ...p, ...patch }; savePrefs(next); return next; });
@@ -43,13 +45,13 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   useEffect(() => {
     const account = firstAccount || (prefs.devIn ? prefs.devAccount : '');
     enter(account || null, account ? ACCOUNT_GONE : '');
-    const look = () => { if (!document.hidden) store.poke(); };
-    document.addEventListener('visibilitychange', look); window.addEventListener('online', look);
-    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); };
+    const look = () => { if (!document.hidden) store.poke(); else void settings.flush(); }, leave = () => void settings.flush();
+    document.addEventListener('visibilitychange', look); window.addEventListener('online', look); window.addEventListener('pagehide', leave);
+    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); window.removeEventListener('pagehide', leave); };
   }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4500); return () => clearTimeout(t); }, [toast]);
 
-  const signOut = async (everywhere: boolean) => { await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
+  const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
   const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(r.message ? `${r.message}.` : r.order.status === 'queued' ? `Sent. It is carried out when week ${r.order.week} is resolved.` : 'Done.'); };
 
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
@@ -69,7 +71,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   if (!v || !s.clock) {
     return (
       <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
-        <h1>Capital Companies</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
+        <h1>Operating Capital</h1><p>{s.phase === 'notReady' ? 'The world has not started yet. This page looks again by itself.' : s.trouble ? 'Waiting for the game.' : 'Connecting…'}</p>
       </main></div>
     );
   }
@@ -83,11 +85,13 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         <button className={'btn waiting' + (s.refused.length ? ' on' : '')} onClick={() => { setToast(''); setOpen('orders'); }}>{waiting ? `${waiting} waiting` : 'Orders'}</button>
       </div>
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
-      {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
-        : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
-        : tab === 'ops' ? <Ops v={v} />
-        : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>
-        : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
+      <Changing value={settings}>
+        {tab === 'brief' ? <Brief v={v} prefs={prefs} setPrefs={setPrefs} />
+          : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} />
+          : tab === 'ops' ? <Ops v={v} />
+          : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} openCompany={open} />}</WithCompany>
+          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
+      </Changing>
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
       <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>
@@ -109,7 +113,7 @@ function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: 
 }
 function ClockPanel({ s, clock: c, onClose }: { s: LiveState; clock: Clock; onClose: () => void }) {
   const here = useNow(), stage = stageOf(c, here + s.offset), at = (time: string): string => timeOfDay(Date.parse(time) - s.offset, here);
-  const text: ReactNode[] = stage === 'held' ? ['A problem came up while the week was resolved, so the figures of the week before still stand.', 'You can still send orders, and they wait. Share and bond trades are paused until the week is published.'] : [
+  const text: ReactNode[] = stage === 'held' ? ['A problem came up while the week was resolved, so the figures of the week before still stand.', 'Orders that wait are kept. Settings can be changed, and shares and bonds traded, once the week is published.'] : [
     stage === 'open' ? (c.ordersCloseAt ? <>Orders for week {c.week} close at <b>{at(c.ordersCloseAt)}</b>. An order sent after that applies the following week.</> : <>Orders for week {c.week} are open.</>) : <>Orders for week {c.week} have closed. An order sent now applies the following week.</>,
     c.resolvesAt && <>The week is resolved at <b>{at(c.resolvesAt)}</b>, and the new figures follow shortly after.</>,
     stage === 'open' ? 'Share and bond trades happen at once. They pause from the close until the week is published.' : 'Share and bond trades are paused until the week is published.',

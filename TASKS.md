@@ -482,7 +482,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
-- [ ] Plain settings: prices, staffing, stock and buying limits
+- [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
 - [ ] Preview windows: orders that show what they would do before they are sent
 - [ ] The build sheet
 - [ ] Trades and quick start: what happens at once

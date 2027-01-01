@@ -107,7 +107,7 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; sendEma
       await sweepSignIn(db, now);
       const code = await auth.api.createVerificationOTP({ body: { email, type: 'sign-in' } });
       await o.sendEmail({
-        to: email, subject: 'Your Capital Companies sign-in code',
+        to: email, subject: 'Your Operating Capital sign-in code',
         text: `Your code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email. Never give the code to anyone.`,
       });
     }),

@@ -1,7 +1,9 @@
-/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it. Laid out as in the sandbox (`src/app/Funding.tsx`); nothing here can be done yet. */
+/** FIN, FUNDING: what the company owes, who owns it and how lenders rate it. Laid out as in the sandbox (`src/app/Funding.tsx`). Only the credit for automations can be set yet. */
 import { useState } from 'react';
 import { gradeAt, rules } from '../catalog.ts';
+import { Pick, SettingsNote, Step } from '../controls.tsx';
 import { YEAR_WEEKS, fewShares, gradeTone, many, money, monthYear, one, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
+import { SETTINGS } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Dock, ExecRead, Ln, Note, Row, Screen, Strip, Table, TightSec } from '../ui.tsx';
 
@@ -107,10 +109,17 @@ function Detail({ v, sel, idOf, onClose }: { v: PlayerView; sel: string | null; 
     );
   }
   if (sel === 'auto') {
-    const a = f.autoCredit, warn = rules()?.credit.autoCreditWarn;
+    const a = f.autoCredit, warn = rules()?.credit.autoCreditWarn, of = SETTINGS.autoCredit(), step = a.allowed === null ? 1000_00 : Math.max(1000_00, 10 ** (Math.floor(Math.log10(Math.max(1, a.allowed))) - 1));
+    // Where an amount starts: some of what is free on the line, in whole thousands, as in the sandbox.
+    const first = Math.max(1000_00, Math.min(50_000_00, Math.floor(a.lineFree / 1000_00) * 1000_00));
     return (
       <Dock title="Credit the automations may use" cue={a.allowed === null ? 'the whole line' : a.allowed === 0 ? 'none' : `up to ${money(a.allowed)}`} onClose={onClose}>
         <p className="sub" style={{ margin: '0 0 8px' }}>Each week the company buys inputs, machines and repairs by itself. It spends cash first, then the credit line, until it has drawn this much and not paid it back. What you drew yourself does not count.</p>
+        <SettingsNote inset />
+        <div style={{ margin: '0 -12px' }}>
+          <Pick<number | null> v={v} of={of} name="They may use" label="Credit the automations may use" options={[['none', 'NONE'], ['amount', 'AN AMOUNT'], ['all', 'WHOLE LINE']]} get={(x) => (x === null ? 'all' : x === 0 ? 'none' : 'amount')} put={(key, x) => (key === 'all' ? null : key === 'none' ? 0 : x || first)} show={(x) => (x === null ? 'the whole line' : x === 0 ? 'none' : usd(x))} />
+          {!!a.allowed && <Step<number | null> v={v} of={of} quiet name="At most" label="At most, for automations" step={step} min={step} typed={100} show={usd} />}
+        </div>
         <Ln label="Drawn by automations, still owed" tone={a.used !== null && warn !== undefined && a.used > warn ? 'amber' : ''}>{usd(a.drawn)}{a.used !== null && ` · ${pct(a.used, 0)} of it`}</Ln><Ln label="They could still draw now">{usd(a.left)}</Ln>
         <Ln label="Owed on the line in all">{usd(a.owed)}</Ln><Ln label="Free on the line">{usd(a.lineFree)}</Ln>
         {a.lastWeek ? <><Ln label="Buying cut last week for lack of cash" tone={a.lastWeek.short > 0 ? 'amber' : ''}>{usd(a.lastWeek.short)}</Ln><Ln label="Drawn last week by automations">{usd(a.lastWeek.auto)}</Ln><Ln label="Drawn last week by fixed costs">{usd(a.lastWeek.fixed)}</Ln></>

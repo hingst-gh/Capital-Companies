@@ -1,10 +1,13 @@
 /** One of our buildings, as it stands: results, staffing, machines, land, soil or deposit, goods in and out, and its upgrades. Laid out as in the sandbox (FacilityScreen). */
 import { useState } from 'react';
 import { climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
+import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { bare, clean, count, many, one, pct, price, qty, timeLeft, usd } from '../format.ts';
+import { SETTINGS } from '../setting.ts';
+import type { Peaker, Stance } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, Window, opens } from '../ui.tsx';
-import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock } from './Goods.tsx';
+import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, priceStep, topOffer } from './Goods.tsx';
 import { buildingOf, cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
 import type { Site } from './look.ts';
 
@@ -17,8 +20,8 @@ const Kv = ({ label, muted, children }: { label: React.ReactNode; muted?: boolea
 export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chosen?: string; back: () => void }) {
   const [edit, setEdit] = useState(chosen ?? null), close = () => setEdit(null);
   const r = f.results.month, label = periodLabel(v, 'month'), m = f.machines, g = f.ground, name = productOf(f.recipe), out = goodsOf(v, f.recipe), notice = v.me.notices.find((n) => n.facilityId === f.id);
-  const crew = ((f.normalCrew ?? 0) * (f.staffPct ?? 0)) / 100, kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
-  const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance];
+  const kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
+  const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance], most = R ? R.work.softwareTopUpMax * 100 : undefined;
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
   return (
     <div className="body">
@@ -38,15 +41,17 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <Kpi label="Output val" value={bare(r.output)} /><Kpi label="Direct cost" value={bare(-r.directCost)} />
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
       </div>
-      <Sec title="Settings" right="as they stand" />
+      <Sec title="Settings" />
+      <SettingsNote />
       <div className="rows">
-        <Held name="Employees" value={one(crew)} sub={f.staffPct === null ? undefined : pct(f.staffPct / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
+        <Switch v={v} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
+        <Step v={v} of={SETTINGS.staff(f.id)} name="Employees" step={10} min={0} max={R?.work.staffMaxPct} show={(x) => (f.normalCrew === null ? pct(x / 100, 0) : one((f.normalCrew * x) / 100))} sub={(x) => pct(x / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
         <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} />
         {m && <MachineRow f={f} m={m} open={() => setEdit('machines')} />}
-        {computers && <Held name="Enterprise SaaS seats" value={`${f.saasPct ?? 0}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
-        <Held name="Pay stance" value={f.stance} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
-        {m && <Held name="Upkeep" value={pct(f.maintFloor, 0)} notes={['it slows wear and never stops it']} />}
-        {f.crop && <Held name="Farm chemicals" value={f.useOptional ? 'on' : 'off'} notes={['optional input, lifts crop quality']} />}
+        {computers && <Step v={v} of={SETTINGS.software(f.id)} name="Enterprise SaaS seats" step={10} min={0} max={most} show={(x) => `${x}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
+        <Pick<Stance> v={v} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
+        {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" step={0.05} min={0} max={1} show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
+        {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} />
       </div>
       <Sec title="Inputs and output" right="prices publish next cycle" />
@@ -60,7 +65,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
           <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>
         </tbody>
       </table></div>
-      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to see what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div>
+      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div>
       <PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />
@@ -74,11 +79,12 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {R && <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>A sale pays {clean(pct(R.buildings.saleShare))} of what the building itself is worth, and its machines in full.{f.land?.owned ? ` Selling the land costs ${clean(pct(R.land.saleFee))} of its worth.` : ''}</p>}
       </div>
       <Upgrades f={f} />
-      <p className="muted pad" style={{ fontSize: 11.5 }}>Changing a building comes with a later update.</p>
+      <p className="muted pad" style={{ fontSize: 11.5 }}>Expanding, automating, upgrading and selling a building come with a later update.</p>
       {edit !== null && edit !== 'out' && edit !== 'machines' && <BuyWindow v={v} building={f.recipe} input={edit} onClose={close} />}
       {edit === 'out' && (
         <Window title={`${name} · selling`} onClose={close}>
-          <div style={{ margin: '0 -12px' }}><div className="rows" style={{ borderTop: 0 }}><AskRow v={v} id={f.recipe} />{storable(f.recipe) && <StockRow v={v} id={f.recipe} />}</div><SalesByPrice v={v} id={f.recipe} /></div>
+          <SettingsNote inset />
+          <div style={{ margin: '0 -12px' }}><div className="rows" style={{ borderTop: 0 }}><AskRow v={v} id={f.recipe} />{storable(f.recipe) && <StockRow v={v} id={f.recipe} name="Unsold stock to hold" />}</div><SalesByPrice v={v} id={f.recipe} /></div>
           <div className="lbl" style={{ padding: '8px 0' }}>The price applies to every {buildingOf(f.recipe)}.{f.lastQuality ? ` This building made Q${count(f.lastQuality)}.` : ''}</div>
         </Window>
       )}
@@ -137,24 +143,25 @@ function MachineRow({ f, m, open }: { f: Site; m: Machines; open: () => void }) 
   );
 }
 function MachineWindow({ v, f, m, onClose }: { v: PlayerView; f: Site; m: Machines; onClose: () => void }) {
-  const all = m.count ?? 0, want = f.machineWant ?? Math.round(all), buy = buys(f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality;
+  const all = m.count ?? 0, buy = buys(f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality, dearest = topOffer(m.offers);
   return (
     <Window title={`Machines · ${productOf(m.product)}`} onClose={onClose}>
+      <SettingsNote inset />
       <div className="grp">Holding</div>
-      <div style={{ margin: '0 -12px' }}><Held name="Machines to hold" value={want} notes={[`${m.normal === null ? 'n/a' : some(m.normal)} carry a normal crew · room for ${m.room === null ? 'n/a' : some(m.room)} · working machines carry ${count(m.hours)} h a week`, buy && <span className="amber">{buy}</span>]} /></div>
+      <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.machines(f.id)} name="Machines to hold" step={1} min={Math.max(0, Math.ceil(all - 0.01))} max={m.room === null ? undefined : Math.floor(m.room)} typed={1} show={count} notes={[`${m.normal === null ? 'n/a' : some(m.normal)} carry a normal crew · room for ${m.room === null ? 'n/a' : some(m.room)} · working machines carry ${count(m.hours)} h a week`, buy && <span className="amber">{buy}</span>]} /></div>
       {all >= 0.01 && <>
         <Ln label="Working, of those it holds">{some(Math.min(m.working ?? 0, all))} of {some(all)}</Ln><Ln label="Quality, on average">Q{count(m.quality)}{failing(f) && <span className="bad"> · some near their end</span>}</Ln>
         {m.groups.map((x, n) => <Ln key={n} kind="s" label={<>{some(x.n)} at Q{count(x.q)}{x.q < below && <span className="amber"> · due for replacement</span>}</>}>trade-in {usd(x.tradeIn)} each</Ln>)}
         {m.resale !== null && <Ln label="The weakest would sell for">{usd(m.resale)}</Ln>}
         <div className="grp">Replacing</div>
         {f.replaceNow ? <p className="amber" style={{ margin: '8px 0 0', fontSize: 12.5 }}>Trading in {f.replaceNow} at the week's close.</p> : null}
-        <div style={{ margin: '0 -12px' }}><Held name="Replace below" value={below > 0 ? `Q${below}` : 'never'} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
+        <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" step={5} min={0} show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
       </>}
       <div className="grp">Buying</div>
       <p className="sub" style={{ fontSize: 12, margin: '8px 0 4px' }}>Machines on offer, delivered to {cityOf(v, f.city)}, best value first. A better machine carries more hours and lasts longer.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={m.offers} maxPrice={f.machineMaxPrice} q each={m.unitsEach ?? 1} />
-        <div className="rows"><Held name="Machine target Q" value={f.machineMinQ ? `Q${f.machineMinQ}` : 'any'} notes={[`lowest quality of machine or part this building buys · ${ok} of ${m.offers.length} offers in reach${standard === undefined ? '' : ` · standard is Q${standard}`}`]} />
-          <Held name="Machine max price" value={f.machineMaxPrice === undefined ? 'any' : price(f.machineMaxPrice)} notes={[`most this building pays per unit of ${productOf(m.product)}, delivered`]} /></div></div>
+        <div className="rows"><Step v={v} of={SETTINGS.machineQuality(f.id)} name="Machine target Q" step={5} none="any" start={5} offAt={0} show={(x) => `Q${count(x)}`} notes={[`lowest quality of machine or part this building buys · ${ok} of ${m.offers.length} offers in reach${standard === undefined ? '' : ` · standard is Q${standard}`}`]} />
+          <Step v={v} of={SETTINGS.machinePrice(f.id)} name="Machine max price" step={priceStep(dearest)} min={1} none="any" start={dearest} clear="no limit" typed={100} show={price} notes={[`most this building pays per unit of ${productOf(m.product)}, delivered`]} /></div></div>
     </Window>
   );
 }
@@ -168,9 +175,9 @@ function LandSettings({ v, f }: { v: PlayerView; f: Site }) {
       <>
         <Kv label="Crop in the ground">{f.crop.qty > 0 ? `${count(f.crop.qty / 1000)} ${unit} · harvest in ${f.crop.weeksToHarvest ?? 'some'} wk` : f.resting ? 'fields resting for the winter' : 'nothing sown yet'}</Kv>
         <Kv muted label={`${grown ? `Grows ${many(grown.weeks, 'week')}, then the` : 'The'} whole harvest comes in at once`}>cost so far {usd(f.crop.cost)}</Kv>
-        <Held name="Hold soil at" value={f.soilFloor ? pct(f.soilFloor, 0) : 'off'} notes={[g ? `soil now ${pct(g.soil, 0)}, found at ${pct(g.found, 0)}` : null, 'a year of full work wears it, and worn soil gives a poorer crop']} />
-        {!!f.soilFloor && <Held name="Soil spend cap" value={f.chemCap === undefined ? 'none' : usd(f.chemCap)} notes={['most to spend on soil chemicals in a week']} />}
-        <Held name="Rest fields in winter" value={f.winterFallow ? 'on' : 'off'} notes={[`${grown ? `winter yield is ${clean(pct(grown.winterYield))} of normal · ` : ''}a resting field wins back some of its soil`]} />
+        <Step v={v} of={SETTINGS.soil(f.id)} name="Hold soil at" step={0.05} min={0} max={1} get={(x) => x || null} put={(n) => n ?? 0} none="off" offAt={0} start={g?.soil == null ? 0.05 : Math.max(0.05, Math.round(g.soil * 20) / 20)} show={(x) => pct(x, 0)} notes={[g ? `soil now ${pct(g.soil, 0)}, found at ${pct(g.found, 0)}` : null, 'a year of full work wears it, and worn soil gives a poorer crop']} />
+        {!!f.soilFloor && <Step v={v} of={SETTINGS.soilSpend(f.id)} name="Soil spend cap" step={100_00} min={0} none="none" start={1000_00} clear="no cap" typed={100} show={usd} notes={['most to spend on soil chemicals in a week']} />}
+        <Switch v={v} of={SETTINGS.winterRest(f.id)} name="Rest fields in winter" notes={[`${grown ? `winter yield is ${clean(pct(grown.winterYield))} of normal · ` : ''}a resting field wins back some of its soil`]} />
       </>
     );
   }
@@ -182,16 +189,16 @@ function LandSettings({ v, f }: { v: PlayerView; f: Site }) {
         <Kv label="Deposit"><span className={low ? 'bad' : ''}>{pct(d.left, 0)} left</span> · {d.weeks === null ? 'holds at the normal take' : `about ${timeLeft(Math.round(d.weeks))} at the normal take`}</Kv>
         <Kv muted label={`Grade now ${pct(d.grade, 0)}, found at ${pct(g!.found, 0)}`}>{R ? `output slows below ${clean(pct(R.depositTail))} left` : 'it fades as the deposit empties'}</Kv>
         <Held name="New deposit" value={f.search ? `${f.search.weeksLeft} wk` : 'none'} notes={[f.search ? 'search under way · the mine works the old deposit meanwhile' : `a search ${R ? `takes ${many(R.searchWeeks, 'week')} and ` : ''}replaces this deposit with what it finds: grade and size are a roll`, !f.search && f.costs.search !== null && `a search costs ${usd(f.costs.search)}`]} />
-        <Held name="Search by itself" value={f.autoProspect ? 'on' : 'off'} notes={[`orders the search when ${R ? `${clean(pct(R.autoSearchAt))} of the deposit is left` : 'the deposit runs low'}, if the cash is there`]} />
+        <Switch v={v} of={SETTINGS.searchByItself(f.id)} name="Search by itself" notes={[`orders the search when ${R ? `${clean(pct(R.autoSearchAt))} of the deposit is left` : 'the deposit runs low'}, if the cash is there`]} />
       </>
     );
   }
   if (f.recipe === 'E3') {
-    const going = marketOf(v, 'E3')?.cityPrices?.[f.city] ?? marketOf(v, 'E3')?.price ?? null;
+    const going = marketOf(v, 'E3')?.cityPrices?.[f.city] ?? marketOf(v, 'E3')?.price ?? null, first = going === null ? null : Math.round(going * 1.05);
     return (
       <>
-        <Held name="Peaker reserve" value={f.peaker?.on ? 'on' : 'off'} notes={[<>{f.peaker?.on && f.peaking && <span className="good">switched in this week · </span>}adds {R ? `${clean(pct(R.peakerExtra))} ` : ''}output while the city's going price is at or above a set price · the extra burns {R ? `${R.peakerFuel}x the` : 'more'} fuel</>]} />
-        {f.peaker?.on && <Held name="Switch in at" value={price(f.peaker.minPrice)} notes={[`going price here is ${price(going)} per ${unit}`]} />}
+        <Switch<Peaker> v={v} of={SETTINGS.peaker(f.id)} name="Peaker reserve" get={(x) => x.on} put={(on, x) => ({ on, minPrice: x.minPrice ?? first })} show={(x) => (x.on ? `on, from ${price(x.minPrice)}` : 'off')} notes={[<>{f.peaker?.on && f.peaking && <span className="good">switched in this week · </span>}adds {R ? `${clean(pct(R.peakerExtra))} ` : ''}output while the city's going price is at or above a set price · the extra burns {R ? `${R.peakerFuel}x the` : 'more'} fuel</>]} />
+        {f.peaker?.on && <Step<Peaker> v={v} of={SETTINGS.peaker(f.id)} name="Switch in at" label="Price the reserve switches in at" quiet step={priceStep(going)} min={1} typed={100} get={(x) => x.minPrice} put={(minPrice, x) => ({ on: x.on, minPrice })} show={price} notes={[`going price here is ${price(going)} per ${unit}`]} />}
       </>
     );
   }

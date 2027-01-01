@@ -2,8 +2,9 @@
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
 
+// Keeps the game's working title on purpose, so stored games and settings survive the rename.
 export const SAVE_KEY = 'capital-companies-sandbox-v1';
-/** The last save made by an older version, as it was before its upgrade. */
+/** The last save made by an older version, as it was before its upgrade. The key keeps the game's working title on purpose, so stored games survive the rename. */
 export const BACKUP_KEY = 'capital-companies-sandbox-backup';
 
 /** `game` is null when there is none yet. With `refused` set nothing may be played, because playing would replace the save. */

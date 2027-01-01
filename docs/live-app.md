@@ -97,6 +97,45 @@ place that looks things up in it. What it does not have shows as its id, and a s
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
 
+## Changing settings
+
+A plain setting is one value on something the company owns, changed without a window to confirm it: staffing, pay, upkeep, prices, stock and buying limits.
+`setting.ts` has the rules and `controls.tsx` the controls (`Step`, `Pick`, `Switch`, `SettingsNote`). Screens use these and never call the server themselves.
+
+- **`SETTINGS`** lists every setting: the order it sends, whose it is, and where the view has its value. One order carries one field, so that the server's
+  replace key puts a later change in the place of the earlier one. Two are sent whole: the peaker reserve with its price, and the shelf price with its markup.
+- **Taps** within 600 ms of each other become one order. It goes out at once when the control leaves the page, the page is hidden or the player signs out.
+  A typed number goes out on Enter or when the field is left.
+- **Back to the value in force** cancels the waiting order, as does "undo".
+- **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
+- **What is in force.** The server now gives every setting as it is in force, and what waits in `me.waiting` (see "Settings on the server"). `setting.ts` still
+  expects the older view, with the waiting orders carried out, and has to move over: read `view` as the value in force and the waiting one from `me.waiting`.
+  Until then only asks, shelf prices and direct selling show right while an order waits. It was built so that for the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
+  that was applied. On another device it may say "value in force not known on this device".
+- **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
+- **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
+  control shows what it became and says so.
+- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
+  take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+- `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
+
+To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
+
+To see the time after the cutoff on your own machine, stop the server and set `cutoff_at` of the open week in `game.ticks` to a time that has passed. Never run
+the tick job or open the folder while the server runs: two programs on one `pglite:` folder can damage it.
+
+## Settings on the server
+
+- **In force and waiting.** In `GET /me` every setting has the value in force. `me.waiting` lists what waits, in the order it is carried out: `order` (the id for
+  `DELETE /orders/:id`), `week`, `name` and `of` (what it is a setting of), `key` (orders with the same key replace each other) and `values` by the name of the
+  argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
+  Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
+  `POST /preview` with the order tells what it changes. The older fields with both values (`pendingAskOffset`, `pendingAskPrice`, `pendingCityOffset`,
+  `pendingRetail`, `ask.next`, `shelf.next`) stay.
+- **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused beyond the limit, the others held to it.
+- **Held values.** The answer to `POST /orders` has `held: [{ field, to }]` for each number of a setting that the server held to a limit. Rounding is not in it.
+- **Orders that wait for a week are always taken:** while the week resolves, while the game is held (both for the next week) and from a frozen company, which an order wakes.
+
 ## Where the figures of each screen are
 
 Served for these screens, and not used by them yet. `own` is a part of `me`, which only the company's own player gets; the rest is the same for everybody.
@@ -129,6 +168,6 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
-3. A change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
+3. A plain setting goes through `SETTINGS` (see above). Any other change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts`.

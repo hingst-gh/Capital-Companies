@@ -487,13 +487,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] What the view still lacked: the figures of each screen (`tests/viewFields.test.ts`), what is not served and why, and no word of when a computer-run rival will enter a product
 - [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
 - [x] Previews of building, expansion and automation with the Complexity load once open, weeks, and one more survey plot; refusals in plain words (`src/server/words.ts`, `tests/viewFields.test.ts`)
-- [x] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device, takes limits from the catalog and shows `held`; the old shape still works (`tests/liveSettings.test.ts`)
+- [x] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device, takes limits from the catalog and shows `held` (`tests/liveSettings.test.ts`)
 - [x] The windows for building, expanding and automating show the weeks, the complexity load and the admin drag, with a warning past the limit; PAY TAXES and the share windows use the server's figures (`tests/liveBuild.test.ts`, `tests/liveWindows.test.ts`)
 - [x] A new building's machines are still ordered after a reload (`src/live/equip.ts`)
-- [ ] Take out what `src/live` keeps for a server without `me.waiting` and `rules.settings`, once none runs
+- [x] Taken out: what `src/live` kept for a server without `me.waiting` and `rules.settings`. Every step and range of a setting comes from the catalog, and no screen reads the older `pending…` fields (`stepOf` in `src/live/setting.ts`, `tests/liveSettings.test.ts`)
+- [x] The lines of the Brief lead to the place they are about, as in the sandbox (`src/live/notice.ts`, `tests/liveScreens.test.ts`)
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
-- [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
+- [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed` and `?signin=mismatch`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
 - [ ] Google's mark and button by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
@@ -503,7 +504,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
 - [x] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts, in the notice (`frozenRows` in `src/live/frozen.ts`), and the loan's terms in words: each week's interest and a part of the profit, without an end
 - [x] Paying back the government absence loan early from FUNDING (`AbsenceLoanWindow` in `src/live/screens/moneyWindows.tsx`)
-- [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
+- [x] From the server: `graceWeeks` and `profitShare` of the absence loan in the notice and, from the loan's own row, in FUNDING; use, fees, costs, profit and return of a port or airfield; the weeks between two wipes; a bond offer past the rating's limit, refused by the preview (`tests/liveJoin.test.ts`, `tests/liveBuild.test.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] Taking out an upgrade shows what it does to cash, debt and the credit line (`removeLines` in `src/live/physical.ts`), and the government absence loan stands in FUNDING with "no end date"

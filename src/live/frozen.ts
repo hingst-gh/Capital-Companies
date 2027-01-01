@@ -65,7 +65,7 @@ export interface Frozen {
   /** The parts of them that the company's cash paid, and then the owner's own. The loan is for the rest. */ fromCompany: number; fromOwn: number;
   /** Tax on that money, on top of it. The server sends it only where there is one. */ entryTax: number;
   paid: { total: number; split: [name: string, amount: number][] };
-  loan: { balance: number; rate: number | null; firstWeek: number | null; /** The first payment as things stand. */ weekly: number | null; /** Weeks without a payment, and the part of the profit that is paid: null on a server that does not tell them. */ grace: number | null; share: number | null } | null;
+  loan: { balance: number; rate: number | null; firstWeek: number | null; /** The first payment as things stand. */ weekly: number | null; /** Weeks without a payment, and the part of the profit that is paid. */ grace: number | null; share: number | null } | null;
   sold: { personal: Sale; company: Sale };
 }
 const saleOf = (x: unknown): Sale => { const s = object(x); return { total: num(s.total) ?? 0, items: list(s.items).map((i) => ({ kind: text(i.kind) ?? '', name: text(i.name) ?? text(i.companyId) ?? '', units: num(i.units), price: num(i.price), proceeds: num(i.proceeds) ?? 0 })) }; };
@@ -96,7 +96,7 @@ const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const listed = (parts: string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 export const debtName = (kind: string): string => upper(DEBTS[kind]?.[0] ?? 'other debt');
 
-/** What the government loan asks for in a week, with the part of the profit if the server tells it. The loan has no last week, so nothing says when it ends. */
+/** What the government loan asks for in a week, with the part of the profit, which the server's figures may leave open. The loan has no last week, so nothing says when it ends. */
 export const loanTerms = (share: number | null): string => `each week's interest plus ${share === null ? 'part' : clean(pct(share))} of your average weekly profit`;
 
 export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'company' | 'own' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }

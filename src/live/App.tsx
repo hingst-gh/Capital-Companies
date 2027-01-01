@@ -7,7 +7,7 @@ import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { Join } from './door/Join.tsx';
 import { Landing } from './door/Landing.tsx';
 import { backFromGoogle } from './door/auth.ts';
-import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
+import { GOOGLE_FAILED, LINK_FAILED, LINK_MISMATCH } from './door/rules.ts';
 import { Changing } from './controls.tsx';
 import { Desk, weekLines } from './Desk.tsx';
 import { useDesktop, useKeys } from './desktop.ts';
@@ -16,11 +16,12 @@ import { MONTHS, gradeTone, rate, setExact } from './format.ts';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 import { equipNow, loadJobs, saveJobs } from './equip.ts';
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
+import { placeOf } from './notice.ts';
+import type { Place } from './notice.ts';
 import { Orders } from './Orders.tsx';
 import { remember } from './orders.ts';
 import { WithCompany } from './screens/Company.tsx';
 import { Fin } from './screens/Fin.tsx';
-import type { Jump } from './screens/Fin.tsx';
 import { Mkts } from './screens/Mkts.tsx';
 import { Me } from './screens/Me.tsx';
 import { Ops } from './screens/Ops.tsx';
@@ -42,7 +43,7 @@ const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE 
 export function App({ client, store, firstAccount, devAlways, straightIn = false }: { client: Client; store: Store; firstAccount: string; devAlways: boolean; straightIn?: boolean }) {
   const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]), sender = useMemo(() => createSender(store.send), [store]);
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [said, sayToast] = useState({ text: '' }), toast = said.text, [asked, setAsked] = useState<FundingWindow | null>(null), [at, setAt] = useState<Exclude<Jump, { fin: string }> | null>(null);
+  const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [said, sayToast] = useState({ text: '' }), toast = said.text, [asked, setAsked] = useState<FundingWindow | null>(null), [at, setAt] = useState<Place | null>(null);
   // The same words twice are two messages, and the second is shown as long as the first.
   const setToast = (text: string) => sayToast({ text });
   const setPrefs = (patch: Partial<Prefs>) => setAllPrefs((p) => { const next = { ...p, ...patch }; savePrefs(next); return next; });
@@ -53,7 +54,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
   useEffect(() => {
     const back = backFromGoogle(), account = firstAccount || (prefs.devIn && !back ? prefs.devAccount : '');
     enter(account || null, account ? ACCOUNT_GONE : back === 'ok' ? COOKIE_GONE : back ? GOOGLE_FAILED : '');
-    if (back === 'failed') setToast(LINK_FAILED); // seen only by somebody who is signed in
+    if (back === 'failed' || back === 'mismatch') setToast(back === 'failed' ? LINK_FAILED : LINK_MISMATCH); // seen only by somebody who is signed in
     const look = () => { if (!document.hidden) store.poke(); else void settings.flush(); }, leave = () => void settings.flush();
     document.addEventListener('visibilitychange', look); window.addEventListener('online', look); window.addEventListener('pagehide', leave);
     return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); window.removeEventListener('pagehide', leave); };
@@ -73,6 +74,8 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
     for (const { order, id, want } of ready) { ordered.current.add(order); settings.set(SETTINGS.machines(id), want); }
   }, [s]);
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
+
+  const go = (to: Place) => { setAt(to); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;
   const wide = useDesktop(); useKeys(wide);
@@ -113,11 +116,11 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       <Changing value={settings}><Acting value={acts}>
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
-          : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} openSite={(site) => { setAt({ site }); setTab('ops'); }} /></>
+          : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} open={(e) => go(placeOf(v, e))} openSite={(site) => go({ site })} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} product={at && 'product' in at ? at.product : null} />
           : tab === 'ops' ? <Ops v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} start={at && 'me' in at ? 'WEALTH' : undefined} openCompany={open} />}</WithCompany>
-          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} jump={(to) => { setAt(to); setTab('product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); }} />}
+          : <Fin v={v} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
       </Acting></Changing>
       {wide && !notice && <Desk s={s} v={v} brief={tab === 'brief'} cancel={store.cancel} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}

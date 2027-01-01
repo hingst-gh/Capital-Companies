@@ -28,7 +28,7 @@ describe('the recording', () => {
   it('holds no address of anybody, and an answer to every line it refers to', () => {
     for (const name of ['world', 'statements', 'previews']) expect(text(name).replaceAll('player@example.com', '')).not.toMatch(/[\w.+-]+@[\w-]+\.\w+|[0-9a-f]{8}-1111-/i);
     for (const key of Object.keys(recording.previews)) expect(kept(recording.previews, key), key).toBeDefined();
-    for (const c of recording.world.me.view.companies) if (c.listed) expect(recording.statements[c.id], c.name).toBeDefined();
+    for (const c of recording.world.me.view.companies) if (c.listed) expect(recording.statements[c.id], c.id).toBeDefined();
   });
 });
 

@@ -132,7 +132,7 @@ describe('a frozen company', () => {
   const FULL = {
     frozenSinceWeek: 102, findsReleased: 2,
     debtsReplaced: { total: 498_000_00, items: [{ kind: 'creditLine', amount: 98_000_00, rate: 0.071 }, { kind: 'bond', amount: 100_000_00, rate: 0.06 }, { kind: 'bond', amount: 100_000_00, rate: 0.06 }, { kind: 'takeoverLoan', amount: 200_000_00, rate: 0.065 }] },
-    govLoan: { balance: 498_000_00, rate: 0.064, firstPaymentWeek: 106, weeklyPayment: 3_100_00 }, paidWhileAway: { total: 1_500_00, lanes: 1_000_00, terminals: 0, tax: 500_00 },
+    govLoan: { balance: 498_000_00, rate: 0.064, firstPaymentWeek: 106, weeklyPayment: 3_100_00, graceWeeks: 4, profitShare: 0.25 }, paidWhileAway: { total: 1_500_00, lanes: 1_000_00, terminals: 0, tax: 500_00 },
     holdingsSold: { personal: sale(103_600_00, { kind: 'share', companyId: 'c2', name: 'Kestrel', units: 1_200_000, price: 24_60, proceeds: 29_520_00 }, { kind: 'bond', companyId: 'c3', name: 'Alder', units: 75_000_00, price: 98_77, proceeds: 74_080_00 }), company: sale(0) },
   };
   const CASH = { own: 516_200_00, company: 90_000_00 }, ids = (company: object) => frozenRows(readFrozen(company)!, 105, CASH, 10).map((r) => r.id);
@@ -173,7 +173,7 @@ describe('a frozen company', () => {
     expect(rows.map((r) => [r.id, r.value])).toEqual([['frozen', '3 weeks ago'], ['finds', '2'], ['debts', '$498,000'], ['loan', '$498,000'], ['interest', '$0'], ['paid', '$1,500'], ['sold', '$103,600'], ['cash', '$516,200']]);
     const note = Object.fromEntries(rows.map((r) => [r.id, r.note]));
     expect(note.debts).toBe('Credit line, 2 bonds and takeover loan. Your lenders were repaid in full.');
-    expect(note.loan).toBe('At 6.4% a year. Interest starts again when the company resumes. From week 106 you pay each week\'s interest plus part of your average weekly profit, about $3,100 to start.');
+    expect(note.loan).toBe('At 6.4% a year. Interest starts again when the company resumes, and nothing is due for the first 4 weeks. From week 106 you pay each week\'s interest plus 25% of your average weekly profit, about $3,100 to start.');
     expect(note.paid).toBe('Freight lanes $1,000 and taxes $500. The government paid them, and they are part of your loan.');
     expect(note.sold).toBe('2 holdings in other companies, bought by the government.');
     expect(note.cash).toBe('Your own cash, with that sale added.');
@@ -259,15 +259,16 @@ describe('a frozen company', () => {
     const own = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, paidFromPersonal: 98_000_00, ...company })!, 105, CASH, 10).find((r) => r.id === 'own')!.note;
     expect([{}, { entryTaxPaid: 0 }, { entryTaxPaid: 2_000_00 }].map(own)).toEqual(['', '', 'You also paid $2,000 of entry tax on it.']);
   });
-  it('tells the terms of the loan: the part of the profit and the weeks without a payment only if the server does, and never an end', () => {
+  it('tells the terms of the loan: the part of the profit and the weeks without a payment only if the server knows them, and never an end', () => {
     const note = (loan: object) => frozenRows(readFrozen({ frozen: true, ...FULL, govLoan: { ...FULL.govLoan, ...loan } })!, 105, CASH, 10).find((r) => r.id === 'loan')!.note;
     const start = 'At 6.4% a year. Interest starts again when the company resumes';
-    expect(note({})).toBe(`${start}. From week 106 you pay each week's interest plus part of your average weekly profit, about $3,100 to start.`);
-    expect(note({ graceWeeks: 4, profitShare: 0.25 })).toBe(`${start}, and nothing is due for the first 4 weeks. From week 106 you pay each week's interest plus 25% of your average weekly profit, about $3,100 to start.`);
-    expect(note({ profitShare: 0.125, weeklyPayment: null })).toBe(`${start}. From week 106 you pay each week's interest plus 12.5% of your average weekly profit.`);
-    expect(note({ graceWeeks: 4, firstPaymentWeek: null })).toContain('. After 4 weeks you pay each week\'s interest plus part of');
-    expect(note({ firstPaymentWeek: null })).toContain('. Some weeks later you pay each week\'s interest');
-    for (const x of [{}, { graceWeeks: 4, profitShare: 0.25 }]) expect(note(x)).not.toMatch(/a week from|until|payments|paid off|weeks? left/);
+    const unsaid = { graceWeeks: null, profitShare: null };
+    expect(note(unsaid)).toBe(`${start}. From week 106 you pay each week's interest plus part of your average weekly profit, about $3,100 to start.`);
+    expect(note({})).toBe(`${start}, and nothing is due for the first 4 weeks. From week 106 you pay each week's interest plus 25% of your average weekly profit, about $3,100 to start.`);
+    expect(note({ graceWeeks: null, profitShare: 0.125, weeklyPayment: null })).toBe(`${start}. From week 106 you pay each week's interest plus 12.5% of your average weekly profit.`);
+    expect(note({ firstPaymentWeek: null })).toContain('. After 4 weeks you pay each week\'s interest plus 25% of');
+    expect(note({ ...unsaid, firstPaymentWeek: null })).toContain('. Some weeks later you pay each week\'s interest');
+    for (const x of [{}, unsaid]) expect(note(x)).not.toMatch(/a week from|until|payments|paid off|weeks? left/);
   });
   it('speaks of a loan that only paid for what came later, and of old rates only when it took nothing else in', () => {
     const loan = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, ...company })!, 105, CASH, 10).find((r) => r.id === 'loan')!;
@@ -283,7 +284,7 @@ describe('a frozen company', () => {
     expect(rows.map((r) => r.id)).toEqual(['frozen', 'debts', 'own', 'loan', 'interest', 'paid', 'sold', 'cash', 'companyCash']);
     expect([of('frozen'), of('debts'), of('loan'), of('paid'), of('sold'), of('cash')].map((r) => r.value)).toEqual(['1 week ago', ...[c.debtsReplaced.total, loan.balance, c.paidWhileAway.total, c.holdingsSold.personal.total, me.founder.wealth.ownCash].map((x) => usd(x))]);
     expect([of('own').title, of('loan').title]).toEqual([`You paid ${usd(c.paidFromPersonal)} of your company's debts from your own cash.`, 'You owe a government loan for the rest.']);
-    expect(of('loan').note).toMatch(new RegExp(`From week ${s.tick + 5} you pay each week's interest plus .+ of your average weekly profit, about \\${usd(loan.weeklyPayment)} to start\\.$`));
+    expect(of('loan').note).toMatch(new RegExp(`From week ${s.tick + 5} you pay each week's interest plus 25% of your average weekly profit, about \\${usd(loan.weeklyPayment)} to start\\.$`));
     expect(of('debts').note).toMatch(/^Credit line, takeover loan, government tax loan, bond( and unpaid bond interest)?/);
     expect(of('companyCash')).toMatchObject({ value: '$0', note: 'Ports and airfields used it up.' });
     expect(readFrozen(c)!.sold.personal.items.map(soldNote).join()).toMatch(/shares at \$.*\$100,000 of bonds at \$\d+\.\d\d for each \$100/);

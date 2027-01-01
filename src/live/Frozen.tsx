@@ -1,7 +1,8 @@
 /** The notice of a company that was frozen while its player was away, and the line that stays on the Brief after it. Only the button ends a freeze. */
 import { useState } from 'react';
 import { sayError } from './client.ts';
-import { useNow, Wide } from './door/parts.tsx';
+import type { Client } from './client.ts';
+import { useInfo, useNow, Wide } from './door/parts.tsx';
 import { clean, rate, usd } from './format.ts';
 import { debtName, frozenBanner, frozenIntro, frozenRows, readFrozen, REJOIN_NOTE, soldNote } from './frozen.ts';
 import type { Frozen as Facts, Rejoining, Sale } from './frozen.ts';
@@ -21,11 +22,11 @@ export function useFrozen(v: PlayerView | null): { facts: Facts; open: boolean; 
   return facts && { facts, open: facts.mode !== 'old' && closed !== key, setOpen: (open) => { const now = open ? null : key; see(now); setClosed(now); } };
 }
 
-export function FrozenNotice({ v, s, store, facts, close }: { v: PlayerView; s: LiveState; store: Store; facts: Facts; close: () => void }) {
+export function FrozenNotice({ v, s, client, store, facts, close }: { v: PlayerView; s: LiveState; client: Client; store: Store; facts: Facts; close: () => void }) {
   const now = useNow() + s.offset, [list, setList] = useState<'debts' | 'sold' | null>(null), [busy, setBusy] = useState(false), [refusal, setRefusal] = useState('');
   /** What the button brought, until the view says it too. */
   const [answer, setAnswer] = useState<Rejoining | null>(null), f: Facts = { ...facts, rejoining: facts.rejoining ?? answer };
-  const rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash });
+  const rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash }, useInfo(client)?.freezeAfterDays ?? null);
   const rejoin = async (): Promise<void> => { setBusy(true); setRefusal(''); try { setAnswer(await store.rejoin()); } catch (e) { setRefusal(sayError(e)); } setBusy(false); };
   return (
     <>
@@ -33,7 +34,7 @@ export function FrozenNotice({ v, s, store, facts, close }: { v: PlayerView; s: 
         <div className="told"><b>Frozen</b><h1>Your company stands still.</h1><p>{/* The time stays on one line. */ frozenIntro(f, now).replace(/(\d+) ([hms])\b ?(?=\d)/g, '$1\u00a0$2\u00a0').replace(/(\d) ([hms])\b/g, '$1\u00a0$2')}</p></div>
         <h2>While you were away</h2>
         {rows.map((r) => {
-          const inside = <><span><b>{r.title}{r.opens && <Chev />}</b><small>{r.note}</small></span><em>{r.value}</em></>;
+          const inside = <><span><b>{r.title}{r.opens && <Chev />}</b>{r.note && <small>{r.note}</small>}</span><em>{r.value}</em></>;
           return r.opens ? <button key={r.id} className="fact" aria-haspopup="dialog" onClick={() => setList(r.opens!)}>{inside}</button> : <div key={r.id} className="fact">{inside}</div>;
         })}
       </main>

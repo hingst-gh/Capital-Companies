@@ -17,7 +17,7 @@ import { CreditWindow, SellSharesWindow, TaxWindow } from '../src/live/screens/m
 import { ShareOrder } from '../src/live/screens/tradeWindows.tsx';
 import type { LiveState } from '../src/live/store.ts';
 import type { Args, Catalog, Clock, OrderEffect, PlayerView, Sent } from '../src/live/types.ts';
-import { ActionWindow, Acting, Items, PayChoice, Window } from '../src/live/window.tsx';
+import { ActionWindow, Acting, Items, PayChoice, Window, refusedIn } from '../src/live/window.tsx';
 import type { Acts } from '../src/live/window.tsx';
 import { catalogOf } from '../src/server/catalog.ts';
 import { ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
@@ -132,9 +132,17 @@ describe('when an order counts', () => {
     for (const atOnce of [true, false]) {
       expect(gateOf(at(), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. It resumes when this week resolves.', note: '' });
       expect(gateOf(at(undefined, { frozenSinceWeek: 3 }), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. Rejoin the world to place orders.', note: '' });
-      expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, atOnce)).toEqual({ block: null, note: expect.stringMatching(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/) });
-      expect(gateOf(at({}), T - 3 * HOUR, atOnce).note).toBe('Your company is on its way back. What you order applies when it resumes.');
     }
+    expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, false)).toEqual({ block: null, note: expect.stringMatching(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/) });
+    expect(gateOf(at({}), T - 3 * HOUR, false).note).toBe('Your company is on its way back. What you order applies when it resumes.');
+    expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, true)).toEqual({ block: expect.stringMatching(/^Trading, Finish now and Source now start again when your company resumes, around .+\.$/), note: '' });
+    expect(gateOf(at({}), T - 3 * HOUR, true).block).toBe('Trading, Finish now and Source now start again when your company resumes.');
+  });
+  it('puts a refusal as frozen in the words that fit how things stand', () => {
+    const s = (company: object): LiveState => ({ ...state(), view: { ...v, me: { ...v.me, company: { ...v.me.company, ...company } } } as unknown as PlayerView }), no = new LiveError('frozen', 'x'), said = (company: object) => (refusedIn(s(company), no) as LiveError).message;
+    expect(said({ frozen: true, rejoining: { resumesAt: null } })).toBe('Trading, Finish now and Source now start again when your company resumes.');
+    expect(said({ frozen: true, frozenSinceWeek: 3 })).toBe('Your company is frozen. Rejoin the world to place orders.'); expect(said({ frozen: null })).toBe('Your company is frozen. Rejoin the world to place orders.');
+    const other = new LiveError('offline', 'Gone.'); expect(refusedIn(s({ frozen: true }), other)).toBe(other);
   });
   it('says the same when the server refuses an order as frozen', async () => {
     const client = createClient({ base: 'http://x', fetch: async () => new Response(JSON.stringify({ error: { code: 'frozen', message: 'The company is frozen' } }), { status: 409 }) });
@@ -283,6 +291,10 @@ describe('the window', () => {
     const s = state({ ordersCloseAt: new Date(Date.now() + HOUR).toISOString(), resolvesAt: new Date(Date.now() + 2 * HOUR).toISOString() }), ice = { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true } } } as unknown as PlayerView };
     const told = { ...ice, view: { ...ice.view, me: { ...ice.view.me, company: { ...ice.view.me.company, frozenSinceWeek: 3 } } } as unknown as PlayerView };
     for (const [now, why] of [[ice, 'It resumes when this week resolves.'], [told, 'Rejoin the world to place orders.']] as const) { const html = shown({ children: createElement(Items, { items: [{ label: 'You get', value: '$5' }] }) }, now); expect(html).toContain('You get'); expect(html).toContain(why); expect(confirmOf(html)).toContain('disabled'); }
+  });
+  it('sends an order for the week while the company is on its way back, and keeps what happens at once shut', () => {
+    const s = state({ ordersCloseAt: new Date(Date.now() + HOUR).toISOString(), resolvesAt: new Date(Date.now() + 2 * HOUR).toISOString() }), back = { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true, frozenSinceWeek: 3, rejoining: { resumesAt: null } } } } as unknown as PlayerView };
+    expect(confirmOf(shown({}, back))).not.toContain('disabled'); const trade = shown({ atOnce: true }, back); expect(confirmOf(trade)).toContain('disabled'); expect(trade).toContain('start again when your company resumes.');
   });
   it('asks for leave to borrow what cash does not cover', () => {
     const f = { cashShort: 500_00, creditAvailable: 800_00, canIssueBond: true }, pay = (agreed: number | null, funds = f) => ({ pay: payOf(funds, agreed), agree: () => {}, rate: 0.06 });

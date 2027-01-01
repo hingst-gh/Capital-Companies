@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { LiveError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
 import { joiningOf, joinPoll, joinRefusal, NAME_HINT, nameProblem, startFacts, stepAt, STEP_MS, STEPS, waitingIn } from '../src/live/door/join.ts';
-import { setExact } from '../src/live/format.ts';
+import { setExact, timeOfDay } from '../src/live/format.ts';
 import { FrozenBanner, useFrozen } from '../src/live/Frozen.tsx';
-import { freezeBlock, freezeMode, frozenBanner, frozenIntro, frozenRows, readFrozen, rejoinAnswer, soldNote } from '../src/live/frozen.ts';
+import { debtName, freezeBlock, freezeMode, FROZEN, FROZEN_OLD, frozenBanner, frozenIntro, frozenRefusal, frozenRows, readFrozen, rejoinAnswer, soldNote } from '../src/live/frozen.ts';
 import { createStore } from '../src/live/store.ts';
 import type { LiveState } from '../src/live/store.ts';
 import type { Clock, PlayerView } from '../src/live/types.ts';
@@ -132,7 +132,7 @@ describe('a frozen company', () => {
     govLoan: { balance: 498_000_00, rate: 0.064, firstPaymentWeek: 106, weeklyPayment: 3_100_00 }, paidWhileAway: { total: 1_500_00, lanes: 1_000_00, terminals: 0, tax: 500_00 },
     holdingsSold: { personal: sale(103_600_00, { kind: 'share', companyId: 'c2', name: 'Kestrel', units: 1_200_000, price: 24_60, proceeds: 29_520_00 }, { kind: 'bond', companyId: 'c3', name: 'Alder', units: 1, price: 1, proceeds: 74_080_00 }), company: sale(0) },
   };
-  const CASH = { own: 516_200_00, company: 90_000_00 }, ids = (company: object) => frozenRows(readFrozen(company)!, 105, CASH).map((r) => r.id);
+  const CASH = { own: 516_200_00, company: 90_000_00 }, ids = (company: object) => frozenRows(readFrozen(company)!, 105, CASH, 10).map((r) => r.id);
   it('is found in either shape, and only when there is one', () => {
     for (const c of [null, {}, { frozen: null }, { frozen: false, ...FULL }]) expect(readFrozen(c)).toBeNull();
     expect(readFrozen({ frozen: true, ...FULL })).toEqual(readFrozen({ frozen: FULL }));
@@ -144,7 +144,16 @@ describe('a frozen company', () => {
     for (const c of [{ frozen: { wakesInWeek: 105 } }, { frozen: true }, { frozen: true, rejoining: null }, { frozen: { frozenSinceWeek: null } }]) expect(freezeMode(c)).toBe('old');
     for (const c of [{ frozen: FULL }, { frozen: true, ...FULL }, { frozen: true, frozenSinceWeek: 102, rejoining: null }, { frozen: { wakesInWeek: 105, findsReleased: 0 } }]) expect(freezeMode(c)).toBe('frozen');
     for (const c of [{ frozen: true, rejoining: { resumesAt } }, { frozen: FULL, rejoining: { resumesAt: null } }, { frozen: { ...FULL, rejoining: { resumesAt } } }]) expect(freezeMode(c)).toBe('rejoining');
-    expect([{}, { frozen: true }, { frozen: FULL }, { frozen: FULL, rejoining: { resumesAt } }].map(freezeBlock)).toEqual([null, 'Your company is frozen. It resumes when this week resolves.', 'Your company is frozen. Rejoin the world to place orders.', null]);
+    expect([{}, { frozen: true }, { frozen: FULL }, { frozen: FULL, rejoining: { resumesAt } }].map((c) => freezeBlock(c, false, { now: T - H, offset: 0 }))).toEqual([null, 'Your company is frozen. It resumes when this week resolves.', 'Your company is frozen. Rejoin the world to place orders.', null]);
+  });
+  it('keeps what happens at once shut until the company resumes, and says when that is if it is known', () => {
+    const back = (resumesAt: unknown): object => ({ frozen: true, ...FULL, rejoining: { resumesAt } }), again = 'Trading, Finish now and Source now start again when your company resumes';
+    const times = { now: T - 2 * H, offset: H }, timed = `${again}, around ${timeOfDay(T - H, times.now)}.`; // this device is an hour behind
+    expect(freezeBlock(back(at(0)), true, times)).toBe(timed);
+    for (const time of [null, 'soon', at(-9 * H)]) expect(freezeBlock(back(time), true, times)).toBe(`${again}.`);
+    expect(freezeBlock(back(at(0)), false, times)).toBeNull();
+    for (const atOnce of [true, false]) expect([{}, { frozen: true }, { frozen: true, ...FULL }].map((c) => freezeBlock(c, atOnce, times))).toEqual([null, FROZEN_OLD, FROZEN]);
+    expect([back(at(0)), back(null), { frozen: true }, { frozen: true, ...FULL }, {}].map((c) => frozenRefusal(c, times))).toEqual([timed, `${again}.`, FROZEN_OLD, FROZEN, FROZEN]);
   });
   it('opens the notice only where the player can rejoin, and otherwise says in one line on the Brief when it resumes', () => {
     const s = { offset: 0 } as LiveState, drawn = (company: object): string => {
@@ -157,7 +166,7 @@ describe('a frozen company', () => {
     const back = drawn({ frozen: FULL, rejoining: { resumesAt: null } }); expect(back).toContain('Resuming when this week is published.'); expect(back).not.toContain('REJOIN');
   });
   it('shows every row there is something to say about', () => {
-    const rows = frozenRows(readFrozen({ frozen: true, ...FULL })!, 105, CASH);
+    const rows = frozenRows(readFrozen({ frozen: true, ...FULL })!, 105, CASH, 10);
     expect(rows.map((r) => [r.id, r.value])).toEqual([['frozen', '3 weeks ago'], ['finds', '2'], ['debts', '$498,000'], ['loan', '$498,000'], ['interest', '$0'], ['paid', '$1,500'], ['sold', '$103,600'], ['cash', '$516,200']]);
     const note = Object.fromEntries(rows.map((r) => [r.id, r.note]));
     expect(note.debts).toBe('Credit line, 2 bonds and takeover loan. Your lenders were repaid in full.');
@@ -167,11 +176,22 @@ describe('a frozen company', () => {
     expect(note.cash).toBe('Your own cash, with that sale added.');
     expect(rows.filter((r) => r.opens).map((r) => r.opens)).toEqual(['debts', 'sold']);
   });
+  it('says how long one is away before a freeze, and nothing of it when that is not known', () => {
+    const first = (days: number | null) => frozenRows(readFrozen({ frozen: true, ...FULL })!, 105, CASH, days)[0].note;
+    expect([10, 1, 14, null].map(first)).toEqual(['You had been away for 10 days.', 'You had been away for 1 day.', 'You had been away for 14 days.', '']);
+  });
+  it('names a coupon that was not paid, without a rate', () => {
+    const owed = { kind: 'bondInterest', amount: 2_000_00, rate: 0 }, bond = { kind: 'bond', amount: 100_000_00, rate: 0.06 }, of = (...items: object[]) => readFrozen({ frozen: { wakesInWeek: 106 }, frozenSinceWeek: 102, debtsReplaced: sale(102_000_00, ...items) })!;
+    expect(of(bond, owed).debts.items).toEqual([bond, { ...owed, rate: null }]); expect(debtName('bondInterest')).toBe('Unpaid bond interest');
+    const note = (...items: object[]) => frozenRows(of(...items), 105, CASH, 10).find((r) => r.id === 'debts')!.note;
+    expect(note(bond, owed)).toBe('Bond and unpaid bond interest. Your lenders were repaid in full.');
+    expect(note(bond, bond, owed, owed)).toBe('2 bonds and unpaid bond interest. Your lenders were repaid in full.');
+  });
   it('leaves out what is absent or nothing', () => {
     expect(ids({ frozen: { wakesInWeek: 105 } })).toEqual(['cash']); // an older server
     expect(ids({ frozen: true, ...FULL, findsReleased: 0, debtsReplaced: sale(0), govLoan: null, paidWhileAway: { total: 0 } })).toEqual(['frozen', 'sold', 'cash']);
     expect(ids({ frozen: true, holdingsSold: { personal: sale(0), company: sale(5_00, { kind: 'share', name: 'K', proceeds: 5_00 }) } })).toEqual(['sold', 'cash', 'companyCash']);
-    expect(frozenRows(readFrozen({ frozen: true })!, 105, CASH)[0].note).toBe('Your own cash.');
+    expect(frozenRows(readFrozen({ frozen: true })!, 105, CASH, 10)[0].note).toBe('Your own cash.');
   });
   it('says what was sold', () => {
     const [share, bond] = readFrozen({ frozen: true, ...FULL })!.sold.personal.items;

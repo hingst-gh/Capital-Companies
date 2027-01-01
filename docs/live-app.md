@@ -92,25 +92,29 @@ fingerprints, Chromium has a virtual device (`WebAuthn.addVirtualAuthenticator` 
 
 **Naming the company** (`door/Join.tsx`, its rules and words in `door/join.ts`). An account without a company gets this page. The back button signs out.
 It checks only the length of the name; the server judges the rest. Signed in as a test account it also has a button for `POST /dev/claim`.
-The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes. Nothing reads `freezeAfterDays` yet.
+The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. If that does not come, the page shows dashes.
 
 **The wait** (`door/SettingUp.tsx`). While a week is resolved, `POST /join` answers `{ waiting: true, name, opensAt }`, and `GET /me` then
 `{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
 four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
-The page does not show `opensAt` yet, so nothing on it says how long the wait is, or that a week is held.
+The page does not show `opensAt`, on purpose: the owner wants the setup messages and nothing else. To see the wait, stop the server, set a week
+to held (`update game.ticks set status = 'held' where number = ...`) and start it again; afterwards run `npm run tick -- --now` the same way.
 
 **A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
 
 - `old`: `company.frozen` is set, but without any of the details below. That is today's server: it has no `/rejoin` and resumes the company with the next week
   once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
 - `frozen`: at least one detail is there. The server has to send the details and `/rejoin` in the same release, as the details bring up the button.
-- `rejoining`: the player has pressed it.
+- `rejoining`: the player has pressed it. Orders that wait for the week are taken. Share and bond trades, Finish now and Source now are refused with the
+  code `frozen` until the company resumes, so their buttons stay off and say so. `freezeBlock(company, atOnce, times)` decides both, and `frozenRefusal`
+  has the words for such a refusal.
 
 In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
 session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
 `company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
-left out.
+left out. An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate. How long one is away before a freeze is
+`freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
 `tests/liveJoin.test.ts` covers all of it. `tests/join.test.ts` runs the store against the server through a wait. **Waiting on the server:** `/rejoin` and the
 details of a freeze. Until then a freeze is of the `old` kind.

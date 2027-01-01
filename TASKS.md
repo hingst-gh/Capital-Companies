@@ -513,3 +513,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Source Now leaves orders under 2% of a week's need to the tick (`K.sourceNowMinShare`), and buys whole machines only when cash or the share limit cuts an order
 - [x] Build sheet orders a new building's normal machines unless told not to (app only; the engine still starts a building at none)
 - [x] Source Now's result warns when the inputs cost more than the going price; the CFO's "Buying cut" title keeps its amount on a phone
+- [x] Build preview for a good nobody makes yet: lasting return at the price an entrant will set, and the return while sole maker beside it; week-0 open-field check matches week 1

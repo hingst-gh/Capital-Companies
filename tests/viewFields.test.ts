@@ -579,10 +579,10 @@ describe('what is ours alone', () => {
     }
   });
   it('nor is what a freeze did to a company, while it stands still or in its first week back', () => {
-    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), run = ann.founder!.run, gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan', 'paidFromPersonal', 'entryTaxPaid'];
+    const w = pair(), ann = byName(w, 'Ann'), ben = byName(w, 'Ben'), run = ann.founder!.run, gone = ['frozen', 'rejoining', 'frozenSinceWeek', 'resumesInWeek', 'findsReleased', 'debtsReplaced', 'paidWhileAway', 'holdingsSold', 'govLoan', 'paidFromCompany', 'paidFromPersonal', 'entryTaxPaid'];
     // Ann's own cash pays a part of the debts, and tax on it, which the rules do not ask for now.
-    const taxed = K.freezeInjectionPaysEntryTax; Object.assign(K, { freezeInjectionPaysEntryTax: true });
-    onTestFinished(() => { Object.assign(K, { freezeInjectionPaysEntryTax: taxed }); });
+    const { freezeInjectionPaysEntryTax, freezeKeepsCompanyWeeks } = K; Object.assign(K, { freezeInjectionPaysEntryTax: true, freezeKeepsCompanyWeeks: 1e9 });
+    onTestFinished(() => { Object.assign(K, { freezeInjectionPaysEntryTax, freezeKeepsCompanyWeeks }); });
     ann.founder!.skills = { workforce: 10, footprint: 10, vertical: 10 }; run.putIn = 5_000_000_00; run.freeIn = 0; ann.personal.cash = 1_500_000_00;
     const check = (details: boolean) => {
       const { me: his, ...rest } = playerView(ben), { me: hers, ...same } = playerView(ann), seen = names([rest, companyStatements(E.worldOf(w), ben, E.keyOf(ann))]);

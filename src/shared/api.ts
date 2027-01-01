@@ -24,7 +24,7 @@ export type PastStatements = ReturnType<typeof pastStatements>;
 /** The asker's own part of the view. */
 export type OwnView = PlayerView['me'];
 /** What happened to the asker's company while they were away. These fields of `company` are there only in that time and in the first week back. */
-export type AbsenceView = Required<Pick<OwnView['company'], 'frozenSinceWeek' | 'resumesInWeek' | 'findsReleased' | 'debtsReplaced' | 'paidFromPersonal' | 'paidWhileAway' | 'holdingsSold' | 'govLoan'>> & Pick<OwnView['company'], 'entryTaxPaid'>;
+export type AbsenceView = Required<Pick<OwnView['company'], 'frozenSinceWeek' | 'resumesInWeek' | 'findsReleased' | 'debtsReplaced' | 'paidFromCompany' | 'paidFromPersonal' | 'paidWhileAway' | 'holdingsSold' | 'govLoan'>> & Pick<OwnView['company'], 'entryTaxPaid'>;
 /** What was sold of each product in the last closed month, and by whom. */
 export type MarketView = PlayerView['market'];
 

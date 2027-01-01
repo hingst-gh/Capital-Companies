@@ -13,6 +13,13 @@ export async function lockWorld(q: Queryable, worldId: number): Promise<void> {
   await q.query('select pg_advisory_xact_lock($1::int, $2::int)', [WORLD_LOCK, worldId]);
 }
 
+/** The first number of the advisory lock that lets people ask for a name one by one. The tick job never takes it, so nobody waits for a week here. */
+const NAMES_LOCK = 4203;
+/** Takes the lock on the names of a world until the transaction ends. Whoever needs the world's lock too takes that first. */
+export async function lockNames(q: Queryable, worldId: number): Promise<void> {
+  await q.query('select pg_advisory_xact_lock($1::int, $2::int)', [NAMES_LOCK, worldId]);
+}
+
 /** The first week that is not published, or undefined in a world without a timetable. */
 export async function currentTick(q: Queryable, worldId: number): Promise<TickRow | undefined> {
   return (await q.query<TickRow>(

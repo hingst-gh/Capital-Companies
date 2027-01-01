@@ -4,7 +4,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { createAccount, founderOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
+import { createAccount, founderOf, joinStateOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
 import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
@@ -15,13 +15,15 @@ import { cloneWorld, companyById, runningOf } from '../../engine/realm.ts';
 import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
-import { claimCompany, joinAccount } from '../join.ts';
+import { claimCompany, joinAccount, nameReserved, opensAt } from '../join.ts';
 import { resolveHandles } from '../orders/handles.ts';
 import { heldTo } from '../orders/settings.ts';
 import type { Held } from '../orders/settings.ts';
 import { orderType, ORDER_TYPES, readArgs } from '../orders/registry.ts';
 import type { Registry } from '../orders/registry.ts';
 import { tradeNow } from '../orders/trade.ts';
+import { AWAY_TICKS } from '../tick/absence.ts';
+import { WEEK_MS } from '../tick/run.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
 import { companyStatements } from '../views/index.ts';
 import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
@@ -77,13 +79,21 @@ export interface InfoAnswer {
   baseRate: number | null;
   /** Companies in business, those of computer players too. Frozen ones are not counted. */ companies: number;
   /** `remember`: whether staying signed in on a device can be chosen. */ signIn: { methods: (Method | 'dev')[]; remember: boolean };
+  /** In cents. `ownCash`: what a founder has to begin with. `forCourses`: the part of it that does not go into the company, and is there for courses. */
+  start: { ownCash: number; forCourses: number };
+  /** After how many days without its player a company is frozen. */ freezeAfterDays: number;
   /** Changes when the catalog or the shape of the game does. */ version: string | null;
 }
 /** `google`: whether a Google account is linked. `passkeys`: how many devices have fingerprint or face sign-in. */
 export interface AccountAnswer { email: string | null; joinedAt: string; google: boolean; passkeys: number }
 export interface PasskeysAnswer { passkeys: PasskeyRow[] }
 /** `week`: the first week the company takes part in. */
-export interface JoinAnswer { companyId: string; name: string; week: number }
+export interface JoinOpened { waiting?: undefined; companyId: string; name: string; week: number }
+/** The company is founded when the week is published. `opensAt`: when that is, as `resolvesAt` of the clock; null while a week is held. */
+export interface JoinWaiting { waiting: true; name: string; opensAt: string | null }
+export type JoinAnswer = JoinOpened | JoinWaiting;
+/** The answer of `GET /me` to somebody who waits for their company. Anybody else without one gets the refusal `no_company`. */
+export interface MeWaiting { joining: { name: string; opensAt: string | null } }
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
@@ -182,7 +192,11 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   app.get('/me', signedIn('read'), async (c) => {
     const { accountId, companyId } = c.get('asker'), mine = companyId === null ? null : await page(companyId);
     await noteSeen(accountId, mine?.tick);
-    if (!mine) throw noCompany();
+    if (!mine) {
+      const { waiting } = await joinStateOf(db, accountId);
+      if (companyId !== null || waiting === null) throw noCompany();
+      return c.json<MeWaiting>({ joining: { name: waiting, opensAt: iso(opensAt(await week())) } });
+    }
     return sendPage(c, mine, ASK_EVERY_TIME);
   });
 
@@ -200,6 +214,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     c.header('cache-control', `public, max-age=${INFO_SECONDS}`);
     return c.json<InfoAnswer>({
       clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: s ? runningOf(s).length : 0,
+      start: { ownCash: K.startingPersonalCash, forCourses: K.startingPersonalCash - K.startingInjection }, freezeAfterDays: (AWAY_TICKS * WEEK_MS) / 86_400_000,
       signIn: { methods, remember: !!signIn }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
     });
   });
@@ -347,14 +362,15 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return c.json<AccountAnswer>({ ...own, joinedAt: own.joinedAt.toISOString() });
   });
 
-  /** Founds a company for an account that has none. Not an order: it happens at once, between two weeks. */
+  /** Founds a company for an account that has none. Not an order: it happens at once, or while a week is resolved, when that is published. */
   app.post('/join', signedIn('join'), limitBody, async (c) => {
     const { name } = await sentObject(c, 'Send an object with "name"');
     await week(); // a world without a timetable has not started
     const r = await joinAccount(db, worldId, c.get('asker').accountId, name, now);
+    if (r.ok && r.waiting) return c.json<JoinAnswer>({ waiting: true, name: r.name, opensAt: iso(r.opensAt) });
     if (r.ok) return c.json<JoinAnswer>({ companyId: r.companyId, name: r.name, week: r.week });
     if (r.cause !== undefined) log('join', r.cause);
-    throw new ApiError(r.code, r.error, r.reopensAt === undefined ? {} : { reopensAt: iso(r.reopensAt) });
+    throw new ApiError(r.code, r.error);
   });
 
   app.post('/orders', signedIn('order'), limitBody, async (c) => {
@@ -363,6 +379,8 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     if (only !== undefined && !Number.isSafeInteger(only)) throw new ApiError('bad_request', '"week" is the number of a week');
     const order = { ...(await player(c)), clientId, type: name, args, week: only as number | undefined };
     await noteSeen(c.get('asker').accountId);
+    const called = name === 'renameCompany' ? (args as { name?: unknown } | null)?.name : undefined;
+    if (typeof called === 'string' && await nameReserved(db, worldId, called)) throw new ApiError('name_taken', 'Another company already has this name');
 
     if (orderType(name, registry)?.when === 'immediate') {
       count(c.get('asker').accountId, 'trade');

@@ -30,7 +30,7 @@ export interface NewOrder {
 /** Why an order was not taken, in a word that never changes. */
 export type RefusalCode =
   | 'unknown_order' | 'bad_client_id' | 'bad_arguments' | 'order_too_long' | 'client_id_taken' | 'not_your_company' | 'too_many_waiting' | 'week_closed'
-  | 'joining_paused' | 'order_not_found' | 'order_settled' | 'market_paused' | 'order_refused' | 'order_failed';
+  | 'order_not_found' | 'order_settled' | 'market_paused' | 'order_refused' | 'order_failed';
 export interface Refusal {
   ok: false; code: RefusalCode;
   /** The same as a sentence for the player. */

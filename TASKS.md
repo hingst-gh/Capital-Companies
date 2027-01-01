@@ -451,6 +451,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] `joinWorld` and `newWorld` (`src/engine/world.ts`) give everybody the same start; `tests/manyHumans.test.ts` plays three people for 200 weeks with every feature on, through the database and the tick job too
   - [ ] Top-level shape of the state: the first player's company is still the world's root
   - [x] `POST /join`: a signed-in person founds a company at once, between two weeks (`src/server/join.ts`, `tests/join.test.ts`); a complete wipe ties the account to the new founder, limited by the accounts table
+  - [x] Joining never pauses: from the cutoff until the week is published, and while one is held, the request and its name wait on the account (`009_waiting_joins.sql`) and the tick job founds the company with the new week
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
@@ -490,7 +491,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
-- [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
+- [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
+- [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
+- [ ] From the server: `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)

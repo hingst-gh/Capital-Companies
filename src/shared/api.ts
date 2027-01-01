@@ -3,7 +3,7 @@
  * so that importing it brings no code of the engine or the server into the browser. A test sees to that.
  */
 import type { Catalog } from '../server/catalog.ts';
-import type { AccountAnswer, ClockAnswer, InfoAnswer, JoinAnswer, OrderAnswer, OrderRow, OrdersAnswer, PasskeysAnswer, WouldRefuse } from '../server/http/app.ts';
+import type { AccountAnswer, ClockAnswer, InfoAnswer, JoinAnswer, JoinOpened, JoinWaiting, MeWaiting, OrderAnswer, OrderRow, OrdersAnswer, PasskeysAnswer, WouldRefuse } from '../server/http/app.ts';
 import type { ErrorCode } from '../server/http/errors.ts';
 import type { MePage } from '../server/http/me.ts';
 import type { PasskeyRow } from '../server/http/passkeys.ts';
@@ -13,7 +13,7 @@ import type { Held, SettingValue } from '../server/orders/settings.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
 import type { companyStatements, PlayerView } from '../server/views/index.ts';
 
-export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
+export type { AccountAnswer, Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, JoinOpened, JoinWaiting, MePage, MeWaiting, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PasskeyRow, PasskeysAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
 
 /** One company in the list everyone sees. */
 export type CompanySummary = PlayerView['companies'][number];

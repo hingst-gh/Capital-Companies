@@ -90,6 +90,15 @@ brings along, all MIT: @better-auth/core, drizzle-adapter, kysely-adapter, memor
 @standard-schema/spec, defu, jose, nanostores, rou3, set-cookie-parser and zod. Their license texts are in `node_modules/` after
 `npm install`; a copy of the server given to anyone must keep these notices.
 
+### SimpleWebAuthn: @simplewebauthn/server 14.2.1 (MIT)
+
+Copyright (c) 2020 Matthew Miller. Checks fingerprint and face sign-in in `src/server/http/passkeys.ts`, with the packages it brings along:
+@hexagon/base64 (MIT, Copyright (c) 2021-2022 Hexagon), @levischuck/tiny-cbor (MIT, Copyright (c) 2025 Levi), @peculiar/x509,
+@peculiar/utils, the @peculiar/asn1 packages, pvtsutils and pvutils (MIT, Copyright (c) Peculiar Ventures), tsyringe (MIT) and tslib (0BSD)
+(both Copyright (c) Microsoft Corporation), asn1js (BSD-3-Clause, Copyright (c) 2014 GMO GlobalSign, 2015-2022 Peculiar Ventures) and
+reflect-metadata (Apache-2.0, Microsoft Corporation). Their license texts are in `node_modules/` after `npm install`; a copy of the server
+given to anyone must keep these notices.
+
 ### Kysely: kysely 0.29.10 (MIT)
 
 Copyright (c) 2022 Sami Koskimäki. Connects Better Auth to the database in `src/db/client.ts`. Its license text is in `node_modules/`

@@ -43,8 +43,8 @@ export function Kpi({ label, value, sub, tone }: { label: string; value: string;
 }
 export function Sec({ title, right }: { title: string; right?: ReactNode }) { return <div className="sec"><h2>{title}</h2>{typeof right === 'string' ? <span>{right}</span> : right}</div>; }
 export function Setting({ label, note, children }: { label: ReactNode; note?: ReactNode; children?: ReactNode }) { return <div className="set"><span><b>{label}</b>{note !== undefined && <small>{note}</small>}</span>{children}</div>; }
-export function Choice<T extends string>({ label, value, set, options }: { label: string; value: T; set: (v: T) => void; options: [T, string][] }) {
-  return <div className="seg" role="radiogroup" aria-label={label}>{options.map(([v, text]) => <button key={v} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => set(v)}>{text}</button>)}</div>;
+export function Choice<T extends string>({ label, value, set, options, off }: { label: string; value: T; set: (v: T) => void; options: [T, string][]; /** None can be chosen now. */ off?: boolean }) {
+  return <div className="seg" role="radiogroup" aria-label={label}>{options.map(([v, text]) => <button key={v} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} disabled={off} onClick={() => set(v)}>{text}</button>)}</div>;
 }
 
 // --- statements -----------------------------------------------------------------------------

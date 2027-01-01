@@ -84,7 +84,7 @@ describe('signing in', () => {
     expect(code(await ask('GET', '/me', { cookie }))).toEqual([409, 'no_company']);
     expect((await ask('GET', '/clock', { cookie })).status).toBe(200);
     const own = await ask('GET', '/account', { cookie });
-    expect(own.body).toEqual({ email: ANN, joinedAt: expect.stringMatching(/^\d{4}-.*Z$/) });
+    expect(own.body).toEqual({ email: ANN, joinedAt: expect.stringMatching(/^\d{4}-.*Z$/), google: false, passkeys: 0 });
 
     await givesCompany(ANN);
     const me = await ask('GET', '/me', { cookie });

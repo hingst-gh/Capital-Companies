@@ -12,7 +12,7 @@ const PAD = { margin: '0 -12px', padding: '10px 12px 4px' };
 
 export function Orders({ s, v, cancel, onClose }: { s: LiveState; v: PlayerView; cancel: (id: number) => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState<number | null>(null), [said, setSaid] = useState<{ id: number; text: string } | null>(null);
-  const waiting = s.orders.filter((o) => o.status === 'queued'), past = s.orders.filter((o) => o.status !== 'queued').slice(-PAST).reverse(), week = s.clock!.week;
+  const waiting = s.orders.filter((o) => o.status === 'queued'), past = s.orders.filter((o) => o.status !== 'queued' && o.status !== 'replaced').slice(-PAST).reverse(), week = s.clock!.week;
   const text = (id: number, name: string): string => orderText(name, s.orders.find((o) => o.id === id)?.args ?? {}, v);
   const back = async (id: number) => { setBusy(id); setSaid(null); try { await cancel(id); } catch (e) { setSaid({ id, text: sayError(e) }); } setBusy(null); };
   return (

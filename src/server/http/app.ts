@@ -2,11 +2,13 @@
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
 import { createAccount, founderOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
 import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
+import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
 import { cloneWorld, companyById, runningOf } from '../../engine/realm.ts';
@@ -20,16 +22,19 @@ import type { Registry } from '../orders/registry.ts';
 import { tradeNow } from '../orders/trade.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
 import { companyStatements } from '../views/index.ts';
-import { DEV_HEADER, UUID } from './auth.ts';
+import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
 import { ApiError, STATUS } from './errors.ts';
+import { GOOGLE_MINUTES } from './google.ts';
 import { LIMITS, rateLimiter } from './limits.ts';
 import type { Kind, Limits } from './limits.ts';
 import { mePages, pageOf } from './me.ts';
 import type { Page } from './me.ts';
+import { PASSKEY_MINUTES } from './passkeys.ts';
+import type { PasskeyRow } from './passkeys.ts';
 import { reader } from './reader.ts';
-import { normalEmail } from './signIn.ts';
-import type { SignIn } from './signIn.ts';
+import { discreet, normalEmail } from './signIn.ts';
+import type { Method, SignIn } from './signIn.ts';
 
 /** The largest body taken, in bytes. */
 export const MAX_BODY = 16 * 1024;
@@ -69,13 +74,18 @@ export interface InfoAnswer {
   /** The date in the game. */ date: { month: number; year: number } | null;
   baseRate: number | null;
   /** Companies in business, those of computer players too. Frozen ones are not counted. */ companies: number;
-  /** `remember`: whether staying signed in on a device can be chosen. */ signIn: { methods: ('email' | 'dev')[]; remember: boolean };
+  /** `remember`: whether staying signed in on a device can be chosen. */ signIn: { methods: (Method | 'dev')[]; remember: boolean };
   /** Changes when the catalog or the shape of the game does. */ version: string | null;
 }
+/** `google`: whether a Google account is linked. `passkeys`: how many devices have fingerprint or face sign-in. */
+export interface AccountAnswer { email: string | null; joinedAt: string; google: boolean; passkeys: number }
+export interface PasskeysAnswer { passkeys: PasskeyRow[] }
 /** `week`: the first week the company takes part in. */
 export interface JoinAnswer { companyId: string; name: string; week: number }
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
+/** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
+const TICKET = { google: '__Secure-capital.google', passkey: '__Secure-capital.passkey' } as const;
 const iso = (d: Date | null): string | null => d && d.toISOString();
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
@@ -179,6 +189,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   const catalogPage = async (): Promise<Page> => (catalog ??= pageOf(catalogOf((await worlds.world()).state)));
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
 
+  const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : ['email', ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {
     count(addressOf(c), 'signedOut');
@@ -187,7 +198,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     c.header('cache-control', `public, max-age=${INFO_SECONDS}`);
     return c.json<InfoAnswer>({
       clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: s ? runningOf(s).length : 0,
-      signIn: { methods: [development ? 'dev' : 'email'], remember: false }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
+      signIn: { methods, remember: !!signIn }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
     });
   });
 
@@ -232,19 +243,93 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       if (email === null) throw new ApiError('bad_email', 'This is not an email address');
       return email;
     };
+    /** Staying signed in is the default, as it was before there was a choice. */
+    const rememberIn = (sent: unknown = true): boolean => {
+      if (typeof sent !== 'boolean') throw new ApiError('bad_request', '"remember" is true or false');
+      return sent;
+    };
+    const giveTicket = (c: Ctx, name: string, ticket: string, minutes: number): void => setCookie(c, name, ticket, { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: minutes * 60 });
     app.post('/sign-in/code', anyone, limitBody, async (c) => {
       const { email } = await sentObject(c, 'Send an object with "email"');
       await signIn.requestCode(emailIn(email), addressOf(c), time());
       return c.json({ sent: true });
     });
     app.post('/sign-in', anyone, limitBody, async (c) => {
-      const { email, code, keep = 'cookie' } = await sentObject(c, 'Send an object with "email" and "code"');
+      const { email, code, keep = 'cookie', remember } = await sentObject(c, 'Send an object with "email" and "code"');
       if (typeof code !== 'string' || (keep !== 'cookie' && keep !== 'token')) throw new ApiError('bad_request', '"code" is text, and "keep" is "cookie" or "token"');
-      const { token, cookies } = await signIn.verify(emailIn(email), code.replace(/\s/g, '').slice(0, 20), addressOf(c), time());
+      const { token, cookies } = await signIn.verify(emailIn(email), code.replace(/\s/g, '').slice(0, 20), rememberIn(remember), addressOf(c), time());
       if (keep === 'token') return c.json({ signedIn: true, token }); // for an app; a browser's scripts never see it
       setCookies(c, cookies);
       return c.json({ signedIn: true });
     });
+
+    const { google, passkeys, limit } = signIn;
+    if (google) {
+      /** Both routes are opened as pages, so whatever happens leads to a page: Google's, or the game's, which is told no more than how it went. */
+      const back = (c: Ctx, how: 'ok' | 'failed'): Response => c.redirect(`${allowedOrigin}/?signin=${how}`);
+      const orBack = (work: (c: Ctx) => Promise<Response>) => async (c: Ctx): Promise<Response> => {
+        try { count(addressOf(c), 'signedOut'); return await discreet(() => work(c)); } catch (e) {
+          if (!(e instanceof ApiError)) log('sign-in with Google', e);
+          return back(c, 'failed');
+        }
+      };
+      app.get('/sign-in/google/start', orBack(async (c) => {
+        await limit('googleStarts', addressOf(c), time());
+        const { location, ticket } = await google.start(!['0', 'false'].includes(c.req.query('remember') ?? ''), time());
+        giveTicket(c, TICKET.google, ticket, GOOGLE_MINUTES);
+        return c.redirect(location);
+      }));
+      app.get(GOOGLE_CALLBACK, orBack(async (c) => {
+        const ticket = getCookie(c, TICKET.google);
+        giveTicket(c, TICKET.google, '', 0);
+        await limit('googleReturns', addressOf(c), time());
+        const { sub, email, remember } = await google.finish(ticket, { code: c.req.query('code'), state: c.req.query('state') }, time());
+        setCookies(c, (await signIn.open(await accountForGoogle(db, sub, email), remember)).cookies);
+        return back(c, 'ok');
+      }));
+    }
+    /** Always allowed: the emailed code remains as a way in. Also there when Google sign-in has been turned off since. */
+    app.delete('/account/google', signedIn('order'), async (c) => { await unlinkGoogle(db, c.get('asker').accountId); return c.json({ google: false }); });
+
+    if (passkeys) {
+      const responseIn = (sent: unknown): object => {
+        if (typeof sent !== 'object' || sent === null) throw new ApiError('bad_request', '"response" is what the browser gave');
+        return sent;
+      };
+      const self = (c: Ctx): { accountId: string; session: string } => { const { accountId, session } = c.get('asker'); return { accountId, session: session! }; };
+      app.post('/sign-in/passkey/start', anyone, async (c) => {
+        await limit('passkeyStarts', addressOf(c), time());
+        const { options, ticket } = await passkeys.signInStart(time());
+        giveTicket(c, TICKET.passkey, ticket, PASSKEY_MINUTES);
+        return c.json(options);
+      });
+      app.post('/sign-in/passkey/finish', anyone, limitBody, async (c) => {
+        const { response, remember } = await sentObject(c, 'Send an object with "response"'), sent = responseIn(response), stay = rememberIn(remember);
+        await limit('passkeyTries', addressOf(c), time());
+        const accountId = await passkeys.signInFinish(getCookie(c, TICKET.passkey), sent, time());
+        await createAccount(db, accountId);
+        giveTicket(c, TICKET.passkey, '', 0);
+        setCookies(c, (await signIn.open(accountId, stay)).cookies);
+        return c.json({ signedIn: true });
+      });
+      app.post('/passkeys/register/start', signedIn('order'), async (c) => {
+        const who = self(c), own = await ownAccount(db, who.accountId);
+        if (!own?.email) throw new ApiError('not_signed_in', 'Sign in first');
+        return c.json(await passkeys.registerStart({ ...who, email: own.email }, time()));
+      });
+      app.post('/passkeys/register/finish', signedIn('order'), limitBody, async (c) => {
+        const { response } = await sentObject(c, 'Send an object with "response"');
+        return c.json(await passkeys.registerFinish(self(c), responseIn(response), time()));
+      });
+      app.get('/passkeys', signedIn('read'), async (c) => c.json<PasskeysAnswer>({ passkeys: await passkeys.list(self(c).accountId) }));
+      app.delete('/passkeys/:id', signedIn('order'), async (c) => {
+        const id = c.req.param('id');
+        if (!UUID.test(id)) throw new ApiError('not_found', 'You have no such device');
+        await passkeys.remove(self(c).accountId, id);
+        return c.json({ removed: true });
+      });
+    }
+
     app.post('/sign-out', anyone, async (c) => { setCookies(c, await signIn.signOut(c.req.raw)); return c.json({ signedIn: false }); });
     app.post('/sign-out/everywhere', signedIn('order'), async (c) => {
       c.header('Set-Cookie', undefined); // a renewed cookie would come before the one that removes it
@@ -253,11 +338,11 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     });
   }
 
-  /** The one route that shows an email address: the asker's own. */
+  /** Shows the asker's own email address. The only other route that does is the one for adding a passkey, as the device lists those by it. */
   app.get('/account', signedIn('read'), async (c) => {
     const own = await ownAccount(db, c.get('asker').accountId);
     if (!own) throw new ApiError('not_signed_in', 'Sign in first');
-    return c.json({ email: own.email, joinedAt: iso(own.joinedAt) });
+    return c.json<AccountAnswer>({ ...own, joinedAt: own.joinedAt.toISOString() });
   });
 
   /** Founds a company for an account that has none. Not an order: it happens at once, between two weeks. */

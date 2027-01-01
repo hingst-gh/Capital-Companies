@@ -48,14 +48,51 @@ The pages show only what the server offers. `GET /info`, asked without signing i
 { clock, date: { month, year }, baseRate: 0.0425, companies: 41, signIn: { methods: ["email", "google", "passkey"], remember: true } }
 ```
 
-where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it, with `methods` `["email"]` or, on a
-development server, `["dev"]`, and `remember` false. **Waiting on the server:**
+where `clock` is what `GET /clock` gives. What is missing is left out of the page. The server gives all of it. `methods` has `google` when its two
+settings are there, and `passkey` unless the game's address is a bare number; on a development server it is `["dev"]`, and `remember` is false.
 
-- `remember` in the body of `POST /sign-in` is sent already and ignored: every session lasts 30 days. Until `signIn.remember` is true, the line under
-  "Stay signed in" says that one stays signed in either way. The choice counts from the next sign-in, as no route changes a running session.
-- Fingerprint or face sign-in and Google. They stay hidden until `methods` lists them. The routes and bodies are at the top of `door/auth.ts`.
-- `google` in `GET /account` (an address, or null for not linked) shows the Google row in the settings. There is no route to unlink yet, so no button.
-- Google's mark is an empty square. Google's branding rules for the button apply before launch.
+- **Staying signed in.** `remember` true: a cookie for 30 days from the last visit. False: a cookie that goes with the browser, and a session that ends
+  on the server after 24 hours without a visit. The choice counts from the next sign-in, as no route changes a running session.
+- **Google.** `GET /sign-in/google/start` and back to `/?signin=ok` or `/?signin=failed` at the game's address. A Google account with the address of an
+  existing account signs in to that one; there is one account for each address. `DELETE /account/google` removes the link.
+- **Passkeys.** The routes and bodies are at the top of `door/auth.ts`. Ten at most for one account.
+- `GET /account` is `{ email, joinedAt, google: true | false, passkeys: 2 }`.
+
+**Waiting on the page:** `SignInSettings.tsx` was written for `google` as an address or null, and shows "linked, false" for what the server sends. It has
+no button to unlink. Nothing reads `?signin=failed` yet. Google's mark is an empty square; Google's branding rules for the button apply before launch.
+
+## What the owner sets up for sign-in
+
+Nothing of this is done yet, and the emailed code works without it. `<app address>` is where players open the game, `<api address>` where the server
+answers, each `https://` and a host without a path. On the server they are `ALLOWED_ORIGIN` and `API_ADDRESS`.
+
+**Google.** In the Google Cloud console, in a project for the game:
+
+1. The consent screen (Google Auth Platform: Branding, Audience, Data access):
+   - App name: Operating Capital. User support email and developer contact: an address the owner reads.
+   - Application home page: `<app address>`. Privacy policy and terms of service: pages on the same domain, needed before it is published.
+   - Authorised domain: the domain `<app address>` is on, and that of `<api address>` if it is another.
+   - Audience: External. While it is in testing, only the test users listed there can sign in; publish it before launch.
+   - Scopes: `openid` and `.../auth/userinfo.email`, and no others. These need no security review by Google; a logo may need a check of the brand.
+2. An OAuth client (Clients, Create client):
+   - Type: Web application.
+   - Authorised JavaScript origin: `<app address>`.
+   - Authorised redirect URI: `<api address>/sign-in/google/callback`, letter for letter. To try it on one's own machine, a second client with
+     `http://localhost:5173` and `http://localhost:8787/sign-in/google/callback`.
+3. Of what Google then shows, the client ID goes into `GOOGLE_CLIENT_ID` and the client secret into `GOOGLE_CLIENT_SECRET`, in the server's settings
+   and nowhere else. With both there, and `API_ADDRESS`, "Continue with Google" appears.
+
+**Domains.**
+
+- A passkey works on one domain only and cannot be moved. So players open the game at one address. A second domain redirects there and never serves the
+  game itself: passkeys made on one would not work on the other.
+- Passkeys belong to the host of `<app address>`. If the game may move to another host of the same domain, set `PASSKEY_RP_ID` to that domain before
+  the first player adds one. Changed later, it makes every passkey useless, and people go back to the emailed code.
+- Browsers open `.app` domains over https only. So the host that forwards needs a certificate as well, or the redirect is never reached.
+- The redirect URI and the JavaScript origin at Google use the main domain, never the one that forwards.
+- `<app address>` and `<api address>` have to be on the same domain, such as two hosts of it. Otherwise browsers do not send the sign-in cookie.
+
+**Emails.** They come from the address in `EMAIL_FROM`, which has to be on a domain the email provider has confirmed.
 
 ## Settings of the build
 
@@ -97,10 +134,39 @@ place that looks things up in it. What it does not have shows as its id, and a s
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
 
+## Changing settings
+
+A plain setting is one value on something the company owns, changed without a window to confirm it: staffing, pay, upkeep, prices, stock and buying limits.
+`setting.ts` has the rules and `controls.tsx` the controls (`Step`, `Pick`, `Switch`, `SettingsNote`). Screens use these and never call the server themselves.
+
+- **`SETTINGS`** lists every setting: the order it sends, whose it is, and where the view has its value. One order carries one field, so that the server's
+  replace key puts a later change in the place of the earlier one. Two are sent whole: the peaker reserve with its price, and the shelf price with its markup.
+- **Taps** within 600 ms of each other become one order. It goes out at once when the control leaves the page, the page is hidden or the player signs out.
+  A typed number goes out on Enter or when the field is left.
+- **Back to the value in force** cancels the waiting order, as does "undo".
+- **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
+- **What is in force.** The view has the waiting orders carried out already, and only asks, shelf prices and direct selling come with both values. For
+  the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
+  that was applied. On another device it may say "value in force not known on this device".
+- **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
+- **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
+  control shows what it became and says so.
+- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
+  take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+- `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
+
+To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
+
+To see the time after the cutoff on your own machine, stop the server and set `cutoff_at` of the open week in `game.ticks` to a time that has passed. Never run
+the tick job or open the folder while the server runs: two programs on one `pglite:` folder can damage it.
+
 ## What the view still lacks
 
 What the sandbox shows and the live app cannot, as neither the view nor the catalog has it. Add it to the server first; do not work it out in the page.
 
+- **Settings:** the value in force while an order waits (staffing, pay, upkeep, optional inputs, software seats, soil care, search by itself, peaker, machines and
+  their limits, buying limits, weeks of inputs and of unsold stock, marketing, credit for automations); the most weeks of inputs and of unsold stock;
+  the range of an ask, a shelf markup and a direct markup; the top of the quality scale; the highest price and the most marketing or soil spending taken.
 - **FIN:** spending on each building in a period, for the parts of cash from investing.
 - **FUNDING:** weeks left in a bond's first sale, whether a bond is overdue, the terms for paying a bond back early, what a bond the company holds
   would sell for, and how the credit line is made up.
@@ -124,6 +190,6 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
-3. A change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
+3. A plain setting goes through `SETTINGS` (see above). Any other change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts`.

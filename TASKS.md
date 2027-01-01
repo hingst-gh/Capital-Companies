@@ -397,7 +397,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] People follow jobs (`src/engine/migration.ts`): each week 2% of those out of work beyond a city's usual share leave, at most 0.4% of its people; half of a loss takes 63 to 75 weeks; they come back when jobs do. Only a 10% backstop is left of the old 60% minimum
 - [x] `tests/survey.test.ts`, `tests/migration.test.ts`
 - [ ] Mining towns keep their mines for good, since ground is the same everywhere: a town only shrinks when jobs go for another reason
-- [ ] Nothing sets `frozen` yet: it needs the week a founder last played, a check at 40 weeks, and a way back
+- [x] The server sets `frozen` after 40 weeks away and takes it back on return (`src/server/tick/absence.ts`)
 - [ ] Real second players for the list: several founders in one realm, a sale of land saved for both at once, offers gathered over a week with the highest winning
 - [x] Store chains no longer run out of cash: seeds 4, 5 and 6 stay solvent for 40 years (`scripts/store-chains.ts`)
 - [x] Mine and well prices recalibrated with `npm run gen:returns` after minerals stopped running out
@@ -450,7 +450,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] People deal with each other: land through the public list, shares of a listed company, bonds, and a takeover once the owner holds half or less, after which the founder who sold starts again by the ordinary reset (`closeSale`)
   - [x] `joinWorld` and `newWorld` (`src/engine/world.ts`) give everybody the same start; `tests/manyHumans.test.ts` plays three people for 200 weeks with every feature on, through the database and the tick job too
   - [ ] Top-level shape of the state: the first player's company is still the world's root
-  - [ ] No route yet by which a signed-in person joins a world
+  - [x] `POST /join`: a signed-in person founds a company at once, between two weeks (`src/server/join.ts`, `tests/join.test.ts`); a complete wipe ties the account to the new founder, limited by the accounts table
 - [ ] 4. Per-player view that hides other companies' private data
   - [x] The views (local, no network yet): `src/server/views` builds what one player sees from named fields; `rules.ts` holds every ruling on who sees what; `tests/views.test.ts` marks all that is private in every company and looks for it in the view
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
@@ -458,6 +458,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] 5. Player orders and an order queue separate from world state (it must not pass on `forced` of `resetCompany`, `realm` of `callBond` and `sellHeldBond` or `owner` of `buyback`: those are the engine's own)
   - [x] Order queue (local, no network yet): `src/server/orders/registry.ts` names every order and puts its arguments together itself, so the engine's own cannot be sent; `src/db/orders.ts` takes orders in for the open week, once each, cancels them up to the cutoff and shows a company with its waiting orders carried out; `tests/orders.test.ts` fails when an order of the engine is not on the list
 - [ ] 6. Freeze a company after 40 ticks away and unfreeze on return
+  - [x] Version 1: a company with no debt, outside shareholders, lanes or terminals stands still (`src/engine/freeze.ts`) until the week after its player is back
+  - [ ] A rule for the others, which now go on without their player (`accounts.away`): what lenders, bondholders, shareholders and users of lanes are owed meanwhile
 - [ ] 7. World stored in Postgres as rows
   - [x] World stored as rows (database layer, local): `src/db` holds the client, the migration runner and `worldRows.ts`, which splits a world into one row for the world, one per company and one per founder and writes only changed rows; `tests/db.test.ts` plays 200 weeks through the database and gets the same bytes as in memory
   - [ ] Past closes (`history`) moved out of the company rows
@@ -465,7 +467,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Tick job (local): `src/server/tick/run.ts` closes a week for orders, carries them out, resolves and publishes it in one transaction, leaves out an order that would stop the week, holds a week the engine refuses and sets the next cutoff from its own running time; `npm run tick` runs it (`--now`, `--watch 60`); `tests/tickjob.test.ts` plays 50 weeks with orders through it and gets the same bytes as in memory
   - [x] HTTP server (local, development sign-in only): `src/server/http` answers `/clock`, `/me` and `/orders` behind one `resolveAccount`, keeps each player's view until the world or their orders change, and carries out the founder's own trades at once (`src/server/orders/trade.ts`), except from the cutoff until the week is published; accounts stand apart from founders (`004_accounts.sql`); `npm run server` runs it; `tests/http.test.ts` plays 20 weeks over HTTP and gets the same bytes as in memory, and sends every order in the registry
   - [x] Sign-in by emailed code (local; no email provider chosen, so production does not start yet): Better Auth behind `src/server/http/signIn.ts`, its tables in the schema `auth` (`005_sign_in.sql`) as the only place with email addresses; routes to ask for a code, sign in, sign out here or everywhere and read one's own account; limits per email and network address; `tests/auth.test.ts`
-  - [x] Interface for the browser app (local): `/catalog` (only what the screens show), `/companies/:id/statements`, `/preview` (`src/server/previews.ts`), `wouldRefuse` on a waiting order, `/dev/claim` in development, and `src/shared/api.ts` with the types and no code; market shares by units and by money for two closed months; a setting given again replaces the one that waits, and what is only ordered has a stable id (`src/server/orders/handles.ts`); `tests/iface.test.ts`. `joinAccount` is the seam for real joining
+  - [x] Interface for the browser app (local): `/catalog` (only what the screens show), `/companies/:id/statements`, `/preview` (`src/server/previews.ts`), `wouldRefuse` on a waiting order, `/dev/claim` in development, and `src/shared/api.ts` with the types and no code; market shares by units and by money for two closed months; a setting given again replaces the one that waits, and what is only ordered has a stable id (`src/server/orders/handles.ts`); `tests/iface.test.ts`. Real joining is `joinAccount`
 - [ ] 9. Cloud setup
 
 

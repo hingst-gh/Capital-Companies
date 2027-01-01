@@ -26,7 +26,7 @@ export const isLoopback = (host: string): boolean => ['127.0.0.1', '::1', 'local
 export function signInFrom(env: Env, sendEmail?: SendEmail): { development: boolean; connect: (db: Db, worldId: number) => Connected } {
   const production = isProduction(env);
   if (!production && env.DEV_SIGN_IN === '1') {
-    if (env.HOST && !isLoopback(env.HOST)) throw new Error('With DEV_SIGN_IN=1 anybody can be anyone, so HOST has to stay 127.0.0.1.');
+    if (env.HOST && !isLoopback(env.HOST)) throw new Error('With DEV_SIGN_IN=1 anybody can be anyone, so HOST has to stay localhost.');
     return {
       development: true,
       connect: (db, worldId) => ({

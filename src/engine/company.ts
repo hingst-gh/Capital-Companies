@@ -10,7 +10,7 @@ import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: th
 export { usesMachines, buildCostCents, qualityWeightsOf };
 import { dateOf } from './ledger.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, worldOf } from './realm.ts';
+import { companiesOf, runningOf, worldOf } from './realm.ts';
 import type { Facility, GameState, Tenure } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
@@ -608,7 +608,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     // going unused, one more shares the same trade: it can expect their sales spread over all the space, its own included.
     // A realm's first weeks have no sales to go by, so nothing is assumed then.
     let space = 0, sold = 0;
-    for (const c of companiesOf(worldOf(s))) for (const f of c.facilities) {
+    for (const c of runningOf(worldOf(s))) for (const f of c.facilities) {
       if (f.recipe !== recipe || (f.city ?? 0) !== city || f.buildTicksLeft > 0 || f.paused) continue;
       const k = (capacityOf(f, s.tick + 1) * countOf(f)) / 1000;
       space += k; sold += k * (s.tick >= 4 ? Math.min(1, f.lastUtil ?? 0) : 0.95);

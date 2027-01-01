@@ -12,9 +12,9 @@ import { linkRealm } from './tick.ts';
 
 /**
  * STARTING SETTINGS: the one place for what a real player's company starts with beyond the engine's own defaults. Every company of a
- * person in a shared world goes through here, the first one (`newWorld`) and every joiner (`joinWorld`).
+ * person in a shared world goes through here, the first one (`newWorld`), every joiner (`joinWorld`), and on the server whoever begins again after a complete wipe.
  */
-function startingSettings(c: GameState): GameState {
+export function startingSettings(c: GameState): GameState {
   c.autoCredit = K.autoCreditStart;
   return c;
 }

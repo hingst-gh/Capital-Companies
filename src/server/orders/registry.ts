@@ -123,6 +123,11 @@ const ORDERS = {
   sellShares: immediate(E.sellShares, 'key', 'n'),
 } satisfies Registry;
 export const ORDER_TYPES: Registry = ORDERS;
+/** What only the tick job orders, for players who stay away (`tick/absence.ts`). No route looks here, so nobody can send one. */
+export const SYSTEM_ORDERS: Registry = {
+  freezeCompany: queued((c: GameState) => E.freezeCompany(E.worldOf(c), E.keyOf(c))),
+  wakeCompany: queued((c: GameState) => E.wakeCompany(E.worldOf(c), E.keyOf(c))),
+};
 /** What each order takes, by its name. Derived from the list above and the engine's own types. */
 export type OrderArgs = { [N in keyof typeof ORDERS]: (typeof ORDERS)[N] extends { sent?: infer S } ? NonNullable<S> : never };
 

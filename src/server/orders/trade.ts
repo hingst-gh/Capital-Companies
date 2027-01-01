@@ -18,6 +18,22 @@ async function trading(q: Queryable, worldId: number, now?: () => Date): Promise
 }
 
 /**
+ * For what changes the world between two weeks: takes its lock until the transaction ends, and gives the week that is open, or the refusal.
+ * The tick job closes the week before it takes the world's lock, and keeps that lock until it publishes. With the week held open here the job
+ * cannot have the lock, so the only wait is for others who are doing the same.
+ */
+export async function betweenWeeks(q: Queryable, worldId: number, now?: () => Date): Promise<number | Refusal> {
+  const first = await trading(q, worldId, now);
+  if (typeof first !== 'number') return first;
+  await keepWeek(q, worldId, first);
+  const held = await trading(q, worldId, now);
+  if (typeof held !== 'number') return held;
+  if (held !== first) return refuse('market_paused', 'A new week has just begun. Look at the new prices first');
+  await lockWorld(q, worldId);
+  return trading(q, worldId, now); // the cutoff may have passed while waiting
+}
+
+/**
  * Carries out a trade on the published world and saves it. It is written down with the orders, so sent again with the same `clientId` it is
  * not done twice. A trade that is refused leaves nothing behind.
  */
@@ -27,16 +43,7 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
   return db.tx(async (q) => {
     const answer = await admitOrder(q, o, read.text);
     if (answer) return answer;
-    // The tick job closes the week before it takes the world's lock, and keeps that lock until it publishes. With the week held open here
-    // the job cannot have the lock, so the only wait is for other trades.
-    const first = await trading(q, o.worldId, now);
-    if (typeof first !== 'number') return first;
-    await keepWeek(q, o.worldId, first);
-    const held = await trading(q, o.worldId, now);
-    if (typeof held !== 'number') return held;
-    if (held !== first) return refuse('market_paused', 'A new week has just begun. Look at the new prices first');
-    await lockWorld(q, o.worldId);
-    const week = await trading(q, o.worldId, now); // the cutoff may have passed while waiting
+    const week = await betweenWeeks(q, o.worldId, now);
     if (typeof week !== 'number') return week;
 
     const { state, saved } = await readWorld(q, o.worldId), company = companyById(state, o.companyId);

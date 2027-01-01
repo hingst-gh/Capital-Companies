@@ -3,14 +3,14 @@
  * so that importing it brings no code of the engine or the server into the browser. A test sees to that.
  */
 import type { Catalog } from '../server/catalog.ts';
-import type { ClockAnswer, OrderAnswer, OrderRow, OrdersAnswer, WouldRefuse } from '../server/http/app.ts';
+import type { ClockAnswer, InfoAnswer, JoinAnswer, OrderAnswer, OrderRow, OrdersAnswer, WouldRefuse } from '../server/http/app.ts';
 import type { ErrorCode } from '../server/http/errors.ts';
 import type { MePage } from '../server/http/me.ts';
 import type { OrderArgs } from '../server/orders/registry.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
 import type { companyStatements, PlayerView } from '../server/views/index.ts';
 
-export type { Catalog, ClockAnswer, ErrorCode, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
+export type { Catalog, ClockAnswer, ErrorCode, InfoAnswer, JoinAnswer, MePage, OrderAnswer, OrderArgs, OrderEffect, OrderRow, OrdersAnswer, PlayerView, PreviewArgs, PreviewResults, WouldRefuse };
 
 /** One company in the list everyone sees. */
 export type CompanySummary = PlayerView['companies'][number];
@@ -31,5 +31,7 @@ export type PreviewRequest = { [N in PreviewName]: { preview: N; args: PreviewAr
 export interface PreviewAnswer<N extends PreviewName> { result: PreviewResults[N] | { refusal: string } }
 /** The answer to a preview of an order. */
 export interface OrderPreviewAnswer { result: OrderEffect | { refusal: string } }
+/** The body of `POST /join`. */
+export interface JoinRequest { name: string }
 /** What comes with every status that is not a success. */
 export interface ErrorAnswer { error: { code: ErrorCode; message: string } }

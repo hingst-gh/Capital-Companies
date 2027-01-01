@@ -6,7 +6,7 @@ import type { PlayerView } from './types.ts';
 import { Sec, opens } from './ui.tsx';
 
 /** How many rows of each there is room for. */
-const MOST = 12;
+const SITES = 12, GOODS = 8;
 export interface Good { id: string; market: number | null; /** Against the week before. */ week: number | null; ours: string }
 /** What we make, then what our buildings buy, the dearest purchases of last week first. A store has no price of its own. */
 export function ourGoods(v: PlayerView): Good[] {
@@ -30,7 +30,7 @@ export function BriefTables({ v, openSite }: { v: PlayerView; openSite: (id: num
       <div className="tw"><table className="t">
         <thead><tr><th scope="col" style={{ width: '46%' }}>Building</th><th scope="col">Util</th><th scope="col">Cond</th><th scope="col">Contrib</th></tr></thead>
         <tbody>
-          {facilities.slice(0, MOST).map((f) => {
+          {facilities.slice(0, SITES).map((f) => {
             const building = f.buildTicksLeft > 0, run = running(f), r = f.results.month;
             return (
               <tr key={f.id} className="tap" {...opens(() => openSite(f.id))}>
@@ -44,16 +44,16 @@ export function BriefTables({ v, openSite }: { v: PlayerView; openSite: (id: num
           <tr className="b"><th scope="row">{facilities.length} building{facilities.length === 1 ? '' : 's'}</th><td /><td /><td className={all < 0 ? 'bad' : ''}>{bare(all)}</td></tr>
         </tbody>
       </table></div>
-      <More n={facilities.length - MOST} where="OPS" />
+      <More n={facilities.length - SITES} where="OPS" />
       {goods.length > 0 && <><Sec title="Our goods" right="on the OpsX now" />
         <div className="tw"><table className="t">
           <thead><tr><th scope="col" style={{ width: '40%' }}>Good</th><th scope="col">Market</th><th scope="col">Week</th><th scope="col">Our price</th></tr></thead>
-          <tbody>{goods.slice(0, MOST).map((g) => (
+          <tbody>{goods.slice(0, GOODS).map((g) => (
             <tr key={g.id}><th scope="row" title={productOf(g.id)}>{productOf(g.id)}</th><td>{unitPrice(g.market)}</td>
               <td className={g.week === null || Math.abs(g.week) < 0.0005 ? 'muted' : g.week > 0 ? 'good' : 'bad'}>{g.week === null ? '–' : pct(g.week, 1, true)}</td><td>{g.ours}</td></tr>
           ))}</tbody>
         </table></div>
-        <More n={goods.length - MOST} where="MKTS" /></>}
+        <More n={goods.length - GOODS} where="MKTS" /></>}
     </div>
   );
 }

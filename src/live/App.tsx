@@ -129,7 +129,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
 
 function Header({ v, settings }: { v: PlayerView; settings: () => void }) {
   const { name, rating } = v.me.company, d = v.date;
-  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<span className="contents more"><i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}</span><HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
+  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when"><span className="contents date">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}</span><span className="contents season"><i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}</span><HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
 }
 function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: boolean }) {
   const now = useNow() + s.offset, stage = stageOf(s.clock!, now);

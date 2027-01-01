@@ -246,7 +246,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
           </div>
         );
       })}
-      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">{tap} an input to see who is offering it and to set limits for it.</p>}
+      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">{`${tap} an input to see who is offering it and to set limits for it.`}</p>}
       {open && <BuyWindow v={v} building={building} input={input} onClose={() => setOpen(null)} />}
     </>
   );

@@ -22,9 +22,10 @@
   .app.live .top .nav button { height: 46px; margin: 0; padding: 2px 9px 0; border: 0; border-bottom: 2px solid transparent; }
   .app.live .top .nav button.on { border-bottom-color: var(--amber); }
   .app.live .top .hdr { flex: 1; min-width: 0; height: auto; justify-content: flex-end; padding: 0 0 0 14px; border: 0; font-size: 11px; }
+  /* When the name is long, the season and then the date give way before it: what does not fit goes to a second line, which is not shown. */
+  .app.live .top .co { flex: none; max-width: calc(100% - 64px); } .app.live .top .when { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; height: 16px; line-height: 16px; overflow: hidden; } .app.live .top .when::before { content: ''; width: 1px; height: 16px; } .app.live .top .when > span { display: inline-block; }
   .app.live .top .rated { flex: none; margin-right: 8px; }
   .app.live .top .hdr .icon-btn { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; height: auto; border-left: 1px solid var(--line); } .app.live .top .hdr .icon-btn.help-btn { right: 42px; }
-  .app.live .top .more { display: none; }
   .app.live .top .clock { gap: 6px; padding: 0 10px; border: 0; }
   .app.live .top .live-clock { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 11px; color: var(--sub); }
   .app.live .top .live-clock.amber { color: var(--amber); } .app.live .top .live-clock[aria-expanded='true'] { border-color: var(--amber); }
@@ -102,7 +103,8 @@
   .app.live .sites-strip :is(b, i) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; } .app.live .sites-strip b { font-weight: 600; } .app.live .sites-strip i { font-size: 12px; color: var(--muted); } .app.live .sites-strip span { font-family: var(--mono); font-size: 12px; text-align: right; } .app.live .sites-strip span.bad { color: var(--bad); }
   .app.live .sites-strip button.on { border-bottom-color: var(--amber); background: var(--panel); } .app.live .sites-strip button.on b { color: var(--text); }
 
-  .app.live .fac { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) minmax(0, 1fr); } .app.live .fac > div { display: block; min-width: 0; } .app.live .fac-io { grid-area: 1 / 1 / 2 / -1; } .app.live .fac-set { grid-area: 2 / 1; } .app.live .fac-up { grid-area: 3 / 1; } .app.live .fac-more { grid-area: 2 / 2 / 4 / 3; border-left: 1px solid var(--line); }
+  .app.live .fac { display: grid; grid-template: auto auto 1fr / minmax(0, 0.86fr) minmax(0, 1fr); } .app.live .fac > div { display: block; min-width: 0; } .app.live .fac-io { grid-area: 1 / 1 / 2 / -1; } .app.live .fac-set { grid-area: 2 / 1; } .app.live .fac-up { grid-area: 3 / 1; } .app.live .fac-more { grid-area: 2 / 2 / 4 / 3; border-left: 1px solid var(--line); }
+  .app.live.playing .fac-set .ctl.pick:not(.beside) { grid-template-columns: minmax(0, 1fr); } .app.live .fac-more .t :is(th, td) { padding-inline: 4px; } .app.live .fac-more .t tr > :first-child { padding-left: 6px; } .app.live .fac-more .t tbody th:first-child { white-space: nowrap; } .app.live .fac-more .t tr > :last-child { padding-right: 6px; }
 
   /* What can be clicked. */
   @media (hover: hover) {
@@ -145,7 +147,6 @@
   .app.live .top .rated { margin-right: 16px; }
   .app.live .top .clock { padding: 0 12px 0 16px; gap: 8px; }
   .app.live .top .live-clock, .app.live .top .waiting { font-size: 12px; padding: 0 10px; }
-  .app.live .top .more { display: contents; }
   .app.live.playing .subnav { padding-left: 8px; } .app.live.playing .subnav button { padding: 2px 12px 0; }
 
   /* Text starts 20px in, under the mark and the tabs. What is drawn from edge to edge stays so. */
@@ -165,6 +166,7 @@
   .app.live .body .xrow :is(.t, .n) { display: inline; white-space: normal; } .app.live .body .xrow .n { margin-left: 12px; }
 
   .app.live .figs-two { display: grid; grid-template-columns: 1fr 1fr; } .app.live .figs-two > .kpis:first-child { grid-row: 1 / 3; border-right: 1px solid var(--line); } .app.live .figs-two > .kpis:first-child .kpi { justify-content: center; } .app.live .figs-two > .sec { padding-block: 6px 4px; background: var(--panel); } .app.live .figs-two > .kpis:last-child { border-top: 1px solid var(--line); } .app.live .figs-two > .kpis:last-child .kpi:first-child { padding-left: 12px; }
+  .app.live .fac { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .app.live .brief-two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); margin-right: -8px; } .app.live .brief-two > div { max-width: none; } .app.live .brief-two > div + div { border-left: 1px solid var(--line); padding-right: 8px; }
   .app.live .sites-strip button { padding: 0 12px; } .app.live.playing .sites-strip { padding-left: 8px; }
 

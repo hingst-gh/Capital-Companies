@@ -73,7 +73,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
           <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>
         </tbody>
       </table></div>
-      <div className="lbl" style={{ padding: '6px 12px' }}>{tap} a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div></div>
+      <div className="lbl" style={{ padding: '6px 12px' }}>{`${tap} a row to change what we pay or charge. Both are set for the whole company, so every `}{buildingOf(f.recipe)} follows them.</div></div>
       <div className="contents fac-more"><PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />

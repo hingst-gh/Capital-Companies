@@ -578,6 +578,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ### Desktop layout of the live app (2027-01-01)
 - [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
+- [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
 
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)
 - [x] Commands from a command line only (`npm run operator`): dry run by default, `--confirm <world name>`, a copy first, a log entry, and the world checked before it is kept (`tests/operator.test.ts`)

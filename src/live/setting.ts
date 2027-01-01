@@ -229,7 +229,9 @@ export const PAUSE_MS = 600;
 export const IN_FORCE_KEY = 'capital-companies-live-in-force-v1';
 
 interface Surroundings { now(): number; later(work: () => void, ms: number): () => void; storage: Pick<Storage, 'getItem' | 'setItem'> | null }
-const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, storage: typeof localStorage === 'undefined' ? null : localStorage };
+/** A page inside another one may be kept from it, and then even asking for it throws. */
+const browserStorage = (): Storage | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
+const BROWSER: Surroundings = { now: () => Date.now(), later: (work, ms) => { const t = setTimeout(work, ms); return () => clearTimeout(t); }, storage: browserStorage() };
 /** A change that the server does not have yet. */
 interface Draft { x: Setting; value: Value; /** Being typed. */ typing: boolean; /** Not a value of its own: whatever can be taken back is. */ back: boolean; busy: Promise<void> | null; callOff: () => void }
 /** The value in force when a setting was first changed in a week, for a server without `me.waiting`: its view has only the waiting one from then on. */

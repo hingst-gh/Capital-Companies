@@ -5,6 +5,7 @@ import { setCatalog } from './catalog.ts';
 import type { Client } from './client.ts';
 import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { Join } from './door/Join.tsx';
+import { Landing } from './door/Landing.tsx';
 import { backFromGoogle } from './door/auth.ts';
 import { GOOGLE_FAILED, LINK_FAILED } from './door/rules.ts';
 import { Changing } from './controls.tsx';
@@ -37,8 +38,8 @@ import type { Acts, FundingWindow } from './window.tsx';
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
 const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'You were let in, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
 
-/** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. */
-export function App({ client, store, firstAccount, devAlways }: { client: Client; store: Store; firstAccount: string; devAlways: boolean }) {
+/** `firstAccount` is the test account that the build was given, `devAlways` shows the test sign-in on any server. `straightIn`: SIGN IN asks nothing, for the preview with sample data. */
+export function App({ client, store, firstAccount, devAlways, straightIn = false }: { client: Client; store: Store; firstAccount: string; devAlways: boolean; straightIn?: boolean }) {
   const s = useSyncExternalStore(store.subscribe, store.get), v = s.view, settings = useMemo(() => createSettings(store), [store]), sender = useMemo(() => createSender(store.send), [store]);
   const [prefs, setAllPrefs] = useState<Prefs>(loadPrefs), [dev, setDev] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('brief'), [open, setOpen] = useState<'settings' | 'orders' | 'clock' | null>(null), [said, sayToast] = useState({ text: '' }), toast = said.text, [asked, setAsked] = useState<FundingWindow | null>(null), [at, setAt] = useState<Exclude<Jump, { fin: string }> | null>(null);
@@ -77,6 +78,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const wide = useDesktop(); useKeys(wide);
   const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
   if (offer) return <div className="app live"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
+  if (s.phase === 'signedOut' && straightIn) return <div className="app live"><Landing client={client} enter={() => enter(null)} /></div>;
   if (s.phase === 'signedOut') return <div className="app live"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
   if (s.phase === 'noCompany' || s.phase === 'joining') {
     return (

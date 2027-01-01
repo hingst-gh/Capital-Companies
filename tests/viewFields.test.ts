@@ -280,21 +280,11 @@ describe('OPS, LAND', () => {
 
 describe('our own prices', () => {
   const product = (c: GameState, id: ProductId) => own(c).products[id]!;
-  /** `AskStepper`. */
-  function asked(c: GameState, id: ProductId) {
-    const p = E.policyOf(c, id), q = c.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality || K.marketQuality, now = E.sellUnitPrice(c, id, q);
-    const fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null, next = fixed ?? E.askPriceAt(c, id, q, p.pendingAskOffset ?? p.askOffset);
-    return { quality: q, now, next: (p.pendingAskOffset !== null || p.pendingAskPrice !== undefined) && next !== now ? next : null };
-  }
-  it('has the price a waiting percent or a waiting fixed price leads to', () => {
-    const c = small();
-    expect(product(c, 'M17').ask).toEqual({ ...asked(c, 'M17'), next: null });
+  it('has our price at the quality we make', () => {
+    const c = small(), q = c.facilities.find((f) => f.recipe === 'M17' && f.lastQuality)?.lastQuality || K.marketQuality, ask_ = { quality: q, now: E.sellUnitPrice(c, 'M17', q) };
+    expect(product(c, 'M17').ask).toEqual(ask_);
     expect(E.setAskOffset(c, 'M17', 0.07)).toBeNull();
-    expect(product(c, 'M17').ask).toEqual(asked(c, 'M17'));
-    expect(product(c, 'M17').ask!.next).toBeGreaterThan(product(c, 'M17').ask!.now!);
-    expect(E.setAskPrice(c, 'M17', 12_345)).toBeNull();
-    expect(product(c, 'M17').ask).toMatchObject({ next: 12_345 });
-    expect(product(c, 'M17').ask).toEqual(asked(c, 'M17'));
+    expect(product(c, 'M17').ask).toEqual(ask_); // what waits is in `me.waiting`
     expect(product(c, 'C5').ask).toBeNull(); // a store sells what others make
   });
   it('has the going shelf price at our quality', () => {
@@ -312,21 +302,21 @@ describe('our own prices', () => {
   it('has what a markup is taken on (`ShelfRow`)', () => {
     /** The sandbox's lines, for a good on our shelves. */
     const row = (c: GameState, id: ProductId) => {
-      const p = E.policyOf(c, id), pend = p.pendingRetail, fixed = pend && pend.shelfPrice !== undefined ? pend.shelfPrice : p.shelfPrice ?? null, set = pend && pend.shelfMarkup !== undefined ? pend.shelfMarkup : p.shelfMarkup ?? null;
-      const h = c.inv[id], unit = E.shelfUnitPrice(c, id), cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, going = E.shelfGoing(c, id) * E.qualityMult(id, h?.quality ?? K.marketQuality), made = c.facilities.some((f) => f.recipe === id);
+      const set = E.policyOf(c, id).shelfMarkup ?? null;
+      const h = c.inv[id], unit = E.shelfUnitPrice(c, id), cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, made = c.facilities.some((f) => f.recipe === id);
       const basis = made ? E.sellUnitPrice(c, id, h?.quality ?? K.marketQuality) : cost > 0 ? cost : E.priceOf(c, id);
-      return { basis: Math.round(basis), basisOf: made ? 'wholesale' : cost > 0 ? 'stock' : 'market', markup: set ?? (made || cost > 0 ? Math.round((unit / basis - 1) * 100) / 100 : null), next: fixed !== null ? fixed : set !== null ? Math.round(basis * (1 + set)) : Math.round(Math.max(going, cost)) };
+      return { basis: Math.round(basis), basisOf: made ? 'wholesale' : cost > 0 ? 'stock' : 'market', markup: set ?? (made || cost > 0 ? Math.round((unit / basis - 1) * 100) / 100 : null) };
     };
     const c = small(), goods = (Object.keys(own(c).products) as ProductId[]).filter((id) => own(c).products[id]!.shelf), bases = new Set<string>();
     expect(goods.length).toBeGreaterThan(0);
     const check = () => { for (const id of goods) { const v = product(c, id).shelf!; expect(v, id).toEqual(row(c, id)); bases.add(v.basisOf); } };
     check();
-    for (const id of goods) { c.inv[id] = { qty: 7000, cost: 1000_00, quality: 70 }; expect(E.setShelf(c, id, { markup: 0.3 })).toBeNull(); }
+    for (const id of goods) { c.inv[id] = { qty: 7000, cost: 1000_00, quality: 70 }; E.policyOf(c, id).shelfMarkup = 0.3; }
     check();
-    for (const id of goods) expect(E.setShelf(c, id, { price: 9_000 })).toBeNull();
+    for (const id of goods) E.policyOf(c, id).shelfPrice = 9_000;
     check();
     for (const id of goods) delete c.inv[id];
-    for (const id of goods) { const p = E.policyOf(c, id); delete p.pendingRetail; delete p.shelfMarkup; delete p.shelfPrice; }
+    for (const id of goods) { const p = E.policyOf(c, id); delete p.shelfMarkup; delete p.shelfPrice; }
     check();
     c.facilities = c.facilities.filter((f) => !goods.includes(f.recipe)); check();
     for (const id of goods) c.inv[id] = { qty: 7000, cost: 1000_00, quality: 70 };

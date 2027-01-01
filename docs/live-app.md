@@ -289,7 +289,6 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - paying something without enough cash: why no bond can be issued for it;
-- a terminal: its expected use and profit. The preview has them in `use` and `profit`; the window does not read it yet;
 - Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`);
 - selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
 - a bond held: interest that is overdue.

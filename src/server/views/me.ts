@@ -162,24 +162,21 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
 // --- goods ----------------------------------------------------------------------------------
 /** The quality our price for a product is quoted at on the sandbox's price rows: what the first building that made some made last. */
 const quotedQuality = (c: GameState, id: ProductId): number => c.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality || K.marketQuality;
-/** Our price to companies at the quality we make, and the one that waits for the next cycle: null when none does, or it would be the same. */
-function askView(c: GameState, staged: GameState, id: ProductId) {
-  const p = E.policyOf(staged, id), quality = quotedQuality(c, id), now = E.sellUnitPrice(c, id, quality), fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null;
-  const next = fixed ?? E.askPriceAt(c, id, quality, p.pendingAskOffset ?? p.askOffset);
-  return { quality: num(quality), now: num(now), next: (p.pendingAskOffset !== null || p.pendingAskPrice !== undefined) && next !== now ? num(next) : null };
+/** Our price to companies at the quality we make. */
+function askView(c: GameState, id: ProductId) {
+  const quality = quotedQuality(c, id);
+  return { quality: num(quality), now: num(E.sellUnitPrice(c, id, quality)) };
 }
-/** How a good on our own shelves is priced: what a markup is taken on (`wholesale`: our own price for what we make, `stock`: what the goods cost us, `market`: none in stock yet), what the price of today comes to as a markup, and where the setting leads. */
-function shelfView(c: GameState, staged: GameState, id: ProductId, going: number) {
-  const p = E.policyOf(staged, id), h = c.inv[id], cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, own = c.facilities.some((f) => f.recipe === id), wait = p.pendingRetail;
-  const fixed = wait && wait.shelfPrice !== undefined ? wait.shelfPrice : p.shelfPrice ?? null, set = wait && wait.shelfMarkup !== undefined ? wait.shelfMarkup : p.shelfMarkup ?? null;
+/** How a good on our own shelves is priced: what a markup is taken on (`wholesale`: our own price for what we make, `stock`: what the goods cost us, `market`: none in stock yet), and what the price of today comes to as a markup. */
+function shelfView(c: GameState, id: ProductId) {
+  const set = E.policyOf(c, id).shelfMarkup ?? null, h = c.inv[id], cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, own = c.facilities.some((f) => f.recipe === id);
   const basis = own ? E.sellUnitPrice(c, id, h?.quality ?? K.marketQuality) : cost > 0 ? cost : E.priceOf(c, id);
   return {
     basis: num(Math.round(basis)), basisOf: own ? 'wholesale' as const : cost > 0 ? 'stock' as const : 'market' as const,
     markup: num(set ?? (basis > 0 && (own || cost > 0) ? Math.round((E.shelfUnitPrice(c, id) / basis - 1) * 100) / 100 : null)),
-    next: num(fixed !== null ? fixed : set !== null ? Math.round(basis * (1 + set)) : Math.round(Math.max(going, cost))),
   };
 }
-/** `staged` has what waits to be published: the fields called `pending` and `next`. Everything else is as it is in `c`. */
+/** `staged` has what waits to be published: the fields called `pending`, which the live app's price rows still read. Everything else is as it is in `c`. */
 function productsView(c: GameState, staged: GameState) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
@@ -193,10 +190,10 @@ function productsView(c: GameState, staged: GameState) {
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),
       shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
-      ask: made.length && !isStore(id) ? askView(c, staged, id) : null, shelf: shelves.has(id) ? shelfView(c, staged, id, going ?? 0) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
+      ask: made.length && !isStore(id) ? askView(c, id) : null, shelf: shelves.has(id) ? shelfView(c, id) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
       settings: {
         ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'), ...pick(wait, 'pendingAskOffset', 'pendingAskPrice'),
-        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset), pendingRetail: wait.pendingRetail ? pick(wait.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
+        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset),
       },
       sales: (c.salesLog?.[id] ?? []).map((w) => pick(w, 'tick', 'offset', 'price', 'market', 'made', 'sold', 'cost')),
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },

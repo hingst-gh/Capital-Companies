@@ -12,6 +12,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld } from '../src/db/worldRows.ts';
+import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp, MAX_BODY } from '../src/server/http/app.ts';
@@ -24,7 +25,7 @@ import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { QUIET, fresh, named, ORDERS } from './orderCases.ts';
+import { QUIET, fresh, named, ORDERS, overLimit } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -334,10 +335,10 @@ describe('every order there is', () => {
     expect(faults).toEqual([]);
   });
 
-  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did, and still do. */
+  /** The fields that say what waits beside what is in force: they stood in the view before `waiting` did. The live app's price rows still read these. */
   const settled = (me: any): unknown => {
     const { waiting: _, ...rest } = plain(me) as any;
-    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail']) delete p.settings[k]; for (const part of [p.ask, p.shelf]) if (part) delete part.next; }
+    for (const p of Object.values<any>(rest.products)) { for (const k of ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset']) delete p.settings[k]; }
     return rest;
   };
   const settings = cases.filter(([, name, o]) => replaceKey(name, ORDER_TYPES[name], named(ORDER_TYPES[name], o.args(fresh(o)))) !== null);
@@ -351,7 +352,7 @@ describe('every order there is', () => {
     expect(settled(seen)).toEqual(settled(before));
     const of = ORDER_TYPES[name].sets ?? ['id'], set = Object.fromEntries(Object.entries(args).filter(([k]) => !of.includes(k) && k !== 'credit'));
     expect(seen.waiting).toEqual([{ order: first.body.order.id, week: s.tick + 1, name, key: replaceKey(name, ORDER_TYPES[name], args), of: Object.fromEntries(of.map((k) => [k, args[k]])), values: set }]);
-    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect([p.settings.pendingAskOffset ?? p.settings.pendingAskPrice, typeof p.ask.next]).toEqual([args.offset ?? args.price, 'number']); }
+    if (name === 'setAskOffset' || name === 'setAskPrice') { const p = seen.products[args.product as string]; expect(p.settings.pendingAskOffset ?? p.settings.pendingAskPrice).toBe(args.offset ?? args.price); }
     // The handle takes it back, from the other session too.
     expect((await ask('DELETE', `/orders/${seen.waiting[0].order}`, { of: elsewhere })).body.order.status).toBe('cancelled');
     expect((await ask('GET', '/me')).body.view.me).toEqual(before);
@@ -422,6 +423,19 @@ describe('every order there is', () => {
     expect((await world()).surveys!.flatMap((x) => [x.grade, x.reserve!]).map(String)).toEqual(secret);
     texts.push((await ask('GET', '/me')).text, (await ask('GET', '/orders')).text);
     for (const t of texts) for (const x of secret) expect(t.includes(x)).toBe(false);
+  });
+});
+
+describe('a bond past what the rating allows', () => {
+  it('is refused like any order, and by the preview in the same words', async () => {
+    const s = fresh({ args: () => [] }), good = [ORDERS.issueBond].flat()[0].args(s)[0] as { face: number; termTicks: number; couponBp: number; mode: string };
+    overLimit(s);
+    await start(s);
+    const text = 'The company owes more than this rating allows', shown = await ask('POST', '/preview', { body: { preview: 'bondIssue', args: { amount: good.face, years: good.termTicks / K.ticksPerYear, coupon: good.couponBp / 10_000, mode: good.mode } } });
+    expect(shown.body.result).toMatchObject({ refusal: text, sells: 0 });
+    expect((await send('issueBond', { ...good })).body.wouldRefuse).toEqual({ code: 'order_refused', text });
+    expect((await ask('GET', '/me')).body.refused).toMatchObject([{ name: 'issueBond', reason: text }]);
+    expect((await tick()).rejected).toMatchObject([{ reason: text }]);
   });
 });
 

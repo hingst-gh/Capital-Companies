@@ -195,7 +195,7 @@ describe('exploit detectors: each fires on a planted case and not just under it'
     expect(O.preResetTransfer(world([sale(40), reset('a', 50), grant('a', 50), sale(90), reset('a', 100), grant('a', 100)]), R)).toMatchObject([{ severity: 'likely', evidence: { resets: 2, moved: 50_000_00 } }]);
     // Buying dear, a cheap loan and a gift all count.
     expect(O.preResetTransfer(world([trade('co-b', 'co-a', 125_00, 1_000_000, 45), reset('a', 50), grant('a', 50)]), R)).toHaveLength(1);
-    expect(O.preResetTransfer(world([loan('a', 'co-b', 25_000_00, { tick: 45, couponBp: 100 }), reset('a', 50), grant('a', 50)]), R)).toHaveLength(1);
+    expect(O.preResetTransfer(world([loan('co-a', 'co-b', 25_000_00, { tick: 45, couponBp: 100 }), reset('a', 50), grant('a', 50)]), R)).toHaveLength(1);
     expect(O.preResetTransfer(world([{ kind: 'gift', tick: 45, from: 'a', to: 'b', amount: 25_000_00 }, reset('a', 50), grant('a', 50)]), R)).toHaveLength(1);
     for (const near of [
       [sale(40, 999_000), reset('a', 50), grant('a', 50)], // under the floor
@@ -204,7 +204,8 @@ describe('exploit detectors: each fires on a planted case and not just under it'
       [sale(40), reset('a', 50)], // no grant
       [sale(51), reset('a', 50), grant('a', 52)], // after the reset
       [sale(40, 1_000_000, 'Robot'), reset('a', 50), grant('a', 50)], // to a computer-run company
-      [loan('a', 'co-b', 25_000_00, { tick: 45 }), reset('a', 50), grant('a', 50)], // at the going rate
+      [loan('co-a', 'co-b', 25_000_00, { tick: 45 }), reset('a', 50), grant('a', 50)], // at the going rate
+      [loan('a', 'co-b', 25_000_00, { tick: 45, couponBp: 100 }), reset('a', 50), grant('a', 50)], // a founder buys bonds from the investors, who get the money
     ]) expect(O.preResetTransfer(world(near), R)).toEqual([]);
   });
   it('offMarketTrades', () => {

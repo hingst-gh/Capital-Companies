@@ -41,7 +41,7 @@ describe('migrations', () => {
   const tables = async (): Promise<string[]> => (await db.query<{ table_name: string }>("select table_name from information_schema.tables where table_schema = 'game' order by 1")).map((r) => r.table_name);
 
   it('run once, and a second run does nothing', async () => {
-    expect(await tables()).toEqual(['accounts', 'companies', 'founders', 'operator_log', 'orders', 'rebalances', 'snapshots', 'ticks', 'world_copies', 'worlds']);
+    expect(await tables()).toEqual(['accounts', 'companies', 'deals', 'founders', 'operator_log', 'orders', 'rebalances', 'snapshots', 'ticks', 'week_records', 'world_copies', 'worlds']);
     await createWorld(db, 1, E.newGame(1));
     expect(await migrate(db)).toEqual([]);
     expect((await loadWorld(db, 1)).state.tick).toBe(0);

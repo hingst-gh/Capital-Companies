@@ -2604,6 +2604,9 @@ describe('stage O: bond offers, standing orders and bonds that companies hold', 
     expect(pool - s.capital!.pool.cash).toBe(200_000_00 - 15_000_00);
     expect(b.ledger.bondsHeld).toBe(699_000_00);
     expect(b.bondOrder!.spent).toBe(699_000_00);
+    // Each of them lent to another player's company directly, which the operator's report hears of. What investors took is no deal between players.
+    const deal = (buyer: string, face: number) => ({ kind: 'security', tick: 1, what: 'bond', issuer: keyOf(s), bond: 1, seller: keyOf(s), buyer, units: face, price: face, market: expect.any(Number), fraction: face / 1_000_000_00, heldAfter: face / 1_000_000_00 });
+    expect(s.deals!.list).toEqual([deal(keyOf(b), 699_000_00), deal(keyOf(c), 101_000_00)]);
     // Lots that do not divide go one each in the order of the realm.
     const lot = F.bondLot, o = (minCouponBp: number, most: number) => ({ minCouponBp, most: most * lot });
     expect(shareOut(11 * lot, [o(600, 50), o(600, 50), o(600, 50)]).map((n) => n / lot)).toEqual([4, 4, 3]);

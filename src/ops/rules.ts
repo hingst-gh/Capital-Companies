@@ -58,6 +58,9 @@ export const DEFAULT_RULES = {
   transferFloor: 50_000_00,
   tradeGap: 0.25,
   tradeMin: 3,
+  /** A sale to the investors and a purchase from them count as one handover when both are this far off the going price, the same way, at most this many ticks apart. */
+  handoverGap: 0.05,
+  handoverWindow: 4,
   jumpFloor: 250_000_00,
   jumpRatio: 0.5,
   jumpMads: 8,

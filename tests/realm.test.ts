@@ -245,7 +245,7 @@ describe('reading the shape of the state', () => {
   /** The files that make or change the shape themselves, and lines elsewhere that take a save apart or put it together. Nothing else may read `rivals`: ask `realm.ts`. */
   const SHAPE = ['engine/realm.ts', 'engine/migrate.ts', 'engine/state.ts', 'engine/rivals.ts'];
   const LINES: Record<string, string[]> = {
-    'engine/tick.ts': ['return { ...s, trades: undefined, rivals: s.rivals?.map('],
+    'engine/tick.ts': ['return { ...s, trades: undefined, deals: undefined, rivals: s.rivals?.map('],
     'db/worldRows.ts': ['for (const c of [host, ...(host.rivals ?? [])]) {', "if (Object.hasOwn(host, 'rivals')) host.rivals = others;"],
   };
   const DIRECT = /\.rivals\b|\[\s*['"`]rivals\b|\{[^{}]*\brivals\b[^{}]*\}\s*=[^=]/;

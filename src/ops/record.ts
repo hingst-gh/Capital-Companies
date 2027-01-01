@@ -4,20 +4,23 @@
  * adapter for today's GameState. Money is integer cents. Company keys and founder ids are opaque: never parse them;
  * whether a company is run by a person is told only by its row's `human`.
  */
-import { GRADE_NAMES } from '../data/finance.ts';
+import { CCC, GRADE_NAMES } from '../data/finance.ts';
+import type { Grade } from '../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import { advancesOf } from '../engine/absence.ts';
 import type { AdvanceKind } from '../engine/absence.ts';
+import { bondsHeldBy, bondsIssuedBy, requiredBp } from '../engine/bonds.ts';
 import { portfolioWorth } from '../engine/brokerage.ts';
 import { complexity, countOf, founderNetWorth } from '../engine/company.ts';
-import { keyOf } from '../engine/credit.ts';
+import { keyOf, marketGrade } from '../engine/credit.ts';
+import type { Deal } from '../engine/deals.ts';
 import { assertBalanced, equity, netIncome, totalAssets, totalLiabilities } from '../engine/ledger.ts';
 import { siteResult } from '../engine/sites.ts';
 import { newFounder, tuitionPaid } from '../engine/skills.ts';
 import type { Spans } from '../engine/skills.ts';
 import { zeroSitePnl } from '../engine/state.ts';
 import type { GameState } from '../engine/state.ts';
-import { companiesOf } from '../engine/realm.ts';
+import { companiesOf, humansOf } from '../engine/realm.ts';
 
 export interface FounderRow {
   id: string; companyKey: string;
@@ -66,13 +69,14 @@ export interface ProductRow {
 }
 export type OpsEvent =
   | { kind: 'reset'; tick: number; founder: string; /** Not the founder's choice. */ forced: boolean; growth: number; points: number; payout: number; given: number; tax: number }
-  | { kind: 'grant'; tick: number; founder: string; amount: number }
-  /** Company to company: milli-units, cents per unit, and the going price at that quality. */
-  | { kind: 'trade'; tick: number; seller: string; buyer: string; product: string; units: number; price: number; market: number }
-  /** One company or founder holding another company's bond or loan. The latest event of a pair stands; face 0 closes it. */
+  /** What players dealt with each other or with the investors, and restart grants, as the engine wrote it down (`engine/deals.ts`). Most sales of shares and bonds are to the investors, and have no buyer. */
+  | Deal
+  /** One player's company or its founder holding the bonds of another player's company, told again every week. The latest event of a pair stands; face 0 closes it. Rates are averages by face. */
   | { kind: 'loan'; tick: number; lender: string; borrower: string; face: number; couponBp: number; marketBp: number }
+  /** A founder's purchase of shares, for the limits on buying them. The same deal is there as a `security`. */
   | { kind: 'shares'; tick: number; buyer: string; company: string; fractionBought: number; fractionHeldAfter: number; price: number; market: number }
-  | { kind: 'takeover'; tick: number; buyer: string; target: string; paid: number }
+  /** `market`: what was bought for cash was worth this at the takeover price, before the premium for control. */
+  | { kind: 'takeover'; tick: number; buyer: string; target: string; paid: number; market?: number }
   /** A direct transfer between founders or companies, if the server allows any. */
   | { kind: 'gift'; tick: number; from: string; to: string; amount: number }
   /** The government paid something for a company whose player is away (`engine/absence.ts`). */
@@ -94,6 +98,8 @@ export interface TickRecord {
 export interface RecordOptions {
   /** Building rows are the bulk of a record: leave them out, take them at month ends (the default), or every tick. */
   buildings?: 'none' | 'monthly' | 'all';
+  /** Deals struck at once since the week before, if the state has been saved and loaded since: a save does not hold them. */
+  earlier?: readonly Deal[];
 }
 
 const YEAR = 48, MONTH = 4, TRAIL = 12, TOP = 3;
@@ -119,14 +125,31 @@ function buildingRows(c: GameState, key: string, out: BuildingRow[]): void {
   }
 }
 
+/** Who among the players and their companies holds bonds of whose company, and who does no longer. */
+function loansIn(s: GameState, prev?: TickRecord): OpsEventOf<'loan'>[] {
+  const book = s.capital, people = humansOf(s), pairs = new Map<string, OpsEventOf<'loan'>>();
+  if (book) for (const issuer of people) for (const b of bondsIssuedBy(book, keyOf(issuer))) {
+    // Nobody lends to a company in default, so its rate is that of the worst grade that has one.
+    const market = requiredBp(Math.min(CCC, marketGrade(issuer)) as Grade, Math.max(0, b.matures - s.tick));
+    const add = (lender: string, face: number): void => {
+      if (face <= 0) return;
+      const pair = JSON.stringify([lender, b.issuer]), e = pairs.get(pair), all = (e?.face ?? 0) + face;
+      pairs.set(pair, { kind: 'loan', tick: s.tick, lender, borrower: b.issuer, face: all, couponBp: ((e?.couponBp ?? 0) * (e?.face ?? 0) + b.couponBp * face) / all, marketBp: ((e?.marketBp ?? 0) * (e?.face ?? 0) + market * face) / all });
+    };
+    for (const c of people) { add(keyOf(c), b.held.companies?.[keyOf(c)] ?? 0); if (b.held.personal > 0 && c.founder) add(c.founder.id, bondsHeldBy(c, b.id)); }
+  }
+  const out = [...pairs.values()];
+  for (const e of prev?.events ?? []) if (e.kind === 'loan' && e.face > 0 && !pairs.has(JSON.stringify([e.lender, e.borrower]))) out.push({ ...e, tick: s.tick, face: 0 });
+  return out;
+}
+
 /**
  * The record of the week just resolved. Reads `s` and changes nothing; the same state and `prev` give the same record.
  * The work grows in step with the number of companies. (The engine's own net-worth and load helpers look through the
  * listings and terminals once per human company, which is once per tick today; a many-player server should index those.)
  *
- * Trade, loan and share events between people cannot be read from today's state, which has one human company: they are
- * left out here and the server has to emit them. The same goes for 'explained' events: the state keeps running totals,
- * not what moved this week.
+ * The deals are those the state holds (`deals`) and those the caller kept. 'explained' events are left out, as the state keeps running
+ * totals and not what moved this week, and so are gifts, as the game has none.
  */
 export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: RecordOptions = {}): TickRecord {
   const { tick } = s, mode = opts.buildings ?? 'monthly';
@@ -164,20 +187,22 @@ export function recordTick(s: GameState, prev?: TickRecord, ms?: number, opts: R
     });
     if (was && fo.resets.length > was.resets) {
       for (const r of fo.resets.slice(was.resets)) rec.events.push({ kind: 'reset', tick: r.tick, founder: founderId, forced: !chosen(r), growth: r.growth, points: r.points, payout: r.payout, given: r.given, tax: r.tax });
-      // The state keeps only the grant of the company being run now, so after several resets at once only the last one's is known.
-      const last = fo.resets.at(-1)!;
-      if (fo.run.grant) rec.events.push({ kind: 'grant', tick: last.tick, founder: founderId, amount: fo.run.grant });
     }
     if (mode === 'all' || (mode === 'monthly' && tick % MONTH === 0)) buildingRows(c, key, rec.buildings);
   }
 
+  for (const d of [...(opts.earlier ?? []), ...(s.deals?.list ?? [])]) {
+    rec.events.push({ ...d });
+    if (d.kind === 'security' && d.what === 'shares' && d.buyer !== undefined && d.seller === undefined) rec.events.push({ kind: 'shares', tick: d.tick, buyer: d.buyer, company: d.issuer, fractionBought: d.fraction, fractionHeldAfter: d.heldAfter ?? d.fraction, price: d.price, market: d.market });
+  }
+  rec.events.push(...loansIn(s, prev));
   for (const a of advancesOf(s)) rec.events.push({ kind: 'advance', tick, company: a.company, why: a.why, amount: a.amount });
   if (prev) {
     // A deal struck between two ticks carries the earlier one's number, so that tick is looked at again.
     const known = new Set(prev.events.map((e) => (e.kind === 'takeover' ? `${e.tick}|${e.buyer}|${e.target}` : '')));
     for (const t of s.capital?.takeovers ?? []) {
       if (t.tick < prev.tick || known.has(`${t.tick}|${t.buyer}|${t.target}`)) continue;
-      rec.events.push({ kind: 'takeover', tick: t.tick, buyer: t.buyer, target: t.target, paid: t.toFounder + (t.toOthers ?? 0) });
+      rec.events.push({ kind: 'takeover', tick: t.tick, buyer: t.buyer, target: t.target, paid: t.toFounder + (t.toOthers ?? 0), market: t.toFounder - t.premium + (t.toOthers ?? 0) });
     }
   }
 

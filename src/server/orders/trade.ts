@@ -2,6 +2,7 @@
 import type { Db, Queryable } from '../../db/client.ts';
 import { admitOrder, madeBefore, readOrder, refuse, storeOrder, THREW } from '../../db/orders.ts';
 import type { NewOrder, Refusal, Taken } from '../../db/orders.ts';
+import { keepDeals } from '../../db/records.ts';
 import { currentWeek, keepWeek, lockWorld } from '../../db/ticks.ts';
 import { KeptRows, readKept, writeWorld } from '../../db/worldRows.ts';
 import { companyById, sealWorld, tryOn, worldOf } from '../../engine/realm.ts';
@@ -70,6 +71,7 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
     } catch (cause) { return refuse('order_failed', THREW, { cause }); }
     if (typeof done === 'string') return refuse('order_refused', done);
     await writeWorld(q, done, saved, parts);
+    await keepDeals(q, o.worldId, week, done.deals?.list ?? []); // the world came from its rows, which hold none
     return { ok: true, order: await storeOrder(q, o, read.text, week, 'applied', now?.()) };
   });
 }

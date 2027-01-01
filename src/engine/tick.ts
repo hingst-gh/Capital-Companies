@@ -16,6 +16,7 @@ import type { TunedRecipe } from '../data/balance.ts';
 import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { CityEconomy, Government, HouseholdGroup } from './economy.ts';
+import { beginDeals, endDeals, noteDeal } from './deals.ts';
 import type { BuyLimit, Facility, Flow, GameState, Holding, Trade } from './state.ts';
 import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
@@ -328,6 +329,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   for (const [o, units] of sold) {
     offerIndex?.refresh(id, o.run!.at);
     tradeLog.push({ tick: s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, quality: o.quality, market: priceOf(s, id) });
+    if (!s.ai && !o.run!.c.ai) noteDeal(s, { kind: 'trade', tick: early ? s.tick : s.tick + 1, seller: keyOf(o.run!.c), buyer: keyOf(s), product: id, units, price: o.unit, market: Math.round(priceOf(s, id) * stdMult(id, o.quality)) });
   }
   if (got.cost > 0) post(s.ledger, { inventory: got.cost, cash: -got.cost }, s.cf, 'operating');
   if (!due) noteChoice(s, cashBefore);
@@ -1208,9 +1210,9 @@ export function linkRealm(s: GameState): void {
   for (const r of companiesOf(s)) if (r !== s) { r.capital = s.capital; /* capital-markets: one shared book, saved on the player */ r.cities = s.cities; r.market = s.market; r.econ = s.econ; r.gov = s.gov; r.owners = s.owners; r.realmNeeds = s.realmNeeds; r.realmMakers = s.realmMakers; r.realmSites = s.realmSites; r.shelf = s.shelf; r.haul = s.haul; r.ground = s.ground; }
 }
 
-/** A copy for saving: computer-run companies drop the realm data they share with the player, and the week's trades stay behind. */
+/** A copy for saving: computer-run companies drop the realm data they share with the player, and the week's trades and deals stay behind. */
 export function packState(s: GameState): GameState {
-  return { ...s, trades: undefined, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, ground: undefined, /* capital-markets: */ capital: undefined })) };
+  return { ...s, trades: undefined, deals: undefined, rivals: s.rivals?.map((r) => ({ ...r, cities: undefined, market: undefined as unknown as GameState['market'], econ: undefined, gov: undefined, owners: undefined, realmNeeds: undefined, realmMakers: undefined, realmSites: undefined, shelf: undefined, haul: undefined, ground: undefined, /* capital-markets: */ capital: undefined })) };
 }
 
 /** A company's empty week, or what it has traded since the last tick. */
@@ -2189,6 +2191,7 @@ export function advanceTick(s: GameState): void {
   const tick = s.tick + 1;
   // Sales made since the last tick belong to this week's list. Goods made ahead go back, to be made in the ordinary way.
   s.trades = companiesOf(s).flatMap((c) => c.early?.trades ?? []);
+  beginDeals(s);
   for (const c of companiesOf(s)) takeBackBatches(c);
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
   haulBook(s);
@@ -2255,6 +2258,7 @@ export function advanceTick(s: GameState): void {
   publishLand(s);
   capitalStep(s, tick, windUpPlayer); // capital-markets: pool, ratings, bonds and shares, after every company has closed and land is priced
   refreshPrices(s);
+  endDeals(s);
 }
 
 function refreshPricesFor(s: GameState): void {

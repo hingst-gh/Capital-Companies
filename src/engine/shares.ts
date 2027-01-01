@@ -13,6 +13,7 @@ import { absenceBook, governmentSold, holdByGovernment } from './absence.ts';
 import type { CapitalBook, Listing } from './capital.ts';
 import { blockCost, countOf, heldBondsWorth, siteWorth } from './company.ts';
 import { computerRun, keyOf, marketGrade, plannedEbit, taxOwedOf, weeklyCosts, weeksOnBooks, yearEbit } from './credit.ts';
+import { founderIn, noteDeal } from './deals.ts';
 import { equity, netIncome, post } from './ledger.ts';
 import { callOwners } from './owners.ts';
 import { badPaying, pay, payCheck } from './paying.ts';
@@ -352,8 +353,9 @@ export function founderSaleQuote(s: GameState, n: number): ShareDeal {
 export function sellFounderShares(s: GameState, n: number): string | null {
   const q = founderSaleQuote(s, n);
   if (q.error) return q.error;
-  const book = s.capital!, x = listingOf(s)!;
-  x.pressure = fillOrder(x, fairValue(s), n, 'sell').after;
+  const book = s.capital!, x = listingOf(s)!, fair = fairValue(s);
+  noteDeal(s, { kind: 'security', tick: s.tick, what: 'shares', issuer: keyOf(s), seller: founderIn(s), units: n, price: q.cash, market: Math.round((fair / x.shares) * n), fraction: n / x.shares });
+  x.pressure = fillOrder(x, fair, n, 'sell').after;
   x.lastFounderSale = s.tick;
   x.held.founder -= n;
   sellerGets(s, q.cash);
@@ -409,9 +411,9 @@ export function buybackQuote(c: GameState, n: number, premium = 0, credit = 0): 
 export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {}): string | null {
   const bad = badNumber(premium) ?? badPaying(opts);
   if (bad) return bad;
-  const q = buybackQuote(c, n, premium, opts.credit), refused = q.error ?? pay(c, q.cash, opts.credit);
+  const fair = fairValue(c), q = buybackQuote(c, n, premium, opts.credit), refused = q.error ?? pay(c, q.cash, opts.credit);
   if (refused) return refused;
-  const { pool } = c.capital!, x = listingOf(c)!, cost = costPart(x.poolCost, q.fromPool, x.held.pool), toPool = q.cash - q.holderCash;
+  const { pool } = c.capital!, x = listingOf(c)!, before = x.shares, cost = costPart(x.poolCost, q.fromPool, x.held.pool), toPool = q.cash - q.holderCash;
   post(c.ledger, { paidIn: q.cash, cash: -q.cash }, c.cf, 'financing');
   pool.cash += toPool; pool.income += toPool - cost;
   x.poolCost -= cost; x.held.pool -= q.fromPool; x.held.personal -= q.fromHolder; x.shares -= q.taken;
@@ -422,6 +424,7 @@ export function buyback(c: GameState, n: number, premium = 0, opts: Paying = {})
       h.personal.cash += paid[i]; p.sold += paid[i]; p.gains += paid[i] - was;
       mine.n -= handed[i]; mine.cost -= was;
       if (mine.n === 0) delete p.shares[x.key];
+      if (handed[i]) noteDeal(c, { kind: 'security', tick: c.tick, what: 'shares', issuer: x.key, seller: founderIn(h), buyer: x.key, units: handed[i], price: paid[i], market: Math.round((fair / before) * handed[i]), fraction: handed[i] / before });
     });
   }
   x.lastBuyback = c.tick;

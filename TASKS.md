@@ -43,7 +43,6 @@ Finance
 Live game
 - Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
 - Google's own mark on the sign-in button.
-- Trade, loan and share events for the exploit report, so its detectors for deals between players have nothing to read yet.
 - Android and iOS apps, leaderboards and payments.
 
 The smaller open points are the unchecked boxes in the sections below.
@@ -352,7 +351,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Cash given up for a larger bonus counts as money still held, so the grant never pays for the bonus
 - [x] Measured with the grant, new realm, five months: weekly resets 124% of starting skills, two weeks 146%, month 141%, two months 162%, never 148%
 - [x] `WAIT=<ticks>` on the reset playtest joins a realm that has already run; at seven game years a monthly reset returns $701k, $751k, $859k
-- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which still lacks the events it reads
+- [ ] Multiplayer: money passed to another player before a reset would draw a fresh grant; players can now trade land and shares with each other, and no rule stops this yet. The operator's report has a detector for it (`preResetTransfer` in `src/ops/exploits.ts`), which now gets its events
 - [x] Personal securities sold and injected after a reset are still outside the exit tax; with Drenin
   - Later: closed by the entry tax, which counts personal money wherever it came from.
 
@@ -675,7 +674,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
-- [ ] Trade, loan, share, gift and 'explained' events: the server has to emit them and does not yet. Resets, grants, takeovers and payments for absent players are recorded
+- [x] Deals between players (goods, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included
+- [x] The tick job stores a record of each week (`game.week_records`, migration 012), and `npm run operator -- report` makes the report from them (`tests/records.test.ts`)
+- [x] Detector for land, shares and bonds far from their price, also by way of the investors (`offMarketAssets`)
+- [ ] 'Explained' events, so that the detector for unexplained wealth has less to guess. Services, freight and money founders put into their own company are not recorded as deals
 - [x] Many human companies: the engine and the adapter (`recordTick`) cover every founder
 - [ ] Owner to confirm the numbers marked as stand-ins, and whether the 10% return is meant before or after overhead and tax
 - [ ] Two engine tables are worked out once and never again (worth of a worn machine in `constants.ts`, users of a product in `freight.ts`), so a tried change does not reach them; the comparison says so when it matters

@@ -7,6 +7,7 @@
  */
 import type { Db, Queryable } from '../../db/client.ts';
 import { K } from '../../data/constants.ts';
+import { KEEP_WEEKS, lastRecords } from '../../db/records.ts';
 import { lockNames, WORLD_LOCK } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
 import { assertCapitalConserved } from '../../engine/capital.ts';
@@ -16,6 +17,8 @@ import type { GameState } from '../../engine/state.ts';
 import { newWorld } from '../../engine/world.ts';
 import { RECIPES } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
+import { buildReport, reportJson, reportText } from '../../ops/report.ts';
+import { loadRules } from '../../ops/rules.ts';
 import { dropRebalance, emptyPlan, planRebalance, rebalanceOf, rebalanceStep, seedOf, startRebalance } from '../tick/rebalance.ts';
 import type { RebalancePlan } from '../tick/rebalance.ts';
 import { clearWorld, copyInfo, detachPlayers, listCopies, lookAtCopy, openTimes, openWeek, restoreCopy, saveCopy, worldHash, worldOfCopy } from './copies.ts';
@@ -32,6 +35,7 @@ export type Command =
   | { do: 'reset players' } | { do: 'reset world'; seed?: number } | { do: 'name'; name: string }
   | { do: 'rebalance'; /** Weeks to spread it over. */ over?: number; seed?: number; /** Weeks the report looks ahead. */ weeks?: number; all?: boolean } | { do: 'rebalance stop' }
   | { do: 'reset economy'; seed?: number; weeks?: number; all?: boolean }
+  | { do: 'report'; /** The last weeks to look at. All that are kept, if left out. */ weeks?: number; /** As data, with everything in it. */ json?: boolean; /** The private thresholds (`WATCH_RULES`), as text. */ rules?: string }
   | { do: 'compare'; /** A copy to start from. Without one, the world as it is now. */ name?: string; weeks?: number; with?: 'rebalance' | 'reset economy'; over?: number; seed?: number; set?: string[]; all?: boolean };
 export interface Options { worldId: number; /** The name of the world that is to change. Without it, nothing changes. */ confirm?: string; now?: () => Date }
 export interface Outcome { /** Whether anything was changed. */ done: boolean; text: string; /** The copy that undoes it. */ copy?: string; /** The world's hash afterwards. */ hash?: string }
@@ -283,6 +287,16 @@ function resetEconomy(worldId: number, { seed, weeks = WEEKS, all }: Extract<Com
   };
 }
 
+/** The health and exploit report on the weeks that are on record. Changes nothing. */
+async function report(db: Db, worldId: number, { weeks = KEEP_WEEKS, json, rules }: Extract<Command, { do: 'report' }>): Promise<Outcome> {
+  whole('--weeks', weeks, 1, KEEP_WEEKS);
+  await nameOfWorld(db, worldId);
+  const records = await lastRecords(db, worldId, weeks);
+  if (!records.length) throw new Refused('No week of this world is on record yet. Each one is, once it has been resolved');
+  const made = buildReport(records, loadRules(rules));
+  return { done: false, text: json ? reportJson(made) : reportText(made) };
+}
+
 /** Runs the world, or a copy, twice in memory. Changes nothing, and needs no confirmation. */
 async function compare(db: Db, worldId: number, c: Extract<Command, { do: 'compare' }>): Promise<Outcome> {
   const over = whole('--over', c.over ?? 4, 1, 52), weeks = whole('--weeks', c.weeks ?? Math.max(WEEKS, c.with === 'rebalance' ? over : 0), 1, 104), settings = (c.set ?? []).map((text) => { const s = settingOf(text); if (typeof s === 'string') throw new Refused(s); return s; });
@@ -336,6 +350,7 @@ export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcom
     case 'reset economy': return change(db, c.do, resetEconomy(worldId, c), o);
     case 'rebalance': return change(db, c.do, rebalance(worldId, c), o);
     case 'rebalance stop': return change(db, c.do, stopRebalance(worldId), o);
+    case 'report': return report(db, worldId, c);
     case 'compare': return compare(db, worldId, c);
     case 'name': {
       if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(c.name)) throw new Refused('A world is named with 2 to 40 small letters, digits and hyphens');

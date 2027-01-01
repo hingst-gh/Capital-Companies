@@ -53,7 +53,8 @@ and shows every player only what they may see. Players can sign in with a code b
 the world again, bring a running world in line with new settings, and see who would gain or lose by a change. They work from a command line only.
 
 **The health report** (`src/ops`). It measures a game against the owner's goals, such as whether the books balance, and flags patterns
-that may be exploits. Some goals and detectors wait for records that the game does not keep yet.
+that may be exploits, such as goods, land or shares that pass between players far from their market price. The tick job keeps a record of each week for it,
+and `npm run operator -- report` prints it. Some goals wait for records that the game does not keep yet.
 
 **Help and tour** (`src/help`). A "?" that explains each page, and a guided tour for new players. Both apps use it.
 

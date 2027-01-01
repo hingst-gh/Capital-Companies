@@ -286,7 +286,7 @@ function Reset({ v }: { v: PlayerView }) {
       <div className="pad lbl" style={{ padding: '8px 12px 4px' }}>After</div>
       <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln kind="s" label="and your investments">{usd(r.investments)}</Ln><Ln label="New company starts with">{usd(r.nextInjection)} of your cash</Ln><Ln kind="s" label="Your own cash after that">{usd(r.ownCashAfter)}</Ln></div>
     </Screen>
-    {asking && <ActionWindow title={`Close ${briefName(v.me.company.name)}?`} cue="cannot be undone" onClose={() => setAsking(false)} done={() => { setGive(0); setW(EVEN); }} danger answer={p} label="CLOSE THE COMPANY" order={{ name: 'resetCompany', args: plan }}>
+    {asking && <ActionWindow title={`Close ${briefName(v.me.company.name)}?`} cue="a last check" onClose={() => setAsking(false)} done={() => { setGive(0); setW(EVEN); }} danger answer={p} label="CLOSE THE COMPANY" order={{ name: 'resetCompany', args: plan }}>
       <Items items={closingLines(r, v.me.company.name, give, heldAt)} dim={!p.current} />
     </ActionWindow>}
   </>);

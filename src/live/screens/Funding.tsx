@@ -22,7 +22,7 @@ function absenceTerms(v: PlayerView, next: number): { week: number; share: numbe
   const g = v.me.company.govLoan as { firstPaymentWeek?: number; /** Not on every server yet. */ profitShare?: number } | null | undefined;
   return { week: g?.firstPaymentWeek ?? v.tick + next, share: g?.profitShare ?? null };
 }
-const weeksTo = (v: PlayerView, r: Borrowed): number => (r.kind === 'absenceLoan' ? absenceTerms(v, r.next!.weeks).week - v.tick : r.next!.weeks);
+const weeksTo = (v: PlayerView, r: Borrowed): number => (r.kind === 'absenceLoan' ? absenceTerms(v, r.next?.weeks ?? 0).week - v.tick : (r.next?.weeks ?? 0));
 const driver = (d: FundingView['drivers'][number]): string => d.value === null ? '–' : d.unit === 'ratio' ? pct(d.value) : d.unit === 'times' ? `${one(d.value).replace('-', '−')}x` : d.value > 2 * YEAR_WEEKS ? 'over 2 yr' : `${one(d.value)} wk`;
 /** What is open over the screen. `call`, `loan`, `withdraw` and `held` are about the chosen row. */
 type Win = 'borrow' | 'repay' | 'loan' | 'early' | 'bond' | 'call' | 'withdraw' | 'held' | 'standing' | 'sell' | 'own' | 'buyback' | 'dividend' | 'deposit';
@@ -118,7 +118,7 @@ function Detail({ v, sel, idOf, onClose, open }: { v: PlayerView; sel: string | 
         <Ln label="Owed">{usd(row.owed)}</Ln>
         {line && <><Ln label="Left to draw">{usd(f.unused)}</Ln><Ln label="The whole line">{usd(f.limit)}</Ln><Ln label="Company cash">{usd(v.me.money.cash)}</Ln></>}
         {row.next && <><Ln label="Next payment">{row.kind === 'absenceLoan' && 'about '}{usd(row.next.amount)} in {weeksTo(v, row)} wk</Ln>{row.next.principal > 0 && <Ln kind="s" label="of that, paid off the debt">{usd(row.next.principal)}</Ln>}</>}
-        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. {weeksTo(v, row) > 1 ? `From week ${v.tick + weeksTo(v, row)} you` : 'You'} pay {loanTerms(absenceTerms(v, row.next!.weeks).share)}. Without a profit you pay the interest alone.</p>}
+        {row.kind === 'absenceLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>What the government paid for you while you were away. {weeksTo(v, row) > 1 ? `From week ${v.tick + weeksTo(v, row)} you` : 'You'} pay {loanTerms(absenceTerms(v, row.next?.weeks ?? 0).share)}. Without a profit you pay the interest alone.</p>}
         {row.kind === 'taxLoan' && <p className="sub" style={{ margin: '8px 0 0' }}>Last year's tax that was not paid in time. It pays itself back over {many(row.weeksLeft ?? 0, 'more week')}.</p>}
         {row.kind === 'overdraft' && <p className="sub" style={{ margin: '8px 0 0' }}>Cash and the credit line ran out. New cash pays this back first.</p>}
       </Dock>

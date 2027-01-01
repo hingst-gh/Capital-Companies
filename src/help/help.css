@@ -14,11 +14,18 @@
 .help-box.dim { opacity: 0.4; }
 .help-box.on { z-index: 23; border-width: 2px; background: rgba(242, 180, 65, 0.1); }
 
+/* An example in the tour. It lies over the page and under the boxes, in a faint tint of its own. */
+.help-example { position: fixed; z-index: 15; box-sizing: border-box; display: flex; flex-direction: column; overflow-y: auto; background: var(--bg); filter: sepia(0.3); }
+.help-example > * { flex: none; }
+.help-example-tag { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--amber); color: #1a1300; font-family: var(--mono); font-size: 11px; }
+.help-example-tag b { letter-spacing: 0.06em; }
+
 .panel.dock.help-panel { order: 1; position: relative; z-index: 24; max-height: 46%; outline: none; }
 .app .help-panel:focus-visible { outline: none; }
 .panel.help-panel .dh { margin-right: 0; }
 .help-text { padding-bottom: 8px; font-size: 13px; line-height: 1.4; }
 .help-text > b { display: block; margin-bottom: 2px; font-size: 14px; font-weight: 600; }
+.help-text > b .tag { margin-left: 8px; font-weight: 600; }
 .help-text p { margin: 0 0 5px; color: var(--sub); }
 .help-text p.muted { color: var(--muted); font-size: 12px; }
 .panel.help-panel .df .btn { flex: none; }

@@ -239,7 +239,7 @@ describe('a frozen company', () => {
     for (const none of [{}, { paidFromPersonal: 0 }, { paidFromPersonal: null }]) expect([row(none, 'own'), row(none, 'loan')!.title, row(none, 'cash')!.note]).toEqual([undefined, 'You owe one government loan in their place.', 'Your own cash, with that sale added.']);
     // All of the debts: there is no loan, or only one for what was paid later.
     expect(rows({ paidFromPersonal: 498_000_00, govLoan: null, paidWhileAway: null }).map((r) => r.id)).toEqual(['frozen', 'finds', 'debts', 'own', 'sold', 'cash']);
-    expect(row({ paidFromPersonal: 498_000_00 }, 'loan')!.title).toBe('You owe a government loan.');
+    expect(row({ paidFromPersonal: 498_000_00, govLoan: { ...FULL.govLoan, balance: 1_500_00 } }, 'loan')!.title).toBe('You owe a government loan.');
   });
   it('tells what the company\'s cash paid before the owner\'s, and speaks of a rest only where there is one', () => {
     const of = (fromCompany?: number, fromOwn?: number, more: object = {}, company = 90_000_00) => { const rows = frozenRows(readFrozen({ frozen: true, ...FULL, paidWhileAway: null, paidFromCompany: fromCompany, paidFromPersonal: fromOwn, ...more })!, 105, { ...CASH, company }, 10), at = (id: string) => rows.find((r) => r.id === id); return { ids: rows.map((r) => r.id).filter((id) => ['debts', 'company', 'own', 'loan', 'companyCash'].includes(id)), paid: at('company')?.title, loan: at('loan')?.title, cash: at('companyCash')?.note }; };
@@ -250,10 +250,13 @@ describe('a frozen company', () => {
     expect(of(300_000_00, 98_000_00)).toEqual({ ids: ['debts', 'company', 'own', 'loan', 'companyCash'], paid, loan: rest, cash });
     // Both cover everything: there is no loan, or only one for what was paid later.
     expect(of(300_000_00, 198_000_00, { govLoan: null })).toEqual({ ids: ['debts', 'company', 'own', 'companyCash'], paid, loan: undefined, cash });
-    expect(of(300_000_00, 198_000_00).loan).toBe('You owe a government loan.');
-    // The caption of the company's cash, with all that moved it.
-    const sold = { holdingsSold: { personal: sale(0), company: sale(5_00, { kind: 'share', name: 'K', proceeds: 5_00 }) } }, lanes = { paidWhileAway: { total: 1_000_00, lanes: 1_000_00 } };
-    expect([of(300_000_00, 0, sold), of(300_000_00, 0, { ...sold, ...lanes }), of(300_000_00, 0, lanes, 0), of(0, 0, sold), of(0, 0, { ...sold, ...lanes })].map((x) => x.cash)).toEqual(['With the sale of its own holdings added, and what went to its debts taken off.', 'With the sale of its own holdings added, and what went to its debts and the cost of freight lanes taken off.', 'Its debts and freight lanes used it up.', 'With the sale of its own holdings added.', 'With the sale of its own holdings added, and the cost of freight lanes taken off.']);
+    const lanes = { paidWhileAway: { total: 1_000_00, lanes: 1_000_00 } }, later = { ...lanes, govLoan: { ...FULL.govLoan, balance: 1_000_00 } };
+    expect(of(300_000_00, 198_000_00, later)).toMatchObject({ loan: 'You owe a government loan.', cash });
+    // The caption of the company's cash, with all that moved it. Lanes cost it something only if it paid all the debts alone: otherwise only its reserve was left, which they do not touch.
+    const sold = { holdingsSold: { personal: sale(0), company: sale(5_00, { kind: 'share', name: 'K', proceeds: 5_00 }) } }, added = 'With the sale of its own holdings added';
+    expect([of(300_000_00, 0, sold), of(300_000_00, 0, { ...sold, ...lanes }), of(300_000_00, 0, lanes), of(0, 0, sold), of(0, 0, { ...sold, ...lanes })].map((x) => x.cash)).toEqual([`${added}, and what went to its debts taken off.`, `${added}, and what went to its debts taken off.`, cash, `${added}.`, `${added}.`]);
+    expect([of(498_000_00, 0, later), of(498_000_00, 0, { ...sold, ...later })].map((x) => x.cash)).toEqual(['With what went to its debts and the cost of freight lanes taken off.', `${added}, and what went to its debts and the cost of freight lanes taken off.`]);
+    expect([of(0, 0, lanes, 0), of(300_000_00, 0, lanes, 0)].map((x) => x.cash)).toEqual(['There was none for freight lanes.', `${cash} There was none for freight lanes.`]);
   });
   it('reads the figures the server gives, and shows a tax on that money only if there was one', () => {
     const own = (company: object) => frozenRows(readFrozen({ frozen: true, ...FULL, paidFromPersonal: 98_000_00, ...company })!, 105, CASH, 10).find((r) => r.id === 'own')!.note;
@@ -286,7 +289,32 @@ describe('a frozen company', () => {
     expect([of('own').title, of('loan').title]).toEqual([`You paid ${usd(c.paidFromPersonal)} of your company's debts from your own cash.`, 'You owe a government loan for the rest.']);
     expect(of('loan').note).toMatch(new RegExp(`From week ${s.tick + 5} you pay each week's interest plus 25% of your average weekly profit, about \\${usd(loan.weeklyPayment)} to start\\.$`));
     expect(of('debts').note).toMatch(/^Credit line, takeover loan, government tax loan, bond( and unpaid bond interest)?/);
-    expect(of('companyCash')).toMatchObject({ value: '$0', note: 'Ports and airfields used it up.' });
+    expect(of('companyCash')).toMatchObject({ value: '$0', note: 'There was none for ports and airfields.' });
     expect(readFrozen(c)!.sold.personal.items.map(soldNote).join()).toMatch(/shares at \$.*\$100,000 of bonds at \$\d+\.\d\d for each \$100/);
   }, 30_000);
+  it('adds up for real freezes, whoever paid the debts', () => {
+    const world = pair(), WEEKS = 12;
+    world.haul!.terminals!.find((t) => t.id === 1)!.city = 1; // an airfield that costs more than it brings
+    /** Ann frozen for some weeks with so much cash, in cents: the company's beyond its reserve, and her own. */
+    const freeze = (beyond: number, own: number, weeks = 1) => {
+      const s = JSON.parse(JSON.stringify(E.packState(world))) as typeof world; E.linkRealm(s);
+      const keeps = WEEKS * E.weeklyRunningCosts(s), l = s.ledger, left = keeps + beyond;
+      E.post(l, { paidIn: l.cash - left, cash: left - l.cash }, s.cf, 'financing'); s.personal.cash = own;
+      expect(E.freezeCompany(s, E.keyOf(s))).toBeNull(); for (let i = 0; i < weeks; i++) E.advanceTick(s);
+      const me = meView(s), c = me.company, rows = frozenRows(readFrozen(JSON.parse(JSON.stringify(c)))!, s.tick + 1, { own: me.founder.wealth.ownCash, company: me.money.cash }, 10), at = (id: string) => rows.find((r) => r.id === id);
+      expect(c.paidFromCompany! + c.paidFromPersonal! + (c.govLoan?.balance ?? 0) - c.paidWhileAway!.total!).toBe(c.debtsReplaced!.total);
+      return { c, keeps, cash: me.money.cash, company: at('company')?.title, own: at('own')?.title, loan: at('loan')?.title, note: at('companyCash')?.note };
+    };
+    const debts = E.debtOf(world), rest = 'You owe a government loan for the rest.', cash = 'With what went to its debts taken off.', says = (n: number): string => `Your company paid ${usd(n)} of its debts from its own cash.`;
+    const all = freeze(debts + 10_000_00, 60_000_00);
+    expect(all).toMatchObject({ company: says(debts), own: undefined, loan: undefined, note: cash });
+    // Weeks later its airfields have used what it had beyond the reserve.
+    const later = freeze(debts + 2_000_00, 60_000_00, 6);
+    expect(later).toMatchObject({ company: says(debts), own: undefined, loan: 'You owe a government loan.', note: 'With what went to its debts and the cost of ports and airfields taken off.' });
+    const part = freeze(250_000_00, 60_000_00);
+    expect(part).toMatchObject({ company: says(250_000_00), own: `You paid ${usd(part.c.paidFromPersonal!)} of your company's debts from your own cash.`, loan: rest, note: cash });
+    expect([part.c.paidWhileAway!.terminals! > 0, part.cash]).toEqual([true, part.keeps]); // the airfields took nothing from its cash
+    expect(freeze(250_000_00, 5_000_000_00)).toMatchObject({ company: says(250_000_00), loan: 'You owe a government loan.', note: cash });
+    expect(freeze(-10_000_00, 60_000_00)).toMatchObject({ company: undefined, loan: rest, note: undefined });
+  }, 60_000);
 });

@@ -15,15 +15,16 @@ export function migrate(db: Db, dir = MIGRATIONS): Promise<string[]> {
   files.forEach((f, i) => { if (!/^\d{3}_\w+\.sql$/.test(f) || f.slice(0, 3) === files[i - 1]?.slice(0, 3)) throw new Error(`${f}: a migration is called NNN_name.sql, with a number of its own`); });
   return db.tx(async (q) => {
     await q.query('select pg_advisory_xact_lock($1)', [LOCK]);
-    await q.query('create table if not exists schema_migrations (name text primary key, sha256 text not null, applied_at timestamptz not null default now())');
-    const had = new Map((await q.query<{ name: string; sha256: string }>('select name, sha256 from schema_migrations')).map((r) => [r.name, r.sha256]));
+    // With its schema, or a database user called "game" would look for it in the schema of that name once there is one, and run everything again.
+    await q.query('create table if not exists public.schema_migrations (name text primary key, sha256 text not null, applied_at timestamptz not null default now())');
+    const had = new Map((await q.query<{ name: string; sha256: string }>('select name, sha256 from public.schema_migrations')).map((r) => [r.name, r.sha256]));
     const ran: string[] = [];
     for (const name of files) {
       const sql = readFileSync(join(dir, name), 'utf8'), sha256 = createHash('sha256').update(sql).digest('hex'), before = had.get(name);
       if (before === sha256) continue;
       if (before) throw new Error(`${name} was changed after it ran here. Add a new migration instead`);
       try { await q.query(sql); } catch (e) { throw new Error(`${name}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }); }
-      await q.query('insert into schema_migrations (name, sha256) values ($1, $2)', [name, sha256]);
+      await q.query('insert into public.schema_migrations (name, sha256) values ($1, $2)', [name, sha256]);
       ran.push(name);
     }
     return ran;

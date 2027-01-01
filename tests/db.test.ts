@@ -54,6 +54,11 @@ describe('migrations', () => {
     for (const c of cols) expect(c.data_type).toBe('json');
   });
 
+  it('remembers what ran for a user with a schema of its own name, such as "game"', async () => {
+    await lite.exec('create schema postgres; set search_path to "$user", public'); // as a server has it: the user here is called postgres
+    try { expect(await migrate(db)).toEqual([]); } finally { await lite.exec('drop schema postgres cascade; set search_path to public'); }
+  });
+
   it('run in order, undo a broken file whole, and refuse one that was edited after it ran', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'migrations-'));
     try {

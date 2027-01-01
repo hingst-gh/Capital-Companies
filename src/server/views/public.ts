@@ -206,6 +206,6 @@ export function securitiesView(w: World) {
 
 export function publicView(world: World) {
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
-  const w = E.worldOf(E.cloneWorld(host(world)));
+  const w = E.worldOf(E.trialWorld(host(world)));
   return { market: marketView(w), cities: citiesView(w), companies: E.companiesOf(w).map(companyView), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
 }

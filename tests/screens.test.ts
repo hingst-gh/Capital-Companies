@@ -340,6 +340,14 @@ describe('skills and courses', () => {
     expect(E.skillsView(E.newGame(4))).toMatchObject({ load: 0, learning: 0, bonusNow: 0, study: null });
   }, 120_000);
 
+  it('reading the courses does not take longer the more people play', () => {
+    const s = E.newGame(4), clone = globalThis.structuredClone;
+    const copies = (): number => { let n = 0; globalThis.structuredClone = ((...a: Parameters<typeof clone>) => { n++; return clone(...a); }) as typeof clone; try { E.courseView(s, 'TECH_SOFTWARE'); } finally { globalThis.structuredClone = clone; } return n; };
+    const alone = copies();
+    for (let i = 0; i < 5; i++) expect(typeof E.joinWorld(s, { name: `Neighbour ${i}` })).not.toBe('string');
+    expect(copies()).toBe(alone);
+  });
+
   it('says of every course what enrolling would, and what the next one brings', () => {
     const { listed, owner } = games(), idle = copy(listed), poor = copy(listed), scholar = copy(listed);
     idle.founder!.study = undefined;

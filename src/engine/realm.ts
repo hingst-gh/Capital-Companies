@@ -126,3 +126,15 @@ export function cloneWorld(c: GameState): GameState {
   linkWorld(copy);
   return c === host ? copy : copy.rivals![host.rivals!.indexOf(c)];
 }
+/**
+ * The same, in less than half the time, for trying something out or reading: the server does it several times for a request. The figures in the
+ * books of closed months are most of an old world, and the game never changes them, so the copy has a list and entries of its own and shares
+ * the figures. Whoever writes to them by hand needs `cloneWorld`.
+ */
+export function trialWorld(c: GameState): GameState {
+  const host = hostOf(c), all = [host, ...(host.rivals ?? [])], bare = (x: GameState): GameState => ({ ...x, history: [] });
+  const copy = structuredClone(host.rivals ? { ...bare(host), rivals: host.rivals.map(bare) } : bare(host));
+  [copy, ...(copy.rivals ?? [])].forEach((x, i) => { x.history = all[i].history.map((h) => ({ ...h })); });
+  linkWorld(copy);
+  return c === host ? copy : copy.rivals![host.rivals!.indexOf(c)];
+}

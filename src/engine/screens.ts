@@ -77,6 +77,8 @@ function trial(s: GameState): GameState {
   replaceCompanies(t, (c) => (!c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
   return companiesOf(t)[at];
 }
+/** A copy on which the founder can take a course: it moves only their cash, their studies and what the government has received. `trial` copies every founder in the world, which is far too much for each course on a list. */
+const studyTrial = (s: GameState, founder: Founder = founderIn(s)): GameState => ({ ...s, personal: { ...s.personal }, founder: structuredClone(founder), gov: s.gov && { ...s.gov } });
 /** The largest whole number up to `most` that passes a test which, once failed, stays failed. 0 when none does. */
 function largest(most: number, passes: (n: number) => boolean): number {
   if (most < 1) return 0;
@@ -474,10 +476,10 @@ export function courseView(s: GameState, domain: IndustryDomain, chosen?: number
     const offer = open.find((c) => c.level === level), { ticks, xp } = termOf(level);
     const state = here?.level === level ? 'studying' : held.includes(level) || (level === SECURITIES && licensed) ? 'held' : offer ? 'open' : 'closed';
     const cost = offer?.tuition ?? (level === SECURITIES ? K.securitiesCourse.tuition : level === CONTINUING ? Math.round(K.continuing.tuition * Math.pow(K.continuing.growth, continuingTaken(g))) : K.courses[level - 1].tuition);
-    const refusal = enroll(trial(g), domain, level);
+    const refusal = enroll(studyTrial(g), domain, level);
     // A closed course says what it needs, even while another one is under way.
     const reason = state === 'held' || state === 'studying' ? null
-      : state === 'closed' ? enroll({ ...trial(g), founder: { ...structuredClone(fo), study: undefined } }, domain, level)
+      : state === 'closed' ? enroll(studyTrial(g, { ...fo, study: undefined }), domain, level)
       : study ? `One course at a time: free in ${study.weeksLeft} wk` : refusal;
     return { level, name: courseName(level), cost, weeks: ticks, levels: xp, state, ...(level === CONTINUING ? { rounds: (fo.education?.[domain]?.continuing ?? 0) - (here?.level === CONTINUING ? 1 : 0) } : {}), refusal, reason };
   });

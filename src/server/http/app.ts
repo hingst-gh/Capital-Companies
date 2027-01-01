@@ -11,7 +11,7 @@ import type { Order, Taken } from '../../db/orders.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
-import { cloneWorld, companyById, runningOf } from '../../engine/realm.ts';
+import { trialWorld, companyById, runningOf } from '../../engine/realm.ts';
 import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
@@ -33,7 +33,7 @@ import { ApiError, STATUS } from './errors.ts';
 import { GOOGLE_MINUTES } from './google.ts';
 import { LIMITS, rateLimiter } from './limits.ts';
 import type { Kind, Limits } from './limits.ts';
-import { mePages, pageOf } from './me.ts';
+import { mePages, packedOf, pageOf } from './me.ts';
 import type { Page } from './me.ts';
 import { PASSKEY_MINUTES } from './passkeys.ts';
 import type { PasskeyRow } from './passkeys.ts';
@@ -97,6 +97,8 @@ export type JoinAnswer = JoinOpened | JoinWaiting;
 export interface MeWaiting { joining: { name: string; opensAt: string | null } }
 /** `resumesAt`: when the company goes on, null when that is not known yet. A company that does not stand still has nothing to rejoin. */
 export type RejoinAnswer = { rejoining: true; resumesAt: string | null } | { rejoining: false };
+/** How long `GET /ready` waits for the database, and how long its answer holds for whoever asks next. */
+const READY_WAIT_MS = 3_000, READY_MS = 1_000;
 /** How long a browser may go on using what `GET /info` said. */
 const INFO_SECONDS = 5;
 /**
@@ -107,6 +109,8 @@ export type SignInReturn = 'ok' | 'failed' | 'mismatch';
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
 const TICKET = { google: '__Secure-capital.google', passkey: '__Secure-capital.passkey' } as const;
 const iso = (d: Date | null): string | null => d && d.toISOString();
+/** Whether the client takes an answer packed with gzip. */
+const unpacks = (header: string | undefined): boolean => (header ?? '').split(',').some((e) => /^\s*gzip\s*(;(?!\s*q=0(\.0*)?\s*$).*)?$/i.test(e));
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
 
@@ -181,11 +185,15 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   };
 
   const sendPage = (c: Ctx, page: Page, cache: string): Response => {
-    c.header('ETag', page.etag);
+    const pack = unpacks(c.req.header('accept-encoding'));
+    c.header('ETag', pack ? `W/${page.etag}` : page.etag); // the same page, though not the same bytes
     c.header('Cache-Control', cache);
+    c.header('Vary', 'Accept-Encoding', { append: true });
     if (matches(c.req.header('if-none-match'), page.etag)) return c.body(null, 304);
     c.header('Content-Type', 'application/json');
-    return c.body(page.body);
+    if (!pack) return c.body(page.body);
+    c.header('Content-Encoding', 'gzip');
+    return c.body(packedOf(page));
   };
   const ASK_EVERY_TIME = 'private, no-cache'; // to be kept, and asked about every time
   /** The asker's company, as published and with its waiting orders. */
@@ -224,6 +232,21 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
 
   const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : ['email', ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
+  // For the host the server runs on, which asks often and without signing in. Not counted, so that they cost next to nothing and say nothing.
+  app.get('/health', (c) => c.text('ok'));
+  let ready: { at: number; ok: Promise<boolean> } | null = null;
+  /** Whether the database answers. Asked once a second at most, whoever asks. */
+  const isReady = (): Promise<boolean> => {
+    const at = +time();
+    if (!ready || at - ready.at >= READY_MS) {
+      let late: NodeJS.Timeout;
+      const ok = Promise.race([db.query('select 1').then(() => true, () => false), new Promise<boolean>((done) => { late = setTimeout(() => done(false), READY_WAIT_MS); })]).finally(() => clearTimeout(late));
+      ready = { at, ok };
+    }
+    return ready.ok;
+  };
+  app.get('/ready', async (c) => ((await isReady()) ? c.text('ok') : c.text('not ready', 503)));
+
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {
     count(addressOf(c), 'signedOut');
@@ -431,7 +454,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     const mine = await mineOf(c), made = await madeBefore(db, worldId, [{ type, args: read }]), staged = 'on' in type ? type.on === 'staged' : type.when === 'queued';
     const from = staged ? mine.staged.company : mine.published, args = resolveHandles(type, read, (seq) => (staged && mine.staged.done.has(seq) ? null : made(companyId, seq)));
     if (typeof args === 'string') return c.json({ result: { refusal: args } });
-    const copy = cloneWorld(from);
+    const copy = trialWorld(from);
     copy.rng = 1; // the published world knows how the next roll comes out
     const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
     if (wrong) throw new ApiError('bad_arguments', wrong);

@@ -1,0 +1,12 @@
+# Nothing goes to the build but what the Dockerfile takes, so that no .env, copy of a world or key can end up in an image.
+*
+!package.json
+!package-lock.json
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!scripts/db-migrate.ts
+!src/data
+!src/engine
+!src/ops
+!src/db
+!src/server

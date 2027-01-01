@@ -1,6 +1,6 @@
 /** The order queue: what players want done when the next week is resolved. */
 import type { GameState } from '../engine/index.ts';
-import { cloneWorld, companyById } from '../engine/realm.ts';
+import { trialWorld, companyById } from '../engine/realm.ts';
 import { makersOf, resolveHandles, withHandles } from '../server/orders/handles.ts';
 import type { Made } from '../server/orders/handles.ts';
 import { applyOrder, orderType, ORDER_TYPES, readArgs, replaceKey, SYSTEM_ORDERS } from '../server/orders/registry.ts';
@@ -214,7 +214,7 @@ export async function stagedView(q: Queryable, state: GameState, o: { worldId: n
   const threw = new Set<number>(), waiting = new Set(orders.map((x) => x.seq)), before = await madeBefore(q, o.worldId, orders, { ...players, ...SYSTEM_ORDERS });
   /** Carries out the orders that `some` lets through on a copy. */
   const carry = (some: (o: Order) => boolean): Omit<Staged, 'inForce'> => { for (;;) {
-    const company = cloneWorld(c), refused: Staged['refused'] = [], done = new Set<number>(), settings: WaitingSetting[] = [];
+    const company = trialWorld(c), refused: Staged['refused'] = [], done = new Set<number>(), settings: WaitingSetting[] = [];
     let again = false;
     if (dice === 'fixed') company.rng = 1;
     for (const { seq, type, args: sent, forTick, source } of orders.filter(some)) {

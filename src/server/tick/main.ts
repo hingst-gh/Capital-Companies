@@ -4,6 +4,9 @@
  *   npm run tick -- --now           the open week at once
  *   npm run tick -- --watch 60      a week every 60 seconds until stopped
  * With `--new`, a database without a world is brought up to date and given one first. `--world <n>` picks another world than 1.
+ * Exits with 0 when there is nothing left to do now: the week is published, is not due, or is held. A held week is not resolved by trying again at
+ * once, so whatever starts the job must not take it for a failure; the line "is HELD" on stderr is what to watch for. Anything else, such as a
+ * database that cannot be reached, exits with 1 and is worth trying again: a week is never resolved twice.
  * SNAPSHOT_DIR is where the copies from before each week go (`snapshots`), ENGINE_SHA the version of the game that runs.
  */
 import { execFileSync } from 'node:child_process';
@@ -66,5 +69,4 @@ try {
     run = await runTick(db, now, { ...opts, headStartMs: Infinity });
     tell(run);
   }
-  if (run.status === 'held') process.exitCode = 1; // so that whatever started the job notices
 } finally { await db.close(); }

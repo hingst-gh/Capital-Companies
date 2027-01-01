@@ -16,7 +16,7 @@ import { DISTRICT_IDS, LAND, homeDistrict, landUnits, roundUnits } from '../data
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import { borrow, inject, payDividend, repay } from './actions.ts';
-import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
+import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, taxOwedNow, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
 import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
 import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
@@ -131,6 +131,8 @@ export interface DividendPreview {
   companyCashAfter: number; ownCashAfter: number;
   /** The most that can be paid now, and what stops more when that is less than the company's cash. */
   most: number; limit: string | null;
+  /** All the tax the company owes now, which has to stay in cash. */
+  taxOwed: number;
 }
 /** What a dividend would do. */
 export function dividendPreview(s: GameState, amount: number): DividendPreview {
@@ -139,7 +141,7 @@ export function dividendPreview(s: GameState, amount: number): DividendPreview {
   const most = mostDividend(s);
   return {
     amount, refusal: payDividend(trial(s), amount), toFounder: pay - outside, outside, perShare: (pay * SHARE) / (h?.shares ?? F.privateShares),
-    companyCashAfter: s.ledger.cash - pay, ownCashAfter: s.personal.cash + pay - outside, most, limit: most < cash ? dividendRefusal(s, most + 1) : null,
+    companyCashAfter: s.ledger.cash - pay, ownCashAfter: s.personal.cash + pay - outside, most, limit: most < cash ? dividendRefusal(s, most + 1) : null, taxOwed: taxOwedNow(s),
   };
 }
 export interface InjectPreview {
@@ -167,9 +169,9 @@ export function newSharesPreview(s: GameState, shares: number): ShareDeal & { re
   return { ...q, refusal: q.error, companyCashAfter: s.ledger.cash + q.cash };
 }
 /** A tender offer is paid with cash and as much of the credit line as `opts` allows. */
-export function tenderPreview(s: GameState, shares: number, premium: number, opts: Paying = {}): TenderQuote & Funds & { refusal: string | null; companyCashAfter: number } {
+export function tenderPreview(s: GameState, shares: number, premium: number, opts: Paying = {}): TenderQuote & Funds & { refusal: string | null; companyCashAfter: number; /** Tax owed, which has to stay in cash. */ taxOwed: number } {
   const q = buybackQuote(s, shares, premium, opts.credit), funds = payCheck(s, q.cash, opts.credit);
-  return { ...q, ...fundsOf(funds), refusal: badPaying(opts) ?? q.error, companyCashAfter: s.ledger.cash + (q.error ? 0 : funds.creditUsed) - q.cash };
+  return { ...q, ...fundsOf(funds), refusal: badPaying(opts) ?? q.error, companyCashAfter: s.ledger.cash + (q.error ? 0 : funds.creditUsed) - q.cash, taxOwed: taxOwedNow(s) };
 }
 
 // --- ME, wealth ----------------------------------------------------------------------------------------
@@ -308,6 +310,8 @@ export interface TakeoverTerms extends Funds {
   price: number; buyerPrice: number; bill: number; premium: number;
   /** All other shares are exchanged for new ones of the founder's company: how many the founder gets, how many everyone else gets, and whether that makes a private company public. */
   newForYou: number; newForOthers: number; lists: boolean;
+  /** What the founder paid for all their shares of it counts as money put into their company, and the entry tax on that, from their own cash on top of the order. */
+  counted: number; entryTax: number;
   /** Where the money comes from; the three add up to the bill. */
   fromCash: number; fromCredit: number; loan: number;
   loanRate: number; loanWeeks: number;
@@ -350,7 +354,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const most = largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null);
   const out: ShareOrderPreview = {
     key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, refusal: q.error ?? plan?.error ?? null,
-    cash: q.cash, average: Math.round(q.average), ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash : q.cash),
+    cash: q.cash, average: Math.round(q.average), ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash - q.entryTax : q.cash),
     tradingCost: q.cash > 0 && v ? Math.abs(q.cash - Math.round((shares / SHARE) * v.mid)) : 0, priceMove: q.after - q.pressure,
     most, mostCash: most > 0 ? shareTradeQuote(s, companyId, most, side).cash : 0,
     weekLimit: own ? 0 : Math.floor(F.buyPerTick * total), weekLeft: x && !own ? roomThisWeek(s, x) : 0,
@@ -362,7 +366,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   if (!plan || !d) return out;
   out.takeover = {
     ...fundsOf(plan), price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium,
-    newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others, lists: d.listed, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
+    newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others, lists: d.listed, counted: plan.counted, entryTax: plan.entryTax, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
     buildings: plan.buildings, cashGained: d.cashGained, debtsAssumed: d.assumed,
     loadBefore: plan.loadBefore, loadAfter: plan.loadAfter, workBefore: laborValueAt(plan.loadBefore), workAfter: plan.workAfter, overheadAfter: plan.overheadAfter,
     gradeBefore: GRADE_NAMES[plan.gradeBefore], gradeAfter: GRADE_NAMES[plan.gradeAfter], debtAfter: plan.debtAfter, ownPartBefore: ownStake(s).part, ownPartAfter: plan.ownAfter,
@@ -525,7 +529,7 @@ export function resetView(s: GameState, give = 0, weights: Partial<Spans> = {}):
   const allowance = restartAllowance(fo.skills), taxedBefore = fo.taxedCash ?? 0;
   const cash = s.personal.cash + p.payout, nextInjection = Math.max(0, Math.min(K.startingInjection, cash));
   return {
-    ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, absenceLoan: -l.absenceLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: -(l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
+    ...p, owed: { creditLine: -(l.revolver + l.overdraft) || 0, takeoverLoan: -l.acquisitionLoan || 0, absenceLoan: -l.absenceLoan || 0, bonds: -l.bonds || 0, bondCount: bondsOf(s).length, taxesAndInterest: p.unbookedTax - (l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bondInterest) || 0 },
     buildingsAt: K.resetAssetFloor, stockAt: K.resetInventoryFloor, part: ownStake(s).part, allowance, taxedBefore, taxFree: Math.max(allowance, taxedBefore), weeksNeeded: K.resetGateWeeks, weeksShort: Math.max(0, K.resetGateWeeks - p.weeksAtCap),
     rest: { workforce: restOf(fo, 'workforce'), footprint: restOf(fo, 'footprint'), vertical: restOf(fo, 'vertical') },
     pointsWhenReady: then.points, gainedWhenReady: then.gained, giveLift: plain.points > 0 ? then.points / plain.points - 1 : 0, nextInjection, ownCashAfter: cash - nextInjection, investments: portfolioView(s).worth, entry: entryTaxView(s),

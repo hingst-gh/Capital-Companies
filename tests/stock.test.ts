@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
+import { RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
+import { STORE_RECIPES, merchOf } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { catalogOf } from '../src/server/catalog.ts';
@@ -35,15 +37,42 @@ describe('targets a player sets', () => {
     const s = company(['C3', 'F18']);
     weeks(s, 1);
     expect(s.stockTargets).toBeUndefined();
+    // Nothing is sold yet: what is suggested is what it opens with.
+    const first = E.stockView(s).rows;
+    expect(first.length).toBeGreaterThan(5); for (const r of first) expect(r.suggestion, r.good).toEqual(r.target);
     weeks(s, 1);
-    for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const t = target(s, [user, good]); expect(t.min).toBe(t.max); expect(t.max, `${user}:${good}`).toBeGreaterThan(0); }
-    // A store starts with what the rule before would give one without sales.
+    for (const r of first) expect(target(s, [r.user, r.good])).toEqual(r.target);
+    for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const t = target(s, [user, good]); expect(t).toEqual(E.startingTarget(s, user, good)); expect(t.min, `${user}:${good}`).toBeGreaterThan(0); expect(t.min).toBeLessThan(t.max); }
     const old = weeks(company(['C3', 'F18'], 3, { stockBySales: true }), 2);
-    expect(target(s, SHELF).max).toBe(E.startingStock(s, ...SHELF)); expect(old.stockTargets).toBeUndefined();
-    expect(target(s, SUPPLY).max).toBeLessThan(E.weeklyRoom(s, ...SUPPLY));
+    expect(old.stockTargets).toBeUndefined();
     const note = (x: GameState) => x.exceptions.filter((e) => e.text.startsWith('Starting stock targets set'));
     expect(note(s)).toHaveLength(1); expect(note(s)[0].note).toMatch(/do not follow sales/);
     expect(note(old)).toHaveLength(0); expect(note(weeks(s, 1))).toHaveLength(0);
+  });
+  it('start at four weeks of what a new building is expected to sell', () => {
+    const s = weeks(company(['C3', 'F18']), 2), even = E.weeklyRoom(s, ...SHELF) / merchOf('C3').length, room = E.weeklyRoom(s, ...SUPPLY);
+    expect(K.stockStartWeeks).toBe(4);
+    // A store: half an even split of its shelf a week, twice what the rule before gives one without sales.
+    expect(Math.abs(E.startingStock(s, ...SHELF) - 4 * even * K.merchFloor)).toBeLessThanOrEqual(1);
+    expect(Math.abs(E.startingStock(s, ...SHELF) - 2 * E.merchTargets({ ...s, lastLocal: {} }, s.tick + 1).get('F15')!.get('C3')!)).toBeLessThanOrEqual(2);
+    // A café: its customers of the first four weeks, 10%, 22%, 36.4% and 53.7% of a full week.
+    expect(E.startingStock(s, ...SUPPLY) / room).toBeCloseTo(0.1 + 0.22 + 0.364 + 0.5368, 2);
+  });
+  it('fill a new store for the money the build window names', () => {
+    const s = company(['C3']);
+    for (const store of STORE_RECIPES) {
+      const t = E.newGame(3, { personalCash: 100_000_000_00, injection: 30_000_000_00, spans: 1000 });
+      ok(E.build(t, store, 0)); ready(t); weeks(t, 2);
+      const cost = merchOf(store).reduce((a, g) => a + (E.startingStock(t, store, g) / 1000) * RECIPES[g].referenceUnitPriceCents, 0);
+      expect(cost / E.estimate(s, store).stock!, store).toBeCloseTo(1, 2);
+    }
+  });
+  it('serve a store and a café that nobody looks after through the first month', () => {
+    const s = weeks(company(['C3', 'F18'], 7), 1), full = E.cloneWorld(s);
+    const plenty = (x: GameState): void => { x.stockTargets = {}; for (const user of ['C3', 'F18'] as const) for (const good of E.stockGoods(user)) { const n = E.mostStock(x, user, good); x.stockTargets[E.stockKey(user, good)] = { min: n, max: n }; } };
+    const got: Record<string, number> = {}, could: Record<string, number> = {};
+    for (let i = 0; i < 4; i++) for (const [x, sum, act] of [[s, got, undefined], [full, could, plenty]] as const) { weeks(x, 1, act); for (const key of ['0:C3', '0:F18']) sum[key] = (sum[key] ?? 0) + (x.lastLocal?.[key] ?? 0); }
+    expect(got['0:C3'] / could['0:C3']).toBeGreaterThan(0.7); expect(got['0:F18'] / could['0:F18']).toBeGreaterThan(0.99);
   });
   it('never move on their own, and not when the building grows either', () => {
     const s = weeks(company(['C3', 'F18']), 2), was = structuredClone(s.stockTargets);
@@ -110,9 +139,9 @@ describe('the forecast', () => {
     expect(E.stockForecast(s, ...SHELF)).toEqual([1000, 1000, 1000, 1000]);
     // While a building is new, it expects no less than it started with.
     log.sold = [1, 1]; log.out = [0, 0];
-    expect(E.stockForecast(s, ...SHELF)[0]).toBe(Math.floor(E.startingStock(s, ...SHELF) / K.merchWeeks));
+    expect(E.stockForecast(s, ...SHELF)[0]).toBe(Math.round(E.startingStock(s, ...SHELF) / K.stockStartWeeks));
     delete s.stockLog!['C3:F15'];
-    expect(E.stockForecast(s, ...SHELF)[0]).toBe(Math.floor(E.startingStock(s, ...SHELF) / K.merchWeeks));
+    expect(E.stockForecast(s, ...SHELF)[0]).toBe(Math.round(E.startingStock(s, ...SHELF) / K.stockStartWeeks));
   });
   it('keeps twelve weeks', () => { for (const r of E.stockView(played).rows) expect(r.history.length).toBe(12); });
   it('shows both risks of a target', () => {
@@ -203,7 +232,7 @@ describe('what the browser gets', () => {
     const asked = runPreview(PREVIEWS.stockTarget, E.cloneWorld(s), { user: 'C3', good: 'F15', ...row.target }) as { refusal: null; risk: unknown };
     expect(asked.refusal).toBeNull(); expect(asked.risk).toEqual(row.risk);
     const text = JSON.stringify([v, catalogOf(E.worldOf(s))]);
-    for (const k of Object.keys(K).filter((x) => /^stock(Level|Trend|Out|Cover|Reorder|Margin|Least|Over|Opening|Log|Forecast)/.test(x))) expect(text).not.toContain(k);
+    for (const k of Object.keys(K).filter((x) => /^stock(Level|Trend|Out|Cover|Reorder|Margin|Least|Over|Start|Opening|Log|Forecast)/.test(x))) expect(text).not.toContain(k);
     expect(text).not.toMatch(/stockBySales|stockLog|stockTargets/);
     // The size of them cannot be read off the catalog either: changing them changes no rule it gives.
     const tuning = K as unknown as Record<string, number>, was = tuning.stockLevelWeight, rules = JSON.stringify(catalogOf(E.worldOf(s)));

@@ -9,6 +9,7 @@ import type { MePage } from '../server/http/me.ts';
 import type { PasskeyRow } from '../server/http/passkeys.ts';
 import type { Method } from '../server/http/signIn.ts';
 import type { OrderArgs } from '../server/orders/registry.ts';
+import type { Held, SettingValue } from '../server/orders/settings.ts';
 import type { OrderEffect, PreviewArgs, PreviewResults } from '../server/previews.ts';
 import type { companyStatements, PlayerView } from '../server/views/index.ts';
 
@@ -24,6 +25,10 @@ export type OwnView = PlayerView['me'];
 export type AbsenceView = Required<Pick<OwnView['company'], 'frozenSinceWeek' | 'resumesInWeek' | 'findsReleased' | 'debtsReplaced' | 'paidWhileAway' | 'holdingsSold' | 'govLoan'>>;
 /** What was sold of each product in the last closed month, and by whom. */
 export type MarketView = PlayerView['market'];
+
+/** A setting that a waiting order changes, as `me.waiting` lists it: `order` is the handle to take it back by. */
+export type WaitingSetting = OwnView['waiting'][number];
+export type { Held, SettingValue };
 
 export type OrderName = keyof OrderArgs;
 /** The body of `POST /orders`. `clientId` is a UUID the sender makes up for each order it means to give: sent twice, it is one order. `week`: only in that week. */

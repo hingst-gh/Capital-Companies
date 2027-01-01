@@ -8,7 +8,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post } from './ledger.ts';
-import { badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
+import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badSwitch, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
 import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
@@ -199,7 +199,7 @@ export function setMachineLimits(s: GameState, id: number, patch: { minQ?: numbe
   if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
-  if (patch.minQ !== undefined) { if (patch.minQ === null || patch.minQ <= 0) delete f.machineMinQ; else f.machineMinQ = Math.min(100, patch.minQ); }
+  if (patch.minQ !== undefined) { if (patch.minQ === null || patch.minQ <= 0) delete f.machineMinQ; else f.machineMinQ = Math.min(TOP_QUALITY, patch.minQ); }
   if (patch.maxPrice !== undefined) { if (patch.maxPrice === null || patch.maxPrice <= 0) delete f.machineMaxPrice; else f.machineMaxPrice = Math.round(patch.maxPrice); }
   return null;
 }
@@ -210,7 +210,7 @@ export function setReplaceBelow(s: GameState, id: number, q: number | null): Res
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!f.machines) return 'This building came with its machines';
-  if (q === null) delete f.replaceBelowQ; else f.replaceBelowQ = Math.min(100, Math.max(0, Math.round(q)));
+  if (q === null) delete f.replaceBelowQ; else f.replaceBelowQ = Math.min(TOP_QUALITY, Math.max(0, Math.round(q)));
   return null;
 }
 /**
@@ -377,7 +377,7 @@ export function setCityAskOffset(s: GameState, product: ProductId, city: number,
   const bad = badProduct(product) ?? badCity(s, city) ?? orNull(badNumber)(offset);
   if (bad) return bad;
   if (RECIPES[product].storable) return 'Products have one price across the realm';
-  (policyOf(s, product).pendingCityOffset ??= {})[city] = offset === null ? null : Math.min(1, Math.max(-0.5, offset));
+  (policyOf(s, product).pendingCityOffset ??= {})[city] = offset === null ? null : Math.min(ASK_OFFSET.most, Math.max(ASK_OFFSET.least, offset));
   return null;
 }
 
@@ -396,7 +396,7 @@ export function setAskPrice(s: GameState, product: ProductId, price: number | nu
 export function setAskOffset(s: GameState, product: ProductId, offset: number): Result {
   const bad = badProduct(product) ?? badNumber(offset);
   if (bad) return bad;
-  policyOf(s, product).pendingAskOffset = Math.min(1, Math.max(-0.5, offset));
+  policyOf(s, product).pendingAskOffset = Math.min(ASK_OFFSET.most, Math.max(ASK_OFFSET.least, offset));
   return null;
 }
 /** Internal: weeks of inputs a building type keeps on hand. Takes effect next tick. */
@@ -413,7 +413,7 @@ export function setBuyLimit(s: GameState, recipe: ProductId, input: ProductId, l
   const all = (s.buyLimits ??= {}), key = `${recipe}:${input}`;
   const cur = { ...all[key] };
   if (lim.maxPrice !== undefined) { if (lim.maxPrice === null) delete cur.maxPrice; else cur.maxPrice = Math.max(1, Math.round(lim.maxPrice)); }
-  if (lim.minQ !== undefined) { if (lim.minQ === null || lim.minQ <= 0) delete cur.minQ; else cur.minQ = Math.min(100, Math.round(lim.minQ)); }
+  if (lim.minQ !== undefined) { if (lim.minQ === null || lim.minQ <= 0) delete cur.minQ; else cur.minQ = Math.min(TOP_QUALITY, Math.round(lim.minQ)); }
   if (cur.maxPrice === undefined && cur.minQ === undefined) delete all[key]; else all[key] = cur;
   return null;
 }
@@ -434,7 +434,7 @@ export function setShelf(s: GameState, good: ProductId, set: { markup?: number |
   if (!isConsumerProduct(good) || !RECIPES[good].storable) return 'Stores only sell household goods';
   const p = policyOf(s, good);
   const next = { ...(p.pendingRetail ?? {}) };
-  if (set.markup !== undefined) next.shelfMarkup = set.markup === null ? null : Math.min(K.maxShelfMarkup, Math.max(-0.5, set.markup));
+  if (set.markup !== undefined) next.shelfMarkup = set.markup === null ? null : Math.min(K.maxShelfMarkup, Math.max(LEAST_MARKUP, set.markup));
   if (set.price !== undefined) next.shelfPrice = set.price === null ? null : Math.max(1, Math.round(set.price));
   p.pendingRetail = next;
   return null;
@@ -455,7 +455,7 @@ export function setDirect(s: GameState, good: ProductId, set: { on?: boolean; ma
   const p = policyOf(s, good);
   const next = { ...(p.pendingRetail ?? {}) };
   if (set.on !== undefined) next.direct = set.on;
-  if (set.markup !== undefined) next.directMarkup = Math.min(K.maxShelfMarkup, Math.max(-0.5, set.markup));
+  if (set.markup !== undefined) next.directMarkup = Math.min(K.maxShelfMarkup, Math.max(LEAST_MARKUP, set.markup));
   p.pendingRetail = next;
   return null;
 }

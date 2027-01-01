@@ -43,12 +43,14 @@ export function demandText(p: Figures<'build'>, cityName: string): string {
 }
 /** `equip`: its normal machines are ordered with it, or not. `m` is what the order does to the money, with `credit` from the line. */
 export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load }): Item[] {
-  const e = p?.estimate ?? null, x = productOf(o.recipe)?.building.machine ?? null, minus = (n: number): string => usd(-n);
+  // `opening` is there only for a new service whose customers build up, and not at all from a server that does not send it.
+  const e = p?.estimate ?? null, fills = (e as { opening?: { weeks?: number | null } | null } | null)?.opening?.weeks, x = productOf(o.recipe)?.building.machine ?? null, minus = (n: number): string => usd(-n);
   return list(
     { head: 'Weekly estimate' }, row('Revenue', of(e, (x) => x.weeklyRevenue, usd)), row('Materials', of(e, (x) => x.materials, minus)), row('Wages', of(e, (x) => x.wages, minus)),
     e && (e.freight ?? 0) > 0 && row('Freight to other cities', usd(-e.freight!)), row('Upkeep, depreciation, overhead, property tax', of(e, (x) => x.runningCosts, minus)), e && (e.rent ?? 0) > 0 && row('Land rent', usd(-e.rent!)),
     row('Profit after tax', of(e, (x) => x.afterTax, usd), { kind: 'b', tone: e && (e.afterTax ?? 0) < 0 ? 'bad' : 'good' }), row('Return on what it costs, a year', of(e, (x) => x.roic, pct)),
     you("With a normal crew, at today's prices."),
+    !!fills && you(`A new one gains customers over about ${many(fills, 'week')}. The figure above is once it is full.`),
     e?.demandLimited && you("Households there would not buy a full building's output at the market price.", ),
     e?.early && you(`Nobody else in the realm makes this yet. While you are the only maker it returns about ${pct(e.early.roic, 0)} a year. The figure above is what to expect once a competitor opens.`),
     { head: 'What it costs' }, row('Building, paid now', of(p, (x) => x.shell, usd)),
@@ -192,7 +194,13 @@ export function boostText(q: QuickStart): { head: string | null; text: string } 
     : q.finishNow.items.length ? { head: null, text: 'The welcome boost has ended. Building takes its normal time.' } : null;
 }
 export const finishLines = (p: Figures<'finishNow'> | null, t: { kind: Target['kind']; id: number; feature: string | null }): Item[] => {
-  const x = p?.items.find((i) => i.target.kind === t.kind && i.target.id === t.id && (i.target.feature ?? null) === t.feature) ?? null, others = p?.items.filter((i) => i !== x && i.target.kind !== 'survey').length ?? 0;
+  const x = p?.items.find((i) => i.target.kind === t.kind && i.target.id === t.id && (i.target.feature ?? null) === t.feature) ?? null, survey = t.kind === 'survey', others = p?.items.filter((i) => i !== x && (i.target.kind === 'survey') === survey).length ?? 0;
+  // A round of surveys is reviewed as a whole, and only the first one is ever in this list.
+  if (survey) return list(
+    row('It costs', usd(0), { kind: 'b', tone: 'good' }), row('It would take', of(x, (i) => i.weeksLeft, (n) => `${many(n, 'more week')}`)),
+    row('Finds are ready to review', of(x, () => others, (n) => (n === 0 ? 'at once' : n === 1 ? 'once the other survey is back too' : `once the other ${n} surveys are back too`))), row('Welcome boost left', of(p, (i) => i.left, (n) => many(n, 'week')), { tone: 'amber' }),
+    you("Only a company's first round of surveys can be finished at once. Later rounds take their normal time."),
+  );
   return list(
     row('It costs', usd(0), { kind: 'b', tone: 'good' }), row('It would take', of(x, (i) => i.weeksLeft, (n) => `${many(n, 'more week')}`)), row('Works from', 'the coming week'), others > 0 && row('Also under construction', String(others)), row('Welcome boost left', of(p, (i) => i.left, (n) => many(n, 'week')), { tone: 'amber' }),
     you('Each thing is finished by itself, as often as you like while the boost lasts. A building still needs machines and goods to start: Source Now buys them.'),

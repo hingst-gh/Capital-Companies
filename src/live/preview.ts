@@ -123,7 +123,7 @@ export function gateOf(s: LiveState | null, now: number, atOnce: boolean): Gate 
   if (stage === 'resolving') return shut('The week is being resolved. Orders can be given again in a moment.');
   return { block: null, note: back ?? (stage === 'closed' ? `Orders for week ${week} have closed. This counts ${fromWeek(week + 1, week)}.` : `Counts ${fromWeek(week, week)}. Figures as things stand today.`) };
 }
-/** What to tell once the server has an order. `week` is the one that is open. `back`: the company is frozen and on its way back. */
+/** What to tell once the server has an order. `week` is the one that is open. `back`: the company is on its way back from a freeze, and this is carried out as it resumes. */
 export function sentText(r: Sent, week: number, back = false): string {
   if (r.order.status !== 'queued') return 'Done.';
   return r.wouldRefuse ? `Sent, but it would be refused as things stand: ${sentence(r.wouldRefuse.text)}` : back ? 'Sent. It applies when your company resumes.' : `Sent. It counts ${fromWeek(r.order.week, week)}.`;

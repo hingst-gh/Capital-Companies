@@ -13,6 +13,12 @@ type Check = (x: unknown) => string | null;
 export const MAX_ORDER_CENTS = 1e13;
 /** The same for the price of a single unit, which the tick multiplies by quantities. */
 export const MAX_UNIT_CENTS = 1e11;
+/** How far our price may be set below and above the going one, as a part of it. */
+export const ASK_OFFSET = { least: -0.5, most: 1 };
+/** The least a markup of ours may be: half of what it is taken on. The most is `K.maxShelfMarkup`. */
+export const LEAST_MARKUP = -0.5;
+/** The top of the quality scale. */
+export const TOP_QUALITY = 100;
 
 export const badNumber: Check = (x) => (typeof x === 'number' && Number.isFinite(x) ? null : 'Enter a number');
 const upTo = (max: number): Check => (x) => badNumber(x) ?? (Math.abs(x as number) <= max ? null : 'That number is too large');

@@ -3,7 +3,9 @@
  * No React and no browser here. Every part of the answer counts only if it is there, so that an older server's shorter one works too.
  */
 import { timeText } from './clock.ts';
-import { clean, count, many, rate, price, shares, timeOfDay, usd } from './format.ts';
+import type { Stage } from './clock.ts';
+import { clean, count, many, manyShares, rate, price, timeOfDay, usd } from './format.ts';
+import type { AbsenceView } from '../shared/api.ts';
 
 type Loose = Record<string, unknown>;
 const object = (x: unknown): Loose => (typeof x === 'object' && x !== null ? (x as Loose) : {});
@@ -18,7 +20,7 @@ const list = (x: unknown): Loose[] => (Array.isArray(x) ? x.map(object) : []);
  * - `rejoining`: the player has, and it resumes with the next published week. Orders that wait for the week are taken; what happens at once is not.
  */
 export type FreezeMode = 'none' | 'old' | 'frozen' | 'rejoining';
-const DETAILS = ['frozenSinceWeek', 'findsReleased', 'debtsReplaced', 'govLoan', 'paidWhileAway', 'holdingsSold'];
+const DETAILS: (keyof AbsenceView)[] = ['frozenSinceWeek', 'findsReleased', 'debtsReplaced', 'govLoan', 'paidWhileAway', 'holdingsSold'];
 /** The details stand in `frozen`, or beside it. */
 const freezeIn = (c: Loose): Loose => ({ ...c, ...object(c.frozen) });
 /** From `company` of the view. */
@@ -45,6 +47,13 @@ export const frozenRefusal = (company: unknown, times: Times): string => freezeB
 
 /** `resumesAt` is null when the server cannot say. */
 export interface Rejoining { resumesAt: string | null }
+/**
+ * The week a company on its way back goes on with: the one that is open or being resolved, or the one after it, when its player came back after the
+ * orders for the first had closed. The server then has no time to give yet, and nor has it while a week is held, when it can be either.
+ */
+export const resumesWith = (r: Rejoining, stage: Stage): 'this' | 'next' | 'unknown' => (r.resumesAt !== null || stage === 'open' ? 'this' : stage === 'held' ? 'unknown' : 'next');
+/** Whether an order given now is carried out as the company resumes. Otherwise it is for the week after that. */
+export const inTime = (company: unknown, stage: Stage): boolean => { const r = readFrozen(company)?.rejoining; return !!r && !(resumesWith(r, stage) === 'this' && stage !== 'open'); };
 export interface Sold { kind: string; name: string; units: number | null; price: number | null; proceeds: number }
 export interface Sale { total: number; items: Sold[] }
 export interface Frozen {
@@ -53,6 +62,7 @@ export interface Frozen {
   sinceWeek: number | null; finds: number;
   /** A rate is null where there is none, as for a coupon that was not paid. */
   debts: { total: number; items: { kind: string; amount: number; rate: number | null }[] };
+  /** The part of them that the owner's own cash paid. The loan is for the rest. */ fromOwn: number;
   paid: { total: number; split: [name: string, amount: number][] };
   loan: { balance: number; rate: number | null; firstWeek: number | null; weekly: number | null } | null;
   sold: { personal: Sale; company: Sale };
@@ -69,6 +79,7 @@ export function readFrozen(company: unknown): Frozen | null {
   return {
     mode, rejoining: f.rejoining ? rejoinAnswer(f.rejoining) : null, sinceWeek: num(f.frozenSinceWeek), finds: num(f.findsReleased) ?? 0,
     debts: { total: num(debts.total) ?? 0, items: list(debts.items).map((d) => ({ kind: text(d.kind) ?? '', amount: num(d.amount) ?? 0, rate: d.kind === 'bondInterest' ? null : num(d.rate) })) },
+    fromOwn: num(f.paidFromPersonal) ?? 0,
     paid: { total: num(paid.total) ?? 0, split: Object.entries(paid).filter((e): e is [string, number] => e[0] !== 'total' && (num(e[1]) ?? 0) > 0) },
     loan: balance ? { balance, rate: num(loan.rate), firstWeek: num(loan.firstPaymentWeek), weekly: num(loan.weeklyPayment) } : null,
     sold: { personal: saleOf(sold.personal), company: saleOf(sold.company) },
@@ -84,9 +95,13 @@ const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const listed = (parts: string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 export const debtName = (kind: string): string => upper(DEBTS[kind]?.[0] ?? 'other debt');
 
-export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }
-/** The rows, without those that have nothing to say. `week` is the coming week, `cash` what the player and the company have now, `days` how long one is away before a freeze, if that is known. */
-export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null): FrozenRow[] {
+export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'own' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }
+/**
+ * The rows, without those that have nothing to say. `week` is the coming week, `cash` what the player and the company have now, `days` how long one is away
+ * before a freeze, if that is known. `stage`: the server counts the first payment as if the player came back for the coming week, and once its orders have closed that is a week later.
+ */
+export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null, stage: Stage = 'open'): FrozenRow[] {
+  const back = f.rejoining ? resumesWith(f.rejoining, stage) : stage === 'open' ? 'this' : 'next', { lanes = 0, terminals = 0 } = Object.fromEntries(f.paid.split);
   const rows: FrozenRow[] = [], { debts, loan, paid } = f, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
   if (f.sinceWeek !== null) { const ago = week - f.sinceWeek; rows.push({ id: 'frozen', title: 'The company was frozen.', note: days === null ? '' : `You had been away for ${many(days, 'day')}.`, value: ago > 0 ? `${many(ago, 'week')} ago` : 'this week' }); }
   if (f.finds > 0) rows.push({ id: 'finds', title: 'Survey finds were released.', note: 'They went on the public list.', value: count(f.finds) });
@@ -94,31 +109,42 @@ export function frozenRows(f: Frozen, week: number, cash: { own: number | null; 
     const kinds = [...new Set(debts.items.map((d) => d.kind))].map((k) => { const n = debts.items.filter((d) => d.kind === k).length, [one, more] = DEBTS[k] ?? ['other debt', 'other debts']; return n > 1 && more !== one ? `${n} ${more}` : one; });
     rows.push({ id: 'debts', title: 'Your debts were paid off.', note: `${kinds.length ? `${upper(listed(kinds))}. ` : ''}Your lenders were repaid in full.`, value: usd(debts.total), opens: debts.items.length ? 'debts' : undefined });
   }
+  if (f.fromOwn > 0) rows.push({ id: 'own', title: `You paid ${usd(f.fromOwn)} of your company's debts from your own cash.`, note: '', value: '' });
   if (loan) {
-    const pays = loan.weekly ? ` You then pay ${usd(loan.weekly)} a week${loan.firstWeek === null ? '' : `, from week ${loan.firstWeek}`}.` : '';
-    rows.push({ id: 'loan', title: 'You owe one government loan in their place.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year, matching your old rates. `}Interest and payments start again when the company resumes.${pays}`, value: usd(loan.balance) });
+    // The interest of the first weeks joins the loan, so the payments are a little more than the server's figure, and then fall week by week.
+    const a = loan.weekly && `about ${usd(loan.weekly)} a week`, pays = !a ? '' : loan.firstWeek === null || back === 'unknown' ? ` Payments of ${a} start some weeks later.` : ` You pay ${a} from week ${loan.firstWeek + (back === 'next' ? 1 : 0)}.`;
+    rows.push({ id: 'loan', title: f.fromOwn > 0 && f.fromOwn < debts.total ? 'You owe a government loan for the rest.' : debts.total > 0 && !(f.fromOwn > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes.${pays}`, value: usd(loan.balance) });
     rows.push({ id: 'interest', title: 'No interest built up while away.', note: 'The loan is frozen with the company.', value: usd(0) });
   }
   if (paid.total > 0) {
     const parts = paid.split.map(([k, amount]) => `${COSTS[k] ?? 'other costs'} ${usd(amount)}`);
-    rows.push({ id: 'paid', title: 'Some costs were still paid.', note: parts.length ? `${upper(listed(parts))}.` : 'From the company\'s cash.', value: usd(paid.total) });
+    rows.push({ id: 'paid', title: 'Some costs were still paid.', note: [parts.length && `${upper(listed(parts))}.`, loan && 'The government paid them, and they are part of your loan.'].filter(Boolean).join(' '), value: usd(paid.total) });
   }
   if (sold > 0) rows.push({ id: 'sold', title: 'Your investments were sold for cash.', note: `${holdings ? `${many(holdings, 'holding')} in other companies, bought` : 'Bought'} by the government.`, value: usd(sold), opens: holdings ? 'sold' : undefined });
-  if (cash.own !== null) rows.push({ id: 'cash', title: 'Cash', note: personal.total > 0 ? 'Your own cash, with that sale added.' : 'Your own cash.', value: usd(cash.own) });
-  if (company.total > 0 && cash.company !== null) rows.push({ id: 'companyCash', title: 'Company cash', note: 'With the sale of its own holdings added.', value: usd(cash.company) });
+  if (cash.own !== null) rows.push({ id: 'cash', title: 'Cash', note: `Your own cash${personal.total > 0 ? ', with that sale added' : ''}${f.fromOwn > 0 ? `${personal.total > 0 ? ' and' : ','} what you paid for the company taken off` : ''}.`, value: usd(cash.own) });
+  // The government only pays for lanes, ports and airfields once the company's own cash is gone.
+  const services = [...new Set([lanes > 0 && COSTS.lanes, terminals > 0 && COSTS.terminals])].filter((x) => x !== false), spent = services.length > 0 && cash.company === 0;
+  if ((company.total > 0 || spent) && cash.company !== null) rows.push({ id: 'companyCash', title: 'Company cash', note: spent ? `${company.total > 0 ? 'The sale of its own holdings was added. ' : ''}${upper(listed(services))} used it up.` : `With the sale of its own holdings added${services.length ? `, and the cost of ${listed(services)} taken off` : ''}.`, value: usd(cash.company) });
   return rows;
 }
-/** What was sold, in a line: "1,200 shares at $24.60". */
-export const soldNote = (s: Sold): string => (/bond/i.test(s.kind) ? 'bonds' : s.units === null ? 'shares' : `${shares(s.units)} shares${s.price === null ? '' : ` at ${price(s.price)}`}`);
+/** What was sold, in a line: "1,200 shares at $24.60". A bond's units are cents of what it pays back, and its price is for $100 of that. */
+export const soldNote = (s: Sold): string => { const bond = /bond/i.test(s.kind), at = s.price === null ? '' : ` at ${price(s.price)}`; return s.units === null ? (bond ? 'bonds' : 'shares') : bond ? `${usd(s.units)} of bonds${at && `${at} for each $100`}` : `${manyShares(s.units)}${at}`; };
 
 const left = (f: Frozen, now: number): number | null => { const at = f.rejoining?.resumesAt, ms = at ? Date.parse(at) - now : NaN; return Number.isNaN(ms) ? null : ms; };
 const when = (f: Frozen, now: number): string => { const ms = left(f, now); return ms !== null && ms > 0 ? `, in ${timeText(ms)}` : ''; };
 /** The sentence under "Your company stands still." `now` is the server's time. */
-export const frozenIntro = (f: Frozen, now: number): string => f.rejoining ? `You are back. It resumes when this week is published${when(f, now)}.` : 'You were away for a long time. Nothing ran while it was frozen, and nothing can be ordered until you rejoin.';
-export const frozenBanner = (f: Frozen, now: number): string => {
+export function frozenIntro(f: Frozen, now: number, stage: Stage = 'open'): string {
+  if (!f.rejoining) return 'You were away for a long time. Your company made and sold nothing while it was frozen, and nothing can be ordered until you rejoin.';
+  const back = resumesWith(f.rejoining, stage);
+  return `You are back. ${back === 'this' ? `It resumes when this week is published${when(f, now)}.` : back === 'next' ? 'Orders for this week had closed, so it resumes a week later.' : 'It resumes once the game goes on.'}`;
+}
+export function frozenBanner(f: Frozen, now: number, stage: Stage = 'open'): string {
   if (f.mode === 'old') return FROZEN_OLD;
   if (!f.rejoining) return 'Your company is frozen.';
-  const ms = left(f, now);
-  return `Resuming ${ms !== null && ms > 0 ? `in ${timeText(ms)}` : 'when this week is published'}. Orders you place now apply then.`;
-};
-export const REJOIN_NOTE = 'Your company resumes when the current week is published. Interest and loan payments start again then.';
+  const ms = left(f, now), back = resumesWith(f.rejoining, stage);
+  if (back === 'unknown') return 'Resuming once the game goes on.';
+  if (back === 'next') return 'Resuming a week after this one. Orders you place now apply then.';
+  return `Resuming ${ms !== null && ms > 0 ? `in ${timeText(ms)}` : 'when this week is published'}. Orders you place now apply ${stage === 'open' ? 'then' : 'a week later'}.`;
+}
+/** Under the button. The payments of a loan start some weeks after its interest, which its row says. */
+export const rejoinNote = (stage: Stage, loan: boolean): string => `${stage === 'open' ? 'Your company resumes when the current week is published.' : 'Orders for this week have closed, so your company resumes a week later.'}${loan ? ' Interest on the loan starts again then.' : ''}`;

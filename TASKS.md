@@ -481,7 +481,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [x] The company page's statements from `GET /companies/:id/statements`, with a sentence for a company that is private or gone
 - [x] The screens show what the server now serves: costs of a building, recipes, last month's market shares, default standing, credit for automations, entry tax, cost and gain of holdings, and the public rules in their sentences
-- [ ] What the view still lacks: the list by screen in `docs/live-app.md`
+- [x] What the view still lacked: the figures of each screen (`tests/viewFields.test.ts`), what is not served and why, and no word of when a computer-run rival will enter a product
+- [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
+- [x] Previews of building, expansion and automation with the Complexity load once open, weeks, and one more survey plot; refusals in plain words (`src/server/words.ts`, `tests/viewFields.test.ts`)
+- [ ] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
 - [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)
@@ -491,7 +494,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
 - [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
 - [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
-- [ ] From the server: `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
+- [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
+- [ ] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts. The notice has its row already (`frozenRows` in `src/live/frozen.ts`)
+- [ ] Paying back the government absence loan early from FUNDING (`repayAbsenceLoan`): the server takes it, and the live app has no window for it
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
@@ -499,6 +504,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build sheet: what can be built in which city, land to buy or rent, and cash or credit (`src/live/screens/Build.tsx`)
 - [x] Share and bond trades, which happen at once
 - [x] Quick start: Finish now and Source now, with what is left of the welcome boost (`src/live/screens/Quickstart.tsx`)
+- [x] FINISH NOW on the first round of land surveys, in OPS > LAND, and the survey named in the order list (`src/live/screens/Land.tsx`, `src/live/orders.ts`)
+- [x] The build window says over how many weeks a new service gains its customers, from `estimate.opening.weeks` of the `build` preview (`buildLines` in `src/live/physical.ts`)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 

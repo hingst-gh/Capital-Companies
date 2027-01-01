@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { ALL_PRODUCT_IDS, RECIPES, validateRecipeCatalog } from '../src/data/recipes.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
 import { K, wearRateAt } from '../src/data/constants.ts';
@@ -68,6 +71,8 @@ function machinesAt(f: GameState['facilities'][number], q: number, n = normalMac
   poolMachines(f);
 }
 import { wearSoil, qualityWeightsOf, buildCostCents, usesMachines, soilYield, peakerUnits, setSoilCare, prospect, setPeaker, growthTicks, soilOf, cropInGround, reserveLeft, depositGrade, reserveFactor, prospectCost, seasonalDemand, soilUpkeepShare, depletionCapexShare, averageReserve, capacityOf as capacityNow, weeklyWages as wagesNow } from '../src/engine/index.ts';
+const runAlone = promisify(execFile);
+
 describe('catalog and tuning', () => {
   it('the designer catalog validates', () => {
     expect(validateRecipeCatalog()).toEqual({ valid: true, errors: [] });
@@ -261,15 +266,16 @@ describe('balance', () => {
     expect(entrantPrice(alone, 'M25', 0)).toBeNull();
     expect(estimateOf(alone, 'M25', 1, 100, true, 0, 0).early).toBeUndefined();
   });
-  it('every recipe earns a positive, bounded return when run alone for five years', () => {
+  it('every recipe earns a positive, bounded return when run alone for five years', async () => {
+    // Every third recipe: a full realm of rivals makes each five-year run slow. The runs are independent, so they are played four at a
+    // time in processes of their own (tests/standaloneRun.ts); one after another they took over four minutes.
+    const ids = ALL_PRODUCT_IDS.filter((_, i) => i % 3 === 0), lanes = 4;
+    const parts = await Promise.all(Array.from({ length: lanes }, (_, lane) => runAlone(process.execPath, [fileURLToPath(new URL('./standaloneRun.ts', import.meta.url)), ...ids.filter((_, i) => i % lanes === lane)], { maxBuffer: 1 << 20 })));
+    const got: Record<string, number> = Object.assign({}, ...parts.map((x) => JSON.parse(x.stdout) as Record<string, number>));
+    expect(Object.keys(got).sort()).toEqual([...ids].sort());
     const all: number[] = [];
-    // Every third recipe: a full realm of rivals makes each five-year run slow.
-    for (const id of ALL_PRODUCT_IDS.filter((_, i) => i % 3 === 0)) {
-      const capex = buildCostCents(id);
-      // A store also needs money for the goods on its shelves.
-      const stock = isStore(id) ? shelfStockCost(id) : 0;
-      const r = runBot(id, strategies.standalone(id), 240, { personalCash: capex * 2 + stock, injection: Math.round(capex * 1.3) + stock, spans: 1000 });
-      const avg = r.yearlyIncome.slice(1).reduce((x, y) => x + y, 0) / 4 / capex;
+    for (const id of ids) {
+      const avg = got[id];
       // With rivals in every market the return is set by supply and demand, so the band is wide.
       expect(avg, id).toBeGreaterThan(-0.12);
       expect(avg, id).toBeLessThan(0.6);

@@ -530,5 +530,12 @@ No code carries out the items below. Where something else does part of the job, 
 | Power capacity contracts | Fixed prices for power | Nothing |
 | Share classes without votes | Selling shares while keeping all votes | One class of share |
 | Funds (ETFs) | Buying a basket of shares | Single shares and bonds |
+| Executive salary | The founder drawing a salary from the company | Dividends, share sales and the reset settlement |
+| Shareholder votes and proxies | Votes attached to shares, with automatic voting for absent holders | No votes; holding more than half of a company forces a takeover |
+| Seasonal shopping | Household demand for goods rising and falling with the season | Seasons move power demand and crops only |
+| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households lean toward prestige products |
+| Cost of capital and property cash flow figures | WACC and FFO among the diagnostics | Return on capital, margins and debt cover |
+| Ownership register search | Searching who owns how much of every listed company | Each listed company's page, with its founder's stake |
+| Automatic play in the sandbox | A clock that runs by itself at a chosen speed | Buttons that advance 1, 4, 12 or 48 weeks |
 
 One item that is often assumed to be missing does exist: the **tuning drawer** is built, in the sandbox only.

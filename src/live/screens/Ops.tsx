@@ -12,6 +12,7 @@ import { Build } from './Build.tsx';
 import { Facility } from './Facility.tsx';
 import { AskRow, BuyWindow, SalesByPrice, StockRow, priceStep } from './Goods.tsx';
 import { Land } from './Land.tsx';
+import { StockTargets, hasTargets, toTargets } from './Targets.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable } from './look.ts';
@@ -196,11 +197,12 @@ function Prices({ v }: { v: PlayerView }) {
 // --- stock ----------------------------------------------------------------------------------
 /** A limit in force, and the one that waits beside it. */
 const toBe = (now: number | null, then: number | null, show: (x: number | null) => string): ReactNode => (now === then ? show(now) : <>{show(now)} → <span className="amber">{show(then)}</span></>);
-/** `first` is a building and its input: M4 E3. */
+/** `first` is a building and its input, M4 E3, or a store and a good it holds to a target, C3:F15. */
 function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
-  const [open, setOpen] = useState(first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
+  const target = first?.includes(':') ? first : undefined, [open, setOpen] = useState(target ? null : first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
   return (
     <>
+      <StockTargets v={v} chosen={target} />
       <Sec title="Warehouse" right={`value ${money(v.me.money.inventory)}`} />
       {held.length > 0 && <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
@@ -208,12 +210,13 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
       </table></div>}
       {held.length === 0 && <div className="pad sub">Empty.</div>}
       <Sec title="Buying" right="how much, at what price and Q" />
-      <SettingsNote />
+      {!hasTargets(v) && <SettingsNote />}
       {v.me.buying.map((b) => {
         const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));
         return inputs.length > 0 && (
           <div className="rows" key={b.building}>
-            {stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} step={1} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
+            {stored && b.stockBy === 'targets' ? <Held name={productOf(b.building)} value="" notes={['supplies are held to stock targets']} act={<button className="btn" aria-label={`Stock targets for ${productOf(b.building)}`} onClick={toTargets}>TARGETS</button>} />
+              : stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} step={1} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
               : <Held name={productOf(b.building)} value="" notes={['inputs are bought as they are used']} />}
             {inputs.map((i) => {
               const ok = i.offers.filter((o) => o.inReach).length;

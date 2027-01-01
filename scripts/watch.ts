@@ -23,7 +23,7 @@ const ticks = whole('ticks', args.ticks, 240), seed = whole('seed', args.seed, 1
 if (player !== 'founder' && player !== 'none') fail('--bot must be founder or none');
 const rules = loadRules(process.env.WATCH_RULES);
 
-const loaded = args.save ? importSave(readFileSync(args.save, 'utf8')) : newGame(seed);
+const loaded = args.save ? importSave(readFileSync(args.save, 'utf8')) : newGame(seed, { stockBySales: player === 'founder' });
 const s = typeof loaded === 'string' ? fail(loaded) : loaded;
 const bot = player === 'founder' ? rideCap(strategies.founder(() => true), false) : null;
 const records = [recordTick(s)];

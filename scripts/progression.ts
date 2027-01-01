@@ -19,7 +19,7 @@ const every = process.argv[2] ?? 'never', T = Math.round(Number(process.argv[3] 
 const stores = env.STORES !== '0', quiet = false;
 const even = { workforce: span, footprint: span, vertical: span };
 const cash = env.CASH ? Number(env.CASH) * 100 : restartAllowance(even);
-const s = newGame(Number(env.SEED ?? 1), { personalCash: cash, injection: cash - 60_000_00, spans: span });
+const s = newGame(Number(env.SEED ?? 1), { personalCash: cash, injection: cash - 60_000_00, spans: span, stockBySales: true });
 const inner = strategies.founder((id) => stores || !isStore(id));
 const bot = env.PAD === '0' ? inner : rideCap(inner, false);
 const usd = (c: number) => '$' + Math.round(c / 100000).toLocaleString() + 'k';

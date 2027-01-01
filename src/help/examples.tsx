@@ -127,6 +127,15 @@ const Prices = () => (
 
 const Stock = () => (
   <>
+    <Part id="ex-targets"><Sec title="Stock targets" right="what stores and services hold" />
+      <div className="tw"><table className="t targets">
+        <thead><tr>{['Good', 'On hand', 'Target', 'Next wk'].map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          <tr className="grp-row"><th scope="rowgroup" colSpan={4}>Example Store · on the shelves</th></tr>
+          <tr><th scope="row">Bread<span className="tag muted">fine</span></th><td>12</td><td>10–15</td><td>8</td></tr>
+          <tr><th scope="row">Honey<span className="tag bad">ran out last week</span></th><td>0</td><td>2–3</td><td>5</td></tr>
+        </tbody>
+      </table></div></Part>
     <Part id="ex-warehouse"><Sec title="Warehouse" right="value 3.1k" />
       <div className="tw"><table className="t">
         <thead><tr>{['Item', 'Qty', 'Q', 'Cost'].map((h) => <th scope="col" key={h}>{h}</th>)}</tr></thead>

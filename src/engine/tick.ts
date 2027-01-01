@@ -38,6 +38,8 @@ import { publishLand, recountLand, trafficOf } from './districts.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
+import { noteStock, parParts, parTargets, restock, setBySuggestion, setStartingStock, shelfTargets, splitOrder, stocksBySales } from './stock.ts';
+import { stockNotes } from './stockView.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, worldOf } from './realm.ts';
@@ -523,27 +525,6 @@ export function directUnitPrice(c: GameState, id: ProductId, quality: number, ci
   if (c.ai) { const [fee, hours] = parcelCostPerUnit(c, id, city); return Math.max(1, Math.round((ask + fee + hours) / (1 - K.directHandlingShare))); }
   return Math.max(1, Math.round(ask * (1 + (policyOf(c, id).directMarkup ?? K.directMarkupDefault))));
 }
-/** Units of each good a company's stores should hold, by store format: a couple of weeks of what they expect to sell. */
-export function merchTargets(s: GameState, tick: number): Map<ProductId, Map<ProductId, number>> {
-  const out = new Map<ProductId, Map<ProductId, number>>();
-  const caps = new Map<ProductId, number>();
-  for (const f of s.facilities) if (isStore(f.recipe)) { const cap = capacityOf(f, tick); if (cap > 0) caps.set(f.recipe, (caps.get(f.recipe) ?? 0) + (cap / 1000) * storeThroughput(f.recipe)); }
-  for (const [store, cap] of caps) {
-    const goods = merchOf(store);
-    for (const g of goods) {
-      // Each good is stocked for what it sold, with room to grow, and never below a share of an even split of the shelf.
-      const room = (cap * 1000) / shelfRef(g);
-      const last = s.lastLocal?.[`m:${store}:${g}`] ?? 0;
-      const even = room / goods.length;
-      const expect = Math.min(room, Math.max(last * K.customGrowth, even * K.merchFloor));
-      let by = out.get(g);
-      if (!by) out.set(g, by = new Map());
-      by.set(store, Math.floor(expect * K.merchWeeks));
-    }
-  }
-  return out;
-}
-
 function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: number): number {
   const q = Math.min(qty, h.qty, city === undefined ? sellable(s, id) : sellableIn(s, id, city));
   if (q <= 0) return 0;
@@ -592,33 +573,6 @@ export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> 
     }
   }
   return needs;
-}
-/** Weeks of inputs a building type keeps on hand: its own setting, else the company default. */
-export function parWeeksOf(s: GameState, recipe: ProductId): number {
-  return s.parByType?.[recipe] ?? s.parTicks;
-}
-/** Input stock to hold, by product: each building's weekly need times its building type's par weeks. */
-export function parTargets(s: GameState, tick: number): Map<ProductId, number> {
-  const par = new Map<ProductId, number>();
-  for (const [id, by] of parParts(s, tick)) { let n = 0; for (const q of by.values()) n += q; par.set(id, n); }
-  return par;
-}
-/** The same input stock targets, split by the building type that wants them. */
-export function parParts(s: GameState, tick: number): Map<ProductId, Map<ProductId, number>> {
-  const T = tunedRecipes();
-  const parts = new Map<ProductId, Map<ProductId, number>>();
-  for (const f of s.facilities) {
-    const cap = capacityOf(f, tick);
-    if (cap <= 0) continue;
-    const weeks = parWeeksOf(s, f.recipe);
-    for (const i of inputsOf(f)) {
-      if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
-      let by = parts.get(i.productId);
-      if (!by) parts.set(i.productId, by = new Map());
-      by.set(f.recipe, (by.get(f.recipe) ?? 0) + Math.ceil(cap * i.qty) * weeks);
-    }
-  }
-  return parts;
 }
 function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
   const out = new Map<ProductId, number>();
@@ -1190,16 +1144,6 @@ function drawPeople<T>(offers: T[], runOf: (o: T) => Run | undefined): T[] {
   return offers.map((o) => (byPerson(o) ? people[k++] : o));
 }
 
-/** Splits an order for an input over the building types that use it, by their share of the stock target. The last one takes what rounding leaves. */
-function splitOrder(want: number, by: [ProductId, number][]): [ProductId, number][] {
-  const total = by.reduce((a, [, n]) => a + n, 0);
-  let left = want;
-  return by.map(([recipe, share], k) => {
-    const w = k === by.length - 1 ? left : Math.floor((want * share) / Math.max(1, total));
-    left -= w;
-    return [recipe, w];
-  });
-}
 /** The buildings of a company in the order they work in: upstream tiers first. */
 export function inWorkOrder(s: GameState): Facility[] {
   const T = tunedRecipes();
@@ -1211,8 +1155,9 @@ export function inputOrders(s: GameState): { orders: { id: ProductId; by: [Produ
   for (const [id, need] of needs) {
     if (!RECIPES[id].storable) continue;
     const by = [...(parts.get(id) ?? [])], par = by.reduce((a, [, n]) => a + n, 0);
-    const want = Math.max(0, par - (s.inv[id]?.qty ?? 0) - Math.min(own.get(id) ?? 0, need));
-    if (want > 0) orders.push({ id, by: splitOrder(want, by).filter(([, n]) => n > 0) });
+    const have = (s.inv[id]?.qty ?? 0) + Math.min(own.get(id) ?? 0, need), want = Math.max(0, par - have);
+    const order = (want <= 0 ? [] : stocksBySales(s) ? splitOrder(want, by) : restock(s, id, by, have, false)).filter(([, n]) => n > 0);
+    if (order.length) orders.push({ id, by: order });
   }
   return { orders, unstored: [...needs.keys()].filter((id) => !RECIPES[id].storable) };
 }
@@ -1347,17 +1292,18 @@ function produce(run: Run, tick: number): void {
         yielded = Math.min(yielded, mine);
       }
     }
-    const want = Math.max(0, (par.get(id) ?? 0) - h.qty - mine) + yielded;
+    const all = [...(parts.get(id) ?? [])], order = stocksBySales(s) ? null : restock(s, id, all, h.qty + mine, false);
+    const want = order ? order.reduce((a, [, n]) => a + n, 0) : Math.max(0, (par.get(id) ?? 0) - h.qty - mine) + yielded;
     if (want > 0) {
       // Each building type buys its share under its own price and quality limits.
       const stat = { skipped: 0 };
       let got = 0;
-      splitOrder(want, [...(parts.get(id) ?? [])]).forEach(([recipe, w]) => {
+      (order ?? splitOrder(want, all)).forEach(([recipe, w]) => {
         const g = buy(s, id, w, buyLimitOf(s, recipe, id), stat, mainCity(s, recipe));
         putStock(s, id, g, mainCity(s, recipe));
         got += g.qty;
       });
-      if (got < want && h.qty < need)
+      if (got < want && h.qty < Math.min(need, par.get(id) ?? 0))
         s.exceptions.push(stat.skipped > 0
           ? { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short · our limits ruled out ${stat.skipped} offer${stat.skipped === 1 ? '' : 's'}`, note: 'Our max price or min Q passed over offers that could have filled the order. Raise the price, lower the Q, or accept the shortfall.', product: id }
           : { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: 'Other companies, the OpsX and the import desk could not fill our order this week.', product: id });
@@ -1857,13 +1803,9 @@ function clearExchange(s: GameState, runs: Run[]): void {
  */
 function stockShelves(runs: Run[], tick: number): void {
   const wants: { run: Run; id: ProductId; store: ProductId; left: number }[] = [];
-  for (const run of buyersInLine(runs, tick, 'shelves')) for (const [id, by] of merchTargets(run.c, tick)) {
-    let have = (run.c.inv[id]?.qty ?? 0) - (run.par.get(id) ?? 0);
-    for (const [store, target] of by) {
-      const want = target - Math.max(0, have);
-      have -= target;
-      if (want > 0) wants.push({ run, id, store, left: want });
-    }
+  for (const run of buyersInLine(runs, tick, 'shelves')) for (const [id, by] of shelfTargets(run.c, tick)) {
+    const have = (run.c.inv[id]?.qty ?? 0) - (run.par.get(id) ?? 0);
+    for (const [store, want] of restock(run.c, id, [...by], have, true)) wants.push({ run, id, store, left: want });
   }
   // What makers have to spare of each good, against what all the stores want of it.
   const spare: Partial<Record<ProductId, number>> = {}, wanted: Partial<Record<ProductId, number>> = {};
@@ -2103,6 +2045,8 @@ export function advanceTick(s: GameState): void {
   entryStep(s);
   carrierStep(s);
   for (const r of computersOf(s)) rivalStep(r);
+  // Automatic stocking goes by what its player could see before the week began.
+  for (const c of humansOf(s)) if (!c.frozen) setBySuggestion(c);
   const runs = runningOf(s).map(begin), still = humansOf(s).filter((c) => c.frozen).map(standStill);
   populationStep(s);
   migrationStep(s);
@@ -2117,7 +2061,7 @@ export function advanceTick(s: GameState): void {
   s.realmMakers = makers;
   s.realmSites = realmSitesOf(runningOf(s), s.cities?.length ?? 1);
   linkRealm(s);
-  for (const run of runs) run.par = parTargets(run.c, tick);
+  for (const run of runs) { setStartingStock(run.c, tick); run.par = parTargets(run.c, tick); }
   planHaul(s, runs.map((r) => r.c), tick);
   weeklyDraw(runs, tick, 'sales', (r) => keyOf(r.c)).forEach((r, i) => { r.draw = i; });
   activeRuns = runs; offerIndex = indexOffers(runs); tradeLog = s.trades;
@@ -2129,6 +2073,7 @@ export function advanceTick(s: GameState): void {
   groundStep(s);
   for (const run of runs) run.joint = runs.length > 1;
   clearHouseholds(s, runs, tick);
+  for (const run of runs) { noteStock(run.c, run.soldLocal, tick); stockNotes(run.c, tick); }
   governmentBuys(s, runs, tick);
   if (runs.length > 1) clearExchange(s, runs);
   // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.

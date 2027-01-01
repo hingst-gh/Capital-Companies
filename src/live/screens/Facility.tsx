@@ -9,6 +9,7 @@ import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
 import { Window, useGive } from '../window.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, priceStep, topOffer } from './Goods.tsx';
+import { StockTargets } from './Targets.tsx';
 import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { SiteWindow } from './siteWindows.tsx';
@@ -72,6 +73,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         </tbody>
       </table></div>
       <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div>
+      <StockTargets v={v} only={f.recipe} />
       <PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />

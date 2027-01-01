@@ -49,8 +49,10 @@ function ourPart(v: PlayerView, id: string): (Cell | string)[] {
 }
 /** The lowest and the highest price of a city. Nothing where there is one price everywhere. */
 const rangeText = (r: Product['cityRange']): string | null => (r ? `${unitPrice(r.low)}–${unitPrice(r.high)}` : null);
-/** What we bought of a product in the last closed month, as a part of what all companies sold of it, and how that moved. */
+/** What we bought of a product in the last closed month, as a part of all that changed hands of it, and how that moved. */
 const boughtOf = (v: PlayerView, id: string) => v.me.products[id]?.boughtShare ?? null;
+/** One buyer took all of it. What `partText` would round up to 100.0% counts as all. */
+const isAll = (share: number): boolean => share >= 0.9995, boughtText = (share: number): string => (isAll(share) ? 'only buyer' : partText(share));
 export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
   const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length)), wide = useDesktop(), roomy = useRoomy(), bought = useRoom() > 900 && Object.keys(v.me.products).some((id) => boughtOf(v, id));
   return (
@@ -63,7 +65,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
         {rows.map(([id, p]) => {
           const past = known(p), since = (old: number | undefined): number | null => (past.length > 1 && p.price !== null && old! > 0 ? p.price / old! - 1 : null);
           const moved = (by: number | null) => (by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' });
-          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? [...ourPart(v, id), ...(bought ? [boughtOf(v, id) ? partText(boughtOf(v, id)!.share) : { text: '–', tone: 'muted' }] : []), rangeText(p.cityRange) ?? { text: '–', tone: 'muted' }] : [])]} />;
+          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? [...ourPart(v, id), ...(bought ? [boughtOf(v, id) ? boughtText(boughtOf(v, id)!.share) : { text: '–', tone: 'muted' }] : []), rangeText(p.cityRange) ?? { text: '–', tone: 'muted' }] : [])]} />;
         })}
       </Table>
     </Screen>
@@ -78,7 +80,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       <Kv label={`Market price per ${unitOf(id)}`}>{unitPrice(p.price)}</Kv>
       {range && <Kv label="City low–high">{range}</Kv>}
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
-      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{partText(ours.share)}{ours.was !== null && <> · {sharePoints(ours).text}</>}</Kv>}
+      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours.share)}{ours.was !== null && !(isAll(ours.share) && isAll(ours.was)) && <> · {sharePoints(ours).text}</>}</Kv>}
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}

@@ -2,9 +2,10 @@
 import { useState } from 'react';
 import { sayError } from './client.ts';
 import type { Client } from './client.ts';
+import { stageOf } from './clock.ts';
 import { useInfo, useNow, Wide } from './door/parts.tsx';
 import { clean, rate, usd } from './format.ts';
-import { debtName, frozenBanner, frozenIntro, frozenRows, readFrozen, REJOIN_NOTE, soldNote } from './frozen.ts';
+import { debtName, frozenBanner, frozenIntro, frozenRows, readFrozen, rejoinNote, soldNote } from './frozen.ts';
 import type { Frozen as Facts, Rejoining, Sale } from './frozen.ts';
 import type { LiveState, Store } from './store.ts';
 import type { PlayerView } from './types.ts';
@@ -26,22 +27,22 @@ export function FrozenNotice({ v, s, client, store, facts, close }: { v: PlayerV
   const now = useNow() + s.offset, [list, setList] = useState<'debts' | 'sold' | null>(null), [busy, setBusy] = useState(false), [refusal, setRefusal] = useState('');
   /** What the button brought, until the view says it too. */
   const [answer, setAnswer] = useState<Rejoining | null>(null), f: Facts = { ...facts, rejoining: facts.rejoining ?? answer };
-  const rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash }, useInfo(client)?.freezeAfterDays ?? null);
+  const stage = stageOf(s.clock!, now), rows = frozenRows(f, v.tick + 1, { own: v.me.founder.wealth.ownCash, company: v.me.money.cash }, useInfo(client)?.freezeAfterDays ?? null, stage);
   const rejoin = async (): Promise<void> => { setBusy(true); setRefusal(''); try { setAnswer(await store.rejoin()); } catch (e) { setRefusal(sayError(e)); } setBusy(false); };
   return (
     <>
       <main className="frozen">
-        <div className="told"><b>Frozen</b><h1>Your company stands still.</h1><p>{/* The time stays on one line. */ frozenIntro(f, now).replace(/(\d+) ([hms])\b ?(?=\d)/g, '$1\u00a0$2\u00a0').replace(/(\d) ([hms])\b/g, '$1\u00a0$2')}</p></div>
+        <div className="told"><b>Frozen</b><h1>Your company stands still.</h1><p>{/* The time stays on one line. */ frozenIntro(f, now, stage).replace(/(\d+) ([hms])\b ?(?=\d)/g, '$1\u00a0$2\u00a0').replace(/(\d) ([hms])\b/g, '$1\u00a0$2')}</p></div>
         <h2>While you were away</h2>
         {rows.map((r) => {
-          const inside = <><span><b>{r.title}{r.opens && <Chev />}</b>{r.note && <small>{r.note}</small>}</span><em>{r.value}</em></>;
+          const inside = <><span><b>{r.title}{r.opens && <Chev />}</b>{r.note && <small>{r.note}</small>}</span>{r.value && <em>{r.value}</em>}</>;
           return r.opens ? <button key={r.id} className="fact" aria-haspopup="dialog" onClick={() => setList(r.opens!)}>{inside}</button> : <div key={r.id} className="fact">{inside}</div>;
         })}
       </main>
       <footer className="frozen-foot">
         {refusal && <p className="bad" role="alert">{refusal}</p>}
         {f.rejoining ? <Wide pri onClick={close}>CONTINUE TO THE GAME</Wide> : <>
-          <Wide pri disabled={busy} onClick={() => void rejoin()}>REJOIN THE WORLD</Wide><p>{REJOIN_NOTE}</p>
+          <Wide pri disabled={busy} onClick={() => void rejoin()}>REJOIN THE WORLD</Wide><p>{rejoinNote(stage, f.loan !== null)}</p>
           <button className="look" onClick={close}>Look around first</button></>}
       </footer>
       {list === 'debts' && <Window title="Debts paid off" cue={usd(f.debts.total)} onClose={() => setList(null)}>
@@ -61,5 +62,5 @@ function Sales({ title, sale }: { title: string; sale: Sale }) {
 /** Above the Brief, until the company goes on. */
 export function FrozenBanner({ s, facts, open }: { s: LiveState; facts: Facts; open: () => void }) {
   const now = useNow() + s.offset;
-  return <div className="banner frozen-line"><span>{frozenBanner(facts, now)}</span>{facts.mode === 'frozen' && <button className="btn pri" onClick={open}>REJOIN</button>}</div>;
+  return <div className="banner frozen-line"><span>{frozenBanner(facts, now, stageOf(s.clock!, now))}</span>{facts.mode === 'frozen' && <button className="btn pri" onClick={open}>REJOIN</button>}</div>;
 }

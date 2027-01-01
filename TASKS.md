@@ -491,7 +491,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
 - [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
 - [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
-- [ ] From the server: `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
+- [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
+- [ ] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts. The notice has its row already (`frozenRows` in `src/live/frozen.ts`)
+- [ ] Paying back the government absence loan early from FUNDING (`repayAbsenceLoan`): the server takes it, and the live app has no window for it
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)

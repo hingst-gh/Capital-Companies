@@ -36,7 +36,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
       <TightSec title="Money borrowed" right={f.allDebt > f.debt ? `${money(f.allDebt)} in all` : undefined} />
       <Table cols={[['Source', 32], ['Owed', 22], ['Rate', 13], ['Next pay', 18], ['Left', 15]]}>
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
-          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
+          cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || r.next.weeks > 1 ? `in ${r.next.weeks} wk` : 'each wk' } : '–', r.weeksLeft === null ? 'open' : timeLeft(r.weeksLeft)]} />)}
       </Table>
       <TightSec title="Credit for automations" right="for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>

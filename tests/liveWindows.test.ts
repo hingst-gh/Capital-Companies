@@ -134,6 +134,8 @@ describe('when an order counts', () => {
       expect(gateOf(at(undefined, { frozenSinceWeek: 3 }), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. Rejoin the world to place orders.', note: '' });
     }
     expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, false)).toEqual({ block: null, note: expect.stringMatching(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/) });
+    const late = at({ resumesAt: new Date(T + HOUR).toISOString() }), closing = { ...late, clock: { ...late.clock!, ordersCloseAt: new Date(T - 1000).toISOString(), resolvesAt: new Date(T + HOUR).toISOString() } };
+    expect(gateOf(closing, T, false)).toEqual({ block: null, note: 'Orders for the week your company resumes with have closed. What you order now applies a week later.' });
     expect(gateOf(at({}), T - 3 * HOUR, false).note).toBe('Your company is on its way back. What you order applies when it resumes.');
     expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, true)).toEqual({ block: expect.stringMatching(/^Trading, Finish now and Source now start again when your company resumes, around .+\.$/), note: '' });
     expect(gateOf(at({}), T - 3 * HOUR, true).block).toBe('Trading, Finish now and Source now start again when your company resumes.');

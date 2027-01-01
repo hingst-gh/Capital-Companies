@@ -246,6 +246,12 @@ describe('the first days', () => {
     const s = E.cloneWorld(rich), f = at(s, 'M17'); f.machines = []; f.machineWant = 0; const now = view(s); expect(withoutMachines(now).map((x) => x.id)).toContain(f.id);
     expect(inside(createElement(Ops, { v: now, start: 'SITES' }), state(now))).toContain('has no machines on order, so it makes nothing.');
   });
+  it('keeps Source Now shut for a frozen company, with the reason in the live app\'s words', () => {
+    const bar = (rejoining: object | null): string => { const now = structuredClone(v); Object.assign(now.me.company, { frozen: true, frozenSinceWeek: 3, rejoining }); return inside(createElement(Ops, { v: now, start: 'SITES' }), state(now)); };
+    for (const [back, why] of [[null, 'Your company is frozen. Rejoin the world to place orders.'], [{ resumesAt: null }, 'Trading, Finish now and Source now start again when your company resumes.']] as const) {
+      const html = bar(back); expect(button(html, /SOURCE NOW/)).toContain('disabled'); expect(html).toContain(`<small class="sub">${why}</small>`); expect(html).toContain('Nothing is bought while the company is frozen.'); expect(html).not.toContain('next use in');
+    }
+  });
   it('starts a new founder on an empty list with a way to build', () => {
     const now = view(first), html = inside(createElement(Ops, { v: now, start: 'SITES' }), state(now)); expect(now.me.facilities).toEqual([]); expect(html).toContain('Build the first one'); expect(button(html, /\+ BUILD/)).not.toContain('disabled'); expect(html).not.toContain('SOURCE NOW');
   });

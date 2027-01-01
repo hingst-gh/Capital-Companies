@@ -16,6 +16,7 @@ import { submitOrder } from '../src/db/orders.ts';
 import { lockWorld, openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, toRows } from '../src/db/worldRows.ts';
 import { K } from '../src/data/constants.ts';
+import { lendToAbsent } from '../src/engine/absence.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp } from '../src/server/http/app.ts';
@@ -24,7 +25,8 @@ import { joinAccount } from '../src/server/join.ts';
 import { Refused, runCommand } from '../src/server/operator/commands.ts';
 import type { Command, Options, Outcome } from '../src/server/operator/commands.ts';
 import { worldHash } from '../src/server/operator/copies.ts';
-import { removePlayers } from '../src/server/operator/players.ts';
+import { playersHold, removePlayers } from '../src/server/operator/players.ts';
+import { rejoin } from '../src/server/rejoin.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { byName, copy as copyOf, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';
@@ -160,15 +162,75 @@ describe('reset players', () => {
 
   it('pays back or writes off what the government lent, and holds after every step of a busy world', () => {
     const w = copyOf(PAIR);
-    for (const c of E.humansOf(w)) expect(E.freezeCompany(w, c.id)).toBeNull();
+    for (const c of E.humansOf(w)) { c.personal.cash = 0; expect(E.freezeCompany(w, c.id)).toBeNull(); } // a founder with money would pay the debts
     E.advanceTick(w);
+    // One of them has lost what it was lent, so that not all comes back.
+    const poor = byName(w, 'Ben'), all = 900_000_000_00;
+    lendToAbsent(poor, 'tax', all, w.tick); E.post(poor.ledger, { cash: -all, sga: all }, poor.cf, 'operating'); E.assertSound(w);
     const lent = -E.humansOf(w).reduce((a, c) => a + c.ledger.absenceLoan, 0), gone = removePlayers(w);
     expect(lent).toBeGreaterThan(0);
     expect(gone.absenceRepaid + gone.absenceLost).toBe(lent);
+    expect([gone.absenceRepaid > 0, gone.absenceLost > 0]).toEqual([true, true]);
     E.assertSound(w);
     let n = 0;
     peopleAtPlay(160, (s) => { if (s.tick % 9 === 0) { const c = copyOf(s); removePlayers(c); E.assertSound(c); E.advanceTick(c); E.assertSound(c); n++; } });
     expect(n).toBeGreaterThan(15);
+  });
+
+  it('winds up a frozen company like the others, pays the government for what it holds of players, and leaves it what it holds of computer-run companies', () => {
+    const w = copyOf(PAIR), ann = byName(w, 'Ann'), ben = { id: byName(w, 'Ben').id }, held = (k: 'n' | 'face', of: Record<string, { n?: number; face?: number }>, key: string): number => of[key]?.[k] ?? 0;
+    ann.personal.cash = 0;
+    expect(E.freezeCompany(w, ann.id)).toBeNull();
+    for (let i = 0; i < 2; i++) E.advanceTick(w);
+    const a = w.gov!.absence!, his = w.capital!.bonds.find((b) => b.issuer === ben.id)!.id, hold = playersHold(w);
+    expect([hold.frozen, held('n', a.shares, ben.id) > 0, held('face', a.bonds, String(his)) > 0]).toEqual([1, true, true]);
+    expect([hold.sharesHeld.government > 0, hold.bondsHeld.government, hold.govOfComputers.shares > 0]).toEqual([true, a.bonds[his].face, true]);
+    const was = structuredClone(a), owed = -ann.ledger.absenceLoan, gone = removePlayers(w), now = w.gov!.absence!;
+    E.assertSound(w);
+    expect([now.shares[ben.id], now.bonds[his]]).toEqual([undefined, undefined]);
+    const left = { ...was.shares }; delete left[ben.id];
+    expect(now.shares).toEqual(left);
+    expect(Object.keys(left).length).toBeGreaterThan(0);
+    expect(gone.govPaid).toBe(now.sold - was.sold);
+    expect(gone.govPaid).toBeGreaterThan(0);
+    expect(owed).toBeGreaterThan(0);
+    expect(gone.absenceRepaid + gone.absenceLost).toBe(owed);
+    expect(Object.values(now.lent).reduce((x, y) => x + y, 0) + now.interest - now.repaid - now.writtenOff).toBe(0);
+    expect(E.humansOf(w).some((c) => c.frozen || c.absence || c.absenceLoan)).toBe(false);
+    const [key] = Object.keys(left);
+    for (let i = 0; i < 4; i++) { E.advanceTick(w); E.assertSound(w); }
+    expect(w.gov!.absence!.shares[key]?.n ?? 0).toBeLessThan(left[key].n);
+  });
+
+  it('shows what becomes of a frozen world, cancels a rejoin that waits, and is undone to the same world and government record', async () => {
+    const w = copyOf(PAIR);
+    byName(w, 'Ann').personal.cash = 0;
+    expect(E.freezeCompany(w, byName(w, 'Ann').id)).toBeNull();
+    E.advanceTick(w);
+    const [ann] = await start(w), [{ founder }] = await db.query<{ founder: string }>('select founder_id as founder from game.accounts where id = $1', [ann.id]);
+    expect(await rejoin(db, { worldId: 1, companyId: ann.companyId, founderId: founder, accountId: ann.id }, now())).toMatchObject({ rejoining: true });
+    const was = await hash(), record = structuredClone((await world()).gov!.absence), hold = playersHold(w), { text } = await op({ do: 'reset players' }), usd = (n: number): string => `$${Math.round(n / 100).toLocaleString('en-US')}`;
+    expect(text).toMatch(/\(1 frozen, 2 listed\)/);
+    expect(text).toMatch(/1 of them from players of frozen companies who asked to rejoin/);
+    expect(text).toContain(`the government ${usd(hold.sharesHeld.government)}`);
+    expect(text).toContain(`the government ${usd(hold.bondsHeld.government)}`);
+    expect(text).toContain(`Of computer-run companies it holds shares worth ${usd(hold.govOfComputers.shares)}`);
+    expect(text).toContain(`Of ${usd(hold.absenceLoans)} lent while players were away`);
+    const did = await sure({ do: 'reset players' });
+    expect(await db.query(`select status from game.orders where type = 'wakeCompany'`)).toEqual([{ status: 'cancelled' }]);
+    await week();
+    await sure({ do: 'copy restore', name: did.copy!, players: 'keep' });
+    expect(await hash()).toBe(was);
+    const back = await world();
+    expect(back.gov!.absence).toEqual(record);
+    expect(byName(back, 'Ann')).toMatchObject({ frozen: true, absence: { since: PAIR.tick } });
+    expect(await db.query(`select status from game.orders where type = 'wakeCompany'`)).toEqual([{ status: 'queued' }]);
+    await week();
+    expect(byName(await world(), 'Ann').frozen).toBeFalsy();
+    await sure({ do: 'reset world' });
+    expect((await world()).gov?.absence).toBeUndefined();
+    await week();
+    E.assertSound(await world());
   });
 
   it('gives the same world each time', async () => {
@@ -205,22 +267,26 @@ describe('reset players', () => {
 });
 
 describe('copies', () => {
-  it('bring an older save up to date when they are put back', async () => {
-    const old = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v8-late.json.gz', import.meta.url))).toString()) as GameState, rows = toRows(old);
-    expect(rows.world.schema).toBe(8);
+  it.each([8, 9])('bring a save of shape %i up to date when they are put back, and players can be reset in it', async (shape) => {
+    const old = JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/saves/v${shape}-late.json.gz`, import.meta.url))).toString()) as GameState, rows = toRows(old);
+    expect(rows.world.schema).toBe(shape);
     await createWorld(db, 1, E.newGame(1));
     await openFirstTick(db, 1, OPEN);
     // The rows as the older version wrote them.
     await db.query('delete from game.founders'); await db.query('delete from game.companies');
-    await db.query('update game.worlds set tick = $1, schema_no = 8, state = $2::json, hash = $3', [rows.world.tick, rows.world.text, rows.world.hash]);
+    await db.query('update game.worlds set tick = $1, schema_no = $4, state = $2::json, hash = $3', [rows.world.tick, rows.world.text, rows.world.hash, shape]);
     for (const c of rows.companies) await db.query('insert into game.companies (world_id, id, founder_id, kind, name, state, hash) values (1, $1, $2, $3, $4, $5::json, $6)', [c.id, c.founderId, c.kind, c.name, c.text, c.hash]);
     for (const f of rows.founders) await db.query('insert into game.founders (world_id, id, company_id, state, hash) values (1, $1, $2, $3::json, $4)', [f.id, f.companyId, f.text, f.hash]);
-    await op({ do: 'copy save', name: 'v8' });
-    expect((await op({ do: 'copy list' })).text).toMatch(/^v8: .*save number 8/);
+    await op({ do: 'copy save', name: 'old' });
+    expect((await op({ do: 'copy list' })).text).toMatch(new RegExp(`^old: .*save number ${shape},`));
     await sure({ do: 'reset world', seed: 3 });
-    await sure({ do: 'copy restore', name: 'v8', players: 'detach' });
+    await sure({ do: 'copy restore', name: 'old', players: 'detach' });
     expect((await db.query('select schema_no, tick from game.worlds'))[0]).toEqual({ schema_no: E.SAVE_SCHEMA, tick: old.tick });
     expect(await hash()).toBe(worldHash(E.upgradeSave(old)));
+    await week();
+    expect(E.humansOf(await world()).some((c) => c.frozen)).toBe(true);
+    await sure({ do: 'reset players' });
+    expect(E.humansOf(await world()).length).toBe(1);
     await week();
     E.assertSound(await world());
   });

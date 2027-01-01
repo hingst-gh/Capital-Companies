@@ -39,6 +39,8 @@ export interface PlayersHold {
   companyBondsOfComputers: number;
   /** What the government lent while players were away and is still owed. */
   absenceLoans: number;
+  /** What the government holds of computer-run companies for founders who went away: shares at their last price, bonds at face value. */
+  govOfComputers: { shares: number; bonds: number };
   /** People who live in the realm because of these companies. */
   people: number;
 }
@@ -46,7 +48,7 @@ export function playersHold(w: GameState): PlayersHold {
   const all = humansOf(w), book = w.capital, ids = new Set(all.map(keyOf)), theirs = (key: string): boolean => ids.has(key);
   const facilities = all.flatMap((c) => c.facilities), mines = facilities.filter((f) => f.reserve !== undefined), land = all.flatMap(holdingsOf);
   const listings = (book?.listings ?? []).filter((x) => theirs(x.key) && x.public), bonds = (book?.bonds ?? []).filter((b) => theirs(b.issuer));
-  const atMid = (of: (x: (typeof listings)[number]) => number): number => sum(listings, (x) => Math.floor((of(x) / SHARE) * x.mid));
+  const atMid = (of: (x: (typeof listings)[number]) => number, from = listings): number => sum(from, (x) => Math.floor((of(x) / SHARE) * x.mid));
   const views = all.map(portfolioView);
   return {
     companies: all.length, frozen: all.filter((c) => c.frozen).length, listed: listings.length,
@@ -61,7 +63,9 @@ export function playersHold(w: GameState): PlayersHold {
     bondsHeld: { investors: sum(bonds, (b) => b.held.pool), government: sum(bonds, (b) => b.held.gov ?? 0), founders: sum(bonds, (b) => b.held.personal), companies: sum(bonds, (b) => sum(Object.values(b.held.companies ?? {}), (n) => n)) },
     sharesOfComputers: sum(views, (v) => sum(v.shares.filter((x) => !theirs(x.key)), (x) => x.worth)), bondsOfComputers: sum(views, (v) => sum(v.bonds.filter((x) => !theirs(x.issuer)), (x) => x.worth)),
     companyBondsOfComputers: sum(all, (c) => sum(Object.entries(c.bondsOwned ?? {}), ([id, h]) => (theirs(book!.bonds.find((b) => b.id === Number(id))!.issuer) ? 0 : h.face))),
-    absenceLoans: 0 - sum(all, (c) => c.ledger.absenceLoan), people: Math.round(K.popPerCu * sum(all, (c) => { const x = complexity(c); return c.frozen ? 0 : x.cap * Math.min(1, x.ratio); })),
+    absenceLoans: 0 - sum(all, (c) => c.ledger.absenceLoan),
+    govOfComputers: { shares: atMid((x) => x.held.gov ?? 0, (book?.listings ?? []).filter((x) => !theirs(x.key))), bonds: sum((book?.bonds ?? []).filter((b) => !theirs(b.issuer)), (b) => b.held.gov ?? 0) },
+    people: Math.round(K.popPerCu * sum(all, (c) => { const x = complexity(c); return c.frozen ? 0 : x.cap * Math.min(1, x.ratio); })),
   };
 }
 
@@ -92,11 +96,13 @@ export interface PlayersGone {
   landBuybacks: number; taxes: number;
   /** Of the absence loans: paid back, and lost. */
   absenceRepaid: number; absenceLost: number;
+  /** What the government got for its shares and bonds of the companies that are gone. */
+  govPaid: number;
 }
 /** Changes the world. The order is the realm's own, so the same world gives the same result. */
 export function removePlayers(w: GameState): PlayersGone {
   const all = humansOf(w), companies = all.map(keyOf), founders = all.map((c) => c.founder!.id), gov = w.gov!;
-  const read = () => ({ cash: w.capital?.pool.cash ?? 0, income: w.capital?.pool.income ?? 0, land: gov.landBuybacks ?? 0, taxes: gov.taxesReceived, repaid: gov.absence?.repaid ?? 0, lost: gov.absence?.writtenOff ?? 0 });
+  const read = () => ({ cash: w.capital?.pool.cash ?? 0, income: w.capital?.pool.income ?? 0, land: gov.landBuybacks ?? 0, taxes: gov.taxesReceived, repaid: gov.absence?.repaid ?? 0, lost: gov.absence?.writtenOff ?? 0, sold: gov.absence?.sold ?? 0 });
   const before = read();
   let personalMoney = 0;
   // First, so that the investors get what the companies pay out on it.
@@ -119,7 +125,7 @@ export function removePlayers(w: GameState): PlayersGone {
   if (companies.some((id) => companyById(w, id))) throw new Error('A company is still there');
   return {
     companies, founders, seat: w.id, personalMoney, poolCash: now.cash - before.cash, poolIncome: now.income - before.income,
-    landBuybacks: now.land - before.land, taxes: now.taxes - before.taxes, absenceRepaid: now.repaid - before.repaid, absenceLost: now.lost - before.lost,
+    landBuybacks: now.land - before.land, taxes: now.taxes - before.taxes, absenceRepaid: now.repaid - before.repaid, absenceLost: now.lost - before.lost, govPaid: now.sold - before.sold,
   };
 }
 

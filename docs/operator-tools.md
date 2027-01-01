@@ -60,6 +60,9 @@ a newer version is refused.
 - `--detach-players`: everybody goes to the join page, and the copy's companies stay with nobody behind them. Follow it with `reset players` to
   have the copy's economy and no old companies.
 
+A copy has the whole government record of absences, companies that stand still, and rejoins that wait, so they come back as they were (with
+`--detach-players` the rejoins are cancelled).
+
 The open week keeps its deadline and becomes the week after the copy. The tick job's own pre-week files (`SNAPSHOT_DIR`) are named by week, so weeks
 that are run again overwrite them. They hold no orders and no accounts, which is why copies do not use them.
 
@@ -78,7 +81,10 @@ start money, the welcome boost and new ids like anybody new, and no wipe is coun
 | Founders' shares and bonds in other companies | Pass to the investors for nothing | Selling them took 65 to 95% of the investors' cash, and computer-run companies would have found no buyer for a bond for months |
 | Bonds that players' companies hold | Sold to the investors | Creditors need the money |
 | Lanes, ports, airfields | Close; freight goes by public carrier | Computer-run carriers look for gaps every quarter (`carrierStep`) |
-| Absence loans | Paid back as far as it goes, the rest written off in the government's book | Same as one wipe |
+| Frozen companies | Wound up like the others; a rejoin that waits is cancelled | Their players start anew with everybody else |
+| Absence loans | Paid from what the company fetches, after the bank and before taxes, bondholders and shareholders; the rest is written off in the government's record (`gov.absence`) | Same as one wipe, and nobody is left to owe it |
+| What the government holds of players' companies for founders who went away | Paid out like any other outside holder | It bought them at market price and bears the same risk |
+| What it holds of computer-run companies | Stays: shares go on being sold to the investors, 1/20 of each holding a week, and bonds run until they are paid back | Those companies carry on |
 | Waiting orders | Cancelled | Their founders are gone |
 | People waiting for a company | Still get it, under the name they asked for | They have nothing to lose |
 | History | Past orders, takeovers, closed bonds and the names of gone companies stay | No ranking is stored anywhere |
@@ -103,10 +109,18 @@ computer-run capacity follows (-3.9%, where it would have grown). Workstations r
 Two things soften it: at most 2% of people leave in a week (`K.popMaxWeeklyChange`), and securities pass for nothing. The workstation
 jump is left as it is: it shows when players carried most of one product. Real players may concentrate more than the scripted ones, so read the dry run.
 
+**What to expect in a world of rich players.** At $40M each, the price of one product rose 52% in four weeks and 76% in twelve. The reset takes away whatever
+players made, and computer-run companies add only about 7% a month, so a product that players made much of stays dear for months. Prices of
+what is made from it follow. It is not a fault and the world stays sound, but:
+
+- Newcomers meet a high price there. It is a good first business for whoever sees it, and not a fair test of that product's tuning.
+- Look at prices before you reset (market shares show which products players carry), and let the world run on for 12 weeks or more before you judge numbers.
+- For a calm start, save a copy of the mature economy while players are few, and restore that one.
+
 ## Reset the world
 
 A new world from today's settings (`newWorld`), with the world's number as its seed unless `--seed` gives another. Orders and weeks of the old world go.
-Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
+The government's record of absences starts empty. Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
 
 ---
 
@@ -195,7 +209,7 @@ and a rebalance in place, it is worth building only once a mature economy has go
 
 ## What still forces a full reset
 
-Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`, now at 9). That keeps a world loading. It does not make an old world look like a new one.
+Old saves upgrade themselves (`UPGRADES` in `src/engine/migrate.ts`, now at 10). That keeps a world loading. It does not make an old world look like a new one.
 
 **A full reset, or a loss nobody would accept:**
 

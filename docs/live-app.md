@@ -97,10 +97,39 @@ place that looks things up in it. What it does not have shows as its id, and a s
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
 
+## Changing settings
+
+A plain setting is one value on something the company owns, changed without a window to confirm it: staffing, pay, upkeep, prices, stock and buying limits.
+`setting.ts` has the rules and `controls.tsx` the controls (`Step`, `Pick`, `Switch`, `SettingsNote`). Screens use these and never call the server themselves.
+
+- **`SETTINGS`** lists every setting: the order it sends, whose it is, and where the view has its value. One order carries one field, so that the server's
+  replace key puts a later change in the place of the earlier one. Two are sent whole: the peaker reserve with its price, and the shelf price with its markup.
+- **Taps** within 600 ms of each other become one order. It goes out at once when the control leaves the page, the page is hidden or the player signs out.
+  A typed number goes out on Enter or when the field is left.
+- **Back to the value in force** cancels the waiting order, as does "undo".
+- **Both values show:** the waiting one in amber with "from next week" ("from the week after" once orders have closed), and "now" with the one in force.
+- **What is in force.** The view has the waiting orders carried out already, and only asks, shelf prices and direct selling come with both values. For
+  the others the browser remembers the value when the first order is sent (`localStorage`, `capital-companies-live-in-force-v1`), or takes it from the last order
+  that was applied. On another device it may say "value in force not known on this device".
+- **Refusals.** `wouldRefuse` shows at the control and in the tray, and the order keeps waiting. If sending fails, the old value returns with the reason.
+- **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
+  control shows what it became and says so.
+- **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. The server would
+  take orders then too; this is the page's choice. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+- `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
+
+To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
+
+To see the time after the cutoff on your own machine, stop the server and set `cutoff_at` of the open week in `game.ticks` to a time that has passed. Never run
+the tick job or open the folder while the server runs: two programs on one `pglite:` folder can damage it.
+
 ## What the view still lacks
 
 What the sandbox shows and the live app cannot, as neither the view nor the catalog has it. Add it to the server first; do not work it out in the page.
 
+- **Settings:** the value in force while an order waits (staffing, pay, upkeep, optional inputs, software seats, soil care, search by itself, peaker, machines and
+  their limits, buying limits, weeks of inputs and of unsold stock, marketing, credit for automations); the most weeks of inputs and of unsold stock;
+  the range of an ask, a shelf markup and a direct markup; the top of the quality scale; the highest price and the most marketing or soil spending taken.
 - **FIN:** spending on each building in a period, for the parts of cash from investing.
 - **FUNDING:** weeks left in a bond's first sale, whether a bond is overdue, the terms for paying a bond back early, what a bond the company holds
   would sell for, and how the credit line is made up.
@@ -124,6 +153,6 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
-3. A change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
+3. A plain setting goes through `SETTINGS` (see above). Any other change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts`.

@@ -66,7 +66,8 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
     let r: Response;
     try {
       r = await ask(root + path, {
-        method, credentials: 'include', signal: AbortSignal.timeout(TIMEOUT_MS), body: body === undefined ? undefined : JSON.stringify(body),
+        method, credentials: 'include', keepalive: method !== 'GET', // an order sent as the page closes still goes out
+        signal: AbortSignal.timeout(TIMEOUT_MS), body: body === undefined ? undefined : JSON.stringify(body),
         headers: { ...(account ? { 'x-dev-account': account } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
       });
     } catch { throw new LiveError('offline', 'The game cannot be reached. Check your connection.'); }

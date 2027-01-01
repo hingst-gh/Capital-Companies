@@ -96,6 +96,11 @@ describe('the figure screens', () => {
     expect(funding).not.toContain('Income statement');
     expect(funding.trim().split('\n').slice(-5)).toEqual(['IS', 'BS', 'CF', 'FUNDING', 'TAX']);
   });
+  it('say of a product without a computer maker that one may follow, and never when', () => {
+    const v = sent(at[60]), panel = (made: boolean, weeks: number | null): string => { v.market.products.M17.computerMakers = { made, weeks }; return shown(createElement(screens.Prices, { v, open: nothing, first: 'M17' }), 'M17'); };
+    for (const weeks of [null, 7]) expect(panel(false, weeks)).toMatch(/Rivals\nNone yet · a competitor is likely to follow\n/);
+    expect(panel(true, 7)).not.toContain('None yet');
+  });
   it('say what a statement line is made of, from the results of the buildings', () => {
     const text = shown(createElement(Fin, { v: at[60], prefs: PREFS, setPrefs: nothing, first: 'Wages' }), 'Wages');
     expect(text).toContain('Finance parallel · Wages');

@@ -80,7 +80,7 @@
   .app.live.playing .t.fx thead th, .app.live.playing .t.fx.low thead th { height: 26px; } .app.live.playing .t.fx.low :is(th, td) { height: 27px; } .app.live.playing .t.fx tr.band th { height: 24px; }
   .app.live.playing .t.fx:not(.low) tbody tr:has(small) > *, .app.live.playing .t tbody tr.tap:has(br) > * { height: 40px; }
   .app.live.playing .body > :is(p, .pad, .lbl, .co-note) { max-width: 86ch; } .app.live.playing .body > .lbl, .app.live :is(.fac-io, .fac-more) > .lbl { text-transform: none; letter-spacing: 0; }
-  .app.live.playing .body > .pad > .seg, .app.live.playing .under-strip .seg { max-width: 420px; }
+  .app.live.playing .body > .pad > .seg, .app.live.playing .body > div:not([class]) > .seg, .app.live.playing .under-strip .seg { max-width: 420px; }
   .app.live.playing .body .ctl.pick:not(.beside) { grid-template-columns: minmax(0, 1fr) 260px; }
   .app.live.playing .body .acts .btn { flex: none; min-width: 180px; }
   .app.live.playing .body > .pad > .btn { width: auto !important; min-width: 260px; }

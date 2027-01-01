@@ -48,7 +48,7 @@ function flows(from: Snapshot, to: Snapshot): Flows {
 }
 function levels(at: Snapshot): Levels {
   const b = statementsBetween(at, at).balance;
-  return { debt: b.revolver + b.overdraft + b.taxLoan + b.bonds + b.bondInterest + b.acquisitionLoan, cash: b.cash, totalAssets: b.totalAssets, equity: b.equity };
+  return { debt: b.revolver + b.overdraft + b.taxLoan + b.bonds + b.bondInterest + b.acquisitionLoan + b.absenceLoan, cash: b.cash, totalAssets: b.totalAssets, equity: b.equity };
 }
 /** Whole cents a share, for a company with this many thousandths of a share. */
 export const centsPerShare = (total: number, shares: number): number => Math.round(perShare(total, shares)) || 0;

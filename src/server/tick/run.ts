@@ -11,6 +11,8 @@ import type { Db, Queryable } from '../../db/client.ts';
 import { madeBefore, ordersFor, settleOrders } from '../../db/orders.ts';
 import { closeTick, currentTick, holdTick, lockWorld, publishTick, recordSnapshot } from '../../db/ticks.ts';
 import { readWorld, writeWorld } from '../../db/worldRows.ts';
+import { advancesOf } from '../../engine/absence.ts';
+import type { Advance } from '../../engine/absence.ts';
 import { keyOf } from '../../engine/credit.ts';
 import { humansOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
@@ -47,7 +49,7 @@ export interface TickOptions {
   registry?: Registry;
 }
 export type TickRun =
-  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; absent: Absent; engineMs: number; totalMs: number; next: Times }
+  | { status: 'published'; tick: number; applied: number[]; rejected: { seq: number; reason: string }[]; notes: string[]; absent: Absent; /** What the government paid for companies whose players are away: for the report on the week. */ advances: Advance[]; engineMs: number; totalMs: number; next: Times }
   /** The engine could not resolve the week, even without the players' orders. Last week stands; the next run tries again with the same orders. */
   | { status: 'held'; tick: number; error: string }
   /** Nothing was done: it is too early, or another run has just done it. */
@@ -110,7 +112,7 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const next = nextTimes(after, resolvesAt, weekMs, Math.max(minLeadMs, 2 * totalMs));
     // Last, because from here to the commit no order can come in.
     await publishTick(q, worldId, tick, { engineMs, totalMs, error: notes.join('\n') || null }, next);
-    return { status: 'published', tick, applied, rejected, notes, absent, engineMs, totalMs, next };
+    return { status: 'published', tick, applied, rejected, notes, absent, advances: advancesOf(state), engineMs, totalMs, next };
   });
   if (run.status === 'published' || run.status === 'held') await opts.onFinished?.(run);
   return run;

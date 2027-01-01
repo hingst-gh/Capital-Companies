@@ -10,7 +10,7 @@ import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
 import { companyById, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
-import { trailing } from './statements.ts';
+import { restWeeks, working } from './statements.ts';
 
 export interface ScoreParts { leverage: number; coverage: number; liquidity: number; profit: number }
 /** What each part of the score is read from: debt against assets, profit against interest (null when no interest was paid), weeks of costs covered, and profit against assets. */
@@ -57,15 +57,15 @@ export function newCreditFile(tick: number): CreditFile {
 /** Everything owed that carries interest. */
 export function debtOf(s: GameState): number {
   const l = s.ledger;
-  return -(l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan);
+  return -(l.revolver + l.overdraft + l.taxLoan + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan);
 }
 export function taxOwedOf(s: GameState): { accrued: number; bill: number; loan: number; total: number } {
   const accrued = Math.max(0, -s.ledger.taxesPayable), bill = Math.max(0, -s.ledger.taxesDuePriorYear), loan = Math.max(0, -s.ledger.taxLoan);
   return { accrued, bill, loan, total: accrued + bill + loan };
 }
-/** Weeks of books the company has. A reset starts again from nothing. */
+/** Weeks of books the company has, without those it stood still. A reset starts again from nothing. */
 export function weeksOnBooks(s: GameState): number {
-  return s.tick - (s.history[0]?.tick ?? s.tick);
+  return s.tick - (s.history[0]?.tick ?? s.tick) - restWeeks(s);
 }
 /** The credit line at BBB terms, less what is drawn. Using fixed terms keeps one downgrade from causing the next. */
 function baseUndrawn(s: GameState): number {
@@ -77,7 +77,7 @@ export function mergedPart(s: GameState, what: 'ebit' | 'costs' | 'interest'): n
   return (s.merged ?? []).reduce((a, m) => a + m[what] * Math.max(0, 1 - (s.tick - m.tick) / F.mergedWeeks), 0);
 }
 /** An ordinary week's costs over the last year, in cents. Never below 1. */
-export function weeklyCosts(s: GameState, t = trailing(s, F.scoreWeeks)): number {
+export function weeklyCosts(s: GameState, t = working(s, F.scoreWeeks)): number {
   const i = t.income;
   return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
 }
@@ -91,7 +91,7 @@ export function plannedEbit(c: GameState): number {
  * A year's operating profit. Computer-run companies open as going concerns, so the weeks they have no books for count at
  * plan: otherwise their first year reads as a start-up's, and everything priced on it would rise on a known date.
  */
-export function yearEbit(s: GameState, t = trailing(s, F.scoreWeeks), disposal = false): number {
+export function yearEbit(s: GameState, t = working(s, F.scoreWeeks), disposal = false): number {
   const weeks = t.toTick - t.fromTick, got = t.income.ebit - (disposal ? t.income.disposal : 0);
   const year = (got * F.scoreWeeks) / Math.max(1, weeks), plan = s.ai ? Math.min(1, Math.max(0, 2 - weeksOnBooks(s) / F.scoreWeeks)) : 0;
   return (plan > 0 ? plan * plannedEbit(s) + (1 - plan) * year : year) + mergedPart(s, 'ebit');
@@ -105,7 +105,7 @@ export function marketGrade(c: GameState | undefined): Grade {
 export function scoreOf(s: GameState): { score: number; parts: ScoreParts; inputs: ScoreInputs } {
   const l = s.ledger;
   const assets = creditAssets(s), debt = debtOf(s);
-  const t = trailing(s, F.scoreWeeks);
+  const t = working(s, F.scoreWeeks);
   const weeks = Math.max(1, t.toTick - t.fromTick);
   const ebit = yearEbit(s, t), interest = (t.income.interest * F.scoreWeeks) / weeks + mergedPart(s, 'interest');
   const weekly = weeklyCosts(s, t);

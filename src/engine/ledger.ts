@@ -7,6 +7,7 @@ export const ACCOUNTS = [
   'cash', 'inventory', 'ppe', 'accumDep', 'land', 'surveys',
   'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear',
   'bonds', 'bondInterest', 'goodwill', 'acquisitionLoan', 'bondsHeld', // capital-markets:
+  'absenceLoan', // what the government lent while the player was away (absence.ts)
   'paidIn', 'dividends',
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest',
   'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
@@ -16,7 +17,7 @@ export type Account = (typeof ACCOUNTS)[number];
 export type Ledger = Record<Account, number>;
 
 export const ASSET_ACCOUNTS: Account[] = ['cash', 'inventory', 'ppe', 'accumDep', 'land', 'surveys', 'goodwill', 'bondsHeld']; // capital-markets: the last two
-export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan']; // capital-markets: the last three
+export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'absenceLoan']; // capital-markets: the three before the last
 export const PNL_ACCOUNTS: Account[] = [
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest', 'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent', 'bondIncome',
 ];

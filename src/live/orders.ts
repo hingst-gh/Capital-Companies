@@ -78,6 +78,7 @@ const PHRASES: Record<string, Say> = {
   inject: (a) => `Put your own cash into the company: ${cash(a.amount)}`,
   payDividend: (a) => `Pay a dividend: ${cash(a.amount)}`,
   repayTakeoverLoan: (a) => `Pay back the takeover loan: ${cash(a.amount)}`,
+  repayAbsenceLoan: (a) => `Pay back the government absence loan: ${cash(a.amount)}`,
   issueBond: (a) => `Offer a bond: ${cash(a.face)} at ${pct(n(a.couponBp) / 1e4, 2)} a year`,
   withdrawOffer: () => 'Withdraw a bond offer',
   callBond: () => 'Pay a bond back early',

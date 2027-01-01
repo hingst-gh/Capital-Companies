@@ -37,7 +37,7 @@ function tell(r: TickRun): void {
   else {
     console.log(`Week ${r.tick} published in ${r.totalMs} ms (engine ${r.engineMs} ms), ${r.applied.length} orders applied, ${r.rejected.length} rejected. Next cutoff ${r.next.cutoffAt.toISOString()}, week ends ${r.next.resolvesAt.toISOString()}`);
     for (const [what, ids] of [['frozen', r.absent.frozen], ['woken', r.absent.woken]] as const) if (ids.length) console.log(`Companies ${what}: ${ids.join(', ')}`);
-    for (const a of r.absent.away) console.log(`Company ${a.companyId} goes on without its player: ${a.reason}`);
+    for (const a of r.advances) console.log(`The government paid $${(a.amount / 100).toFixed(2)} for company ${a.company}: ${a.why}`);
     for (const n of r.notes) console.error(n);
   }
 }

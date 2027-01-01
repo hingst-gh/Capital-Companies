@@ -42,6 +42,7 @@ const LINES: Record<'IS' | 'BS' | 'CF', FinLine[]> = {
     { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true }, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
     { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
     { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true }, { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true },
+    { label: 'Government absence loan', get: (x) => x.balance.absenceLoan, costUp: true, hideZero: true },
     { label: 'Bonds and interest owed', get: (x) => x.balance.bonds + x.balance.bondInterest, costUp: true, hideZero: true },
     { label: 'Taxes payable', get: (x) => x.balance.taxesPayable, costUp: true }, { label: 'Taxes due (prior year)', get: (x) => x.balance.taxesDuePriorYear, costUp: true },
     { label: 'Total liabilities', get: (x) => x.balance.totalLiabilities, bold: true, costUp: true },
@@ -109,14 +110,14 @@ function partsOf(v: PlayerView, line: string, report: Report, by: 'building' | '
       const before = money.statements[report].prior, a = before?.toTick === c.cur.fromTick ? before.balance : null, b = c.cur.balance;
       if (!a) break;
       const debt = (who: string, d: number, go?: Tab): [string, string, number, Tab?] => [who, d >= 0 ? 'borrowed from them' : 'repaid to them', d, go];
-      return list([debt('The bank · credit line', b.revolver - a.revolver, 'FUNDING'), debt('The bank · overdraft', b.overdraft - a.overdraft, 'FUNDING'), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, 'FUNDING'),
+      return list([debt('The bank · credit line', b.revolver - a.revolver, 'FUNDING'), debt('The bank · overdraft', b.overdraft - a.overdraft, 'FUNDING'), debt('Government · tax loan', b.taxLoan - a.taxLoan, 'TAX'), debt('The bank · takeover loan', b.acquisitionLoan - a.acquisitionLoan, 'FUNDING'), debt('Government · absence loan', b.absenceLoan - a.absenceLoan, 'FUNDING'),
         ['You, the owner · money paid in', 'from your personal cash', b.paidIn - a.paidIn], ['The owners · dividends', 'paid out', b.retained - a.retained - c.cur.income.netIncome]], at);
     }
     case 'Net change in cash': return list([['Operations', 'selling less running costs', c.cur.cashFlow.operating], ['Investing', 'buildings and machines', c.cur.cashFlow.investing], ['Financing', 'debt and owner money', c.cur.cashFlow.financing]], at);
     case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost]] : []))), 'stock at cost now');
     case 'SG&A and admin': return list(Object.entries(products).map(([id, p]) => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick)]), `marketing budgets · ${at}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
-      return list([['Credit line', 'drawn', -now.revolver, 'FUNDING'], ['Overdraft', 'penalty rate', -now.overdraft, 'FUNDING'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, 'FUNDING'],
+      return list([['Credit line', 'drawn', -now.revolver, 'FUNDING'], ['Overdraft', 'penalty rate', -now.overdraft, 'FUNDING'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX'], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, 'FUNDING'], ['Government absence loan', 'lent while you were away', -now.absenceLoan, 'FUNDING'],
         ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', -(now.taxesPayable + now.taxesDuePriorYear), 'TAX'] as [string, string, number, Tab]] : [])], 'balances now');
     case 'Income tax': case 'Taxes payable': case 'Taxes due (prior year)': case 'Government tax loan':
       return list([['Tax accrued this year', 'not yet due', -now.taxesPayable, 'TAX'], ['Tax due from last year', 'pay within the grace weeks', -now.taxesDuePriorYear, 'TAX'], ['Government tax loan', 'unpaid tax', -now.taxLoan, 'TAX']], 'balances now');

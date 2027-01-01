@@ -210,7 +210,7 @@ const BALANCE: Line<Statement['balance']>[] = [
   { label: 'Cash', get: (b) => b.cash }, { label: 'Inventory', get: (b) => b.inventory }, { label: 'Facilities (net)', get: (b) => b.netPpe }, { label: 'Land', get: (b) => b.land, hideZero: true },
   { label: 'Surveys and finds', get: (b) => b.surveys, hideZero: true }, { label: 'Paid above asset value', get: (b) => b.goodwill, hideZero: true }, { label: 'Bonds of other companies', get: (b) => b.bondsHeld, hideZero: true }, { label: 'Total assets', get: (b) => b.totalAssets, bold: true },
   { label: 'Credit line', get: (b) => b.revolver, cost: true }, { label: 'Overdraft', get: (b) => b.overdraft, cost: true, hideZero: true }, { label: 'Government tax loan', get: (b) => b.taxLoan, cost: true, hideZero: true },
-  { label: 'Takeover loan', get: (b) => b.acquisitionLoan, cost: true, hideZero: true }, { label: 'Bonds and interest', get: (b) => b.bonds + b.bondInterest, cost: true, hideZero: true },
+  { label: 'Takeover loan', get: (b) => b.acquisitionLoan, cost: true, hideZero: true }, { label: 'Government absence loan', get: (b) => b.absenceLoan, cost: true, hideZero: true }, { label: 'Bonds and interest', get: (b) => b.bonds + b.bondInterest, cost: true, hideZero: true },
   { label: 'Taxes payable', get: (b) => b.taxesPayable, cost: true }, { label: 'Taxes due (prior year)', get: (b) => b.taxesDuePriorYear, cost: true }, { label: 'Total liabilities', get: (b) => b.totalLiabilities, cost: true, bold: true },
   { label: 'Paid-in capital', get: (b) => b.paidIn }, { label: 'Retained earnings', get: (b) => b.retained }, { label: 'Total equity', get: (b) => b.equity, bold: true },
 ];

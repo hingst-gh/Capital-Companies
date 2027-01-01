@@ -9,6 +9,8 @@ import { newCities, refreshEconomy } from './economy.ts';
 import type { CityEconomy, Government } from './economy.ts';
 import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
+import type { AbsenceRecord, AbsenceTerms } from './absence.ts';
+import type { Rest } from './statements.ts';
 import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { BondStandingOrder } from './offers.ts'; // capital-markets:
@@ -312,7 +314,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 8;
+export const SAVE_SCHEMA = 9;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -388,6 +390,10 @@ export interface GameState {
   takeoverLoan?: { ticksLeft: number; rate: number };
   goodwillWeekly?: number;
   merged?: MergedYear[];
+  /** The terms of what the government lent while the player was away, what happened in that time, and every time the company has stood still. */
+  absenceLoan?: AbsenceTerms;
+  absence?: AbsenceRecord;
+  rests?: Rest[];
   /** capital-markets: bonds of other companies this company holds, by bond, and what it buys by itself. */
   bondsOwned?: Record<number, { face: number; cost: number }>;
   bondOrder?: BondStandingOrder;

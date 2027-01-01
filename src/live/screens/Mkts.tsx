@@ -197,7 +197,7 @@ function Rivals({ v, open }: { v: PlayerView; open: OpenCompany }) {
           const s = c.summary, b = s?.current, young = b && b.monthsCovered < 12 ? `in ${b.monthsCovered} mo` : undefined, now = s?.worthless ? null : s?.priceNow ?? null;
           const last: Cell = !c.listed ? { text: 'private', tone: 'muted' } : now === null ? { text: 'none' } : { text: fit(now < 1000_00 ? price(now) : money(now), 7) };
           return <Row key={c.id} tap={() => open(c.id, 'RIVALS')}
-            head={{ text: <>{c.name ?? c.id}{c.listed && c.rating && <> <Grade name={c.rating.grade} /></>}</>, sub: [c.industry && shortIndustry(c.industry), c.kind === 'computer' ? 'computer-run' : 'another player'].filter(Boolean).join(' · ') }}
+            head={{ text: <>{c.name ?? c.id}{c.rating && <> <Grade name={c.rating.grade} /></>}</>, sub: [c.industry && shortIndustry(c.industry), c.kind === 'computer' ? 'computer-run' : 'another player'].filter(Boolean).join(' · ') }}
             cells={[b ? { text: fit(money(b.revenue), 8), sub: young } : NONE, b ? { text: fit(money(b.netIncome), 9), sub: young, tone: (b.netIncome ?? 0) >= 0 ? 'good' : 'bad' } : NONE, last]} />;
         })}
       </Table>

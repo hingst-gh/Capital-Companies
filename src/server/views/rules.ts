@@ -24,7 +24,9 @@ export const OTHER_COMPANY = {
   mainCity: 'listed',
   /** Calendar weeks since its books began. Weeks it stood still count, so the number does not tell that its player is away. */
   age: 'always',
+  /** Its credit rating, and the same while it has bonds on offer or outstanding: whoever lends to it has to know. The second adds to the first. */
   rating: 'listed',
+  ratingWithBonds: 'always',
   /** Its share of the sales of each product, by money and by units, in the last closed month and the one before. Null until the month has closed. The
    * companies this hides are one row without a name on the product's page, and `shares.ts` says when parts of the market are rounded for their sake. */
   marketShare: 'listed',

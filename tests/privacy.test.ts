@@ -193,6 +193,18 @@ describe('what else would name a private company', () => {
     expect(age()[2]).toBe(c! + 5); expect(age()[0]).toBe(a! + 5); expect(E.weeksOnBooks(cleo)).toBeLessThan(c! + 5);
     expect(publicView(E.worldOf(w)).companies.find((x) => x.name === 'Ben')).toMatchObject({ rating: null, products: null, cities: null, mainCity: null, industry: expect.any(String) });
   });
+  it('a private company\'s rating is told while it has bonds on offer or outstanding, and not otherwise', () => {
+    const { ann, ben, cleo } = people(), rated = (c: GameState) => publicView(E.worldOf(ann)).companies.find((x) => x.id === E.keyOf(c))!.rating, book = ann.capital!;
+    expect([ann, ben, cleo].map(rated)).toEqual([null, null, null]);
+    for (const c of publicView(E.worldOf(ann)).companies) if (c.listed) expect(c.rating).toMatchObject({ grade: expect.any(String) });
+    for (const c of [ben, cleo]) { c.credit = { ...c.credit!, grade: 3, provisional: false }; ok(E.issueBond(c, { face: 1_000_000_00, termTicks: 240, couponBp: E.floorBpOf(c, 240) + 50, mode: 'partial' })); }
+    expect(book.offers!.map((o) => o.issuer)).toEqual(expect.arrayContaining([ben, cleo].map((c) => E.keyOf(c))));
+    for (const c of [ben, cleo]) expect(rated(c)).toMatchObject({ grade: 'BBB' });
+    ok(E.withdrawOffer(cleo, book.offers!.find((o) => o.issuer === E.keyOf(cleo))!.id)); expect(rated(cleo)).toBeNull();
+    E.advanceTick(ann); // the offer sells
+    expect(book.bonds.some((b) => b.issuer === E.keyOf(ben))).toBe(true); book.offers = [];
+    expect(rated(ben)).toMatchObject({ grade: expect.any(String) }); expect(rated(ann)).toBeNull();
+  });
   it('districts are full in whole percent', () => {
     const { ann } = people();
     for (const c of publicView(E.worldOf(ann)).cities) for (const d of c.districts) expect(d.full).toBe(Number(d.full!.toFixed(2)));

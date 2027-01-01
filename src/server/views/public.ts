@@ -37,6 +37,8 @@ function mostOf<T extends string | number>(c: GameState, of: (f: GameState['faci
   for (const f of c.facilities) if (f.buildTicksLeft === 0) size.set(of(f), (size.get(of(f)) ?? 0) + E.countOf(f) * f.level);
   return [...size].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
 }
+/** Whether it has bonds on offer or outstanding. */
+const hasBonds = (c: GameState): boolean => { const book = E.worldOf(c).capital, key = E.keyOf(c); return !!book && (book.bonds.some((b) => b.issuer === key) || (book.offers ?? []).some((o) => o.issuer === key)); };
 /** The city most of its finished buildings are in. */
 export const mainCityOf = (c: GameState): number | null => mostOf(c, (f) => f.city ?? 0);
 /** A company's main figures. Its shares and their price are today's, as on the board; all else is as of a closed month. */
@@ -58,7 +60,7 @@ export function companyView(c: GameState, months: Months = monthsOf(E.worldOf(c)
     kind: show('kind', () => c.kind),
     products: show('products', () => productsOf(c)),
     cities: show('cities', () => [...new Set(c.facilities.filter((f) => f.buildTicksLeft === 0).map((f) => f.city ?? 0))].sort((a, b) => a - b)),
-    rating: show('rating', () => ratingOf(c)),
+    rating: show('rating', () => ratingOf(c)) ?? (hasBonds(c) ? show('ratingWithBonds', () => ratingOf(c)) : null),
     industry: show('industry', () => mostOf(c, (f) => RECIPES[f.recipe].domain)),
     mainCity: show('mainCity', () => mainCityOf(c)),
     ageWeeks: show('age', () => num(E.weeksOnBooks(c) + E.restWeeks(c))),

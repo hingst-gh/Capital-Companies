@@ -282,7 +282,7 @@ function Private({ v, c: shown }: { v: PlayerView; c: Company }) {
     <>
       <Strip cells={[
         ['Industry', c.industry ? shortIndustry(c.industry) : 'none yet', c.unitShare ? many(Object.keys(c.unitShare).length, 'product') : ''], ['Age', c.ageWeeks === null ? '–' : `${c.ageWeeks} wk`, c.ageWeeks === null ? '' : `since ${monthYear(v.tick - c.ageWeeks + 1)}`],
-        mine ? ['City', city ?? 'none yet', 'home city'] : ['Books', 'Hidden', 'not published'], ['Shares', 'Private', 'not listed'],
+        mine ? ['City', city ?? 'none yet', 'home city'] : c.rating ? ['Rating', c.rating.grade, 'has bonds', '', gradeTone(c.rating.grade)] : ['Books', 'Hidden', 'not published'], ['Shares', 'Private', 'not listed'],
       ]} />
       <div className="body">
         {mine && <>{c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}<ShareTable v={v} c={c} /></>}

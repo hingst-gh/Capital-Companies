@@ -5,8 +5,9 @@
 import { createHash } from 'node:crypto';
 import { keyOf } from '../engine/credit.ts';
 import { checkSchema, upgradeSave } from '../engine/migrate.ts';
-import { humansOf, nameOf, worldOf } from '../engine/realm.ts';
+import { freezeAll, humansOf, isShared, nameOf, worldOf } from '../engine/realm.ts';
 import type { World } from '../engine/realm.ts';
+import { SAVE_SCHEMA } from '../engine/state.ts';
 import type { GameState } from '../engine/state.ts';
 import { packState } from '../engine/tick.ts';
 import type { Db, Queryable } from './client.ts';
@@ -31,14 +32,6 @@ interface WorldText {
   fields: Record<string, string[]>;
 }
 
-// A table rather than a list, so the compiler complains when a field joins or leaves `World`.
-const SHARED: Record<keyof World, true> = {
-  schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
-  wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
-  basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
-  trades: true, // for the compiler: `packState` leaves the week's trades out
-};
-const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);
 /** What belongs to the person and not to the company. Computer-run companies have a `personal` too, but nobody behind it, so it stays with them. */
 const isFounders = (k: string): boolean => k === 'founder' || k === 'personal' || k === 'account' || k === 'surveyLimit';
 
@@ -48,11 +41,21 @@ const pick = (c: Part, keep: (k: string) => boolean): Part => Object.fromEntries
 /** Fields without a value are left out of a save. */
 const fieldsOf = (c: Part): string[] => Object.keys(c).filter((k) => c[k] !== undefined);
 
-/** Takes a world apart. The state is not changed. */
-export function toRows(s: GameState): WorldRows {
+/** The parsed texts of a world's rows, frozen, by company and founder, with the hashes of the texts. */
+interface Parts { companies: Map<string, { part: Part; hash: string }>; founders: Map<string, { part: Part; hash: string }> }
+/** Whether a part of the state is the very one that was read, and not a copy of it. What was read is frozen, so then it is also unchanged. */
+const untouched = (now: Part, was: Part | undefined): boolean => {
+  if (!was) return false;
+  const keys = fieldsOf(now), old = Object.keys(was);
+  return keys.length === old.length && keys.every((k, i) => k === old[i] && now[k] === was[k]);
+};
+
+/** Takes a world apart. The state is not changed. With `read`, a row that is still the one that was read keeps its hash and gets no text: nobody has to write it. */
+export function toRows(s: GameState, read?: Parts): WorldRows {
   const host = packState(worldOf(s) as GameState);
   const text: WorldText = { shared: pick(host as unknown as Part, isShared), companies: [], fields: {} };
   const companies: CompanyRow[] = [], founders: FounderRow[] = [];
+  const rowOf = (part: Part, was: { part: Part; hash: string } | undefined): Row => (was && untouched(part, was.part) ? { text: '', hash: was.hash } : row(part));
   // In the state's own order, not that of `companiesOf`: loading must give back the same list.
   for (const c of [host, ...(host.rivals ?? [])]) {
     const id = keyOf(c), part = c as unknown as Part, human = !c.ai;
@@ -63,28 +66,30 @@ export function toRows(s: GameState): WorldRows {
     // The date is the world's. Left out, a week in which nothing happens to a company does not touch its row.
     const dated = !hosts && c.tick === host.tick && Object.keys(part)[0] === 'tick';
     const own = pick(part, (k) => k !== 'rivals' && !(hosts && isShared(k)) && !(human && isFounders(k)) && !(dated && k === 'tick'));
-    companies.push({ id, founderId, kind: human ? 'human' : 'computer', name: nameOf(c), ...row(own) });
+    companies.push({ id, founderId, kind: human ? 'human' : 'computer', name: nameOf(c), ...rowOf(own, read?.companies.get(id)) });
     if (founderId === null) continue;
     text.fields[id] = fieldsOf(part);
-    founders.push({ id: founderId, companyId: id, ...row(pick(part, isFounders)) });
+    founders.push({ id: founderId, companyId: id, ...rowOf(pick(part, isFounders), read?.founders.get(founderId)) });
   }
   return { world: { tick: host.tick, schema: host.schema ?? 0, ...row(text) }, companies, founders };
 }
 
 /** Puts a world back together, brought up to date and with its companies linked to it. Throws `SaveRefused` on a world from a newer version. */
-export function fromRows(rows: WorldRows): GameState {
+export function fromRows(rows: WorldRows): GameState { return assemble(rows, (r) => JSON.parse(r.text)); }
+/** `read` gives the value of a row's text. It may be frozen: the objects made here are new ones over its parts. */
+function assemble(rows: WorldRows, read: (r: Row) => unknown): GameState {
   checkSchema({ schema: rows.world.schema }); // before looking at its parts: a newer shape may have others
-  const { shared, companies, fields } = JSON.parse(rows.world.text) as WorldText;
-  const texts = new Map(rows.companies.map((c) => [c.id, c.text])), people = new Map(rows.founders.map((f) => [f.companyId, f.text]));
+  const { shared, companies, fields } = read(rows.world) as WorldText;
+  const texts = new Map(rows.companies.map((c) => [c.id, c])), people = new Map(rows.founders.map((f) => [f.companyId, f]));
   const [host, ...others] = companies.map((id, i) => {
     const text = texts.get(id);
     if (text === undefined) throw new Error(`The row of company ${id} is missing`);
-    const own = JSON.parse(text) as Part;
+    const own = { ...(read(text) as Part) };
     if (i > 0 && !Object.hasOwn(own, 'tick')) own.tick = shared.tick;
     if (!fields[id]) return Object.hasOwn(own, 'tick') ? { tick: own.tick, ...own } : own;
     const person = people.get(id);
     if (person === undefined) throw new Error(`The founder of company ${id} is missing`);
-    const all: Part = { ...(i === 0 ? shared : {}), ...own, ...(JSON.parse(person) as Part) };
+    const all: Part = { ...(i === 0 ? shared : {}), ...own, ...(read(person) as Part) };
     return Object.fromEntries(fields[id].map((k) => [k, all[k]]));
   });
   if (Object.hasOwn(host, 'rivals')) host.rivals = others;
@@ -108,16 +113,40 @@ export function loadWorld(db: Db, worldId: number): Promise<{ state: GameState; 
 }
 /** `loadWorld` in a transaction that is already open. The caller must see to it that nobody saves between the reads. */
 export async function readWorld(q: Queryable, worldId: number): Promise<{ state: GameState; saved: SavedWorld }> {
-  const [world] = await q.query<WorldRows['world'] & { version: number }>('select tick, version, schema_no as schema, state::text as text, hash from game.worlds where id = $1', [worldId]);
+  const rows = await rowsOf(q, worldId, []);
+  return { state: fromRows(rows), saved: savedAs(worldId, rows.version, rows) };
+}
+/** What a program keeps of a world between two readings of it: the frozen value of each row, by the hash of its text. */
+export class KeptRows { values = new Map<string, unknown>(); }
+/**
+ * `readWorld` for who reads the same world again and again: only the rows that are new since the last time are fetched, checked and parsed. All
+ * that the state holds below the fields of its companies is frozen and shared with earlier readings, so it is for reading and for `tryOn`, and
+ * not for changing. `parts` goes to `writeWorld`.
+ */
+export async function readKept(q: Queryable, worldId: number, kept: KeptRows): Promise<{ state: GameState; saved: SavedWorld; parts?: Parts }> {
+  const had = kept.values, rows = await rowsOf(q, worldId, [...had.keys()]), values = new Map<string, unknown>();
+  const read = (r: Row): unknown => { let v = values.get(r.hash); if (v === undefined) values.set(r.hash, v = had.get(r.hash) ?? freezeAll(JSON.parse(r.text))); return v; };
+  let state: GameState | undefined;
+  // A world from an older version is brought up to date as it is loaded, which changes its parts. It is saved whole the next time.
+  if (rows.world.schema === SAVE_SCHEMA) try { state = assemble(rows, read); } catch { /* something had to be filled in: read it the plain way */ }
+  if (!state) { kept.values = new Map(); return readWorld(q, worldId); }
+  kept.values = values;
+  const part = (r: Row): { part: Part; hash: string } => ({ part: read(r) as Part, hash: r.hash });
+  return { state, saved: savedAs(worldId, rows.version, rows), parts: { companies: new Map(rows.companies.map((c) => [c.id, part(c)])), founders: new Map(rows.founders.map((f) => [f.id, part(f)])) } };
+}
+/** The rows of a world. Those whose hash is among `had` come without their text. */
+async function rowsOf(q: Queryable, worldId: number, had: string[]): Promise<WorldRows & { version: number }> {
+  const text = (t: string): string => `case when ${t}.hash = any($2::text[]) then '' else ${t}.state::text end as text, ${t}.hash`, values = [worldId, had];
+  const [world] = await q.query<WorldRows['world'] & { version: number }>(`select w.tick, w.version, w.schema_no as schema, ${text('w')} from game.worlds w where w.id = $1`, values);
   if (!world) throw new Error(`There is no world ${worldId}`);
-  const companies = await q.query<CompanyRow>(`select id, founder_id as "founderId", kind, name, state::text as text, hash from game.companies where world_id = $1 and status = 'active' order by id`, [worldId]);
-  const founders = await q.query<FounderRow>(`select f.id, f.company_id as "companyId", f.state::text as text, f.hash from game.founders f
-    join game.companies c on c.world_id = f.world_id and c.id = f.company_id and c.status = 'active' where f.world_id = $1 order by f.id`, [worldId]);
-  const rows: WorldRows = { world, companies, founders };
+  const companies = await q.query<CompanyRow>(`select c.id, c.founder_id as "founderId", c.kind, c.name, ${text('c')} from game.companies c where c.world_id = $1 and c.status = 'active' order by c.id`, values);
+  const founders = await q.query<FounderRow>(`select f.id, f.company_id as "companyId", ${text('f')} from game.founders f
+    join game.companies c on c.world_id = f.world_id and c.id = f.company_id and c.status = 'active' where f.world_id = $1 order by f.id`, values);
+  const known = new Set(had);
   for (const [what, r] of [['world', world], ...companies.map((c) => [`company ${c.id}`, c]), ...founders.map((f) => [`founder ${f.id}`, f])] as [string, Row][]) {
-    if (sha256(r.text) !== r.hash) throw new Error(`World ${worldId}: the row of ${what} does not match its hash`);
+    if (!known.has(r.hash) && sha256(r.text) !== r.hash) throw new Error(`World ${worldId}: the row of ${what} does not match its hash`);
   }
-  return { state: fromRows(rows), saved: savedAs(worldId, world.version, rows) };
+  return { world, companies, founders, version: world.version };
 }
 
 /** Stores a new world. */
@@ -130,9 +159,9 @@ export const createWorld = (db: Db, worldId: number, s: GameState): Promise<{ sa
 export function saveWorld(db: Db, s: GameState, loaded: SavedWorld): Promise<{ saved: SavedWorld; written: Written }> {
   return db.tx((q) => writeWorld(q, s, loaded));
 }
-/** `saveWorld` in a transaction that is already open. */
-export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld): Promise<{ saved: SavedWorld; written: Written }> {
-  const rows = toRows(s), { world } = rows, { worldId } = loaded, version = loaded.version + 1;
+/** `saveWorld` in a transaction that is already open. With the `parts` of `readKept`, companies and founders nobody has touched are not worked through either. */
+export async function writeWorld(q: Queryable, s: GameState, loaded: SavedWorld, parts?: Parts): Promise<{ saved: SavedWorld; written: Written }> {
+  const rows = toRows(s, parts), { world } = rows, { worldId } = loaded, version = loaded.version + 1;
   const differs = (was: Record<string, string>) => (r: Row & { id: string }): boolean => !Object.hasOwn(was, r.id) || was[r.id] !== r.hash;
   const companies = rows.companies.filter(differs(loaded.companies)), founders = rows.founders.filter(differs(loaded.founders));
   const here = savedAs(worldId, version, rows), closed = Object.keys(loaded.companies).filter((id) => !Object.hasOwn(here.companies, id));

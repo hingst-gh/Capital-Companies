@@ -610,7 +610,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
-- [ ] Before 300 players are on at once: cheaper copies of the world (`trialWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world (known limits in `docs/deploy.md`)
+- [x] Requests and trades on a copy that shares every company they do not touch (`tryOn`), the same to the byte as a full copy and a full write (`tests/sealedWorld.test.ts`), and `--arrive` in the load test
+- [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)

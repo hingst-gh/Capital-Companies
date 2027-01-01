@@ -112,7 +112,7 @@ For a new version: migrations, then the tick job's image, then the service, and 
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| CPU, memory | 1 CPU, 1 GB | 100 players ran in 512 MB with little to spare (up to 420 MB). More players need more of both |
+| CPU, memory | 1 CPU, 1 GB | 100 players use about 0.3 GB and 300 up to 0.5 GB. 300 who come within minutes need all of the CPU |
 | Instances | least 1, most 1 | How often somebody may ask is counted in the process, and so is the world that is kept ready. Two would also need twice the connections |
 | Requests at once | 250 | One player's page sends up to three together, and there is no second instance to take the rest |
 | Timeout | 30 s | The page gives up after 15 |
@@ -165,47 +165,57 @@ pg_ctl -D /tmp/small -o "-p 5544 -c max_connections=25 -c shared_buffers=128MB" 
 LOAD_DATABASE_URL=postgres://game@127.0.0.1:5544/postgres npm run load:test -- --players 100 --weeks 8 --out result.json
 ```
 
-Results with 100 players, 112 companies and 529 buildings (2027-01-01, Node 22.24, a 4-core machine; everybody is on at once, so this is a worst case):
+With `--arrive 180 --seconds 300` the players come back spread over three minutes after a week is published and play on at once, as they do in real play. Without it all of them are
+waiting when it is published. Everybody then makes a visit of about ten steps and two or three trades within five minutes instead of six hours, and sends one more order in the last three seconds.
 
-| | Heap of 512 MB, 20 connections, 8 weeks of 2 minutes | In the image with 1 CPU, 512 MB and 8 connections, 2 weeks of 10 minutes |
-| --- | --- | --- |
-| Requests, failed | 26,778, none (49 trades refused between cutoff and publish) | 19,854, none |
-| While the week is open, p50 / p95 | 1.5 s / 5.7 s (the server had more to do than one CPU can) | 6 ms / 0.4 s |
-| Last three seconds before the cutoff, p95 | 8.4 s | 10.6 s |
-| After publishing, p95 | 6.4 s | 13.0 s; the last player had their page after 29 s |
-| Week resolved in | 1.3 to 4.4 s | 0.6 to 1.0 s |
-| Connections in use | 22 with the tick job's | 9 |
+Results (2027-01-01, Node 22.24, a 4-core machine, Postgres with 25 connections). `First page` is how long a player waits for the page of the new week, from asking for the clock to having the
+page. Before is the version in which every request copied the whole world.
 
-- The first column was run again on the finished version: 28,770 requests, none failed, p95 4.5 s while open and 6.2 s after publishing, weeks resolved in 1.0 to 3.8 s, memory up to 407 MB.
-- The weeks are far shorter than six hours and have no half minute between the cutoff and the new week, in which the real server catches up.
-- One player's visit with its share of the two rushes takes 1.6 to 1.8 seconds of CPU, 175 for all a week. Spread over six hours that is under 1% of a CPU; it is the minute after a week is published that counts.
-- **300 players on at once are too many for one CPU**: at a visit each within five minutes most requests took longer than the 15 seconds the page waits, and at most 29 of the 300 had their new page a minute after the cutoff. Memory reached 609 MB. No week was lost.
-- A shared CPU of the cloud database cannot be imitated here. The database used 11 to 18 seconds of CPU a week, and the tick job 1 to 2.
-- The database grew by 1.1 to 1.5 MB a week, mostly orders and rows that Postgres has yet to clear away. Orders are never deleted. At four weeks a day that is about 2.2 GB a year at most.
+| | First page p50 / p95 / p99 | Failed requests | Week resolved in | Server memory | Server CPU a week |
+| --- | --- | --- | --- | --- | --- |
+| **Heap of 512 MB, 20 connections** | | | | | |
+| 100, all at once: before | 2.3 / 10.2 / 11.0 s | 0 | 0.9 to 3.0 s | 378 MB | 181 s |
+| 100, all at once: now | 0.4 / 0.8 / 0.9 s | 0 | 0.6 to 0.7 s | 251 MB | 46 s |
+| 100 over 180 s: before | 0.11 / 0.35 / 0.62 s | 0 | 2.4 to 6.4 s | 354 MB | 186 s |
+| 100 over 180 s: now | 0.03 / 0.07 / 0.08 s | 0 | 0.6 s | 280 MB | 48 s |
+| 300, all at once: before | most had no page after a minute | 12,057 of 15,974 | 2.3 to 4.1 s | 609 MB | 630 s |
+| 300, all at once: now | 3.2 / 9.1 / 9.6 s | 0 | 3.3 to 3.6 s | 476 MB | 193 s |
+| 300 over 180 s: before | 12 / 25 / 30 s, and 127 gave up | 11,190 of 14,831 | 3.0 to 5.9 s | 606 MB | 624 s |
+| 300 over 180 s: now | 0.03 / 0.17 / 0.24 s | 0 | 3.3 to 3.7 s | 364 MB | 186 s |
+| **The image with 1 CPU, 512 MB, 8 connections** | | | | | |
+| 100, all at once: before | 4.9 / 10.3 / 13.4 s | 30 of 8,184 | 0.7 to 1.0 s | 269 MB | about 300 s |
+| 100, all at once: now | 1.4 / 2.0 / 2.0 s | 0 | 0.7 to 0.9 s | 203 MB | about 60 s |
+| 100 over 180 s: before | 1.0 / 5.6 / 7.6 s, and 26 gave up | 52 of 8,637 | 0.9 to 1.2 s | 271 MB | about 295 s |
+| 100 over 180 s: now | 0.03 / 0.11 / 0.16 s | 0 | 0.8 s | 185 MB | about 59 s |
+| 300, all at once: now | 4.1 / 10.6 / 12.4 s | 0 | 1.6 to 1.9 s | 293 MB | about 280 s, all there is |
+| 300 over 180 s: before | nobody had a page within the 15 s the app waits | 13,005 of 13,423 | 2.9 to 3.3 s | 321 MB | all there is |
+| 300 over 180 s: now | 0.8 / 4.3 / 6.3 s | 0 | 1.6 s | 252 MB | about 278 s, nearly all there is |
+
+- Each line is two weeks, the first two three weeks. The CPU and memory of the image are those of its container, its start among them.
+- The machine had other work in the last two minutes of "300 over 180 s: before" on the image. The same case with the larger limits failed as well.
+- A shared CPU of the cloud database cannot be imitated here. The database used 11 to 14 seconds of CPU a week with 100 players and 36 to 42 with 300, and the tick job 1 to 2.
+- The database grew by 1.1 to 1.5 MB a week with 100 players over eight weeks. Two weeks say little: there it was up to 10 MB with 300, mostly old versions of rows that Postgres has yet to clear away. Orders are never deleted.
 
 ## Known limits
 
-**What "100 players on at once" means.** In the load test every player is signed in and busy, and all of them come back within seconds of the cutoff and of the new week. In
-real play people look in a few times a day, each for some minutes. If everybody spent ten minutes in the game in each six-hour week, one in 36 would be on at
-an average moment: 100 at once would be some 3,600 players. That is a bound for the quiet hours only: **the number that matters is how many wait for the new week at the hour it is published**, and that can be a large part of
-the players. The size of the world also counts by itself: 300 companies are slower to load than 100, however few are looking.
+**What "100 players on at once" means.** Real players look in a few times a day, each for some minutes, and many of them right after a week is published. So the number that matters is **how many come
+in the minutes after the hour**, and the lines with 180 seconds are nearest to that. The size of the world also counts by itself: 300 companies are slower to load than 100, however few are looking.
 
-| | 100 on at once | 300 on at once |
-| --- | --- | --- |
-| Failed or too slow | none | most requests over 15 s |
-| Everybody has the new page after the cutoff | 12 to 20 s; 29 s on the small container | not within a minute: 17 and 29 of 300 had it |
-| Server CPU a week | about 175 s | about 450 to 467 s |
-| Memory | up to 420 MB | 609 MB |
-| Size of `GET /me`, before packing | 196 KB | 247 KB |
-| Database growth a week | 1.1 to 1.5 MB | 3.55 MB |
+| People who come back within three minutes and play on | On the small server with 1 CPU |
+| --- | --- |
+| 100 | Easy: pages in a tenth of a second, a fifth of the CPU in use |
+| 300 | It works and nothing fails, but it is the limit: one in twenty waits more than 4 seconds for the first page, and the last orders before a cutoff take up to 10 |
+| More than 300 | Not measured. Give the server a faster core first. More cores do not help much, as one program does this work on one of them |
 
-Two costs make up most of this. Neither is fixed.
+What was costly and is not any more:
 
-| | Copying the world | Each trade rewrites the world |
-| --- | --- | --- |
-| What happens | Previews, orders and each player's page work on a copy of the world, as the engine writes into what it is given. About 60% of the server's CPU (95 of 162 s in a profile): 16 to 38 ms a copy at 100 players, and more as the world grows | An immediate order (shares, bonds, Source Now) loads the whole world, works the order out, compares every company and writes those that changed, one trade at a time. Afterwards the world has to be loaded again and every player's page is out of date |
-| Starts to matter at | About 100 on at once, in the rush after a new week. At 300 one CPU is not enough | By the same estimate about 100 on at once if they all trade. It grows with the trades and with the size of the world, so three times the players cost more than three times as much. Not measured by itself |
-| What a fix takes | Engine functions that only read must stop filling in settings, so that they need no copy; or a copy that is made part by part when something is written. It is a large change, as it touches many of the engine's reading functions | Load and write only the companies a trade touches, with a lock for each, and mark only what changed as out of date. Shares and bonds first, as they touch two or three. A change to how the world is stored, so with care |
-| Until then | More CPU helps one program only up to one core for this work, so a faster core, not more cores. Spreading the page's first request after a new week over some seconds should help; it has not been tried | The same. Each player's trades are already limited (`src/server/http/limits.ts`) |
+- **Copies of the world.** The published world is frozen in memory. Requests work on a copy that has only the player's own company and the world's common part to itself and shares all other companies (`tryOn` in
+  `src/engine/realm.ts`). A write to another company throws, and the work is then done again on a full copy. Of the orders a player can give, those that change others need that, such as Source Now when another company sells.
+- **Trades.** A trade reads, checks and writes only the rows that are new or change. At 100 players it takes about 33 ms.
 
-The player numbers at which they start to matter are read from two sizes, 100 and 300; nothing between was measured.
+What remains:
+
+- **A trade in shares or bonds still rewrites the world's common row** (0.4 MB at 100 players, 1.1 MB at 300), because the book of shares with its past prices is in it. At 300 a trade takes about 65 to 75 ms, one at a time, so
+  about 14 a second at most. Past prices in rows of their own would take most of that away. That changes how a world is stored and needs a migration.
+- **After each trade every player's page is out of date.** It is made again when that player next asks: about 12 ms at 100 players and 17 at 300, packing included, and the part all share 15 and 37 ms once.
+- **All orders in the last seconds.** They are taken in time, but the answers queue up (p95 0.8 s with 100 on the small container, 8 to 10 s with 300), and so do the first pages when everybody waits for the new week.

@@ -6,9 +6,9 @@ import type { GameState } from './state.ts';
 import { advanceTick } from './tick.ts';
 import { findBadNumbers } from './validate.ts';
 
-/** Throws when a world holds a number that is none, or when its books do not balance. */
+/** Throws when a world holds a number that is none, or when its books do not balance. In a light copy (`tryOn`) the numbers of what is shared with the sealed world are not read again: they cannot have changed. */
 export function assertSound(w: GameState): void {
-  const bad = findBadNumbers(w);
+  const bad = findBadNumbers(w, Object.isFrozen);
   if (bad.length) throw new Error(`Week ${w.tick}: ${bad.slice(0, 5).join('; ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}`);
   for (const c of companiesOf(w)) assertBalanced(c.ledger);
   assertCapitalConserved(w);

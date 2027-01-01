@@ -42,7 +42,7 @@ import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
-import { companiesOf, nameOfId, replaceCompanies, worldOf } from './realm.ts';
+import { companiesOf, copyCapital, copyOf, nameOfId, overParts, replaceCompanies, worldOf } from './realm.ts';
 
 /** The seven industries in the order a screen lists them. */
 export const INDUSTRY_NAMES: Record<IndustryDomain, string> = {
@@ -66,15 +66,17 @@ const founderIn = (s: GameState): Founder => s.founder ?? newFounder('');
 const withFounder = (s: GameState): GameState => (s.founder ? s : { ...s, founder: newFounder('') });
 /** A copy on which the player's money, loans, shares and studies can be moved without touching the game. Buildings and the other companies are shared with it, except the books of those that hold bonds, which a repayment pays: only actions that leave the rest alone may run on it. */
 function trial(s: GameState): GameState {
-  const host = worldOf(s) as GameState, capital = structuredClone(s.capital), at = companiesOf(host).indexOf(s);
+  const host = worldOf(s) as GameState, capital = copyCapital(s.capital), at = companiesOf(host).indexOf(s);
   const own = (c: GameState): GameState => ({
-    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov, ...(c.gov.absence ? { absence: structuredClone(c.gov.absence) } : {}) }, capital,
-    personal: structuredClone(c.personal), credit: structuredClone(c.credit), founder: structuredClone(founderIn(c)), bondsOwned: structuredClone(c.bondsOwned), creditWeek: c.creditWeek && { ...c.creditWeek },
+    ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, taxLoan: { ...c.taxLoan }, gov: c.gov && { ...c.gov, ...(c.gov.absence ? { absence: copyOf(c.gov.absence) } : {}) }, capital,
+    personal: copyOf(c.personal), credit: copyOf(c.credit), founder: copyOf(founderIn(c)), bondsOwned: copyOf(c.bondsOwned), creditWeek: c.creditWeek && { ...c.creditWeek },
     history: [...c.history], exceptions: [...c.exceptions],
   });
   // Every founder is copied, as a payment to holders reaches each of them.
   const t = own(host);
-  replaceCompanies(t, (c) => (!c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: structuredClone(c.bondsOwned), exceptions: [...c.exceptions] } : c));
+  // In a sealed world a write to any part of another company throws, and `tryOn` does it again on a full copy. So whoever holds nothing of ours needs no copy.
+  const away = (c: GameState): boolean => { const p = c.personal.portfolio; return Object.isFrozen(c.ledger) && !p?.shares[keyOf(s)] && !Object.keys(p?.bonds ?? {}).length && !c.bondsOwned; };
+  replaceCompanies(t, (c) => (c !== s && !c.ai && away(c) ? { ...overParts(c), capital } : !c.ai || c === s ? own(c) : c.bondsOwned ? { ...c, ledger: { ...c.ledger }, cf: { ...c.cf }, tax: { ...c.tax }, bondsOwned: copyOf(c.bondsOwned), exceptions: [...c.exceptions] } : c));
   return companiesOf(t)[at];
 }
 /** A copy on which the founder can take a course: it moves only their cash, their studies and what the government has received. `trial` copies every founder in the world, which is far too much for each course on a list. */
@@ -134,7 +136,7 @@ export interface DividendPreview {
 export function dividendPreview(s: GameState, amount: number): DividendPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
   const h = holdersOf(s), pay = Math.max(0, amount), outside = outsidePart(s, pay), cash = Math.max(0, s.ledger.cash);
-  const most = largest(cash, (n) => dividendRefusal(s, n) === null);
+  const most = mostDividend(s);
   return {
     amount, refusal: payDividend(trial(s), amount), toFounder: pay - outside, outside, perShare: (pay * SHARE) / (h?.shares ?? F.privateShares),
     companyCashAfter: s.ledger.cash - pay, ownCashAfter: s.personal.cash + pay - outside, most, limit: most < cash ? dividendRefusal(s, most + 1) : null,
@@ -150,6 +152,8 @@ export interface InjectPreview {
   /** Before this deposit: what may still go in untaxed, what has gone in, and the entry tax already paid on that. */
   freeLeft: number; putIn: number; taxPaid: number;
 }
+/** The most the company could pay its owners now. */
+const mostDividend = (s: GameState): number => largest(Math.max(0, s.ledger.cash), (n) => dividendRefusal(s, n) === null);
 /** What putting the founder's own cash into the company would do. */
 export function injectPreview(s: GameState, amount: number): InjectPreview {
   amount = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -235,7 +239,7 @@ export function wealthView(s: GameState): WealthView {
 }
 function movesOf(s: GameState, own: OwnStake): MoneyMove[] {
   const put = injectPreview(s, s.personal.cash), most = put.refusal ? 0 : put.amount;
-  const paying = dividendPreview(s, Math.max(1, dividendPreview(s, 0).most)), paid = paying.refusal ? 0 : paying.amount;
+  const paying = dividendPreview(s, Math.max(1, mostDividend(s))), paid = paying.refusal ? 0 : paying.amount;
   // Control needs more than half, so the last share that can go is the one that still leaves that.
   const spare = own.held - Math.floor(F.controlShare * own.shares) - 1;
   const n = largest(Math.min(spare, founderSaleQuote(s, 1).most), (k) => founderSaleQuote(s, k).error === null), one = founderSaleQuote(s, 1), sale = n > 0 ? founderSaleQuote(s, n) : null;

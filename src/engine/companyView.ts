@@ -29,7 +29,10 @@ import type { Statements } from './statements.ts';
 const MONTH = K.ticksPerMonth, YEAR_MONTHS = K.ticksPerYear / MONTH;
 
 // --- the closes ------------------------------------------------------------------------------------
-const closeAt = (c: GameState, tick: number): Snapshot | undefined => c.history.find((h) => h.tick === tick);
+/** Looked for from the end, as it is nearly always one of the last. */
+export function closeAt(c: GameState, tick: number): Snapshot | undefined {
+  for (let i = c.history.length - 1; i >= 0; i--) if (c.history[i].tick === tick) return c.history[i];
+}
 /** The last month end, and the start of the longest run of closed months up to a year before it. Null before the first month has closed. */
 function lastYear(c: GameState): { to: Snapshot; from: Snapshot; months: number } | null {
   const end = Math.floor(c.tick / MONTH) * MONTH, to = closeAt(c, end);

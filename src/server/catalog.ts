@@ -16,6 +16,7 @@ import { TRANSPORT } from '../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../data/transport.ts';
 import * as E from '../engine/index.ts';
 import type { World } from '../engine/index.ts';
+import { ASK_OFFSET, LEAST_MARKUP, MAX_ORDER_CENTS, MAX_UNIT_CENTS, TOP_QUALITY } from '../engine/validate.ts';
 import { pick, shown } from './views/plain.ts';
 
 const named = <I extends string>(names: Record<I, string>) => (Object.keys(names) as I[]).map((id) => ({ id, name: names[id] }));
@@ -51,6 +52,17 @@ const rules = () => ({
     standardQuality: K.marketQuality, machineWarnQuality: K.machineWarnQ, searchWeeks: K.prospectTicks, autoSearchAt: K.autoProspectAt, depositTail: K.reserveTailShare, peakerExtra: K.peakerExtra, peakerFuel: K.peakerFuelMult,
   },
   selling: { stockWeeks: K.finishedStockWeeks, directMarkup: K.directMarkupDefault, directHandling: K.directHandlingShare, parcelFeePerM3: K.parcelFeePerM3Cents, parcelHoursPerM3: K.parcelHoursPerM3, marketingFadeAWeek: K.brandDecay },
+  /**
+   * What a setting may be, from the same numbers that check it: shares are parts of 1, money is in cents. Beyond it an order with `refused` is refused;
+   * in the others the value is held to the limit, and the answer to the order says so (`held`). `start` is the value until the player sets one.
+   */
+  settings: {
+    inputWeeks: { least: 1, most: K.maxParWeeks }, stockWeeks: { least: 0, most: K.maxStockWeeks, start: K.finishedStockWeeks },
+    /** Our price against the going one, for the company and in one city. */ askOffset: { ...ASK_OFFSET }, shelfMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup }, directMarkup: { least: LEAST_MARKUP, most: K.maxShelfMarkup, start: K.directMarkupDefault },
+    /** Of a minimum quality. */ quality: { least: 0, most: TOP_QUALITY }, /** The quality under which machines are replaced. */ replaceBelow: { least: 0, most: TOP_QUALITY, start: K.machineReplaceBelow },
+    /** One unit: a fixed price, a shelf price or the most we pay. */ unitPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true }, machinePrice: { least: 1, most: MAX_ORDER_CENTS, refused: true },
+    /** A week. */ marketing: { least: 0, most: MAX_ORDER_CENTS, refused: true }, soilSpend: { least: 0, most: MAX_ORDER_CENTS, refused: true },
+  },
   land: {
     buy: LAND.allowBuy, rent: LAND.allowRent, useIt: LAND.useIt, idleWeeks: LAND.idleWeeks, idleTaxAWeek: LAND.holdingTax, idleRefund: LAND.idleRefund, listWeeks: LAND.listWeeks, saleFee: LAND.sellFee,
     rentYield: LAND.rentYield, rentRiseAWeek: LAND.rentRiseCap, ownShareSurcharge: LAND.ownShareSurcharge, cityUse: LAND.cityUse, bigFind: [...LAND.bigFind],

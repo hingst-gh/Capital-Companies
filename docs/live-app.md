@@ -160,7 +160,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
 - **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
 - **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on
-  output, the highest shelf price, power demand in the other seasons, the usual shelf markup of a good not in stock.** These are tuning numbers or curves.
+  output, the shelf price at which nobody buys, power demand in the other seasons, the usual shelf markup of a good not in stock.** These are tuning numbers or curves.
 - **The value of another company that is not listed.** `rules.ts` does not allow it.
 
 ## Moving a screen over

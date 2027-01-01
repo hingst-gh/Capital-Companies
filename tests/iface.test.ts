@@ -144,7 +144,7 @@ describe('the catalog', () => {
     expect(Object.values(K).length).toBeGreaterThan(Object.keys(c.rules).length);
     // The groups of numbers that may be there. A new one has to be written down here.
     expect(Object.keys(c).sort()).toEqual(['cities', 'climates', 'districts', 'features', 'grades', 'industries', 'laborTiers', 'products', 'rules', 'spans']);
-    expect(Object.keys(c.rules).sort()).toEqual(['bonds', 'buildings', 'credit', 'founder', 'freight', 'land', 'selling', 'shares', 'tax', 'time', 'work']);
+    expect(Object.keys(c.rules).sort()).toEqual(['bonds', 'buildings', 'credit', 'founder', 'freight', 'land', 'selling', 'settings', 'shares', 'tax', 'time', 'work']);
     expect(Object.keys(c.products[0]).sort()).toEqual(['building', 'consumer', 'graded', 'id', 'industry', 'inputs', 'name', 'soldIn', 'storable', 'unitLabel']);
   });
 });
@@ -310,7 +310,7 @@ describe('what is only ordered', () => {
     expect((await preview({ preview: 'build', args: { recipe: 'F18' } })).status).toBe(200);
     await ask('DELETE', `/orders/${a.order.id}`);
     expect(await built()).toEqual([second]);
-    expect((await mine()).view.me.facilities.find((f) => f.id === second)!.stance).toBe('elite');
+    expect((await mine()).view.me.waiting.map((w) => [w.of.id, w.values])).toEqual([[second, { staffPct: 80, stance: 'elite' }], [second, { want: 1 }]]);
 
     expect(E.build(twin, 'M17', 1, { tenure: 'rent' })).toBeNull();
     const id = twin.facilities.at(-1)!.id;
@@ -322,7 +322,7 @@ describe('what is only ordered', () => {
     expect(await built()).toEqual([]);
     // An order that a slow client sends with the old id still finds the building.
     expect((await send('configure', { id: second, stance: 'budget' })).wouldRefuse).toBeNull();
-    expect((await mine()).view.me.facilities.find((f) => f.id === id)!.stance).toBe('budget');
+    expect((await mine()).view.me.waiting).toMatchObject([{ of: { id }, values: { stance: 'budget' } }]);
     expect((await preview({ order: 'configure', args: { id: second, staffPct: 75 } })).body.result.refusal).toBeNull();
     expect((await tick()).rejected).toEqual([]);
     expect((await world()).facilities.find((f) => f.id === id)!.stance).toBe('budget');

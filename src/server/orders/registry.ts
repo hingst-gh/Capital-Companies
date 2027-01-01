@@ -187,14 +187,15 @@ export function argList(type: Pick<OrderType, 'args'>, args: Args): unknown[] {
   });
 }
 
+/** The arguments that say what a setting is of, or null for an order that does something. `prospect` with `auto` is a switch; without it, it orders a search. */
+export const settingOf = (name: string, type: OrderType, args: Args): readonly string[] | null => type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
 /**
  * The setting an order is for, as text, or null for an order that does something. What can be left out of a setting
  * then stays as it is, so the fields that are given are part of it: an order for the staff does not replace one for the pay.
  * The credit a purchase may use is no setting, so it is never part of it.
  */
 export function replaceKey(name: string, type: OrderType, args: Args): string | null {
-  // `prospect` with `auto` is a switch; without it, it orders a search.
-  const of = type.sets ?? (name === 'prospect' && args.auto !== undefined ? ['id'] : null);
+  const of = settingOf(name, type, args);
   if (!of) return null;
   const fields = type.args.flatMap((a) => (Array.isArray(a) ? a.map((f) => plain(typeof f === 'string' ? f : f.name)) : typeof a === 'string' && a.endsWith('?') ? [plain(a)] : [])).filter((f) => f !== 'credit' && args[f] !== undefined);
   return JSON.stringify([name, ...of.map((a) => args[a]), ...fields]);

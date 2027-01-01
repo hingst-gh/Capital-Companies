@@ -16,6 +16,7 @@ import { tunedRecipes } from '../../data/balance.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
+import type { WaitingSetting } from '../../db/orders.ts';
 import { byCity, byProduct, num, pick, shown } from './plain.ts';
 import { ratingOf, refTo } from './public.ts';
 import { allowed } from './rules.ts';
@@ -161,14 +162,14 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
 /** The quality our price for a product is quoted at on the sandbox's price rows: what the first building that made some made last. */
 const quotedQuality = (c: GameState, id: ProductId): number => c.facilities.find((f) => f.recipe === id && f.lastQuality)?.lastQuality || K.marketQuality;
 /** Our price to companies at the quality we make, and the one that waits for the next cycle: null when none does, or it would be the same. */
-function askView(c: GameState, id: ProductId) {
-  const p = E.policyOf(c, id), quality = quotedQuality(c, id), now = E.sellUnitPrice(c, id, quality), fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null;
+function askView(c: GameState, staged: GameState, id: ProductId) {
+  const p = E.policyOf(staged, id), quality = quotedQuality(c, id), now = E.sellUnitPrice(c, id, quality), fixed = p.pendingAskPrice !== undefined ? p.pendingAskPrice : p.askPrice ?? null;
   const next = fixed ?? E.askPriceAt(c, id, quality, p.pendingAskOffset ?? p.askOffset);
   return { quality: num(quality), now: num(now), next: (p.pendingAskOffset !== null || p.pendingAskPrice !== undefined) && next !== now ? num(next) : null };
 }
 /** How a good on our own shelves is priced: what a markup is taken on (`wholesale`: our own price for what we make, `stock`: what the goods cost us, `market`: none in stock yet), what the price of today comes to as a markup, and where the setting leads. */
-function shelfView(c: GameState, id: ProductId, going: number) {
-  const p = E.policyOf(c, id), h = c.inv[id], cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, own = c.facilities.some((f) => f.recipe === id), wait = p.pendingRetail;
+function shelfView(c: GameState, staged: GameState, id: ProductId, going: number) {
+  const p = E.policyOf(staged, id), h = c.inv[id], cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0, own = c.facilities.some((f) => f.recipe === id), wait = p.pendingRetail;
   const fixed = wait && wait.shelfPrice !== undefined ? wait.shelfPrice : p.shelfPrice ?? null, set = wait && wait.shelfMarkup !== undefined ? wait.shelfMarkup : p.shelfMarkup ?? null;
   const basis = own ? E.sellUnitPrice(c, id, h?.quality ?? K.marketQuality) : cost > 0 ? cost : E.priceOf(c, id);
   return {
@@ -177,12 +178,13 @@ function shelfView(c: GameState, id: ProductId, going: number) {
     next: num(fixed !== null ? fixed : set !== null ? Math.round(basis * (1 + set)) : Math.round(Math.max(going, cost))),
   };
 }
-function productsView(c: GameState) {
+/** `staged` has what waits to be published: the fields called `pending` and `next`. Everything else is as it is in `c`. */
+function productsView(c: GameState, staged: GameState) {
   const shelves = new Set<ProductId>(c.facilities.flatMap((f) => (isStore(f.recipe) ? merchOf(f.recipe) : [])));
   const mine = new Set<ProductId>(c.facilities.flatMap((f) => [f.recipe, ...(isStore(f.recipe) ? merchOf(f.recipe) : [])]));
   for (const part of [c.inv, c.wip, c.flows, c.salesLog, c.brand]) for (const id of Object.keys(part ?? {}) as ProductId[]) mine.add(id);
   const view = (id: ProductId) => {
-    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), q = h?.quality ?? K.marketQuality;
+    const h = c.inv[id], wip = c.wip?.[id], fl = c.flows[id], p = E.policyOf(c, id), wait = E.policyOf(staged, id), q = h?.quality ?? K.marketQuality;
     const made = c.facilities.filter((f) => f.recipe === id), city = made[0]?.city ?? 0, going = isConsumerProduct(id) ? E.shelfGoing(c, id) * E.qualityMult(id, q) : null;
     return {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
@@ -190,10 +192,10 @@ function productsView(c: GameState) {
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),
       shelfPrice: num(E.shelfUnitPrice(c, id)), directPrice: num(E.directUnitPrice(c, id, q, city)), /** What stores charge now for the quality we have. */ goingShelf: going === null ? null : num(Math.round(going)),
-      ask: made.length && !isStore(id) ? askView(c, id) : null, shelf: shelves.has(id) ? shelfView(c, id, going ?? 0) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
+      ask: made.length && !isStore(id) ? askView(c, staged, id) : null, shelf: shelves.has(id) ? shelfView(c, staged, id, going ?? 0) : null, shipsHome: E.shipsHome(c, id), bid: num(E.buyUnitPrice(c, id)),
       settings: {
-        ...pick(p, 'sell', 'askOffset', 'pendingAskOffset', 'allowImport', 'askPrice', 'pendingAskPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'),
-        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(p.pendingCityOffset), pendingRetail: p.pendingRetail ? pick(p.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
+        ...pick(p, 'sell', 'askOffset', 'allowImport', 'askPrice', 'stockWeeks', 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup', 'adBudget'), ...pick(wait, 'pendingAskOffset', 'pendingAskPrice'),
+        cityOffset: byCity(p.cityOffset), pendingCityOffset: byCity(wait.pendingCityOffset), pendingRetail: wait.pendingRetail ? pick(wait.pendingRetail, 'shelfMarkup', 'shelfPrice', 'direct', 'directMarkup') : null,
       },
       sales: (c.salesLog?.[id] ?? []).map((w) => pick(w, 'tick', 'offset', 'price', 'market', 'made', 'sold', 'cost')),
       marketing: { remembered: num(c.brand?.[id] ?? 0), lift: num(E.brandLiftOf(c, id)) },
@@ -360,7 +362,8 @@ export function closingView(c: GameState, give?: number, weights?: Partial<E.Spa
  * A player's own company and purse. `c` may be the copy that `stagedView` gives, with the waiting orders carried out; `published` is then
  * the company as it stands in the published week, which tells what the player already knows.
  */
-export function meView(company: GameState, published: GameState = company) {
+/** `staged`: the company with the settings that wait carried out as well, when `company` has them as they are in force and `settings` says what waits. */
+export function meView(company: GameState, published: GameState = company, staged: GameState = company, settings: readonly WaitingSetting[] = []) {
   if (company.ai || published.ai) throw new Error('Only a person has a view of their own');
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
   const c = E.cloneWorld(company), known = new Map(published.facilities.map((f) => [f.id, f]));
@@ -370,11 +373,13 @@ export function meView(company: GameState, published: GameState = company) {
       /** The company stands still because its player was away. Having looked at this, they are back: it goes on with this week. */
       frozen: published.frozen ? { wakesInWeek: num(published.tick + 1) } : null,
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
+    /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
+    waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
     notices: c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product')),
     money: moneyView(c),
     quickStart: quickStartView(E.cloneWorld(published)),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
-    products: productsView(c),
+    products: productsView(c, staged === company ? c : E.cloneWorld(staged)),
     buying: buyingView(c),
     land: landView(c, E.cloneWorld(published)),
     freight: freightView(c),

@@ -117,7 +117,8 @@ describe('the steps of the settings', () => {
     ];
     for (const [key, field, press] of buttons) { const n = (r[key] as Record<string, unknown>)[field] as number; expect(app.includes(press(n)), `${key}: ${press(n)}`).toBe(true); }
     expect(readFileSync('src/app/Funding.tsx', 'utf8')).toContain(`label="At most" note={\`\${usd(v.drawn)} of it is used\`} value={n} set={setN} step={Math.max(${r.autoCredit.step / 100}, niceStep(n))}`);
-    expect(Object.keys(r).filter((k) => k !== 'autoCredit' && !buttons.some(([key]) => key === k))).toEqual([]);
+    // The step of a stock target goes by the good: both screens take it from `stepFor` in `src/stock/parts.tsx`.
+    expect(Object.keys(r).filter((k) => k !== 'autoCredit' && k !== 'stockTarget' && !buttons.some(([key]) => key === k))).toEqual([]);
   });
 });
 

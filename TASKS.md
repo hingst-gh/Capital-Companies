@@ -571,6 +571,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ### Desktop layout of the live app (2027-01-01)
 - [x] From 1024 px: tabs on top, the screen in the centre, and a right column for the desk, docked panels and windows; the phone and the sandbox unchanged (`src/live/desktop.css`, `Desk.tsx`, `desktop.ts`, `tests/liveDesktop.test.ts`)
+- [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game

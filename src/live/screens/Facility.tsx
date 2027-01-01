@@ -2,6 +2,7 @@
 import { Fragment, useContext, useState } from 'react';
 import { climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
 import { Changing, Pick, SettingsNote, Step, Switch } from '../controls.tsx';
+import { useTap } from '../desktop.ts';
 import { bare, clean, count, many, money, one, pct, price, qty, timeLeft, usd } from '../format.ts';
 import { SETTINGS, chosen, waitingValue } from '../setting.ts';
 import type { Peaker, Stance } from '../setting.ts';
@@ -23,7 +24,7 @@ const Kv = ({ label, muted, children }: { label: React.ReactNode; muted?: boolea
 
 /** `chosen` is the window that is open: an input's id, `out` or `machines`. */
 export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chosen?: string; back: () => void }) {
-  const [edit, setEdit] = useState(chosen ?? null), close = () => setEdit(null), [act, setAct] = useState<SiteAct | null>(null), [finishing, finish] = useState<Goal | null>(null), busy = f.buildTicksLeft > 0;
+  const [edit, setEdit] = useState(chosen ?? null), close = () => setEdit(null), [act, setAct] = useState<SiteAct | null>(null), [finishing, finish] = useState<Goal | null>(null), busy = f.buildTicksLeft > 0, tap = useTap();
   const r = f.results.month, label = periodLabel(v, 'month'), m = f.machines, g = f.ground, name = productOf(f.recipe), out = goodsOf(v, f.recipe), notice = v.me.notices.find((n) => n.facilityId === f.id);
   const kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
   const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance], most = R ? R.work.softwareTopUpMax * 100 : undefined;
@@ -72,7 +73,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
           <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>
         </tbody>
       </table></div>
-      <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div></div>
+      <div className="lbl" style={{ padding: '6px 12px' }}>{tap} a row to change what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div></div>
       <div className="contents fac-more"><PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />

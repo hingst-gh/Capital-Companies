@@ -33,11 +33,11 @@ export function Desk({ s, v, brief, cancel }: { s: LiveState; v: PlayerView; /**
   const [busy, setBusy] = useState<number | null>(null), [said, setSaid] = useState<{ id: number; text: string } | null>(null);
   const back = async (id: number) => { setBusy(id); setSaid(null); try { await cancel(id); } catch (e) { setSaid({ id, text: sayError(e) }); } setBusy(null); };
   const week = s.clock!.week, waiting = s.orders.filter((o) => o.status === 'queued'), done = doneWith(s.orders, week), { notices, money: { cash, cashLastWeek: wk, tax } } = v.me;
-  const owed = (tax.accrued ?? 0) + (tax.due ?? 0), refusal = (id: number) => s.refused.find((r) => r.id === id)?.reason;
+  const due = tax.due ?? 0, refusal = (id: number) => s.refused.find((r) => r.id === id)?.reason;
   return (
     <aside className="desk" aria-label="Your desk">
       <Week s={s} />
-      <section><h2>Waiting orders · {waiting.length}</h2>
+      <section className="waits"><h2>Waiting orders · {waiting.length}</h2>
         {waiting.length === 0 && <p>Nothing is waiting. What you order is carried out when the week is resolved.</p>}
         {waiting.map((o) => {
           const text = orderText(o.name, o.args, v), no = refusal(o.id);
@@ -47,17 +47,17 @@ export function Desk({ s, v, brief, cancel }: { s: LiveState; v: PlayerView; /**
           </div>;
         })}
       </section>
-      {!brief ? <section><h2>Needs you · {notices.length}</h2>
+      {!brief ? <section className="needs"><h2>Needs you · {notices.length}</h2>
         {notices.length === 0 && <p>Nothing needs you.</p>}
         {notices.map((e, n) => <div className="order" key={n}><Badge role={e.role} /><span>{e.text}</span>
           <em className={e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : ''}>{e.amount !== undefined ? bare(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</em></div>)}
       </section>
-      : done.list.length > 0 && <section><h2>{done.title}</h2>
+      : done.list.length > 0 && <section className="past"><h2>{done.title}</h2>
         {done.list.map((o) => <div className="order" key={o.id}><span>{orderText(o.name, o.args, v)}<small className={o.status === 'rejected' ? 'amber' : ''}>{resultText(o)}</small></span></div>)}
       </section>}
       <section className="cash"><h2>Cash</h2><b>{usd(cash)}</b>
         {wk !== null && <><span>since last week</span><em className={wk < 0 ? 'bad' : 'good'}>{bare(wk, true)}</em></>}
-        {owed > 0 && <><span>left once the tax owed is paid</span><em>{bare(cash - owed)}</em></>}
+        {due > 0 && <><span>left once the tax is paid</span><em className={cash < due ? 'bad' : ''}>{bare(cash - due)}</em></>}
       </section>
     </aside>
   );

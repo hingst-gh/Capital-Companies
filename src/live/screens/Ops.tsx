@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
-import { useDesktop } from '../desktop.ts';
+import { useDesktop, useTap } from '../desktop.ts';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
 import { SETTINGS, chosen } from '../setting.ts';
@@ -43,7 +43,7 @@ export function Ops({ v, start, site, chosen }: { v: PlayerView; start?: OpsTab;
 /** On a desktop: every building over the open one, to go from one to the next. */
 function SwitchStrip({ v, at, open }: { v: PlayerView; at: number; open: (id: number) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [at]);
+  useEffect(() => { box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [at]);
   return (
     <div className="sites-strip" ref={box} role="group" aria-label="Buildings">{v.me.facilities.map((f) => {
       const building = f.buildTicksLeft > 0, run = running(f), r = f.results.month;
@@ -215,7 +215,7 @@ function Prices({ v }: { v: PlayerView }) {
 const toBe = (now: number | null, then: number | null, show: (x: number | null) => string): ReactNode => (now === then ? show(now) : <>{show(now)} → <span className="amber">{show(then)}</span></>);
 /** `first` is a building and its input: M4 E3. */
 function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
-  const [open, setOpen] = useState(first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
+  const tap = useTap(), [open, setOpen] = useState(first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
   return (
     <>
       <Sec title="Warehouse" right={`value ${money(v.me.money.inventory)}`} />
@@ -246,7 +246,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
           </div>
         );
       })}
-      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">Tap an input to see who is offering it and to set limits for it.</p>}
+      {v.me.buying.length === 0 ? <div className="pad sub">Nothing is bought until there is a building that needs it.</div> : <p className="sub pad">{tap} an input to see who is offering it and to set limits for it.</p>}
       {open && <BuyWindow v={v} building={building} input={input} onClose={() => setOpen(null)} />}
     </>
   );

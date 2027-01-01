@@ -34,5 +34,13 @@
 .app[data-help-on='window'] .help-panel { position: absolute; left: 0; right: 0; bottom: 0; }
 .app[data-help-on='window'] .sheet { padding-bottom: var(--help-h, 0); }
 .app[data-help-on] .door-set { bottom: calc(48px + var(--help-h, 0px)); }
+/* On a desktop the live app has a column at the right (`src/live/desktop.css`). The panel stands at the foot of it, and what is in the column ends above it. */
+@media (min-width: 1024px) {
+  .app.live .panel.dock.help-panel { grid-area: 2 / 2 / -1 / 3; align-self: end; box-sizing: border-box; min-height: 250px; max-height: 60%; margin: 0; }
+  .app.live[data-help-on] > .desk, .app.live[data-help-on] .panel.dock:not(.help-panel) { max-height: none; margin-bottom: var(--help-h, 0); }
+  .app.live.playing[data-help-on] .door-set { bottom: var(--help-h, 0); }
+  .app.live.playing.still[data-help-on] { grid-template-columns: minmax(0, 1fr) var(--side); } .app.live.still[data-help-on] > .top { grid-column: 1 / -1; }
+  .app.live .help-offer { padding-inline: 20px; } .app.live .help-offer span { flex: none; margin-right: 12px; }
+}
 /* A tap on a field would open the keyboard or a list before the page can be asked. It lands on what is behind. */
 .app[data-help-on] :is(input, select, textarea) { pointer-events: none; }

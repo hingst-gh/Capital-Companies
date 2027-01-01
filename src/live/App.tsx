@@ -111,7 +111,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
       {s.trouble && <Trouble t={s.trouble} retry={store.poke} />}
       <Changing value={settings}><Acting value={acts}>
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
-          : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} /></>
+          : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} openSite={(site) => { setAt({ site }); setTab('ops'); }} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} product={at && 'product' in at ? at.product : null} />
           : tab === 'ops' ? <Ops v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} start={at && 'me' in at ? 'WEALTH' : undefined} openCompany={open} />}</WithCompany>
@@ -129,7 +129,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
 
 function Header({ v, settings }: { v: PlayerView; settings: () => void }) {
   const { name, rating } = v.me.company, d = v.date;
-  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}<HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
+  return <div className="hdr app-hdr"><span className="co">{name}</span><span className={'rated ' + (gradeTone(rating.grade) || 'good')} title="Credit rating">{rating.grade}</span><span className="when">{MONTHS[d.month - 1]} Y{d.year}<i>·</i>WK {d.week}<span className="contents more"><i>·</i>{d.seasonName.toUpperCase()}<i>·</i>{rate(v.market.baseRate)}</span><HelpButton /><button className="icon-btn sub" aria-label="Settings" onClick={settings}><GearIcon /></button></span></div>;
 }
 function ClockLine({ s, onTap, open }: { s: LiveState; onTap: () => void; open: boolean }) {
   const now = useNow() + s.offset, stage = stageOf(s.clock!, now);

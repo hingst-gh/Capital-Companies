@@ -219,7 +219,9 @@ phone's, unchanged.
 
 - `src/live/desktop.css` holds every rule of it. Each is for `.app.live`, so the sandbox, which shares `app.css`, stays as it is. Wrappers with the class `contents` have no box on a phone and are columns on a desktop.
 - The right column shows the desk (`Desk.tsx`: the week, waiting orders, what needs the player, cash) until something is docked. A panel (`.dock`) takes its place, and a window (`.sheet`) opens as a drawer over it.
-- `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs.
+- `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs. While help is on they do nothing, because help has its own.
+- On the Brief, `BriefTables.tsx` stands beside the P&L. Where a text says "Tap", `useTap()` says "Click" on a desktop, and the help does the same with its own texts.
+- The help panel stands at the foot of the right column (`src/help/help.css`), and the steps for the desk are in `src/help/pages/desk.ts`.
 
 ## Changing settings
 

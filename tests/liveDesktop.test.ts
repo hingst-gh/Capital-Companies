@@ -7,6 +7,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import { setCatalog } from '../src/live/catalog.ts';
 import type { Client } from '../src/live/client.ts';
+import { Brief } from '../src/live/Brief.tsx';
+import { ourGoods } from '../src/live/BriefTables.tsx';
 import { Desk, doneWith } from '../src/live/Desk.tsx';
 import { DESKTOP, ROOMY, keyAct } from '../src/live/desktop.ts';
 import type { Pressed } from '../src/live/desktop.ts';
@@ -21,7 +23,7 @@ import { catalogOf } from '../src/server/catalog.ts';
 import { playerView } from '../src/server/views/index.ts';
 
 // There is no window here to measure, so the page is told that it is wide.
-vi.mock('../src/live/desktop.ts', async (original) => ({ ...(await original<typeof import('../src/live/desktop.ts')>()), useDesktop: () => true, useRoomy: () => true }));
+vi.mock('../src/live/desktop.ts', async (original) => ({ ...(await original<typeof import('../src/live/desktop.ts')>()), useDesktop: () => true, useRoomy: () => true, useTap: () => 'Click' }));
 
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T, nothing = (): void => {};
 const say = (x: ReactNode): string => { const t = renderToStaticMarkup(x).replace(/<[^>]*>/g, '\n').replaceAll('&#x27;', "'").replaceAll('&amp;', '&').replace(/\n+/g, '\n'); expect(t).not.toMatch(/\bNaN\b|undefined|\bnull\b|Infinity|\[object/); return t; };
@@ -66,7 +68,8 @@ describe('the desk', () => {
 
   it('gives the cash, and only the lines that the view can back', () => {
     const money = (o: object): PlayerView => ({ ...v, me: { ...v.me, money: { ...v.me.money, cash: 1000_00, cashLastWeek: -50_00, ...o } } }), tax = v.me.money.tax;
-    expect(desk(state(), false, money({ tax: { ...tax, accrued: 200_00, due: 100_00 } }))).toContain(`Cash\n${usd(1000_00)}\nsince last week\n${bare(-50_00, true)}\nleft once the tax owed is paid\n700\n`);
+    expect(desk(state(), false, money({ tax: { ...tax, accrued: 200_00, due: 100_00 } }))).toContain(`Cash\n${usd(1000_00)}\nsince last week\n${bare(-50_00, true)}\nleft once the tax is paid\n900\n`);
+    const accruing = desk(state(), false, money({ tax: { ...tax, accrued: 200_00, due: 0 } })); expect(accruing).toContain('since last week'); expect(accruing).not.toContain('left once');
     const less = desk(state(), false, money({ cashLastWeek: null, tax: { ...tax, accrued: null, due: null } })); expect(less).not.toContain('since last week'); expect(less).not.toContain('left once');
   });
 });
@@ -88,6 +91,21 @@ describe('the wide pages', () => {
     expect(heads(fin({ fin: 'IS' }))).toEqual(['Line', 'Current', 'vs FEB Y2', 'FEB Y2', 'MAR Y1', 'Last 12M', '% of sales', 'Line', 'Current', 'vs FEB Y2', 'FEB Y2', 'MAR Y1', 'Last 12M', '']);
     expect(heads(fin({ fin: 'BS' }))).toEqual(['Line', 'Current', 'vs FEB Y2', 'FEB Y2', 'MAR Y1']); expect(heads(fin({ fin: 'CF', versus: 't12m' }))).toEqual(['Line', 'Current', 'FEB Y2', 'MAR Y1', 'Last 12M']);
     for (const tab of ['IS', 'BS', 'CF']) for (const report of ['month', 'quarter', 'year']) for (const versus of ['prior', 't12m', 'yoy']) { say(fin({ fin: tab, report, versus })); say(fin({ fin: tab, report, versus }, young)); }
+  });
+  it('puts our buildings and our goods beside the P&L of the Brief', () => {
+    const brief = (view: PlayerView) => createElement(Brief, { v: view, prefs: PREFS, setPrefs: nothing, openSite: nothing }), text = say(brief(v));
+    expect(text).toContain(`Our buildings\ncontribution in `); expect(text).toContain(`${v.me.facilities.length} buildings`); expect(heads(brief(v)).slice(-8)).toEqual(['Building', 'Util', 'Cond', 'Contrib', 'Good', 'Market', 'Week', 'Our price']);
+    expect(renderToStaticMarkup(brief(v)).match(/<tr class="tap"/g)).toHaveLength(v.me.facilities.length);
+    expect(say(brief({ ...v, me: { ...v.me, facilities: [], buying: [] } }))).not.toContain('Our buildings');
+  });
+  it('gives our asking price for what we make, and the most we pay for what we buy', () => {
+    const goods = ourGoods(v), made = goods.filter((g) => v.me.facilities.some((f) => f.recipe === g.id)), of = (id: string, view = v) => ourGoods(view).find((g) => g.id === id)!;
+    expect(goods.slice(0, made.length)).toEqual(made); expect(made.every((g) => /^(ask |not sold)/.test(g.ours))).toBe(true); expect(new Set(goods.map((g) => g.id)).size).toBe(goods.length);
+    const b = v.me.buying[0], i = b.inputs.find((x) => !made.some((m) => m.id === x.product))!, limited = (maxPrice?: number) => ({ ...v, me: { ...v.me, buying: [{ ...b, inputs: [{ ...i, maxPrice }] }] } });
+    expect(of(i.product, limited(1234)).ours).toBe('max $12.34'); expect(of(i.product, limited()).ours).toMatch(/^bid \$/);
+  });
+  it('says click where a phone says tap', () => {
+    expect(say(createElement(Ops, { v, site: v.me.facilities[0].id }))).toContain('Click a row to change'); expect(say(createElement(Ops, { v, start: 'STOCK' }))).toContain('Click an input');
   });
   it('adds the week, the volume, our price and our share to the prices', () => {
     const prices = createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client: {} as Client, start: 'PRICES' });

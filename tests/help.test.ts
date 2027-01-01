@@ -8,6 +8,7 @@ import { MARKS, findAnchor, goTo, placeOf, tabKey } from '../src/help/find.ts';
 import { guard, watchTaps } from '../src/help/guard.ts';
 import { HelpButton, HelpLayer } from '../src/help/HelpLayer.tsx';
 import { PAGES, WELCOME, pageOf } from '../src/help/pages/index.ts';
+import { WIDE_BRIEF } from '../src/help/pages/desk.ts';
 import type { HelpApp, HelpPage, HelpStep } from '../src/help/types.ts';
 import { boxAt, byTabs, pagesAfter, shownSteps, stepFrom, windowFits } from '../src/help/walk.ts';
 import { Brief } from '../src/live/Brief.tsx';
@@ -109,7 +110,7 @@ describe('where a step is', () => {
     E.refreshPrices(s);
     const v = JSON.parse(JSON.stringify(playerView(s))) as PlayerView;
     const body = renderToStaticMarkup(createElement(Brief, { v, prefs: { exact: false, notes: true, devAccount: '', devIn: false, remember: false }, setPrefs: () => {} }));
-    const place = placeOf(frame(body, { tab: 'BRIEF', subs: [] }), PAGES), steps = shownSteps(pageOf('brief')!, 'live', () => true);
+    const place = placeOf(frame(body, { tab: 'BRIEF', subs: [] }), PAGES), steps = shownSteps(pageOf('brief')!, 'live', () => true).filter((x) => !WIDE_BRIEF.includes(x)); // those are on a wide screen only
     expect(place.key).toBe('brief');
     expect(steps.filter((x) => !findAnchor(place.root, x.at)).map((x) => x.id)).toEqual([]);
   });

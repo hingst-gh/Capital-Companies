@@ -9,6 +9,8 @@ const desktop = watch(DESKTOP), roomy = watch(ROOMY);
 /** Whether the window is wide enough for the desktop layout. */
 export const useDesktop = (): boolean => useSyncExternalStore(desktop, () => query(DESKTOP)?.matches ?? false, () => false);
 export const useRoomy = (): boolean => useSyncExternalStore(roomy, () => query(ROOMY)?.matches ?? false, () => false);
+/** What the player does to a row, in words. */
+export const useTap = (): 'Click' | 'Tap' => (useDesktop() ? 'Click' : 'Tap');
 
 export interface Pressed { key: string; /** With Ctrl, Alt or the command key. */ held: boolean; /** The focus is where text is typed. */ typing: boolean; /** A window lies over the page. It closes itself on Escape. */ window: boolean; /** A panel is docked, or the sign-in settings are open. */ panel: boolean }
 /** What a key does on a desktop: the number of a main tab from 0, closing the panel, or nothing. */
@@ -22,6 +24,8 @@ const TYPED = 'textarea, select, [contenteditable], input:not([type=checkbox], [
 /** Presses the buttons that a mouse would, so that a key can do nothing a click cannot. */
 function press(e: KeyboardEvent): void {
   const app = document.querySelector('.app.live'), at = e.target instanceof Element ? e.target : null;
+  // While help is on, its own keys count and no other.
+  if (app?.hasAttribute('data-help-on')) return;
   // A panel under an open company page is not shown, and has no place on the page.
   const shut = app && [...app.querySelectorAll<HTMLElement>('.dock .dh button[aria-label="Close"], .door-set .bar-top button')].filter((b) => b.offsetParent !== null).pop();
   const act = e.defaultPrevented || e.repeat ? null : keyAct({ key: e.key, held: e.ctrlKey || e.altKey || e.metaKey, typing: !!at?.closest(TYPED), window: !!app?.querySelector('.sheet'), panel: !!shut });

@@ -18,6 +18,9 @@ const EMPTY: Scene = { key: '', window: false, found: [], boxes: [] };
 const unknownPage = (key: string): HelpPage => ({ key, title: key.replace('/', ' · ').toUpperCase(), intro: 'This page has no help yet.', steps: [] });
 const pageFor = (key: string): HelpPage => (helpMode() === 'tour' ? WELCOME : pageOf(key) ?? pageOf(key.split('/')[0]) ?? unknownPage(key));
 
+/** The texts say "tap". In the live app's layout for wide screens the same is done with a mouse. */
+const clicks = (text: string): string => text.replace(/\b([Tt])ap(s|ping|ped)?\b/g, (_, t: string, end: string = '') => (t === 'T' ? 'Click' : 'click') + end.replace('p', ''));
+
 /** The "?" beside the gear. It stays in reach while a window is open. */
 export function HelpButton() {
   const on = useHelpMode() !== 'off';
@@ -102,6 +105,7 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
     return () => { here = false; };
   }, [step?.id, page.key]);
 
+  const say = app === 'live' && matchMedia('(min-width: 1024px)').matches ? clicks : (text: string) => text;
   const next = stepFrom(shown, step?.id ?? null, 1), after = tour || scene.window ? [] : pagesAfter(PAGES, page.key, app), ends = next === 'end';
   const forward = () => go(async () => {
     if (!ends) return choose(shown.find((s) => s.id === next));
@@ -122,11 +126,11 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
         <div className="help-text" aria-live="polite">
           {step ? <>
             <b>{step.title}</b>
-            <p>{missed ? step.missing ?? step.what : step.what}</p>
-            <p><span className="lbl amber">Why</span> {step.why}</p>
+            <p>{say(missed ? step.missing ?? step.what : step.what)}</p>
+            <p><span className="lbl amber">Why</span> {say(step.why)}</p>
           </> : <>
-            <p>{page.intro}</p>
-            <p className="muted">{tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'CLOSE takes you back to it.'}</p>
+            <p>{say(page.intro)}</p>
+            <p className="muted">{say(tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'CLOSE takes you back to it.')}</p>
           </>}
         </div>
         <div className="df">

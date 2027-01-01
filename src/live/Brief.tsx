@@ -1,5 +1,7 @@
 /** The executive brief, from the player's view alone. Laid out as in the sandbox (`src/app/App.tsx`, Brief); nothing here can be changed yet. */
 import { MONTHS, bare, one, pct, short } from './format.ts';
+import { BriefTables } from './BriefTables.tsx';
+import { useDesktop } from './desktop.ts';
 import { Badge, ExecRead, Kpi, Sec, StatementTable, change } from './ui.tsx';
 import type { Compared, Line, Prefs } from './ui.tsx';
 import type { PlayerView, Statement } from './types.ts';
@@ -36,7 +38,9 @@ function focusOf(v: PlayerView, i: Statement['income']): string {
   return `${how}${n ? `, with ${n} item${n > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${n ? ` First: ${notices[0].text.toLowerCase()}.` : ''}${due > 0 ? ` Pay $${bare(due)} tax within ${tax.graceWeeksLeft} weeks.` : ''}`;
 }
 
-export function Brief({ v, prefs, setPrefs }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
+/** `openSite` opens the page of a building. It is used on a desktop, where the Brief lists them. */
+export function Brief({ v, prefs, setPrefs, openSite }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; openSite?: (id: number) => void }) {
+  const wide = useDesktop();
   const { company: { load }, notices, facilities, money: { cash, cashLastWeek: wk, returnOnCapital, tax, creditLimit, statements }, funding } = v.me;
   const c = lastMonth(v), i = c.cur.income, p = c.cmp?.income, b = statements.toDate.balance, due = tax.due ?? 0;
   const margin = (x: Statement['income'] | undefined): number | null => (x?.revenue ? x.grossProfit / x.revenue : null), gm = margin(i), before = margin(p);
@@ -64,9 +68,12 @@ export function Brief({ v, prefs, setPrefs }: { v: PlayerView; prefs: Prefs; set
           </div>
         ))}
       </div>
+      {/* The wrappers are for the desktop layout (`desktop.css`). On a phone they have no box. */}
+      <div className="contents brief-two"><div className="contents">
       <Sec title="P&L · current month" right={c.closed ? `${c.curLabel}, closed` : 'first month in progress'} />
       <StatementTable lines={LINES} c={c} />
-      {prefs.notes && <ExecRead role="CFO" text={cfoRead(c)} />}
+      {prefs.notes && <ExecRead role="CFO" text={cfoRead(c)} />}</div>
+      {wide && openSite && facilities.length > 0 && <BriefTables v={v} openSite={openSite} />}</div>
     </div>
   );
 }

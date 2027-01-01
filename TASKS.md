@@ -501,6 +501,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The build sheet: what can be built in which city, land to buy or rent, and cash or credit (`src/live/screens/Build.tsx`)
 - [x] Share and bond trades, which happen at once
 - [x] Quick start: Finish now and Source now, with what is left of the welcome boost (`src/live/screens/Quickstart.tsx`)
+- [x] FINISH NOW on the first round of land surveys, in OPS > LAND, and the survey named in the order list (`src/live/screens/Land.tsx`, `src/live/orders.ts`)
+- [x] The build window says over how many weeks a new service gains its customers, from `estimate.opening.weeks` of the `build` preview (`buildLines` in `src/live/physical.ts`)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 

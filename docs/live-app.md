@@ -260,6 +260,9 @@ freight and the quick start.
   `clientId`, so that an order that did arrive is not carried out twice.
 - **At once or next week.** Share and bond trades (and `finishNow`, `sourceNow`, see `AT_ONCE`) are carried out at once and say so. They are off between the cutoff
   and the new week, when the market is closed. Everything else waits for the week: "Counts from next week", or after the cutoff "from the week after".
+- **Finish now for surveys.** `quickStart.finishNow.items` lists a survey only in the company's first round and while the boost lasts. Only those rows in OPS > LAND get a
+  timer and FINISH NOW. The order is `finishNow` with `{ kind: 'survey', id }`. The finds can be reviewed once the whole round is back.
+- **A new service fills up.** When the `build` preview has `estimate.opening.weeks`, the build window says over how many weeks the building gains its customers. Without it there is no line.
 - **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
 
 To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and

@@ -83,6 +83,12 @@ describe('a new building', () => {
     const p = serve(rich, preview('build', { ...args, tenure: 'rent' })), items = P.buildLines(p, null, { recipe: 'M17', tenure: 'rent', equip: true, credit: 0, load: v.me.company.load });
     expect(text(items)).toContain('\nLand: rented\n'); expect(p.payNow).toBe(p.shell); expect(line(items, 'Land rent')).toBe(usd(-p.estimate.rent!));
   });
+  it('says over how many weeks a new service gains its customers, when the server does', () => {
+    const p = serve(rich, preview('build', args)), o = { recipe: 'M17', tenure: 'buy' as const, equip: true, credit: 0, load: v.me.company.load };
+    const lines = (opening?: unknown) => { const items = P.buildLines({ ...p, estimate: { ...p.estimate, opening } } as typeof p, null, o); return text(items); };
+    expect(lines({ weeks: 6 })).toContain('A new one gains customers over about 6 weeks. The figure above is once it is full.'); expect(lines({ weeks: 1 })).toContain('over about 1 week.');
+    for (const none of [undefined, null, {}, { weeks: null }]) expect(lines(none)).not.toContain('gains customers');
+  });
   it('says what is made and wanted in words', () => {
     const shop = serve(rich, preview('build', { recipe: 'F18', city: 0 })), maker = serve(rich, preview('build', args)), name = v.cities[0].name;
     for (const s of [P.demandText(shop, name), P.demandText(maker, name), P.makesText('M17'), P.makesText('F18')]) { expect(s).not.toMatch(/NaN|undefined|null|–|!/); expect(s.length).toBeGreaterThan(40); }
@@ -235,6 +241,27 @@ describe('the first days', () => {
     const now = view(building(5)), f = now.me.facilities.find((x) => x.buildTicksLeft === 3)!, closed = state(now, { status: 'closed', ordersCloseAt: new Date(T - HOUR).toISOString() }); expect(gateOf(closed, T, true).block).not.toBeNull();
     expect(confirmOf(inside(createElement(FinishWindow, { goal: { kind: 'building', id: f.id, feature: null, name: 'Store' }, onClose: () => {} }), closed))).toContain('disabled');
   });
+  /** A new company in its first days with a round of surveys under way. */
+  const searching = (plots: number): GameState => { const s = E.cloneWorld(first); expect(E.surveyLand(s, 0, 'F1', plots)).toBeNull(); return s; };
+  const landOf = (now: PlayerView): string => inside(createElement(Land, { v: now, openSite: () => {}, build: () => {} }), state(now));
+  const goalOf = (now: PlayerView) => { const x = now.me.land.searching[0]; return { kind: 'survey' as const, id: x.id, feature: null, name: `${x.name}, ${x.cityName}` }; };
+  it('finishes a survey of the first round: a button on its row, and the order the server takes', () => {
+    const s = searching(1), now = view(s), goal = goalOf(now), html = landOf(now); expect(button(html, /FINISH NOW/)).toContain(`aria-label="Finish now: ${goal.name.replace('&', '&amp;')}"`); expect(html).toContain('Back in 4 wk'); expect(html).toContain('0 of 4 steps done');
+    const items = P.finishLines(serve(s, preview('finishNow', {})), goal); sound(items); expect(line(items, 'It costs')).toBe('$0'); expect(line(items, 'It would take')).toBe('4 more weeks'); expect(line(items, 'Finds are ready to review')).toBe('at once');
+    expect(text(items)).not.toMatch(/Works from|building|construction/);
+    const args = { kind: goal.kind, id: goal.id }; expect(readArgs(ORDER_TYPES.finishNow, args)).toEqual(args); expect(E.finishNow(s, args)).toBeNull();
+    const done = view(s); expect(done.me.land.found.map((x) => x.id)).toEqual([goal.id]); expect(landOf(done)).toContain('REVIEW 1 FIND'); expect(landOf(done)).not.toContain('FINISH NOW');
+  });
+  it('says that a round is reviewed once all of its surveys are back', () => {
+    const s = searching(2), now = view(s), goal = goalOf(now), lines = () => P.finishLines(serve(s, preview('finishNow', {})), goal); expect(landOf(now).match(/>FINISH NOW</g)).toHaveLength(2);
+    sound(lines()); expect(line(lines(), 'Finds are ready to review')).toBe('once the other survey is back too'); expect(E.finishNow(s, { kind: 'survey', id: goal.id })).toBeNull();
+    const rest = view(s); expect(rest.me.land.found).toEqual([]); expect(landOf(rest).match(/>FINISH NOW</g)).toHaveLength(1); expect(line(P.finishLines(serve(s, preview('finishNow', {})), goalOf(rest)), 'Finds are ready to review')).toBe('at once');
+  });
+  it('has no button and no timer on a later round of surveys, or after the boost', () => {
+    const s = searching(1); E.finishNow(s, { kind: 'survey', id: 1 }); E.reviewSurvey(s); expect(E.surveyLand(s, 0, 'F1')).toBeNull();
+    const over = searching(1); over.founder!.welcomeUntil = over.tick;
+    for (const x of [s, over]) { const now = view(x), html = landOf(now); expect(now.me.land.searching).toHaveLength(1); expect(html).not.toContain('FINISH NOW'); expect(html).not.toContain('class="timer"'); }
+  });
   it('sources now: what is short, what it costs and what is left of the boost', () => {
     const s = E.cloneWorld(rich); s.founder!.welcomeUntil = s.tick + 5; at(s, 'M17').machineWant = 6;
     const p = serve(s, preview('sourceNow', {})), items = P.sourceLines(p, 5, false); sound(items); expect(p.lines.length).toBeGreaterThan(0);
@@ -261,6 +288,12 @@ describe('the order list', () => {
   it('still names a building that a waiting order sells, and one that was only ordered', () => {
     const f = v.me.facilities[0], without = { ...v, me: { ...v.me, facilities: v.me.facilities.slice(1) } } as PlayerView;
     remember(v); expect(orderText('divest', { id: f.id }, without)).toBe(orderText('divest', { id: f.id }, v)); expect(orderText('setMachineWant', { id: 1e12 + 3000, want: 2 }, v)).toBe('Machines at a new building: 2');
+  });
+  it('names the survey that is finished at once, also when it is back or reviewed', () => {
+    const s = E.cloneWorld(first), none = view(s); E.surveyLand(s, 1, 'F1'); const now = view(s), x = now.me.land.searching[0], say = `Finish the survey for ${x.name} in ${x.cityName} now`, args = { kind: 'survey', id: x.id };
+    expect(orderText('finishNow', { kind: 'survey', id: 999 }, none)).toBe('Finish a land survey at once'); expect(orderText('finishNow', args, now)).toBe(say);
+    E.finishNow(s, { kind: 'survey', id: x.id }); expect(orderText('finishNow', args, view(s))).toBe(say); remember(now); expect(orderText('finishNow', args, none)).toBe(say);
+    expect(orderText('finishNow', { kind: 'building', id: x.id }, now)).toBe('Finish a building at once');
   });
 });
 

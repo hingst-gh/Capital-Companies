@@ -41,7 +41,7 @@ export function FinishWindow({ goal, onClose }: { goal: Goal; onClose: () => voi
   const p = useAsk(preview('finishNow', {})), args = { kind: goal.kind, id: goal.id, ...(goal.feature ? { feature: goal.feature } : {}) } as OrderArgs['finishNow'];
   const gone = p.figures !== null && p.current && !p.figures.items.some((x) => x.target.kind === goal.kind && x.target.id === goal.id && (x.target.feature ?? null) === goal.feature);
   return (
-    <ActionWindow title="Finish now" cue={goal.name} onClose={onClose} answer={p} atOnce missing={gone ? 'Nothing is being built there any more.' : null} label="FINISH IT · $0" order={{ name: 'finishNow', args }}>
+    <ActionWindow title="Finish now" cue={goal.name} onClose={onClose} answer={p} atOnce missing={gone ? (goal.kind === 'survey' ? 'That survey is no longer under way.' : 'Nothing is being built there any more.') : null} label="FINISH IT · $0" order={{ name: 'finishNow', args }}>
       <Items items={finishLines(p.figures, goal)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );

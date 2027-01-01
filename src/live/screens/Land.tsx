@@ -1,21 +1,24 @@
 /** OPS, LAND: every piece of land held, surveys and what they found, the public list, and what land costs in each city. */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { QUARTER_WEEKS, area, clean, many, money, one, pct, short, usd } from '../format.ts';
 import { climateName, districtName, productOf as entryOf, rules } from '../catalog.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice, Dock, Ln, Row, Screen, Strip, Table, TightSec, useKept } from '../ui.tsx';
 import type { Cell } from '../ui.tsx';
+import { underWay } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { useGive } from '../window.tsx';
 import { AskWindow, GiveUpWindow, ListedWindow, OfferWindow, ReviewWindow, SurveyWindow, TakeLandWindow } from './landWindows.tsx';
 import type { Listed } from './landWindows.tsx';
 import { cityOf, productOf } from './look.ts';
+import { BuildTimer, FinishWindow } from './Quickstart.tsx';
+import type { Goal } from './Quickstart.tsx';
 
 type LandView = PlayerView['me']['land'];
 type Holding = LandView['holdings'][number];
 type Offered = PlayerView['land']['offers'][number];
 /** The window that is open. */
-type Open = { on: 'survey' | 'review' } | { on: 'listed'; find: Listed; tenure: Tenure } | { on: 'offer'; offer: Offered } | { on: 'ask' | 'giveUp'; plot: Holding } | { on: 'land'; district: string };
+type Open = { on: 'survey' | 'review' } | { on: 'listed'; find: Listed; tenure: Tenure } | { on: 'offer'; offer: Offered } | { on: 'ask' | 'giveUp'; plot: Holding } | { on: 'land'; district: string } | { on: 'finish'; goal: Goal };
 const idOf = (r: Holding): string => r.use.kind + r.use.id;
 const tenure = (r: Holding): string => (r.bought > 0 ? (r.rented > 0 ? 'part rented' : 'bought') : 'rented');
 const headOf = (r: Holding): Cell => ({
@@ -62,7 +65,9 @@ export function Land({ v, chosen, openSite, build, first = null }: { v: PlayerVi
       <TightSec title="Surveys" right={l.found.length ? `${many(l.found.length, 'find')} to review` : l.searching.length ? 'under way' : 'none open'} />
       <Table cols={[['Search', 43], ['Grade', 16], ['Deposit', 21], ['Weeks', 20]]}>
         {l.found.map((f) => <Row key={f.id} sel={sel === 'found' + f.id} tap={() => pick('found' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: 'found · only you see it', subTone: 'good' }} cells={[...ground(f), '–']} />)}
-        {l.searching.map((f) => <Row key={f.id} sel={sel === 'search' + f.id} tap={() => pick('search' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `under way · paid ${money(f.paid)}` }} cells={['–', '–', { text: String(f.weeksLeft), sub: 'left' }]} />)}
+        {/* The timer is for those that can be finished at once, in the first round. */}
+        {l.searching.map((f) => <Fragment key={f.id}><Row sel={sel === 'search' + f.id} tap={() => pick('search' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `under way · paid ${money(f.paid)}` }} cells={['–', '–', { text: String(f.weeksLeft), sub: 'left' }]} />
+          {underWay(v.me.quickStart, 'survey', f.id) && <tr className="under"><td colSpan={4} style={{ paddingTop: 8 }}><BuildTimer v={v} goal={{ kind: 'survey', id: f.id, feature: null, name: `${f.name}, ${f.cityName}` }} left={f.weeksLeft} word="Back" total={l.survey.weeks ?? undefined} finish={(goal) => setOpen({ on: 'finish', goal })} /></td></tr>}</Fragment>)}
         {!l.found.length && !l.searching.length && <Row head="None" cells={['–', '–', '–']} />}
       </Table>
       <p className="muted" style={{ margin: 0, padding: '6px 12px 0', fontSize: 11.5 }}>A survey takes {many(l.survey.weeks, 'week')} and costs {money(l.survey.from)} or more, for up to {many(l.survey.limit, 'plot')} in one round.</p>
@@ -93,6 +98,7 @@ export function Land({ v, chosen, openSite, build, first = null }: { v: PlayerVi
     {open?.on === 'offer' && <OfferWindow v={v} offer={open.offer} onClose={shut} />}
     {open?.on === 'ask' && <AskWindow v={v} plot={open.plot} onClose={shut} />}
     {open?.on === 'giveUp' && <GiveUpWindow v={v} plot={open.plot} onClose={shut} />}
+    {open?.on === 'finish' && <FinishWindow goal={open.goal} onClose={shut} />}
     {open?.on === 'land' && <TakeLandWindow v={v} city={here?.id ?? 0} district={open.district} onClose={shut} />}
   </>);
 }

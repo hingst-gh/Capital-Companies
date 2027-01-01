@@ -81,9 +81,10 @@ export function backShare(s: GameState): number {
 /** Weeks the company has stood still since its books began. */
 export const restWeeks = (s: GameState): number => (s.rests ?? []).reduce((a, r) => a + lengthOf(s, r), 0);
 /** The same as `trailing`, for the last `ticks` weeks in which the company ran. Weeks it stood still, and what they brought in and cost, are left out. */
-export function working(s: GameState, ticks: number): Statements {
-  const rests = s.rests;
-  if (!rests?.length) return trailing(s, ticks);
+export const working = (s: GameState, ticks: number): Statements => statementsBetween(workedFrom(s, ticks), live(s));
+/** The close from which the last `ticks` weeks in which the company ran are counted. */
+export function workedFrom(s: GameState, ticks: number): Snapshot {
+  const rests = s.rests ?? [];
   const after = (tick: number): Rest[] => rests.filter((r) => r.from >= tick), still = (tick: number): number => after(tick).reduce((a, r) => a + lengthOf(s, r), 0);
   let from = s.history[0];
   for (const h of s.history) {
@@ -93,7 +94,7 @@ export function working(s: GameState, ticks: number): Statements {
   // The close is moved on by what the company did while it stood still, so that only the weeks it ran are left between it and now.
   const ledger = { ...from.ledger };
   for (const r of after(from.tick)) for (const a of PNL_ACCOUNTS) ledger[a] = (ledger[a] ?? 0) + (r.was ? r.was[a] ?? 0 : s.ledger[a] - (r.at?.[a] ?? 0));
-  return statementsBetween({ ...from, tick: from.tick + still(from.tick), ledger }, live(s));
+  return { ...from, tick: from.tick + still(from.tick), ledger };
 }
 export function sinceStart(s: GameState): Statements {
   return statementsBetween(s.history[0], live(s));

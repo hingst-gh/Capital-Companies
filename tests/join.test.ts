@@ -447,6 +447,12 @@ describe('staying away', () => {
     expect((await tick()).absent).toEqual({ frozen: [companyId], woken: [] });
     return { as, companyId };
   };
+  /** The same, with a credit line of so much. A tenth of its cash went on running costs last week, so it has less than it keeps to start again, and the government lends all of it. */
+  const lent = (line: number): Promise<{ as: string; companyId: string }> => frozen((c) => {
+    const spent = Math.floor(c.ledger.cash / 10);
+    E.post(c.ledger, { wages: spent, cash: -spent }, c.cf, 'operating');
+    E.post(c.ledger, { cash: line, revolver: -line }, c.cf, 'financing');
+  });
   const time = (week: number): string => new Date(T0 + (week - 1) * 6 * 3600_000).toISOString();
 
   it('freezes the company after forty weeks, and keeps it so however often its player looks', async () => {
@@ -461,7 +467,7 @@ describe('staying away', () => {
       for (const path of ['/clock', '/orders', '/account', '/catalog']) expect((await ask('GET', path, { as })).status, path).toBe(200);
       expect((await ask('POST', '/preview', { as, body: { preview: 'bondIssue', args: { face: 100_000_00, years: 5, coupon: 0.07, mode: 'all' } } })).status).toBeLessThan(500);
       expect((await ask('POST', '/preview', { as, body: { order: 'renameCompany', args: { name: 'Back Again' } } })).status).toBe(200);
-      for (const [name, args] of [['renameCompany', { name: 'Back Again' }], ['sourceNow', {}], ['buyShares', { key: 'c2', n: 1000 }], ['wipeAccount', { confirmName: 'Ann & Co' }]] as const) expect(code(await order({ as }, name, args)), name).toEqual([409, 'frozen']);
+      for (const [name, args] of [['renameCompany', { name: 'Back Again' }], ['sourceNow', {}], ['setStockTarget', { user: 'F18', good: 'F1', min: 0, max: 1000 }], ['setStockAuto', { on: true }], ['buyShares', { key: 'c2', n: 1000 }], ['wipeAccount', { confirmName: 'Ann & Co' }]] as const) expect(code(await order({ as }, name, args)), name).toEqual([409, 'frozen']);
       expect(await row(as)).toMatchObject({ last_seen_tick, last_seen_at });
       expect((await tick()).absent).toEqual({ frozen: [], woken: [] });
       expect((await company(companyId)).ledger).toEqual(books);
@@ -496,7 +502,7 @@ describe('staying away', () => {
   });
 
   it('shows after rejoining what waits beside what is in force, and a loan paid back as done', async () => {
-    const { as } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
+    const { as } = await lent(1_000_00);
     const preview = async (body: unknown) => (await ask('POST', '/preview', { as, body })) as { status: number; body: any };
     const before = await me(as), owed = before.company.govLoan.balance;
     for (const body of [{ preview: 'debt', args: { kind: 'repayAbsenceLoan', amount: 100_00 } }, { order: 'repayAbsenceLoan', args: { amount: 100_00 } }, { preview: 'build', args: { recipe: 'F18' } }]) expect((await preview(body)).status).toBe(200);
@@ -540,7 +546,7 @@ describe('staying away', () => {
   });
 
   it('tells the week of the return and of the first payment after the cutoff and while a week is held, asked to come back or not', async () => {
-    const { as } = await frozen((c) => { E.post(c.ledger, { cash: 100_000_00, revolver: -100_000_00 }, c.cf, 'financing'); });
+    const { as } = await lent(100_000_00);
     const weeks = async (): Promise<unknown[]> => { const c = (await me(as)).company; return [c.resumesInWeek, c.govLoan.firstPaymentWeek]; };
     expect(await weeks()).toEqual([2, 6]);
     vi.setSystemTime(Date.parse(time(2)) - 5_000);
@@ -563,7 +569,7 @@ describe('staying away', () => {
       expect([view.tick + rows[0].next.weeks, rows[0].next.amount, rows[0].owed, rows[0].graceWeeks, rows[0].profitShare], say).toEqual([loan.firstPaymentWeek, loan.weeklyPayment, loan.balance, loan.graceWeeks, loan.profitShare]);
       expect([loan.firstPaymentWeek, loan.graceWeeks, loan.profitShare], say).toEqual([first, 4, 0.25]);
     };
-    const indebted = () => frozen((c) => { E.post(c.ledger, { cash: 100_000_00, revolver: -100_000_00 }, c.cf, 'financing'); });
+    const indebted = () => lent(100_000_00);
     const late = (n: number): void => { vi.setSystemTime(Date.parse(time(n)) - 5_000); };
     it('frozen', async () => { const { as } = await indebted(); await agree(as, 6); await tick(); await agree(as, 7); });
     it('frozen, after the cutoff', async () => { const { as } = await indebted(); late(2); await agree(as, 7); });
@@ -593,6 +599,10 @@ describe('staying away', () => {
       await rejoin(as);
       for (let n = 2; n <= 7; n++) await tick();
       expect((await company(companyId)).absenceLoan!.graceLeft).toBe(0); // the first loan is being paid back
+      // It has running costs again, so its cash stays and the loan is still there.
+      const { state: w, saved } = await loadWorld(db, 1), own = E.companyById(w, companyId)!, spent = Math.floor(own.ledger.cash / 2);
+      E.post(own.ledger, { wages: spent, cash: -spent }, own.cf, 'operating');
+      await saveWorld(db, w, saved);
       await left(as, AWAY_TICKS + 1, 7);
       expect((await tick()).absent.frozen).toEqual([companyId]);
       const c = await company(companyId), { rate } = c.absenceLoan!, owed = -c.ledger.absenceLoan;
@@ -633,7 +643,7 @@ describe('staying away', () => {
   });
 
   it('puts one loan of the government in the place of all debts, and tells the player and the report', async () => {
-    const { as, companyId } = await frozen((c) => { E.post(c.ledger, { cash: 1_000_00, revolver: -1_000_00 }, c.cf, 'financing'); });
+    const { as, companyId } = await lent(1_000_00);
     const c = await company(companyId);
     expect([c.ledger.revolver, c.ledger.absenceLoan]).toEqual([0, -1_000_00]);
     const mine = (await me(as)).company;
@@ -703,7 +713,10 @@ describe('a frozen company, in the engine', () => {
     const before = E.cloneWorld(s), others = s.rivals!.map((c) => c.ledger.cash);
     for (let i = 0; i < 60; i++) { E.advanceTick(s); E.assertSound(s); }
     expect(s.tick).toBe(90);
-    for (const k of ['cash', 'inventory', 'ppe', 'accumDep', 'land', 'revolver', 'overdraft', 'paidIn'] as const) expect(s.ledger[k], k).toBe(before.ledger[k]);
+    for (const k of ['inventory', 'ppe', 'accumDep', 'land', 'revolver', 'overdraft', 'paidIn', 'absenceLoan'] as const) expect(s.ledger[k], k).toBe(before.ledger[k]);
+    // The tax of the year that ended, and nothing else.
+    expect(before.ledger.cash - s.ledger.cash).toBe(-before.ledger.taxesPayable);
+    expect(s.ledger.cash).toBeLessThan(before.ledger.cash);
     expect(s.facilities).toEqual(before.facilities);
     expect(s.rivals!.map((c) => c.ledger.cash)).not.toEqual(others);
     expect(E.wakeCompany(s, E.keyOf(s))).toBeNull();

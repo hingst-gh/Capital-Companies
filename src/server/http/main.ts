@@ -20,7 +20,7 @@ const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigi
 
 const db = await openDb(databaseUrl);
 try {
-  const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('auth.attempts') is not null as ok`);
+  const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('auth.passkeys') is not null as ok`);
   if (!ready.ok) throw new Error('The database is not up to date. Run: npm run db:migrate');
   const [world] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
   if (!world) throw new Error(`There is no world ${worldId}. Make one: npm run tick -- --new --now`);

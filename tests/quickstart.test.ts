@@ -742,8 +742,9 @@ describe('a takeover between two ticks', () => {
     expect(target.inv).not.toEqual(inputs);
     const stock = structuredClone(s.inv), ahead = structuredClone(s.ahead);
     expect(E.takeoverRefusal(s, s, target)).toBeNull();
+    E.listingOf(s)!.public = true;
     const deal = E.takeOver(s, s, target);
-    expect(deal).toMatchObject({ toFounder: 0, listed: true });
+    expect(deal).toMatchObject({ toFounder: 0, listed: false });
     expect(deal.newShares.pool).toBeGreaterThan(0);
     expect(others).toBe(x.shares);
     expect([s.early!.revenue, s.early!.pretax]).toEqual([mine.revenue + sold.revenue, mine.pretax + sold.pretax]);

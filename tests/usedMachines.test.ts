@@ -263,7 +263,7 @@ describe('what becomes of them when the company changes hands or ends', () => {
   it('a takeover moves them over, and the books of both balance', () => {
     const s = E.cloneWorld(A), c = E.humansOf(s)[1], g = put(c, 'M22');
     c.nextUsedId = 7; expect(E.listMachines(c, g.id, 1)).toBeNull();
-    E.takeOver(s, c, s); E.assertBalanced(c.ledger); E.assertBalanced(s.ledger);
+    E.listingOf(s, c.id)!.public = true; E.takeOver(s, c, s); E.assertBalanced(c.ledger); E.assertBalanced(s.ledger);
     expect(s.usedMachines).toBeUndefined();
     expect(c.usedMachines!.map((x) => x.id)).toEqual([7, 8]);
     const moved = c.usedMachines![1], home = c.facilities.find((f) => f.id === moved.from)!;

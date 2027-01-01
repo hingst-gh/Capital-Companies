@@ -55,6 +55,9 @@ export function peopleAtPlay(weeks = 200, at: (s: GameState) => void = () => {},
     if (t === 32) { const id = s.listed?.[0]?.id; if (id !== undefined) act('listed', () => E.takeListed(b, id, 'rent')); }
     // Birch goes public. Ash and Cedar buy in, and everybody gets their part of a dividend.
     if (t >= 100 && !done.ipo) act('ipo', () => E.goPublic(b, { newShares: E.ipoPreview(b, { newShares: 0, founderShares: 0 }).leastNew, founderShares: 0 }));
+    // Ash's private company buys Birch's out for cash, and goes public after it: only then can others buy in. It pays out most of its cash first, as investors could not pay for a tenth of it.
+    if (done.takeover && t === done.takeover + 2) act('dividend', () => E.payDividend(a, Math.max(0, a.ledger.cash - 10_000_000_00)));
+    if (done.takeover && t < 180 && !E.isPublic(a)) act('ipo', () => E.goPublic(a, { newShares: E.ipoPreview(a, { newShares: 0, founderShares: 0 }).leastNew, founderShares: 0 }));
     if (done.ipo && !done.takeover && t < 180) {
       act('ownShares', () => E.sellFounderShares(b, Math.min(Math.floor(E.listingOf(b)!.shares / 12), E.founderSaleQuote(b, 1).most)));
       if (t % 3 === 0) act('cedarBuys', () => E.buyShares(c, E.keyOf(b), Math.min(50_001, E.shareView(c, E.keyOf(b))!.roomToBuy)));

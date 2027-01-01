@@ -19,6 +19,7 @@ import { borrow, inject, payDividend, repay } from './actions.ts';
 import { bondBoard, bondQuote, bondsOf, callQuote, companyOf, dividendRefusal, taxOwedNow, fillBond, floorBpOf, issueBond, quarterCoupon, shareOf } from './bonds.ts';
 import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
+import type { ControlStop } from './brokerage.ts';
 import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
 import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
@@ -29,7 +30,7 @@ import { averageReserve } from './physical.ts';
 import { entryFree, entryTax, fatigueAt, resetPreview, restAt, restartAllowance, strainAt } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
 import { terminalLevels, terminalsOf } from './routes.ts';
-import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, listingOf, splitPayment } from './shares.ts';
+import { buybackQuote, dividendsOfYear, followOnQuote, founderSaleQuote, holdersOf, ipoGates, isPublic, listingOf, splitPayment } from './shares.ts';
 import type { IpoGate, ShareDeal, TenderQuote } from './shares.ts';
 import { CONTINUING, SECURITIES, SPANS, SPAN_NAMES, continuingTaken, courseName, coursesOpen, enroll, industryRelief, newFounder, skillAt } from './skills.ts';
 import type { Founder, Span, Spans } from './skills.ts';
@@ -41,6 +42,7 @@ import { badPaying, callBond, callCheck, payCheck } from './paying.ts';
 import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
+import type { TakeoverPath } from './takeover.ts';
 import { TERMINAL_NAME } from './terminals.ts';
 import { companiesOf, copyCapital, copyOf, nameOfId, overParts, replaceCompanies, worldOf } from './realm.ts';
 
@@ -306,12 +308,14 @@ export function brokerageView(s: GameState): BrokerageView {
 }
 
 export interface TakeoverTerms extends Funds {
-  /** What a share of each company counts for, and the bill: the other founder's shares, paid in cash with a premium on top of `price`. */
-  price: number; buyerPrice: number; bill: number; premium: number;
-  /** All other shares are exchanged for new ones of the founder's company: how many the founder gets, how many everyone else gets, and whether that makes a private company public. */
-  newForYou: number; newForOthers: number; lists: boolean;
-  /** What the founder paid for all their shares of it counts as money put into their company, and the entry tax on that, from their own cash on top of the order. */
-  counted: number; entryTax: number;
+  /** How the other holders are paid: 'shares' of the founder's company where that is public, 'cash' for all of them where it is private, which it then stays. The other founder always gets cash. */
+  path: TakeoverPath;
+  /** What a share of each company counts for, and the bill in cash, which has the premium on top of `price`: the other founder's part of it, and everyone else's (0 where they get shares). */
+  price: number; buyerPrice: number; bill: number; premium: number; toFounder: number; toOthers: number;
+  /** Where shares are exchanged: how many new ones of the founder's company the founder gets, and how many everyone else gets. */
+  newForYou: number; newForOthers: number;
+  /** What the founder paid for all their shares of it counts as money put into their company, and the entry tax on that, from their own cash on top of the order. `total` is all of it: the order, this tax and the company's bill. */
+  counted: number; entryTax: number; total: number;
   /** Where the money comes from; the three add up to the bill. */
   fromCash: number; fromCredit: number; loan: number;
   loanRate: number; loanWeeks: number;
@@ -327,6 +331,8 @@ export interface TakeoverTerms extends Funds {
 }
 export interface ShareOrderPreview {
   key: string; name: string; side: 'buy' | 'sell'; shares: number;
+  /** What the order trades: `shares`, or fewer when it stops at half of the company. `stopped` then says why, and what is missing to go on: in the company's cash and borrowing room, for going public, and in the founder's own cash for the entry tax. All money and parts below are for this many. */
+  trades: number; stopped: ControlStop | null;
   refusal: string | null;
   /** Cents the founder pays or gets, and the average per share. */
   cash: number; average: number; ownCashAfter: number;
@@ -349,13 +355,16 @@ export interface ShareOrderPreview {
 export function shareOrderPreview(s: GameState, companyId: string, shares: number, side: 'buy' | 'sell'): ShareOrderPreview {
   const x = listingOf(s, companyId), v = shareView(s, companyId), q = shareTradeQuote(s, companyId, shares, side), held = v?.mine ?? 0, total = x?.shares ?? 0;
   // A quote that cannot be made carries no cash; the holding then stays as it is.
-  const filled = q.cash > 0 || q.error === null, heldAfter = filled ? held + (side === 'buy' ? shares : -shares) : held;
+  const filled = q.cash > 0 || q.error === null, trades = filled ? q.shares : 0, heldAfter = filled ? held + (side === 'buy' ? trades : -trades) : held;
   const plan = q.takeover && !q.error ? takeoverPreview(s, companyId, shares) : null, own = companyId === keyOf(s), c = companyOf(s, companyId);
-  const most = largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => shareTradeQuote(s, companyId, n, side).error === null);
+  // An order that stops at half counts as one that goes through, for what it buys: a larger one may be able to pay for the takeover, as it leaves fewer others to buy out.
+  // It also costs the founder more, entry tax included, so the search ends where their own cash does.
+  const top = largest(v ? (side === 'sell' ? held : v.roomToBuy) : 0, (n) => { const x = shareTradeQuote(s, companyId, n, side); return x.stopped ? x.stopped.ownShort === 0 : x.error === null; });
+  const most = top > 0 ? shareTradeQuote(s, companyId, top, side).shares : 0;
   const out: ShareOrderPreview = {
-    key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, refusal: q.error ?? plan?.error ?? null,
+    key: companyId, name: own ? companyNameOf(s) : v?.name ?? companyId, side, shares, trades, stopped: q.stopped, refusal: q.error ?? plan?.error ?? null,
     cash: q.cash, average: Math.round(q.average), ownCashAfter: s.personal.cash + (side === 'buy' ? -q.cash - q.entryTax : q.cash),
-    tradingCost: q.cash > 0 && v ? Math.abs(q.cash - Math.round((shares / SHARE) * v.mid)) : 0, priceMove: q.after - q.pressure,
+    tradingCost: q.cash > 0 && v ? Math.abs(q.cash - Math.round((trades / SHARE) * v.mid)) : 0, priceMove: q.after - q.pressure,
     most, mostCash: most > 0 ? shareTradeQuote(s, companyId, most, side).cash : 0,
     weekLimit: own ? 0 : Math.floor(F.buyPerTick * total), weekLeft: x && !own ? roomThisWeek(s, x) : 0,
     held, heldAfter, partBefore: ratio(held, total), partAfter: ratio(heldAfter, total + (filled ? q.fresh : 0)), capRoom: q.capRoom, fresh: q.fresh,
@@ -365,8 +374,8 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
   const d = plan?.deal;
   if (!plan || !d) return out;
   out.takeover = {
-    ...fundsOf(plan), price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium,
-    newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others, lists: d.listed, counted: plan.counted, entryTax: plan.entryTax, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
+    ...fundsOf(plan), path: d.toOthers === undefined ? 'shares' : 'cash', price: Math.round(d.price), buyerPrice: Math.round(d.buyerPrice), bill: plan.bill, premium: d.premium, toFounder: d.toFounder, toOthers: d.toOthers ?? 0,
+    newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others + (d.newShares.gov ?? 0), counted: plan.counted, entryTax: plan.entryTax, total: plan.total, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
     buildings: plan.buildings, cashGained: d.cashGained, debtsAssumed: d.assumed,
     loadBefore: plan.loadBefore, loadAfter: plan.loadAfter, workBefore: laborValueAt(plan.loadBefore), workAfter: plan.workAfter, overheadAfter: plan.overheadAfter,
     gradeBefore: GRADE_NAMES[plan.gradeBefore], gradeAfter: GRADE_NAMES[plan.gradeAfter], debtAfter: plan.debtAfter, ownPartBefore: ownStake(s).part, ownPartAfter: plan.ownAfter,
@@ -674,7 +683,11 @@ export function bondCallPreview(s: GameState, id: number, opts: Paying = {}): Bo
   return q && f && { ...q, ...fundsOf(f), refusal: callBond(t, id, opts), companyCashAfter: t.ledger.cash, fromCredit: s.ledger.revolver - t.ledger.revolver };
 }
 
+/** What others learn from a bond of a private company, which publishes no books. */
+const BOND_SHOWS = 'Your company is private. Offering a bond shows every player its credit grade and the terms of the offer, and nothing else from its books';
 export interface BondIssuePreview {
+  /** For a private company: what offering a bond shows to others. Null for a public one, whose books are published anyway. */
+  shows: string | null;
   /** The order as `issueBond` takes it. */
   order: BondOrder; refusal: string | null;
   /** Least and most yearly interest investors accept; null at a rating that cannot sell bonds. */
@@ -709,7 +722,7 @@ export function bondIssuePreview(s: GameState, amount: number, years: number, co
   const sells = q.sold >= (mode === 'all' ? amount : Math.min(F.bondMin, amount)) ? q.sold : 0, fee = sells ? q.fee : 0, perPayment = quarterCoupon({ face: sells, couponBp: order.couponBp });
   if (!refusal && sells) fillBond(t, t.capital!.offers!.at(-1)!, sells, sells, fee, t.tick + 1);
   return {
-    order, refusal, leastCoupon: floor === null ? null : floor / 10000, mostCoupon: floor === null ? null : (floor + F.maxPremiumBp) / 10000,
+    shows: isPublic(s) ? null : BOND_SHOWS, order, refusal, leastCoupon: floor === null ? null : floor / 10000, mostCoupon: floor === null ? null : (floor + F.maxPremiumBp) / 10000,
     canTake: q.most, buys: q.sold, soldInFull: q.sold > 0 && q.sold === amount, why: q.why, sells, fee, cash: sells - fee,
     perPayment, perYear: perPayment * (K.ticksPerYear / K.ticksPerQuarter), paymentWeeks: K.ticksPerQuarter, repaidTick, repaidOn: dateOf(repaidTick),
     debtBefore: debt(s), debtAfter: debt(t), debtCapAfter: Math.floor(termsOf(grade).debtCap * creditAssets(t)), creditBefore: creditAvailable(s), creditAfter: creditAvailable(t),

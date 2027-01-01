@@ -11,7 +11,7 @@ export const STATUS = {
   body_too_large: 413, not_json: 415, order_refused: 422, order_failed: 422, preview_failed: 422, too_many_requests: 429, internal: 500, world_not_ready: 503,
 } as const satisfies Record<ErrorCode, number>;
 
-/** Thrown anywhere while a request is dealt with, it becomes the answer. */
+/** Thrown anywhere while a request is dealt with, it becomes the answer. Its `cause`, if it has one, is logged and never sent. */
 export class ApiError extends Error {
   readonly code: ErrorCode;
   readonly more: Record<string, string | number | null>;

@@ -77,6 +77,6 @@ wins, so a narrow pattern stands before a wide one. NEXT PAGE goes only to pages
 | `me/` WEALTH, INVEST, SKILLS, RESET | yes | yes |
 | `building`, `company`, `company/INCOME`, `company/BALANCE`, `company/CASH FLOW`, `settings` | yes | yes |
 | `sign-in`, `frozen` | yes | |
-| `window/` build, source, buying, selling, machines, survey, finds, ask-land, issue-bond, auto-bonds, sell-shares, go-public, buy-back, dividend, trade-shares, trade-bond, close, erase, sell-machine, take-out, divest, return-land, close-lane, close-terminal, and `window` for any other | yes | yes |
+| `window/` build, source, buying, stock-target, selling, machines, survey, finds, ask-land, issue-bond, auto-bonds, sell-shares, go-public, buy-back, dividend, trade-shares, trade-bond, close, erase, sell-machine, take-out, divest, return-land, close-lane, close-terminal, and `window` for any other | yes | yes |
 | `window/` google, sign-out, orders, away, finish, expand, automate, deposit, listed, offered, take-land, lane, terminal, credit-line, takeover-loan, pay-tax, repay-bond, withdraw-bond, held-bond, put-in | yes | |
 | `window/` tuning, pay, auto-credit, city, product | | yes |

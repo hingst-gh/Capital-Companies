@@ -333,6 +333,17 @@ describe('the first days', () => {
     s.founder!.welcomeUntil = s.tick; const later = P.sourceLines(serve(s, preview('sourceNow', {})), 0, false); expect(line(later, 'Extra for speed')).not.toContain('boost'); expect(text(later)).toContain('uses up Source Now');
     for (const t of [P.foundText(p), P.lackText(p)]) expect(t).not.toMatch(/NaN|undefined|!/);
   });
+  it('says "up to" before every figure of Source Now that is a limit', () => {
+    const s = E.cloneWorld(rich), real = serve(s, preview('sourceNow', {})), batch = { facility: 1, recipe: 'M17', units: 4_000, already: 0, quality: 50, cost: 100_00, unitCost: 25_00, upTo: false } as (typeof real.batches)[number];
+    const p = { ...real, upTo: true, goods: 90_00, freight: 10_00, premium: 5_00, total: 105_00, fullCost: 200_00, creditUsed: 20_00, debtAfter: (real.debt ?? 0) + 20_00, batches: [batch, { ...batch, quality: null, cost: null, unitCost: null, upTo: true }] }, items = P.sourceLines(p, 0, true); sound(items);
+    for (const [label, value] of [['Goods', '$90'], ['Freight', '$10'], ['Extra for speed', '$5'], ['In all', '$105'], ['the whole order would cost', '$200'], ['of that, from the credit line', '$20']]) expect(line(items, label), label).toBe(`up to ${value}`);
+    expect(line(items, 'Company cash')).toContain('at least '); expect(line(items, 'All debt')).toContain('up to ');
+    expect(P.sourceLabel(p)).toBe('BUY NOW · UP TO $105'); expect(P.foundText(p)).toContain('"up to" marks the most it can come to');
+    const [exact, limit] = P.startItems(p).map((x) => text([x])); expect(exact).not.toContain('up to'); expect(limit).toContain('up to 4'); expect(limit).not.toMatch(/Q|a unit|n\/a/);
+    expect(text(P.sourceLines({ ...p, upTo: false }, 0, true))).not.toMatch(/up to|at least/);
+    const pay = payOf({ cashShort: 500_00, creditAvailable: 900_00, canIssueBond: false }, null), choice = (limit: boolean): string => inside(createElement(PayChoice, { pay, agree: () => {}, rate: 0.06, limit }));
+    expect(choice(true)).toContain('Short up to $500 of cash.'); expect(choice(true)).toContain('Use up to $500 from the credit line'); expect(choice(true)).toContain('at least $400 left'); expect(choice(false)).not.toContain('up to');
+  });
   it('points out a building that makes nothing for want of machines', () => {
     const s = E.cloneWorld(rich), f = at(s, 'M17'); f.machines = []; f.machineWant = 0; const now = view(s); expect(withoutMachines(now).map((x) => x.id)).toContain(f.id);
     expect(inside(createElement(Ops, { v: now, start: 'SITES' }), state(now))).toContain('has no machines on order, so it makes nothing.');

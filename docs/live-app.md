@@ -426,6 +426,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   row of their own; all private ones are the last row, with `company: null`. While one or two private companies sold a product, its shares are in tenths for everybody, `units` and the private row's `avgPrice` are null and `rough` is true (`shares.ts`).
   Our own parts, listed or not, are in `me.about` (`mainCity`, `marketShare`, `marketShareBefore`, `unitShare`, and `rough`, the products in tenths): those and `boughtShare` are in tenths while exactly one other private company sold the product. In a world from before months were counted the shares are of what companies
   sold, until the first month counted in full; that month has `was` null.
+- **How the screens say it.** `partOf` and `movedPart` in `screens/Company.tsx` write every part of a market: "~60%" in tenths, "under 5%" for none of them, and a dash for the change when either month is in tenths.
+  The server marks only the last month as rough, so the page takes the month before for rounded when all its parts are whole tenths. The company page reads our own company from `me.about` (`aboutOf`). In Source Now
+  `upTo` puts "up to" before each limit (`upTo` in `physical.ts`) and "at least" before what is left. A lane without an `owner` reads "privately owned" and opens nothing.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.

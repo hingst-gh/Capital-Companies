@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { RECIPES } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { busyRealm } from '../scripts/busyRealm.ts';
+import { peopleAtPlay } from './manyPeople.ts';
 
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
 const saved = (file: string): GameState => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/saves/${file}`, import.meta.url))).toString()) as GameState;
@@ -62,6 +64,26 @@ describe('the companies of a world', () => {
     expect(E.nameOf(s)).toBe('Hill & Sons');
     expect(E.nameOf(r)).toBe(r.name);
   });
+});
+
+describe('a copy of a world', () => {
+  const freeze = (x: unknown): void => { if (typeof x === 'object' && x !== null && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } };
+  /** Nothing may write to the figures of a closed month any more: a write to something frozen throws. */
+  const freezeBooks = (s: GameState): void => { for (const c of E.companiesOf(s)) for (const h of c.history) Object.values(h).forEach(freeze); };
+  const text = (s: GameState): string => JSON.stringify(E.packState(s));
+  it('is the same to the byte, and nothing done to it reaches the world', () => {
+    const { s } = peopleAtPlay(60), before = text(s), copy = E.cloneWorld(s);
+    expect(text(copy)).toBe(before);
+    for (const c of E.humansOf(s)) expect(E.keyOf(E.cloneWorld(c))).toBe(E.keyOf(c));
+    E.advance(copy, 12);
+    expect(text(copy)).not.toBe(before);
+    expect(text(s)).toBe(before);
+  });
+  it('can share the books of closed months, because the game never changes them', () => {
+    let weeks = 0;
+    expect(() => { peopleAtPlay(200, freezeBooks); busyRealm(180, (s) => { weeks++; freezeBooks(s); }); }).not.toThrow();
+    expect(weeks).toBe(180);
+  }, 120_000);
 });
 
 describe('ids', () => {

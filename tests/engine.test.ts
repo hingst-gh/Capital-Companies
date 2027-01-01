@@ -15,7 +15,7 @@ import { isStore, merchOf, priceCurveOf, willingAt } from '../src/data/retail.ts
 import { holdingsOf, keyOf, qualityMult } from '../src/engine/index.ts';
 import { LAND, landRef } from '../src/data/land.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { adminRateAt, goodMarginQuote, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, setStockAuto, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
+import { shelfRef, storeThroughput, adminRateAt, goodMarginQuote, storeOutlook, inputOffers, setBuyLimit, buyLimitOf, offerPasses, parTargets, parWeeksOf, setParWeeks, setStockAuto, weeklyNeeds, laborValueAt, complexity, policyOf, setStockWeeks, parcelCostPerUnit, freightPerUnit, householdDemand, householdSpending, livingCosts, refreshEconomy, sellDepth, sellableIn, sellsLocally } from '../src/engine/index.ts';
 import { setMachineLimits, setReplaceBelow, replaceMachines, tradeInValue, importUnitPrice, machineQuote, machineHoursFactor, machineHours, marketValue, creditLimit, exchangeQuality, naturalQuality, machineHoursCap, workingMachines, sellMachine, machineResaleValue, setSaas, unitsPerMachine, valueOf, setMachineWant, poolMachines, equipmentQuote, estimate as estimateOf, nextBuildCost as shellPrice, machineCount, machineLifeHours, machineQuality, normalMachines, weeklyWear, automate, automationCost, capacityOf, configure, headcount, hoursPerUnit, maxWeeklyHours, floorAreaM2, maxEmployees, normalCrew, siteResult, staffOutputFactor, weeklyHours, weeklyWages } from '../src/engine/index.ts';
 
 function checkInvariants(s: GameState): void {
@@ -1256,6 +1256,38 @@ describe('retail stores', () => {
     expect(shelfUnitPrice({ ...bare, inv: { ...bare.inv, [g]: { qty: 1000, cost, quality: o.quality } } }, g)).toBe(Math.round(cost));
     // With imports off too it can be had from nobody.
     expect(goodMarginQuote({ ...bare, policy: { ...bare.policy, [g]: { ...policyOf(s, g), allowImport: false } } }, g, 0)).toBeNull();
+  }, 120_000);
+
+  it('previews a store by what shoppers would leave it, also where the stores that stand are full', () => {
+    const s = newWorld(1), stores = () => s.rivals!.flatMap((c) => c.facilities.filter((f) => f.recipe === 'C5' && f.city === 2));
+    advance(s, 96);
+    const look = (x: GameState = s) => estimateOf(x, 'C5', 1, 100, true, 0, 2);
+    // Two companies have full stores here. The one that was built filled 65% of its shelves in its second year and earned nothing.
+    for (const f of stores()) expect(f.lastUtil).toBeGreaterThan(0.97);
+    const full = look(), after = JSON.stringify(s);
+    expect(full.roic).toBeLessThan(0.05); expect(full.roic).toBeGreaterThan(-0.06);
+    expect(full.demandLimited).toBe(true);
+    // Looking sells nothing: nobody's stock, cash or custom has moved.
+    expect(look({ ...s })).toEqual(full); expect(JSON.stringify(s)).toBe(after);
+    // How busy the others were last week makes no step in it: what they can sell counts, and who shops there.
+    for (const f of stores()) f.lastUtil = 0.9;
+    expect(look({ ...s }).roic).toBeCloseTo(full.roic, 9);
+  }, 120_000);
+
+  it('splits the shelf in a store\'s preview as shoppers do, and fills less of it the more space there is', () => {
+    const s = newWorld(3), store = 'C5' as const, goods = merchOf(store);
+    advance(s, 60);
+    const open = tunedRecipes()[store].capacityMilli, kept = (w: number[]) => goods.reduce((a, g, i) => a + (goodMarginQuote(s, g, 0)! / shelfRef(g)) * w[i], 0) * storeThroughput(store);
+    const sold = goods.map((g) => companiesOf(s).reduce((a, c) => a + (c.lastLocal?.[`m:${store}:${g}`] ?? 0), 0) * shelfRef(g)), all = sold.reduce((a, n) => a + n, 0);
+    // Most of the space goes to one good.
+    expect(Math.max(...sold) / all).toBeGreaterThan(0.6);
+    const real = kept(sold.map((n) => n / all)), even = kept(goods.map(() => 1 / goods.length)), one = storeOutlook(s, store, 0, open, 1, 60);
+    expect(Math.abs(one.kept / real - 1)).toBeLessThan(0.03);
+    expect(Math.abs(one.kept - real)).toBeLessThan(Math.abs(even - real));
+    let last = Infinity;
+    for (const size of [1, 2, 4, 8]) { const o = storeOutlook(s, store, 2, open * size, 1, 60); expect(o.sold).toBeLessThan(last); expect(o.sold).toBeGreaterThan(0); last = o.sold; }
+    // A busier street brings more shoppers in.
+    expect(storeOutlook(s, store, 0, open, 1.2, 60).sold).toBeGreaterThan(one.sold);
   }, 120_000);
 
   it('makes selling direct dearer for a maker than a store\'s margin, so stores carry most goods', () => {

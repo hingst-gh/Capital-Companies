@@ -202,6 +202,9 @@ export function setEquipQuote(fn: typeof equipQuote): void { equipQuote = fn; }
 /** Set by the tick module: what a player's store keeps on a unit of shelf space sold, from today's shelf prices and the goods on offer. */
 let storeMargin: ((s: GameState, store: ProductId, city: number) => number | null) | null = null;
 export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn; }
+/** Set by the tick module: how much of a store's shelf space would sell in a city, and what a player's store keeps on a unit of it, by what shoppers there spend and who else sells to them. */
+let storeOutlook: ((s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean) => { sold: number; kept: number }) | null = null;
+export function setStoreOutlook(fn: typeof storeOutlook): void { storeOutlook = fn; }
 /** Set by the tick module, which loads after this one and the rivals: what a computer-run company would ask for a good nobody makes yet, were it to open in a city today, or null with none in the realm. */
 let entrantQuote: ((s: GameState, id: ProductId, city: number) => number | null) | null = null;
 export function setEntrantQuote(fn: typeof entrantQuote): void { entrantQuote = fn; }
@@ -608,8 +611,10 @@ export function naturalQuality(recipe: ProductId): number {
 }
 /** What a computer-run maker's quality is worth over the going price, which is for standard quality. Same rule as `costPrice` in the rivals module. */
 export function makerMult(id: ProductId): number {
-  return RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, Math.max(0, naturalQuality(id) - rivalQualityGap(id)));
+  return RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, makerQuality(id));
 }
+/** The quality a computer-run maker's goods come out at. */
+export const makerQuality = (id: ProductId): number => Math.max(0, naturalQuality(id) - rivalQualityGap(id));
 export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
   // Shoppers passing by. It only counts where trade, not the building, is the limit.
@@ -639,22 +644,19 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const spare = idleService(s, recipe, city);
     if (spare > 0) { units = Math.max(0, units - spare / 1000); demandLimited = true; }
   }
-  if (isStore(recipe) && !s.ai) {
-    // A store sells only what the city's shoppers buy. Where the stores of this kind already there have shelf space
-    // going unused, one more shares the same trade: it can expect their sales spread over all the space, its own included.
-    // A realm's first weeks have no sales to go by, so nothing is assumed then.
-    let space = 0, sold = 0;
-    for (const c of runningOf(worldOf(s))) for (const f of c.facilities) {
-      if (f.recipe !== recipe || (f.city ?? 0) !== city || f.buildTicksLeft > 0 || f.paused) continue;
-      const k = (capacityOf(f, s.tick + 1) * countOf(f)) / 1000;
-      space += k; sold += k * (s.tick >= 4 ? Math.min(1, f.lastUtil ?? 0) : 0.95);
-    }
-    if (space > 0 && sold < space * 0.97) { units = Math.min(units, (units * sold * traffic) / (space + (extraSite ? units : 0))); demandLimited = true; }
+  // A store sells only what the city's shoppers buy, and they have other stores to go to.
+  const outlook = isStore(recipe) && !s.ai && s.tick >= 4 ? storeOutlook?.(s, recipe, city, Math.round(units * 1000), traffic, quality, extraSite) ?? null : null;
+  if (outlook) { units *= outlook.sold; demandLimited = outlook.sold < 0.97; }
+  else if (isStore(recipe) && !s.ai) {
+    // A realm's first weeks have no sales to go by. The stores already there are taken to sell 95% of their space, and one more shares that trade.
+    let space = 0;
+    for (const c of runningOf(worldOf(s))) for (const f of c.facilities) if (f.recipe === recipe && (f.city ?? 0) === city && f.buildTicksLeft === 0 && !f.paused) space += (capacityOf(f, s.tick + 1) * countOf(f)) / 1000;
+    if (space > 0) { units = Math.min(units, (units * space * 0.95 * traffic) / (space + (extraSite ? units : 0))); demandLimited = true; }
   }
   // A player's store keeps the going shelf price less what the goods cost delivered. The city's figure for the store type is
   // what all its stores kept, computer-run ones on their thinner markup included, and a store's own quality draws shoppers
   // but adds nothing to the price of the goods, so neither is a guide to it.
-  const kept = isStore(recipe) && !s.ai ? storeMargin?.(s, recipe, city) ?? null : null;
+  const kept = outlook ? outlook.kept : isStore(recipe) && !s.ai ? storeMargin?.(s, recipe, city) ?? null : null;
   const flat = t.def.qualityModel === 'QUALITYLESS_CAPACITY';
   // A good nobody else makes sells at a premium over a going price that is itself only the catalog's. Both end when a computer-run
   // company enters and prices from its cost, long before the building has paid for itself. So the figures for a new site are at the

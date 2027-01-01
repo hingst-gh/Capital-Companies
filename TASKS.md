@@ -617,4 +617,5 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Starting targets are four weeks of a new building's expected sales (`K.stockStartWeeks`), with the suggestion's own ratio between the two numbers; equal to the shelf stock the build window counts, and checked against a newcomer's cash. Weeks before a building has worked are not on record, so nothing is suggested from them
 - [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [x] The build preview of a store judges it over the years: a good its makers are out of this week is priced as bought from them, and one that could only be sold at a loss counts for nothing, as stores never sell below cost (`goodMarginQuote`). Preview only, play is unchanged
+- [x] Store preview: a new store's shelf mix and fill come from the week's own shopping rule with one more store in the city, computer-run stores resized to their custom; the "full stores" cliff is gone (error against year 2: 5.1 to 2.3 points, 1.5 from week 36)
 - [ ] Owner to decide who gets automatic stocking

@@ -1,5 +1,5 @@
 /**
- * What the notice of a frozen company shows. The server freezes the company of a player who stays away, and only POST /rejoin ends that.
+ * A frozen company: how things stand with it, and what its notice shows. The server freezes the company of a player who stays away, and POST /rejoin ends that.
  * No React and no browser here. Every part of the answer counts only if it is there, so that an older server's shorter one works too.
  */
 import { timeText } from './clock.ts';
@@ -10,11 +10,33 @@ const object = (x: unknown): Loose => (typeof x === 'object' && x !== null ? (x 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null), text = (x: unknown): string | null => (typeof x === 'string' && x ? x : null);
 const list = (x: unknown): Loose[] => (Array.isArray(x) ? x.map(object) : []);
 
+/**
+ * How things stand with a freeze. Every screen asks this, and nothing else decides it.
+ * - `none`: the company runs.
+ * - `old`: it is frozen, and the server tells no details of it. Such a server has no POST /rejoin and resumes the company by itself once its player is back.
+ * - `frozen`: it stays frozen until the player rejoins.
+ * - `rejoining`: the player has, and it resumes with the next published week.
+ */
+export type FreezeMode = 'none' | 'old' | 'frozen' | 'rejoining';
+const DETAILS = ['frozenSinceWeek', 'findsReleased', 'debtsReplaced', 'govLoan', 'paidWhileAway', 'holdingsSold'];
+/** The details stand in `frozen`, or beside it. */
+const freezeIn = (c: Loose): Loose => ({ ...c, ...object(c.frozen) });
+/** From `company` of the view. */
+export function freezeMode(company: unknown): FreezeMode {
+  const c = object(company), f = freezeIn(c);
+  return !c.frozen ? 'none' : f.rejoining ? 'rejoining' : DETAILS.some((k) => f[k] !== undefined && f[k] !== null) ? 'frozen' : 'old';
+}
+/** Why a frozen company takes no orders. `FROZEN` also stands for the server's refusal with the code `frozen`. */
+export const FROZEN = 'Your company is frozen. Rejoin the world to place orders.', FROZEN_OLD = 'Your company is frozen. It resumes when this week resolves.';
+/** Why nothing can be ordered because of a freeze, or null. */
+export function freezeBlock(company: unknown): string | null { const mode = freezeMode(company); return mode === 'old' ? FROZEN_OLD : mode === 'frozen' ? FROZEN : null; }
+
 /** `resumesAt` is null when the server cannot say. */
 export interface Rejoining { resumesAt: string | null }
 export interface Sold { kind: string; name: string; units: number | null; price: number | null; proceeds: number }
 export interface Sale { total: number; items: Sold[] }
 export interface Frozen {
+  mode: Exclude<FreezeMode, 'none'>;
   /** Set once the player has pressed the button. */ rejoining: Rejoining | null;
   sinceWeek: number | null; finds: number;
   debts: { total: number; items: { kind: string; amount: number; rate: number | null }[] };
@@ -26,13 +48,13 @@ const saleOf = (x: unknown): Sale => { const s = object(x); return { total: num(
 /** From `POST /rejoin`. It took the request, so the company is on its way back whatever else it says. */
 export const rejoinAnswer = (x: unknown): Rejoining => ({ resumesAt: text(object(x).resumesAt) });
 
-/** From `company` of the view, or null when the company is not frozen. The details stand in `frozen`, or beside it. */
+/** From `company` of the view, or null when the company is not frozen. */
 export function readFrozen(company: unknown): Frozen | null {
-  const c = object(company);
-  if (!c.frozen) return null;
-  const f = { ...c, ...object(c.frozen) }, debts = object(f.debtsReplaced), paid = object(f.paidWhileAway), loan = object(f.govLoan), sold = object(f.holdingsSold), balance = num(loan.balance);
+  const mode = freezeMode(company);
+  if (mode === 'none') return null;
+  const f = freezeIn(object(company)), debts = object(f.debtsReplaced), paid = object(f.paidWhileAway), loan = object(f.govLoan), sold = object(f.holdingsSold), balance = num(loan.balance);
   return {
-    rejoining: f.rejoining ? rejoinAnswer(f.rejoining) : null, sinceWeek: num(f.frozenSinceWeek), finds: num(f.findsReleased) ?? 0,
+    mode, rejoining: f.rejoining ? rejoinAnswer(f.rejoining) : null, sinceWeek: num(f.frozenSinceWeek), finds: num(f.findsReleased) ?? 0,
     debts: { total: num(debts.total) ?? 0, items: list(debts.items).map((d) => ({ kind: text(d.kind) ?? '', amount: num(d.amount) ?? 0, rate: num(d.rate) })) },
     paid: { total: num(paid.total) ?? 0, split: Object.entries(paid).filter((e): e is [string, number] => e[0] !== 'total' && (num(e[1]) ?? 0) > 0) },
     loan: balance ? { balance, rate: num(loan.rate), firstWeek: num(loan.firstPaymentWeek), weekly: num(loan.weeklyPayment) } : null,
@@ -80,6 +102,7 @@ const when = (f: Frozen, now: number): string => { const ms = left(f, now); retu
 /** The sentence under "Your company stands still." `now` is the server's time. */
 export const frozenIntro = (f: Frozen, now: number): string => f.rejoining ? `You are back. It resumes when this week is published${when(f, now)}.` : 'You were away for a long time. Nothing ran while it was frozen, and nothing can be ordered until you rejoin.';
 export const frozenBanner = (f: Frozen, now: number): string => {
+  if (f.mode === 'old') return FROZEN_OLD;
   if (!f.rejoining) return 'Your company is frozen.';
   const ms = left(f, now);
   return `Resuming ${ms !== null && ms > 0 ? `in ${timeText(ms)}` : 'when this week is published'}. Orders you place now apply then.`;

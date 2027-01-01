@@ -487,7 +487,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [x] Plain settings: prices, staffing, machines, soil, stock and buying limits, marketing and the credit for automations, each with the value in force beside the one that waits (`src/live/setting.ts`, `src/live/controls.tsx`, `tests/liveSettings.test.ts`)
 - [x] Naming a company and joining, the wait while a week is resolved, and the notice of a frozen company with REJOIN THE WORLD (`src/live/door/Join.tsx`, `src/live/door/SettingUp.tsx`, `src/live/Frozen.tsx`, `tests/liveJoin.test.ts`)
-- [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers
+- [ ] For these, from the server: the start money in `GET /info`, the waiting answer of `POST /join`, `POST /rejoin` and the details of a freeze; then check them in the browser without faked answers. Until a freeze comes with its details, the page shows one line on the Brief and no button (`freezeMode` in `src/live/frozen.ts`)
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [ ] Preview windows for building, upgrades, land, surveys and freight, on the same window; paying taxes in FIN > TAX
 - [ ] What the previews still lack: the list in `docs/live-app.md`

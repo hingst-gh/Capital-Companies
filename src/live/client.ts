@@ -1,6 +1,7 @@
 /** The one way to the server. Every other file asks this one, and gets plain answers or a `LiveError` with a sentence for the player. */
 import { timeText } from './clock.ts';
 import { timeOfDay } from './format.ts';
+import { FROZEN } from './frozen.ts';
 import type { Account, Args, Catalog, Claimed, Clock, CompanyStatements, ErrorCode, Me, Order, Sent } from './types.ts';
 
 export class LiveError extends Error {
@@ -58,8 +59,6 @@ export interface Client {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 15_000;
 const DOWN = 'The game does not answer right now.';
-/** Why a frozen company takes no orders: only the player's own decision to rejoin ends a freeze. */
-export const FROZEN = 'Your company is frozen. Rejoin the world to place orders.';
 /** The server's words as a sentence. */
 export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
 

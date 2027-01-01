@@ -8,9 +8,9 @@ import type { ReactNode } from 'react';
 import { sayError, sentence } from './client.ts';
 import type { Item } from './consequences.ts';
 import { count, pct, shares, usd } from './format.ts';
+import { freezeMode } from './frozen.ts';
 import { NOTHING, createAsker, gateOf, payOf, sentText } from './preview.ts';
 import type { Answer, Ask, Funds, Gate, Pay, Wanted } from './preview.ts';
-import { freezeOf } from './setting.ts';
 import type { LiveState } from './store.ts';
 import type { Args, OrderArgs, OrderName, Sent } from './types.ts';
 import { Chev, CloseButton, Ln, Note, Setting, To } from './ui.tsx';
@@ -118,7 +118,7 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);
-    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, freezeOf(acts!.s.view) !== null)); if (here.current) { onClose(); done?.(); } } catch (e) {
+    try { const r = await acts!.send(order.name, order.args as Args, week); acts!.tell(sentText(r, week, freezeMode(acts!.s.view?.me.company) === 'rejoining')); if (here.current) { onClose(); done?.(); } } catch (e) {
       const text = `Not sent. ${sayError(e)}`;
       if (here.current) { setBusy(false); setFailed(text); } else acts?.tell(text);
     }

@@ -1,12 +1,16 @@
 /** Founding a company, waiting for it, and coming back to a frozen one, without a browser. */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LiveError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
 import { joiningOf, joinPoll, joinRefusal, NAME_HINT, nameProblem, startFacts, stepAt, STEP_MS, STEPS, waitingIn } from '../src/live/door/join.ts';
 import { setExact } from '../src/live/format.ts';
-import { frozenBanner, frozenIntro, frozenRows, readFrozen, rejoinAnswer, soldNote } from '../src/live/frozen.ts';
+import { FrozenBanner, useFrozen } from '../src/live/Frozen.tsx';
+import { freezeBlock, freezeMode, frozenBanner, frozenIntro, frozenRows, readFrozen, rejoinAnswer, soldNote } from '../src/live/frozen.ts';
 import { createStore } from '../src/live/store.ts';
-import type { Clock } from '../src/live/types.ts';
+import type { LiveState } from '../src/live/store.ts';
+import type { Clock, PlayerView } from '../src/live/types.ts';
 import { companyNameRefusal } from '../src/engine/state.ts';
 
 const T = Date.parse('2030-01-01T06:00:00Z'), at = (ms: number): string => new Date(T + ms).toISOString(), M = 60_000, H = 60 * M;
@@ -134,6 +138,24 @@ describe('a frozen company', () => {
     expect(readFrozen({ frozen: true, ...FULL })).toEqual(readFrozen({ frozen: FULL }));
     expect(readFrozen({ frozen: true })).toMatchObject({ rejoining: null, sinceWeek: null, loan: null });
   });
+  it('is one of four things, and a server without details and without a way back is the old kind', () => {
+    const resumesAt = at(0);
+    for (const c of [null, undefined, {}, { frozen: null }, { frozen: false, frozenSinceWeek: 3, rejoining: { resumesAt } }]) expect(freezeMode(c)).toBe('none');
+    for (const c of [{ frozen: { wakesInWeek: 105 } }, { frozen: true }, { frozen: true, rejoining: null }, { frozen: { frozenSinceWeek: null } }]) expect(freezeMode(c)).toBe('old');
+    for (const c of [{ frozen: FULL }, { frozen: true, ...FULL }, { frozen: true, frozenSinceWeek: 102, rejoining: null }, { frozen: { wakesInWeek: 105, findsReleased: 0 } }]) expect(freezeMode(c)).toBe('frozen');
+    for (const c of [{ frozen: true, rejoining: { resumesAt } }, { frozen: FULL, rejoining: { resumesAt: null } }, { frozen: { ...FULL, rejoining: { resumesAt } } }]) expect(freezeMode(c)).toBe('rejoining');
+    expect([{}, { frozen: true }, { frozen: FULL }, { frozen: FULL, rejoining: { resumesAt } }].map(freezeBlock)).toEqual([null, 'Your company is frozen. It resumes when this week resolves.', 'Your company is frozen. Rejoin the world to place orders.', null]);
+  });
+  it('opens the notice only where the player can rejoin, and otherwise says in one line on the Brief when it resumes', () => {
+    const s = { offset: 0 } as LiveState, drawn = (company: object): string => {
+      const Probe = () => { const f = useFrozen({ me: { company: { id: 'c1', ...company } } } as unknown as PlayerView); return f && createElement('div', { 'data-open': f.open }, createElement(FrozenBanner, { s, facts: f.facts, open: () => {} })); };
+      return renderToStaticMarkup(createElement(Probe));
+    };
+    expect(drawn({ frozen: null })).toBe('');
+    expect(drawn({ frozen: { wakesInWeek: 105 } })).toBe('<div data-open="false"><div class="banner frozen-line"><span>Your company is frozen. It resumes when this week resolves.</span></div></div>');
+    expect(drawn({ frozen: FULL })).toMatch(/^<div data-open="true">.*Your company is frozen\.<\/span><button[^>]*>REJOIN</);
+    const back = drawn({ frozen: FULL, rejoining: { resumesAt: null } }); expect(back).toContain('Resuming when this week is published.'); expect(back).not.toContain('REJOIN');
+  });
   it('shows every row there is something to say about', () => {
     const rows = frozenRows(readFrozen({ frozen: true, ...FULL })!, 105, CASH);
     expect(rows.map((r) => [r.id, r.value])).toEqual([['frozen', '3 weeks ago'], ['finds', '2'], ['debts', '$498,000'], ['loan', '$498,000'], ['interest', '$0'], ['paid', '$1,500'], ['sold', '$103,600'], ['cash', '$516,200']]);
@@ -156,7 +178,7 @@ describe('a frozen company', () => {
     expect([soldNote(share), soldNote(bond)]).toEqual(['1,200 shares at $24.60', 'bonds']);
   });
   it('asks to rejoin first, and then says when it goes on', () => {
-    const now = T - 2 * H - 14 * M, away = readFrozen({ frozen: true, rejoining: null })!, back = (resumesAt: string | null) => readFrozen({ frozen: true, rejoining: { resumesAt } })!;
+    const now = T - 2 * H - 14 * M, away = readFrozen({ frozen: true, frozenSinceWeek: 102, rejoining: null })!, back = (resumesAt: string | null) => readFrozen({ frozen: true, rejoining: { resumesAt } })!;
     expect(frozenIntro(away, now)).toBe('You were away for a long time. Nothing ran while it was frozen, and nothing can be ordered until you rejoin.');
     expect(frozenBanner(away, now)).toBe('Your company is frozen.');
     expect(frozenIntro(back(at(0)), now)).toBe('You are back. It resumes when this week is published, in 2 h 14 m.');

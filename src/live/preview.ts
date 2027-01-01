@@ -3,10 +3,11 @@
  * (`preview` or `effect`), `createAsker` asks after the last tap, throws away answers to earlier questions and keeps the ones it has, and `gateOf`
  * says whether and from when an order counts. Nothing here or in the windows works out a consequence: what the server leaves out is not shown. No React here.
  */
-import { FROZEN, LiveError, passing, sayError, sentence } from './client.ts';
+import { LiveError, passing, sayError, sentence } from './client.ts';
 import { stageOf } from './clock.ts';
 import { timeOfDay } from './format.ts';
-import { freezeOf, fromWeek, resumeNote } from './setting.ts';
+import { freezeBlock } from './frozen.ts';
+import { fromWeek, resumeNote } from './setting.ts';
 import type { LiveState } from './store.ts';
 import type { Args, OrderArgs, OrderEffect, OrderName, PreviewArgs, PreviewName, PreviewResults, Sent } from './types.ts';
 
@@ -110,8 +111,8 @@ export interface Gate { block: string | null; note: string }
 export function gateOf(s: LiveState | null, now: number, atOnce: boolean): Gate {
   if (!s?.clock || !s.view) return { block: 'Waiting for the game.', note: '' };
   const { week, resolvesAt } = s.clock, stage = stageOf(s.clock, now + s.offset), shut = (block: string): Gate => ({ block, note: '' });
-  const freeze = freezeOf(s.view), back = resumeNote(s, now);
-  if (freeze && !freeze.resumes) return shut(FROZEN);
+  const frozen = freezeBlock(s.view.me.company), back = resumeNote(s, now);
+  if (frozen) return shut(frozen);
   if (atOnce) {
     if (stage === 'held') return shut('Trading is paused while a problem with the game is fixed.');
     if (stage === 'closed') return shut(`Trading is paused while the week is resolved. It goes on shortly after ${timeOfDay(Date.parse(resolvesAt!) - s.offset, now)}.`);

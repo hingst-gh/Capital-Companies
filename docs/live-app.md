@@ -79,14 +79,21 @@ The start money is `start: { ownCash, forCourses }` of `GET /info`, in cents. **
 `{ joining: { name, opensAt } }` without a view. The store is then in the phase `joining` and asks every 3 seconds, after a minute every 10. The
 four steps are for show: the last stays until the company is there. If `/me` says `no_company` again, the form returns with the name and a sentence.
 
-**A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). The notice stands in place of the Brief while `company.frozen` is set.
+**A frozen company** (`Frozen.tsx`, its rows and words in `frozen.ts`). `freezeMode` in `frozen.ts` says how things stand, and every screen asks it:
+
+- `old`: `company.frozen` is set, but without any of the details below. That is today's server: it has no `/rejoin` and resumes the company with the next week
+  once its player was seen. There is no notice and no button, only a line on the Brief: "Your company is frozen. It resumes when this week resolves."
+- `frozen`: at least one detail is there. The server has to send the details and `/rejoin` in the same release, as the details bring up the button.
+- `rejoining`: the player has pressed it.
+
+In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
 session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details are read from
 `company.frozen` or from beside it: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold`. A row without data is
 left out.
 
 `tests/liveJoin.test.ts` covers all of it. **Waiting on the server:** the waiting answer, `/rejoin` and the details of a freeze. Until then a
-join during that time is refused with the server's sentence, and the rejoin button says that there is nothing there.
+join during that time is refused with the server's sentence, and a freeze is of the `old` kind.
 
 ## What the owner sets up for sign-in
 
@@ -179,9 +186,9 @@ A plain setting is one value on something the company owns, changed without a wi
 - **Limits** come from the view or the catalog. Where neither has one, the server decides. When it holds a value to its own limit without refusing, the
   control shows what it became and says so.
 - **When settings are off:** while the week resolves, while the game is held and while the company is frozen, with one line that says why. During the first two
-  the server would take orders; off is the page's choice there. A frozen company's orders are refused by the server (code `frozen`), so the page says "Your
-  company is frozen. Rejoin the world to place orders." Once the player has rejoined (`company.rejoining`, still `frozen`), everything is on again with a line
-  that says when the company resumes. `freezeOf` and `resumeNote` in `setting.ts` read this, and do without the field when a server does not send it. Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
+  the server would take orders; off is the page's choice there. For a frozen company the reason is "Your
+  company is frozen. Rejoin the world to place orders.", also when the server refuses an order with the code `frozen`; in the `old` mode it is the line of the Brief.
+  Once the player has rejoined, everything is on again with a line that says when the company resumes (`freezeBlock` in `frozen.ts`, `resumeNote` in `setting.ts`). Between the cutoff and the end of the week they stay on, with a line that changes count from the week after.
 - `store.ts` has `fresh`: the view and the orders are from the same moment. It is false from when something is sent until the next answer.
 
 To add one: a line in `SETTINGS`, its control on the screen, and a case in `CASES` of `tests/liveSettings.test.ts`, which every setting runs through.
@@ -249,4 +256,4 @@ What the sandbox shows and the live app cannot, as neither the view nor the cata
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
 3. A plain setting goes through `SETTINGS` (see above). Anything with consequences gets a window (see above). Both send a name from `src/server/orders/registry.ts`. The view that follows has the order carried
    out already, and `refused` says if it would fail. Give it its words in `orders.ts`; a test fails when an order has none.
-4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts`.
+4. Run `npm run typecheck`, `npm run build:live` and `npx vitest run tests/live.test.ts tests/liveDoor.test.ts tests/liveJoin.test.ts tests/liveBundle.test.ts tests/liveSettings.test.ts tests/liveWindows.test.ts`.

@@ -12,6 +12,7 @@ import { Changing } from './controls.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { FrozenBanner, FrozenNotice, useFrozen } from './Frozen.tsx';
+import { freezeMode } from './frozen.ts';
 import { Orders } from './Orders.tsx';
 import { WithCompany } from './screens/Company.tsx';
 import { Fin } from './screens/Fin.tsx';
@@ -55,7 +56,7 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   useEffect(() => { if (!said.text) return; const t = setTimeout(() => sayToast({ text: '' }), 4500); return () => clearTimeout(t); }, [said]);
 
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
-  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(sentText(r, s.clock!.week)); };
+  const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(sentText(r, s.clock!.week, freezeMode(v?.me.company) === 'rejoining')); };
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); } };
 
   const frozen = useFrozen(v), notice = frozen?.open && tab === 'brief' ? frozen : null;

@@ -15,10 +15,10 @@ const KEY = 'capital-companies-live-frozen-seen';
 const seen = (): string | null => { try { return sessionStorage.getItem(KEY); } catch { return null; } };
 const see = (key: string | null): void => { try { if (key === null) sessionStorage.removeItem(KEY); else sessionStorage.setItem(KEY, key); } catch { /* storage may be unavailable */ } };
 
-/** The facts when the company is frozen, and whether the notice stands open: until it is closed once in a session, and again when asked for. */
+/** The facts when the company is frozen, and whether the notice stands open: until it is closed once in a session, and again when asked for. Never where there is no way to rejoin. */
 export function useFrozen(v: PlayerView | null): { facts: Facts; open: boolean; setOpen: (open: boolean) => void } | null {
   const facts = readFrozen(v?.me.company), key = facts && `${v!.me.company.id}:${facts.sinceWeek ?? ''}`, [closed, setClosed] = useState(seen);
-  return facts && { facts, open: closed !== key, setOpen: (open) => { const now = open ? null : key; see(now); setClosed(now); } };
+  return facts && { facts, open: facts.mode !== 'old' && closed !== key, setOpen: (open) => { const now = open ? null : key; see(now); setClosed(now); } };
 }
 
 export function FrozenNotice({ v, s, store, facts, close }: { v: PlayerView; s: LiveState; store: Store; facts: Facts; close: () => void }) {
@@ -60,5 +60,5 @@ function Sales({ title, sale }: { title: string; sale: Sale }) {
 /** Above the Brief, until the company goes on. */
 export function FrozenBanner({ s, facts, open }: { s: LiveState; facts: Facts; open: () => void }) {
   const now = useNow() + s.offset;
-  return <div className="banner frozen-line"><span>{frozenBanner(facts, now)}</span>{!facts.rejoining && <button className="btn pri" onClick={open}>REJOIN</button>}</div>;
+  return <div className="banner frozen-line"><span>{frozenBanner(facts, now)}</span>{facts.mode === 'frozen' && <button className="btn pri" onClick={open}>REJOIN</button>}</div>;
 }

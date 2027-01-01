@@ -128,9 +128,10 @@ describe('when an order counts', () => {
     expect(gateOf(null, T, true).block).toBe('Waiting for the game.');
   });
   it('takes no order from a frozen company until its player has asked to come back', () => {
-    const at = (rejoining?: object): LiveState => { const s = state(); return { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true, ...(rejoining ? { rejoining } : {}) } } } as unknown as PlayerView }; };
+    const at = (rejoining?: object, details: object = {}): LiveState => { const s = state(); return { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true, ...details, ...(rejoining ? { rejoining } : {}) } } } as unknown as PlayerView }; };
     for (const atOnce of [true, false]) {
-      expect(gateOf(at(), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. Rejoin the world to place orders.', note: '' });
+      expect(gateOf(at(), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. It resumes when this week resolves.', note: '' });
+      expect(gateOf(at(undefined, { frozenSinceWeek: 3 }), T - 3 * HOUR, atOnce)).toEqual({ block: 'Your company is frozen. Rejoin the world to place orders.', note: '' });
       expect(gateOf(at({ resumesAt: new Date(T).toISOString() }), T - 3 * HOUR, atOnce)).toEqual({ block: null, note: expect.stringMatching(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/) });
       expect(gateOf(at({}), T - 3 * HOUR, atOnce).note).toBe('Your company is on its way back. What you order applies when it resumes.');
     }
@@ -273,7 +274,8 @@ describe('the window', () => {
   });
   it('still lists the consequences for a frozen company, with the button off', () => {
     const s = state({ ordersCloseAt: new Date(Date.now() + HOUR).toISOString(), resolvesAt: new Date(Date.now() + 2 * HOUR).toISOString() }), ice = { ...s, view: { ...v, me: { ...v.me, company: { ...v.me.company, frozen: true } } } as unknown as PlayerView };
-    const html = shown({ children: createElement(Items, { items: [{ label: 'You get', value: '$5' }] }) }, ice); expect(html).toContain('You get'); expect(html).toContain('Rejoin the world to place orders.'); expect(confirmOf(html)).toContain('disabled');
+    const told = { ...ice, view: { ...ice.view, me: { ...ice.view.me, company: { ...ice.view.me.company, frozenSinceWeek: 3 } } } as unknown as PlayerView };
+    for (const [now, why] of [[ice, 'It resumes when this week resolves.'], [told, 'Rejoin the world to place orders.']] as const) { const html = shown({ children: createElement(Items, { items: [{ label: 'You get', value: '$5' }] }) }, now); expect(html).toContain('You get'); expect(html).toContain(why); expect(confirmOf(html)).toContain('disabled'); }
   });
   it('asks for leave to borrow what cash does not cover', () => {
     const f = { cashShort: 500_00, creditAvailable: 800_00, canIssueBond: true }, pay = (agreed: number | null, funds = f) => ({ pay: payOf(funds, agreed), agree: () => {}, rate: 0.06 });

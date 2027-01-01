@@ -8,7 +8,7 @@ import type { GameState } from '../src/engine/index.ts';
 import { setCatalog } from '../src/live/catalog.ts';
 import { LiveError } from '../src/live/client.ts';
 import type { Client } from '../src/live/client.ts';
-import { Changing } from '../src/live/controls.tsx';
+import { Changing, SettingsNote } from '../src/live/controls.tsx';
 import { hasPhrase, resultText } from '../src/live/orders.ts';
 import { Funding } from '../src/live/screens/Funding.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
@@ -214,13 +214,17 @@ describe('changing a setting', () => {
       g.settings.set(staff, base - 10); await g.pass(PAUSE_MS);
       expect([look().value, g.server.calls]).toEqual([base, []]);
     }
-    const h = await ready(), frozen = { rejoining: null as object | null }, me = h.g.client.me; h.g.server.world.frozen = true;
-    // The server is only learning to tell of the way back, so the answer is put in here.
-    h.g.client.me = async (had) => { const r = await me(had); if (r !== 'unchanged' && frozen.rejoining) Object.assign(r.view.me.company, { rejoining: frozen.rejoining }); return r; };
+    const h = await ready(), frozen = { details: null as object | null }, me = h.g.client.me; h.g.server.world.frozen = true;
+    // The server tells of no details and no way back yet, so those answers are put in here.
+    h.g.client.me = async (had) => { const r = await me(had); if (r !== 'unchanged' && frozen.details) Object.assign(r.view.me.company, frozen.details); return r; };
     h.g.server.week++; h.g.store.poke(); await settle();
-    expect(h.g.settings.blocked()).toBe('Your company is frozen. Rejoin the world to place orders.');
+    const note = (): string => renderToStaticMarkup(createElement(Changing, { value: h.g.settings }, createElement(SettingsNote)));
+    expect(h.g.settings.blocked()).toBe('Your company is frozen. It resumes when this week resolves.'); expect(note()).toContain('It resumes when this week resolves.');
     h.g.settings.set(h.staff, h.base - 10); await h.g.pass(PAUSE_MS); expect([h.look().value, h.g.server.calls]).toEqual([h.base, []]);
-    frozen.rejoining = { resumesAt: new Date(T).toISOString() }; h.g.server.week++; h.g.store.poke(); await settle();
+    frozen.details = { frozenSinceWeek: 1 }; h.g.server.week++; h.g.store.poke(); await settle();
+    expect(h.g.settings.blocked()).toBe('Your company is frozen. Rejoin the world to place orders.'); expect(note()).toContain('Rejoin the world to place orders.');
+    h.g.settings.set(h.staff, h.base - 10); await h.g.pass(PAUSE_MS); expect([h.look().value, h.g.server.calls]).toEqual([h.base, []]);
+    frozen.details = { rejoining: { resumesAt: new Date(T).toISOString() } }; h.g.server.week++; h.g.store.poke(); await settle();
     expect(h.g.settings.blocked()).toBeNull(); expect(h.g.settings.lateNote()).toMatch(/^Your company is on its way back\. What you order applies when it resumes, around .+\.$/);
     h.g.settings.set(h.staff, h.base - 10); await h.g.pass(PAUSE_MS); expect(h.look()).toMatchObject({ value: h.base - 10, state: 'waiting' });
   });

@@ -569,7 +569,7 @@ describe('staying away', () => {
       expect([view.tick + rows[0].next.weeks, rows[0].next.amount, rows[0].owed, rows[0].graceWeeks, rows[0].profitShare], say).toEqual([loan.firstPaymentWeek, loan.weeklyPayment, loan.balance, loan.graceWeeks, loan.profitShare]);
       expect([loan.firstPaymentWeek, loan.graceWeeks, loan.profitShare], say).toEqual([first, 4, 0.25]);
     };
-    const indebted = () => frozen((c) => { E.post(c.ledger, { cash: 100_000_00, revolver: -100_000_00 }, c.cf, 'financing'); });
+    const indebted = () => lent(100_000_00);
     const late = (n: number): void => { vi.setSystemTime(Date.parse(time(n)) - 5_000); };
     it('frozen', async () => { const { as } = await indebted(); await agree(as, 6); await tick(); await agree(as, 7); });
     it('frozen, after the cutoff', async () => { const { as } = await indebted(); late(2); await agree(as, 7); });
@@ -599,6 +599,10 @@ describe('staying away', () => {
       await rejoin(as);
       for (let n = 2; n <= 7; n++) await tick();
       expect((await company(companyId)).absenceLoan!.graceLeft).toBe(0); // the first loan is being paid back
+      // It has running costs again, so its cash stays and the loan is still there.
+      const { state: w, saved } = await loadWorld(db, 1), own = E.companyById(w, companyId)!, spent = Math.floor(own.ledger.cash / 2);
+      E.post(own.ledger, { wages: spent, cash: -spent }, own.cf, 'operating');
+      await saveWorld(db, w, saved);
       await left(as, AWAY_TICKS + 1, 7);
       expect((await tick()).absent.frozen).toEqual([companyId]);
       const c = await company(companyId), { rate } = c.absenceLoan!, owed = -c.ledger.absenceLoan;

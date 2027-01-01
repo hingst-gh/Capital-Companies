@@ -5,7 +5,7 @@
  */
 import { tunedRecipes } from '../data/balance.ts';
 import { K } from '../data/constants.ts';
-import { FEATURE_IDS, FEATURE_RULES, FEATURES } from '../data/features.ts';
+import { FEATURE_IDS, FEATURE_RULES, FEATURES, costShareOf } from '../data/features.ts';
 import { F, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { DISTRICT_IDS, groupOf, homeDistrict, LAND, landUnits, suitedDistricts } from '../data/land.ts';
@@ -50,7 +50,7 @@ const rules = () => ({
   work: { hoursPerEmployee: K.hoursPerEmployeeWeek, staffMaxPct: K.staffMaxPct, stanceWage: pick(K.stanceWage, 'budget', 'standard', 'elite'), softwareTopUpMax: K.saasMaxTopUp, loadCap: K.cuCap },
   buildings: {
     buildWeeks: K.buildTicks, saleShare: K.divestRecovery, automationMaxLevel: K.automationMaxLevel, automationHoursCut: K.automationHoursCut, featureWeeks: FEATURE_RULES.buildTicks, featureSlotsMax: FEATURE_RULES.slotsMax,
-    standardQuality: K.marketQuality, machineWarnQuality: K.machineWarnQ, searchWeeks: K.prospectTicks, autoSearchAt: K.autoProspectAt, depositTail: K.reserveTailShare, peakerExtra: K.peakerExtra, peakerFuel: K.peakerFuelMult,
+    standardQuality: K.marketQuality, machineWarnQuality: K.machineWarnQ, tradeInFee: K.machineTradeInFee, searchWeeks: K.prospectTicks, autoSearchAt: K.autoProspectAt, depositTail: K.reserveTailShare, peakerExtra: K.peakerExtra, peakerFuel: K.peakerFuelMult,
   },
   selling: { stockWeeks: K.finishedStockWeeks, directMarkup: K.directMarkupDefault, directHandling: K.directHandlingShare, parcelFeePerM3: K.parcelFeePerM3Cents, parcelHoursPerM3: K.parcelHoursPerM3, marketingFadeAWeek: K.brandDecay },
   /**
@@ -94,7 +94,7 @@ export function catalogOf(w: World) {
     products: ALL_PRODUCT_IDS.map(productOf),
     industries: named(E.INDUSTRY_NAMES), districts: DISTRICT_IDS.map((id) => ({ id, name: E.DISTRICT_NAMES[id] })), climates: named(E.CLIMATE_NAMES), spans: named(E.SPAN_NAMES),
     laborTiers: ['General', 'Skilled', 'Degreed'], grades: [...GRADE_NAMES],
-    features: FEATURE_IDS.map((id) => ({ id, ...pick(FEATURES[id], 'name', 'blurb'), addedToExpansion: FEATURES[id].costShare })),
+    features: FEATURE_IDS.map((id) => ({ id, ...pick(FEATURES[id], 'name', 'blurb'), addedToExpansion: FEATURES[id].costShare, /** For the buildings of these products it is another share. */ addedFor: Object.fromEntries(ALL_PRODUCT_IDS.filter((p) => costShareOf(id, p) !== FEATURES[id].costShare && E.featureFits(p, id)).map((p) => [p, costShareOf(id, p)])) })),
     cities: (w.cities ?? []).map((c) => ({ ...pick(c, 'id', 'name', 'kind', 'climate'), coastal: E.isCoastal(c) })),
     rules: rules(),
   };

@@ -3,9 +3,10 @@
  * city of delivery, and the week's draw that puts people's companies in line.
  */
 import type { ProductId } from '../data/recipes.ts';
+import type { UsedMachines } from './state.ts';
 
 /** What one company has to spare of a product in one city, in milli-units, at its price per unit in cents. `seller` is its place in the week's list of companies. */
-export interface Lot { seller: number; city: number; left: number; unit: number; quality: number; /** The part of `unit` that is a speed premium, when buying between ticks. */ premium?: number }
+export interface Lot { seller: number; city: number; left: number; unit: number; quality: number; /** The part of `unit` that is a speed premium, when buying between ticks. */ premium?: number; /** Used machines on offer. Only a player's building that buys machines looks at them. */ used?: UsedMachines }
 /** A lot as it reaches one city: the freight per unit, and the delivered price for the quality it is ranked on. */
 export interface Listed { lot: Lot; freight: number; score: number }
 
@@ -44,7 +45,7 @@ export class OfferIndex {
     const old = g.lots[seller], now = this.lotsOf(seller, id);
     if (!old.length && !now.length) return;
     g.lots[seller] = now.map((lot) => {
-      const same = old.find((o) => o.city === lot.city && o.unit === lot.unit && o.quality === lot.quality);
+      const same = old.find((o) => o.city === lot.city && o.unit === lot.unit && o.quality === lot.quality && o.used === lot.used);
       if (!same) return lot;
       same.left = lot.left;
       return same;
@@ -61,7 +62,7 @@ export class OfferIndex {
   }
 }
 function byRank(a: Listed, b: Listed): number {
-  return a.score - b.score || a.lot.seller - b.lot.seller || a.lot.city - b.lot.city;
+  return a.score - b.score || a.lot.seller - b.lot.seller || a.lot.city - b.lot.city || (a.lot.used?.id ?? 0) - (b.lot.used?.id ?? 0);
 }
 /** Where a listing stands in a ranked list, or would stand. */
 function placeIn(list: Listed[], x: Listed): number {

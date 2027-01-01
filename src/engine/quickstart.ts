@@ -164,15 +164,15 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
   setBySuggestion(s); // as the coming tick will
   return betweenTicks(s, welcomeLeft(s) > 0 ? 0 : K.sourceNowPremium, credit, (desk) => {
     /** Runs one order under the rules on scarce goods and on how much one company may take, and writes down what came of it. */
-    const place = (product: ProductId, recipe: ProductId, order: () => EarlyFill | null, facility?: number): void => {
-      const { units: spare, lots } = desk.spareOf(product), line = Math.ceil(K.sourceNowScarceWeeks * (needs[product] ?? 0)), scarce = spare < line;
+    const place = (product: ProductId, recipe: ProductId, order: () => EarlyFill | null, f?: Facility): void => {
+      const { units: spare, lots } = desk.spareOf(product, f), line = Math.ceil(K.sourceNowScarceWeeks * (needs[product] ?? 0)), scarce = spare < line;
       const before = desk.took[product], share = Math.floor((before?.spare ?? spare) * K.sourceNowShare) - (before?.units ?? 0);
       // Each lot's part of a seller's stock is rounded down, so a sale can lower what is on show by a hair more than it took.
       const room = scarce ? 0 : Math.max(0, Math.min(share, spare - line - lots));
       desk.allow(room, !scarce);
       const fill = order();
       if (!fill || fill.wanted <= 0) return;
-      const local = fill.bought.reduce((a, x) => a + (x.offer.kind === 'company' ? x.units : 0), 0), got = fill.bought.reduce((a, x) => a + x.units, 0);
+      const local = fill.bought.reduce((a, x) => a + (x.offer.kind === 'company' && !x.offer.own ? x.units : 0), 0), got = fill.bought.reduce((a, x) => a + x.units, 0);
       if (local > 0) desk.took[product] = { spare: before?.spare ?? spare, units: (before?.units ?? 0) + local };
       const short: SourceLine['short'] = [], left = fill.held;
       const later = left > 0 ? `. Imports cover this week's work and ${Math.max(1, Math.round(left / 1000)).toLocaleString('en-US')} ${RECIPES[product].unitLabel} are left for the tick` : '';
@@ -185,10 +185,10 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
         if (fill.parts > 0) why('whole', 'Only whole machines are bought early, the rest is left for the tick');
         if (!short.length) why('none', 'Nothing more is on offer');
       }
-      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
-      lines.push({ product, recipe, ...(facility === undefined ? {} : { facility }), wanted: fill.wanted, got, leftForTick: left, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
+      const offers = fill.bought.map(({ offer: o, units, cost, premium, freight }): SourceOffer => ({ from: o.from, kind: o.kind, ...(o.kind === 'company' ? { seller: o.seller, city: o.city } : {}), qty: units, unit: o.own ? 0 : o.unit - (o.premium ?? 0), premium: o.premium ?? 0, freight: o.freight, quality: o.quality, cost: cost + freight, premiumCost: premium, freightCost: freight }));
+      lines.push({ product, recipe, ...(f ? { facility: f.id } : {}), wanted: fill.wanted, got, leftForTick: left, offers, cost: offers.reduce((a, o) => a + o.cost, 0), scarce, short });
     };
-    for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f.id);
+    for (const f of inWorkOrder(s)) place(RECIPES[f.recipe].maintenanceOemId, f.recipe, () => desk.machines(f), f);
     const { orders, unstored } = inputOrders(s), week = weeklyNeeds(s, s.tick + 1);
     // A crumb of an input is not worth a place on the list: the tick buys it.
     for (const { id, by } of orders) for (const [recipe, units] of by) if (units >= K.sourceNowMinShare * (week.get(id) ?? 0)) place(id, recipe, () => desk.input(id, units, recipe));

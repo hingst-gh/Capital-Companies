@@ -232,7 +232,10 @@ function upgradeMonthTraded(s: GameState): void {
 /** Shape 14 to 15: a building may be closed for retooling (`Facility.retool`). No building was before, so there is nothing to fill in. */
 function upgradeRetool(_s: GameState): void {}
 
-/** Shape 15 to 16: a reserve for the restart grants of each account (`account.grants`). It starts full, less a grant that is in the company now, counted from the week it was paid. Older grants and wipes were not kept apart, and count for nothing. */
+/** Shape 15 to 16: machines on the market (`GameState.usedMachines`). Nobody had any before, so there is nothing to fill in. */
+function upgradeUsedMachines(_s: GameState): void {}
+
+/** Shape 16 to 17: a reserve for the restart grants of each account (`account.grants`). It starts full, less a grant that is in the company now, counted from the week it was paid. Older grants and wipes were not kept apart, and count for nothing. */
 function upgradeGrantReserve(s: GameState): void {
   for (const c of humansOf(s)) {
     const run = c.founder?.run, n = Math.min(run?.grant ?? 0, F.restartWealth);
@@ -241,7 +244,7 @@ function upgradeGrantReserve(s: GameState): void {
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeGrantReserve] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -37,12 +37,15 @@ export const CHOOSE = 'Choose how to change it.';
  */
 export function ProductList({ type, now, groups, pick }: { /** The building type, and what the building makes now. */ type: string; now: string; groups: readonly Group[]; pick: (product: string) => void }) {
   const alone = (g: Group): boolean => !g.current && g.products.length === 1 && g.products[0].name === g.name, singles = groups.filter(alone).flatMap((g) => g.products);
+  // What keeps the building out of every other specialization, such as a dedicated line, is said once above the list and not under each product.
+  const others = groups.filter((g) => !g.current).flatMap((g) => g.products), shared = others.length > 1 && others.every((p) => p.reason === others[0].reason) ? others[0].reason : null;
   const rows = (products: readonly Option[]): ReactNode => products.map((p) => (
-    <button type="button" key={p.product} className="sw-pick" disabled={!p.ok} onClick={() => pick(p.product)}><span>{p.name}{p.reason !== null && <small>{sentence(p.reason)}</small>}</span>{p.ok && <i aria-hidden="true">›</i>}</button>
+    <button type="button" key={p.product} className="sw-pick" disabled={!p.ok} onClick={() => pick(p.product)}><span>{p.name}{p.reason !== null && p.reason !== shared && <small>{sentence(p.reason)}</small>}</span>{p.ok && <i aria-hidden="true">›</i>}</button>
   ));
   return (
     <div data-help="switch-products">
       <p className="sub" style={{ margin: '8px 0 2px' }}>Building type: <b>{type}</b>. It makes {now} now.{groups.length > 0 && ' Choose what it should make instead.'}</p>
+      {shared !== null && <p className="amber" role="status" style={{ margin: '8px 0' }}>{sentence(shared)}</p>}
       {groups.filter((g) => !alone(g)).map((g) => <div key={g.specialization}><div className="grp split">{g.current ? 'Same specialization' : 'Specialization'}: {g.name}<span>{g.current ? 'free, from next week' : 'pay or close'}</span></div>{rows(g.products)}</div>)}
       {singles.length > 0 && <div><div className="grp split">Other specializations<span>pay or close</span></div>{rows(singles)}</div>}
       <p className="muted" style={{ margin: '10px 0', fontSize: 12 }}>{groups.length ? 'A building can only change to products of its own building type. For any other product, sell it and build a new one.' : 'No other product is made in this building type. To make something else, sell the building and build a new one.'}</p>

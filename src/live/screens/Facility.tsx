@@ -1,6 +1,6 @@
 /** One of our buildings, as it stands: results, staffing, machines, land, soil or deposit, goods in and out, and its upgrades. Laid out as in the sandbox (FacilityScreen). */
 import { Fragment, useContext, useState } from 'react';
-import { climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
+import { addedShare, climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
 import { Changing, Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { useTap } from '../desktop.ts';
 import { bare, clean, count, many, money, one, pct, price, qty, timeLeft, usd } from '../format.ts';
@@ -15,6 +15,7 @@ import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { RetoolBanner, RetoolOff } from '../../switching/parts.tsx';
 import { SiteWindow } from './siteWindows.tsx';
+import { ListedMachines } from './UsedMachines.tsx';
 import type { SiteAct } from './siteWindows.tsx';
 import { buildingOf, cityOf, condition, failing, goodsOf, isStore, machinesWanted, marketOf, optional, periodLabel, productOf, siteName, storable } from './look.ts';
 import type { Site } from './look.ts';
@@ -100,7 +101,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {f.count === 1 && <button className="btn" disabled={busy || shut} onClick={() => setAct({ do: 'change' })}>CHANGE PRODUCT</button>}
         <button className="btn" onClick={() => setAct({ do: 'divest' })}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {money(f.costs.sale)}</button>
       </div>
-      {act && act.do !== 'sellMachine' && <SiteWindow v={v} f={f} act={act} onClose={() => setAct(null)} />}
+      {act && act.do !== 'sellMachine' && act.do !== 'listed' && <SiteWindow v={v} f={f} act={act} onClose={() => setAct(null)} />}
       {finishing && <FinishWindow goal={finishing} onClose={() => finish(null)} />}
       {edit !== null && edit !== 'out' && edit !== 'machines' && <BuyWindow v={v} building={f.recipe} input={edit} onClose={close} />}
       {edit === 'out' && (
@@ -110,8 +111,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
           <div className="lbl" style={{ padding: '8px 0' }}>The price applies to every {buildingOf(f.recipe)}.{f.lastQuality ? ` This building made Q${count(f.lastQuality)}.` : ''}</div>
         </Window>
       )}
-      {edit === 'machines' && m && act?.do !== 'sellMachine' && <MachineWindow v={v} f={f} m={m} onClose={close} sell={() => setAct({ do: 'sellMachine' })} />}
-      {act?.do === 'sellMachine' && <SiteWindow v={v} f={f} act={act} onClose={() => setAct(null)} />}
+      {edit === 'machines' && m && act?.do !== 'sellMachine' && act?.do !== 'listed' && <MachineWindow v={v} f={f} m={m} onClose={close} act={setAct} />}
+      {(act?.do === 'sellMachine' || act?.do === 'listed') && <SiteWindow v={v} f={f} act={act} onClose={() => setAct(null)} />}
     </div>
   );
 }
@@ -141,7 +142,7 @@ function Upgrades({ v, f, act, finish }: { v: PlayerView; f: Site; act: (a: Site
           x.leaving ? 'Being taken out' : x.ticksLeft > 0 ? 'Being built' : x.id === 'aiIntegration' ? `Software did ${pct(f.aiLive ?? 0, 0)} of the crew's hours last week.` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : upgradeOf(x.id)?.blurb ?? null,
         ]} act={!x.leaving && <button className="btn" aria-label={`Take out ${upgradeName(x.id)}`} onClick={() => act({ do: 'remove', upgrade: x.id })}>REMOVE</button>} />
           {x.ticksLeft > 0 && !x.leaving && <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)' }}><BuildTimer v={v} goal={{ kind: 'feature', id: f.id, feature: x.id, name: upgradeName(x.id) }} left={x.ticksLeft} word="Works" total={R?.featureWeeks} finish={finish} /></div>}</Fragment>)}
-        {can.map(([id, cost]) => { const u = upgradeOf(id); return <Held key={id} name={upgradeName(id)} value={usd(cost)} notes={[u && `${u.blurb} ${R ? `Takes ${many(R.featureWeeks, 'week')} and adds` : 'Adds'} ${clean(pct(u.addedToExpansion))} to each expansion.`, f.upgrades.length >= slots && (slots > 0 ? 'no slot is free, so it would replace another' : 'no slot is free')]} act={<button className="btn" aria-label={`Add ${upgradeName(id)}`} disabled={!!f.retool || slots === 0 || (f.upgrades.length >= slots && f.upgrades.every((x) => x.leaving))} onClick={() => act({ do: 'add', upgrade: id })}>ADD</button>} />; })}
+        {can.map(([id, cost]) => { const u = upgradeOf(id); return <Held key={id} name={upgradeName(id)} value={usd(cost)} notes={[u && `${u.blurb} ${R ? `Takes ${many(R.featureWeeks, 'week')} and adds` : 'Adds'} ${clean(pct(addedShare(id, f.recipe)))} to each expansion.`, f.upgrades.length >= slots && (slots > 0 ? 'no slot is free, so it would replace another' : 'no slot is free')]} act={<button className="btn" aria-label={`Add ${upgradeName(id)}`} disabled={!!f.retool || slots === 0 || (f.upgrades.length >= slots && f.upgrades.every((x) => x.leaving))} onClick={() => act({ do: 'add', upgrade: id })}>ADD</button>} />; })}
       </div>
       {R && <p className="muted pad" style={{ margin: 0, fontSize: 11.5 }}>{slots >= R.featureSlotsMax ? `A building holds at most ${R.featureSlotsMax} upgrades.` : `More slots come with higher levels, up to ${R.featureSlotsMax}.`} Removing one takes {many(R.featureWeeks, 'week')} and what it cost is written off.</p>}
     </>
@@ -166,8 +167,8 @@ function MachineRow({ v, f, m, open }: { v: PlayerView; f: Site; m: Machines; op
     </button>
   );
 }
-function MachineWindow({ v, f, m, onClose, sell }: { v: PlayerView; f: Site; m: Machines; onClose: () => void; sell: () => void }) {
-  const settings = useContext(Changing), { off, give } = useGive(), normal = Math.round(m.normal ?? 0), weakest = [...m.groups].sort((a, b) => a.q - b.q)[0], better = m.quote && weakest && (m.quote.quality ?? 0) > weakest.q + 1;
+function MachineWindow({ v, f, m, onClose, act }: { v: PlayerView; f: Site; m: Machines; onClose: () => void; act: (a: SiteAct) => void }) {
+  const settings = useContext(Changing), { off, give } = useGive(), normal = Math.round(m.normal ?? 0), weakest = [...m.groups].sort((a, b) => a.q - b.q)[0], fresh = m.quoteNew ?? null, better = fresh && weakest && (fresh.quality ?? 0) > weakest.q + 1;
   const all = m.count ?? 0, buy = buys(v, f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality, dearest = topOffer(v, SETTINGS.machinePrice(f.id), m.offers), swap = waitingValue(v, 'replaceMachines', { id: f.id }, 'count'), trading = swap === undefined ? f.replaceNow : swap as number | null;
   return (
     <Window title={`Machines · ${productOf(m.product)}`} onClose={onClose}>
@@ -178,13 +179,13 @@ function MachineWindow({ v, f, m, onClose, sell }: { v: PlayerView; f: Site; m: 
       {all >= 0.01 && <>
         <Ln label="Working, of those it holds">{some(Math.min(m.working ?? 0, all))} of {some(all)}</Ln><Ln label="Quality, on average">Q{count(m.quality)}{failing(f) && <span className="bad"> · some near their end</span>}</Ln>
         {m.groups.map((x, n) => <Ln key={n} kind="s" label={<>{some(x.n)} at Q{count(x.q)}{x.q < below && <span className="amber"> · due for replacement</span>}</>}>trade-in {usd(x.tradeIn)} each</Ln>)}
-        {m.resale !== null && <Ln label="The weakest would sell for">{usd(m.resale)}</Ln>}
         <div className="grp">Replacing</div>
         {trading ? <p className="amber" style={{ margin: '8px 0 0', fontSize: 12.5 }}>Trading in {trading} at the week's close. <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 0 } })}>cancel</button></p>
-          : better && <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 1 } })}>replace the weakest (Q{count(weakest.q)}): a Q{count(m.quote!.quality)} costs {usd(m.quote!.cost)}, trade-in pays {usd(weakest.tradeIn)}</button>}
+          : better && <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 1 } })}>replace the weakest (Q{count(weakest.q)}): a Q{count(fresh!.quality)} costs {usd(fresh!.cost)}, trade-in pays {usd(weakest.tradeIn)}</button>}
         <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
       </>}
-      {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={!!f.retool} onClick={sell}>SELL A MACHINE · {usd(m.resale)}</button>}
+      {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={!!f.retool} onClick={() => act({ do: 'sellMachine' })}>SELL MACHINES</button>}
+      <ListedMachines v={v} product={m.product} ask={(a) => act({ do: 'listed', ...a })} />
       <div className="grp">Buying</div>
       <p className="sub" style={{ fontSize: 12, margin: '8px 0 4px' }}>Machines on offer, delivered to {cityOf(v, f.city)}, best value first. A better machine carries more hours and lasts longer.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={m.offers} maxPrice={f.machineMaxPrice} q each={m.unitsEach ?? 1} />

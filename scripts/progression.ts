@@ -3,7 +3,7 @@
  * Usage: npm run playtest:reset -- [policy] [realMonths] [span]
  *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
  *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
- * Environment: WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
+ * Environment: LOAD (three-tier load set, for example 8,3,0.75), WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
  * hold the cap, SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
@@ -16,6 +16,11 @@ import { baseCap, founderOf } from '../src/engine/skills.ts';
 import { resetCompany, resetPreview, restartAllowance } from '../src/engine/progression.ts';
 const env = process.env;
 const every = process.argv[2] ?? 'never', T = Math.round(Number(process.argv[3] ?? 5) * 120), span = Number(process.argv[4] ?? K.skillStart), hold = 28;
+// LOAD=type,specialization,product tries a three-tier load set in place of today's charge per kind and per product.
+if (env.LOAD) {
+  const [type, spec, product] = env.LOAD.split(',').map(Number);
+  Object.assign(K, { cuPerExtraKind: 0, cuPerExtraRecipe: 0, cuPerExtraBuildingType: type, cuPerExtraSpecialization: spec, cuPerExtraProduct: product });
+}
 const stores = env.STORES !== '0', quiet = false;
 const even = { workforce: span, footprint: span, vertical: span };
 const cash = env.CASH ? Number(env.CASH) * 100 : restartAllowance(even);

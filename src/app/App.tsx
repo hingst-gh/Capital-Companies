@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K, touchTuning } from '../data/constants.ts';
-import { FEATURES, FEATURE_IDS, FEATURE_RULES } from '../data/features.ts';
+import { FEATURES, FEATURE_IDS, FEATURE_RULES, costShareOf } from '../data/features.ts';
 import { HOUSEHOLD_CLASSES, isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
@@ -31,6 +31,8 @@ import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlo
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
 import { ChangeProduct } from './ChangeProduct.tsx';
+import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
+import type { ListedAsk } from './Machines.tsx';
 import { RetoolBanner, RetoolOff, TypeRow, byType, retoolText } from '../switching/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
@@ -156,8 +158,10 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   const d = E.dateOf(s.tick + 1), rated = E.creditView(s).name;
   const opsCount = s.exceptions.filter((e) => e.role !== 'CFO').length;
   const finCount = s.exceptions.filter((e) => e.role === 'CFO').length;
+  const [listed, setListed] = useState<ListedAsk | null>(null);
   const openException = (e: Exception) => {
-    if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
+    if (e.listing !== undefined) setListed({ id: e.listing, take: false });
+    else if (e.facilityId !== undefined && s.facilities.some((f) => f.id === e.facilityId)) { setSite(e.facilityId); setTab('ops'); }
     else if (aboutAutoCredit(e)) toFunding('auto');
     else if (aboutStock(e)) { setSite(null); setUi({ ops: 'STOCK' }); setTab('ops'); }
     else if (e.role === 'CFO') { setUi({ fin: e.text.includes('tax') ? 'TAX' : 'FUNDING' }); setTab('fin'); }
@@ -192,6 +196,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
       </nav>
       {settings && <Settings s={s} ui={ui} setUi={setUi} act={act} load={swap} newGame={() => swap(fresh())} wiped={() => { swap(s); setToast('You start again as a new founder'); }} onClose={() => setSettings(false)} />}
       {tuning && <Tuning onClose={() => { setTuning(false); commit(); }} />}
+      {listed && <ListedWindow s={s} act={act} ask={listed} onClose={() => setListed(null)} />}
       {bill && <PayWindow s={s} act={act} bill={bill} onClose={() => setBill(null)} />}
     </div>
     </Spending.Provider>
@@ -331,7 +336,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
         {s.exceptions.map((e, n) => (
           <button key={n} className="xrow" onClick={() => open(e)}>
             <Badge role={e.role} />
-            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{ui.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}</span>
+            <span style={{ minWidth: 0 }}><span className="t">{e.text}</span>{ui.notes && <span className="n">{e.note}</span>}{aboutAutoCredit(e) && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Set the credit automations may use</span>}{e.listing !== undefined && <span className="n amber" style={{ textDecoration: 'underline dotted' }}>Sell them now for {usd(e.amount ?? 0)}</span>}</span>
             <span className={'mono ' + (e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'amber' : '')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{e.amount !== undefined ? k(e.amount) + (e.perWeek ? '/w' : '') : e.level === 'info' ? 'watch' : ''}</span>
             <span className="muted" style={{ display: 'flex' }}><Chev /></span>
           </button>
@@ -723,7 +728,7 @@ function Upgrades({ s, f, act }: { s: GameState; f: GameState['facilities'][numb
         ))}
         {can.map((id) => (
           <div className="ctl" key={id}>
-            <span><span className="t1">{FEATURES[id].name} · {k(E.featureCost(s, f, id))}</span><span className="t2">{FEATURES[id].blurb} Takes {FEATURE_RULES.buildTicks} wk and adds {Math.round(FEATURES[id].costShare * 100)}% to each expansion.</span></span>
+            <span><span className="t1">{FEATURES[id].name} · {k(E.featureCost(s, f, id))}</span><span className="t2">{FEATURES[id].blurb} Takes {FEATURE_RULES.buildTicks} wk and adds {Math.round(costShareOf(id, f.recipe) * 100)}% to each expansion.</span></span>
             <button className="lnk" disabled={free <= 0 || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: `Add ${FEATURES[id].name}`, label: 'ADD', cost: () => E.featureCost(s, f, id), run: (credit) => E.addFeature(s, f.id, id, undefined, { credit }) })}>{free > 0 ? 'add' : 'no slot'}</button>
           </div>
         ))}
@@ -909,16 +914,18 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
   );
 }
 function Stock({ s, act }: { s: GameState; act: Act }) {
-  const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0), buyers = [...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional));
+  const ids = (Object.keys(s.inv) as ProductId[]).filter((id) => s.inv[id]!.qty > 0), buyers = [...new Set(s.facilities.map((f) => f.recipe))].filter((id) => tunedRecipes()[id].inputs.some((x) => !x.optional)), [listed, setListed] = useState<ListedAsk | null>(null);
   return (
     <>
       <StockTargets s={s} act={act} />
-      <Sec title="Warehouse" right={`value ${k(s.ledger.inventory)}`} />
+      <Sec title="Warehouse" right={`value ${k(s.ledger.inventory - (s.usedMachines ?? []).reduce((a, x) => a + x.cost, 0))}`} />
       {ids.length > 0 && <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
         <tbody>{ids.map((id) => <tr key={id}><th scope="row">{RECIPES[id].name}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>{(s.invAt?.[id] ?? []).map((n, city) => (n > 0 ? `${cityName(s, city)} ${qty(n)}` : '')).filter(Boolean).join(' · ')}</span></th><td>{qty(s.inv[id]!.qty)}</td><td>{s.inv[id]!.quality.toFixed(0)}</td><td>{k(s.inv[id]!.cost)}</td></tr>)}</tbody>
       </table></div>}
       {ids.length === 0 && <div className="pad sub">{s.facilities.length ? 'Empty.' : 'Stock appears here once a building is open.'}</div>}
+      <ListedMachines s={s} ask={setListed} />
+      {listed && <ListedWindow s={s} act={act} ask={listed} onClose={() => setListed(null)} />}
       <Sec title="Buying" right="how much, at what price and Q" />
       {buyers.map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
       {buyers.length > 0 ? <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p> : <div className="pad sub">Nothing is bought until there is a building that needs it.</div>}
@@ -982,11 +989,11 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const emp = (normal * staff) / 100, hrs = emp * K.hoursPerEmployeeWeek;
   const life = E.machineLifeHours(f.recipe, f.level);
   const outNow = E.staffOutputFactor(f.recipe, staff);
-  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0).pretax;
+  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax;
   const hint = pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
   const [edit, setEdit] = useState<ProductId | 'out' | null>(null);
-  const [mach, setMach] = useState(false);
+  const [mach, setMach] = useState(false), [listed, setListed] = useState<ListedAsk | null>(null);
   /** What is asked about before it is sold: a machine, or the building. `part`: that many of a block. */
   const [selling, setSelling] = useState<'machine' | { part?: number } | null>(null);
   const pendingAsk = E.policyOf(s, f.recipe).pendingAskOffset;
@@ -1049,7 +1056,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <Sec title="Controls" right="apply next week" />
       {off && <RetoolOff {...off} />}
       <div className="rows">
-        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.hoursPerUnit(f.recipe, auto) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.hoursPerUnit(f.recipe, auto).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
+        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{(E.siteHoursPerUnit(f) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.siteHoursPerUnit(f).toFixed(1)})` : ""} · normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
           <button className="step" aria-label="Fewer Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
           <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
         <StaffCurve recipe={f.recipe} staff={staff} />
@@ -1063,14 +1070,14 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           const fmtN = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
           const below = E.replaceBelowOf(f), weakest = groups.filter((m) => m.n > 0).sort((a, b) => a.q - b.q)[0];
           const mq = f.machineQ ?? K.marketQuality, pstep = Math.max(1, Math.round(RECIPES[oem].referenceUnitPriceCents * 0.02));
-          const offers = E.inputOffers(s, oem, f.city ?? 0), ok = offers.filter((o) => E.offerPasses(oem, o, E.machineLimits(f)));
+          const fresh = E.machineQuote(s, f, false), offers = E.inputOffers(s, oem, f.city ?? 0, f), ok = offers.filter((o) => E.offerPasses(oem, o, E.machineLimits(f)));
           const cheapest = offers.length ? Math.min(...offers.map((o) => o.unit + o.freight)) : RECIPES[oem].referenceUnitPriceCents;
           return (
             <>
               <div className="ctl" role="button" tabIndex={0} style={{ cursor: 'pointer' }} aria-label="Manage machines" onClick={() => setMach(true)} onKeyDown={(e) => { if (e.key === 'Enter') setMach(true); }}>
                 <span><span className="t1">Machines · {RECIPES[oem].name} <span className="amber">›</span></span><span className="t2">{all < 0.01 ? <span className="bad">none yet: this building makes nothing until it holds machines · </span> : working < all - 0.05 ? <span className="bad">{(all - working).toFixed(1)} broken · </span> : ''}holds {fmtN(all)} of {want}{all >= 0.01 ? ` · Q${mq.toFixed(0)} on average` : ''} · carry {carry.toFixed(0)} h a week{hrs > carry + 0.5 ? <span className="amber"> · {(hrs - carry).toFixed(0)} h of our crew have no machine</span> : ''}{weakest && weakest.q < below ? <span className="amber"> · {fmtN(groups.filter((m) => m.q < below).reduce((a, m) => a + m.n, 0))} due for replacement</span> : ''}</span>{want > all + 0.01 ? (quote ? <span className="cost">buys {fmtN(want - all)} next week · about ${k(quote.cost * (want - all))} · Q{quote.quality.toFixed(0)}</span> : <span className="cost">no machine on offer within the buying limits</span>) : null}</span>
                 <span /><span className="v">{fmtN(all)} of {want}</span><span /></div>
-              {mach && selling !== 'machine' && (
+              {mach && selling !== 'machine' && !listed && (
                 <Sheet title={`Machines · ${RECIPES[oem].name}`} onClose={() => setMach(false)}>
                   <div className="lbl" style={{ padding: '10px 0 4px' }}>Holding</div>
                   <div className="rows">
@@ -1092,15 +1099,16 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                   <div className="rows">
               {all >= 0.01 && weakest && <div className="pad" style={{ paddingTop: 0 }}>
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
-                  : quote && quote.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{quote.quality.toFixed(0)} for about ${k(quote.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
-                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}
-                {' · '}<button className="lnk" disabled={shut} onClick={() => setSelling('machine')}>sell it for ${k(E.machineResaleValue(s, f) ?? 0)}</button></div>}
+                  : fresh && fresh.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{fresh.quality.toFixed(0)} for about ${k(fresh.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
+                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}</div>}
               {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
               {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
                   </div>
+                  <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={shut} onClick={() => setSelling('machine')}>SELL MACHINES</button>
                   </>}
+                  <ListedMachines s={s} product={oem} ask={setListed} />
                   <div className="lbl" style={{ padding: '10px 0 4px' }}>Buying</div>
               {(() => {
                 // What is on offer today, best value first, so the limits below can be set against real machines.
@@ -1192,11 +1200,8 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <button className="btn" onClick={() => setSelling({})}>DIVEST{f.land?.owned ? ' WITH LAND' : ''} · {k(salePrice(s, f))}</button>
       </div>
       {changing && <ChangeProduct s={s} f={f} act={act} onClose={() => setChanging(false)} />}
-      {selling === 'machine' && (
-        <AskFirst s={s} act={act} title="Sell a machine" pays="The weakest machine sells for" label={(pays) => `SELL IT · ${usd(pays)}`} order={(x) => E.sellMachine(x, f.id)} onClose={() => setSelling(null)}>
-          <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>The building is then set to hold one machine fewer, so that it is not bought again. Hours of the crew without a machine are lost. It cannot be taken back.</p>
-        </AskFirst>
-      )}
+      {selling === 'machine' && <SellMachines s={s} f={f} act={act} onClose={() => setSelling(null)} />}
+      {listed && <ListedWindow s={s} act={act} ask={listed} onClose={() => setListed(null)} />}
       {selling && selling !== 'machine' && <Divest s={s} f={f} part={selling.part} act={act} onClose={() => setSelling(null)} done={selling.part === undefined ? back : undefined} />}
     </div>
   );

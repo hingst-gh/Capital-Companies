@@ -8,6 +8,7 @@ export * from './stockView.ts';
 export * from './realm.ts';
 export * from './world.ts';
 export * from './actions.ts';
+export * from './usedMachines.ts';
 export * from './statements.ts';
 export * from './sites.ts';
 export * from './bots.ts';

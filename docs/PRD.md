@@ -59,7 +59,7 @@ Both have the same five main tabs:
 
 ## 2. The five invariants
 
-[CLAUDE.md](../CLAUDE.md) sets five rules that every change to the engine has to keep. This is how the code holds them.
+[CLAUDE.md](../CLAUDE.md) sets the rules that every change to the engine has to keep. This is how the code holds them.
 
 1. **No random events.** There are no event cards or surprise disasters. Dice are thrown in one place only: what prospecting and land surveys find. Everything else follows from the state of the world, so the same world with the same orders gives the same week. Two other things look random and are not: cities are generated from the world's seed, and the order in which companies take their turn each week is worked out from the week and the company.
 2. **Double-entry books.** Every company's ledger is kept in whole cents. A journal entry that does not net to zero is refused, and every company's books are checked when its week closes. A second check covers the whole capital market: the shares, the bonds and the investors' cash. On the server, a week that fails a check is not published.
@@ -81,7 +81,7 @@ Both have the same five main tabs:
 
 - **Published prices** (asks, service prices by city, shelf prices and direct-sale settings) wait in a queue and become active when the next tick begins. Until then the old price stands. **Changed:** the original held new prices back until after the coming tick.
 - **Internal settings** (crew size, pay, upkeep, soil care, buying limits, stock targets) apply when the next tick resolves. **Changed:** limits on what a company will pay are in this group, not in the queue.
-- **Other company business** (ordering a building, taking land, paying down debt or tax, putting money in, paying a dividend, issuing bonds or shares, resetting) waits in the live game as an order, and is carried out just before the next tick resolves. In the sandbox it is booked as soon as the player presses the button. Building still takes weeks to finish.
+- **Other company business** (ordering a building, changing what one makes, taking land, paying down debt or tax, putting money in, paying a dividend, issuing bonds or shares, resetting) waits in the live game as an order, and is carried out just before the next tick resolves. In the sandbox it is booked as soon as the player presses the button. Building still takes weeks to finish.
 - **At once, in both apps:** the founder's own trades in shares and bonds, Finish Now and Source Now.
 - **Source Now** is a deliberate exception to the weekly rhythm. See [section 6](#6-onboarding-skills-and-education).
 
@@ -137,7 +137,7 @@ Both have the same five main tabs:
 - A founder can put money in at any time. In a public company that money buys new shares at their fair value.
 - Dividends in a public company go to every shareholder in proportion.
 - A dividend is refused when it would break a promise to lenders, or would pay out the government's restart grant, or would leave less cash than the tax the company owes: last year's bill, the tax loan, and this year's tax so far. The same holds for buying back shares.
-- **Not built:** the executive salary that CLAUDE.md lists as a way to take money out.
+- **Not built:** an executive salary as a way to take money out. The original spec had one.
 
 ## 6. Onboarding, skills and education
 
@@ -219,7 +219,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 **Stock**
 
 - Buildings keep a number of weeks of inputs. The player can set it.
-- Stores and cafés hold stock between a lowest and a highest target per product. The game forecasts sales and suggests targets, and **automatic stocking** can apply the suggestions.
+- Stores and cafés hold stock between a lowest and a highest target per product. The game forecasts sales and suggests targets, and **automatic stocking** can apply the suggestions. Automatic stocking is open to every player (Drenin, 2027-01-01). What may later differ between free and paid play is the method that works out how much to stock. **Not built:** there is one method today and no paid play.
 - A building stops producing once unsold goods pass a number of weeks that the player can set.
 
 **Prices**
@@ -247,7 +247,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 12. **The government buys** from what companies still have to sell.
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
-15. **Each company closes its week:** wages, overhead, depreciation, rent, interest, loan payments and tax accrual. Cash below zero goes onto the credit line and then the overdraft. At the right weeks this step also closes the month, fixes the tax bill, turns unpaid tax into a loan and awards learning.
+15. **Each company closes its week:** wages, overhead, depreciation, rent, interest, loan payments and tax accrual. Cash below zero goes onto the credit line and then the overdraft. At the right weeks this step also closes the month, fixes the tax bill, turns unpaid tax into a loan and awards learning. A building closed to change its product has one week less to go, and after the last one it reopens on the new product.
 16. **Land.** Plots left empty too long go back to the city, and new land prices and rents are published.
 17. **Capital markets.** Bond payments, household saving into the investor pool, ratings, defaults and wind-ups, sales of bonds on offer, dividends from computer-run companies, and new share and bond prices.
 18. **New market prices** are published.
@@ -262,7 +262,21 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
 - Pay follows one of three stances: budget, standard or elite.
 - Automation has a limited number of levels, and each cuts the hours of work a unit takes.
-- **Added:** seven upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration and Special menu ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats.
+- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 5% for a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
+
+### Changing what a building makes
+
+- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Three levels decide what that takes: the building type, the specialization inside it, and the product ([src/data/shells.ts](../src/data/shells.ts)). Today every product is a specialization of its own.
+- Inside one specialization a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
+- A building can never change to a product of another building type. The player has to sell it and build a new one.
+- The machines stay, because all products of a building type run on the same kind of machine. They may be too few or more than enough for the new product.
+- The building keeps what it is worth and not its level, so it can come out larger or smaller. Where even the first level costs more for the new product, the player pays the difference as building work. Land it lacks is taken in the same district, bought or rented like the land it has.
+- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start.
+- A crop farm can change only while no crop is in the ground, such as in the week its harvest comes in. Mines, wells, quarries, forests and fisheries cannot change, because nobody knows of a deposit of anything else under them. The player surveys land for the other product and builds there.
+- Buildings that came with a takeover and are run as one block cannot be changed. Computer-run companies never change a building: they sell and build.
+- The player picks the product and the way in a "Change product" window on the building's page, which shows the cost, what is lost and the expected return first. The build list is grouped by building type.
+- The "Dedicated line" upgrade takes one slot and costs a share of the building that depends on its type: 5% on a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% elsewhere, so that it earns its cost back in about 4 to 5 years everywhere. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization and computer-run companies cannot have it.
+- Machines can be taken out of a building and listed on the market at the full price for their quality, where other players' buildings, or the seller's own, buy them like any other offer. Listed machines do not wear. They can be taken back into a building or sold at once to a dealer for 30% less. After 13 weeks unsold, a COO note on the BRIEF offers that sale. Computer-run companies neither list nor buy them.
 
 ### Machines
 
@@ -391,7 +405,8 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - A founder whose stake in another player's public company passes half has to take over all of it. The app asks for confirmation first.
 - The other founder is paid in cash, with a premium for giving up control. Other shareholders receive shares in the buyer. The bill is paid from cash, then the credit line, then a loan over several years.
 - Everything merges into the buyer: buildings, stock, debts and settings. What the founder paid for their shares of the bought company pays the entry tax above their allowance; an order whose tax they cannot pay is refused. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
-- Computer-run companies cannot be taken over, and do not take over players. Frozen companies cannot be taken over.
+- Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
+- **Decided, not built** (Drenin, 2027-01-01): when a private company takes over a public one, the company taken over becomes private. Shareholders who are not bought out keep a stake in the private buyer and can read its books as if it were public. Today the code does it another way: the other shareholders receive shares in the buyer, and a private buyer is listed by that exchange, so it becomes public itself. How holders of a stake in a private company can sell it later is not decided.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
 
 **Default and bankruptcy**
@@ -404,6 +419,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 
 - A new world opens with twelve: two in each of six industry groups. They keep full books and follow the same physical rules as players.
 - Each holds blocks of buildings, sized at the start to what households need all the way down the supply chain.
+- **The return target.** Prices are balanced so that one well-run building, standing alone, earns about the owner's target return a year (10%). The owner said on 2027-01-01 that the target is meant before the company's overhead, and may change with balance and tuning. It is therefore defined as the building's own return on what it cost to build (shell, machines and bought land, plus shelf stock for a store), after income tax and the flat selling cost of 3% of revenue, and before the admin charge that grows with the size of the company. By that measure the catalog sits at about 10.8% (seed 1, week 60, products near target). The calibration (`npm run gen:returns`) and the build preview still show the figure after the admin charge as well, which is about 9.9% for a small company and about 8.9% at the Complexity cap. Nothing was recalibrated for the new wording.
 - They set prices from their full costs plus a target return. They grow when their buildings are full, shrink when buildings stand idle, and move work to cheaper cities.
 - At the opening they do not make every product. Machines, most construction services, financial services and most government products are left to players or imports.
 - When a player opens up a product that no computer-run company makes, one of them may enter it later.

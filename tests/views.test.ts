@@ -526,7 +526,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company waiting notices money quickStart facilities products buying stock land freight funding founder'],
+      [v.me, 'company waiting notices money quickStart facilities usedMachines products buying stock land freight funding founder'],
       [v.me.company, 'id name rating load frozen rejoining'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
       [f, 'id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
@@ -540,7 +540,7 @@ describe('the shape of a view', () => {
       [made.ground!.unitCost, 'inputs materials labor total price left'],
       [made.ground!.unitCost!.inputs[0], 'product qty bid cost'],
       [made.ground!.unitCost!.labor, 'hours perHour cost'],
-      [made.machines, 'count groups hours normal offers product quality quote ratedHours replaceBelow resale room unitsEach wear wearUndone working'],
+      [made.machines, 'count groups hours normal offers product quality quote quoteNew ratedHours replaceBelow resale room unitsEach wear wearUndone working'],
       [Object.values(v.me.products)[0], 'stock stockByCity inWork lastWeek soldDirect boughtShare price priceByCity shelfPrice directPrice goingShelf ask shelf shipsHome bid settings sales marketing'],
       [v.me.products.M17!.ask, 'quality now'],
       [Object.values(v.me.products).find((p) => p.shelf)!.shelf, 'basis basisOf markup'],

@@ -2,12 +2,12 @@
 import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { FEATURES, FEATURE_RULES } from '../data/features.ts';
+import { FEATURES, FEATURE_RULES, costShareOf } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
-import { post } from './ledger.ts';
+import { post, valueOf } from './ledger.ts';
 import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
@@ -15,6 +15,10 @@ import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, 
 import { badPaying, pay } from './paying.ts';
 import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
+import { addUsed, milliPerMachine, sellToDealer, takeOut, takeUsed, usedCount, weakestMachines, weeksListed } from './usedMachines.ts';
+import { haulBook } from './carriers.ts';
+import { freightPerUnit } from './economy.ts';
+import { noteHaul } from './routes.ts';
 import { humanNameRefusal, worldOf } from './realm.ts';
 import { policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Stance, StockTarget, Tenure } from './state.ts';
@@ -24,7 +28,7 @@ import { dividendRefusal } from './bonds.ts'; // capital-markets:
 import { BLOCK, RETOOLING, dropFeature, plainSite } from './switching.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
-import { countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
+import { machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 
 type Result = string | null;
 const badStance = badChoice(Object.keys(K.stanceSkill));
@@ -97,8 +101,8 @@ export function upgrade(s: GameState, id: number, opts: Paying = {}): Result {
   post(s.ledger, { ppe: cost, cash: -cost }, s.cf, 'investing');
   // The part of the cost that grew the upgrades is theirs, so taking one out later writes off the right amount.
   const held = (f.features ?? []).filter((x) => !x.leaving);
-  const shares = held.reduce((a, x) => a + FEATURES[x.id].costShare, 0);
-  for (const x of held) x.v += Math.round((cost * FEATURES[x.id].costShare) / (1 + shares));
+  const shares = held.reduce((a, x) => a + costShareOf(x.id, f.recipe), 0);
+  for (const x of held) x.v += Math.round((cost * costShareOf(x.id, f.recipe)) / (1 + shares));
   f.book += cost;
   f.level++;
   f.buildTicksLeft = K.upgradeTicks;
@@ -119,11 +123,14 @@ export function addFeature(s: GameState, id: number, feature: FeatureId, replace
   if (countOf(f) > 1) return BLOCK; // capital-markets:
   if (!Object.hasOwn(FEATURES, feature)) return 'No such upgrade';
   if (!featureFits(f.recipe, feature)) return 'This kind of building cannot use that upgrade';
+  if (s.ai && feature === 'dedicatedLine') return 'Computer-run companies do not change their buildings, so they have nothing to give up for it';
   if (replace !== undefined && replace !== null && !Object.hasOwn(FEATURES, replace)) return 'No such upgrade to replace';
   const has = f.features ?? [];
   if (has.some((x) => x.id === feature && !x.leaving)) return 'Already installed';
   const out = replace ? has.find((x) => x.id === replace && !x.leaving) : undefined;
   if (replace && !out) return 'Nothing to replace';
+  // A swap clears the old upgrade at once, which would let the building change specialization without waiting for the works.
+  if (replace === 'dedicatedLine') return `The ${FEATURES.dedicatedLine.name} cannot be swapped. Take it out first, which takes ${FEATURE_RULES.buildTicks} weeks`;
   if (!out && has.length >= featureSlots(f.level)) return 'No free upgrade slot: expand the building or replace an upgrade';
   const cost = featureCost(s, f, feature);
   const refused = pay(s, cost, opts.credit);
@@ -333,18 +340,126 @@ export function machineResaleValue(s: GameState, f: Facility): number | null {
 /**
  * Sells one machine, the most worn first, to a dealer outside the realm for less than it is worth to keep. Its cost and
  * its share of the building's depreciation leave the books, the shortfall is a loss on disposal, and the building is set
- * to hold one machine fewer so that it is not bought again.
+ * to hold one machine fewer so that it is not bought again. With `count`, it sells that many in one go.
  */
-export function sellMachine(s: GameState, id: number): Result {
+export function sellMachine(s: GameState, id: number, count?: number): Result {
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   const m = f.machines?.filter((x) => x.n > 0).sort((a, b) => a.q - b.q)[0];
   if (!f.machines || !m) return 'No machine to sell';
   if (f.retool) return RETOOLING;
-  const qty = Math.min(1, m.n);
-  disposeMachines(s, f, m, qty, machineResaleValue(s, f) ?? 0);
+  if (count !== undefined) {
+    const bad = badMachineCount(f, count);
+    if (bad) return bad;
+    for (const x of weakestMachines(f, count)) disposeMachines(s, f, x.m, x.n, Math.round(tradeInValue(s, f, x.m.q) * x.n));
+  } else disposeMachines(s, f, m, Math.min(1, m.n), machineResaleValue(s, f) ?? 0);
+  wantFewer(f);
+  return null;
+}
+/** After machines have left a building: it is not to buy them again. */
+function wantFewer(f: Facility): void {
   poolMachines(f);
   f.machineWant = Math.max(0, Math.min(f.machineWant ?? 0, Math.round(machineCount(f))));
+}
+/** The most machines one order can take out of a building. A part of a machine, left by repairs or a change of product, counts as one. */
+export const machinesToSell = (f: Facility): number => Math.ceil(machineCount(f) - 0.01);
+function badMachineCount(f: Facility, count: number): Result {
+  if (!Number.isInteger(count) || count < 1) return 'Enter how many machines, 1 or more';
+  const most = machinesToSell(f);
+  return count > most ? `The building has only ${most} machine${most === 1 ? '' : 's'}` : null;
+}
+/** What the most worn `count` machines of a building are offered at on the market, what a dealer pays for them at once, and what they stand at in the books, in cents, with their average quality. Changes nothing. */
+export function machineSale(s: GameState, f: Facility, count: number): { n: number; quality: number; market: number; dealer: number; book: number } {
+  let n = 0, q = 0, market = 0, dealer = 0, book = 0;
+  for (const x of weakestMachines(f, count)) {
+    n += x.n; q += x.m.q * x.n;
+    market += Math.round(machineAsk(s, f, x.m.q) * x.n); dealer += Math.round(tradeInValue(s, f, x.m.q) * x.n);
+    book += Math.round((x.m.v ?? machineUnitCost(s, f)) * x.n) - Math.round(((x.m.d ?? 0) * x.n) / x.m.n);
+  }
+  return { n, quality: n > 0 ? q / n : 0, market, dealer, book };
+}
+/**
+ * Puts a building's most worn machines on the market at the market price for their quality. They leave it at once, at what they stand at in the
+ * books, and wait in inventory until a building of any player buys them. The building is set to hold that many fewer.
+ */
+export function listMachines(s: GameState, id: number, count: number): Result {
+  if (s.ai) return 'Only a player can put machines on the market';
+  const f = s.facilities.find((x) => x.id === id);
+  if (!f) return 'No such facility';
+  if (!usesMachines(f.recipe)) return 'A farm runs on its land and has no machines';
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
+  if (countOf(f) > 1) return BLOCK; // capital-markets:
+  if (machineCount(f) < 0.01) return 'No machine to sell';
+  const bad = badMachineCount(f, count);
+  if (bad) return bad;
+  for (const { m, n } of weakestMachines(f, count)) {
+    const q = m.q, { gross, dep } = takeOut(s, f, m, n);
+    if (gross > 0) post(s.ledger, { inventory: gross - dep, accumDep: dep, ppe: -gross });
+    addUsed(s, f, { units: Math.max(1, Math.round(n * milliPerMachine(f))), q, cost: gross - dep, dep });
+  }
+  wantFewer(f);
+  return null;
+}
+const NOT_LISTED = 'These machines are no longer on the market';
+/**
+ * Takes machines off the market into one of the company's own buildings, as many as it has room for; the rest stays on offer. They go back on
+ * the books as they were. One machine is another amount of the product in another building, so their number can change. Carrying them to
+ * another city costs freight, from cash or as much of the credit line as the player allows.
+ */
+export function unlistMachines(s: GameState, listing: number, id: number, opts: Paying = {}): Result {
+  const wrong = badPaying(opts);
+  if (wrong) return wrong;
+  const x = s.usedMachines?.find((y) => y.id === listing), f = s.facilities.find((y) => y.id === id);
+  if (!x) return NOT_LISTED;
+  if (!f) return 'No such facility';
+  if (!f.machines || RECIPES[f.recipe].maintenanceOemId !== x.product) return `This building does not run on ${RECIPES[x.product].name}`;
+  if (f.buildTicksLeft > 0) return 'Still under construction';
+  if (f.retool) return RETOOLING;
+  const each = milliPerMachine(f), units = Math.min(x.units, Math.round(roomForUsed(f) * each));
+  if (units <= 0) return 'The building has no room for more machines';
+  const city = f.city ?? 0, freight = valueOf(units, freightPerUnit(s, x.product, x.city, city)), refused = pay(s, freight, opts.credit);
+  if (refused) return refused;
+  if (freight > 0) {
+    post(s.ledger, { freight, cash: -freight }, s.cf, 'operating');
+    s.tax.ytdPretax -= freight; // booked between two weeks, so the week's own count of its profit does not see it
+    haulBeforeWeek(s, freight, x.product, x.city, city);
+  }
+  const { cost, dep } = takeUsed(s, x, units);
+  if (cost + dep > 0) post(s.ledger, { ppe: cost + dep, accumDep: -dep, inventory: -cost });
+  f.book += cost + dep; f.accumDep += dep;
+  f.machines.push({ n: units / each, q: x.q, v: ((cost + dep) * each) / units, d: dep });
+  poolMachines(f);
+  f.machineWant = Math.max(f.machineWant ?? 0, Math.floor(machineCount(f) + 0.01));
+  return null;
+}
+/** One of the company's offers of machines, with what can be done with it. Money in cents, for all that is left of it. */
+export interface UsedOffer { id: number; product: ProductId; machines: number; quality: number; /** What buyers pay, before freight. */ ask: number; /** What a dealer pays at once. */ dealer: number; /** What they stand at in the books. */ book: number; weeks: number; city: number; from: number;
+  /** The company's own buildings that can take them, as many as there is room for, each in its own number of machines. */ into: { id: number; machines: number; all: boolean; freight: number }[] }
+export function usedOffers(s: GameState): UsedOffer[] {
+  return (s.usedMachines ?? []).map((x) => ({
+    id: x.id, product: x.product, machines: usedCount(x), quality: x.q, ask: valueOf(x.units, usedAsk(s, x.product, x.q)), dealer: usedTradeIn(s, x), book: x.cost, weeks: weeksListed(s, x), city: x.city, from: x.from,
+    into: s.facilities.filter((f) => f.machines && RECIPES[f.recipe].maintenanceOemId === x.product && f.buildTicksLeft === 0 && !f.retool).flatMap((f) => {
+      const each = milliPerMachine(f), units = Math.min(x.units, Math.round(roomForUsed(f) * each));
+      return units > 0 ? [{ id: f.id, machines: units / each, all: units === x.units, freight: valueOf(units, freightPerUnit(s, x.product, x.city, f.city ?? 0)) }] : [];
+    }),
+  }));
+}
+/** Machines a building still has room for. */
+export const roomForUsed = (f: Facility): number => Math.max(0, machineRoom(f) - machineCount(f));
+/** Freight paid between two weeks goes to the carriers of the coming one. */
+function haulBeforeWeek(s: GameState, cents: number, product: ProductId, from: number, to: number): void {
+  const book = haulBook(worldOf(s) as GameState), { paid, linkCents, linkWant, pair } = book;
+  Object.assign(book, book.early ?? { paid: 0, linkCents: {}, linkWant: {}, pair: {} });
+  noteHaul(s, cents, product, from, to);
+  book.early = { paid: book.paid, linkCents: book.linkCents, linkWant: book.linkWant, pair: book.pair };
+  Object.assign(book, { paid, linkCents, linkWant, pair });
+}
+/** Sells what is left of machines on the market to a dealer at once, for the same as `sellMachine` pays. */
+export function sellListedNow(s: GameState, listing: number): Result {
+  const x = s.usedMachines?.find((y) => y.id === listing);
+  if (!x) return NOT_LISTED;
+  sellToDealer(s, x);
   return null;
 }
 

@@ -13,6 +13,8 @@ import { Build } from './Build.tsx';
 import { Facility } from './Facility.tsx';
 import { AskRow, BuyWindow, SalesByPrice, StockRow } from './Goods.tsx';
 import { Land } from './Land.tsx';
+import { ListedMachines, ListedWindow } from './UsedMachines.tsx';
+import type { ListedAsk } from './UsedMachines.tsx';
 import { StockTargets, hasTargets, toTargets } from './Targets.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -214,18 +216,20 @@ function Prices({ v }: { v: PlayerView }) {
 // --- stock ----------------------------------------------------------------------------------
 /** A limit in force, and the one that waits beside it. */
 const toBe = (now: number | null, then: number | null, show: (x: number | null) => string): ReactNode => (now === then ? show(now) : <>{show(now)} → <span className="amber">{show(then)}</span></>);
-/** `first` is a building and its input, M4 E3, or a store and a good it holds to a target, C3:F15. */
+/** `first` is a building and its input, M4 E3, a store and a good it holds to a target, C3:F15, or machines on the market to sell, used:7. */
 function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
-  const tap = useTap(), target = first?.includes(':') ? first : undefined, [open, setOpen] = useState(target ? null : first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
+  const tap = useTap(), used = first?.startsWith('used:') ? Number(first.slice(5)) : null, target = used === null && first?.includes(':') ? first : undefined, [listed, setListed] = useState<ListedAsk | null>(used === null ? null : { listing: used, take: false }), [open, setOpen] = useState(target || used !== null ? null : first ?? null), [building = '', input = ''] = open?.split(' ') ?? [], held = Object.entries(v.me.products).filter(([, g]) => (g.stock?.qty ?? 0) > 0);
   return (
     <>
       <StockTargets v={v} chosen={target} />
-      <Sec title="Warehouse" right={`value ${money(v.me.money.inventory)}`} />
+      <Sec title="Warehouse" right={`value ${money((v.me.money.inventory ?? 0) - (v.me.usedMachines ?? []).reduce((a, x) => a + (x.book ?? 0), 0))}`} />
       {held.length > 0 && <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Q</th><th scope="col">Cost</th></tr></thead>
         <tbody>{held.map(([id, g]) => <tr key={id}><th scope="row">{productOf(id)}<span className="muted" style={{ display: 'block', fontSize: 10 }}>{g.stockByCity.map((n, city) => ((n ?? 0) > 0 ? `${cityOf(v, city)} ${qty(n)}` : '')).filter(Boolean).join(' · ')}</span></th><td>{qty(g.stock!.qty)}</td><td>{count(g.stock!.quality)}</td><td>{bare(g.stock!.cost)}</td></tr>)}</tbody>
       </table></div>}
       {held.length === 0 && <div className="pad sub">Empty.</div>}
+      <ListedMachines v={v} ask={setListed} />
+      {listed && <ListedWindow v={v} ask={listed} onClose={() => setListed(null)} />}
       <Sec title="Buying" right="how much, at what price and Q" />
       {!hasTargets(v) && <SettingsNote />}
       {v.me.buying.map((b) => {

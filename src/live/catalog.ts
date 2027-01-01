@@ -36,6 +36,8 @@ export const industryOf = (product: string): string => products.get(product)?.in
 export const industryName = (id: string): string => nameIn(now?.industries, id);
 export const climateName = (id: string): string => nameIn(now?.climates, id);
 export const districtName = (id: string): string => nameIn(now?.districts, id);
+/** What an upgrade adds to the price of each expansion of a building that makes this, as a part of 1. */
+export const addedShare = (id: string, recipe: string): number | null => { const u = upgradeOf(id); return u ? (u.addedFor as Record<string, number> | undefined)?.[recipe] ?? u.addedToExpansion : null; };
 export const upgradeOf = (id: string): Catalog['features'][number] | undefined => now?.features.find((f) => f.id === id);
 export const upgradeName = (id: string): string => nameIn(now?.features, id);
 /** From best to worst. A standing order for bonds names its lowest rating by the place in this list. */

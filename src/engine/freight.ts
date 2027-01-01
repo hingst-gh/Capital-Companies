@@ -1,6 +1,7 @@
 /**
  * What distance costs a maker. Inputs are carried in from where the realm makes them and the product is carried
- * out to the households and buildings that use it. Both use the flat test fee per m3 per km.
+ * out to the households and buildings that use it. Between cities both pay this week's price of the
+ * cheapest route, by road, lanes and terminals (routes.ts). With nobody at the other end it is the price by truck over a set distance.
  */
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';

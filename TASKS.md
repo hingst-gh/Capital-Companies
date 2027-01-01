@@ -9,14 +9,11 @@ Checked against the code on 2027-01-01.
 
 **Built**
 - The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
-- What a player can do in a company: build, staff, equip, expand and upgrade buildings; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
+- What a player can do in a company: build, staff, equip, expand and upgrade buildings; change what a building makes, inside its building type; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 14, and older ones are brought up to date when they are loaded.
-
-**In progress**
-- Product switching (building type, then specialization, then product) is being built on another branch. It is not merged, and nothing in this file describes it as built.
+- Saved games are in shape 16, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -777,3 +774,5 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Changing what a building makes (`src/data/shells.ts`, `src/engine/switching.ts`, `tests/switching.test.ts`)
 - [x] Building type > specialization > product, and the order `switchProduct`: free inside a specialization, else a tooling charge of 30% of a new machine set or three weeks closed with the crew on pay (`K.retool`); previews that only read, save 15, and three load settings at 0 (`cuPerExtraProduct`, `cuPerExtraSpecialization`, `cuPerExtraBuildingType`). Engine and server
 - [x] Screens in both apps: the window "Change product" on a building (`src/switching/parts.tsx`), the closure on its page and in the lists, the build list by building type, the previews `switchOptions`, `switchPreview` and `productTree`, and the help
+- [x] Machines on the market (`src/engine/usedMachines.ts`, `tests/usedMachines.test.ts`): `listMachines` offers a building's most worn machines to every player's buildings at the market price for their quality, `unlistMachines` takes them back into any building of ours with room, `sellListedNow` and `sellMachine` with a count sell at 30% less at once; a COO note offers that after 13 weeks; window "Sell machines" and block "Listed machines" in both apps, with their help
+- [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type

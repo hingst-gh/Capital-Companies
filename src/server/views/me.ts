@@ -50,7 +50,7 @@ const offerView = (c: GameState, id: ProductId, limits: BuyLimit) => (o: InputOf
   const left = o.kind === 'exchange' || (seller && allowed('offerStock', E.isPublic(seller))) ? num(o.left) : null;
   return { ...pick(o, 'kind', 'city', 'unit', 'freight', 'quality'), seller: seller ? refTo(seller) : null, left, inReach: E.offerPasses(id, o, limits) };
 };
-const offersFor = (c: GameState, id: ProductId, city: number, limits: BuyLimit) => E.inputOffers(c, id, city).map(offerView(c, id, limits));
+const offersFor = (c: GameState, id: ProductId, city: number, limits: BuyLimit, buyer?: Facility) => E.inputOffers(c, id, city, buyer).map(offerView(c, id, limits));
 
 /** What working a field does to its soil, and what holding it where it is takes. */
 function soilCare(c: GameState, f: Facility) {
@@ -70,7 +70,7 @@ function groundView(c: GameState, f: Facility) {
 }
 function machinesView(c: GameState, f: Facility) {
   if (!E.usesMachines(f.recipe)) return null;
-  const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(c, f), any = E.machineCount(f) >= 0.01;
+  const oem = RECIPES[f.recipe].maintenanceOemId, quote = E.machineQuote(c, f), fresh = E.machineQuote(c, f, false), any = E.machineCount(f) >= 0.01;
   /** The part of a rated machine's hours that one of this quality carries. */
   const rated = (q: number): number => shown(E.machineHours(q), 2);
   return {
@@ -79,10 +79,14 @@ function machinesView(c: GameState, f: Facility) {
     ratedHours: any ? shown(E.machineHoursFactor(f), 2) : null,
     /** Quality points lost in a week at full use before upkeep, and the part of each week's wear that the upkeep set undoes. */
     wear: any ? shown(E.weeklyWear(f, 1) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
-    groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), ratedHours: rated(m.q), tradeIn: num(E.tradeInValue(c, f, m.q)) })),
-    quote: quote && pick(quote, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f)).map((o) => ({ ...o, ratedHours: o.quality === null ? null : rated(o.quality) })),
+    groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), ratedHours: rated(m.q), tradeIn: num(E.tradeInValue(c, f, m.q)), /** What one would be offered at on the market. */ ask: num(E.machineAsk(c, f, m.q)) })),
+    quote: quote && pick(quote, 'cost', 'quality'), /** The same among new ones only: a worn machine is never replaced by a used one. */ quoteNew: fresh && pick(fresh, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f), f).map((o) => ({ ...o, ratedHours: o.quality === null ? null : rated(o.quality) })),
   };
 }
+/** Machines we have on the market, and our own buildings that could take them back. Others see them among the offers to their buildings, like any seller's. */
+const usedView = (x: E.UsedOffer) => ({
+  ...pick(x, 'id', 'product', 'quality', 'ask', 'weeks', 'city', 'from', 'book'), machines: shown(x.machines, 2), tradeIn: num(x.dealer), into: x.into.map((f) => ({ ...pick(f, 'id', 'all', 'freight'), machines: shown(f.machines, 2) })),
+});
 /** What went into a building, its upgrades and machines between two weeks: what its cost on the books rose by. Null where a save did not keep that. */
 function spentOn(c: GameState, f: Facility, from: number, to: number): number | null {
   const at = (tick: number) => c.history.reduce((a, h) => (h.tick <= tick ? h : a), c.history[0]), first = at(from), start = first.books ?? (first.tick === 0 ? {} : undefined), end = to === c.tick ? f.book : at(to).books && (at(to).books![f.id] ?? 0);
@@ -119,7 +123,7 @@ function unitCostView(c: GameState, f: Facility) {
 }
 /** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
 function staffHint(c: GameState, f: Facility): 'more' | 'fewer' | 'right' {
-  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0).pretax, now = pay(staff);
+  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax, now = pay(staff);
   return pay(staff + 10) > now ? 'more' : pay(staff - 10) > now ? 'fewer' : 'right';
 }
 /** The level at which a building gets its next upgrade slot. Null once it has all it can have. */
@@ -131,13 +135,13 @@ function nextSlotAt(level: number): number | null {
   return at;
 }
 function facilityView(c: GameState, f: Facility, /** The same building in the published week; undefined for one that is only ordered. */ was: Facility | undefined) {
-  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f), perUnit = E.hoursPerUnit(f.recipe, E.automationOf(f));
+  const crop = E.isCrop(f.recipe) ? E.cropInGround(f) : null, value = E.marketValue(c, f), perUnit = E.siteHoursPerUnit(f);
   return {
     ...pick(f, 'id', 'recipe', 'level', 'stance', 'paused', 'buildTicksLeft', 'book', 'accumDep', 'machineWant', 'replaceNow', 'machineMinQ', 'machineMaxPrice', 'saasPct', 'saasLive', 'aiLive', 'compLive',
       'maintFloor', 'useOptional', 'lastUtil', 'lastQuality', 'lastNote', 'laborValue', 'soilFloor', 'chemCap', 'winterFallow', 'resting', 'autoProspect', 'peaking'),
     city: f.city ?? 0, count: E.countOf(f), staffPct: num(E.staffPctOf(f)), automation: num(E.automationOf(f)), normalCrew: num(E.crewOf(f)), employees: num(E.headcount(f)), hours: num(E.weeklyHours(f)), wages: num(E.weeklyWages(f)),
     upgrades: (f.features ?? []).map((x) => pick(x, 'id', 'ticksLeft', 'leaving')), upgradeSlots: num(E.featureSlots(f.level)), nextSlotAt: nextSlotAt(f.level),
-    /** Work hours for a unit with its automation: now, and `normal` when the company is not over its Complexity cap. */
+    /** Work hours for a unit with its automation and upgrades: now, and `normal` when the company is not over its Complexity cap. */
     hoursPerUnit: { now: shown(perUnit / (f.laborValue ?? 1), 1), normal: shown(perUnit, 1) },
     /** Its floor in m², and the most Employees and work hours a week there is room for. */
     space: { floor: shown(E.floorAreaM2(f.recipe, f.level) * E.countOf(f), 1), employees: shown(E.maxEmployees(f), 1), hours: shown(E.maxWeeklyHours(f), 0) }, staffHint: staffHint(c, f),
@@ -446,10 +450,11 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
       load: { ...pick(load, 'total', 'cap', 'ratio', 'adminRate'), parts: spans(load.parts) } },
     /** Settings that change when the order in `order` is carried out, in that order: where two name the same value, the later one counts. Every setting elsewhere in this view has the value in force. */
     waiting: settings.map((x) => ({ order: x.order, week: x.week, name: x.name, key: x.key, of: x.of, values: x.values })),
-    notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product'))),
+    notices: worded(c.exceptions.map((e) => pick(e, 'level', 'role', 'text', 'note', 'amount', 'perWeek', 'facilityId', 'product', 'listing'))),
     money: moneyView(c),
     quickStart: quickStartView(asPublished),
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
+    usedMachines: E.usedOffers(c).map(usedView),
     products: productsView(c),
     buying: buyingView(c),
     stock: stockView(c),

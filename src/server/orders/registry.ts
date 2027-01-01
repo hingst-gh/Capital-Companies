@@ -66,7 +66,10 @@ const ORDERS = {
   setMachineLimits: setting(['id'], ofBuilding(queued(E.setMachineLimits, 'id', ['minQ?', 'maxPrice?']))),
   setReplaceBelow: setting(['id'], ofBuilding(queued(E.setReplaceBelow, 'id', 'q'))),
   replaceMachines: setting(['id'], ofBuilding(queued(E.replaceMachines, 'id', 'count'))),
-  sellMachine: ofBuilding(queued(E.sellMachine, 'id')),
+  sellMachine: ofBuilding(queued(E.sellMachine, 'id', 'count?')),
+  listMachines: ofBuilding(queued(E.listMachines, 'id', 'count')),
+  unlistMachines: { ...queued(E.unlistMachines, 'listing', 'id', ['credit?']), refers: { listing: 'listing', id: 'building' } },
+  sellListedNow: { ...queued(E.sellListedNow, 'listing'), refers: { listing: 'listing' } },
   // Buying and selling goods
   setCityAskOffset: setting(['product', 'city'], queued(E.setCityAskOffset, 'product', 'city', 'offset')),
   setAskPrice: setting(['product'], queued(E.setAskPrice, 'product', 'price')),

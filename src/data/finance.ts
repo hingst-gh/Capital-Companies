@@ -176,9 +176,9 @@ export const F = {
   /** Weight of its own earnings in a company's value once it has a year of them; the rest is what its operating assets ordinarily earn. */
   earningsWeight: 0.5,
   /**
-   * What operating assets ordinarily earn in a year after tax: about what computer-run companies make. Against the 10%
-   * investors ask of a BBB company, an asset with no record of its own is worth 70 cents on the dollar. Measured with land rents, once computer-run companies sold idle sites near book (K.aiShrinkRecovery): 6.6% to 7.4%.
-   * Set a little above that so that a typical computer-run share returns 6% to 11% a year (test C17).
+   * What operating assets ordinarily earn in a year after tax: against the 10% investors ask of a BBB
+   * company, an asset with no record of its own is worth 95 cents on the dollar. Computer-run companies were measured at 6.6% to 7.4%, with land rents and once they sold idle sites near book (K.aiShrinkRecovery).
+   * Set above that so that a typical computer-run share returns 8% to 11% a year (test C17).
    */
   assetReturn: 0.095,
   /** Months of results a computer-run company is priced on: one business cycle. */

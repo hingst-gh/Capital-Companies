@@ -85,15 +85,31 @@ describe('the clock', () => {
 });
 
 describe('what a page may know before anyone signs in', () => {
-  it('is how to sign in, whether there is a world, and the version of its data', async () => {
-    const info = async (of = app) => (await ask('GET', '/info', { as: null, of })).body, first = await info(make({ development: true }));
-    expect(first).toEqual({ signIn: 'dev', world: true, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)) });
-    expect(await info(make({ development: false }))).toEqual({ ...first, signIn: 'code' });
+  const info = (of = app) => ask('GET', '/info', { as: null, of });
+  it('is the clock, a few public figures and how to sign in', async () => {
+    const r = await info(make({ development: true })), s = await world(), { month, year } = E.dateOf(1), signIn = { methods: ['email'], remember: false };
+    expect([r.status, r.headers.get('cache-control')]).toEqual([200, 'public, max-age=5']);
+    expect(r.body).toEqual({
+      clock: (await ask('GET', '/clock')).body, date: { month, year }, baseRate: playerView(s).market.baseRate, companies: E.companiesOf(s).length,
+      signIn: { methods: ['dev'], remember: false }, version: expect.stringMatching(new RegExp(`^${E.SAVE_SCHEMA}-[\\w-]{16}$`)),
+    });
     await tick();
-    expect((await info(make())).version).toBe(first.version); // a week changes nothing in it
+    const next = (await info(make({ development: false }))).body;
+    expect(next).toMatchObject({ clock: { week: 2 }, signIn, version: r.body.version }); // a week changes nothing in the version
     await raw.query('delete from game.ticks');
+    expect((await info()).body).toMatchObject({ clock: null, companies: next.companies });
     await raw.query('delete from game.worlds');
-    expect(await info(make({ development: false }))).toEqual({ signIn: 'code', world: false, version: null });
+    expect((await info(make({ development: false }))).body).toEqual({ clock: null, date: null, baseRate: null, companies: 0, signIn, version: null });
+  });
+  it('tells of nobody: no ids, names or emails', async () => {
+    await raw.query(`insert into auth."user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values (gen_random_uuid(), 'Someone', 'someone@players.example', true, now(), now())`);
+    const { text, body } = await info(), s = await world();
+    expect(Object.keys(body).sort()).toEqual(['baseRate', 'clock', 'companies', 'date', 'signIn', 'version']);
+    const strings: string[] = [];
+    JSON.parse(text, (_, v: unknown) => { if (typeof v === 'string') strings.push(v); return v; });
+    const { clock: c, version, signIn } = body;
+    expect(strings.sort()).toEqual([c.status, c.ordersCloseAt, c.resolvesAt, c.serverTime, version, ...signIn.methods].sort()); // no other text at all
+    for (const secret of [me, 'Someone', 'players.example', ...E.companiesOf(s).flatMap((x) => [x.id, E.nameOf(x), x.founder?.id ?? me])].filter((x) => x.length > 3)) expect(text).not.toContain(secret);
   });
   it('can be asked only so often from one address', async () => {
     const of = make({ limits: { signedOut: 2 }, addressOf: () => '192.0.2.7' });

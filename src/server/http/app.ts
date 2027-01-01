@@ -8,7 +8,9 @@ import type { Db } from '../../db/client.ts';
 import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
 import { currentWeek } from '../../db/ticks.ts';
-import { cloneWorld, companyById } from '../../engine/realm.ts';
+import { dateOf } from '../../engine/ledger.ts';
+import { cloneWorld, companyById, runningOf } from '../../engine/realm.ts';
+import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
 import { claimCompany, joinAccount } from '../join.ts';
@@ -61,10 +63,19 @@ export interface OrdersAnswer { orders: OrderRow[] }
 export interface WouldRefuse { code: 'order_refused' | 'order_failed'; text: string }
 export interface OrderAnswer { order: OrderRow; appliesNextWeek: boolean; wouldRefuse: WouldRefuse | null; message?: string }
 export interface ClockAnswer { week: number; /** `closed`: the cutoff has passed and resolving has not begun. */ status: 'held' | 'open' | 'closed' | 'resolving'; ordersCloseAt: string | null; resolvesAt: string | null; serverTime: string }
-/** `signIn`: by a code sent by email, or with a header in development. `version` changes when the catalog or the shape of the game does; null without a world. */
-export interface InfoAnswer { signIn: 'dev' | 'code'; world: boolean; version: string | null }
+/** What anybody may know of the game before signing in. Without a world, all about it is null and no companies are counted. */
+export interface InfoAnswer {
+  /** As `GET /clock` gives it. */ clock: ClockAnswer | null;
+  /** The date in the game. */ date: { month: number; year: number } | null;
+  baseRate: number | null;
+  /** Companies in business, those of computer players too. Frozen ones are not counted. */ companies: number;
+  /** `remember`: whether staying signed in on a device can be chosen. */ signIn: { methods: ('email' | 'dev')[]; remember: boolean };
+  /** Changes when the catalog or the shape of the game does. */ version: string | null;
+}
 /** `week`: the first week the company takes part in. */
 export interface JoinAnswer { companyId: string; name: string; week: number }
+/** How long a browser may go on using what `GET /info` said. */
+const INFO_SECONDS = 5;
 const iso = (d: Date | null): string | null => d && d.toISOString();
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
@@ -150,13 +161,11 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** The asker's company, as published and with its waiting orders. */
   const mineOf = async (c: Ctx) => { const { companyId } = c.get('asker'), mine = companyId === null ? null : await worlds.mine(companyId); if (!mine) throw noCompany(); return mine; };
 
-  app.get('/clock', signedIn('read'), async (c) => {
-    const w = await week();
-    return c.json<ClockAnswer>({
-      week: w.number, status: w.status === 'open' && !w.open ? 'closed' : w.status === 'closed' || w.status === 'published' ? 'resolving' : w.status,
-      ordersCloseAt: w.open ? iso(w.cutoffAt) : null, resolvesAt: w.status === 'held' ? null : iso(w.resolvesAt), serverTime: w.now.toISOString(),
-    });
+  const clockOf = (w: Awaited<ReturnType<typeof week>>): ClockAnswer => ({
+    week: w.number, status: w.status === 'open' && !w.open ? 'closed' : w.status === 'closed' || w.status === 'published' ? 'resolving' : w.status,
+    ordersCloseAt: w.open ? iso(w.cutoffAt) : null, resolvesAt: w.status === 'held' ? null : iso(w.resolvesAt), serverTime: w.now.toISOString(),
   });
+  app.get('/clock', signedIn('read'), async (c) => c.json<ClockAnswer>(clockOf(await week())));
 
   app.get('/me', signedIn('read'), async (c) => {
     const { accountId, companyId } = c.get('asker'), mine = companyId === null ? null : await page(companyId);
@@ -173,8 +182,13 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** For a page nobody has signed in to yet. */
   app.get('/info', async (c) => {
     count(addressOf(c), 'signedOut');
-    const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
-    return c.json<InfoAnswer>({ signIn: development ? 'dev' : 'code', world: !!there, version: there ? `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}` : null });
+    const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]), s = there ? (await worlds.world()).state : null, w = s && await currentWeek(db, worldId, now?.());
+    const { month, year } = dateOf((s?.tick ?? 0) + 1);
+    c.header('cache-control', `public, max-age=${INFO_SECONDS}`);
+    return c.json<InfoAnswer>({
+      clock: w ? clockOf(w) : null, date: s && { month, year }, baseRate: s && K.baseRate, companies: s ? runningOf(s).length : 0,
+      signIn: { methods: [development ? 'dev' : 'email'], remember: false }, version: s && `${SAVE_SCHEMA}-${(await catalogPage()).etag.slice(1, 17)}`,
+    });
   });
 
   app.get('/companies/:id/statements', signedIn('read'), async (c) => {

@@ -1,5 +1,5 @@
 /** The world as a request reads it. Reading all of it is slow, so one copy is kept and read again only when its version has changed. */
-import { recallWipes } from '../../db/accounts.ts';
+import { recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { stagedView } from '../../db/orders.ts';
 import type { Staged } from '../../db/orders.ts';
@@ -51,7 +51,7 @@ export function reader(db: Db, worldId: number, registry?: Registry, now: () => 
   const at = (q: Queryable, version: number): Promise<GameState> => {
     if (last?.version !== version) {
       // Kept as a promise, so that everybody who comes for a new week waits for one reading of it.
-      const next = { version, state: readKept(q, worldId, rows).then(async ({ state }) => { await recallWipes(q, worldId, state); sealWorld(state); return state; }) };
+      const next = { version, state: readKept(q, worldId, rows).then(async ({ state }) => { await recallAccounts(q, worldId, state); sealWorld(state); return state; }) };
       next.state.catch(() => { if (last === next) last = null; });
       last = next;
     }

@@ -437,6 +437,8 @@ describe('taxes before the owner is paid', () => {
     post(h.ledger, { incomeTax: 50_000_00, taxesDuePriorYear: -20_000_00, taxLoan: -30_000_00 });
     expect(payDividend(h, h.ledger.cash - 50_000_00 + 1)).toMatch(/\$50,000 of tax/);
     expect(payDividend(h, h.ledger.cash - 50_000_00)).toBeNull();
+    // The sentence and the screens round the tax alike.
+    for (const [cents, text] of [[40, /\$100,000 of/], [60, /\$100,001 of/]] as const) { const o = newGame(1); post(o.ledger, { incomeTax: 100_000_00 + cents, taxesDuePriorYear: -100_000_00 - cents }); expect(dividendPreview(o, 0).limit).toMatch(text); }
     // No tax owed: all the cash may go, as before.
     const free = newGame(1);
     expect(dividendPreview(free, 0)).toMatchObject({ most: free.ledger.cash, limit: null, taxOwed: 0 });

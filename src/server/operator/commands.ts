@@ -5,6 +5,7 @@
  * A command that changes a world shows what it would do and stops. With `confirm`, the world's name, it does it: in one transaction that
  * holds the lock the tick job takes, after keeping a copy that undoes it, and only if the world that comes out is sound.
  */
+import { recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { K } from '../../data/constants.ts';
 import { KEEP_WEEKS, lastRecords } from '../../db/records.ts';
@@ -21,7 +22,7 @@ import { buildReport, reportJson, reportText } from '../../ops/report.ts';
 import { loadRules } from '../../ops/rules.ts';
 import { dropRebalance, emptyPlan, planRebalance, rebalanceOf, rebalanceStep, seedOf, startRebalance } from '../tick/rebalance.ts';
 import type { RebalancePlan } from '../tick/rebalance.ts';
-import { clearWorld, copyInfo, detachPlayers, listCopies, lookAtCopy, openTimes, openWeek, restoreCopy, saveCopy, worldHash, worldOfCopy } from './copies.ts';
+import { carryReserves, clearWorld, copyInfo, detachPlayers, listCopies, lookAtCopy, openTimes, openWeek, restoreCopy, saveCopy, worldHash, worldOfCopy } from './copies.ts';
 import type { CopyInfo } from './copies.ts';
 import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
@@ -157,7 +158,7 @@ function resetPlayers(worldId: number): Change {
       assertSound(state);
       return {
         lines: [
-          `Players: ${many(hold.companies, 'company', 'companies')} of people and their founders go (${hold.frozen} frozen, ${hold.listed} listed). ${many(playing, 'account')} go to the join page as if new, with no wipe counted; sign-ins stay. ${many(waiting, 'person', 'people')} who wait for a company still get it, under the name they asked for.`,
+          `Players: ${many(hold.companies, 'company', 'companies')} of people and their founders go (${hold.frozen} frozen, ${hold.listed} listed). ${many(playing, 'account')} go to the join page as if new, with no wipe counted; sign-ins stay, and so does what each has drawn from their grant reserve. ${many(waiting, 'person', 'people')} who wait for a company still get it, under the name they asked for.`,
           `Money: founders' own ${usd(hold.personalCash)} and companies' ${usd(hold.companyCash)}. Debts of ${usd(hold.debts)} are paid in the usual order from what each company fetches, and lenders lose the rest. ${usd(gone.personalMoney)} leaves the game with the founders.`,
           `Buildings: ${many(hold.buildings, 'building')} (${usd(hold.buildingsBook)} in the books) and stock of ${usd(hold.stock)} are sold off and gone. Nobody else could run them: a computer-run company builds its own where there is custom.`,
           `Land: ${hold.landUnits.toLocaleString('en-US')} units go back to the cities, ${many(hold.plots, 'empty plot')} among them; the cities pay ${usd(gone.landBuybacks)}. Land prices follow over the next weeks.`,
@@ -172,6 +173,7 @@ function resetPlayers(worldId: number): Change {
           `The world's first place for a person stands empty, as in a new world (${gone.seat}).`,
         ],
         apply: async (r) => {
+          await carryReserves(r, worldId);
           await detachPlayers(r, worldId, 'keep');
           await r.query(`update game.orders set status = 'cancelled' where world_id = $1 and status = 'queued'`, [worldId]);
           // `writeWorld` takes a founder who is missing for a mistake, or for a wipe of their account. These are neither.
@@ -192,10 +194,11 @@ function resetWorld(worldId: number, seed = worldId): Change {
       return {
         lines: [
           `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}: ${worldLine(fresh)}.`,
-          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay.`, 'The week that is open now keeps its times and becomes week 1.',
+          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay, and so does what each account has drawn from its grant reserve.`, 'The week that is open now keeps its times and becomes week 1.',
         ],
         apply: async (r) => {
           const times = await openTimes(r, worldId, at);
+          await carryReserves(r, worldId, fresh.tick);
           await detachPlayers(r, worldId, 'drop');
           const version = await clearWorld(r, worldId);
           await writeWorld(r, fresh, { worldId, version, world: '', companies: {}, founders: {} });
@@ -281,7 +284,7 @@ function resetEconomy(worldId: number, { seed, weeks = WEEKS, all }: Extract<Com
           ...(running ? [`The rebalance that is under way ends after ${running.done} of ${many(running.weeks, 'step')}: new companies and prices are of today's settings already.`] : []),
         ],
         report: () => tryOut(before, { weeks, all, with: { do: 'reset economy', seed: from } }),
-        apply: async (r) => { await dropRebalance(r, worldId); await writeWorld(r, state, saved); return []; },
+        apply: async (r) => { await dropRebalance(r, worldId); await recallAccounts(r, worldId, state); await writeWorld(r, state, saved); return []; },
       };
     },
   };

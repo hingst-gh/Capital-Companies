@@ -31,6 +31,11 @@ export interface OrderType {
    * the same thing. Orders that do something (build, buy, sell, pay) never have it: two of them are two.
    */
   sets?: readonly string[];
+  /**
+   * On an order that would do harm after another one of the same company in the same week: the orders that may not be waiting, each with what the
+   * player reads if one is. A second close would close the company that the first one starts.
+   */
+  notAfter?: Readonly<Record<string, string>>;
   /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is; null for a kind that has no handles. */
   refers?: Readonly<Record<string, Kind | ((args: Args) => Kind | null)>>;
 }
@@ -118,7 +123,10 @@ const ORDERS = {
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
-  resetCompany: queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
+  resetCompany: {
+    ...queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
+    notAfter: { resetCompany: 'A close is already waiting for this company', wipeAccount: 'Starting over completely is already waiting for this company' },
+  },
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
   wipeAccount: queued(E.wipeAccount, ['confirmName']),
   // Between two weeks

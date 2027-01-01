@@ -150,14 +150,14 @@ describe('a wipe and the reserve', () => {
 
   it('starts in full when the money that is given up covers it, and draws nothing then', () => {
     const s = E.newGame(1), p = wipe(s);
-    expect(p).toMatchObject({ discarded: K.startingPersonalCash, start: { company: K.startingInjection, personal: K.startingPersonalCash - K.startingInjection } });
+    expect(p).toMatchObject({ discarded: K.startingPersonalCash, grant: 0, start: { company: K.startingInjection, personal: K.startingPersonalCash - K.startingInjection } });
     expect(s.ledger.cash + s.personal.cash).toBe(K.startingPersonalCash);
     expect(s.account).toEqual({ wipes: 1, lastWipeTick: 0 });
   });
 
   it('draws what it hands out beyond that, and the record goes on with the new founder', () => {
     const s = broke(), p = wipe(s);
-    expect(p).toMatchObject({ discarded: 0, reserve: { now: FULL, after: 0, fullInAfter: 120 } });
+    expect(p).toMatchObject({ discarded: 0, grant: FULL, reserve: { now: FULL, after: 0, fullInAfter: 120 } });
     expect(s.account).toEqual({ wipes: 1, lastWipeTick: 0, grants: { missing: FULL, recent: FULL, tick: 0 } });
     ruin(s);
     expect(E.resetPreview(s).grant).toBe(0);
@@ -169,7 +169,7 @@ describe('a wipe and the reserve', () => {
     E.advance(s, 60); ruin(s);
     const had = E.grantReserve(s), starts = s.gov!.wipeStarts ?? 0, p = wipe(s);
     expect(had).toBe(FULL / 2);
-    expect(p.start).toMatchObject({ company: had, personal: 0 });
+    expect(p).toMatchObject({ grant: had, start: { company: had, personal: 0 } });
     expect([s.ledger.cash, s.personal.cash]).toEqual([had, 0]);
     expect(s.gov!.wipeStarts).toBe(starts + had);
     E.advance(s, 4);

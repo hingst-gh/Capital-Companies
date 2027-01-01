@@ -14,7 +14,7 @@ would do without doing it, and a **seed** is the number a world's map is made fr
 
 ## Running them
 
-`DATABASE_URL` names the database, as for `npm run tick`. Run `npm run db:migrate` first: the commands need all 12 migrations, and refuse to run without the last. In the container image, which has no npm, the
+`DATABASE_URL` names the database, as for `npm run tick`. Run `npm run db:migrate` first: the commands need all 13 migrations, and refuse to run without the last. In the container image, which has no npm, the
 command is `node src/server/operator/main.ts` in place of `npm run operator --`.
 
 ```
@@ -74,6 +74,9 @@ a newer version is refused.
   whose account is gone run on with nobody behind them.
 - `--detach-players`: everybody goes to the join page, and the copy's companies stay with nobody behind them. Follow it with `reset players` to
   have the copy's economy and no old companies.
+
+With a company an account also gets back what it had drawn from its grant reserve when the copy was made. A copy from before migration 013 does not say,
+and then it stays as it is today. Accounts that go to the join page keep today's. `reset players` and `reset world` leave every account's reserve as it is.
 
 A copy has the whole government record of absences, companies that stand still, and rejoins that wait, so they come back as they were (with
 `--detach-players` the rejoins are cancelled).

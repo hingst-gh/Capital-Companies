@@ -352,6 +352,11 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [ ] On the server the reserve is always full for a player with an account: `recallWipes` (`src/db/accounts.ts`) replaces `account` and drops `account.grants` whenever a world is read, in the tick job too
 - [x] Passing money to a friend before each reset: $30.9M a month before, at most about $0.26M a month with the reserve (`node scripts/grant-study.ts curve steady`)
 - [x] Old saves start with a full reserve, less a grant that is still in the company, counted from the week it was paid
+- [x] On the server the reserve is kept with the account (`game.accounts.grant_reserve`, migration 013). Before, every look at the world and every week forgot it, so each restart paid a full grant. `recallAccounts` puts it into the world, `writeWorld` writes it back
+- [x] It outlives a wipe, a freeze, `reset players`, `reset world` and joining again as a new founder; `copy restore --keep-players` puts back what the copy had (`tests/reserveServer.test.ts`)
+- [x] Measured through the order list and the tick job: 20 rounds of the land route in one week bring a pair $350,032, as in `node scripts/grant-study.ts week`; six rounds, one a week, $378,974
+- [x] A second CLOSE COMPANY is refused while one waits, as it would close the new company (`notAfter` in `src/server/orders/registry.ts`); the same after a wipe that waits
+- [x] The wipe preview has `grant`; the refusal of a dividend or buyback rounds the tax owed like the screens
 
 ### Taxes that could be avoided around a reset (2027-01-01)
 - [x] Takeover: what the founder paid for the target's shares counts as personal money put in and pays the entry tax at the merge, from the founder's own cash (`ShareTradeQuote.entryTax`); too little cash refuses the order (since stage 18: stops it at half); the preview shows it. No new saved field: `personal.portfolio.shares[].cost` has what was paid

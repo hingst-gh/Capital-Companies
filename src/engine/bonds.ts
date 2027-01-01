@@ -357,7 +357,7 @@ export function dividendRefusal(s: GameState, amount: number, drawn = 0): string
   if (grade === D) return 'A company in default cannot pay its owners';
   if (grant && equity(s.ledger) - amount < grant) return 'The government\'s restart grant has to stay in the company';
   const taxes = taxOwedNow(s);
-  if (taxes > 0 && s.ledger.cash + drawn - amount < taxes) return `This would leave less cash than the $${Math.ceil(taxes / 100).toLocaleString('en-US')} of tax the company owes`;
+  if (taxes > 0 && s.ledger.cash + drawn - amount < taxes) return `This would leave less cash than the $${Math.round(taxes / 100).toLocaleString('en-US')} of tax the company owes`;
   const lender = s.ledger.bonds ? 'Bondholders do' : s.ledger.acquisitionLoan ? 'The takeover lender does' : 'The government does';
   if (!s.ledger.bonds && !s.ledger.acquisitionLoan && !s.ledger.absenceLoan) return null;
   if (s.credit?.missed) return 'Bondholders have to be paid what is overdue first';

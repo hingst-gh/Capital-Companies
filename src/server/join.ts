@@ -1,5 +1,5 @@
 /** How an account comes to play a company. */
-import { joinStateOf, keepJoin, linkFounder, waitingJoins } from '../db/accounts.ts';
+import { joinStateOf, keepJoin, linkFounder, recallAccounts, waitingJoins } from '../db/accounts.ts';
 import type { WaitingJoin } from '../db/accounts.ts';
 import type { Db, Queryable } from '../db/client.ts';
 import { THREW } from '../db/orders.ts';
@@ -48,6 +48,7 @@ async function found(q: Queryable, worldId: number, asked: (WaitingJoin & { kept
   const refused: Founded['refused'] = new Map();
   again: for (;;) {
     const { state, saved } = await readWorld(q, worldId), opened: Founded['opened'] = new Map(), links: [WaitingJoin, { id: string; welcomeUntil: number }][] = [];
+    await recallAccounts(q, worldId, state);
     for (const a of asked) {
       if (refused.has(a.accountId)) continue;
       try {

@@ -187,13 +187,14 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
   // A takeover is paid by the company: from cash, then the credit line, then a loan of its own.
   const t = p.takeover, pay = usePay(s, t?.bill ?? 0, { funds: t ?? { cashShort: 0, creditAvailable: 0, canIssueBond: false }, loan: t?.loan }), name = briefName(E.companyNameOf(s)), over = p.partAfter > 0.5, buy = side === 'buy';
   const refusal = n <= 0 ? (base.most > 0 ? (by === 'money' ? 'Enter a larger amount' : 'Enter a number of shares') : E.shareOrderPreview(s, company, 1, side).refusal ?? p.refusal) : p.refusal;
-  const past = `Past 50% ${name} takes it over. Its founder is paid in cash, ${pct(F.controlPremium, 0)} above the market value, and all other shares become shares of ${name}.`;
+  const past = E.isPublic(s) ? `Past 50% ${name} takes it over. Its founder is paid in cash, ${pct(F.controlPremium, 0)} above the market value, and all other shares become shares of ${name}.`
+    : `Past 50% ${name} takes it over. ${name} is private, so every other shareholder is paid in cash, ${pct(F.controlPremium, 0)} above the market value. It stays private.`;
   if (!row) return null;
   return (
     <Window title={`${p.name} · shares`} cue="trades at once" onClose={onClose} strip={<Strip cells={[
       ['Price', row.worthless ? 'none' : price(row.price), row.yearChange === null ? 'no year yet' : `${pct(row.yearChange, 1, true)} year`, row.yearChange === null ? '' : gainTone(row.yearChange)], ['Run by', row.runBy === 'computer' ? 'computer' : row.runBy === 'you' ? 'you' : 'a player', `rated ${row.gradeName}`],
       ['You hold', partText(p.partBefore), fewShares(p.held)], ['After', partText(p.partAfter), over ? 'over half' : fewShares(p.heldAfter), over ? 'amber' : '', over ? 'amber' : ''],
-    ]} />} confirm={{ label: t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${manyShares(n).toUpperCase()}`, refusal, pay, run: () => doing(act, onClose)(buy ? E.buyShares(s, company, n, { confirmTakeover: p.crossesControl, credit: pay.credit }) : E.sellShares(s, company, n)) }}>
+    ]} />} confirm={{ label: t ? 'BUY AND TAKE OVER' : `${buy ? 'BUY' : 'SELL'} ${manyShares(p.stopped && p.trades > 0 ? p.trades : n).toUpperCase()}`, refusal, pay, run: () => doing(act, onClose)(buy ? E.buyShares(s, company, p.stopped && p.trades > 0 ? p.trades : n, { confirmTakeover: p.crossesControl, credit: pay.credit }) : E.sellShares(s, company, n)) }}>
       <div style={{ padding: '7px 0 2px' }}><Choice label="Side" value={side} set={(x) => { setSide(x); setTyped(null); }} options={SIDES} /></div>
       <div style={{ padding: '4px 0 2px' }}><Choice label="Order by" value={by} set={setBy} options={[['shares', 'BY SHARES'], ['money', 'BY AMOUNT']]} /></div>
       {by === 'shares' ? <ShareStepper label={buy ? 'Shares to buy' : 'Shares to sell'} note={buy ? `${shares(base.weekLeft)} left this week (${pct(F.buyPerTick, 0)})` : `you hold ${shares(p.held)}`} value={n} set={setTyped} step={step} max={limit} most={base.most} />
@@ -201,18 +202,22 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
       {buy && base.capRoom !== null && <Ln label={`Left for you under the ${pct(F.aiOwnershipCap, 0)} limit`}>{base.capRoom > 0 ? manyShares(base.capRoom) : 'none'}</Ln>}
       <Ln kind="b" label={buy ? `You pay, from your own ${usd(s.personal.cash)}` : 'You get'}>{p.cash < 100_00 ? price(p.cash) : usd(p.cash)}</Ln>
       {p.fresh > 0 && <Ln label="New shares the company sells for this">{shares(p.fresh)}</Ln>}
+      {p.stopped && p.trades > 0 && <Note bad head={`This order stops at half: ${manyShares(p.trades)}.`}>{p.stopped.why}.</Note>}
       {t && <Note bad head="This order takes over the company.">{past}</Note>}
       {!t && p.crossesControl && <Note bad head="This order would take over the company.">{past}</Note>}
       {t && <>
         <Ln label="Its shares count for, each">{price(t.price)}</Ln>
-        <Ln kind="b" label={`${name} pays its founder, in cash`}>{usd(t.bill)}</Ln>
+        {t.path === 'cash' ? <><Ln kind="b" label={`${name} pays all other holders, in cash`}>{usd(t.bill)}</Ln><Ln kind="s" label="to its founder">{usd(t.toFounder)}</Ln><Ln kind="s" label="to everyone else">{usd(t.toOthers)}</Ln></>
+          : <Ln kind="b" label={`${name} pays its founder, in cash`}>{usd(t.bill)}</Ln>}
         <Ln kind="s" label={`of that, the ${pct(F.controlPremium, 0)} premium for giving up the company`}>{usd(t.premium)}</Ln>
         <Ln kind="s" label="from its cash">{usd(t.fromCash)}</Ln><Ln kind="s" label="from its credit line">{usd(t.fromCredit)}</Ln>
         {t.loan > 0 ? <Ln kind="s" label={`${one(t.loanWeeks / 48).replace('.0', '')}-year loan at ${pct(t.loanRate)}`} tone="amber">{usd(t.loan)} · {usd(t.loanWeekly)} a week</Ln> : <Ln kind="s" label="with a loan">none needed</Ln>}
-        <Ln label={`All other shares become shares of ${name}, at`}>{price(t.buyerPrice)}</Ln>
-        <Ln kind="s" label="new shares for you">{shares(t.newForYou)}</Ln><Ln kind="s" label="new shares for the other holders">{shares(t.newForOthers)}</Ln>
+        {t.path === 'shares' ? <>
+          <Ln label={`All other shares become shares of ${name}, at`}>{price(t.buyerPrice)}</Ln>
+          <Ln kind="s" label="new shares for you">{shares(t.newForYou)}</Ln><Ln kind="s" label="new shares for the other holders">{shares(t.newForOthers)}</Ln>
+        </> : <p className="sub" style={{ margin: '4px 0' }}>{name} stays private and gives out no shares. What you hold of the other company goes into it.</p>}
         {t.entryTax > 0 && <><Ln label="Entry tax, from your own cash" tone="amber">{usd(t.entryTax)}</Ln><Ln kind="s" label="on what you paid for your shares in all">{usd(t.counted)}</Ln></>}
-        {t.lists && <p className="sub" style={{ margin: '4px 0' }}>{name} is private. This makes it public, because the other holders get shares of it.</p>}
+        <Ln kind="b" label={`All it costs: this order${t.entryTax > 0 ? ', the entry tax' : ''} and what ${name} pays`}>{usd(t.total)}</Ln>
         <Ln label={`${name} gets`}>{many(t.buildings, 'building')} · {usd(t.cashGained)} cash</Ln>
         <Ln kind="s" label="and takes on debts and taxes of" tone={t.debtsAssumed > 0 ? 'amber' : ''}>{usd(t.debtsAssumed)}</Ln>
         <Ln label="All its debt"><To from={usd(E.debtOf(s))} to={usd(t.debtAfter)} tone="amber" /></Ln>

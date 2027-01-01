@@ -107,7 +107,12 @@ describe('records from today\'s game', () => {
 
 describe('goals', () => {
   it('return-10: ok, drift, too little data, and the latest record that has buildings', () => {
-    const at = (...shares: number[]) => [rec(100, { buildings: ['M5', 'F7', 'C1', 'M20', 'F1'].map((id, i) => building(id, shares[i] ?? shares[0], { id: i })) }), rec(101)];
+    // One company owns the buildings. Over the year before, it kept `keep` of their combined result after tax and paid `admin` as its admin charge.
+    const world = (rows: BuildingRow[], keep = 1, admin = 0) => {
+      const made = rows.reduce((a, b) => a + b.contributionYear, 0);
+      return [rec(52, { companies: [company('co-a')] }), rec(100, { companies: [company('co-a', { netIncome: Math.round(made * keep), admin })], buildings: rows }), rec(101)];
+    };
+    const at = (...shares: number[]) => world(['M5', 'F7', 'C1', 'M20', 'F1'].map((id, i) => building(id, shares[i] ?? shares[0], { id: i })));
     const ok = goalOf('return-10', at(0.1, 0.11, 0.09, 0.1, 0.12));
     expect(ok).toMatchObject({ status: 'ok', value: 0.1, sample: 5 });
     expect(goalOf('return-10', at(0.2)).status).toBe('drift');
@@ -116,8 +121,17 @@ describe('goals', () => {
     expect(wild.status).toBe('drift');
     expect(wild.rows!.length).toBe(2);
     expect(wild.rows![0].value).toBeCloseTo(0.3);
-    expect(goalOf('return-10', [rec(100, { buildings: [building('M5', 0.1)] })])).toMatchObject({ status: 'no-data', sample: 1 });
-    expect(goalOf('return-10', [rec(100, { buildings: [building('M5', 0.1, { ageTicks: 95 })] })])).toMatchObject({ status: 'no-data', sample: 0 });
+    // Built up from the ledger: the company kept 60% of a 10% building result after tax, and its admin charge of 2% of
+    // cost comes back at what it cost after tax (75%), so the building reads 6% + 1.5% = 7.5%; after everything, 6%.
+    const one = goalOf('return-10', world([building('M5', 0.1)], 0.6, 20_000_00));
+    expect(one).toMatchObject({ status: 'no-data', sample: 1 });
+    expect(one.value).toBeCloseTo(0.075);
+    expect(one.detail).toContain('6.0%');
+    // In a losing year no tax was saved, so the whole charge comes back.
+    expect(goalOf('return-10', world([building('M5', 0.1)], -0.1, 20_000_00)).value).toBeCloseTo(0.01);
+    expect(goalOf('return-10', world([building('M5', 0.1, { ageTicks: 95 })]))).toMatchObject({ status: 'no-data', sample: 0 });
+    // Without a year of company results behind it a building is not judged.
+    expect(goalOf('return-10', [rec(100, { buildings: [building('M5', 0.1)] })])).toMatchObject({ status: 'no-data', sample: 0 });
   });
   it('first-cap-month: reads the first crossing, and slow starters cannot hide', () => {
     const run = (cross: number[], to = 150) => span(0, to, (t) => ({ founders: cross.map((c, i) => founder(`f${i}`, { load: t >= c ? 1 : 0.5 })) }));

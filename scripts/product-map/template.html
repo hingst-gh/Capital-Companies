@@ -5,7 +5,7 @@
 <title>Product and chain map</title>
 <meta name="claude:search" content="A map of every product in a business simulation game, with its building type tree and its production chains. Pick a product to see everything that goes into it, back to raw materials, and everything that is made from it, up to the stores. Dark terminal look. Also called a tech tree, a supply chain graph or a recipe web.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
 <!-- Filled in by scripts/product-map.ts. Edit this template, not the page it writes. -->
 <style>
 /* --- tokens --- */
@@ -109,6 +109,7 @@ body.wide :is(#tree, #right) { display: none; }
 #legend summary { cursor: pointer; width: max-content; color: var(--sub); }
 #legend .keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
 #legend .keys span { display: inline-flex; align-items: center; gap: 6px; }
+#legend .keys span span { display: inline; }
 #legend svg { flex: none; }
 #legend p { margin-top: 3px; }
 #mapBox { flex: 1; display: flex; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -118,6 +119,7 @@ body.wide :is(#tree, #right) { display: none; }
 .node { cursor: pointer; }
 .node rect.box { fill: var(--panel); stroke: var(--line); }
 .node text { font: 11px var(--sans); fill: var(--text); }
+.node.service text.name { font-style: italic; }
 .node:hover rect.box { stroke: var(--sub); }
 .node:focus { outline: none; }
 .node:focus-visible rect.box { stroke: var(--text); stroke-width: 2.5; }
@@ -147,6 +149,8 @@ body.wide :is(#tree, #right) { display: none; }
 /* --- product detail --- */
 #detail, #findings { padding: 12px 14px; }
 #findings { border-top: 1px solid var(--line); }
+.sells { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; color: var(--sub); }
+.sells .pill { flex: none; }
 #detail h1 { margin: 0; padding-left: 9px; border-left: 3px solid; font: 600 17px/1.25 var(--sans); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 9px 0; }
 dt { color: var(--muted); }
@@ -267,6 +271,8 @@ details.f > p { padding: 0 0 3px 17px; color: var(--muted); font-size: 12px; }
         <span><i class="badge">1 use</i>one buyer in total</span>
         <span><i class="badge bad">dead end</i>no buyer</span>
         <span><i class="badge">gov only</i>only the government buys</span>
+        <span><i class="badge">svc</i>service or utility, not stored</span>
+        <span><i class="badge">store</i>resells goods</span>
       </div>
     </div>
     <div id="treeBody"></div>
@@ -316,6 +322,9 @@ const HUE = {
   ENERGY_UTILITIES: 'var(--d-energy)', FOOD_BEV_HOSPITALITY: 'var(--d-food)', MANUFACTURING_LOGISTICS: 'var(--d-make)', TECH_SOFTWARE: 'var(--d-tech)',
   REAL_ESTATE_CONSTRUCTION: 'var(--d-build)', MEDIA_CREATIVE_RETAIL: 'var(--d-media)', FINANCIAL_SERVICES: 'var(--d-money)',
 };
+/** A utility is used as it is made, like a service, so it is drawn as one. */
+const runs = (p) => p.form === 'service' || p.form === 'utility';
+const FORM_NAME = { service: 'Service', utility: 'Utility', store: 'Store' };
 const groupOf = {}, splitOf = {};
 DATA.proposals.groups.forEach((g) => g.members.forEach((id) => { groupOf[id] = g; }));
 DATA.proposals.splits.forEach((x) => { splitOf[x.product] = x; });
@@ -384,6 +393,7 @@ function setMode(mode) {
 const closed = new Set();
 function badges(p) {
   const out = [];
+  if (p.form !== 'good') out.push(el('span', { class: 'badge', title: p.sells }, runs(p) ? 'svc' : 'store'));
   if (p.deadEnd) out.push(el('span', { class: 'badge bad' }, 'dead end'));
   if (p.govOnly) out.push(el('span', { class: 'badge' }, 'gov only'));
   if (p.singleUse) out.push(el('span', { class: 'badge' }, '1 use'));
@@ -486,8 +496,8 @@ const sizes = () => {
   return { w: S.mode === 'one' ? 146 : 152, h, pitch, gap: S.mode === 'one' ? 86 : 48, left: 20, top: S.layers.props ? 44 : 32 };
 };
 const pen = document.createElement('canvas').getContext('2d');
-function fitText(text, width) {
-  pen.font = "11px 'IBM Plex Sans', system-ui, sans-serif";
+function fitText(text, width, italic) {
+  pen.font = (italic ? 'italic ' : '') + "11px 'IBM Plex Sans', system-ui, sans-serif";
   if (pen.measureText(text).width <= width) return text;
   let n = text.length;
   while (n > 1 && pen.measureText(text.slice(0, n).trimEnd() + '\u2026').width > width) n--;
@@ -507,12 +517,15 @@ function curve(a, b, size) {
 let M = null;
 function nodeEl(id, at, size, extra) {
   const p = byId[id], g = S.layers.props ? groupOf[id] : null, x = S.layers.props ? splitOf[id] : null;
-  const n = svg('g', { class: `node${p.madeByComputers ? '' : ' rival0'}${g || x ? ' hasprop' : ''}${extra ? ' extra' : ''}`, transform: `translate(${at.x} ${at.y})`, tabindex: 0, role: 'button', 'aria-label': p.name, 'data-id': id });
-  const title = svg('title'); title.textContent = `${p.name} (${id})`;
-  const text = svg('text', { x: 11, y: size.h / 2 + 4 }); text.textContent = fitText(p.name, size.w - 17);
+  const service = runs(p), store = p.form === 'store', left = service || store ? 14 : 11;
+  const n = svg('g', { class: `node${service ? ' service' : ''}${p.madeByComputers ? '' : ' rival0'}${g || x ? ' hasprop' : ''}${extra ? ' extra' : ''}`, transform: `translate(${at.x} ${at.y})`, tabindex: 0, role: 'button', 'aria-label': p.form === 'good' ? p.name : `${p.name}, ${p.form}`, 'data-id': id });
+  const title = svg('title'); title.textContent = `${p.name} (${id})${p.sells ? `. ${p.sells}` : ''}`;
+  const text = svg('text', { class: 'name', x: left, y: size.h / 2 + 4 }); text.textContent = fitText(p.name, size.w - left - (service ? 9 : 6), service);
   n.append(title);
-  if (g || x) n.append(svg('rect', { class: 'prop', x: -3, y: -3, width: size.w + 6, height: size.h + 6, rx: 6 }));
-  n.append(svg('rect', { class: 'box', width: size.w, height: size.h, rx: 4 }), svg('rect', { x: 3, y: 4, width: 3, height: size.h - 8, rx: 1, style: `fill:${HUE[p.domain]}` }), text);
+  if (g || x) n.append(svg('rect', { class: 'prop', x: -3, y: -3, width: size.w + 6, height: size.h + 6, rx: service ? size.h / 2 + 3 : 6 }));
+  // The stripe of a service is shorter and further in, to stay clear of the round end. A store has two.
+  const bar = (x, y) => svg('rect', { x, y, width: 3, height: size.h - 2 * y, rx: 1, style: `fill:${HUE[p.domain]}` });
+  n.append(svg('rect', { class: 'box', width: size.w, height: size.h, rx: service ? size.h / 2 : 4 }), ...(service ? [bar(6, size.h * 0.27)] : store ? [bar(3, 4), bar(8, 4)] : [bar(3, 4)]), text);
   if (g) { const t = svg('text', { class: 'tag', x: 0, y: -6 }); t.textContent = g.name; n.append(t); }
   if (x) { const t = svg('text', { class: 'tag', x: size.w, y: -6, 'text-anchor': 'end' }); t.textContent = `splits in ${x.variants.length}`; n.append(t); }
   n.addEventListener('click', (ev) => { ev.stopPropagation(); pick(id, 'map'); });
@@ -654,7 +667,9 @@ function reveal(id, always) {
 function drawLegend() {
   const line = (cls, text, color) => el('span', {}, svg('svg', { width: 30, height: 8 }, svg('path', { class: `edge ${cls}`, d: 'M1 4H29', style: `opacity:1${color ? `;stroke:${color}` : ''}` })), text);
   const box = (style, text) => el('span', {}, svg('svg', { width: 18, height: 12 }, svg('rect', { x: 1, y: 1, width: 16, height: 10, rx: 3, style: `fill:none;${style}` })), text);
+  const shape = (rx, bars, text) => el('span', {}, svg('svg', { width: 26, height: 12 }, svg('rect', { x: 1, y: 1, width: 24, height: 10, rx, style: 'fill:none;stroke:var(--muted)' }), ...bars.map((x) => svg('rect', { x, y: 3, width: 2, height: 6, style: 'fill:var(--sub)' }))), text);
   const keys = [
+    shape(2, [3], 'made good'), shape(5, [5], el('span', {}, el('i', {}, 'service'), ': runs, makes nothing you can store')), shape(2, [3, 7], 'store: resells goods'),
     line('', 'required'), line('optional', 'optional'), line('sub', 'or: a substitute in the catalog'), line('stocks', 'store stocks it'),
     line('', 'goes into it', 'var(--cfo)'), line('', 'made from it', 'var(--good)'),
   ];
@@ -742,6 +757,7 @@ function drawDetail() {
   const lots = (title, list) => (list.length > 12 ? [el('details', { class: 'f' }, el('summary', {}, title, el('span', { class: 'num' }, String(list.length))), list)] : kindList(title, list));
   $('detail').replaceChildren(
     el('h1', { title: id, style: `border-color:${HUE[p.domain]}` }, p.name),
+    ...(p.form === 'good' ? [] : [el('div', { class: 'sells' }, pill('', FORM_NAME[p.form]), el('span', {}, p.sells))]),
     el('dl', {},
       el('dt', {}, 'Building'), el('dd', {}, typeName[p.buildingType], alone ? el('span', { class: 'dim' }, ', own specialization') : ` > ${spec.name}`),
       el('dt', {}, 'Facility'), el('dd', {}, p.facilityName),

@@ -192,7 +192,7 @@ export function boostText(q: QuickStart): { head: string | null; text: string } 
     : q.finishNow.items.length ? { head: null, text: 'The welcome boost has ended. Building takes its normal time.' } : null;
 }
 export const finishLines = (p: Figures<'finishNow'> | null, t: { kind: Target['kind']; id: number; feature: string | null }): Item[] => {
-  const x = p?.items.find((i) => i.target.kind === t.kind && i.target.id === t.id && (i.target.feature ?? null) === t.feature) ?? null, others = (p?.items.length ?? 0) - (x ? 1 : 0);
+  const x = p?.items.find((i) => i.target.kind === t.kind && i.target.id === t.id && (i.target.feature ?? null) === t.feature) ?? null, others = p?.items.filter((i) => i !== x && i.target.kind !== 'survey').length ?? 0;
   return list(
     row('It costs', usd(0), { kind: 'b', tone: 'good' }), row('It would take', of(x, (i) => i.weeksLeft, (n) => `${many(n, 'more week')}`)), row('Works from', 'the coming week'), others > 0 && row('Also under construction', String(others)), row('Welcome boost left', of(p, (i) => i.left, (n) => many(n, 'week')), { tone: 'amber' }),
     you('Each thing is finished by itself, as often as you like while the boost lasts. A building still needs machines and goods to start: Source Now buys them.'),

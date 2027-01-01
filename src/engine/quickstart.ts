@@ -1,7 +1,8 @@
 /**
  * What helps a new founder get going, and starting over. All of it happens between two ticks, on the player's word:
  *
- *  - Finish now: construction under way is done at once. Only in a founder's first days (`welcomeLeft`).
+ *  - Finish now: construction under way is done at once, and so is the company's first round of land surveys. Only in a founder's first
+ *    days (`welcomeLeft`). Later rounds take their time, so nobody can search again and again in a day until a good find turns up.
  *  - Source Now: buys at once what the coming tick would buy for this company, under the player's own settings, at the prices of the
  *    last tick. Free and without limit in the first days; after them a use a day, at a premium for speed.
  *    It spends cash. The credit line is used only as far as the player says for that purchase.
@@ -36,6 +37,7 @@ import type { AheadBatch, Facility, GameState } from './state.ts';
 import { betweenTicks, inWorkOrder, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
 import type { EarlyFill, InputOffer } from './tick.ts';
 import { isStore } from '../data/retail.ts';
+import { endSurvey, inFirstRound } from './survey.ts';
 import { badFields } from './validate.ts';
 
 type Result = string | null;
@@ -48,12 +50,12 @@ export function welcomeLeft(s: GameState): number {
 }
 
 // --- finish now ----------------------------------------------------------------------------------
-/** Something being built: a building (new, or closed for an expansion or automation), an upgrade going into one, or works on a terminal. */
-export type BuildTarget = { kind: 'building' | 'terminal'; id: number } | { kind: 'feature'; id: number; feature: FeatureId };
-export interface BuildUnderWay { target: BuildTarget; /** What the building makes; nothing for a terminal. */ recipe?: ProductId; city: number; weeksLeft: number }
+/** Something being built: a building (new, or closed for an expansion or automation), an upgrade going into one, or works on a terminal. Or a land survey under way. */
+export type BuildTarget = { kind: 'building' | 'terminal' | 'survey'; id: number } | { kind: 'feature'; id: number; feature: FeatureId };
+export interface BuildUnderWay { target: BuildTarget; /** What the building makes or the survey looks for; nothing for a terminal. */ recipe?: ProductId; city: number; weeksLeft: number }
 export interface FinishPreview { refusal: string | null; /** Ticks the boost still runs. */ left: number; items: BuildUnderWay[] }
 
-/** Everything of the player's that is still being built, with the weeks it normally has left. Upgrades being taken out are not on it: they add nothing. */
+/** Everything of the player's that is still being built, with the weeks it normally has left. Upgrades being taken out are not on it: they add nothing. Surveys are on it only when they can be finished: in the first days, those of the first round. */
 export function finishNowPreview(s: GameState): FinishPreview {
   const items: BuildUnderWay[] = [], left = welcomeLeft(s);
   if (!s.ai) {
@@ -62,17 +64,22 @@ export function finishNowPreview(s: GameState): FinishPreview {
       for (const x of f.features ?? []) if (x.ticksLeft > 0 && !x.leaving) items.push({ target: { kind: 'feature', id: f.id, feature: x.id }, recipe: f.recipe, city: f.city ?? 0, weeksLeft: x.ticksLeft });
     }
     for (const t of terminalsOf(s)) if (t.adding && t.adding.ticksLeft > 0) items.push({ target: { kind: 'terminal', id: t.id }, city: t.city, weeksLeft: t.adding.ticksLeft });
+    if (left > 0 && inFirstRound(s)) for (const x of s.surveys!) if (x.ticksLeft > 0) items.push({ target: { kind: 'survey', id: x.id }, recipe: x.recipe, city: x.city, weeksLeft: x.ticksLeft });
   }
   return { refusal: left > 0 ? null : `${OVER} Building takes its normal time.`, left, items };
 }
-/** Finishes one thing under construction, for free, so that it works at the coming tick. Nothing but its timer changes. */
+/** Finishes one thing under way, for free: what is built works at the coming tick, and a round of surveys can be reviewed once all of it is back. Nothing but its timer changes, and the player is told of a round that is back. */
 export function finishNow(s: GameState, target: BuildTarget): Result {
   const bad = badFields(target, {});
   if (bad) return bad;
   const { refusal, items } = finishNowPreview(s);
   if (refusal) return refusal;
   const same = (t: BuildTarget): boolean => t.kind === target.kind && t.id === target.id && (t.kind !== 'feature' || t.feature === (target as typeof t).feature);
-  if (!items.some((x) => same(x.target))) return 'Nothing is being built there';
+  if (!items.some((x) => same(x.target))) {
+    if (target.kind !== 'survey') return 'Nothing is being built there';
+    return s.surveys?.some((x) => x.id === target.id && x.ticksLeft > 0) ? "Only a company's first surveys can be finished at once" : 'No such survey is under way';
+  }
+  if (target.kind === 'survey') { endSurvey(s, target.id); return null; }
   if (target.kind === 'terminal') { terminalsOf(s).find((t) => t.id === target.id)!.adding!.ticksLeft = 0; return null; }
   const f = s.facilities.find((x) => x.id === target.id)!;
   if (target.kind === 'feature') { const { feature } = target; f.features!.find((x) => x.id === feature && !x.leaving)!.ticksLeft = 0; }

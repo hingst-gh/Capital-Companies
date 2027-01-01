@@ -210,6 +210,25 @@ function takeFind(s: GameState, x: { city: number; recipe: ProductId; grade: num
   s.plots!.at(-1)!.find = { recipe: x.recipe, grade: x.grade, ...(x.reserve === undefined ? {} : { reserve: x.reserve }) };
   return null;
 }
+/**
+ * True while the round that is open is the first this company ever ordered. Numbers start at 1 and are never given out again, so the open
+ * surveys hold all of them only when none was ever closed. Surveys that came with a company bought in the meantime count with the round they joined.
+ */
+export function inFirstRound(s: GameState): boolean { const open = s.surveys?.length ?? 0; return open > 0 && s.nextSurveyId === open + 1; }
+/** Ends the wait for one survey that is under way, as its last week would. What it finds was settled when it was ordered. Whether the player may do this is for the caller to check. */
+export function endSurvey(s: GameState, id: number): void {
+  s.surveys!.find((x) => x.id === id)!.ticksLeft = 0;
+  const finds = surveyFinds(s);
+  if (finds.length) reportFinds(s, finds, false);
+}
+/** Tells the player of a round that is back: what it found, or, when it was `waiting` already, that it has to be reviewed. */
+function reportFinds(s: GameState, finds: Survey[], waiting: boolean): void {
+  // After a takeover one review can hold the rounds of both companies.
+  const mixed = finds.some((x) => x.recipe !== finds[0].recipe || x.city !== finds[0].city);
+  const what = mixed ? 'land in several places' : `${RECIPES[finds[0].recipe].name} in ${s.cities?.[finds[0].city]?.name ?? 'the city'}`, many = finds.length > 1;
+  if (!waiting) s.exceptions.push({ level: 'info', role: 'COO', text: `Survey found ${what} · ${many ? 'grades' : 'grade'} ${finds.map((x) => Math.round(x.grade * 100)).join(', ')}`, note: 'Review it: take the land you want and pass on the rest.' });
+  else s.exceptions.push({ level: 'info', role: 'COO', text: `Survey of ${what} waits for your review`, note: 'No other survey can be ordered until you take or pass on what was found.' });
+}
 /** A week of searching. A company that is frozen reviews nothing: its finds go on the public list as they come in. Runs at the start of the week. */
 export function surveyStep(s: GameState): void {
   const tick = s.tick + 1;
@@ -226,11 +245,7 @@ export function surveyStep(s: GameState): void {
     s.exceptions.push({ level: 'info', role: 'COO', text: 'Survey finds were released', note: 'The company is frozen, so what it found is on the public list.' });
     return;
   }
-  // After a takeover one review can hold the rounds of both companies.
-  const mixed = finds.some((x) => x.recipe !== finds[0].recipe || x.city !== finds[0].city);
-  const what = mixed ? 'land in several places' : `${RECIPES[finds[0].recipe].name} in ${s.cities?.[finds[0].city]?.name ?? 'the city'}`, many = finds.length > 1;
-  if (!waiting) s.exceptions.push({ level: 'info', role: 'COO', text: `Survey found ${what} · ${many ? 'grades' : 'grade'} ${finds.map((x) => Math.round(x.grade * 100)).join(', ')}`, note: 'Review it: take the land you want and pass on the rest.' });
-  else s.exceptions.push({ level: 'info', role: 'COO', text: `Survey of ${what} waits for your review`, note: 'No other survey can be ordered until you take or pass on what was found.' });
+  reportFinds(s, finds, waiting);
 }
 
 // --- The public list ------------------------------------------------------------------------

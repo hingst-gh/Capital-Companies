@@ -1,10 +1,11 @@
 /** OPS, LAND: every piece of land held, surveys and the review of what they found, the public list, and what land costs in each city. */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { K } from '../data/constants.ts';
 import { LAND, homeDistrict } from '../data/land.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Plot, Tenure } from '../engine/index.ts';
+import { BuildTimer } from './Quickstart.tsx';
 import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, short, usd, usePay, useSpend } from './kit.tsx';
 import type { Act, Cell } from './kit.tsx';
 
@@ -15,6 +16,7 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
   const [city, setCity] = useState(0), [sel, setSel] = useState<string | null>(null), [open, setOpen] = useState<'order' | 'review' | null>(null), v = E.landView(s, city), cities = s.cities ?? [];
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), idOf = (r: E.LandRow) => r.use.kind + r.use.id;
   const held = v.holdings.find((r) => idOf(r) === sel), listed = v.listed.find((r) => 'listed' + r.id === sel), offer = v.offers.find((r) => 'offer' + r.id === sel), search = v.searching.find((r) => 'search' + r.id === sel);
+  const quick = new Set(E.finishNowPreview(s).items.flatMap((x) => (x.target.kind === 'survey' ? [x.target.id] : []))); // surveys that can be finished at once
   const tenure = (r: E.LandRow): string => (r.bought > 0 ? (r.rented > 0 ? 'part rented' : 'bought') : 'rented');
   const head = (r: E.LandRow): Cell => ({
     text: `${r.cityName}, ${r.districtName}`, subTone: r.use.kind === 'empty' ? 'bad' : undefined,
@@ -36,7 +38,8 @@ export function LandOps({ s, act, build, openSite }: { s: GameState; act: Act; b
         <Sec title="Surveys" right={v.found.length ? `${many(v.found.length, 'find')} to review` : v.searching.length ? 'under way' : 'none open'} />
         <Table cols={[['Search', 43], ['Grade', 16], ['Deposit', 21], ['Weeks', 20]]}>
           {v.found.map((f) => <Row key={f.id} tap={() => setOpen('review')} head={{ text: `${f.name}, ${f.cityName}`, sub: 'found · only you see it', subTone: 'good' }} cells={[...ground(f), '–']} />)}
-          {v.searching.map((f) => <Row key={f.id} sel={sel === 'search' + f.id} tap={() => pick('search' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `under way · paid ${money(f.paid)}` }} cells={['–', '–', { text: String(f.weeksLeft), sub: 'left' }]} />)}
+          {v.searching.map((f) => <Fragment key={f.id}><Row sel={sel === 'search' + f.id} tap={() => pick('search' + f.id)} head={{ text: `${f.name}, ${f.cityName}`, sub: `under way · paid ${money(f.paid)}` }} cells={['–', '–', { text: String(f.weeksLeft), sub: 'left' }]} />
+            {quick.has(f.id) && <tr className="under"><td colSpan={4} style={{ paddingTop: 8 }}><BuildTimer s={s} act={act} target={{ kind: 'survey', id: f.id }} left={f.weeksLeft} word="Back" total={LAND.surveyWeeks} /></td></tr>}</Fragment>)}
           {!v.found.length && !v.searching.length && <Row head={{ text: 'None', sub: 'order one below' }} cells={['–', '–', '–']} />}
         </Table>
         <div style={{ padding: '6px 12px 0', flex: 'none', display: 'grid', gap: 6 }}>

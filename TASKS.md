@@ -542,3 +542,4 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build preview for another site of a service: idle hours of a site still gaining customers no longer count against it, and a service sold to households is held back by our sites in the same city only (`idleService`)
 - [x] Build sheet says about how many weeks a new service takes to gain its customers (`Estimate.opening`)
 - [x] The survey list starts with what grows in the city, so the survey window no longer opens on a crop that does badly there
+- [x] FINISH NOW in the welcome boost also ends the wait for a company's first round of land surveys; later rounds take their normal time, and a wiped account has a first round again (`inFirstRound`)

@@ -99,7 +99,7 @@ const PHRASES: Record<string, Say> = {
   enroll: (a) => `Take a course: ${industryName(String(a.domain))}`,
   resetCompany: (a) => `Close the company and start a new one${n(a.give) > 0 ? `, giving up ${part(a.give)} of the cash` : ''}`,
   wipeAccount: () => 'Wipe everything and start over',
-  finishNow: () => 'Finish a building at once',
+  finishNow: (a) => (a.kind === 'survey' ? 'Finish a land survey at once' : 'Finish a building at once'),
   sourceNow: () => 'Buy supplies at once',
   buyShares: (a, k) => `Buy shares of ${k.company(a.key)}: ${shares(n(a.n))}`,
   sellShares: (a, k) => `Sell shares of ${k.company(a.key)}: ${shares(n(a.n))}`,

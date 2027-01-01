@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Brief } from './Brief.tsx';
 import type { Client } from './client.ts';
+import { AddFingerprint, useFingerprintOffer } from './door/AddFingerprint.tsx';
 import { clockText, stageOf, timeText } from './clock.ts';
 import { MONTHS, gradeTone, rate, setExact, timeOfDay } from './format.ts';
 import { Orders } from './Orders.tsx';
@@ -19,7 +20,7 @@ import { GearIcon, Panel, loadPrefs, savePrefs } from './ui.tsx';
 import type { Prefs } from './ui.tsx';
 
 type Tab = 'brief' | 'ops' | 'mkts' | 'fin' | 'me';
-const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'The code was right, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
+const ACCOUNT_GONE = 'The server does not know this test account.', COOKIE_GONE = 'You were let in, but this browser did not keep the sign-in. Allow cookies for this page and try again.';
 
 /** This device's time, once a second. */
 function useNow(): number {
@@ -50,7 +51,9 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
   const signOut = async (everywhere: boolean) => { await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
   const send = async (name: string, args: Args) => { const r = await store.send(name, args); setOpen(null); setToast(r.message ? `${r.message}.` : r.order.status === 'queued' ? `Sent. It is carried out when week ${r.order.week} is resolved.` : 'Done.'); };
 
-  if (s.phase === 'signedOut') return <div className="app"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
+  const [offer, offered] = useFingerprintOffer(client, store, s, dev !== null);
+  if (offer) return <div className="app"><AddFingerprint client={client} email={s.account?.email ?? null} done={offered} /></div>;
+  if (s.phase === 'signedOut') return <div className="app"><SignIn client={client} said={s.said} devAlways={devAlways} devAccount={prefs.devAccount} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} onEmail={() => enter(null, COOKIE_GONE)} onDev={(a) => enter(a, ACCOUNT_GONE)} /></div>;
   if (s.phase === 'noCompany') {
     return (
       <div className="app">{s.trouble && <Trouble t={s.trouble} retry={store.poke} />}<main className="gate">
@@ -86,11 +89,11 @@ export function App({ client, store, firstAccount, devAlways }: { client: Client
         : <Fin v={v} prefs={prefs} setPrefs={setPrefs} />}
       {open === 'clock' && <ClockPanel s={s} clock={s.clock} onClose={() => setOpen(null)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
-      <nav className="nav" aria-label="Main">
+      <nav className="nav" aria-label="Main" onClick={() => { if (open === 'settings') setOpen(null); }}>
         {nav.map(([key, label, n]) => <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}{n > 0 && <span className="amber" style={{ marginLeft: 4 }}>{n}</span>}</button>)}
       </nav>
       {open === 'orders' && <Orders s={s} v={v} cancel={store.cancel} onClose={() => setOpen(null)} />}
-      {open === 'settings' && <Settings prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} send={send} signOut={signOut} onClose={() => setOpen(null)} />}
+      {open === 'settings' && <Settings client={client} prefs={prefs} setPrefs={setPrefs} account={s.account} loadAccount={store.loadAccount} dev={dev} send={send} signOut={signOut} onClose={() => setOpen(null)} />}
     </div>
   );
 }

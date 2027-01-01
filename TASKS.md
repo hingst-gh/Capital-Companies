@@ -471,6 +471,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
 - [ ] The route `GET /companies/:id/statements`; the page already asks for it and draws what `companyStatements` gives
 - [ ] What the view still lacks on FIN, MKTS and the company page: reference prices, recipes, last month's market shares, the month end before the first one
+- [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
+- [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
+- [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
 - [ ] Plain settings: prices, staffing, stock and buying limits
 - [ ] Preview windows: orders that show what they would do before they are sent
 - [ ] The build sheet

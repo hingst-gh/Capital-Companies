@@ -2,18 +2,20 @@
 import { useEffect, useState } from 'react';
 import { version } from '../../package.json';
 import { sayError } from './client.ts';
+import type { Client } from './client.ts';
+import { SignInSettings } from './door/SignInSettings.tsx';
 import type { Account, Args } from './types.ts';
 import { Choice, Setting, Window } from './ui.tsx';
 import type { Prefs } from './ui.tsx';
 
 const PAD = { margin: '0 -12px', padding: '10px 12px 4px' };
 
-export function Settings({ prefs, setPrefs, account, loadAccount, dev, send, signOut, onClose }: {
-  prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; account: Account | null; loadAccount: () => Promise<void>;
+export function Settings({ client, prefs, setPrefs, account, loadAccount, dev, send, signOut, onClose }: {
+  client: Client; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; account: Account | null; loadAccount: () => Promise<void>;
   /** The test account that is playing, on a development server. */ dev: string | null;
   send: (name: string, args: Args) => Promise<void>; signOut: (everywhere: boolean) => Promise<void>; onClose: () => void;
 }) {
-  const [said, setSaid] = useState(''), [asking, setAsking] = useState(false), [name, setName] = useState(''), [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState(''), [asking, setAsking] = useState(false), [name, setName] = useState(''), [busy, setBusy] = useState(false), [signIn, setSignIn] = useState(false);
   useEffect(() => { if (!account) loadAccount().catch((e) => setSaid(sayError(e))); }, []);
   const attempt = async (work: Promise<void>) => { setBusy(true); setSaid(''); try { await work; } catch (e) { setSaid(sayError(e)); } setBusy(false); };
   if (asking) {
@@ -23,14 +25,14 @@ export function Settings({ prefs, setPrefs, account, loadAccount, dev, send, sig
       </Window>
     );
   }
+  if (signIn) return <SignInSettings client={client} account={account} said={said} dev={dev} remember={prefs.remember} setRemember={(remember) => setPrefs({ remember })} signOut={() => void attempt(signOut(false))} signOutEverywhere={() => { setSaid(''); setAsking(true); }} back={() => setSignIn(false)} />;
   return (
     <Window title="Settings" onClose={onClose}>
       {said && <p className="amber" role="alert" style={{ margin: '10px 0 0' }}>{said}</p>}
       <div className="grp" style={PAD}>Display</div>
       <Setting label="Number size" note="$396.6k or $396,600"><Choice label="Number size" value={prefs.exact ? 'exact' : 'compact'} set={(x) => setPrefs({ exact: x === 'exact' })} options={[['compact', 'COMPACT'], ['exact', 'EXACT']]} /></Setting>
       <div className="grp" style={PAD}>Account</div>
-      <Setting label={dev ? 'Test account' : 'Email address'} note={<span style={{ overflowWrap: 'anywhere' }}>{dev ?? account?.email ?? (account ? 'none' : 'loading')}</span>}><button className="btn" disabled={busy} onClick={() => void attempt(signOut(false))}>SIGN OUT</button></Setting>
-      {!dev && <Setting label="Sign out everywhere" note="on every phone and computer"><button className="btn stop" disabled={busy} onClick={() => { setSaid(''); setAsking(true); }}>SIGN OUT ALL</button></Setting>}
+      <Setting label="Sign-in" note={<span style={{ overflowWrap: 'anywhere' }}>{dev ?? account?.email ?? (account ? 'none' : 'loading')}</span>}><button className="btn" aria-label="Open sign-in settings" onClick={() => { setSaid(''); setSignIn(true); }}>OPEN</button></Setting>
       {dev && <>
         <div className="grp" style={PAD}>Development only</div>
         <form onSubmit={(e) => { e.preventDefault(); void attempt(send('renameCompany', { name })); }}>

@@ -36,10 +36,15 @@ export interface Client {
   /** Whether the server signs people in by email. A development server does not. Sends nothing to anybody. */
   signsInByEmail(): Promise<boolean>;
   signInCode(email: string): Promise<void>;
-  signIn(email: string, code: string): Promise<void>;
+  /** `remember`: stay signed in after the browser is closed. */
+  signIn(email: string, code: string, remember?: boolean): Promise<void>;
   signOut(everywhere?: boolean): Promise<void>;
   /** Development only: the account to be, or null to go by the cookie. */
   actAs(account: string | null): void;
+  /** Any other route, for `door/auth.ts`. */
+  request<T>(method: string, path: string, body?: unknown): Promise<T>;
+  /** The full address of a route, to open as a page. */
+  address(path: string): string;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -102,11 +107,13 @@ export function createClient({ base, fetch: ask = (...a) => fetch(...a), newId =
       return true;
     },
     signInCode: async (email) => { await post('/sign-in/code', { email }); },
-    signIn: async (email, code) => { await post('/sign-in', { email, code }); etag = null; },
+    signIn: async (email, code, remember = false) => { await post('/sign-in', { email, code, remember }); etag = null; },
     async signOut(everywhere = false) {
       if (!account) await call('POST', everywhere ? '/sign-out/everywhere' : '/sign-out');
       account = null; etag = null;
     },
     actAs(id) { account = id; etag = null; },
+    request: async (method, path, body) => read(await call(method, path, body)),
+    address: (path) => root + path,
   };
 }

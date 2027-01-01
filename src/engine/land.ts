@@ -16,7 +16,6 @@ import { sitePnlOf } from './state.ts';
 import type { Facility, GameState, LandHolding, Plot, Tenure } from './state.ts';
 import { badCents, badCity, badNumber, badTenure } from './validate.ts';
 
-const dollars = (cents: number): string => `$${Math.round(cents / 100).toLocaleString()}`;
 /** Why land cannot be taken this way here, or null when it can. */
 export function landError(s: GameState, city: number, district: DistrictId, tenure: Tenure): string | null {
   const wrong = badCity(s, city) ?? badTenure(tenure);
@@ -171,7 +170,7 @@ export function buyFromCompany(buyer: GameState, seller: GameState, plotId: numb
   if (!p || p.ask === undefined) return 'No longer for sale';
   if (buyer === seller) return 'This land is already yours';
   const price = p.ask;
-  if (p.from === keyOf(buyer) && price < (p.paid ?? 0)) return `You sold them this land for ${dollars(p.paid!)}, so you cannot buy it back for less`;
+  if (p.from === keyOf(buyer) && price < (p.paid ?? 0)) return 'This land cannot be bought back for less than was paid for it';
   const refused = pay(buyer, price, opts.credit);
   if (refused) return refused;
   const fee = p.find?.fee ?? 0, gain = price - p.cost - fee;

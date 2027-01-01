@@ -10,6 +10,7 @@ import type { Tenure } from '../physical.ts';
 import { useGive } from '../window.tsx';
 import { AskWindow, GiveUpWindow, ListedWindow, OfferWindow, ReviewWindow, SurveyWindow, TakeLandWindow } from './landWindows.tsx';
 import type { Listed } from './landWindows.tsx';
+import { waitingValue } from '../setting.ts';
 import { cityOf, productOf } from './look.ts';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -45,8 +46,8 @@ export function Land({ v, chosen, openSite, build, first = null }: { v: PlayerVi
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null), districtOf = (o: { city: number; district: string }): string => v.cities.find((c) => c.id === o.city)?.districts.find((d) => d.id === o.district)?.name ?? '';
   // What the land of a listed find would cost us comes apart from the find itself.
   const listed = v.land.finds.flatMap((f) => { const cost = l.listed.find((x) => x.id === f.id); return cost ? [{ ...f, ...cost }] : []; });
-  // The list does not say which offers are our own, so those that match land we ask a price for are left out.
-  const ours = l.holdings.filter((h) => h.ask !== undefined), offers = v.land.offers.filter((o) => !ours.some((h) => h.ask === o.ask && h.city === o.city && h.district === o.district && Math.abs(h.bought - (o.units ?? 0)) < 0.01));
+  // Where the server does not say which offers are our own, those that match land we ask a price for are left out.
+  const mine = (l as { offers?: { id: string; mine: boolean }[] }).offers, ours = l.holdings.filter((h) => h.ask !== undefined), offers = v.land.offers.filter((o) => mine ? !mine.some((x) => x.mine && x.id === o.id) : !ours.some((h) => h.ask === o.ask && h.city === o.city && h.district === o.district && Math.abs(h.bought - (o.units ?? 0)) < 0.01));
   const R = rules()?.land, held = l.holdings.find((r) => idOf(r) === sel), found = l.found.find((r) => 'found' + r.id === sel), find = listed.find((r) => 'listed' + r.id === sel), offer = offers.find((r) => 'offer' + r.id === sel), search = l.searching.find((r) => 'search' + r.id === sel);
   return (<>
     <Screen chosen={sel} strip={<Strip cells={[
@@ -59,7 +60,7 @@ export function Land({ v, chosen, openSite, build, first = null }: { v: PlayerVi
       : search && <Dock title={`${search.name}, ${search.cityName}`} cue="under way" onClose={close}><Ln label="The answer comes in">{many(search.weeksLeft, 'week')}</Ln><Ln label="Paid for the search">{usd(search.paid)}</Ln><Ln label="After that">you review it, in your own time</Ln></Dock>}>
       <TightSec title="Land held" />
       {l.holdings.length > 0 ? <Table cols={[['City and district', 43], ['Units', 14], ['Worth', 22], ['A week', 21]]}>
-        {l.holdings.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={headOf(r)} cells={[area(r.units), r.bought > 0 ? { text: money(r.worth), sub: r.ask === undefined ? undefined : `asks $${short(r.ask)}`, subTone: 'amber' } : '–', { text: money(r.weekly), sub: r.rent > 0 ? (r.tax > 0 ? 'rent and tax' : 'rent') : 'tax' }]} />)}
+        {l.holdings.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={headOf(r)} cells={[area(r.units), r.bought > 0 ? { text: money(r.worth), sub: askOf(v, r) === undefined ? undefined : `asks $${short(askOf(v, r)!)}`, subTone: 'amber' } : '–', { text: money(r.weekly), sub: r.rent > 0 ? (r.tax > 0 ? 'rent and tax' : 'rent') : 'tax' }]} />)}
       </Table> : <div className="pad sub">No land yet. A building brings its own, or a survey finds some.</div>}
       {l.idleUnits > 0 && <p className="muted" style={{ margin: 0, padding: '6px 12px 0', fontSize: 11.5 }}>{emptyRule()}</p>}
       <TightSec title="Surveys" right={l.found.length ? `${many(l.found.length, 'find')} to review` : l.searching.length ? 'under way' : 'none open'} />
@@ -102,17 +103,22 @@ export function Land({ v, chosen, openSite, build, first = null }: { v: PlayerVi
     {open?.on === 'land' && <TakeLandWindow v={v} city={here?.id ?? 0} district={open.district} onClose={shut} />}
   </>);
 }
+/** What we ask for a plot, with the change that waits. */
+function askOf(v: PlayerView, r: Holding): number | undefined {
+  const to = r.use.kind === 'empty' ? waitingValue(v, 'askForPlot', { id: r.use.id }, 'price') : undefined;
+  return to === undefined ? r.ask : (to as number | null) ?? undefined;
+}
 function HeldPanel({ v, r, openSite, onClose, build, ask, giveUp }: { v: PlayerView; r: Holding; openSite: (id: number) => void; onClose: () => void; build: (plot: number) => void; ask: () => void; giveUp: () => void }) {
-  const { off, give } = useGive(), paid = r.use.kind === 'building' ? v.me.facilities.find((f) => f.id === r.use.id)?.land?.cost : undefined;
+  const { off, give } = useGive(), ask_ = askOf(v, r), paid = r.use.kind === 'building' ? v.me.facilities.find((f) => f.id === r.use.id)?.land?.cost : undefined;
   return (
     <Dock title={`${r.cityName}, ${r.districtName}`} cue={`${area(r.units)} units ${tenure(r)}`} onClose={onClose} foot={r.use.kind === 'empty' ? <>
       <button className="btn" onClick={giveUp}>{r.bought > 0 ? 'SELL TO CITY' : 'END LEASE'}</button>
-      {r.bought > 0 && r.rented === 0 && (r.ask === undefined ? <button className="btn" onClick={ask}>SET A PRICE</button> : <button className="btn" disabled={off} onClick={() => give({ name: 'askForPlot', args: { id: r.use.id, price: null } })}>TAKE OFF LIST</button>)}
+      {r.bought > 0 && r.rented === 0 && (ask_ === undefined ? <button className="btn" onClick={ask}>SET A PRICE</button> : <button className="btn" disabled={off} onClick={() => give({ name: 'askForPlot', args: { id: r.use.id, price: null } })}>TAKE OFF LIST</button>)}
       <button className="btn go" onClick={() => build(r.use.id)}>BUILD ON IT</button></> : r.use.kind === 'building' && <button className="btn" onClick={() => openSite(r.use.id)}>OPEN THE BUILDING</button>}>
       <Ln label="Used for">{r.use.kind === 'empty' ? 'nothing yet' : r.use.name}</Ln>
       {r.find && <Ln label="Found here" tone="good">{r.find.name}, grade {pct(r.find.grade, 0)}</Ln>}
       {r.bought > 0 && <Ln label={paid === undefined ? 'Worth today' : 'Paid · worth today'}>{paid === undefined ? '' : `${usd(paid)} · `}{usd(r.worth)}</Ln>}
-      {r.ask !== undefined && <Ln label="Asked of other companies" tone="amber">{usd(r.ask)}</Ln>}
+      {ask_ !== undefined ? <Ln label={ask_ === r.ask ? 'Asked of other companies' : 'Asked of other companies, from next week'} tone="amber">{usd(ask_)}</Ln> : r.ask !== undefined && <Ln label="Comes off the public list next week" tone="amber">{usd(r.ask)}</Ln>}
       {r.rent > 0 && <Ln label="Rent a week">{usd(r.rent)}</Ln>}{r.tax > 0 && <Ln label="Tax a week">{usd(r.tax)}</Ln>}
       {r.weeksLeft !== null && <Ln label="Goes back to the city in" tone={r.weeksLeft <= QUARTER_WEEKS ? 'bad' : 'amber'}>{many(r.weeksLeft, 'week')}</Ln>}
       {r.use.kind === 'terminal' && <p className="sub" style={{ margin: '8px 0 0' }}>It is run under MKTS, FREIGHT.</p>}

@@ -484,7 +484,10 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] What the view still lacked: the figures of each screen (`tests/viewFields.test.ts`), what is not served and why, and no word of when a computer-run rival will enter a product
 - [x] Settings in `/me` with the value in force, those that wait in `me.waiting`, their limits in the catalog, and values held to a limit in the answer to an order (`src/server/orders/settings.ts`, `tests/http.test.ts`)
 - [x] Previews of building, expansion and automation with the Complexity load once open, weeks, and one more survey plot; refusals in plain words (`src/server/words.ts`, `tests/viewFields.test.ts`)
-- [ ] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device
+- [x] `src/live/setting.ts` reads `me.waiting` instead of remembering the value in force on the device, takes limits from the catalog and shows `held`; the old shape still works (`tests/liveSettings.test.ts`)
+- [x] The windows for building, expanding and automating show the weeks, the complexity load and the admin drag, with a warning past the limit; PAY TAXES and the share windows use the server's figures (`tests/liveBuild.test.ts`, `tests/liveWindows.test.ts`)
+- [x] A new building's machines are still ordered after a reload (`src/live/equip.ts`)
+- [ ] Take out what `src/live` keeps for a server without `me.waiting` and `rules.settings`, once none runs
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [x] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google
 - [x] The page's side: the Google row with LINK and UNLINK, a word for `?signin=failed`, and a sentence for each refusal (`src/live/door`, `tests/liveDoor.test.ts`)

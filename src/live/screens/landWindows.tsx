@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { buildingName, climateName, districtName, productOf as entryOf, rules } from '../catalog.ts';
 import { area, many, money, one, pct, usd } from '../format.ts';
-import { askLines, giveUpLines, landLines, listedLines, offerLines, reviewLabel, reviewLines, surveyLines, surveyStrip } from '../physical.ts';
+import { askLines, giveUpLines, landLines, listedLines, morePlots, offerLines, reviewLabel, reviewLines, surveyLines, surveyStrip } from '../physical.ts';
 import type { Take, Tenure } from '../physical.ts';
 import { effect, preview } from '../preview.ts';
 import type { OrderArgs, PlayerView } from '../types.ts';
@@ -23,7 +23,7 @@ const Cities = ({ v, value, set }: { v: PlayerView; value: number; set: (id: num
 export function SurveyWindow({ v, city: start, onClose }: Base & { city: number }) {
   const { options, limit } = v.me.land.survey, crops = options.filter((o) => entryOf(o.product)?.building.crop), rest = options.filter((o) => !crops.includes(o)), most = Math.max(1, limit ?? 1);
   const [city, setCity] = useState(start), [id, setId] = useState<Product>((crops[0] ?? options[0]).product), [plots, setPlots] = useState(1), ask = (n: number, credit?: number) => preview('survey', { city, product: id, plots: n, ...(credit ? { credit } : {}) });
-  const p = useFunded((credit) => ask(plots, credit), (x) => ({ funds: x })), more = useAsk(plots < most ? ask(plots + 1) : null), climate = v.cities.find((c) => c.id === city)?.climate ?? null;
+  const p = useFunded((credit) => ask(plots, credit), (x) => ({ funds: x })), next = (p.figures as { next?: number | null } | null)?.next, more = useAsk(plots < most && p.figures && next === undefined ? ask(plots + 1) : null), climate = v.cities.find((c) => c.id === city)?.climate ?? null;
   return (
     <ActionWindow title="Order a survey" cue={`company cash ${usd(v.me.money.cash)}`} onClose={onClose} answer={p} pay={{ ...p, rate: v.me.funding.rate }} strip={<Strip cells={surveyStrip(p.figures, plots)} />}
       label={`SURVEY${p.figures ? ` · ${usd(p.figures.cost)}` : ''}`} order={{ name: 'surveyLand', args: { city, id, plots, ...creditOf(p.pay) } }}>
@@ -31,7 +31,7 @@ export function SurveyWindow({ v, city: start, onClose }: Base & { city: number 
         <optgroup label="Farmland">{crops.map((o) => <option key={o.product} value={o.product}>{o.name}</option>)}</optgroup><optgroup label="Deposits, forests, fishing grounds">{rest.map((o) => <option key={o.product} value={o.product}>{o.name}</option>)}</optgroup>
       </select></Setting>
       <Cities v={v} value={city} set={setCity} />
-      <Stepper label="Plots in this round" note={plots >= most ? `${many(most, 'plot')} at most` : `each extra one is dearer · ${many(plots + 1, 'plot')} cost ${more.figures && more.current ? usd(more.figures.cost) : '–'} in all`} value={plots} set={setPlots} step={1} min={1} max={most} typed={false} width={44} />
+      <Stepper label="Plots in this round" note={morePlots(plots, most, next, more.current ? more.figures?.cost ?? null : null, p.current)} value={plots} set={setPlots} step={1} min={1} max={most} typed={false} width={44} />
       <Items items={surveyLines(p.figures, id, plots, climate, p.pay.need, (v.market.finds as Record<string, { size: number | null; grade: number | null }>)[id])} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );

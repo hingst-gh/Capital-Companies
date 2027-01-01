@@ -173,6 +173,47 @@ describe('the company page', () => {
     }
   });
   it('says what a company that is not listed keeps to itself', () => { expect(page(at[60], at[60].me.company.id)).toContain('Private company: statements are not published.'); });
+  it('says more of a private rival only where the server does', () => {
+    const v = sent(at[60]), c = v.companies.find((x) => x.listed)!;
+    Object.assign(c, { listed: false, kind: 'human', products: null, cities: null, mainCity: null, marketShare: null, marketShareBefore: null, unitShare: null, summary: null, rating: null });
+    const bare = page(v, c.id); expect(bare).toContain('\nBooks\nHidden\n'); expect(bare).toContain('Its credit rating shows only while it has bonds on offer or not yet paid back.'); expect(bare).not.toMatch(/Rating\n|Market share\n|none yet/);
+    c.rating = { grade: 'BB', provisional: false }; expect(page(v, c.id)).toContain('\nRating\nBB\nhas bonds\n'); expect(mkts(v, 'RIVALS')).toContain(`\n${c.name} \nBB\n`);
+  });
+  it('reads our own home city and market share where only we see them', () => {
+    const v = sent(at[60]), us = v.me.company.id, city = v.cities[v.cities.length - 1]; expect(v.companies.find((c) => c.id === us)).toMatchObject({ mainCity: null, unitShare: null });
+    v.me.about = { ...v.me.about, mainCity: city.id, unitShare: { M17: { share: 0.123, was: 0.11 }, F18: { share: 0.3, was: 0.2 } }, rough: ['F18'] };
+    const text = page(v, us); expect(text).toContain(`\nCity\n${city.name}\nhome city\n`); expect(text).toContain('\n12.3%\n+1.3 pt\n'); expect(text).toContain('\n~30%\n–\n'); expect(text).toContain('~ means about. Too few private companies sell such a product');
+    // Once listed, the list has figures for everybody, and ours are still the better ones.
+    const listed = v.companies.find((c) => c.listed && c.summary?.current)!, own = v.companies.findIndex((c) => c.id === us); v.companies[own] = { ...listed, id: us, unitShare: { M17: { share: 0.1, was: 0.1 } } };
+    expect(page(v, us)).toContain('\n12.3%\n');
+  });
+  it('marks the parts of a listed company that the server gives in tenths', () => {
+    const v = sent(at[60]), c = v.companies.find((x) => x.listed && x.summary?.current)!, id = 'M17', row = (share: number, was: number | null) => ({ company: { id: c.id, name: c.name! }, units: null, share, was, avgPrice: 100 });
+    c.unitShare = { [id]: { share: 0.6, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: null, rough: true, rows: [row(0.6, 0.5)] };
+    expect(page(v, c.id)).toContain('\n~60%\n–\n');
+    // The month before was in tenths and this one is not: the two cannot be compared.
+    c.unitShare = { [id]: { share: 0.634, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: 1, rough: false, rows: [row(0.634, 0.5)] };
+    expect(page(v, c.id)).toContain('\n63.4%\n–\n');
+    c.unitShare = { [id]: { share: 0.634, was: 0.512 } }; v.market.products[id].lastMonth!.rows = [row(0.634, 0.512)];
+    expect(page(v, c.id)).toContain('\n63.4%\n+12.2 pt\n');
+  });
+  it('puts all private sellers in one last row that opens nothing', () => {
+    const v = sent(at[60]), id = 'M17', listed = v.companies.find((c) => c.listed)!, panel = (rough: boolean): string => {
+      v.me.about = { ...v.me.about, unitShare: {}, rough: [] };
+      v.market.products[id].lastMonth = { toTick: 60, units: rough ? null : 900, rough, rows: [{ company: { id: listed.id, name: listed.name! }, units: rough ? null : 500, share: rough ? 0.6 : 0.56, was: null, avgPrice: 100 }, { company: null, units: rough ? null : 400, share: rough ? 0.4 : 0.44, was: null, avgPrice: rough ? null : 120 }] };
+      const html = renderToStaticMarkup(createElement(screens.Prices, { v, open: nothing, first: id })); return html.slice(html.indexOf('who-sold'), html.indexOf('>About<'));
+    };
+    for (const rough of [true, false]) {
+      const html = panel(rough), rows = html.split('<tr').slice(2); expect(rows).toHaveLength(2); expect(rows[0]).toContain('class="tap"'); expect(rows[1]).toContain('Private companies'); expect(rows[1]).not.toMatch(/tap|tabindex/i);
+      expect(textOf(rows[1])).toContain(rough ? '\n~40%\n–\n–\n' : '\n44.0%\n–\n$1.20\n'); expect(html.includes('Too few private companies sell this to show exact figures.')).toBe(rough);
+    }
+  });
+  it('a lane of a private company has no name and leads nowhere', () => {
+    const v = sent(at[60]), c = v.companies.find((x) => x.listed)!; v.me.freight.lanes = [];
+    v.freight.lanes = [{ id: 901, mode: 'air', a: 0, b: 1, level: 2, owner: null, room: 5 }, { id: 902, mode: 'air', a: 0, b: 1, level: 3, owner: { id: c.id, name: c.name! }, room: 5 }] as never;
+    const html = renderToStaticMarkup(createElement(screens.Freight, { v, open: nothing })), rows = html.slice(html.lastIndexOf('<tbody>')).split('<tr').slice(1); expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('privately owned · level 2'); expect(rows[0]).not.toMatch(/tap|tabindex/i); expect(rows[1]).toContain(`${c.name} · level 3`); expect(rows[1]).toContain('class="tap"');
+  });
   it('draws the full statements once the server sends them', () => {
     const v = at[60];
     for (const c of listed(v)) {

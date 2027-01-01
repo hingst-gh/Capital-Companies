@@ -4,12 +4,12 @@ import { buildingName, climateName, industryOf, isStore, laborTier, productIds, 
 import type { Client } from '../client.ts';
 import { useDesktop, useRoom, useRoomy } from '../desktop.ts';
 import { clean, money, one, pct, price, short } from '../format.ts';
-import { Kv, Row, Screen, SubNav, Table, Title, goods, lastClose, many, monthYear, partText, sum, unitPrice, usd } from '../figures.tsx';
+import { Kv, Row, Screen, SubNav, Table, Title, goods, lastClose, many, monthYear, sum, unitPrice, usd } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
 import type { City, PlayerView } from '../types.ts';
 import { Kpi, Panel, Sec } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
-import { Grade, NONE, WithCompany, notYet, sharePoints, shortIndustry } from './Company.tsx';
+import { Grade, NONE, ROUGH, WithCompany, isRough, movedPart, notYet, partOf, shortIndustry } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -42,14 +42,10 @@ function Spark({ data }: { data: number[] }) {
   const lo = Math.min(...data), span = Math.max(...data) - lo || 1, points = data.map((y, i) => `${(i / (data.length - 1)) * 48},${15 - ((y - lo) / span) * 14}`).join(' ');
   return <svg width="48" height="16" aria-hidden="true"><polyline points={points} fill="none" stroke={data[data.length - 1] >= data[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>;
 }
-/** A part of the market. The server gives tenths where the exact part would tell what one private company sells. */
-const partOf = (share: number, rough: boolean): string => (!rough ? partText(share) : share === 0 ? 'under 5%' : `~${pct(share, 0)}`);
-/** How a part moved. Between tenths there is nothing to tell. */
-const movedPart = (x: { share: number; was: number | null }, rough: boolean): Cell => (rough ? { text: '–', tone: 'muted' } : sharePoints(x));
 /** What we ask for a product or bid for it, and our part of what was sold in the last closed month. */
 function ourPart(v: PlayerView, id: string): (Cell | string)[] {
   const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.me.about.unitShare?.[id]?.share;
-  return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share !== undefined ? `${partOf(share, v.me.about.rough.includes(id as never))} sold` : { text: '–', tone: 'muted' }];
+  return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share !== undefined ? `${partOf(share, isRough(v, id, true))} sold` : { text: '–', tone: 'muted' }];
 }
 /** The lowest and the highest price of a city. Nothing where there is one price everywhere. */
 const rangeText = (r: Product['cityRange']): string | null => (r ? `${unitPrice(r.low)}–${unitPrice(r.high)}` : null);
@@ -76,7 +72,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
   );
 }
 function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
-  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
+  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, moved = ours ? movedPart(v, id, ours, ours.rough) : NONE, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
@@ -84,7 +80,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       <Kv label={`Market price per ${unitOf(id)}`}>{unitPrice(p.price)}</Kv>
       {range && <Kv label="City low–high">{range}</Kv>}
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
-      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours)}{!ours.rough && ours.was !== null && !(isAll(ours.share) && isAll(ours.was)) && <> · {sharePoints(ours).text}</>}</Kv>}
+      {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours)}{moved !== NONE && !(isAll(ours.share) && isAll(ours.was ?? 0)) && <> · {moved.text}</>}</Kv>}
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}
@@ -94,17 +90,17 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
     </Panel>
   );
 }
-/** Who sold a product in the last closed month: their part of the units, how it moved, and the average price they got. A row opens the company's page. */
+/** Who sold a product in the last closed month: their part of the units, how it moved, and the average price they got. A row opens the company's page; the one for all private companies together opens nothing. Our own part is the one only we see. */
 function WhoSold({ v, id, open }: { v: PlayerView; id: string; open: OpenCompany }) {
-  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick), us = v.me.company.id, mine = v.me.about.unitShare?.[id], alone = !!mine && !m?.rows.some((x) => x.company?.id === us), rough = !!m?.rough;
+  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick), us = v.me.company.id, mine = v.me.about.unitShare?.[id], alone = !!mine && !m?.rows.some((x) => x.company?.id === us), rough = isRough(v, id, false), ownRough = isRough(v, id, true);
   return (
     <div className="who-sold">
       <div className="lbl">Who sold it{at && ` in ${at}`}</div>
       {!m?.rows.length ? <p className="sub">{at ? `No company sold any in ${at}.` : notYet(v)}</p>
         : <><Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>
-          {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, v.me.about.rough.includes(id as never)), movedPart(mine, v.me.about.rough.includes(id as never)), NONE]} />}
-          {m.rows.map((x) => { const who = x.company; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(x.share, rough), movedPart(x, rough), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
-        </Table>{rough && <p className="sub">Parts are rounded, as few private companies sell this.</p>}</>}
+          {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, ownRough), movedPart(v, id, mine, ownRough), NONE]} />}
+          {m.rows.map((x) => { const who = x.company, ours = who?.id === us && !!mine, part = ours ? mine : x, tenths = ours ? ownRough : rough; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(part.share, tenths), movedPart(v, id, part, tenths), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
+        </Table>{rough && <p className="sub">{ROUGH}</p>}</>}
       <div className="lbl">About</div>
     </div>
   );

@@ -78,11 +78,17 @@ function booksOf(v: PlayerView, c: Company): Books | null {
 const covered = (b: Books): string => (b.sinceFounding ? `${many(b.now.monthsCovered, 'month')} since founding` : `${many(b.now.monthsCovered, 'full month')} so far`);
 const cents = (c: number): string => { const text = price(c); return text.length > 13 ? money(c) : text; };
 
+/** A company as we may see it. The list everybody gets leaves out what a private company keeps to itself and rounds some parts of the market; our own are in `me.about`. */
+function aboutOf(v: PlayerView, id: string): Company | undefined {
+  const c = v.companies.find((x) => x.id === id);
+  return c && id === v.me.company.id ? { ...c, mainCity: v.me.about.mainCity, marketShare: v.me.about.marketShare, marketShareBefore: v.me.about.marketShareBefore, unitShare: v.me.about.unitShare } : c;
+}
+
 // --- the page -------------------------------------------------------------------------------
 export function CompanyPage({ v, prefs, setPrefs, client, id, from, back, start = 'SUMMARY' }: PageProps & { id: string; from: string; back: () => void; start?: Tab }) {
   const [order, setOrder] = useState<'buy' | 'sell' | null>(null), [line, setLine] = useState<string | null>(null), body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (line) body.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }, [line]);
-  const [tab, show] = useState<Tab>(start), setTab = (t: Tab) => { setLine(null); show(t); }, c = v.companies.find((x) => x.id === id), b = c ? booksOf(v, c) : null, got = useStatements(client, id, v.tick, tab !== 'SUMMARY' && b !== null);
+  const [tab, show] = useState<Tab>(start), setTab = (t: Tab) => { setLine(null); show(t); }, c = aboutOf(v, id), b = c ? booksOf(v, c) : null, got = useStatements(client, id, v.tick, tab !== 'SUMMARY' && b !== null);
   const limit = v.me.founder.investing.ownershipCap, mine = id === v.me.company.id, held = v.me.founder.investing.companies.find((x) => x.key === id)?.mine ?? 0, s = c?.summary;
   const about = c && [
     c.listed && (c.industry ? shortIndustry(c.industry) : 'no buildings yet'), c.listed && c.ageWeeks !== null && `founded Y${monthOf(v.tick - c.ageWeeks + 1).year}`,
@@ -174,11 +180,26 @@ function SummaryTab({ v, c, s, b, per, setPer, open }: { v: PlayerView; c: Compa
 export const notYet = (v: PlayerView): string => `Figures appear after ${v.tick < MONTH ? 'the first' : 'this'} month closes.`;
 /** A share of a product's sales by units, and how it moved in a month. */
 export const sharePoints = (x: { share: number | null; was: number | null }): Cell => moved({ now: x.share, was: x.was }, ' pt', 'good') ?? NONE;
+/** Whether a part of a product's market is in tenths: everybody's figures, or those that only we see of ourselves. */
+export const isRough = (v: PlayerView, id: string, own: boolean): boolean => (own ? (v.me.about.rough as string[]).includes(id) : !!(v.market.products as Partial<Record<string, PlayerView['market']['products'][string]>>)[id]?.lastMonth?.rough);
+/** A part of the market. The server gives tenths where the exact part would tell what one private company sells. */
+export const partOf = (share: number, rough: boolean): string => (!rough ? partText(share) : share === 0 ? 'under 5%' : `~${pct(share, 0)}`);
+const inTenths = (x: number): boolean => Math.abs(x * 10 - Math.round(x * 10)) < 1e-9;
+/** How a part moved. Nothing where one of the two months is in tenths. The server does not say so of the month before, but then every part it gives of that month is a whole tenth. */
+export function movedPart(v: PlayerView, id: string, x: { share: number; was: number | null }, rough: boolean): Cell {
+  const before = (v.market.products as Partial<Record<string, PlayerView['market']['products'][string]>>)[id]?.lastMonth?.rows.flatMap((r) => r.was ?? []) ?? [];
+  return rough || (x.was !== null && x.was !== x.share && inTenths(x.was) && before.length > 0 && before.every(inTenths)) ? NONE : sharePoints(x);
+}
+/** Why some parts are not exact. */
+export const ROUGH = '~ means about. Too few private companies sell this to show exact figures.';
 /** A company's part of the units sold of each product it sold in the last closed month. */
 function ShareTable({ v, c, low }: { v: PlayerView; c: Company; low?: boolean }) {
-  const rows = Object.entries(c.unitShare ?? {});
+  const rows = Object.entries(c.unitShare ?? {}), own = c.id === v.me.company.id, rough = (id: string): boolean => isRough(v, id, own);
   if (!rows.length) return <p className="pad sub" style={{ margin: 0 }}>{c.unitShare ? 'It sold nothing that month.' : notYet(v)}</p>;
-  return <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partText(x.share), sharePoints(x)]} />)}</Table>;
+  return <>
+    <Table low={low} cols={[['Product', 42], ['Share of sales', 30], ['vs last month', 28]]}>{rows.map(([id, x]) => <Row key={id} head={productName(id)} cells={[partOf(x.share, rough(id)), movedPart(v, id, x, rough(id))]} />)}</Table>
+    {rows.some(([id]) => rough(id)) && <p className="pad sub" style={{ margin: 0 }}>~ means about. Too few private companies sell {rows.length === 1 ? 'this' : 'such a product'} to show exact figures.</p>}
+  </>;
 }
 
 // --- statements -----------------------------------------------------------------------------
@@ -275,9 +296,8 @@ export function StatementTab({ tab, st, s, b, ...taps }: { tab: Exclude<Tab, 'SU
 }
 
 // --- a company that is not listed -----------------------------------------------------------
-function Private({ v, c: shown }: { v: PlayerView; c: Company }) {
-  // Others are told neither our home city nor what we sell. We are.
-  const mine = shown.id === v.me.company.id, c = mine ? { ...shown, ...v.me.about } : shown, city = c.mainCity === null ? undefined : v.cities.find((x) => x.id === c.mainCity)?.name;
+function Private({ v, c }: { v: PlayerView; c: Company }) {
+  const mine = c.id === v.me.company.id, city = c.mainCity === null ? undefined : v.cities.find((x) => x.id === c.mainCity)?.name;
   return (
     <>
       <Strip cells={[
@@ -286,7 +306,7 @@ function Private({ v, c: shown }: { v: PlayerView; c: Company }) {
       ]} />
       <div className="body">
         {mine && <>{c.unitShare ? <Head title="Market share" toTick={lastClose(v)} /> : <Title text="Market share" />}<ShareTable v={v} c={c} /></>}
-        <p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them.</span></p>
+        <p className="pad" style={{ margin: 0 }}><b style={{ display: 'block' }}>Private company: statements are not published.</b><span className="muted" style={{ fontSize: 12 }}>Only companies with listed shares publish them. {mine ? 'Other players are not told your home city or your market share.' : 'What it sells, where it stands and its market share are private too. Its credit rating shows only while it has bonds on offer or not yet paid back.'}</span></p>
       </div>
     </>
   );

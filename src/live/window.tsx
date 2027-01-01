@@ -178,17 +178,17 @@ export function ActionWindow({ title, cue, strip, children, answer, missing = nu
     }}>{children}</Window>
   );
 }
-/** `part`: for what can also be bought in part, with the cash there is. */
-interface PayProps { pay: Pay; agree: (to: boolean) => void; rate: number | null; part?: { on: boolean; set: (on: boolean) => void; note: string } }
+/** `part`: for what can also be bought in part, with the cash there is. `limit`: the price is the most it can be, and so is what is borrowed for it. */
+interface PayProps { limit?: boolean; pay: Pay; agree: (to: boolean) => void; rate: number | null; part?: { on: boolean; set: (on: boolean) => void; note: string } }
 /** What cash does not cover, and how to cover it. Nothing while cash does. */
-export function PayChoice({ pay: p, agree, rate, part }: PayProps) {
+export function PayChoice({ pay: p, agree, rate, part, limit = false }: PayProps) {
   const acts = useContext(Acting);
   if (p.short <= 0) return null;
-  const covers = p.left !== null, on = p.ready && !part?.on, line = p.want > 0 ? `${usd(p.want)} from the credit line` : '', loan = p.loan > 0 ? `a ${usd(p.loan)} takeover loan` : '';
+  const covers = p.left !== null, on = p.ready && !part?.on, line = p.want > 0 ? `${limit ? 'up to ' : ''}${usd(p.want)} from the credit line` : '', loan = p.loan > 0 ? `a ${usd(p.loan)} takeover loan` : '';
   return (
     <div className="pay">
-      <p role="alert"><b>Short {usd(p.short)} of cash.</b> {part ? (covers ? 'Borrow it, or buy a part.' : 'The credit line does not cover it, so only a part can be bought.') : covers ? 'Agree to borrow it to go on.' : 'The credit line does not cover it.'}</p>
-      <button type="button" className={'opt' + (on ? ' on' : '')} role="checkbox" aria-checked={on} disabled={!covers} onClick={() => { part?.set(false); agree(!on); }}><i aria-hidden="true" /><span>Use {[line, loan].filter(Boolean).join(' and ')}<small>{covers ? `${usd(p.left)} left on the line after${rate === null ? '' : ` · ${pct(rate)} a year`}` : 'not enough is left on the line'}</small></span></button>
+      <p role="alert"><b>Short {limit ? 'up to ' : ''}{usd(p.short)} of cash.</b> {part ? (covers ? 'Borrow it, or buy a part.' : 'The credit line does not cover it, so only a part can be bought.') : covers ? 'Agree to borrow it to go on.' : 'The credit line does not cover it.'}</p>
+      <button type="button" className={'opt' + (on ? ' on' : '')} role="checkbox" aria-checked={on} disabled={!covers} onClick={() => { part?.set(false); agree(!on); }}><i aria-hidden="true" /><span>Use {[line, loan].filter(Boolean).join(' and ')}<small>{covers ? `${limit ? 'at least ' : ''}${usd(p.left)} left on the line after${rate === null ? '' : ` · ${pct(rate)} a year`}` : 'not enough is left on the line'}</small></span></button>
       {part && <button type="button" className={'opt' + (part.on ? ' on' : '')} role="checkbox" aria-checked={part.on} onClick={() => { agree(false); part.set(!part.on); }}><i aria-hidden="true" /><span>Buy only what cash covers<small>{part.note}</small></span></button>}
       <button type="button" className="opt" onClick={() => acts?.toFunding('bond')}><span>Issue new debt instead<small>A bond sells when the next week starts, so it cannot pay for this now.</small></span><Chev /></button>
     </div>

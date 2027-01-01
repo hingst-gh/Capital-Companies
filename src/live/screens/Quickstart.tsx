@@ -4,7 +4,7 @@ import { buildingName, productName, rules } from '../catalog.ts';
 import { Changing, SettingsNote } from '../controls.tsx';
 import { count, many, price, qty, usd } from '../format.ts';
 import { freezeBlock } from '../frozen.ts';
-import { amount, boostOn, boostText, finishLines, foundText, lackText, sourceLabel, sourceLines, startItems, underWay } from '../physical.ts';
+import { amount, boostOn, boostText, finishLines, foundText, lackText, sourceLabel, sourceLines, startItems, underWay, upTo } from '../physical.ts';
 import type { Target } from '../physical.ts';
 import { preview } from '../preview.ts';
 import type { Figures } from '../preview.ts';
@@ -83,7 +83,7 @@ function Order({ v, line: l }: { v: PlayerView; line: Line }) {
   const f = l.facility === null ? undefined : v.me.facilities.find((x) => x.id === l.facility), each = l.facility === null ? 1 : f?.machines?.unitsEach ?? 1, many = (milli: number | null): string => qty(milli === null ? null : Math.round(milli / each));
   return (
     <div className="src">
-      <div className="h"><div>{l.facility === null ? productName(l.product) : f ? siteName(f) : buildingName(l.recipe)}</div><span className={l.got !== null && l.got < (l.wanted ?? 0) ? 'amber' : ''}>{l.got === null ? 'up to' : `${many(l.got)} of`} {l.facility === null ? amount(l.wanted, l.product) : `${many(l.wanted)} machine${many(l.wanted) === '1' ? '' : 's'}`} · {l.upTo ? 'at most ' : ''}{usd(l.cost)}</span></div>
+      <div className="h"><div>{l.facility === null ? productName(l.product) : f ? siteName(f) : buildingName(l.recipe)}</div><span className={l.got !== null && l.got < (l.wanted ?? 0) ? 'amber' : ''}>{l.got === null ? l.offers.length ? 'up to' : 'none of' : `${many(l.got)} of`} {l.facility === null ? amount(l.wanted, l.product) : `${many(l.wanted)} machine${many(l.wanted) === '1' ? '' : 's'}`} · {l.offers.length ? upTo(l) : ''}{usd(l.cost)}</span></div>
       {l.offers.map((o, n) => <div className="g" style={GRID} key={n}><span>{sellerOf(v, o)}</span><span>{count(o.quality)}</span><span>{price(o.unit === null ? null : o.unit * each)}</span><span>{price(o.freight === null ? null : o.freight * each)}</span></div>)}
       {l.short.map((x) => <p key={x.reason}>{x.text}.</p>)}
     </div>
@@ -97,7 +97,7 @@ function SourceWindow({ v, onClose, bought }: { v: PlayerView; onClose: () => vo
   // With some cash a part can be bought, and the server then refuses nothing.
   const some = bare.refusal === null && (bare.figures?.total ?? 0) > 0 ? { on: part, set: setPart, note: `${bare.figures!.upTo ? 'Up to ' : ''}${usd(bare.figures!.total)} now, the rest waits for the week` } : undefined;
   return (
-    <ActionWindow title="Source Now" cue={left > 0 ? `${many(left, 'week')} of boost left` : undefined} atOnce onClose={onClose} answer={p} pay={{ ...whole, rate: v.me.funding.rate, part: some }} label={sourceLabel(x)} order={{ name: 'sourceNow', args: !part && whole.pay.credit > 0 ? { credit: whole.pay.credit } : {} }} done={() => { if (x) bought(x); }}>
+    <ActionWindow title="Source Now" cue={left > 0 ? `${many(left, 'week')} of boost left` : undefined} atOnce onClose={onClose} answer={p} pay={{ ...whole, rate: v.me.funding.rate, part: some, limit: !!x?.upTo }} label={sourceLabel(x)} order={{ name: 'sourceNow', args: !part && whole.pay.credit > 0 ? { credit: whole.pay.credit } : {} }} done={() => { if (x) bought(x); }}>
       <div className={x && !p.current ? 'dim' : undefined}>
         {x && <p style={{ margin: '8px 0 6px' }}>{foundText(x)}</p>}
         {inputs.length > 0 && <Head />}{inputs.map((l) => <Order key={l.product + l.recipe} v={v} line={l} />)}
@@ -115,8 +115,8 @@ function Sourced({ v, p, onClose }: { v: PlayerView; p: Source; onClose: () => v
   if (pricing) return <Window title={`${productName(pricing)} · selling`} onClose={() => setPricing(null)}><SettingsNote inset /><div className="rows" style={{ margin: '0 -12px' }}><AskRow v={v} id={pricing} /></div><p className="lbl" style={{ padding: '8px 0' }}>A new price is published next week.</p></Window>;
   return (
     <Window title="Source Now" cue="done" onClose={onClose}>
-      <p style={{ margin: '10px 0', fontWeight: 600 }}>{(p.total ?? 0) > 0 ? p.upTo ? `Bought for at most ${usd(p.total)}.` : `Bought for ${usd(p.total)}.` : 'Production started.'}<span className="mono muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>cash after it {p.upTo ? 'at least ' : ''}{usd(p.cashAfter)}{(p.creditUsed ?? 0) > 0 ? ` · ${p.upTo ? 'up to ' : ''}${usd(p.creditUsed)} from the credit line` : ''}</span></p>
-      {bought.map((l) => { const f = v.me.facilities.find((x) => x.id === l.facility); return <div className="ln" key={`${l.product} ${l.recipe} ${l.facility}`}><span>{l.facility === null ? productName(l.product) : `Machines for ${f ? siteName(f) : buildingName(l.recipe)}`}</span><span>{l.got === null ? 'up to ' : ''}{l.facility === null ? amount(l.got ?? l.wanted, l.product) : qty((l.got ?? l.wanted ?? 0) / (f?.machines?.unitsEach ?? 1))} · {l.upTo ? 'at most ' : ''}{usd(l.cost)}</span></div>; })}
+      <p style={{ margin: '10px 0', fontWeight: 600 }}>{(p.total ?? 0) > 0 ? `Bought for ${upTo(p)}${usd(p.total)}.` : 'Production started.'}<span className="mono muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>cash after it {p.upTo ? 'at least ' : ''}{usd(p.cashAfter)}{(p.creditUsed ?? 0) > 0 ? ` · ${upTo(p)}${usd(p.creditUsed)} from the credit line` : ''}</span></p>
+      {bought.map((l) => { const f = v.me.facilities.find((x) => x.id === l.facility); return <div className="ln" key={`${l.product} ${l.recipe} ${l.facility}`}><span>{l.facility === null ? productName(l.product) : `Machines for ${f ? siteName(f) : buildingName(l.recipe)}`}</span><span>{l.got === null ? 'up to ' : ''}{l.facility === null ? amount(l.got ?? l.wanted, l.product) : qty((l.got ?? l.wanted ?? 0) / (f?.machines?.unitsEach ?? 1))} · {upTo(l)}{usd(l.cost)}</span></div>; })}
       {made.length > 0 && <><div className="grp">Production started</div><Items items={startItems(p)} /><p className="sub" style={{ margin: '8px 0', fontSize: 12.5 }}>It counts toward next week's output, so nothing extra is made.</p></>}
       {made.filter((id) => goodsOf(v, id)).map((id) => <button key={id} className="ctl held tap" onClick={() => setPricing(id)}><span><span className="amber">Set the selling price · {productName(id)}</span><span className="t2">going price {price(marketOf(v, id)?.price ?? null)}</span></span><Chev /></button>)}
       <button className="btn" style={{ width: '100%', margin: '10px 0 12px' }} onClick={onClose}>DONE</button>

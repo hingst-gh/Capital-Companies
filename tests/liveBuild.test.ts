@@ -14,7 +14,7 @@ import { orderText, remember } from '../src/live/orders.ts';
 import * as P from '../src/live/physical.ts';
 import { effect, gateOf, payOf, preview } from '../src/live/preview.ts';
 import type { Ask, Figures } from '../src/live/preview.ts';
-import { Build, emptyPlots, usualSite } from '../src/live/screens/Build.tsx';
+import { Build, byReturn, emptyPlots, usualSite } from '../src/live/screens/Build.tsx';
 import { Land } from '../src/live/screens/Land.tsx';
 import { Freight } from '../src/live/screens/Mkts.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
@@ -245,7 +245,9 @@ describe('freight', () => {
   });
   it('a port or airfield, and closing what we have', () => {
     const args = { kind: 'airport' as const, city: 1, levels: 2, tenure: 'buy' as const }, p = serve(rich, preview('terminal', args)), m = does(rich, 'openTerminal', args), items = P.terminalLines(p, m, { level: 0, levels: 2, tenure: 'buy', district: 'Outskirts', credit: 0 }); expect(p.refusal).toBeNull();
-    expect(line(items, 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(p, m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(without(p, 'weeks'), m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe('–');
+    expect(line(items, 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(p, m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(without(p, 'weeks'), m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`);
+    const told = (more: object) => P.terminalLines({ ...p, ...more }, m, { level: 0, levels: 2, tenure: 'buy', district: '', credit: 0 }), profit = (x: number) => told({ use: 0.425, profit: x }).find((i) => 'label' in i && String(i.label).startsWith('Profit after tax')) as { tone?: string };
+    expect([line(told({ use: 0.425, profit: 1_200_00 }), 'Expected use of the new levels'), line(told({ use: 0.425, profit: 1_200_00 }), 'Profit after tax, a week'), profit(1_200_00).tone, profit(-1_200_00).tone]).toEqual(['42.5%', '$1,200', undefined, 'bad']); expect(line(told({ use: null, profit: null }), 'Profit after tax, a week')).toBe('–');
     sound(items, ['Expected use of the new levels', 'Profit after tax, a week']); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost);
     const t = v.me.freight.terminals[0], shut = does(rich, 'closeTerminal', { id: t.id }); expect(shut.after!.companyCash! - shut.before.companyCash!).toBe(t.saleValue); sound(P.closeLines(shut, 'terminal', t.saleValue));
     sound(P.closeLines(does(rich, 'closeLane', { id: v.me.freight.lanes[0].id }), 'lane', null));
@@ -316,6 +318,10 @@ describe('the first days', () => {
   });
 });
 
+describe('the build list', () => {
+  it('has the best return first and what has no estimate last', () => { expect([{ roic: null }, { roic: -0.2 }, { roic: 0.4 }, { roic: null }, { roic: 0 }].sort(byReturn).map((x) => x.roic)).toEqual([0.4, 0, -0.2, null, null]); });
+});
+
 describe('the order list', () => {
   it('still names a building that a waiting order sells, and one that was only ordered', () => {
     const f = v.me.facilities[0], without = { ...v, me: { ...v.me, facilities: v.me.facilities.slice(1) } } as PlayerView;
@@ -333,6 +339,7 @@ describe('starting over', () => {
   it('lists what goes, and wants the name letter for letter', () => {
     const p = serve(rich, preview('wipe', {})), steps = P.wipeSteps(p); expect(steps).toHaveLength(4); expect(steps.flat().join(' ')).not.toMatch(/NaN|undefined|null|–|!/);
     expect(p.refusal).toBeNull(); expect(P.wipeMissing(p, '')).toMatch(/^Type the name/); expect(P.wipeMissing(p, p.company.toLowerCase())).toMatch(/not the name/); expect(P.wipeMissing(p, p.company)).toBeNull();
-    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills');
+    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).toContain('Allowed only once in a set number of weeks.');
+    expect(P.wipeLimit({ ...p, wait: 0 })).not.toContain('again in'); expect(P.wipeLimit({ ...p, wait: 7 })).toContain('It can be done again in 7 weeks.');
   });
 });

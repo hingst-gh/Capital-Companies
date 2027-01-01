@@ -4,7 +4,7 @@
  */
 import { timeText } from './clock.ts';
 import type { Stage } from './clock.ts';
-import { clean, count, many, manyShares, rate, price, timeOfDay, usd } from './format.ts';
+import { clean, count, many, manyShares, pct, rate, price, timeOfDay, usd } from './format.ts';
 import type { AbsenceView } from '../shared/api.ts';
 
 type Loose = Record<string, unknown>;
@@ -62,9 +62,10 @@ export interface Frozen {
   sinceWeek: number | null; finds: number;
   /** A rate is null where there is none, as for a coupon that was not paid. */
   debts: { total: number; items: { kind: string; amount: number; rate: number | null }[] };
-  /** The part of them that the owner's own cash paid. The loan is for the rest. */ fromOwn: number;
+  /** The parts of them that the company's cash paid, and then the owner's own. The loan is for the rest. */ fromCompany: number; fromOwn: number;
+  /** Tax on that money, on top of it. The server sends it only where there is one. */ entryTax: number;
   paid: { total: number; split: [name: string, amount: number][] };
-  loan: { balance: number; rate: number | null; firstWeek: number | null; weekly: number | null } | null;
+  loan: { balance: number; rate: number | null; firstWeek: number | null; /** The first payment as things stand. */ weekly: number | null; /** Weeks without a payment, and the part of the profit that is paid: null on a server that does not tell them. */ grace: number | null; share: number | null } | null;
   sold: { personal: Sale; company: Sale };
 }
 const saleOf = (x: unknown): Sale => { const s = object(x); return { total: num(s.total) ?? 0, items: list(s.items).map((i) => ({ kind: text(i.kind) ?? '', name: text(i.name) ?? text(i.companyId) ?? '', units: num(i.units), price: num(i.price), proceeds: num(i.proceeds) ?? 0 })) }; };
@@ -79,9 +80,9 @@ export function readFrozen(company: unknown): Frozen | null {
   return {
     mode, rejoining: f.rejoining ? rejoinAnswer(f.rejoining) : null, sinceWeek: num(f.frozenSinceWeek), finds: num(f.findsReleased) ?? 0,
     debts: { total: num(debts.total) ?? 0, items: list(debts.items).map((d) => ({ kind: text(d.kind) ?? '', amount: num(d.amount) ?? 0, rate: d.kind === 'bondInterest' ? null : num(d.rate) })) },
-    fromOwn: num(f.paidFromPersonal) ?? 0,
+    fromCompany: num(f.paidFromCompany) ?? 0, fromOwn: num(f.paidFromPersonal) ?? 0, entryTax: num(f.entryTaxPaid) ?? 0,
     paid: { total: num(paid.total) ?? 0, split: Object.entries(paid).filter((e): e is [string, number] => e[0] !== 'total' && (num(e[1]) ?? 0) > 0) },
-    loan: balance ? { balance, rate: num(loan.rate), firstWeek: num(loan.firstPaymentWeek), weekly: num(loan.weeklyPayment) } : null,
+    loan: balance ? { balance, rate: num(loan.rate), firstWeek: num(loan.firstPaymentWeek), weekly: num(loan.weeklyPayment), grace: num(loan.graceWeeks), share: num(loan.profitShare) } : null,
     sold: { personal: saleOf(sold.personal), company: saleOf(sold.company) },
   };
 }
@@ -95,25 +96,30 @@ const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const listed = (parts: string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 export const debtName = (kind: string): string => upper(DEBTS[kind]?.[0] ?? 'other debt');
 
-export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'own' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }
+/** What the government loan asks for in a week, with the part of the profit if the server tells it. The loan has no last week, so nothing says when it ends. */
+export const loanTerms = (share: number | null): string => `each week's interest plus ${share === null ? 'part' : clean(pct(share))} of your average weekly profit`;
+
+export interface FrozenRow { id: 'frozen' | 'finds' | 'debts' | 'company' | 'own' | 'loan' | 'interest' | 'paid' | 'sold' | 'cash' | 'companyCash'; title: string; /** Can be empty. */ note: string; value: string; /** Opens a list. */ opens?: 'debts' | 'sold' }
 /**
  * The rows, without those that have nothing to say. `week` is the coming week, `cash` what the player and the company have now, `days` how long one is away
  * before a freeze, if that is known. The server counts the week of the first payment from the week the company resumes with, or would if its player came back now.
  */
 export function frozenRows(f: Frozen, week: number, cash: { own: number | null; company: number | null }, days: number | null): FrozenRow[] {
   const { lanes = 0, terminals = 0 } = Object.fromEntries(f.paid.split);
-  const rows: FrozenRow[] = [], { debts, loan, paid } = f, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
+  const rows: FrozenRow[] = [], { debts, loan, paid } = f, settled = f.fromCompany + f.fromOwn, { personal, company } = f.sold, sold = personal.total + company.total, holdings = personal.items.length + company.items.length;
   if (f.sinceWeek !== null) { const ago = week - f.sinceWeek; rows.push({ id: 'frozen', title: 'The company was frozen.', note: days === null ? '' : `You had been away for ${many(days, 'day')}.`, value: ago > 0 ? `${many(ago, 'week')} ago` : 'this week' }); }
   if (f.finds > 0) rows.push({ id: 'finds', title: 'Survey finds were released.', note: 'They went on the public list.', value: count(f.finds) });
   if (debts.total > 0) {
     const kinds = [...new Set(debts.items.map((d) => d.kind))].map((k) => { const n = debts.items.filter((d) => d.kind === k).length, [one, more] = DEBTS[k] ?? ['other debt', 'other debts']; return n > 1 && more !== one ? `${n} ${more}` : one; });
     rows.push({ id: 'debts', title: 'Your debts were paid off.', note: `${kinds.length ? `${upper(listed(kinds))}. ` : ''}Your lenders were repaid in full.`, value: usd(debts.total), opens: debts.items.length ? 'debts' : undefined });
   }
-  if (f.fromOwn > 0) rows.push({ id: 'own', title: `You paid ${usd(f.fromOwn)} of your company's debts from your own cash.`, note: '', value: '' });
+  if (f.fromCompany > 0) rows.push({ id: 'company', title: `Your company paid ${usd(f.fromCompany)} of its debts from its own cash.`, note: '', value: '' });
+  if (f.fromOwn > 0) rows.push({ id: 'own', title: `You paid ${usd(f.fromOwn)} of your company's debts from your own cash.`, note: f.entryTax > 0 ? `You also paid ${usd(f.entryTax)} of entry tax on it.` : '', value: '' });
   if (loan) {
-    // The server's figure is the first payment. Later ones follow the interest and the company's profit.
-    const a = loan.weekly && `about ${usd(loan.weekly)} a week`, pays = !a ? '' : loan.firstWeek === null ? ` Payments of ${a} start some weeks later.` : ` You pay ${a} from week ${loan.firstWeek}.`;
-    rows.push({ id: 'loan', title: f.fromOwn > 0 && f.fromOwn < debts.total ? 'You owe a government loan for the rest.' : debts.total > 0 && !(f.fromOwn > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes.${pays}`, value: usd(loan.balance) });
+    // The server's figure is the first payment, which moves with the profit until the last month before it closes.
+    const from = loan.firstWeek !== null ? `From week ${loan.firstWeek}` : loan.grace !== null ? `After ${many(loan.grace, 'week')}` : 'Some weeks later', pays = `${from} you pay ${loanTerms(loan.share)}${loan.weekly ? `, about ${usd(loan.weekly)} to start` : ''}.`;
+    const rests = loan.firstWeek !== null && loan.grace ? `, and nothing is due for the first ${many(loan.grace, 'week')}` : '';
+    rows.push({ id: 'loan', title: settled > 0 && settled < debts.total ? 'You owe a government loan for the rest.' : debts.total > 0 && !(settled > 0) ? 'You owe one government loan in their place.' : 'You owe a government loan.', note: `${loan.rate === null ? '' : `At ${clean(rate(loan.rate))} a year${debts.total > 0 && !(paid.total > 0) ? ', matching your old rates' : ''}. `}Interest starts again when the company resumes${rests}. ${pays}`, value: usd(loan.balance) });
     rows.push({ id: 'interest', title: 'No interest built up while away.', note: 'The loan is frozen with the company.', value: usd(0) });
   }
   if (paid.total > 0) {
@@ -124,7 +130,8 @@ export function frozenRows(f: Frozen, week: number, cash: { own: number | null; 
   if (cash.own !== null) rows.push({ id: 'cash', title: 'Cash', note: `Your own cash${personal.total > 0 ? ', with that sale added' : ''}${f.fromOwn > 0 ? `${personal.total > 0 ? ' and' : ','} what you paid for the company taken off` : ''}.`, value: usd(cash.own) });
   // The government only pays for lanes, ports and airfields once the company's own cash is gone.
   const services = [...new Set([lanes > 0 && COSTS.lanes, terminals > 0 && COSTS.terminals])].filter((x) => x !== false), spent = services.length > 0 && cash.company === 0;
-  if ((company.total > 0 || spent) && cash.company !== null) rows.push({ id: 'companyCash', title: 'Company cash', note: spent ? `${company.total > 0 ? 'The sale of its own holdings was added. ' : ''}${upper(listed(services))} used it up.` : `With the sale of its own holdings added${services.length ? `, and the cost of ${listed(services)} taken off` : ''}.`, value: usd(cash.company) });
+  const went = f.fromCompany > 0, off = listed([went && 'what went to its debts', services.length > 0 && `the cost of ${listed(services)}`].filter((x) => x !== false));
+  if ((company.total > 0 || spent || went) && cash.company !== null) rows.push({ id: 'companyCash', title: 'Company cash', note: spent ? `${company.total > 0 ? 'The sale of its own holdings was added. ' : ''}${upper(listed([...(went ? ['its debts'] : []), ...services]))} used it up.` : company.total > 0 ? `With the sale of its own holdings added${off && `, and ${off} taken off`}.` : `With ${off} taken off.`, value: usd(cash.company) });
   return rows;
 }
 /** What was sold, in a line: "1,200 shares at $24.60". A bond's units are cents of what it pays back, and its price is for $100 of that. */

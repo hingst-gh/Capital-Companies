@@ -5,6 +5,7 @@ import { LAND, homeDistrict } from '../data/land.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, Plot, Tenure } from '../engine/index.ts';
+import { GiveUpLand } from './Land.tsx';
 import { BuildTimer } from './Quickstart.tsx';
 import { Choice, Ln, Panel, Row, Screen, Sec, Setting, Stepper, Strip, Table, Window, many, money, one, pct, short, usd, usePay, useSpend } from './kit.tsx';
 import type { Act, Cell } from './kit.tsx';
@@ -72,11 +73,12 @@ const ground = (f: { grade: number | null; deposit: number | null }): Cell[] => 
 const Empty = ({ tax, weeks = LAND.idleWeeks }: { tax: number; weeks?: number }) => (LAND.useIt ? <><Ln label="Tax a week until you build on it">{usd(tax)}</Ln><Ln label="Left empty, it goes back to the city in" tone="amber">{many(weeks, 'week')}</Ln></> : null);
 function HeldPanel({ s, r, how, act, build, openSite, onClose }: { s: GameState; r: E.LandRow; how: string; act: Act; build: (p: Plot) => void; openSite: (id: number) => void; onClose: () => void }) {
   const plot = r.use.kind === 'empty' ? s.plots?.find((p) => p.id === r.use.id) : undefined, land = plot ?? (r.use.kind === 'building' ? s.facilities.find((f) => f.id === r.use.id)?.land : undefined);
-  const [asking, setAsking] = useState(false), done = doing(act, onClose);
+  const [asking, setAsking] = useState(false), [leaving, setLeaving] = useState(false), done = doing(act, onClose);
   if (asking && plot) return <AskWindow s={s} plot={plot} r={r} act={act} onClose={() => setAsking(false)} />;
+  if (leaving && plot) return <GiveUpLand s={s} plot={plot} act={act} onClose={() => setLeaving(false)} done={onClose} />;
   return (
     <Panel title={`${r.cityName}, ${r.districtName}`} cue={`${area(r.units)} units ${how}`} onClose={onClose} foot={
-      plot ? <><button className="btn" onClick={() => done(E.sellPlot(s, plot.id))}>{r.bought > 0 ? 'SELL TO CITY' : 'END LEASE'}</button>
+      plot ? <><button className="btn" onClick={() => setLeaving(true)}>{r.bought > 0 ? 'SELL TO CITY' : 'END LEASE'}</button>
         {r.bought > 0 && r.rented === 0 && (r.ask === undefined ? <button className="btn" onClick={() => setAsking(true)}>SET A PRICE</button> : <button className="btn" onClick={() => done(E.askForPlot(s, plot.id, null))}>TAKE OFF LIST</button>)}
         <button className="btn go" onClick={() => build(plot)}>BUILD ON IT</button></>
         : r.use.kind === 'building' && <button className="btn" onClick={() => openSite(r.use.id)}>OPEN THE BUILDING</button>}>

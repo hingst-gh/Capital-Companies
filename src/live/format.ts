@@ -9,12 +9,12 @@ const NONE = 'n/a';
 const ok = (x: Figure): x is number => x !== null && Number.isFinite(x);
 const sign = (c: number, plus: boolean): string => (c < 0 ? '−' : plus && c > 0 ? '+' : '');
 const fixed = (x: number, d: number): string => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-/** Cents as money: $310, $396.6k, $2,836.8k, $12.3M, or whole dollars when the player asked for exact numbers and they fit. */
+/** Cents as money: $310, $396.6k, $2.8M, $1.5B, or whole dollars when the player asked for exact numbers and they fit. */
 export function money(c: Figure, plus = false): string {
   if (!ok(c)) return NONE;
   const d = Math.abs(c) / 100;
   if (d < 999.5 || (exact && d < 1e8)) { const r = Math.round(c / 100) || 0; return sign(r, plus) + '$' + Math.abs(r).toLocaleString('en-US'); }
-  return sign(c, plus) + '$' + (d < 9_999_950 ? fixed(d / 1e3, 1) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B');
+  return sign(c, plus) + '$' + (d < 999_950 ? fixed(d / 1e3, 1) + 'k' : d < 9.9995e8 ? fixed(d / 1e6, 1) + 'M' : fixed(d / 1e9, 1) + 'B');
 }
 /** The same without the dollar sign, where a whole strip or table is money. */
 export const bare = (c: Figure, plus = false): string => money(c, plus).replace('$', '');

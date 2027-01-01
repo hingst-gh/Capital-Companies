@@ -126,7 +126,7 @@ function Help({ app, frame }: { app: HelpApp; frame: () => HTMLElement }) {
             <p><span className="lbl amber">Why</span> {step.why}</p>
           </> : <>
             <p>{page.intro}</p>
-            <p className="muted">{tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'The details of this page are still to come.'}</p>
+            <p className="muted">{tour ? 'Press NEXT to go from place to place. Nothing changes in your game meanwhile.' : shown.length ? 'Tap a box, or press NEXT. Nothing you tap changes your game while help is on.' : page.steps.length ? 'There is nothing to point at here now.' : 'CLOSE takes you back to it.'}</p>
           </>}
         </div>
         <div className="df">

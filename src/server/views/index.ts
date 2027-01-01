@@ -10,6 +10,7 @@ import { publicView } from './public.ts';
 
 export { meView, publicView };
 export { companyStatements, companyView } from './public.ts';
+export { PAST, pastStatements } from './statements.ts';
 
 /**
  * Everything one player sees of the published week. `staged` is their company with its waiting orders carried out (`stagedView`): only
@@ -21,6 +22,6 @@ export function playerView(asker: GameState, staged?: GameState, rejoining: { re
   // The engine finds holdings, lanes and bonds by this id. Two companies under one id would see each other's.
   if (E.companiesOf(w).filter((c) => E.keyOf(c) === id).length !== 1) throw new Error(`The id ${id} does not belong to one company`);
   const { year, month, week, season, seasonName } = E.dateOf(w.tick + 1);
-  return { tick: w.tick, date: { year, month, week, season, seasonName }, me: meView(settings?.inForce ?? staged ?? asker, asker, rejoining, staged ?? asker, settings?.settings, next), ...publicView(w) };
+  return { tick: w.tick, date: { year, month, week, season, seasonName }, me: meView(settings?.inForce ?? staged ?? asker, asker, rejoining, settings?.settings, next), ...publicView(w) };
 }
 export type PlayerView = ReturnType<typeof playerView>;

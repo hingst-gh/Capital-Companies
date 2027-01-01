@@ -26,7 +26,7 @@ import { tradeNow } from '../orders/trade.ts';
 import { AWAY_TICKS } from '../tick/absence.ts';
 import { WEEK_MS } from '../tick/run.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
-import { companyStatements } from '../views/index.ts';
+import { companyStatements, PAST, pastStatements } from '../views/index.ts';
 import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
 import { ApiError, STATUS } from './errors.ts';
@@ -206,6 +206,16 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       return c.json<MeWaiting>({ joining: { name: waiting, opensAt: iso(opensAt(await week())) } });
     }
     return sendPage(c, mine, ASK_EVERY_TIME);
+  });
+
+  /** Earlier closed periods of the asker's own books. `back`: how many, the most there are when left out. It is always the asker's company: nothing in the request names one. */
+  app.get('/me/statements', signedIn('read'), async (c) => {
+    const { companyId } = await player(c), report = c.req.query('report') ?? '', back = c.req.query('back');
+    if (!Object.hasOwn(PAST, report)) throw new ApiError('bad_request', 'The report is month, quarter or year');
+    if (back !== undefined && !/^[1-9]\d{0,3}$/.test(back)) throw new ApiError('bad_request', 'How far back is a whole number from 1');
+    const mine = companyById((await worlds.world()).state, companyId);
+    if (!mine || mine.ai) throw noCompany();
+    return sendPage(c, pageOf(pastStatements(mine, report as keyof typeof PAST, back === undefined ? undefined : Number(back))), ASK_EVERY_TIME);
   });
 
   /** The same until the game itself changes, so it is made once. A browser may use it for a day, and for a week more while it asks for a new one. */

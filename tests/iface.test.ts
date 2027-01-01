@@ -25,7 +25,7 @@ import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { PREVIEWS } from '../src/server/previews.ts';
 import { runTick } from '../src/server/tick/run.ts';
-import { companyStatements } from '../src/server/views/index.ts';
+import { companyStatements, pastStatements } from '../src/server/views/index.ts';
 import type { Catalog, MePage, OrderAnswer, OrderRequest, OrderRow, PreviewRequest } from '../src/shared/api.ts';
 import { at, fresh, named, ORDERS, QUIET } from './orderCases.ts';
 
@@ -190,6 +190,22 @@ describe('the statements of a company', () => {
   });
 });
 
+describe('our own earlier statements', () => {
+  it('come on request, for the asker\'s company alone', async () => {
+    await start(small()); await join_();
+    const path = '/me/statements?report=month', one = await ask('GET', path), w = await world(), id = (await mine()).view.me.company.id, me = E.companyById(E.worldOf(w), id)!;
+    expect(one.status, one.text).toBe(200);
+    expect(one.body).toEqual(plain(pastStatements(me, 'month')));
+    expect(one.headers.get('cache-control')).toBe('private, no-cache');
+    expect((await ask('GET', path, { headers: { 'if-none-match': one.headers.get('etag')! } })).status).toBe(304);
+    for (const report of ['quarter', 'year'] as const) expect((await ask('GET', `/me/statements?report=${report}&back=2`)).body).toEqual(plain(pastStatements(me, report, 2)));
+    // Naming another company changes nothing.
+    expect((await ask('GET', `${path}&company=${QUIET}&id=${QUIET}&companyId=${QUIET}`)).text).toBe(one.text);
+    for (const q of ['', '?report=week', '?report=toString', '?report=__proto__', '?report=month&back=0', '?report=month&back=-1', '?report=month&back=1.5', '?report=month&back=x', '?report=month&back=']) expect(code(await ask('GET', `/me/statements${q}`)), q).toEqual([400, 'bad_request']);
+    expect(code(await ask('GET', path, { as: null }))).toEqual([401, 'not_signed_in']);
+  });
+});
+
 describe('the share of the market', () => {
   it('is given by units and by money, for two closed months, and agrees with the whole world\'s sales', async () => {
     const s = E.runBot('Manager', E.strategies.manager(true), 14, { seed: 1 }).state; // two weeks into the fourth month
@@ -257,7 +273,7 @@ describe('a setting given again', () => {
     await start(small()); await join_();
     const one = await send('setAskOffset', { product: 'F18', offset: 0.02 }), other = await send('setAskOffset', { product: 'M17', offset: 0.03 }), two = await send('setAskOffset', { product: 'F18', offset: 0.05 });
     expect((await orders()).map(({ id, status, replacedBy }) => [id, status, replacedBy])).toEqual([[one.order.id, 'replaced', two.order.id], [other.order.id, 'queued', undefined], [two.order.id, 'queued', undefined]]);
-    expect((await mine()).view.me.products.F18!.settings.pendingAskOffset).toBe(0.05);
+    expect((await mine()).view.me.waiting.filter((w) => w.of.product === 'F18').map((w) => w.values)).toEqual([{ offset: 0.05 }]);
     expect(code(await ask('DELETE', `/orders/${one.order.id}`))).toEqual([409, 'order_settled']);
     expect((await tick()).applied).toEqual([other.order.id, two.order.id]);
     await send('setAskOffset', { product: 'F18', offset: 0.01 }); // the week's own orders are left alone

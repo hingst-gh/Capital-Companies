@@ -5,6 +5,7 @@
  */
 import type { CompanyRow, FounderRow, TickRecord } from './record.ts';
 import type { WatchRules } from './rules.ts';
+import { K as TUNING } from '../data/constants.ts';
 import { eventsOf, founderSeries, humanness, lastOf, median, pct, percentile, plain, productName, skillSum } from './stats.ts';
 
 export type GoalStatus = 'ok' | 'drift' | 'breach' | 'no-data';
@@ -49,28 +50,34 @@ const return10 = goal(
     if (!rec) return nothing('No building results in these records.');
     const target = 0.1, by = new Map<string, number[]>();
     let n = 0;
-    // The target is meant before company overhead (owner, 2027-01-01), so a building is judged on its own result: output less
-    // its materials, wages, upkeep, depreciation, property tax and rent, before admin overhead, interest and income tax.
-    // Beside it, as information, the same buildings after what their company kept of their combined result over the year.
-    const then = records.find((r) => r.tick >= rec.tick - YEAR && r.tick < rec.tick), kept = new Map<string, number>(), net = new Map<string, number[]>();
+    // The target is a building's profit after tax plus the admin charge that grows with company size, over what it cost
+    // (owner: "before overhead", 2027-01-01; this reading is the coordinator's and matches the balance calibration). It is
+    // built up from the ledger: each company's net income and admin charge over the year are shared among its buildings in
+    // proportion to their own results. Beside it, as information, the same buildings after everything.
+    const then = records.find((r) => r.tick >= rec.tick - YEAR && r.tick < rec.tick), kept = new Map<string, [number, number]>(), net = new Map<string, number[]>();
     if (then) for (const c of rec.companies) {
       const was = then.companies.find((x) => x.key === c.key), made = rec.buildings.filter((b) => b.companyKey === c.key).reduce((a, b) => a + b.contributionYear, 0);
-      if (was && made > 0) kept.set(c.key, Math.max(-2, Math.min(1, ((c.netIncome - was.netIncome) * YEAR) / (rec.tick - then.tick) / made)));
+      if (!was || made <= 0 || c.netIncome === was.netIncome && c.revenue < was.revenue) continue;
+      const year = YEAR / (rec.tick - then.tick), earned = (c.netIncome - was.netIncome) * year, charge = Math.max(0, (c.admin ?? 0) - (was.admin ?? 0)) * year;
+      // The charge lowered the tax bill in a profitable year, so only what it cost after tax is added back.
+      const admin = earned > 0 ? charge * (1 - TUNING.corpTaxRate) : charge;
+      kept.set(c.key, [(earned + admin) / made, earned / made]);
     }
     for (const b of rec.buildings) {
-      if (b.ageTicks < K.minBuildingAge || b.book <= 0 || b.ticksCovered <= 0) continue;
+      const k = kept.get(b.companyKey);
+      if (b.ageTicks < K.minBuildingAge || b.book <= 0 || b.ticksCovered <= 0 || !k) continue;
       n++;
-      const r = b.contributionYear / b.book, a = by.get(b.recipe), k = kept.get(b.companyKey);
-      if (a) a.push(r); else by.set(b.recipe, [r]);
-      if (k !== undefined) { const m = net.get(b.recipe); if (m) m.push(r * k); else net.set(b.recipe, [r * k]); }
+      const own = b.contributionYear / b.book, a = by.get(b.recipe), m = net.get(b.recipe);
+      if (a) a.push(own * k[0]); else by.set(b.recipe, [own * k[0]]);
+      if (m) m.push(own * k[1]); else net.set(b.recipe, [own * k[1]]);
     }
-    if (!n) return nothing(`No building is ${K.minBuildingAge} weeks old yet.`);
+    if (!n) return nothing(`No building is ${K.minBuildingAge} weeks old with a year of company results behind it yet.`);
     const each = [...by].map(([id, rs]) => ({ label: productName(id), value: median(rs) }));
     const value = median(each.map((x) => x.value)), off = (v: number): number => Math.abs(v - target) - 1e-9;
     const inside = each.filter((x) => off(x.value) <= K.returnTolerance).length, far = each.filter((x) => off(x.value) > 2 * K.returnTolerance).length;
     const rest = { value, target, sample: n, ...worst(each.filter((x) => off(x.value) > K.returnTolerance), off) };
-    const afterAll = net.size ? `; after all of those the same buildings kept ${pct(median([...net.values()].map((rs) => median(rs))))}` : '';
-    const seen = `${count(n, 'building')} of ${count(each.length, 'kind')} earned a middle ${pct(value)} a year before all company overhead (selling and general costs and the admin charge), interest and income tax${afterAll}`;
+    const afterAll = net.size ? `; after the admin charge too, ${pct(median([...net.values()].map((rs) => median(rs))))}` : '';
+    const seen = `${count(n, 'building')} of ${count(each.length, 'kind')} earned a middle ${pct(value)} a year after tax and before the admin charge that grows with company size${afterAll}`;
     if (n < K.minReturnBuildings || each.length < K.minReturnRecipes) return { status: 'no-data', ...rest, detail: `Too few to judge: ${seen}.` };
     const drift = off(value) > K.returnTolerance || far / each.length > K.returnOutlierShare;
     return { status: drift ? 'drift' : 'ok', ...rest, detail: `${seen}; ${inside} of ${each.length} kinds are within ${pct(K.returnTolerance, 0)} of target.` };

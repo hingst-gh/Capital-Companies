@@ -49,7 +49,7 @@ const pickCents = <T extends object, K extends { [F in keyof T]-?: T[F] extends 
 const terms = (v: E.LandQuote) => pick(v, 'units', 'price', 'cost', 'rent', 'weekly');
 
 /** The company with plenty of cash, so that an order it cannot pay yet can still be tried out. */
-const rich = (c: GameState): GameState => { const x = E.cloneWorld(c); x.ledger.cash += 1e13; return x; };
+const rich = (c: GameState): GameState => { const x = E.trialWorld(c); x.ledger.cash += 1e13; return x; };
 /** What admin overhead costs a week: its rate on the payroll, as the sandbox reckons it for a takeover. */
 const adminOf = (c: GameState): number | null => num(Math.round(E.complexity(c).adminRate * c.facilities.reduce((a, f) => a + E.weeklyWages(f), 0)));
 /** A building open with its whole crew. One without machines hires nobody, so it is given the normal number to be staffed for. */
@@ -82,7 +82,7 @@ const at = (c: GameState, recipe: ProductId, where: number, site: { district?: D
 function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number } & E.Paying = {}) {
   const plot = site.plotId === undefined ? undefined : c.plots?.find((p) => p.id === site.plotId), where = plot?.city ?? city ?? E.bestCityFor(c, recipe);
   const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, spot), brief = E.buildBrief(c, recipe), need = landUnits(recipe, 1);
-  const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.cloneWorld(c), recipe, where, site);
+  const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.trialWorld(c), recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
     refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e), weeks: K.buildTicks,
@@ -98,7 +98,7 @@ const works = (order: typeof E.upgrade, cost: (c: GameState, f: E.Facility) => n
   const f = c.facilities.find((x) => x.id === id);
   if (!f) return { refusal: 'No such facility' };
   const due = cost(c, f);
-  return { refusal: order(E.cloneWorld(c), id, opts), ...fundsOf(E.payCheck(c, due, opts.credit)), cost: num(due), weeks, complexity: complexityAfter(c, (x) => order(x, id), (x) => x.facilities.find((y) => y.id === id)) };
+  return { refusal: order(E.trialWorld(c), id, opts), ...fundsOf(E.payCheck(c, due, opts.credit)), cost: num(due), weeks, complexity: complexityAfter(c, (x) => order(x, id), (x) => x.facilities.find((y) => y.id === id)) };
 };
 const expand = works(E.upgrade, (c, f) => E.upgradeCost(c, f) + E.upgradeLandCost(c, f), K.upgradeTicks);
 const automate = works(E.automate, (_, f) => E.automationCost(f.recipe, f.level), K.automationTicks);
@@ -109,7 +109,7 @@ const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
 });
 const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.quoteLand(c, where, district, units);
-  return { refusal: E.buyPlot(E.cloneWorld(c), where, district, units, tenure, opts), ...fundsOf(E.payCheck(c, tenure === 'rent' ? 0 : q.cost)), ...terms(q) };
+  return { refusal: E.buyPlot(E.trialWorld(c), where, district, units, tenure, opts), ...fundsOf(E.payCheck(c, tenure === 'rent' ? 0 : q.cost)), ...terms(q) };
 };
 const askForPlot = (c: GameState, id: number, price: number) => {
   const p = c.plots?.find((x) => x.id === id);
@@ -150,7 +150,7 @@ const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, t
 };
 /** `traffic` is what this lane's traffic would pay in fees a week. */
 const lane = (c: GameState, mode: LaneMode, a: number, b: number, opts: E.Paying = {}) => {
-  const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.cloneWorld(c), mode, a, b, opts);
+  const q = E.laneQuote(c, mode, a, b), refusal = E.openLane(E.trialWorld(c), mode, a, b, opts);
   return { refusal, ...fundsOf(E.payCheck(c, q.cost)), ...pick(q, 'km', 'priceRatio'), ...pickCents(q, 'cost', 'capacity', 'traffic', 'reach', 'room') };
 };
 
@@ -160,7 +160,7 @@ const inject = (c: GameState, amount: number) => pick(E.injectPreview(c, amount)
 /** Last year's tax, paid in full. `due` is 0 when there is none, and then the order is refused. */
 const payTaxes = (c: GameState, opts: E.Paying = {}) => {
   const due = -c.ledger.taxesDuePriorYear || 0, funds = E.payCheck(c, due, opts.credit);
-  return { refusal: E.payTaxes(E.cloneWorld(c), opts), ...fundsOf(funds), due: num(due), fromCredit: num(funds.creditUsed), companyCashAfter: num(c.ledger.cash + funds.creditUsed - due) };
+  return { refusal: E.payTaxes(E.trialWorld(c), opts), ...fundsOf(funds), due: num(due), fromCredit: num(funds.creditUsed), companyCashAfter: num(c.ledger.cash + funds.creditUsed - due) };
 };
 const debt = (c: GameState, kind: E.DebtMove['kind'], amount: number) => pick(E.debtMovePreview(c, kind, amount), 'kind', 'amount', 'refusal', 'most', 'owed', 'owedAfter', 'unusedAfter', 'companyCashAfter', 'weekly', 'weeklyAfter', 'accepted', 'interestSaved');
 const bondIssue = (c: GameState, amount: number, years: number, coupon: number, mode: 'all' | 'partial') => {
@@ -226,7 +226,7 @@ function sourceNow(c: GameState, opts: { credit?: number } = {}) {
 }
 
 // --- the founder ------------------------------------------------------------------------------------
-const reset = (c: GameState, opts: { give?: number; weights?: Partial<E.Spans> } = {}) => ({ refusal: E.resetCompany(E.cloneWorld(c), opts), ...closingView(c, opts.give, opts.weights) });
+const reset = (c: GameState, opts: { give?: number; weights?: Partial<E.Spans> } = {}) => ({ refusal: E.resetCompany(E.trialWorld(c), opts), ...closingView(c, opts.give, opts.weights) });
 const course = (c: GameState, domain: IndustryDomain, level?: number) => {
   const v = E.courseView(c, domain, level);
   return {

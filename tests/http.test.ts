@@ -3,6 +3,12 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { once } from 'node:events';
+import { Agent, request } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accountById, accountsForFounders } from '../src/db/accounts.ts';
@@ -11,21 +17,23 @@ import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { stagedView } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
-import { createWorld, loadWorld } from '../src/db/worldRows.ts';
+import { createWorld, loadWorld, writeWorld } from '../src/db/worldRows.ts';
 import { K } from '../src/data/constants.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { createApp, MAX_BODY } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { reader } from '../src/server/http/reader.ts';
 import { readConfig } from '../src/server/http/config.ts';
+import { stopServer } from '../src/server/http/stop.ts';
 import { ORDER_TYPES, replaceKey } from '../src/server/orders/registry.ts';
 import { SETTING_VALUES } from '../src/server/orders/settings.ts';
 import type { Args, Registry } from '../src/server/orders/registry.ts';
 import { runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickRun } from '../src/server/tick/run.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { QUIET, fresh, named, ORDERS, overLimit } from './orderCases.ts';
+import { QUIET, at, fresh, named, ORDERS, overLimit } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LEAD = 30_000, CUTOFF = T0 - LEAD;
 const packed = (s: GameState): string => JSON.stringify(E.packState(s));
@@ -137,6 +145,19 @@ describe('the player\'s own view', () => {
     expect((await ask('GET', '/me', { of: make() })).headers.get('etag')).toBe(etag); // from another server too
   });
 
+  it('is sent packed to who can unpack it, and is the same page', async () => {
+    const plainly = await ask('GET', '/me'), by = (encoding: string, more = {}) => app.request('/me', { headers: { [DEV_HEADER]: me, 'accept-encoding': encoding, ...more } });
+    for (const encoding of ['gzip', 'br, GZIP;q=0.8', 'deflate, gzip']) {
+      const r = await by(encoding), bytes = Buffer.from(await r.arrayBuffer());
+      expect([r.headers.get('content-encoding'), r.headers.get('etag')]).toEqual(['gzip', `W/${plainly.headers.get('etag')}`]);
+      expect(r.headers.get('vary')).toMatch(/Accept-Encoding/);
+      expect(gunzipSync(bytes).toString()).toBe(plainly.text);
+      expect(bytes.length).toBeLessThan(plainly.text.length / 2);
+    }
+    expect((await by('gzip', { 'if-none-match': `W/${plainly.headers.get('etag')}` })).status).toBe(304);
+    for (const encoding of ['', 'identity', 'br', 'gzip;q=0', 'gzip; q=0.0']) { const r = await by(encoding); expect([encoding, r.headers.get('content-encoding'), await r.text()]).toEqual([encoding, null, plainly.text]); }
+  });
+
   it('shows a waiting order at once, and the company without it after cancelling', async () => {
     const before = await ask('GET', '/me'), name = async () => (await ask('GET', '/me')).body.view.me.waiting.map((w: { values: { name: string } }) => w.values.name).join();
     const sent = await send('renameCompany', { name: 'Bakers & Co' });
@@ -156,6 +177,60 @@ describe('the player\'s own view', () => {
     await ask('DELETE', '/orders/2');
     await send('renameCompany', { name: 'Third' });
     expect(await name()).toBe('Third');
+  });
+
+  it('shares what everybody sees between players, and shows each of them at once what one does between two weeks', async () => {
+    const start0 = fresh({ args: () => [] });
+    start0.founder!.welcomeUntil = start0.tick + 5; at(start0, 'M17').machineWant = 3;
+    await start(start0);
+    const [{ id: other }] = await raw.query<{ id: string }>('insert into game.accounts default values returning id');
+    expect((await ask('POST', '/join', { as: other, body: { name: 'Next Door' } })).status).toBe(200);
+    /** Both pages, each checked against one made from the database without anything kept. Asked twice, so that the second time everything kept is used. */
+    const pages = async (): Promise<{ mine: any; theirs: any }> => {
+      const s = await world(), read = async (as: string, c: GameState): Promise<any> => { await ask('GET', '/me', { as }); const { view } = (await ask('GET', '/me', { as })).body; expect(view).toEqual(plain(playerView(c))); return view; };
+      const mine = await read(me, E.humansOf(s)[0]), theirs = await read(other, E.humansOf(s).find((x) => E.nameOf(x) === 'Next Door')!);
+      const open = ({ me: _, ...rest }: any): unknown => rest;
+      expect(open(theirs)).toEqual(open(mine));
+      return { mine, theirs };
+    };
+    const poolOf = (v: any): number => v.securities.bonds[0].onOffer;
+    const first = await pages(), bond = first.mine.securities.bonds[0].id;
+    expect((await send('buyBond', { id: bond, face: 1000_00 })).status).toBe(200);
+    const traded = await pages();
+    for (const who of ['mine', 'theirs'] as const) expect(poolOf(traded[who])).toBe(poolOf(first[who]) - 1000_00);
+    expect(traded.mine.me.founder.wealth.ownCash).toBeLessThan(first.mine.me.founder.wealth.ownCash);
+    expect(traded.theirs.me).toEqual(first.theirs.me);
+
+    // The neighbour has machines to sell, so that Source Now buys from a person. Stock is private and prices move at the tick, so
+    // it changes nothing that all see: the seller sees it in their own part.
+    const { state, saved } = await loadWorld(raw, 1), seller = E.humansOf(state).find((c) => E.nameOf(c) === 'Next Door')!;
+    const h = E.holdingOf(seller, 'M26'), qty = 50_000, cost = E.valueOf(qty, 100);
+    h.qty += qty; h.cost += cost; h.quality = 90; E.placeOf(seller, 'M26')[0] += qty;
+    E.post(seller.ledger, { inventory: cost, paidIn: -cost });
+    Object.assign(E.policyOf(seller, 'M26'), { sell: true, askPrice: 100 });
+    await writeWorld(raw, state, saved);
+    const stocked = await pages();
+    expect((await send('sourceNow')).status).toBe(200);
+    const sourced = await pages();
+    expect(sourced.mine.me.money.cash).toBeLessThan(stocked.mine.me.money.cash);
+    expect(sourced.theirs.me.money.cash).toBeGreaterThan(stocked.theirs.me.money.cash);
+    await tick();
+    expect((await pages()).theirs.tick).toBe(sourced.theirs.tick + 1);
+  });
+  it('comes from another world object after every change, and from the same one until then', async () => {
+    await start(fresh({ args: () => [] }));
+    const of = reader(raw, 1), one = await of.world();
+    expect((await of.world()).state).toBe(one.state);
+    await send('renameCompany', { name: 'Waits' }); // an order that waits changes nothing that is published
+    expect((await of.world()).state).toBe(one.state);
+    expect((await send('sellShares', { key: QUIET, n: 1 })).status).toBe(200);
+    const two = await of.world();
+    expect(two.version).toBe(one.version + 1);
+    expect(two.state).not.toBe(one.state);
+    const mine = (await of.mine(E.keyOf(two.state)))!;
+    expect(E.worldOf(mine.published)).toBe(two.state);
+    await tick();
+    expect((await of.world()).state).not.toBe(two.state);
   });
 
   it('is new when a week is published, though the tick job is another program', async () => {
@@ -485,6 +560,64 @@ describe('the accounts table', () => {
   });
 });
 
+describe('what the host asks', () => {
+  const plainText = async (path: string, of = app): Promise<[number, string]> => { const r = await of.request(path); return [r.status, await r.text()]; };
+  it('is answered to anybody, however often, without the world and without a sign-in', async () => {
+    let asked = 0;
+    const of = make({ limits: { read: 1, order: 1, trade: 1, signedOut: 1 }, db: { ...db, query: (sql, params) => { asked++; return raw.query(sql, params); } }, resolveAccount: () => { throw new Error('nobody asks who it is'); } });
+    for (let i = 0; i < 5; i++) expect(await plainText('/health', of)).toEqual([200, 'ok']);
+    expect(asked).toBe(0);
+    const all = await Promise.all(Array.from({ length: 50 }, () => plainText('/ready', of)));
+    expect(all.every(([status, text]) => status === 200 && text === 'ok')).toBe(true);
+    expect(asked).toBe(1); // a crowd at this address is no load on the database
+    clock += 2_000;
+    await plainText('/ready', of);
+    expect(asked).toBe(2);
+  });
+  it('says when the database is away, and nothing about why', async () => {
+    let up = false;
+    const of = make({ db: { ...db, query: (sql, params) => (up ? raw.query(sql, params) : Promise.reject(new Error('password wrong at db.internal'))) } });
+    expect(await plainText('/ready', of)).toEqual([503, 'not ready']);
+    expect(await plainText('/health', of)).toEqual([200, 'ok']);
+    up = true; clock += 2_000;
+    expect(await plainText('/ready', of)).toEqual([200, 'ok']);
+  });
+});
+
+describe('stopping', () => {
+  const open = async (fetch: () => Promise<Response>): Promise<{ server: Server; url: string }> => {
+    const server = serve({ fetch, hostname: '127.0.0.1', port: 0 }) as Server;
+    await once(server, 'listening');
+    return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+  const agent = (): Agent => new Agent({ keepAlive: true, maxSockets: 1 });
+  const get = (url: string, by: Agent): Promise<string> => new Promise((done, no) => { request(url, { agent: by }, (r) => { let text = ''; r.setEncoding('utf8').on('data', (d: string) => { text += d; }).on('end', () => done(text)); }).on('error', no).end(); });
+  it('lets a request that is under way finish, takes no new one, and does not wait for an idle connection', async () => {
+    let go!: () => void, began!: () => void;
+    const wait = new Promise<void>((r) => { go = r; }), busy = new Promise<void>((r) => { began = r; });
+    let n = 0;
+    const { server, url } = await open(async () => { if (n++ > 0) { began(); await wait; } return new Response('whole'); }), by = agent();
+    await get(url, by); // this connection stays open
+    const slow = get(url, by);
+    await busy;
+    const stopped = stopServer(server, 20_000);
+    await expect(get(url, agent())).rejects.toThrow();
+    const from = Date.now();
+    go();
+    expect(await slow).toBe('whole');
+    expect(await stopped).toBe(true);
+    expect(Date.now() - from).toBeLessThan(2_000); // not the five seconds a connection is kept
+    by.destroy();
+  });
+  it('cuts off what takes too long', async () => {
+    let began!: () => void;
+    const busy = new Promise<void>((r) => { began = r; }), { server, url } = await open(() => { began(); return new Promise(() => {}); }), slow = get(url, agent()).catch(() => 'cut off');
+    await busy;
+    expect(await stopServer(server, 100)).toBe(false);
+    expect(await slow).toBe('cut off');
+  });
+});
+
 describe('the doors', () => {
   it('development sign-in is refused in production, and without its switch', () => {
     for (const NODE_ENV of ['production', ' Production ']) expect(() => signInFrom({ NODE_ENV, DEV_SIGN_IN: '1' })).toThrow(/No sign-in/);
@@ -494,8 +627,9 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null });
-    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null, connections: 5 });
+    expect(readConfig({ DATABASE_URL, DB_CONNECTIONS: '20' }).connections).toBe(20);
+    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, DB_CONNECTIONS: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }
   });

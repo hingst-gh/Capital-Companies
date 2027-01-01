@@ -604,6 +604,15 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Economy-only reset: new computer-run companies, prices and wages around the players (`reset economy`)
 - [x] Tried and left out: sending players out over several weeks. It softens nothing (`docs/operator-tools.md`)
 
+## Hosting (`Dockerfile`, `docs/deploy.md`)
+- [x] One image for the server, the tick job, the migrations and the operator, tried with Docker on one machine (`tests/deploy.test.ts`)
+- [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
+- [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
+- [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
+- [ ] An email provider, without which the server does not start in production
+- [ ] Before 300 players are on at once: cheaper copies of the world (`trialWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world (known limits in `docs/deploy.md`)
+- [ ] Put it in the cloud
+
 ## Help and tour (`src/help`, `tests/help.test.ts`)
 - [x] Help mode in both apps: boxes, a panel that explains, NEXT through every page, and no tap that reaches the game
 - [x] Tour of the game, offered once and started again from the settings

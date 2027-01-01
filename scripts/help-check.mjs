@@ -2,32 +2,68 @@
  * Walks through the help in a real browser and says which steps found their place. For development only.
  *   node scripts/help-check.mjs <url> <folder for screenshots> [options]
  * The address is that of `npm run dev` (the sandbox) or `npm run dev:live` (the live app, with a server; see docs/live-app.md). Options:
- *   --full                     the sandbox with a company that has run for two years, instead of a new game
+ *   --full                     the sandbox with a company that has run for two years, instead of a new game. With `--state busy` or `short` the company
+ *                              of that name below
  *   --page ops/PRICES          only this page; can be given more than once. `welcome` is the tour
  *   --shots                    a screenshot of every step, not only of the first look at a page
  *   --at ops/BUILD --click S   goes to the page, presses what the selector S finds (again for each --click), and checks the help of what opened
  *   --width 360 --height 640   another screen than 390 x 844
  *   --account <id>             the live app, as this test account instead of a new one
+ *   --email a@b.c --log FILE   the live app, signed in by email. FILE is where the output of the server goes, as it writes the code there. The account
+ *                              needs a company first: see "Signing in by email" in docs/live-app.md. Without a real address `a@example.com` does
  * It ends with 1 when a step is missing without a text for that, when a box or the page does not fit, or when a tap got through to the game.
- *   node scripts/help-check.mjs --make-world pglite:<folder>   makes a live world whose company has five buildings, to start the server with
+ *   node scripts/help-check.mjs --make-world pglite:<folder> [--state busy|short|away]   makes a live world whose company has five buildings, to start
+ *     the server with. `busy` has what is rare instead: every kind of building, empty land, finds, land on the public list, a takeover loan, and works under
+ *     way in a founder's first days. `short` has no cash and no finds, and a bond on offer that nobody takes. `away` was frozen for some weeks.
  */
-import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { createRequire, registerHooks } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const { values: o, positionals: [url, out] } = parseArgs({ allowPositionals: true, options: {
   full: { type: 'boolean' }, shots: { type: 'boolean' }, page: { type: 'string', multiple: true }, at: { type: 'string' }, click: { type: 'string', multiple: true },
-  width: { type: 'string', default: '390' }, height: { type: 'string', default: '844' }, account: { type: 'string' }, 'make-world': { type: 'string' },
+  width: { type: 'string', default: '390' }, height: { type: 'string', default: '844' }, account: { type: 'string' }, email: { type: 'string' }, log: { type: 'string' }, 'make-world': { type: 'string' }, state: { type: 'string', default: 'grown' },
 } });
 /** A company that has been run for two years, among the computer-run ones. */
 const grown = async () => { const { runBot, strategies } = await import('../src/engine/bots.ts'); return runBot('Manager', strategies.manager(true), 104, { seed: 2 }).state; };
 
+/** The worlds of the tests, which check their steps with Vitest. That cannot be loaded outside of it, so a small stand-in takes its place. */
+async function ofTests(file) {
+  registerHooks({ resolve: (name, context, next) => (name === 'vitest' ? { url: 'data:text/javascript,' + encodeURIComponent('export const expect = (x) => ({ toBeNull() { if (x !== null) throw new Error(x); }, toEqual() {} });'), shortCircuit: true } : next(name, context)) });
+  return Promise.all([import('../tests/' + file), import('../src/engine/index.ts')]);
+}
+/** Cash from the owners, or back to them when it is below zero. */
+const give = (E, c, cash) => E.post(c.ledger, { cash, paidIn: -cash }, c.cf, 'financing'), ok = (why) => { if (why !== null) throw new Error(why); };
+async function busy(short) {
+  const [{ at, fresh }, E] = await ofTests('orderCases.ts'), s = fresh({ args: () => [] }), other = s.rivals[0];
+  const searched = () => { for (let n = 0; n < 60 && !E.surveyFinds(s).length; n++) { E.advanceTick(s); E.payTaxes(s); } };
+  ok(E.reviewSurvey(s)); // onto the public list
+  if (!short) { ok(E.surveyLand(s, 0, 'M1', 2)); searched(); } // while finds wait, no other survey can be ordered
+  ok(E.buyPlot(other, 0, 'outskirts', 20)); ok(E.askForPlot(other, other.plots[0].id, 40_000_00));
+  ok(E.setSoilCare(s, at(s, 'F1').id, { floor: 0.5 }));
+  ok(E.build(s, 'F18', 0)); s.founder.welcomeUntil = s.tick + 400;
+  // Nobody can buy this much at once, and it is sold only as a whole.
+  const bond = { face: 3_000_000_00, termTicks: 240, couponBp: 0, mode: 'all' };
+  ok(E.issueBond(s, { ...bond, couponBp: E.bondQuote(s, bond).floorBp + 25 }));
+  if (short) give(E, s, 1_000_00 - s.ledger.cash);
+  E.assertSound(s);
+  return s;
+}
+async function away() {
+  const [{ pair, week }, E] = await ofTests('freezeWorld.ts'), s = pair();
+  ok(E.surveyLand(s, 0, 'F1')); week(s, 12);
+  s.personal.cash = 400_000_00; // enough for a part of the debts, so that the government lends the rest
+  ok(E.freezeCompany(s, E.humansOf(s)[0].id)); week(s, 60);
+  return s;
+}
+const STATES = { grown, busy: () => busy(false), short: () => busy(true), away };
+
 if (o['make-world']) {
   const [{ openDb }, { migrate }, { createWorld }, { openFirstTick }, { nextTimes, WEEK_MS, MIN_LEAD_MS }] = await Promise.all(['db/client.ts', 'db/migrate.ts', 'db/worldRows.ts', 'db/ticks.ts', 'server/tick/run.ts'].map((f) => import('../src/' + f)));
   const db = await openDb(o['make-world'], { max: 1 });
-  try { await migrate(db); await createWorld(db, 1, await grown()); await openFirstTick(db, 1, nextTimes(new Date(), new Date(0), WEEK_MS, MIN_LEAD_MS)); } finally { await db.close(); }
+  try { await migrate(db); await createWorld(db, 1, await STATES[o.state]()); await openFirstTick(db, 1, nextTimes(new Date(), new Date(0), WEEK_MS, MIN_LEAD_MS)); } finally { await db.close(); }
   console.log(`Made a world in ${o['make-world']}. Run one week of it (npm run tick -- --now) before the server.`);
   process.exit(0);
 }
@@ -45,7 +81,7 @@ const page = await context.newPage(), problems = [], wrong = (text) => { problem
 page.on('pageerror', (e) => wrong(`the page failed: ${e.message}`));
 if (o.full) {
   const [{ packState }, { SAVE_KEY }] = await Promise.all([import('../src/engine/index.ts'), import('../src/app/device.ts')]);
-  await page.addInitScript(([key, text]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, text); }, [SAVE_KEY, JSON.stringify(packState(await grown()))]);
+  await page.addInitScript(([key, text]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, text); }, [SAVE_KEY, JSON.stringify(packState(await STATES[o.state]()))]);
 }
 await page.goto(url);
 await page.waitForSelector('.nav, .land-foot, .door', { timeout: 30_000 });
@@ -53,9 +89,16 @@ if (!(await page.$('.nav'))) {
   // The live app, and nobody is signed in.
   await page.getByRole('button', { name: 'SIGN IN', exact: true }).first().click();
   const dev = page.locator('details.dev');
+  if (o.email) {
+    const before = readFileSync(o.log, 'utf8').length;
+    await page.fill('#email', o.email); await page.press('#email', 'Enter');
+    await page.waitForSelector('#code');
+    await page.fill('#code', /\b\d{6}\b/.exec(readFileSync(o.log, 'utf8').slice(before))[0]); await page.press('#code', 'Enter');
+  } else {
   await dev.waitFor();
   if (!(await dev.getAttribute('open').then((x) => x !== null))) await dev.locator('summary').click();
   if (o.account) { await page.fill('#dev', o.account); await page.press('#dev', 'Enter'); } else await page.getByRole('button', { name: 'START A TEST COMPANY' }).click();
+  }
   await page.waitForSelector('.nav', { timeout: 30_000 });
 }
 await page.waitForTimeout(400);

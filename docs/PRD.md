@@ -275,7 +275,8 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - A crop farm can change only while no crop is in the ground, such as in the week its harvest comes in. Mines, wells, quarries, forests and fisheries cannot change, because nobody knows of a deposit of anything else under them. The player surveys land for the other product and builds there.
 - Buildings that came with a takeover and are run as one block cannot be changed. Computer-run companies never change a building: they sell and build.
 - The player picks the product and the way in a "Change product" window on the building's page, which shows the cost, what is lost and the expected return first. The build list is grouped by building type.
-- **Not built:** a "Dedicated line" upgrade, and putting used machines up for sale to other companies.
+- The "Dedicated line" upgrade takes one slot and costs 8% of the building. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization and computer-run companies cannot have it.
+- **Not built:** putting used machines up for sale to other companies.
 
 ### Machines
 

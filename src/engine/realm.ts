@@ -9,7 +9,7 @@ import type { GameState } from './state.ts';
 export type World = Pick<GameState,
   | 'schema' | 'nextCompanyId' | 'nextFounderId' | 'nextLandOfferId' | 'gone' | 'tick' | 'cities' | 'econ' | 'gov' | 'market' | 'capital' | 'haul'
   | 'shelf' | 'adLift' | 'wanted' | 'offered' | 'realmNeeds' | 'realmMakers' | 'realmSites' | 'firstSale' | 'orphaned'
-  | 'trades' | 'owners' | 'ground' | 'listed' | 'nextListedId' | 'usualIdle' | 'otherJobs' | 'basketGap' | 'popBase' | 'popExtra' | 'standIns'>;
+  | 'trades' | 'owners' | 'ground' | 'listed' | 'nextListedId' | 'usualIdle' | 'otherJobs' | 'basketGap' | 'popBase' | 'popExtra' | 'standIns' | 'monthTraded'>;
 
 /** Where a company keeps the way to its world. Not enumerable: saves and comparisons never see it, and every plain copy (`structuredClone`, a spread) loses it. */
 const LINK = Symbol('world');

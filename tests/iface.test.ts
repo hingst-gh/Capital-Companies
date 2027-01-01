@@ -14,6 +14,7 @@ import { createWorld, loadWorld } from '../src/db/worldRows.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
 import { K } from '../src/data/constants.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import { isStore } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { catalogOf } from '../src/server/catalog.ts';
@@ -207,13 +208,15 @@ describe('our own earlier statements', () => {
 });
 
 describe('the share of the market', () => {
-  it('is given by units and by money, for two closed months, and agrees with the whole world\'s sales', async () => {
+  it('is given by units, of all that changed hands, and by money, of what companies took, for two closed months', async () => {
     const s = E.runBot('Manager', E.strategies.manager(true), 14, { seed: 1 }).state; // two weeks into the fourth month
     await start(s); await join_();
     const { view } = await mine(), all = E.companiesOf(s), close = (c: GameState, tick: number) => c.history.find((h) => h.tick === tick)?.sales ?? {};
     let checked = 0;
     for (const id of ALL_PRODUCT_IDS) {
       const units = (tick: number) => all.reduce((a, c) => a + (close(c, tick)[id]?.units ?? 0), 0), money = (tick: number) => all.reduce((a, c) => a + (close(c, tick)[id]?.revenue ?? 0), 0), last = view.market.products[id]?.lastMonth;
+      // The exchange's own supply counts in the units. Stores' sales have no such supply.
+      const traded = (tick: number) => (isStore(id) ? units(tick) : s.monthTraded!.closes.find((x) => x.tick === tick)!.units[id] ?? 0);
       if (!units(12)) { expect(last?.units ?? 0).toBe(0); continue; }
       expect(last).toMatchObject({ toTick: 12, units: units(12) });
       for (const row of last!.rows) {
@@ -221,8 +224,8 @@ describe('the share of the market', () => {
         if (!now?.units) continue;
         checked++;
         expect(row.units).toBe(now.units);
-        expect(row.share).toBeCloseTo(now.units / units(12), 9);
-        if (units(8)) expect(row.was ?? 0).toBeCloseTo((was?.units ?? 0) / units(8), 9);
+        expect(row.share).toBeCloseTo(now.units / traded(12), 9);
+        if (traded(8)) expect(row.was).toBeCloseTo((was?.units ?? 0) / traded(8), 9);
         expect(company.marketShare![id]).toBeCloseTo(now.revenue / money(12), 9);
         if (was && money(8)) expect(company.marketShareBefore![id]).toBeCloseTo(was.revenue / money(8), 9);
       }

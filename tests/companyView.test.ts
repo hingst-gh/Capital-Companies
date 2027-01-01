@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { SHARE } from '../src/data/finance.ts';
 import { ALL_PRODUCT_IDS } from '../src/data/recipes.ts';
+import { isStore } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { CompanyBooks, CompanyStatements, GameState } from '../src/engine/index.ts';
 
@@ -207,20 +208,24 @@ describe('company summary and statements', () => {
 describe('market share', () => {
   const sums = (rows: { share: number }[]): number => rows.reduce((a, x) => a + x.share, 0);
 
-  it('adds up to the whole of a product over all companies, now and the month before, and changes nothing', () => {
+  it('is a part of all of a product that changed hands, now and the month before, and changes nothing', () => {
     for (const s of [young, old]) {
       const before = packed(s), end = Math.floor(s.tick / 4) * 4;
-      let products = 0;
+      let products = 0, supplied = 0;
       for (const id of ALL_PRODUCT_IDS) {
+        const traded = (tick: number): number => isStore(id) ? E.companiesOf(s).reduce((a, c) => a + (c.history.find((h) => h.tick === tick)?.sales?.[id]?.units ?? 0), 0) : s.monthTraded!.closes.find((x) => x.tick === tick)!.units[id] ?? 0;
         const { toTick, rows } = E.marketShares(s, id)!, sales = (key: string, tick: number) => E.companyById(s, key)!.history.find((h) => h.tick === tick)?.sales?.[id];
         expect(toTick).toBe(end); sound(rows);
         const all = E.companiesOf(s), total = (tick: number) => all.reduce((a, c) => a + (sales(E.keyOf(c), tick)?.units ?? 0), 0);
         if (!total(end)) { expect(rows).toEqual([]); continue; }
         products++;
-        expect(sums(rows)).toBeCloseTo(1, 10);
+        // What is left is what the exchange supplied itself.
+        expect(total(end)).toBeLessThanOrEqual(traded(end));
+        expect(sums(rows)).toBeCloseTo(total(end) / traded(end), 10);
+        if (total(end) < traded(end)) supplied++;
         expect(rows.map((r) => r.units)).toEqual(rows.map((r) => r.units).sort((a, b) => b - a));
         for (const r of rows) {
-          const x = sales(r.key, end)!, was = total(end - 4);
+          const x = sales(r.key, end)!, was = traded(end - 4);
           expect(r).toMatchObject({ name: E.nameOf(E.companyById(s, r.key)!), units: x.units, avgPrice: Math.round((x.revenue * 1000) / x.units) });
           if (was) expect(r.was!).toBeCloseTo((sales(r.key, end - 4)?.units ?? 0) / was, 12); else expect(r.was).toBeNull();
           // The company's own page says the same.
@@ -228,10 +233,34 @@ describe('market share', () => {
         }
       }
       expect(products).toBeGreaterThan(5);
+      expect(supplied).toBeGreaterThan(0);
+      expect(supplied).toBeLessThan(products);
       for (const key of keys(s)) expect(E.companySummary(s, key)!.products).toBe(E.companyShares(s, key)!.rows.length);
       expect(packed(s)).toBe(before);
     }
   });
+
+  it('is of what companies sold in a world that has not counted a month yet, and never compared with that afterwards', () => {
+    const s = copy(old), id = ALL_PRODUCT_IDS.find((x) => !isStore(x) && E.marketShares(s, x)!.rows.length > 1 && E.marketShares(s, x)!.rows[0].was)!, whole = s.monthTraded!;
+    s.monthTraded = { now: null, closes: [] };
+    const first = E.marketShares(s, id)!.rows;
+    expect(sums(first)).toBeCloseTo(1, 10);
+    expect(first[0].was).toBeGreaterThan(0);
+    s.monthTraded = { now: {}, closes: [whole.closes[1]] };
+    expect(E.marketShares(s, id)!.rows[0].was).toBeNull();
+  });
+
+  it('leaves the part the exchange supplied to nobody: services and machines that companies could not make enough of', () => {
+    const s = E.newGame(2), manager = E.strategies.manager(true), least: Record<string, number> = {};
+    for (let i = 0; i < 160; i++) {
+      manager(s); for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, E.normalMachines(f.recipe, f.level));
+      E.advanceTick(s);
+      if (s.tick % 4 === 0) for (const id of ALL_PRODUCT_IDS) { const rows = E.marketShares(s, id)!.rows; if (rows.length) { const all = sums(rows); expect(all, `${id} week ${s.tick}`).toBeLessThanOrEqual(1 + 1e-9); least[id] = Math.min(least[id] ?? 1, all); } }
+    }
+    expect(least.E3).toBeLessThan(0.999);
+    expect(least.M9).toBeLessThan(0.9);
+    expect(least.F4 ?? 1).toBeCloseTo(1, 9);
+  }, 120_000);
 
   it('comes from closed months only, never from the running one', () => {
     const s = copy(old), all = () => JSON.stringify([ALL_PRODUCT_IDS.map((id) => E.marketShares(s, id)), E.companiesOf(s).map((c) => E.companyShares(s, E.keyOf(c)))]), before = all();
@@ -244,12 +273,14 @@ describe('market share', () => {
   });
 
   it('gives no rows for what nobody sold, and nothing before a month with sales has closed', () => {
-    const s = copy(old), end = 72, id = ALL_PRODUCT_IDS.find((x) => E.marketShares(s, x)!.rows.length > 1)!, first = E.marketShares(s, id)!.rows[0].key;
-    // Nobody sold any the month before: the change is not known.
+    const s = copy(old), end = 72, id = ALL_PRODUCT_IDS.find((x) => !isStore(x) && E.marketShares(s, x)!.rows.length > 1)!, first = E.marketShares(s, id)!.rows[0].key;
+    // None changed hands the month before: the change is not known.
+    delete s.monthTraded!.closes[0].units[id];
     for (const c of E.companiesOf(s)) delete c.history.find((h) => h.tick === end - 4)!.sales![id];
     expect(E.marketShares(s, id)!.rows.every((r) => r.was === null)).toBe(true);
     // A company that only started selling it had none of the month before.
     E.companiesOf(s).find((c) => E.keyOf(c) !== first && c.history.at(-1)!.sales![id])!.history.find((h) => h.tick === end - 4)!.sales![id] = { units: 1000, revenue: 1000 };
+    s.monthTraded!.closes[0].units[id] = 1000;
     expect(E.marketShares(s, id)!.rows.find((r) => r.key === first)!.was).toBe(0);
     for (const c of E.companiesOf(s)) delete c.history.find((h) => h.tick === end)!.sales![id];
     expect(E.marketShares(s, id)).toEqual({ toTick: end, rows: [] });

@@ -106,6 +106,10 @@
   .app.live .fac { display: grid; grid-template: auto auto 1fr / minmax(0, 0.86fr) minmax(0, 1fr); } .app.live .fac > div { display: block; min-width: 0; } .app.live .fac-io { grid-area: 1 / 1 / 2 / -1; } .app.live .fac-set { grid-area: 2 / 1; } .app.live .fac-up { grid-area: 3 / 1; } .app.live .fac-more { grid-area: 2 / 2 / 4 / 3; border-left: 1px solid var(--line); }
   .app.live.playing .fac-set .ctl.pick:not(.beside) { grid-template-columns: minmax(0, 1fr); } .app.live .fac-more .t :is(th, td) { padding-inline: 4px; } .app.live .fac-more .t tr > :first-child { padding-left: 6px; } .app.live .fac-more .t tbody th:first-child { white-space: nowrap; } .app.live .fac-more .t tr > :last-child { padding-right: 6px; }
 
+  /* FIN: a line over its last periods. The names are as wide as the bars, and the current one is marked. */
+  .app.live .line-bars { margin: 12px 0; } .app.live .line-bars .bars { position: relative; display: flex; gap: 4px; height: 72px; margin-top: 8px; } .app.live .line-bars .bars > div { position: relative; flex: 1 1 0; max-width: 48px; } .app.live .line-bars i { position: absolute; left: 0; right: 0; min-height: 1px; background: #5d6b78; } .app.live .line-bars .now i { background: var(--amber); }
+  .app.live .line-bars u { position: absolute; left: 0; right: 0; height: 1px; background: var(--sub); } .app.live .line-bars .names { display: flex; gap: 4px; margin-top: 4px; font: 11px/1.4 var(--mono); color: var(--muted); } .app.live .line-bars .names span { flex: 1 1 0; max-width: 48px; text-align: center; } .app.live .line-bars .names span:last-child { color: var(--amber); }
+
   /* What can be clicked. */
   @media (hover: hover) {
     .app.live .desk button.order:hover { background: var(--hover); box-shadow: -8px 0 var(--hover), 8px 0 var(--hover); }

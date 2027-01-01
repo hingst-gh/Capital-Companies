@@ -21,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz', 'v12-late.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz', 'v12-late.json.gz', 'v13-stores.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(/^v(\d+)/.exec(file)![1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();
@@ -74,6 +74,23 @@ describe('numbered saves', () => {
     expect([c.history.at(-1)!.bought, c.monthBought]).toEqual([undefined, {}]);
     E.advance(s, 4);
     expect(c.history.at(-1)!.bought).toEqual({}); // it stands still
+  }, 60_000);
+
+  it('knows what part a company bought from the first month counted in full', () => {
+    const s = E.upgradeSave(read('v13-stores.json.gz')), ids = () => (Object.keys(s.history.at(-1)!.bought ?? {}) as 'E3'[]).filter((id) => E.boughtShare(s, id));
+    expect([s.tick % 4, s.monthTraded, Object.keys(s.monthBought!).length > 0, ids()]).toEqual([2, { now: null, closes: [] }, true, []]);
+    E.advance(s, 2);
+    expect([s.monthTraded, ids()]).toEqual([{ now: {}, closes: [] }, []]);
+    E.advance(s, 4);
+    expect(s.monthTraded!.closes.map((x) => x.tick)).toEqual([s.tick]);
+    expect(ids().length).toBeGreaterThan(0);
+    for (const id of ids()) expect(E.boughtShare(s, id)!.was).toBeNull();
+    // At a month end the next month is counted, unless somebody has bought something since.
+    for (const [bought, now] of [[{}, {}], [{ E3: 5 }, null]] as const) {
+      const t = JSON.parse(packed(s)) as GameState;
+      t.schema = 13; delete t.monthTraded; t.monthBought = { ...bought };
+      expect(E.upgradeSave(t).monthTraded).toEqual({ now, closes: [] });
+    }
   }, 60_000);
 
   it('leaves automations the whole credit line in a save from before there was a limit', () => {

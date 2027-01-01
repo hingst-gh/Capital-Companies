@@ -48,7 +48,7 @@ function plant(o: unknown, keep: (path: string) => boolean, done: Planted, path 
 const SHARED: Record<keyof E.World, true> = {
   schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true, wanted: true, offered: true, realmNeeds: true,
   realmMakers: true, realmSites: true, firstSale: true, orphaned: true, trades: true, otherJobs: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
-  owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true,
+  owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
 };
 /**
  * The paths of a company that others may read something from. Everything else in it is private, whatever is added later:

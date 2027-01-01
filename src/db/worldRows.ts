@@ -35,7 +35,7 @@ interface WorldText {
 const SHARED: Record<keyof World, true> = {
   schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true,
   wanted: true, offered: true, realmNeeds: true, realmMakers: true, realmSites: true, firstSale: true, orphaned: true, otherJobs: true,
-  basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true,
+  basketGap: true, popBase: true, popExtra: true, standIns: true, owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
   trades: true, // for the compiler: `packState` leaves the week's trades out
 };
 const isShared = (k: string): boolean => Object.hasOwn(SHARED, k);

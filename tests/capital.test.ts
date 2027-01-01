@@ -2013,7 +2013,7 @@ describe('stage P: taking over a company a player really built', () => {
     };
   })();
   const SHARED = ['schema', 'nextCompanyId', 'nextFounderId', 'nextLandOfferId', 'gone', 'tick', 'cities', 'econ', 'gov', 'market', 'capital', 'haul', 'shelf', 'adLift', 'wanted', 'offered', 'realmNeeds', 'realmMakers', 'realmSites', 'firstSale', 'orphaned',
-    'owners', 'ground', 'listed', 'nextListedId', 'usualIdle', 'otherJobs', 'basketGap', 'popBase', 'popExtra', 'standIns'] as const satisfies readonly (keyof World)[];
+    'owners', 'ground', 'listed', 'nextListedId', 'usualIdle', 'otherJobs', 'basketGap', 'popBase', 'popExtra', 'standIns', 'monthTraded'] as const satisfies readonly (keyof World)[];
   /** The same realm with somebody else as its host, and the company above as another player's in it. */
   function meet(): { s: GameState; c: GameState } {
     const c = estate(), s = newGame(1, { rivals: false, personalCash: 90_000_000_00, injection: 60_000_000_00, spans: 600 });

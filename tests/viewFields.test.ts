@@ -368,29 +368,83 @@ describe('our own prices', () => {
 });
 
 describe('what we buy', () => {
-  it('is told as a part of all that companies sold of it in the last closed month, and only to us', () => {
-    const s = E.newGame(1, { personalCash: 90_000_000_00, injection: 40_000_000_00, spans: 1000 });
+  const shares = (c: GameState) => Object.fromEntries(Object.entries(playerView(c).me.products).flatMap(([id, p]) => (p!.boughtShare ? [[id, p!.boughtShare]] : [])));
+  const play = (s: GameState, n: number, then?: () => void): void => { for (let i = 0; i < n; i++) { for (const c of E.humansOf(s)) for (const f of c.facilities) if (f.machines) f.machineWant = E.normalMachines(f.recipe, f.level); E.advanceTick(s); then?.(); } };
+  /** The part as it comes out, before anything is shown: all persons' purchases of the last closed month over all that changed hands. */
+  const parts = (s: GameState): [string, number][] => {
+    const all = s.monthTraded!.closes.at(-1)!.units as Record<string, number>, sum: Record<string, number> = {};
+    for (const c of E.humansOf(s)) for (const [id, n] of Object.entries(c.history.at(-1)!.bought ?? {})) sum[id] = (sum[id] ?? 0) + n;
+    return Object.entries(sum).map(([id, n]) => [id, n / all[id]]);
+  };
+  const rich = { personalCash: 90_000_000_00, injection: 40_000_000_00, spans: 1000 };
+  it('is told as a part of all that changed hands in the last closed month, and only to us', () => {
+    const s = E.newGame(1, rich);
     expect(E.build(s, 'M17', 0)).toBeNull();
-    const weeks = (n: number): void => { for (let i = 0; i < n; i++) { for (const f of s.facilities) if (f.machines) f.machineWant = E.normalMachines(f.recipe, f.level); E.advanceTick(s); } };
-    const shares = (c = s) => Object.fromEntries(Object.entries(playerView(c).me.products).flatMap(([id, p]) => (p!.boughtShare ? [[id, p!.boughtShare]] : [])));
-    weeks(3);
-    expect(shares()).toEqual({});
-    weeks(21);
-    const end = s.history.at(-1)!, before = s.history.at(-2)!, got = shares(), sold = (id: string, tick: number): number => E.companiesOf(s).reduce((a, c) => a + (c.history.find((h) => h.tick === tick)?.sales?.[id as 'M1']?.units ?? 0), 0);
-    expect(s.tick).toBe(end.tick);
-    const ids = Object.keys(end.bought!).filter((id) => sold(id, end.tick) > 0);
+    play(s, 3);
+    expect(shares(s)).toEqual({});
+    play(s, 21);
+    const end = s.history.at(-1)!, before = s.history.at(-2)!, got = shares(s), [was, now] = s.monthTraded!.closes;
+    expect([s.tick, was.tick, now.tick]).toEqual([end.tick, before.tick, end.tick]);
+    const ids = Object.keys(end.bought!);
     expect(ids.length).toBeGreaterThan(1);
     expect(Object.keys(got).sort()).toEqual(ids.sort());
-    for (const id of ids as 'M1'[]) expect(got[id]).toEqual({ share: end.bought![id]! / sold(id, end.tick), was: sold(id, before.tick) ? (before.bought![id] ?? 0) / sold(id, before.tick) : null });
+    for (const id of ids as 'M1'[]) expect(got[id]).toEqual({ share: end.bought![id]! / now.units[id]!, was: was.units[id] ? (before.bought![id] ?? 0) / was.units[id]! : null });
+    // Every unit companies sold is in the total of its product once, whoever bought it.
+    for (const id of ALL_PRODUCT_IDS.filter((x) => RECIPES[x].storable)) {
+      const sold = E.companiesOf(s).reduce((a, c) => a + (c.history.at(-1)!.sales?.[id]?.units ?? 0), 0);
+      if (E.computersOf(s).some((c) => c.facilities.some((f) => f.recipe === id))) expect(now.units[id] ?? 0, id).toBe(sold);
+    }
     // The units are those of the weeks, imports and repairs by contract apart, and the running month changes nothing.
     const sum: Record<string, number> = {};
-    for (let i = 0; i < 4; i++) { weeks(1); if (i < 3) expect(shares()).toEqual(got); for (const [id, f] of Object.entries(s.flows)) if (f!.bought) sum[id] = (sum[id] ?? 0) + f!.bought; }
+    for (let i = 0; i < 4; i++) { play(s, 1); if (i < 3) expect(shares(s)).toEqual(got); for (const [id, f] of Object.entries(s.flows)) if (f!.bought) sum[id] = (sum[id] ?? 0) + f!.bought; }
     for (const [id, n] of Object.entries(s.history.at(-1)!.bought!)) expect(n, id).toBeLessThanOrEqual(sum[id]);
     expect(s.history.filter((h) => h.bought)).toHaveLength(2);
     expect(E.computersOf(s).some((c) => c.monthBought || c.history.some((h) => h.bought))).toBe(false);
     E.resetCompany(s);
-    expect([s.monthBought, shares()]).toEqual([{}, {}]);
+    expect([s.monthBought, shares(s)]).toEqual([{}, {}]);
   });
+  it('is all of it for the only buyer, while makers that use their own count for nothing, and nothing for what we did not buy', () => {
+    const s = E.newGame(1, rich);
+    expect(E.build(s, 'F12', 0)).toBeNull();
+    play(s, 60);
+    const sellers = E.computersOf(s).filter((c) => c.history.at(-1)!.sales?.F4?.units), made = E.computersOf(s).reduce((a, c) => a + (c.flows.F4?.produced ?? 0), 0);
+    expect(sellers.length).toBeGreaterThan(1);
+    expect(made * 4).toBeGreaterThan(5 * s.monthTraded!.closes.at(-1)!.units.F4!);
+    expect(E.boughtShare(s, 'F4')).toEqual({ share: 1, was: 1 });
+    expect([E.boughtShare(s, 'F8'), E.boughtShare(s, 'F4')!.share]).toEqual([null, 1]);
+  }, 60_000);
+  it('adds up to 1 over several buyers', () => {
+    const s = E.newGame(1, rich), b = E.newGame(2, { ...rich, rivals: false });
+    b.id = E.takeCompanyId(s); b.founder!.id = E.takeFounderId(s); b.name = 'Second';
+    E.addCompany(s, b); E.linkRealm(s);
+    expect([E.build(s, 'F12', 0), E.build(b, 'F12', 0), E.build(b, 'F12', 0)]).toEqual([null, null, null]);
+    play(s, 60);
+    const mine = E.boughtShare(s, 'F4')!.share, theirs = E.boughtShare(b, 'F4')!.share;
+    expect(mine).toBeGreaterThan(0.1);
+    expect(theirs).toBeGreaterThan(mine);
+    expect(mine + theirs).toBeCloseTo(1, 12);
+  }, 60_000);
+  it('counts what the exchange itself supplies, when nobody in the realm makes it', () => {
+    const s = E.newGame(1, { ...rich, rivals: false });
+    expect(E.build(s, 'F10', 0)).toBeNull();
+    play(s, 24);
+    const ids = Object.keys(s.history.at(-1)!.bought!) as ProductId[];
+    expect(ids.length).toBeGreaterThan(1);
+    for (const id of ids) expect(E.boughtShare(s, id), id).toMatchObject({ share: 1 });
+    expect(s.history.at(-1)!.sales![ids[0]]).toBeUndefined();
+  });
+  it('is never above 1, without a limit that hides it', () => {
+    let months = 0, most = 0, least = 1;
+    for (const seed of [1, 2]) {
+      const s = E.newGame(seed, rich), manager = E.strategies.manager(true);
+      for (let i = 0; i < 100; i++) {
+        manager(s); play(s, 1);
+        if (s.tick % 4 === 0) for (const [id, x] of parts(s)) { months++; most = Math.max(most, x); least = Math.min(least, x); expect(x, `${id} week ${s.tick}`).toBeLessThanOrEqual(1); expect(E.boughtShare(s, id as 'M1')?.share ?? 0).toBe(x); }
+      }
+    }
+    expect(months).toBeGreaterThan(100);
+    expect([most, least < 0.01]).toEqual([1, true]);
+  }, 120_000);
 });
 
 describe('ME', () => {

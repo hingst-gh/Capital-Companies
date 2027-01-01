@@ -295,6 +295,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
     budget -= cost + carried; rest -= q; o.left -= q;
     if (carried > 0) { fl.freightIn = (fl.freightIn ?? 0) + carried; if (stat) stat.freight = (stat.freight ?? 0) + carried; }
     if (o.kind === 'import') fl.imported += q; else fl.bought += q;
+    if (o.kind !== 'import') noteTraded(s, id, q);
     if (!s.ai && o.kind !== 'import' && s.monthBought !== null) { const month = (s.monthBought ??= {}); month[id] = (month[id] ?? 0) + q; }
     if (early) {
       if (o.run) early.room -= q;
@@ -331,6 +332,25 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   if (!due) noteChoice(s, cashBefore);
   if (limited && s.creditWeek) s.creditWeek.short += Math.max(0, valueOf(Math.min(rest, missed), missedAt) - Math.max(0, budget));
   return got;
+}
+
+/** Counts units that changed hands in the month. */
+function noteTraded(s: GameState, id: ProductId, q: number): void {
+  const w = worldOf(s), month = (w.monthTraded ??= { now: {}, closes: [] }).now;
+  if (month) month[id] = (month[id] ?? 0) + q;
+}
+/** Adds what companies sold this week to others than companies, as purchases by companies are counted when they are made, and keeps the month at its end. `matched`: services sold to companies. */
+function closeTraded(s: GameState, matched: Partial<Record<ProductId, number>>, tick: number): void {
+  const companies = companiesOf(s);
+  for (const id of ALL_PRODUCT_IDS) if (!isStore(id)) {
+    let n = -(matched[id] ?? 0);
+    for (const c of companies) { const fl = c.flows[id]; if (fl) n += fl.sold - (fl.direct ?? 0); }
+    if (n > 0) noteTraded(s, id, n);
+  }
+  const t = (s.monthTraded ??= { now: {}, closes: [] });
+  if (tick % K.ticksPerMonth) return;
+  if (t.now) t.closes = [...t.closes, { tick, units: t.now }].slice(-2);
+  t.now = {};
 }
 
 /** Books the sale of a stored good out of a company's stock: cash and revenue in, the goods out at cost. Returns the seller's week in that good. */
@@ -1835,8 +1855,10 @@ function governmentBuys(s: GameState, runs: Run[], tick: number): void {
  * Companies sell to each other. What every company bought of a product this week is the custom;
  * makers fill it cheapest ask first, sharing it when their asks are within the tie band. Anything
  * a maker of a non-household product has left can still go to the outside book, as before.
+ * Returns how much of each service companies bought from companies.
  */
-function clearExchange(s: GameState, runs: Run[]): void {
+function clearExchange(s: GameState, runs: Run[]): Partial<Record<ProductId, number>> {
+  const matched: Partial<Record<ProductId, number>> = {};
   const T = tunedRecipes();
   s.wanted = {};
   s.offered ??= {};
@@ -1899,6 +1921,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
       for (const o of group) if (remaining > 0) remaining -= sellTo(o, remaining, false);
       a = b;
     }
+    if (!storable && use > remaining) matched[id] = use - remaining;
     // Stock kept back for the companies that buy from us, so the outside book does not take it first.
     const hold = new Map<Offer, number>();
     const held = (o: Offer): number => {
@@ -1921,6 +1944,7 @@ function clearExchange(s: GameState, runs: Run[]): void {
     for (const run of runs) soldAll += run.c.flows[id]?.sold ?? 0;
     if (soldAll > (s.wanted[id] ?? 0)) s.wanted[id] = soldAll;
   }
+  return matched;
 }
 
 /**
@@ -2202,7 +2226,7 @@ export function advanceTick(s: GameState): void {
   clearHouseholds(s, runs, tick);
   for (const run of runs) { noteStock(run.c, run.soldLocal, tick); stockNotes(run.c, tick); }
   governmentBuys(s, runs, tick);
-  if (runs.length > 1) clearExchange(s, runs);
+  const matched = runs.length > 1 ? clearExchange(s, runs) : {};
   // Freight paid this week goes to the carriers that had the capacity; the public carrier takes the rest.
   settleHaul(s, runs, still);
   for (const run of runs) run.c.lastLocal = run.soldLocal;
@@ -2223,6 +2247,7 @@ export function advanceTick(s: GameState): void {
   }
   for (const run of still) frozenWeek(run, tick);
   for (const run of runs) close(run, tick);
+  closeTraded(s, matched, tick);
   // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
   for (const c of humansOf(s)) if (!c.frozen) idleLandStep(c);
   recountLand(s);

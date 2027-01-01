@@ -45,7 +45,7 @@ sample data. Nothing is sent." Windows have figures for what was recorded, which
 anything else. Signing out leads to the landing page, and SIGN IN there straight back in. The live build holds none of this (`tests/liveBundle.test.ts`).
 
 To record again, for another company or after the server's answers have changed, run a development server with a company in it and
-`npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account, so the files in
+`npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account (the earlier periods of FIN too, kept as `past` in `world.json`), so the files in
 `src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes about a quarter of an hour, as a server lets one
 account ask 120 times a minute. When a window asks for something new, add the question to `scripts/record-sample.ts`.
 
@@ -128,7 +128,7 @@ to held (`update game.ticks set status = 'held' where number = ...`) and start i
 In `frozen` the notice stands in place of the Brief.
 Only its button ends the freeze (`POST /rejoin`, answer `{ rejoining: true, resumesAt }`); looking around does not. "Look around first" closes it for the
 session, and a line on the Brief opens it again. After the press the view has `company.rejoining: { resumesAt }`. The details stand beside
-`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
+`company.frozen`: `frozenSinceWeek`, `findsReleased`, `debtsReplaced`, `earlierLoan`, `govLoan`, `paidWhileAway`, `holdingsSold` (`AbsenceView` in `src/shared/api.ts`). A row
 without data is left out. How long one is away before a freeze is `freezeAfterDays` of `GET /info`; without it that sentence is left out.
 
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
@@ -137,6 +137,9 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
   week cost beyond the fees it brought; a week that brought more adds to the cash and is in neither.
 - `earlierLoan`: what was still owed of the loan for an earlier absence, 0 without one. `debtsReplaced.total + earlierLoan` is `paidFromCompany + paidFromPersonal` and what the government lent at the
   freeze, which is `govLoan.balance - paidWhileAway.total` while the company stands still (`govLoan` is null when nothing is owed).
+  Above zero it has a row right after the debts, and the loan is "for the rest" when the two come to more than the company and its owner paid.
+- `fromCash` above zero has a row of its own with the kinds it paid for, and the line of the company's cash names them too. What the government lent after it is then "the rest of these costs".
+  Without `fromCash` or `earlierLoan` (an older server) the notice leaves these out and does not guess; "for the rest" then goes by the balance of the loan.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
   month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
@@ -246,6 +249,13 @@ phone's, unchanged.
 - `src/live/desktop.css` holds every rule of it. Each is for `.app.live`, so the sandbox, which shares `app.css`, stays as it is. Wrappers with the class `contents` have no box on a phone and are columns on a desktop.
 - The right column shows the desk (`Desk.tsx`: the week, waiting orders, what needs the player, cash) until something is docked. A panel (`.dock`) takes its place, and a window (`.sheet`) opens as a drawer over it.
 - `desktop.ts` has `useDesktop()` and `useRoomy()` (1280 pixels) for the few places that show more columns, and the keys: Escape closes the panel or window, and 1 to 5 open the tabs. While help is on they do nothing, because help has its own.
+- **MKTS, PRICES** adds the week, the volume, our price, our share and "City low–high" (`market.products[].cityRange`, a dash where there is one price everywhere). The last three need 1280 pixels: on a narrower
+  page they would cut the names. From 1440 pixels "We bought" stands between the last two (`me.products[id].boughtShare`), and is left out when there is no such figure for any product. The product's panel has the range and what
+  we bought, with the change on the month, as lines from 1024 pixels. The phone has none of these; its panel lists the price of each city.
+- **FIN** shows the current period, up to six before it, the last 12 months and each line's part of sales. How many fit depends on the longest figure (`pastFit` in `screens/Fin.tsx`, `roomOf` in `desktop.ts`): six from 1280
+  pixels and three from 1024 on the income statement, and fewer with exact numbers. The period that VERSUS asks for always stays. A line's panel has bars for up to twelve periods, the current one included.
+  `past.ts` asks for the earlier periods (`GET /me/statements`) when a statement is opened on a wide page, once per report until the next week. Until they come, and if they do not, the page shows what `GET /me` has,
+  without a word about it. A phone never asks.
 - On the Brief, `BriefTables.tsx` stands beside the P&L. Where a text says "Tap", `useTap()` says "Click" on a desktop, and the help does the same with its own texts.
 - The help panel stands at the foot of the right column (`src/help/help.css`), and the steps for the desk are in `src/help/pages/desk.ts`.
 
@@ -372,19 +382,21 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
-- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month, imports apart, over all units companies sold of the product then, the total of `unitShare`; `was` is the month before, null if it is
-  not known. Null when we bought none, when nobody sold any, and until a month has been counted in full.
+- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
+  neither. The parts of all buyers add up to 1. What a maker uses itself is never sold, so it does not count: the only buyer of a raw material whose makers use their own has 1, however much is made (`volume` is the depth of the market, not
+  what was sold). `was` is the month before, null if it is not known. Null when we bought none and until a month has been counted in full.
+- **Who sold it**: `share` and `was` in `market.products[].lastMonth.rows` and in `companies[].unitShare` are parts of the same total as `boughtShare`, all that changed hands. Where the exchange supplied some itself they add up to less than 1, and
+  `lastMonth.units` is what companies sold, not that total. `companies[].marketShare` is of the money companies took, as the exchange's own sales are not kept in money. In a world from before months were counted the shares are of what companies
+  sold, until the first month counted in full; that month has `was` null.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
-  `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`.
+  `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`. The window shows `why` and then "So it sells up to" `limitRoom`.
 - **Money in a preview** is in whole cents, also where the engine reckons in parts of one.
 
 ## What is not served, and why
 
 - **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
-- **Our part of all that was bought of a product in a month** (`boughtShare`). Nothing keeps it: a close has the month's sales of each product (`Snapshot.sales`) but not the purchases, `flows` has the last week only,
-  and the week's trades are not saved. It would take a count of the units bought of each product over the month, kept at each close beside the sales.
 - **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
 - **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
 - **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on

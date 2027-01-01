@@ -1,11 +1,14 @@
 /** FIN: our own statements and taxes. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { buildingName, productName, rules } from '../catalog.ts';
-import { useDesktop } from '../desktop.ts';
+import type { Client } from '../client.ts';
+import { useDesktop, useRoom } from '../desktop.ts';
 import { MONTHS, bare, clean, count, many, one, pct, usd } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
 import { GLOSSARY } from '../glossary.ts';
+import { usePast } from '../past.ts';
 import type { PlayerView, Statement } from '../types.ts';
 import { Badge, Choice, ExecRead, Kpi, Panel, Sec, change } from '../ui.tsx';
 import type { Line, Prefs } from '../ui.tsx';
@@ -63,35 +66,50 @@ function periodLabel(end: number, report: Report): string {
   const d = monthOf(end);
   return report === 'month' ? `${MONTHS[d.month - 1]} Y${d.year}` : report === 'quarter' ? `Q${Math.ceil(d.month / 3)} Y${d.year}` : `Y${d.year}`;
 }
+const TWELVE = 'Last 12M';
 interface Period { cur: Statement; cmp: Statement | null; label: string; cmpLabel: string; closed: boolean; /** Against the last 12 months a change says nothing. */ longer: boolean }
 /** The last closed period and the one it is compared with, or the books to date while none has closed. */
 export function periodOf(v: PlayerView, report: Report, versus: Versus): Period {
   const { toDate, [report]: p, year } = v.me.money.statements;
   if (!p.current) return { cur: toDate, cmp: null, label: 'to date', cmpLabel: '', closed: false, longer: false };
   const cmp = versus === 'prior' ? p.prior : versus === 'yoy' ? p.yearAgo : year.current, longer = versus === 't12m';
-  return { cur: p.current, cmp, label: periodLabel(p.current.toTick, report), cmpLabel: !cmp ? '' : longer ? 'Last 12M' : periodLabel(cmp.toTick, report), closed: true, longer };
+  return { cur: p.current, cmp, label: periodLabel(p.current.toTick, report), cmpLabel: !cmp ? '' : longer ? TWELVE : periodLabel(cmp.toTick, report), closed: true, longer };
 }
-/** On a desktop every period the server sent stands beside the chosen one: the one before it, a year earlier and the last 12 months. A balance has no 12 months. */
-function besides(v: PlayerView, report: Report, tab: 'IS' | 'BS' | 'CF'): { label: string; st: Statement }[] {
+/** On a desktop every period the server sent stands beside the chosen one: the one before it, a year earlier and the last 12 months. A balance has no 12 months.
+ * Once the earlier periods have come, the newest `most` of them stand in the place of the first two. One that VERSUS asks for stays, as the last. */
+export function besides(v: PlayerView, report: Report, tab: 'IS' | 'BS' | 'CF', past: Statement[] = [], most = 0, cmp: Statement | null = null): { label: string; st: Statement }[] {
   const { [report]: p, year } = v.me.money.statements, more: { label: string; st: Statement }[] = [];
-  for (const st of [p.prior, p.yearAgo]) if (st && !more.some((x) => x.st.toTick === st.toTick)) more.push({ label: periodLabel(st.toTick, report), st });
-  if (report !== 'year' && tab !== 'BS' && year.current) more.push({ label: 'Last 12M', st: year.current });
+  const shown = past.slice(0, most), kept = cmp && past.some((st) => st.toTick === cmp.toTick && st.fromTick === cmp.fromTick) && !shown.some((st) => st.toTick === cmp.toTick);
+  for (const st of !shown.length ? [p.prior, p.yearAgo] : kept ? [...shown.slice(0, most - 1), cmp] : shown) if (st && !more.some((x) => x.st.toTick === st.toTick)) more.push({ label: periodLabel(st.toTick, report), st });
+  if (report !== 'year' && tab !== 'BS' && year.current) more.push({ label: TWELVE, st: year.current });
   return more;
 }
 const MARGINS: [string, (i: Statement['income']) => number][] = [['Gross margin', (i) => i.grossProfit], ['Operating margin', (i) => i.ebit], ['Net margin', (i) => i.netIncome]];
+/** How wide a column of figures must be, in pixels: its longest text, and its heading. */
+const need = (texts: string[], head = 0): number => Math.max(head, ...texts.map((t) => Math.ceil(t.length * 7.2) + 11));
+const NAMES = 158, VS = 71, TOTAL = 62, PART = 78;
+/** How many earlier periods stand beside the current one without cutting a figure, six at the most. `room` is the width of the table. Whole dollars take more room than thousands. */
+export function pastFit(tab: 'IS' | 'BS' | 'CF', c: Period, past: Statement[], room: number): number {
+  const texts = (st: Statement[]): string[] => st.flatMap((x) => LINES[tab].map(({ get }) => bare(get(x)))), one = need(texts([c.cur, ...past.slice(0, 6)]), 62);
+  const others = one + (c.cmp && !c.longer ? VS : 0) + (tab === 'IS' ? PART : 0) + (tab === 'BS' ? 0 : TOTAL + (one > 62 ? 24 : 0));
+  return Math.max(2, Math.min(6, Math.floor((room - NAMES - others) / one)));
+}
 /** The statement over several periods, for a desktop. The change is the one that VERSUS asks for. */
 function WideStatement({ tab, c, more, help, setHelp }: { tab: 'IS' | 'BS' | 'CF'; c: Period; more: { label: string; st: Statement }[]; help: string | null; setHelp: (line: string) => void }) {
-  const delta = c.cmp !== null && !c.longer, sales = c.cur.income.revenue, part = tab === 'IS' && sales > 0, n = 1 + more.length + (delta ? 1 : 0) + (part ? 1 : 0), w = 72 / n;
-  const cols: [string, number][] = [['Line', 28], [c.closed ? 'Current' : 'To date', w], ...(delta ? [[`vs ${c.cmpLabel}`, w] as [string, number]] : []), ...more.map((m): [string, number] => [m.label, w])];
+  const delta = c.cmp !== null && !c.longer, sales = c.cur.income.revenue, part = tab === 'IS' && sales > 0, n = 1 + more.length + (delta ? 1 : 0) + (part ? 1 : 0), tight = n > 5;
+  // With many columns each gets the room its heading and figures need, and a part of what is left.
+  const one = tight ? need([c.cur, ...more.filter((m) => m.label !== TWELVE).map((m) => m.st)].flatMap((st) => LINES[tab].map(({ get }) => bare(get(st)))), 62) : 1, year = tight ? TOTAL + (one > 62 ? 24 : 0) : 1, vs = tight ? VS : 1, share = tight ? PART : 1, name = tight ? NAMES : n * 28 / 72;
+  const all = name + one + (delta ? vs : 0) + more.reduce((a, m) => a + (m.label === TWELVE ? year : one), 0) + (part ? share : 0), w = (x: number): number => (x / all) * 100;
+  const cols: [string, number][] = [['Line', w(name)], [c.closed ? 'Current' : 'To date', w(one)], ...(delta ? [[`vs ${c.cmpLabel}`, w(vs)] as [string, number]] : []), ...more.map((m): [string, number] => [m.label, w(m.label === TWELVE ? year : one)])];
   const margin = (i: Statement['income'], of: (i: Statement['income']) => number): number | null => (i.revenue ? of(i) / i.revenue : null);
   return (
-    <div className="stmt wide-stmt"><Table cols={part ? [...cols, ['% of sales', w]] : cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
+    <div className="stmt wide-stmt"><Table cols={part ? [...cols, ['% of sales', w(share)]] : cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
       const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = delta ? change(a, b) : null, rest = more.map((m) => get(m.st));
       if (hideZero && a === 0 && rest.every((x) => x === 0)) return null;
       return <Row key={label} bold={bold} sel={help === label} tap={GLOSSARY[label] ? () => setHelp(label) : undefined} head={sub ? { text: <span className="in">{label}</span> } : label}
         cells={[bare(a), ...(delta ? [{ text: d === null ? '' : pct(d, 1, true), tone: d === null || Math.abs(d) < 0.0005 ? '' : (costUp ? Math.abs(a) > Math.abs(b) : a < b) ? 'bad' : 'good' }] : []), ...rest.map((x) => ({ text: bare(x), tone: 'sub' })), ...(part ? [{ text: pct(a / sales), tone: 'sub' }] : [])]} />;
     })}</Table>
-    {part && <><Sec title="Margins" right="share of sales" /><Table cols={[...cols, ['', w]]}>{MARGINS.map(([label, of]) => {
+    {part && <><Sec title="Margins" right="share of sales" /><Table cols={[...cols, ['', w(share)]]}>{MARGINS.map(([label, of]) => {
       const a = margin(c.cur.income, of), b = c.cmp && margin(c.cmp.income, of), d = a !== null && b !== null ? a - b : null;
       return <Row key={label} head={label} cells={[pct(a), ...(delta ? [{ text: d === null ? '' : pct(d, 1, true).replace('%', ' pt'), tone: d === null || Math.abs(d) < 0.0005 ? '' : d < 0 ? 'bad' : 'good' }] : []), ...more.map((m) => ({ text: pct(margin(m.st.income, of)), tone: 'sub' })), '']} />;
     })}</Table></>}</div>
@@ -157,12 +175,27 @@ export function partsOf(v: PlayerView, line: string, report: Report, by: 'buildi
   }
   return { drivers: [], basis: '' };
 }
-export function LinePanel({ line, parts, by, setBy, go, onClose }: { line: string; parts: Parts; by: 'building' | 'product'; setBy: (x: 'building' | 'product') => void; go: (to: Jump) => void; onClose: () => void }) {
+/** A line over the periods up to the current one, the oldest first. What is below zero hangs from the base line. */
+export function LineBars({ line, periods, report }: { line: string; periods: Statement[]; report: Report }) {
+  const get = Object.values(LINES).flat().find((l) => l.label === line)?.get, list = get ? periods.slice(0, 12).reverse().map((st) => ({ name: periodLabel(st.toTick, report), x: get(st) })) : [];
+  const up = Math.max(0, ...list.map((b) => b.x)), down = Math.max(0, ...list.map((b) => -b.x)), all = up + down;
+  if (list.length < 2 || !all) return null;
+  return (
+    <div className="line-bars"><div className="lbl">{list.length} {report}s · {list[0].name} to {list.at(-1)!.name}</div>
+      <div className="bars" role="img" aria-label={list.map((b) => `${b.name} ${bare(b.x)}`).join(', ')}>{list.map((b, n) => <div key={b.name} className={n === list.length - 1 ? 'now' : ''} title={`${b.name}: ${bare(b.x)}`}>
+        <i style={{ top: `${((up - Math.max(0, b.x)) / all) * 100}%`, height: `${(Math.abs(b.x) / all) * 100}%` }} />
+      </div>)}<u style={{ top: `${(up / all) * 100}%` }} /></div>
+      <div className="names" aria-hidden="true">{list.map((b) => <span key={b.name}>{report === 'month' ? b.name[0] : b.name.split(' ')[0]}</span>)}</div>
+    </div>
+  );
+}
+export function LinePanel({ line, parts, by, setBy, go, onClose, bars }: { line: string; /** The line over time, on a wide page. */ bars?: ReactNode; parts: Parts; by: 'building' | 'product'; setBy: (x: 'building' | 'product') => void; go: (to: Jump) => void; onClose: () => void }) {
   const { drivers, basis, switchable } = parts;
   const row = (d: Driver) => <><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name} <span className="muted">· {d.sub}</span></span><span className={'mono ' + (d.amount < 0 ? 'bad' : '')}>{bare(d.amount)}</span></>;
   return (
     <Panel title={`What makes up ${line}`} onClose={onClose}>
       <div style={{ display: 'flex', gap: 8 }}><Badge role="CFO" /><span className="sub" style={{ fontSize: 12.5 }}>{GLOSSARY[line]}</span></div>
+      {bars}
       {(drivers.length > 0 || switchable) && <div style={{ marginTop: 8 }}>
         <div className="lbl" style={{ marginBottom: 4 }}>Largest part{drivers.length > 1 ? 's' : ''} · {basis}</div>
         {switchable && <Choice label="Largest parts by" value={by} set={setBy} options={[['building', 'BUILDING'], ['product', 'PRODUCT']]} />}
@@ -192,9 +225,9 @@ function EmptyLand({ v }: { v: PlayerView }) {
     </>
   );
 }
-function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerView; tab: 'IS' | 'BS' | 'CF'; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; help: string | null; setHelp: (line: string) => void; c: Period }) {
+function Statements({ v, tab, prefs, setPrefs, help, setHelp, c, past }: { v: PlayerView; /** The periods before the current one, newest first, once they have come. */ past: Statement[]; tab: 'IS' | 'BS' | 'CF'; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; help: string | null; setHelp: (line: string) => void; c: Period }) {
   const i = c.cur.income, p = c.cmp?.income, om = i.revenue ? i.ebit / i.revenue : null, before = p?.revenue ? p.ebit / p.revenue : null, names = { IS: 'Income statement', BS: 'Balance sheet', CF: 'Cash flow' };
-  const wide = useDesktop(), cols: [string, number][] = c.cmp ? [['Line', 35], ['Current', 23], [c.cmpLabel, 23], ['Δ', 19]] : [['Line', 60], [c.closed ? 'Current' : 'To date', 40]];
+  const wide = useDesktop(), room = useRoom(), cols: [string, number][] = c.cmp ? [['Line', 35], ['Current', 23], [c.cmpLabel, 23], ['Δ', 19]] : [['Line', 60], [c.closed ? 'Current' : 'To date', 40]];
   return (
     <>
       <div className="fin-pick" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
@@ -208,7 +241,7 @@ function Statements({ v, tab, prefs, setPrefs, help, setHelp, c }: { v: PlayerVi
         <Kpi label="Eff tax" value={i.pretax > 0 ? pct(i.incomeTax / i.pretax) : 'n/a'} sub="accrued" />
       </div>
       <Sec title={`${names[tab]} · ${c.closed ? 'current' : 'to date'}`} right={tab === 'IS' && <button className={'toggle' + (prefs.notes ? ' on' : '')} aria-pressed={prefs.notes} onClick={() => setPrefs({ notes: !prefs.notes })}>EXEC NOTES <u /></button>} />
-      {wide ? <WideStatement tab={tab} c={c} more={besides(v, prefs.report ?? 'month', tab)} help={help} setHelp={setHelp} /> : <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
+      {wide ? <WideStatement tab={tab} c={c} more={besides(v, prefs.report ?? 'month', tab, past, pastFit(tab, c, past, room), c.longer ? null : c.cmp)} help={help} setHelp={setHelp} /> : <div className="stmt"><Table cols={cols}>{LINES[tab].map(({ label, get, bold, sub, costUp, hideZero }) => {
         const a = get(c.cur), b = c.cmp ? get(c.cmp) : 0, d = c.cmp && !c.longer ? change(a, b) : null;
         if (hideZero && a === 0 && b === 0) return null;
         const delta: Cell = { text: d === null ? '' : pct(d, 1, true), tone: d === null || Math.abs(d) < 0.0005 ? '' : (costUp ? Math.abs(a) > Math.abs(b) : a < b) ? 'bad' : 'good' };
@@ -235,14 +268,15 @@ function Tax({ v, notes, pay }: { v: PlayerView; notes: boolean; pay: () => void
   );
 }
 /** `first` is the line that is explained from the start. */
-export function Fin({ v, prefs, setPrefs, first = null, start = null, started, row, jump }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void; /** The row of FUNDING that is open first. */ row?: string; /** Goes to a place on another tab. */ jump?: (to: Exclude<Jump, { fin: Tab }>) => void }) {
+export function Fin({ v, prefs, setPrefs, client, first = null, start = null, started, row, jump }: { v: PlayerView; /** Asked for the earlier periods, on a wide page. */ client?: Client; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void; /** The row of FUNDING that is open first. */ row?: string; /** Goes to a place on another tab. */ jump?: (to: Exclude<Jump, { fin: Tab }>) => void }) {
   const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
   const [help, setHelp] = useState(first), [paying, setPaying] = useState(false), c = periodOf(v, report, prefs.versus ?? 'prior');
+  const past = usePast(client, v, report, useDesktop() && tab !== 'FUNDING' && tab !== 'TAX');
   const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); }, go = (to: Jump) => { if ('fin' in to) open(to.fin); else jump?.(to); };
   return (
     <>
-      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} chosen={row} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={go} onClose={() => setHelp(null)} />}>
-        {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} pay={() => setPaying(true)} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} chosen={row} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} bars={past.length > 0 && <LineBars line={help} periods={[c.cur, ...past]} report={report} />} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={go} onClose={() => setHelp(null)} />}>
+        {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} pay={() => setPaying(true)} /> : <Statements v={v} past={past} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
       </Screen>}
       <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />
       {paying && <TaxWindow v={v} onClose={() => setPaying(false)} />}

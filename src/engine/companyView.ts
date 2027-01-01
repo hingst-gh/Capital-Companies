@@ -13,6 +13,7 @@ import { K } from '../data/constants.ts';
 import { BBB, GRADE_NAMES, SHARE } from '../data/finance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
+import { isStore } from '../data/retail.ts';
 import { companyOf, sharesHeldBy } from './bonds.ts';
 import { countOf } from './company.ts';
 import { computerRun, keyOf, weeksOnBooks } from './credit.ts';
@@ -148,7 +149,7 @@ export function companySummary(s: GameState, companyId: string): CompanySummary 
 }
 
 // --- market share ------------------------------------------------------------------------------------------
-/** Units sold in the last closed month, in thousandths, the part of all companies' units that is, and the part the month before: null when that is not known or nobody sold any. */
+/** Units sold in the last closed month, in thousandths, the part that is of all units that changed hands (`MonthTraded`), and the part the month before: null when that is not known or none did. What the exchange itself supplied is nobody's, so the parts of all companies can add up to less than 1. */
 export interface MonthShare { units: number; share: number; was: number | null }
 export interface MarketShares {
   /** The month end the figures are as of. */
@@ -161,9 +162,15 @@ const closedEnd = (s: GameState): number => Math.floor(s.tick / MONTH) * MONTH;
 const salesAt = (c: GameState, tick: number): MonthSales | undefined => closeAt(c, tick)?.sales;
 /** What all companies of the realm sold of a product in the month that closed then. A company that has ended since is in neither month. */
 const soldBy = (all: GameState[], product: ProductId, tick: number): number => all.reduce((a, c) => a + (salesAt(c, tick)?.[product]?.units ?? 0), 0);
+/** All units of a product that changed hands in the month that closed then, by month end. Null when that month was not counted in full. */
+const tradedIn = (s: GameState, product: ProductId, tick: number): number | null => { const x = worldOf(s).monthTraded?.closes.find((y) => y.tick === tick); return x ? x.units[product] ?? 0 : null; };
+/** In a world from before months were counted, a share is of what companies sold until one has been. The two are not compared: the first counted month has no month before. */
 function shareOf(c: GameState, all: GameState[], product: ProductId, end: number): MonthShare | null {
-  const at = (tick: number) => salesAt(c, tick)?.[product]?.units ?? 0, units = at(end);
-  return units > 0 ? { units, share: units / soldBy(all, product, end), was: over(at(end - MONTH), soldBy(all, product, end - MONTH)) } : null;
+  const at = (tick: number) => salesAt(c, tick)?.[product]?.units ?? 0, units = at(end), before = end - MONTH;
+  if (!(units > 0)) return null;
+  // What stores sell stands under the store, which is in no count: only stores sell it.
+  const now = isStore(product) ? null : tradedIn(c, product, end), then = tradedIn(c, product, before);
+  return now === null ? { units, share: units / soldBy(all, product, end), was: over(at(before), soldBy(all, product, before)) } : { units, share: units / now, was: then === null ? null : over(at(before), then) };
 }
 /** Who sold a product in the last closed month, private companies too. Null until a month with its sales has closed. */
 export function marketShares(s: GameState, product: ProductId): MarketShares | null {
@@ -184,13 +191,13 @@ export function companyShares(s: GameState, companyId: string): CompanyShares | 
 }
 
 /**
- * What a person's company bought of a product in the last closed month, as a part of all that companies sold of it then, and the same the month
- * before. Null when it bought none or that month was not counted in full. Imports are not in it. The exchange can hold more than companies
- * brought to it that month: a company that bought more than all of them sold has all of it, 1.
+ * What a person's company bought of a product in the last closed month, as a part of all of it that changed hands then, whoever bought and
+ * sold it (`MonthTraded`), and the same the month before. Null when it bought none or that month was not counted in full. Imports are in
+ * neither. The parts of all buyers add up to 1. It is not the part of what was used: many makers use their own, and that is never sold.
  */
 export function boughtShare(s: GameState, product: ProductId): { share: number; was: number | null } | null {
-  const all = companiesOf(worldOf(s)), end = closedEnd(s);
-  const at = (tick: number): number | null => { const n = closeAt(s, tick)?.bought, part = n && over(n[product] ?? 0, soldBy(all, product, tick)); return part === undefined || part === null ? null : Math.min(1, part); };
+  const end = closedEnd(s);
+  const at = (tick: number): number | null => { const n = closeAt(s, tick)?.bought, all = tradedIn(s, product, tick); return n && all !== null ? over(n[product] ?? 0, all) : null; };
   const share = at(end);
   return share ? { share, was: at(end - MONTH) } : null;
 }

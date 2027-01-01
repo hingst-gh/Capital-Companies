@@ -186,7 +186,7 @@ function productsView(c: GameState) {
     return {
       stock: h ? pick(h, 'qty', 'cost', 'quality') : null, stockByCity: (c.invAt?.[id] ?? []).map(num), inWork: wip ? pick(wip, 'qty', 'cost', 'quality') : null,
       lastWeek: fl ? { ...pick(fl, 'produced', 'sold', 'bought', 'imported', 'revenue', 'avgPrice', 'direct', 'freightIn', 'gov', 'retail', 'retailRevenue'), /** For a store: what it kept of its sales after paying for the goods. */ margin: isStore(id) ? num(fl.norm ?? 0) : null } : null, soldDirect: num(c.lastLocal?.[`d:${id}`] ?? 0),
-      /** What we bought of it in the last closed month, imports apart, as a part of all that companies sold of it (the same total as `unitShare`), and the month before. Null when that was nothing. */
+      /** What we bought of it in the last closed month, imports apart, as a part of all of it that changed hands, and the month before. Null when that was nothing. */
       boughtShare: unitsShown() ? E.boughtShare(c, id) : null,
       /** Today's prices for the quality in stock: to companies, by city for what sells where it is made, on our shelves and straight to homes. */
       price: num(E.sellUnitPrice(c, id, q)), priceByCity: RECIPES[id].storable ? null : Object.fromEntries([...new Set(made.map((f) => f.city ?? 0))].sort((a, b) => a - b).map((at) => [at, num(E.sellUnitPriceIn(c, id, q, at))])),

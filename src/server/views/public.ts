@@ -55,7 +55,7 @@ function unitSharesOf(c: GameState) {
   const v = unitsShown() ? E.companyShares(c, E.keyOf(c)) : null;
   return v && Object.fromEntries(v.rows.map((r) => [r.product, pick(r, 'share', 'was')]));
 }
-/** Who sold a product in the last closed month, the largest first, and all of it together, in milli-units. `was` is the share the month before, `avgPrice` what a unit went for. */
+/** Who sold a product in the last closed month, the largest first, and all that companies sold together, in milli-units. `share` is of all that changed hands, so the shares add up to less than 1 where the exchange supplied some itself; `was` is the share the month before, `avgPrice` what a unit went for. */
 function soldOf(w: World, id: ProductId) {
   const v = unitsShown() ? E.marketShares(host(w), id) : null;
   return v && { toTick: v.toTick, units: num(v.rows.reduce((a, r) => a + r.units, 0)), rows: v.rows.map((r) => ({ company: { id: r.key, name: r.name }, ...pick(r, 'units', 'share', 'was', 'avgPrice') })) };

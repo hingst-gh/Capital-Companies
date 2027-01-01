@@ -250,7 +250,7 @@ describe('the consequences, from the real previews', () => {
   it('a bond past the limit of the rating: a larger offer sells up to the room there is, and without room the server refuses it', () => {
     const owe = (cents: number): GameState => { const s = E.cloneWorld(rich); E.post(s.ledger, { cash: cents, revolver: -cents }); return s; }, offer = (s: GameState, cents: number) => serve(s, preview('bondIssue', { amount: cents, years: 5, coupon: serve(s, preview('bondIssue', { amount: 100_000_00, years: 5, coupon: 0, mode: 'partial' })).leastCoupon!, mode: 'partial' }));
     const free = offer(rich, 100_000_00), big = offer(rich, Math.ceil(free.canTake / 100_000_00 + 1) * 100_000_00), more = C.bondIssueLines(big, false); sound(more);
-    expect(big).toMatchObject({ refusal: null, soldInFull: false, sells: big.canTake }); expect(text(more)).toContain(`${big.why} So it sells up to ${usd(big.sells)} to household savings. Other players may buy more, within what the rating allows.`);
+    expect(big).toMatchObject({ refusal: null, soldInFull: false, sells: big.canTake, limitRoom: big.canTake }); expect(text(more)).toContain(`${big.why} So it sells up to ${usd(big.limitRoom)} to household savings. Other players may buy more, within what the rating allows.`);
     const full = offer(owe(5 * (rich.ledger.cash + free.debtCapAfter)), 100_000_00), lines = C.bondIssueLines(full, false); sound(lines);
     expect(full.refusal).toBe('The company owes more than this rating allows'); expect(text(lines)).not.toMatch(/It sells only if|sells up to/); expect(lines.find((x) => 'label' in x && x.label === 'Debt afterwards')).toMatchObject({ tone: 'bad' });
   });

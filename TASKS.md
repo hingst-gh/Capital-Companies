@@ -596,4 +596,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Brief notes: ran out with a target below the forecast, and far more stock than sells
 - [x] Study of what automatic stocking is worth (`npm run study:stock`, `docs/stock-study.md`)
 - [x] Screens in both apps for targets, forecast, both risks and the switch, on OPS · STOCK and the page of a store or café, with their help; drawn from shared parts (`src/stock/parts.tsx`, `src/app/Targets.tsx`, `src/live/screens/Targets.tsx`, `tests/stockScreens.test.ts`)
+- [x] Starting targets are four weeks of a new building's expected sales (`K.stockStartWeeks`), with the suggestion's own ratio between the two numbers; equal to the shelf stock the build window counts, and checked against a newcomer's cash. Weeks before a building has worked are not on record, so nothing is suggested from them
+- [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [ ] Owner to decide who gets automatic stocking

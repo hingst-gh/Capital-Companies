@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { once } from 'node:events';
 import { Agent, request } from 'node:http';
 import type { Server } from 'node:http';
@@ -141,6 +142,19 @@ describe('the player\'s own view', () => {
     expect((await ask('GET', '/me', { headers: { 'if-none-match': '"other"' } })).text).toBe(one.text);
     expect(txs).toBe(worked);
     expect((await ask('GET', '/me', { of: make() })).headers.get('etag')).toBe(etag); // from another server too
+  });
+
+  it('is sent packed to who can unpack it, and is the same page', async () => {
+    const plainly = await ask('GET', '/me'), by = (encoding: string, more = {}) => app.request('/me', { headers: { [DEV_HEADER]: me, 'accept-encoding': encoding, ...more } });
+    for (const encoding of ['gzip', 'br, GZIP;q=0.8', 'deflate, gzip']) {
+      const r = await by(encoding), bytes = Buffer.from(await r.arrayBuffer());
+      expect([r.headers.get('content-encoding'), r.headers.get('etag')]).toEqual(['gzip', `W/${plainly.headers.get('etag')}`]);
+      expect(r.headers.get('vary')).toMatch(/Accept-Encoding/);
+      expect(gunzipSync(bytes).toString()).toBe(plainly.text);
+      expect(bytes.length).toBeLessThan(plainly.text.length / 2);
+    }
+    expect((await by('gzip', { 'if-none-match': `W/${plainly.headers.get('etag')}` })).status).toBe(304);
+    for (const encoding of ['', 'identity', 'br', 'gzip;q=0', 'gzip; q=0.0']) { const r = await by(encoding); expect([encoding, r.headers.get('content-encoding'), await r.text()]).toEqual([encoding, null, plainly.text]); }
   });
 
   it('shows a waiting order at once, and the company without it after cancelling', async () => {

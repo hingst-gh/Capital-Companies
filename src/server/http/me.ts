@@ -1,5 +1,6 @@
 /** Each player's own view, kept ready between requests. Working one out takes the whole world; checking that it still holds takes one small query. */
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { worldOf } from '../../engine/realm.ts';
 import type { World } from '../../engine/realm.ts';
 import { playerView, publicView } from '../views/index.ts';
@@ -8,7 +9,7 @@ import type { Reader } from './reader.ts';
 
 /** `refused` names the waiting orders that would be refused as things stand. */
 export interface MePage { view: PlayerView; refused: { id: number; name: string; reason: string }[] }
-export interface Page { etag: string; body: string }
+export interface Page { etag: string; body: string; /** The body packed, once somebody has asked for it that way. */ packed?: Buffer<ArrayBuffer> }
 /** A player's page, and the last week it knows of. */
 export interface PlayerPage extends Page { tick: number }
 /** An answer as text, with a tag that is the same whenever the text is. */
@@ -16,6 +17,8 @@ export function pageOf(content: unknown): Page {
   const body = JSON.stringify(content);
   return { body, etag: `"${createHash('sha256').update(body).digest('base64url')}"` };
 }
+/** The page for a browser that can unpack it: a player's is a quarter of the size then. */
+export const packedOf = (page: Page): Buffer<ArrayBuffer> => (page.packed ??= gzipSync(page.body));
 /** How many players' views are kept. The one that was asked for longest ago goes first. */
 const MAX_PAGES = 200;
 

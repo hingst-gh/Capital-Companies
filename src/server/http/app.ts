@@ -33,7 +33,7 @@ import { ApiError, STATUS } from './errors.ts';
 import { GOOGLE_MINUTES } from './google.ts';
 import { LIMITS, rateLimiter } from './limits.ts';
 import type { Kind, Limits } from './limits.ts';
-import { mePages, pageOf } from './me.ts';
+import { mePages, packedOf, pageOf } from './me.ts';
 import type { Page } from './me.ts';
 import { PASSKEY_MINUTES } from './passkeys.ts';
 import type { PasskeyRow } from './passkeys.ts';
@@ -109,6 +109,8 @@ export type SignInReturn = 'ok' | 'failed' | 'mismatch';
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
 const TICKET = { google: '__Secure-capital.google', passkey: '__Secure-capital.passkey' } as const;
 const iso = (d: Date | null): string | null => d && d.toISOString();
+/** Whether the client takes an answer packed with gzip. */
+const unpacks = (header: string | undefined): boolean => (header ?? '').split(',').some((e) => /^\s*gzip\s*(;(?!\s*q=0(\.0*)?\s*$).*)?$/i.test(e));
 /** Whether the client already has this version. The header can list several, and mark them as weak. */
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
 
@@ -183,11 +185,15 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   };
 
   const sendPage = (c: Ctx, page: Page, cache: string): Response => {
-    c.header('ETag', page.etag);
+    const pack = unpacks(c.req.header('accept-encoding'));
+    c.header('ETag', pack ? `W/${page.etag}` : page.etag); // the same page, though not the same bytes
     c.header('Cache-Control', cache);
+    c.header('Vary', 'Accept-Encoding', { append: true });
     if (matches(c.req.header('if-none-match'), page.etag)) return c.body(null, 304);
     c.header('Content-Type', 'application/json');
-    return c.body(page.body);
+    if (!pack) return c.body(page.body);
+    c.header('Content-Encoding', 'gzip');
+    return c.body(packedOf(page));
   };
   const ASK_EVERY_TIME = 'private, no-cache'; // to be kept, and asked about every time
   /** The asker's company, as published and with its waiting orders. */

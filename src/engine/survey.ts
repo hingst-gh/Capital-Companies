@@ -250,7 +250,7 @@ export function takeListed(s: GameState, id: number, tenure: Tenure = defaultTen
   w.listed = w.listed!.filter((y) => y !== x);
   return null;
 }
-/** Empty land that companies ask a price for, the cheapest first. */
+/** Empty land that companies ask a price for, the cheapest first. A frozen company sells nothing. */
 export function plotsForSale(sellers: GameState[]): { seller: GameState; plot: Plot }[] {
-  return sellers.flatMap((seller) => (seller.plots ?? []).filter((p) => p.ask !== undefined).map((plot) => ({ seller, plot }))).sort((a, b) => a.plot.ask! - b.plot.ask!);
+  return sellers.filter((c) => !c.frozen).flatMap((seller) => (seller.plots ?? []).filter((p) => p.ask !== undefined).map((plot) => ({ seller, plot }))).sort((a, b) => a.plot.ask! - b.plot.ask!);
 }

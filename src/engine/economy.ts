@@ -22,7 +22,7 @@ import type { SpendCategory } from '../data/households.ts';
 import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import { crewKept, crewOf, staffPctOf } from './company.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, humansOf } from './realm.ts';
+import { humansOf, runningOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 
 type Tier3 = [number, number, number];
@@ -192,11 +192,11 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
   const neutral = K.governmentShare + K.otherEmployersShare;
   s.econ = s.cities.map((city) => {
     const want: Tier3 = [0, 0, 0];
-    const all = companiesOf(s);
+    const all = runningOf(s);
     const mine = all.flatMap((c) => c.facilities.filter((f) => (f.city ?? 0) === city.id));
     const playerWant: Tier3 = [0, 0, 0];
     for (const f of mine) want[T[f.recipe].wageTier - 1] += wantedJobs(f);
-    const people = humansOf(s), theirs = new Set(people.map(keyOf));
+    const people = humansOf(s).filter((c) => !c.frozen), theirs = new Set(people.map(keyOf));
     for (const f of people.flatMap((c) => c.facilities)) if ((f.city ?? 0) === city.id) playerWant[T[f.recipe].wageTier - 1] += wantedJobs(f);
     // Ports and airfields that companies run hire general labor.
     const docks = (s.haul?.terminals ?? []).filter((t) => t.city === city.id);

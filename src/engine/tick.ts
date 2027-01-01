@@ -27,6 +27,8 @@ import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data
 import { entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
+import { frozenWeek } from './freeze.ts';
+import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
 import { chargeLand, idleLandStep } from './land.ts';
 import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
@@ -37,7 +39,7 @@ import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
-import { companiesOf, computersOf, humansOf, linkWorld, nameOf, worldOf } from './realm.ts';
+import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
@@ -201,7 +203,7 @@ export function offerPasses(id: ProductId, offer: { unit: number; quality: numbe
 export function inputOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   const tick = s.tick + 1;
   // Computer-run companies plan with outside prices only.
-  const others = s.ai ? [] : companiesOf(worldOf(s)).filter((c) => c !== s);
+  const others = s.ai ? [] : runningOf(worldOf(s)).filter((c) => c !== s);
   return offersFor(s, id, others.map((c) => ({ c, par: parTargets(c, tick) })), to);
 }
 
@@ -1155,7 +1157,7 @@ function setWorkValue(s: GameState): void {
 export function betweenTicks<T>(s: GameState, rate: number, credit: number, work: (desk: EarlyDesk) => T): T {
   const host = worldOf(s) as GameState, tick = s.tick + 1, book = haulBook(host);
   linkRealm(host);
-  const runs = companiesOf(host).map(newRun), week = runs.map((r) => r.c.flows), me = runs.find((r) => r.c === s)!;
+  const runs = runningOf(host).map(newRun), week = runs.map((r) => r.c.flows), me = runs.find((r) => r.c === s)!;
   const trades = s.early?.trades ?? [], took = s.early?.took ?? {};
   for (const r of runs) { r.par = parTargets(r.c, tick); r.c.flows = r.c.early?.flows ?? {}; }
   weeklyDraw(runs, tick, 'sales', (r) => keyOf(r.c)).forEach((r, i) => { r.draw = i; });
@@ -1945,11 +1947,7 @@ function close(run: Run, tick: number): void {
   acquisitionWeek(s); // capital-markets: the loan and goodwill of a takeover
   bondWeek(s, tick); // capital-markets: bond interest, coupons and repayments
 
-  // Income tax accrues on year-to-date profit and never drops below zero for the year.
-  s.tax.ytdPretax += pretaxIncome(l) - pretaxBefore;
-  const target = Math.max(0, Math.round(s.tax.ytdPretax * K.corpTaxRate));
-  const delta = target - s.tax.ytdAccrued;
-  if (delta) { post(l, { incomeTax: delta, taxesPayable: -delta }); s.tax.ytdAccrued = target; }
+  accrueIncomeTax(s, pretaxBefore);
 
   sweepCash(s);
   s.tick = tick;
@@ -1966,11 +1964,7 @@ function close(run: Run, tick: number): void {
       s.exceptions.push({ level: 'bad', role: 'CFO', amount: due + fee, text: 'Unpaid tax became a Government Tax Loan', note: `It now amortises over ${K.taxLoanTicks} weeks with a ${Math.round(K.taxLoanFee * 100)}% fee added.` });
     }
   }
-  if (tick % K.ticksPerYear === 0) {
-    const locked = -l.taxesPayable;
-    if (locked) post(l, { taxesPayable: locked, taxesDuePriorYear: -locked });
-    s.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: K.taxGraceTicks };
-  }
+  closeTaxYear(s, tick);
   const month = (s.monthSales ??= {});
   for (const id of Object.keys(s.flows) as ProductId[]) {
     const { sold, revenue: got } = s.flows[id]!;
@@ -1978,10 +1972,7 @@ function close(run: Run, tick: number): void {
     const x = (month[id] ??= { units: 0, revenue: 0 });
     x.units += sold; x.revenue += got;
   }
-  if (tick % K.ticksPerMonth === 0) {
-    s.history.push({ tick, ledger: { ...l }, cf: { ...s.cf }, sales: month, sites: Object.fromEntries(s.facilities.map((f) => [f.id, { ...sitePnlOf(f) }])), books: Object.fromEntries(s.facilities.map((f) => [f.id, f.book])) });
-    s.monthSales = {};
-  }
+  closeMonth(s, tick);
 
   if (l.taxesDuePriorYear < 0)
     s.exceptions.push({ level: s.tax.graceTicksLeft <= 4 ? 'bad' : 'warn', role: 'CFO', amount: -l.taxesDuePriorYear,
@@ -2021,7 +2012,7 @@ export function advanceTick(s: GameState): void {
   entryStep(s);
   carrierStep(s);
   for (const r of computersOf(s)) rivalStep(r);
-  const runs = companiesOf(s).map(begin);
+  const runs = runningOf(s).map(begin);
   populationStep(s);
   migrationStep(s);
   ownerWeek(s);
@@ -2033,7 +2024,7 @@ export function advanceTick(s: GameState): void {
   const makers: Partial<Record<ProductId, true>> = {};
   for (const r of computersOf(s)) for (const f of r.facilities) makers[f.recipe] = true;
   s.realmMakers = makers;
-  s.realmSites = realmSitesOf(companiesOf(s), s.cities?.length ?? 1);
+  s.realmSites = realmSitesOf(runningOf(s), s.cities?.length ?? 1);
   linkRealm(s);
   for (const run of runs) run.par = parTargets(run.c, tick);
   planHaul(s, runs.map((r) => r.c), tick);
@@ -2067,9 +2058,10 @@ export function advanceTick(s: GameState): void {
       rate[id] = (rate[id] ?? K.aiPlanUtil) + (now - (rate[id] ?? K.aiPlanUtil)) / K.ticksPerYear;
     }
   }
+  for (const c of humansOf(s)) if (c.frozen) frozenWeek(c, tick);
   for (const run of runs) close(run, tick);
   // Land: empty plots left too long go back to the city, then the week's use sets next week's prices and rents.
-  for (const c of humansOf(s)) idleLandStep(c);
+  for (const c of humansOf(s)) if (!c.frozen) idleLandStep(c);
   recountLand(s);
   publishLand(s);
   capitalStep(s, tick, windUpPlayer); // capital-markets: pool, ratings, bonds and shares, after every company has closed and land is priced

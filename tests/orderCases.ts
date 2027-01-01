@@ -148,6 +148,11 @@ export const ORDERS: Record<string, Order | Order[]> = {
   wipeAccount: [plain({ confirmName: E.DEFAULT_COMPANY_NAME }), { args: () => [{ confirmName: E.DEFAULT_COMPANY_NAME }], listed: true }],
   resetCompany: plain({ give: 0.5, weights: { workforce: 1, footprint: 2, vertical: 3 }, injection: 100_000_00 }),
 };
+/** What only the server orders, for players who stay away (`SYSTEM_ORDERS`). Called on the world, with a company nobody depends on. */
+export const SYSTEM_CASES: Record<string, Order> = {
+  freezeCompany: { args: (s) => [E.companiesOf(s).at(-1)!.id], prepare: (s) => { E.joinWorld(s, { name: 'Gone Fishing' }); } },
+  wakeCompany: { args: (s) => [E.companiesOf(s).at(-1)!.id], prepare: (s) => { const c = E.joinWorld(s, { name: 'Gone Fishing' }); if (typeof c !== 'string') E.freezeCompany(s, c.companyId); } },
+};
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
 export const NOT_ORDERS = [
   'companyNameRefusal', 'humanNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'askRefusal', 'surveyBlock',

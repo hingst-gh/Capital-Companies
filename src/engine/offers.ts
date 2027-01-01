@@ -77,7 +77,7 @@ export function setBondOrder(c: GameState, o: Omit<BondStandingOrder, 'spent'> |
 /** Face this company's order would take of an offer at most; 0 when it does not want or may not have it. */
 function wants(book: CapitalBook, c: GameState, o: BondOffer, issuer: GameState): number {
   const w = c.bondOrder, key = keyOf(c), grade = issuer.credit?.grade ?? D;
-  if (!w || c === issuer || computerRun(c) || c.credit?.grade === D || c.credit?.missed) return 0;
+  if (!w || c.frozen || c === issuer || computerRun(c) || c.credit?.grade === D || c.credit?.missed) return 0;
   if (o.couponBp < w.minCouponBp || grade > w.worstGrade || o.size < w.minFace || o.size > w.maxFace || o.termTicks > w.maxTerm) return 0;
   const most = lots(Math.min(w.limit - w.spent, w.perIssuer - heldOf(book, key, o.issuer), c.ledger.cash));
   return most > 0 && !lendsTo(book, o.issuer, key) ? most : 0;

@@ -25,7 +25,7 @@ import { post } from './ledger.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
 import type { ResetPreview } from './progression.ts';
-import { cloneWorld, companiesOf, worldOf } from './realm.ts';
+import { cloneWorld, runningOf, worldOf } from './realm.ts';
 import { terminalsOf } from './routes.ts';
 import { founderOf, newFounder } from './skills.ts';
 import type { Founder } from './skills.ts';
@@ -134,7 +134,7 @@ export interface BatchPreview {
 type Sourced = Pick<SourcePreview, 'lines' | 'atTick' | 'batches'>;
 
 /** Ticks until Source Now can be used again. */
-function sourceWait(s: GameState): number {
+export function sourceWait(s: GameState): number {
   const last = s.founder?.sourcedTick;
   return welcomeLeft(s) > 0 || last === undefined ? 0 : Math.max(0, last + K.sourceNowEveryTicks - s.tick);
 }
@@ -142,7 +142,7 @@ function sourceWait(s: GameState): number {
 function needsOfRealm(s: GameState): NonNullable<GameState['realmNeeds']> {
   if (s.realmNeeds) return s.realmNeeds;
   const out: NonNullable<GameState['realmNeeds']> = {}, world = worldOf(s);
-  for (const c of companiesOf(world)) for (const [id, n] of weeklyNeeds(c, world.tick + 1)) out[id] = (out[id] ?? 0) + n;
+  for (const c of runningOf(world)) for (const [id, n] of weeklyNeeds(c, world.tick + 1)) out[id] = (out[id] ?? 0) + n;
   return out;
 }
 /** Buys everything the company would order at the coming tick: machines first, since a building without them needs no inputs. Changes the state it is given. */
@@ -232,9 +232,9 @@ export function runSource(s: GameState, { credit = 0, start = true }: SourceOpti
 }
 /** What Source Now would buy at this moment, from whom and for how much, what it could not, and what would be made at once. Changes nothing. */
 export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): SourcePreview {
-  const wait = sourceWait(s), welcome = welcomeLeft(s), available = !s.ai && wait === 0;
+  const wait = sourceWait(s), welcome = welcomeLeft(s), idle = s.ai || s.frozen, available = !idle && wait === 0;
   const bad = badSource(opts), credit = bad ? 0 : opts.credit ?? 0, after = cloneWorld(s), cash = s.ledger.cash, debt = debtOf(s) + 0;
-  const { lines, atTick, batches }: Sourced = s.ai ? { lines: [], atTick: [], batches: [] } : runSource(after, { credit });
+  const { lines, atTick, batches }: Sourced = idle ? { lines: [], atTick: [], batches: [] } : runSource(after, { credit });
   let premium = 0, freight = 0, total = 0;
   for (const l of lines) for (const o of l.offers) { total += o.cost; freight += o.freightCost; premium += o.premiumCost; }
   let fullCost = total;
@@ -245,6 +245,7 @@ export function sourceNowPreview(s: GameState, opts: SourceOptions = {}): Source
     fullCost = runSource(flush, { start: false }).lines.reduce((a, l) => a + l.cost, 0);
   }
   const refusal = bad ? bad : s.ai ? 'Only a player can source early'
+    : s.frozen ? 'The company is frozen until next week'
     : !available ? `Source Now can be used again in ${weeks(wait)}`
     : lines.some((l) => l.got > 0) || batches.some((b) => b.units > b.already) ? null
     : !lines.length ? 'Nothing to buy: stock and machines are at the levels you set'

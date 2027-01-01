@@ -55,7 +55,7 @@ export function resolveHandles(type: Pick<OrderType, 'refers'> | undefined, args
     if (!isHandle(id)) continue;
     const made = madeBy(makerOf(id));
     if (made === null) continue;
-    const real = made?.[typeof refers === 'function' ? refers(args) : refers]?.[(id - FIRST) % EACH];
+    const kind = typeof refers === 'function' ? refers(args) : refers, real = kind === null ? undefined : made?.[kind]?.[(id - FIRST) % EACH];
     if (real === undefined) return MAKER_FAILED;
     out = { ...out, [name]: real };
   }

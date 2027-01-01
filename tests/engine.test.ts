@@ -7,6 +7,7 @@ import {
   ACCOUNTS, advance, advanceTick, assertBalanced, build as buildEmpty, dateOf, inject, newGame, newLedger, payDividend, payTaxes,
   post, runBot, setAskOffset, strategies, totalAssets, totalLiabilities, equity, borrow, repay, divest, upgrade,
 } from '../src/engine/index.ts';
+import { bestCityFor, newWorld } from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { entrantPrice, soldAgainstImports, buildBrief, populationTarget, priceOf, priceIn, fundamental } from '../src/engine/index.ts';
 import { setAskPrice, setCityAskOffset, sellUnitPriceIn, setMarketing, companiesOf, setAllowImport, setDirect, setShelf, shelfStockCost, shelfUnitPrice, shelfGoing, directUnitPrice, sellUnitPrice, trailing } from '../src/engine/index.ts';
@@ -1292,6 +1293,74 @@ describe('services with spare capacity', () => {
     // Inputs were used for what sold, plus at most the one week of work still waiting.
     expect(made).toBeLessThanOrEqual(sold + cap);
     expect(g.ledger.wages).toBeGreaterThan(0);
+  });
+  // A cafe with all its machines in the best city, six weeks into a new world.
+  const cafe = () => {
+    const s = newWorld(1);
+    advance(s, 6);
+    const city = bestCityFor(s, 'F18'), others = s.cities!.map((c) => c.id).filter((c) => c !== city);
+    expect(build(s, 'F18', city)).toBeNull();
+    return { s, f: s.facilities[0], city, others, look: (c: number) => estimateOf(s, 'F18', 1, 100, true, 0, c) };
+  };
+  it('do not count the idle hours of a site still gaining customers against another one', () => {
+    const { s, f, city, others, look } = cafe();
+    while (f.buildTicksLeft > 0) advanceTick(s); // it opens with no supplies in, and makes its first sales the week after
+    const before = s.cities!.map((c) => look(c.id));
+    for (let week = 1; week <= 6; week++) {
+      advanceTick(s);
+      if (week <= 5) { expect(f.lastUtil).toBeLessThan(0.8); expect(f.lastNote).toMatch(/^Limited/); }
+      // It sells all it makes, but for what rounding leaves.
+      expect(s.wip?.F18?.qty ?? 0).toBeLessThan(0.06 * capacityOf(f, s.tick) * f.lastUtil);
+      for (const c of others) {
+        expect(look(c).demandLimited).toBe(false);
+        expect(look(c).roic).toBeGreaterThan(before[c].roic - 0.03);
+      }
+      expect(look(city).roic).toBeGreaterThan(before[city].roic - 0.05);
+      expect(look(city).weeklyRevenue).toBeGreaterThan(before[city].weeklyRevenue * 0.9);
+    }
+  });
+  it('count a site that makes more than it sells against another in its city, and not against one elsewhere', () => {
+    const { s, f, city, others, look } = cafe(), before = s.cities!.map((c) => look(c.id));
+    expect(setAskOffset(s, 'F18', 0.3)).toBeNull();
+    while (f.buildTicksLeft > 0) advanceTick(s);
+    advance(s, 3);
+    expect(s.wip!.F18!.qty).toBeGreaterThan(0);
+    expect(look(city).demandLimited).toBe(true);
+    expect(look(city).weeklyRevenue).toBeLessThan(before[city].weeklyRevenue * 0.2);
+    for (const c of others) expect(look(c).roic).toBeGreaterThan(before[c].roic - 0.05);
+    // A second cafe elsewhere at the going price sells what it makes: the first one's unsold work is not held against its city.
+    expect(build(s, 'F18', others[0])).toBeNull();
+    expect(setCityAskOffset(s, 'F18', others[0], 0)).toBeNull();
+    while (s.facilities[1].buildTicksLeft > 0) advanceTick(s);
+    advance(s, 1);
+    expect(s.facilities[1].lastNote).toMatch(/^Limited/);
+    expect(s.wip!.F18!.qty).toBeGreaterThan(0);
+    expect(look(others[0]).roic).toBeGreaterThan(before[others[0]].roic - 0.05);
+    expect(look(city).weeklyRevenue).toBeLessThan(before[city].weeklyRevenue * 0.2);
+  });
+  it('sold to companies share one market: unsold work in one city counts in every city, a site filling up in none', () => {
+    const run = (id: ProductId, offset = 0) => {
+      const s = newGame(1, { personalCash: 90_000_000_00, injection: 80_000_000_00 });
+      advance(s, 6);
+      const before = s.cities!.map((c) => estimateOf(s, id, 1, 100, true, 0, c.id));
+      expect(build(s, id, 1)).toBeNull();
+      if (offset) expect(setAskOffset(s, id, offset)).toBeNull();
+      while (s.facilities[0].buildTicksLeft > 0) advanceTick(s);
+      advance(s, 1);
+      expect(s.facilities[0].lastNote).toMatch(/^Limited/);
+      return s.cities!.map((c) => estimateOf(s, id, 1, 100, true, 0, c.id).weeklyRevenue / before[c.id].weeklyRevenue);
+    };
+    for (const x of run('C1')) expect(x).toBeGreaterThan(0.9);
+    for (const x of run('K1', 0.5)) expect(x).toBeLessThan(0.2);
+  });
+  it('say how many weeks a new one takes to fill, where customers build up', () => {
+    const { s, look } = cafe();
+    expect(look(0).opening).toEqual({ weeks: 6 });
+    expect(estimateOf(s, 'C1', 1, 100, true).opening).toEqual({ weeks: 6 });
+    // Not for goods, stores, freight, a building that stands, or a computer-run company.
+    for (const id of ['M4', 'C3', 'M28'] as const) expect(estimateOf(s, id, 1, 100, true).opening).toBeUndefined();
+    expect(estimateOf(s, 'F18', 1, 100, false).opening).toBeUndefined();
+    expect(estimateOf(s.rivals![0], 'F18', 1, 100, true).opening).toBeUndefined();
   });
 });
 

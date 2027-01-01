@@ -519,6 +519,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 - [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
+- [x] `/me`: the freeze figures add up to the cent (`earlierLoan`), what the company's own cash paid while away (`paidWhileAway.fromCash`), and the share of a product's sales the company bought (`products[].boughtShare`, kept at month close); save 13
 - [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
 - [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
 - [x] A player's bond offer is refused when the company owes more than its rating allows, as the sandbox's window did; `weeksBetweenWipes` in the `wipe` preview

@@ -216,9 +216,16 @@ function upgradeStockTargets(s: GameState): void {
 function upgradeCompanyShare(s: GameState): void {
   for (const c of humansOf(s)) if (c.absence?.sold) c.absence.company ??= { toDebts: 0, kept: 0 };
 }
+/** Shape 12 to 13: what a person's company buys in a month, counted from the next month that begins, and what its own cash pays while it is frozen, from now on. */
+function upgradeMonthBought(s: GameState): void {
+  for (const c of humansOf(s)) {
+    c.monthBought = c.tick % K.ticksPerMonth ? null : {};
+    if (c.absence) c.absence.spent ??= { lanes: 0, terminals: 0, tax: 0 };
+  }
+}
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

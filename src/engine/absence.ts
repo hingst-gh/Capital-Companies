@@ -38,7 +38,9 @@ export interface AbsenceRecord {
   since: number; back?: number;
   /** Survey finds that went on the public list. */
   finds: number;
+  /** What the government lent for, after the freeze, and what the company's own cash paid for the same. Both are what a week cost beyond the fees it brought. */
   paid: Record<Exclude<AdvanceKind, 'debts'>, number>;
+  spent: Record<Exclude<AdvanceKind, 'debts'>, number>;
   replaced: ReplacedDebt[];
   /** What was still owed of the loan for an earlier absence. Absent when nothing was. */
   before?: { amount: number; rate: number };

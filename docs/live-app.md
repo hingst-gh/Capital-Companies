@@ -119,9 +119,13 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
 - `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
-  month, if there was one. It moves with the profit: "about". The loan has no last week.
-- `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
-  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
+  month, if there was one. It moves with the profit: "about". The loan has no last week, so nothing in the
+  app names an end or a number of payments. `graceWeeks` and `profitShare` are read if they are there; without them the notice says "part of your average weekly profit".
+- FUNDING says the same in its row (`loanTerms` in `frozen.ts`), with the week from `govLoan.firstPaymentWeek` while that is served. REPAY EARLY there is `AbsenceLoanWindow`: the preview
+  `debt` with the kind `repayAbsenceLoan`, and the order of that name, which waits for the week.
+- `paidFromCompany` and `paidFromPersonal`, in cents beside `debtsReplaced`: what the company's cash paid of the debts, and then the owner's own, before the government
+  lent the rest. The first may be missing. Above zero each adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`);
+  the row would then say so.
 
 **Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
 `resumesInWeek` and `govLoan.firstPaymentWeek` are right, also while a week is held. `resumesWith` in `frozen.ts` works out from the clock whether it is this week or the
@@ -201,7 +205,10 @@ place that looks things up in it. What it does not have shows as its id, and a s
 - `screens/` has one file for each tab, and others for the larger parts of a tab: the company page, FUNDING, a building, land and goods. FIN, MKTS and the
   company page take their tables and number formats from `figures.tsx`, OPS, ME and FUNDING theirs from `ui.tsx` and `format.ts`, and `glossary.ts` the
   notes on statement lines. The company page asks for `GET /companies/:id/statements` when one of its statement tabs is opened, and `sayStatements` has the sentences
-  for a company that is private or gone. A private company's page has no such tabs.
+  for a company that is private or gone. A private company's page has no such tabs. A line of either statement opens its note from `glossary.ts`.
+- A part of a statement line under FIN leads somewhere (`Jump` in `screens/Fin.tsx`): a building's page, a product's panel under MKTS, PRICES, a sub-tab of
+  OPS or FIN, or ME. `App.tsx` opens the other tab there, and a tap on the navigation forgets it.
+- `Prefs.notes` is the one switch for the officers' notes. It is in the settings, on BRIEF and on the income statement, and every `ExecRead` goes by it.
 
 **Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
 `/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
@@ -289,7 +296,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
   argument, as the server will have them. Where two entries name the same value, the later one counts. An order that would be refused is in `refused` instead.
   Orders that do something (build, buy, borrow) still show as carried out. Figures that follow from a setting are those of the value in force;
   `POST /preview` with the order tells what it changes. The older fields with both values (`pendingAskOffset`, `pendingAskPrice`, `pendingCityOffset`,
-  `pendingRetail`, `ask.next`, `shelf.next`) stay.
+  `pendingRetail`, `ask.next`, `shelf.next`) stay. `setting.ts` reads the first four only when the view has no `me.waiting`, and the live app reads the last two nowhere.
 - **Limits** are in the catalog, `rules.settings`, from the same numbers that check the orders. Those with `refused` are refused beyond the limit, the others held to it.
 - **Held values.** The answer to `POST /orders` has `held: [{ field, to }]` for each number of a setting that the server held to a limit. Rounding is not in it.
 - **Machines for a building just ordered.** Send `build`, read `GET /me`: the ordered building is in `me.facilities[]` with an `id` that stays while it waits and is still taken after the

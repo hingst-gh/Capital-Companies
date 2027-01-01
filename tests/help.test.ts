@@ -113,7 +113,7 @@ describe('which page is open', () => {
     expect(win('Grain · selling').key).toBe('window/selling');
     expect(win('Expand our port', 'paid at once').key).toBe('window/pay');
     expect(win('Close sea lane, A – B').key).toBe('window/close-lane');
-    expect(win('Close Acme?', 'a last check').key).toBe('window/close');
+    expect(win('Close Acme?', 'cannot be undone').key).toBe('window/close');
     expect(win('Bakery', 'Town', '<p data-help-page="window/build">x</p>').key).toBe('window/build');
     expect(win('Something new').key).toBe('window');
     // The plain sheets of the sandbox have no heading, only a label.

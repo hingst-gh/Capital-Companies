@@ -316,7 +316,7 @@ describe('words and numbers', () => {
     expect([resultText({ ...o, status: 'applied' }), resultText({ ...o, status: 'cancelled' }), resultText({ ...o, status: 'rejected', reason: 'Not enough cash' })]).toEqual(['Done in week 4', 'Cancelled', 'Refused in week 4: Not enough cash']);
   });
   it('shows money to one decimal, or whole when asked', () => {
-    expect([money(31_000), money(396_600_00), money(2_836_800_00), money(12_340_000_00), money(-5_000_00, true), money(null)]).toEqual(['$310', '$396.6k', '$2,836.8k', '$12.3M', '−$5.0k', 'n/a']);
+    expect([money(31_000), money(396_600_00), money(999_940_00), money(999_950_00), money(2_836_800_00), money(8_587_100_00), money(12_340_000_00), money(999_950_000_00), money(-5_000_00, true), money(null)]).toEqual(['$310', '$396.6k', '$999.9k', '$1.0M', '$2.8M', '$8.6M', '$12.3M', '$1.0B', '−$5.0k', 'n/a']);
     setExact(true);
     expect([money(396_600_00), bare(-396_600_00)]).toEqual(['$396,600', '−396,600']);
     setExact(false);

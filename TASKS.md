@@ -501,8 +501,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The start money and the days until a freeze from `GET /info`, and the wait for a company while a week is held, seen in the browser against the real server
 - [x] On the way back from a freeze, orders for the week go out while trades, Finish now and Source now stay shut, with the reason (`freezeBlock` in `src/live/frozen.ts`)
 - [x] A freeze seen in the browser against the real server: the notice and its two lists, looking around, what is shut, the way back also after the cutoff, and the government loan in FUNDING until its first payments
-- [ ] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts. The notice has its row already (`frozenRows` in `src/live/frozen.ts`)
-- [ ] Paying back the government absence loan early from FUNDING (`repayAbsenceLoan`): the server takes it, and the live app has no window for it
+- [x] From the server: `paidFromPersonal`, what the owner's own cash paid of the debts, in the notice (`frozenRows` in `src/live/frozen.ts`), and the loan's terms in words: each week's interest and a part of the profit, without an end
+- [x] Paying back the government absence loan early from FUNDING (`AbsenceLoanWindow` in `src/live/screens/moneyWindows.tsx`)
+- [ ] From the server: `graceWeeks` and `profitShare` of the absence loan. The page reads both from `company.govLoan` already and says "part of your profit" without them
 - [x] Preview windows for money and ownership: everything in FIN > FUNDING and ME, and BUY and SELL on the company page, with what each order would do before it is sent (`src/live/window.tsx`, `src/live/preview.ts`, `src/live/consequences.ts`, `tests/liveWindows.test.ts`)
 - [x] Preview windows for building, upgrades, machines, land, surveys and freight, on the same window (`src/live/physical.ts`, `src/live/screens/siteWindows.tsx`, `landWindows.tsx`, `freightWindows.tsx`, `tests/liveBuild.test.ts`)
 - [x] PAY TAXES in FIN > TAX, on the same window (`TaxWindow` in `src/live/screens/moneyWindows.tsx`)
@@ -515,6 +516,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
+### Spots that confused the people who wrote the help
+- [x] Amounts go to M at a million and B at a billion; cues say "cannot be undone"; the erase window says it is allowed once in a set number of weeks
+- [x] A bond is not offered past the debt limit, and a note says when household savings would take none of it; the build list has the best return first
+- [x] Executive notes switch in the settings, and no switch on statements without notes; notes on every line of a company's statements
+- [x] Parts of a FIN line open the building, the product or the page they are about; product, city and route panels use the height of a window
+- [ ] Server: expected use and profit of new terminal levels (`terminal.use`, `terminal.profit`, read when served), and how many weeks lie between two erasures
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)
 - [x] Household classes are a list in `src/data/households.ts`, apart from the job tiers; a fifth class is one more line (`tests/households.test.ts` runs two such lists)

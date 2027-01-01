@@ -276,6 +276,19 @@ describe.each(SHAPES)('changing a setting, %s shape', (kind) => {
   });
 });
 
+describe('the prices that wait in the settings themselves', () => {
+  const OLD = ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail'] as const, late = { pendingAskOffset: 0.11, pendingAskPrice: 7700, pendingCityOffset: { 0: 0.12 }, pendingRetail: { shelfMarkup: 0.9, direct: false, directMarkup: 0.8 } };
+  const priced = [SETTINGS.ask('M17'), SETTINGS.askFixed('M17'), SETTINGS.askInCity('M17', 0), SETTINGS.shelf('M17'), SETTINGS.direct('M17'), SETTINGS.directMarkup('M17')] as Setting<any>[];
+  const change = (v: PlayerView, how: (p: Record<string, unknown>) => void): PlayerView => { const x = sent(v); how(x.me.products.M17.settings as unknown as Record<string, unknown>); return x; };
+  it('are read only from a server without me.waiting, so that they may go', async () => {
+    use('new'); const v = (await game()).view(), is = priced.map((x) => x.now!(v)), look = (w: PlayerView) => priced.map((x) => chosen(w, x));
+    expect(look(v)).toEqual(is);
+    expect(look(change(v, (p) => { for (const k of OLD) delete p[k]; }))).toEqual(is);
+    const with_ = change(v, (p) => { Object.assign(p, late); }); expect(look(with_)).toEqual(is);
+    delete (with_.me as { waiting?: unknown }).waiting; expect(look(with_)).toEqual([0.11, 7700, 0.12, { markup: 0.9, price: null }, false, 0.8]);
+  });
+});
+
 describe('settings changed by a button or a window of their own', () => {
   beforeAll(() => use('new'));
   /** The view with one order waiting, as the new server gives it. */

@@ -235,13 +235,13 @@ function Tax({ v, notes, pay }: { v: PlayerView; notes: boolean; pay: () => void
   );
 }
 /** `first` is the line that is explained from the start. */
-export function Fin({ v, prefs, setPrefs, first = null, start = null, started, jump }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void; /** Goes to a place on another tab. */ jump?: (to: Exclude<Jump, { fin: Tab }>) => void }) {
+export function Fin({ v, prefs, setPrefs, first = null, start = null, started, row, jump }: { v: PlayerView; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; first?: string | null; /** A window of FUNDING that another screen asked for, and what to call once it is open. */ start?: FundingWindow | null; started?: () => void; /** The row of FUNDING that is open first. */ row?: string; /** Goes to a place on another tab. */ jump?: (to: Exclude<Jump, { fin: Tab }>) => void }) {
   const tab = prefs.fin === 'BS' || prefs.fin === 'CF' || prefs.fin === 'FUNDING' || prefs.fin === 'TAX' ? prefs.fin : 'IS', report = prefs.report ?? 'month', by = prefs.partsBy ?? 'building';
   const [help, setHelp] = useState(first), [paying, setPaying] = useState(false), c = periodOf(v, report, prefs.versus ?? 'prior');
   const open = (fin: Tab) => { setHelp(null); setPrefs({ fin }); }, go = (to: Jump) => { if ('fin' in to) open(to.fin); else jump?.(to); };
   return (
     <>
-      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={go} onClose={() => setHelp(null)} />}>
+      {tab === 'FUNDING' ? <Funding v={v} notes={prefs.notes} start={start} started={started} chosen={row} /> : <Screen key={tab} chosen={help} dock={help && tab !== 'TAX' && <LinePanel line={help} parts={partsOf(v, help, report, by, c)} by={by} setBy={(partsBy) => setPrefs({ partsBy })} go={go} onClose={() => setHelp(null)} />}>
         {tab === 'TAX' ? <Tax v={v} notes={prefs.notes} pay={() => setPaying(true)} /> : <Statements v={v} tab={tab} prefs={prefs} setPrefs={setPrefs} help={help} setHelp={setHelp} c={c} />}
       </Screen>}
       <SubNav<Tab> label="Finance" tabs={TABS} value={tab} set={open} />

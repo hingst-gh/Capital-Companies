@@ -187,14 +187,14 @@ export const laneLines = (p: Figures<'lane'> | null, m: OrderEffect | null, mode
   row('One level carries, a week', of(p, (x) => x.capacity, usd)), row("Fees this lane's traffic would pay a week", of(p, (x) => x.traffic, usd), { kind: 'b' }), row('Room all carriers have on it', of(p, (x) => x.room, usd)), row('Price against a truck', of(p, (x) => x.priceRatio, (n) => pct(n, 0))),
   you(`${mode === 'sea' ? 'Sea pays on long hauls and for bulk goods.' : 'Air pays for small goods and not for bulk.'} A lane carries whatever shippers send on it, for a fee. What it carries is not yours to choose.`),
 );
+const lossTone = (x: number | null | undefined): 'bad' | 'good' | undefined => (x == null ? undefined : x < 0 ? 'bad' : 'good');
 /** `level` is what we have there, 0 for a new one. */
-/** What the server may come to say of the new levels: the part of them that is used, and what they leave a week after tax. Until it does, both are a dash. */
-type Outlook = { use?: number | null; profit?: number | null } | null;
 export const terminalLines = (p: Figures<'terminal'> | null, m: OrderEffect | null, o: { level: number; levels: number; tenure: Tenure; district: string; credit: number }): Item[] => list(
   row('Levels', String(o.level + o.levels), o.level > 0 ? { from: String(o.level), tone: 'good' } : {}), row('Works', of(p, (x) => x.works, usd)), row(`Land${p ? `, ${area(p.landUnits)} units` : ''}${o.district ? ` of ${o.district}` : ''}`, o.tenure === 'buy' ? of(p, (x) => x.land, usd) : of(p, (x) => x.rent, (n) => `${usd(n)} a week`)),
-  row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', weeks((p as { weeks?: number } | null)?.weeks ?? rules()?.buildings.buildWeeks)),
-  row('New levels can handle, a week', of(p, (x) => x.capacity, usd)), row("Handling the city's lanes bring, a week", of(p, (x) => x.traffic, usd)), row('Room of companies there, or being built', of(p, (x) => x.companyRoom, usd)), row("The city's own room", of(p, (x) => x.publicRoom, usd)), row('Crew', of(p, (x) => x.crew, count)),
-  row('Expected use of the new levels', of(p as Outlook, (x) => x.use, pct)), row('Profit after tax, a week', of(p as Outlook, (x) => x.profit, usd), { tone: ((p as Outlook)?.profit ?? 0) < 0 ? 'bad' : undefined }), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
+  row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', weeks(p?.weeks ?? rules()?.buildings.buildWeeks)),
+  row('New levels can handle, a week', of(p, (x) => x.capacity, usd)), row("Handling the city's lanes bring, a week", of(p, (x) => x.traffic, usd)), row('Room of companies there, or being built', of(p, (x) => x.companyRoom, usd)), row("The city's own room", of(p, (x) => x.publicRoom, usd)),
+  row('Expected use of the new levels', of(p, (x) => x.use, pct)), row('Fees, a week', of(p, (x) => x.fee, usd)), row(`Wages${p ? `, a crew of ${count(p.crew)}` : ''}`, of(p, (x) => x.wages, (n) => usd(-n))), row('Other costs', of(p, (x) => x.otherCosts, (n) => usd(-n))),
+  row('Profit after tax, a week', of(p, (x) => x.profit, usd), { kind: 'b', tone: lossTone(p?.profit) }), row('Return a year', of(p, (x) => x.roic, pct), { tone: lossTone(p?.roic) }), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
 );
 export const closeLines = (p: OrderEffect | null, what: 'lane' | 'terminal', pays: number | null): Item[] => list(
   what === 'terminal' && row('It pays', usd(pays), { kind: 'b' }), ...moneyRows(p, 0), you(what === 'terminal' ? 'The works are sold at a discount, and the land goes back to the city. Its crew leaves.' : 'What can be sold of the lane is sold, all its levels at once. Goods on this route go by truck again, or with another carrier.'),
@@ -256,7 +256,7 @@ export function wipeSteps(p: Figures<'wipe'> | null): [head: string, note: strin
     ['You start as a new founder', `${of(p, (x) => x.start.company, usd)} in the company, ${of(p, (x) => x.start.personal, usd)} of your own and a new welcome boost of ${of(p, (x) => x.start.welcome, (n) => many(n, 'week'))}`],
   ];
 }
+/** How often this may be done. Nothing until the preview is here. */
+export const wipeLimit = (p: Figures<'wipe'> | null): string => p === null ? '' : `Allowed only once in ${of(p, (x) => x.weeksBetweenWipes, (n) => many(n, 'week'))}.${(p.wait ?? 0) > 0 ? ` It can be done again in ${many(p.wait!, 'week')}.` : ''}`;
 /** Why the button is off, known without asking: the name has to be typed letter for letter. */
-/** How often this may be done. The view does not say how many weeks lie between two, only how many are left. */
-export const wipeLimit = (p: Figures<'wipe'> | null): string => `Allowed only once in a set number of weeks.${p && (p.wait ?? 0) > 0 ? ` It can be done again in ${many(p.wait!, 'week')}.` : ''}`;
 export const wipeMissing = (p: Figures<'wipe'> | null, typed: string): string | null => (p === null || p.refusal !== null || typed === p.company ? null : typed === '' ? 'Type the name of your company to confirm.' : 'That is not the name of your company.');

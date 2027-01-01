@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { chosen, limitsOf, stepped } from './setting.ts';
+import { chosen, limitsOf, moved, stepOf, stepped } from './setting.ts';
 import type { Look, Range, Setting, Settings, Value } from './setting.ts';
 import type { PlayerView } from './types.ts';
 import { Choice, Held } from './ui.tsx';
@@ -33,7 +33,7 @@ function Status<T extends Value>({ look: l, show, off, undo, label, clear }: { l
   if (l.state === 'still' && l.error === null && !clear) return null;
   return (
     <span className="status" role="status">
-      {l.state !== 'still' && <span className="t2">{l.now === undefined ? 'value in force not known on this device' : <>now <b>{show(l.now)}</b></>}{l.before && <> · {show(l.before.value)} {l.before.from}</>} · {l.state === 'saving' ? 'saving…' : <span className="amber">{l.from}</span>}</span>}
+      {l.state !== 'still' && <span className="t2">now <b>{l.now === undefined ? 'n/a' : show(l.now)}</b>{l.before && <> · {show(l.before.value)} {l.before.from}</>} · {l.state === 'saving' ? 'saving…' : <span className="amber">{l.from}</span>}</span>}
       {(back || clear) && <span className="links">{back}{clear}</span>}
       {l.capped && <span className="t2">The game holds it to this value.</span>}
       {l.refusal !== null && <span className="t2 amber" role="alert">Would be refused as things stand: {l.refusal}</span>}
@@ -47,9 +47,9 @@ const nameOf = (name: ReactNode, label?: string): string => label ?? String(name
 interface StepProps<T extends Value> extends Base<T> {
   /** How a number reads, and the small line under it. */
   show: (x: number) => string; sub?: (x: number) => string;
-  /** What one tap adds or takes away. The catalog has no steps, so they are chosen here. */
-  step: number;
-  /** Which limits of the catalog hold, where the setting does not say. */
+  /** What one tap adds or takes away, where that grows with the number. Everywhere else the catalog says it. */
+  step?: number;
+  /** Which limits and step of the catalog hold, where the setting does not say. */
   range?: Range;
   /** Limits that are not in the catalog's list of settings. */
   min?: number; max?: number;
@@ -69,15 +69,16 @@ interface StepProps<T extends Value> extends Base<T> {
 }
 /** A number with a button on either side. */
 export function Step<T extends Value>(p: StepProps<T>) {
-  const { v, of, name, notes, show, sub, step, none = 'none', start = null, clear, offAt, typed, quiet, idle } = p;
+  const { v, of, name, notes, show, sub, none = 'none', start = null, clear, offAt, typed, quiet, idle } = p;
   const get = p.get ?? ((x: T) => x as number | null), put = p.put ?? ((n: number | null) => n as T);
-  const limits = limitsOf(p.range ?? of.range), min = p.min ?? limits.least, max = p.max ?? limits.most;
+  const range = p.range ?? of.range, limits = limitsOf(range), min = p.min ?? limits.least, max = p.max ?? limits.most;
   const { s, look, off } = useSetting(v, of), [text, setText] = useState<string | null>(null), label = nameOf(name, p.label);
   const value = look.value === undefined ? undefined : get(look.value), still = off || idle || look.value === undefined, reads = value === undefined ? 'n/a' : value === null ? none : show(value), faint = idle || p.faint ? { opacity: 0.5 } : undefined;
   if (!s) return <Held name={name} notes={notes} value={reads} sub={value == null ? undefined : sub?.(value)} faint={idle || p.faint} />;
+  const step = p.step ?? stepOf(v, of, value, range), by = limits.stepShare === undefined ? stepped : moved;
   const choose = (n: number | null, typing = false) => { const to = put(n !== null && offAt !== undefined && n <= offAt ? null : n, look.value!); if (typing) s.type(of, to); else s.set(of, to); };
-  const tap = (up: boolean) => choose(value == null ? start : stepped(value, up, step, min, max));
-  const edge = (up: boolean): boolean => still || (value == null ? start === null || (!up && offAt !== undefined) : up ? max !== undefined && value >= max : min !== undefined && value <= min);
+  const tap = (up: boolean) => choose(value == null ? start : by(value, up, step!, min, max));
+  const edge = (up: boolean): boolean => still || (value == null ? start === null || (!up && offAt !== undefined) : step === undefined || (up ? max !== undefined && value >= max : min !== undefined && value <= min));
   const write = (raw: string) => {
     const clean = typed! > 1 ? /^\d{0,10}(\.\d{0,2})?/.exec(raw.replace(/[^0-9.]/g, ''))![0] : raw.replace(/[^0-9]/g, '').slice(0, 9);
     setText(clean);
@@ -98,7 +99,7 @@ export function Step<T extends Value>(p: StepProps<T>) {
     </div>
   );
 }
-interface PickProps<T extends Value> extends Base<T> { options: [string, string][]; /** Which option a value is. */ get?: (x: T) => string; /** The value an option stands for, or null when it cannot be chosen now. */ put?: (key: string, x: T) => T | null; /** How a value reads in the line about what waits. */ show?: (x: T) => string; /** Beside the words, for two short options. */ beside?: boolean; idle?: boolean; off?: string }
+interface PickProps<T extends Value> extends Base<T> { options: [string, string][]; /** Which option a value is. */ get?: (x: T) => string; /** The value an option stands for, or undefined when it cannot be chosen now. */ put?: (key: string, x: T) => T | undefined; /** How a value reads in the line about what waits. */ show?: (x: T) => string; /** Beside the words, for two short options. */ beside?: boolean; idle?: boolean; off?: string }
 /** One of a few. */
 export function Pick<T extends Value>({ v, of, name, label, notes, options, get = (x) => x as string, put = (x) => x as T, show, beside, idle }: PickProps<T>) {
   const { s, look, off } = useSetting(v, of), word = (x: T): string => show?.(x) ?? options.find(([key]) => key === get(x))?.[1].toLowerCase() ?? get(x);
@@ -106,7 +107,7 @@ export function Pick<T extends Value>({ v, of, name, label, notes, options, get 
   return (
     <div className={'ctl pick' + (beside ? ' beside' : '') + (look.state === 'still' ? '' : ' waits')}>
       <Words name={name} notes={notes}><Status look={look} show={word} off={off} undo={() => s.undo(of)} label={nameOf(name, label)} /></Words>
-      <Choice label={nameOf(name, label)} value={look.value === undefined ? '' : get(look.value)} options={options} off={off || idle || look.value === undefined} set={(key) => { const to = put(key, look.value!); if (to !== null) s.set(of, to); }} />
+      <Choice label={nameOf(name, label)} value={look.value === undefined ? '' : get(look.value)} options={options} off={off || idle || look.value === undefined} set={(key) => { const to = put(key, look.value!); if (to !== undefined) s.set(of, to); }} />
     </div>
   );
 }

@@ -252,8 +252,9 @@ describe('freight', () => {
   it('a port or airfield, and closing what we have', () => {
     const args = { kind: 'airport' as const, city: 1, levels: 2, tenure: 'buy' as const }, p = serve(rich, preview('terminal', args)), m = does(rich, 'openTerminal', args), items = P.terminalLines(p, m, { level: 0, levels: 2, tenure: 'buy', district: 'Outskirts', credit: 0 }); expect(p.refusal).toBeNull();
     expect(line(items, 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(p, m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`); expect(line(P.terminalLines(without(p, 'weeks'), m, { level: 1, levels: 2, tenure: 'buy', district: '', credit: 0 }), 'Opens after')).toBe(`${p.weeks} weeks`);
-    const told = (more: object) => P.terminalLines({ ...p, ...more }, m, { level: 0, levels: 2, tenure: 'buy', district: '', credit: 0 }), profit = (x: number) => told({ use: 0.425, profit: x }).find((i) => 'label' in i && String(i.label).startsWith('Profit after tax')) as { tone?: string };
-    expect([line(told({ use: 0.425, profit: 1_200_00 }), 'Expected use of the new levels'), line(told({ use: 0.425, profit: 1_200_00 }), 'Profit after tax, a week'), profit(1_200_00).tone, profit(-1_200_00).tone]).toEqual(['42.5%', '$1,200', undefined, 'bad']); expect(line(told({ use: null, profit: null }), 'Profit after tax, a week')).toBe('–');
+    expect([line(items, 'Expected use of the new levels'), line(items, 'Fees, a week'), line(items, 'Wages, a crew of'), line(items, 'Other costs'), line(items, 'Profit after tax, a week'), line(items, 'Return a year')]).toEqual([pct(p.use), usd(p.fee), usd(-p.wages!), usd(-p.otherCosts!), usd(p.profit), pct(p.roic)]); expect(p.use).not.toBeNull(); expect(p.profit).not.toBeNull();
+    const profit = (x: number | null) => P.terminalLines({ ...p, profit: x }, m, { level: 0, levels: 2, tenure: 'buy', district: '', credit: 0 }).find((i) => 'label' in i && i.label.startsWith('Profit after tax')) as { value: string; tone?: string };
+    expect([profit(1_200_00), profit(-1_200_00), profit(null)].map((x) => [x.value, x.tone])).toEqual([['$1,200', 'good'], [usd(-1_200_00), 'bad'], ['–', undefined]]);
     sound(items); expect(m.before.companyCash! - m.after!.companyCash!).toBe(p.cost);
     const t = v.me.freight.terminals[0], shut = does(rich, 'closeTerminal', { id: t.id }); expect(shut.after!.companyCash! - shut.before.companyCash!).toBe(t.saleValue); sound(P.closeLines(shut, 'terminal', t.saleValue));
     sound(P.closeLines(does(rich, 'closeLane', { id: v.me.freight.lanes[0].id }), 'lane', null));
@@ -345,7 +346,7 @@ describe('starting over', () => {
   it('lists what goes, and wants the name letter for letter', () => {
     const p = serve(rich, preview('wipe', {})), steps = P.wipeSteps(p); expect(steps).toHaveLength(4); expect(steps.flat().join(' ')).not.toMatch(/NaN|undefined|null|–|!/);
     expect(p.refusal).toBeNull(); expect(P.wipeMissing(p, '')).toMatch(/^Type the name/); expect(P.wipeMissing(p, p.company.toLowerCase())).toMatch(/not the name/); expect(P.wipeMissing(p, p.company)).toBeNull();
-    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).toContain('Allowed only once in a set number of weeks.');
+    const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).not.toContain('Allowed only once'); expect(P.wipeLimit(p)).toMatch(/^Allowed only once in \d+ weeks\./); expect(P.wipeLimit(p)).toContain(` ${p.weeksBetweenWipes} weeks.`);
     expect(P.wipeLimit({ ...p, wait: 0 })).not.toContain('again in'); expect(P.wipeLimit({ ...p, wait: 7 })).toContain('It can be done again in 7 weeks.');
   });
 });

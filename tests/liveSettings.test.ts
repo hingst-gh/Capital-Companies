@@ -1,7 +1,4 @@
-/**
- * Plain settings in the live app, against a made-up server that carries out orders with the real registry, engine and view. It runs in two shapes: `old`, from
- * before `me.waiting`, where the view has the waiting orders carried out, and `new`, where the view has what is in force and `me.waiting` what waits.
- */
+/** Plain settings in the live app, against a made-up server that carries out orders with the real registry, engine and view. */
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,7 +14,7 @@ import { Funding } from '../src/live/screens/Funding.tsx';
 import { Land } from '../src/live/screens/Land.tsx';
 import { graded, machinesWanted, standingOrder } from '../src/live/screens/look.ts';
 import { Ops } from '../src/live/screens/Ops.tsx';
-import { chosen, createSettings, fromWeek, limitsOf, IN_FORCE_KEY, PAUSE_MS, same, SETTINGS, stepped, waitingFor } from '../src/live/setting.ts';
+import { chosen, createSettings, fromWeek, limitsOf, moved, OLD_KEY, PAUSE_MS, same, SETTINGS, stepOf, stepped, waitingFor } from '../src/live/setting.ts';
 import type { Setting, Value } from '../src/live/setting.ts';
 import { createStore } from '../src/live/store.ts';
 import type { Args, Catalog, Clock, Me, Order, PlayerView } from '../src/live/types.ts';
@@ -30,14 +27,11 @@ import { fresh } from './orderCases.ts';
 const sent = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const settle = async (): Promise<void> => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 const T = Date.parse('2027-01-01T06:00:00Z'), HOUR = 3600e3;
-type Shape = 'old' | 'new';
-let shape: Shape = 'new';
-const use = (x: Shape): void => { shape = x; const c = sent(catalogOf(E.worldOf(E.newGame(1))) as Catalog); if (x === 'old') delete (c.rules as Partial<Catalog['rules']>).settings; setCatalog(c); };
-const SHAPES: Shape[] = ['old', 'new'];
-beforeAll(() => use('new'));
+const catalog = (): Catalog => sent(catalogOf(E.worldOf(E.newGame(1))) as Catalog);
+beforeAll(() => setCatalog(catalog()));
 
 /** A game with its server, a browser that remembers, and time in our hands. */
-function playing({ device = new Map<string, string>() } = {}) {
+function playing() {
   const server = {
     world: fresh({ args: () => [] }), week: 1, status: 'open' as Clock['status'], orders: [] as Order[], calls: [] as string[], fail: null as LiveError | null, slow: null as Promise<void> | null,
   };
@@ -53,9 +47,7 @@ function playing({ device = new Map<string, string>() } = {}) {
     clock: async () => { await settle0(); return { week: server.week, status: server.status === 'open' && closed() ? 'closed' : server.status, ordersCloseAt: closed() ? null : new Date(T - HOUR / 2).toISOString(), resolvesAt: server.status === 'held' ? null : new Date(T).toISOString(), serverTime: new Date(time).toISOString() } as Clock; },
     me: async () => {
       const { c, refused, settings } = stage();
-      if (shape === 'new') return sent({ view: playerView(server.world, c, null, { inForce: E.cloneWorld(server.world), settings }), refused });
-      const view = sent(playerView(server.world, c)); delete (view.me as { waiting?: unknown }).waiting;
-      return { view, refused };
+      return sent({ view: playerView(server.world, c, null, { inForce: E.cloneWorld(server.world), settings }), refused });
     },
     orders: async () => sent(server.orders), catalog: async () => null,
     send: async (name: string, args: Args) => {
@@ -67,15 +59,15 @@ function playing({ device = new Map<string, string>() } = {}) {
       for (const o of server.orders) if (o.status === 'queued' && o.week === order.week && replaceKey(o.name, ORDER_TYPES[o.name], o.args as Args) === key) Object.assign(o, { status: 'replaced', replacedBy: order.id });
       server.orders.push(order);
       const now = stage(), no = now.refused.find((r) => r.id === order.id), set = now.settings.find((x) => x.order === order.id);
-      return sent({ order, appliesNextWeek: closed(), wouldRefuse: no ? { code: 'order_refused', text: no.reason } : null, ...(shape === 'new' ? { held: set ? heldTo(args, set.values) : [] } : {}) });
+      return sent({ order, appliesNextWeek: closed(), wouldRefuse: no ? { code: 'order_refused', text: no.reason } : null, held: set ? heldTo(args, set.values) : [] });
     },
     cancel: async (id: number) => { await answer(`cancel ${id}`); const o = server.orders.find((x) => x.id === id)!; expect(o.status).toBe('queued'); expect(o.week).toBeGreaterThanOrEqual(open()); o.status = 'cancelled'; return sent(o); },
   } as unknown as Client;
   const settle0 = async (): Promise<void> => { if (server.fail?.code === 'offline') throw server.fail; };
   const around = { now: () => time, later: (work: () => void, ms: number) => { const t = { at: time + ms, work }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } };
-  const store = createStore(client, { ...around, hidden: () => false }), settings = createSettings(store, { ...around, storage: { getItem: (k) => device.get(k) ?? null, setItem: (k, v) => void device.set(k, v) } });
+  const store = createStore(client, { ...around, hidden: () => false }), settings = createSettings(store, { ...around, storage: null });
   return {
-    server, client, store, settings, device, waiting: () => server.orders.filter((o) => o.status === 'queued'), view: (): PlayerView => store.get().view!,
+    server, client, store, settings, waiting: () => server.orders.filter((o) => o.status === 'queued'), view: (): PlayerView => store.get().view!,
     async start() { store.start(); await settle(); return this; },
     /** Lets time go by, and everything that was due in it happen. */
     async pass(ms: number) { const end = time + ms; for (;;) { const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!t) break; timers = timers.filter((x) => x !== t); time = Math.max(time, t.at); t.work(); await settle(); } time = end; await settle(); },
@@ -111,8 +103,7 @@ const CASES: Record<keyof typeof SETTINGS, (v: PlayerView) => [Setting<any>, Val
   marketing: () => [SETTINGS.marketing('M17'), 750_00, 1000_00], autoCredit: () => [SETTINGS.autoCredit(), 3000_00, 0],
 };
 
-describe.each(SHAPES)('each plain setting, %s shape', (kind) => {
-  beforeAll(() => use(kind));
+describe('each plain setting', () => {
   it.each(Object.keys(CASES) as (keyof typeof SETTINGS)[])('%s: waits as one order, is replaced, and goes when set back', async (name) => {
     const g = await game(), [x, first, second] = CASES[name](g.view()), before = x.view(g.view()) as Value, look = () => g.settings.look(x);
     expect(before, name).toBeDefined(); expect(hasPhrase(x.order)).toBe(true);
@@ -121,7 +112,7 @@ describe.each(SHAPES)('each plain setting, %s shape', (kind) => {
     expect(g.waiting()).toHaveLength(1);
     expect(look()).toMatchObject({ now: before, value: first, state: 'waiting', from: 'from next week', refusal: null, capped: false, undo: true });
     expect(chosen(g.view(), x)).toEqual(first); // the server understood the same by it
-    if (kind === 'new') { expect(x.now ? x.now(g.view()) : x.view(g.view())).toEqual(before); expect(g.view().me.waiting.map((w) => w.order)).toEqual([g.waiting()[0].id]); expect(g.device.size).toBe(0); }
+    expect(x.view(g.view())).toEqual(before); expect(g.view().me.waiting.map((w) => w.order)).toEqual([g.waiting()[0].id]);
     g.settings.set(x, second); await g.pass(PAUSE_MS);
     expect(g.waiting()).toHaveLength(1);
     expect(look()).toMatchObject({ now: before, value: second, state: 'waiting' });
@@ -131,13 +122,11 @@ describe.each(SHAPES)('each plain setting, %s shape', (kind) => {
     expect(look()).toMatchObject({ now: before, value: before, state: 'still', undo: false });
     g.settings.set(x, first); await g.pass(PAUSE_MS); await g.resolve();
     expect(look()).toMatchObject({ now: first, value: first, state: 'still' });
-    expect(g.device.get(IN_FORCE_KEY) ?? '{}').toBe('{}');
   });
 });
 
-describe.each(SHAPES)('changing a setting, %s shape', (kind) => {
-  beforeAll(() => use(kind));
-  const ready = async (o = {}) => { const g = await playing(o).start(), staff = SETTINGS.staff(idOf(g.view(), 'M17')); return { g, staff, look: () => g.settings.look(staff), base: staff.view(g.view())! }; };
+describe('changing a setting', () => {
+  const ready = async () => { const g = await game(), staff = SETTINGS.staff(idOf(g.view(), 'M17')); return { g, staff, look: () => g.settings.look(staff), base: staff.view(g.view())! }; };
   it('puts quick taps together, and sends nothing when they end where they began', async () => {
     const { g, staff, look, base } = await ready();
     for (const more of [10, 20, 30, 40, 50]) { g.settings.set(staff, base - more); await g.pass(200); }
@@ -209,13 +198,13 @@ describe.each(SHAPES)('changing a setting, %s shape', (kind) => {
     await g.resolve();
     expect(look()).toMatchObject({ now: base - 10, value: base, state: 'waiting', from: 'from next week', before: null });
   });
-  it.runIf(kind === 'new')('needs no memory of its own: the server tells both values, and what an older page kept is dropped', async () => {
-    const device = new Map([[IN_FORCE_KEY, '{"x [\\"configure\\"]":{"week":1,"value":5}}']]), { g, staff, base } = await ready({ device });
+  it('needs no memory of its own: the server tells both values, and what an older page kept is dropped', async () => {
+    const device = new Map([[OLD_KEY, '{}']]), { g, staff, base } = await ready();
     g.settings.set(staff, base - 10); await g.pass(PAUSE_MS);
-    expect(createSettings(g.store, { now: () => T - 3 * HOUR, later: () => () => {}, storage: null }).look(staff)).toMatchObject({ now: base, value: base - 10, state: 'waiting', undo: true });
-    expect(g.device.get(IN_FORCE_KEY)).toBe('{}');
+    expect(createSettings(g.store, { now: () => T - 3 * HOUR, later: () => () => {}, storage: { removeItem: (k) => void device.delete(k) } }).look(staff)).toMatchObject({ now: base, value: base - 10, state: 'waiting', undo: true });
+    expect(device.size).toBe(0);
   });
-  it.runIf(kind === 'new')('takes back the order that the server names, also when the list of orders lacks it', async () => {
+  it('takes back the order that the server names, also when the list of orders lacks it', async () => {
     const { g, staff, look, base } = await ready(), orders = g.client.orders;
     g.settings.set(staff, base - 10); await g.pass(PAUSE_MS);
     g.client.orders = async () => []; g.store.poke(); g.server.week++; g.store.poke(); await settle(); g.server.week--; g.store.poke(); await settle();
@@ -223,19 +212,12 @@ describe.each(SHAPES)('changing a setting, %s shape', (kind) => {
     g.client.orders = orders; g.settings.set(staff, base); await g.pass(PAUSE_MS);
     expect(g.server.calls.at(-1)).toBe('cancel 1');
   });
-  it.runIf(kind === 'new')('says from the answer to the order that a value was held, before the view has come', async () => {
+  it('says from the answer to the order that a value was held, before the view has come', async () => {
     const { g } = await ready(), x = SETTINGS.stockWeeks('M17'); let arrive = () => {}; const gate = new Promise<void>((done) => { arrive = done; }), me = g.client.me;
     g.client.me = async (had) => { await gate; return me(had); };
     g.settings.set(x, 500); await g.pass(PAUSE_MS);
     expect(g.store.get().fresh).toBe(false); expect(g.settings.look(x)).toMatchObject({ value: limitsOf('stockWeeks').most, capped: true, state: 'waiting' });
     arrive(); await settle(); expect(g.settings.look(x)).toMatchObject({ value: limitsOf('stockWeeks').most, capped: true });
-  });
-  it.runIf(kind === 'old')('remembers on this device what is in force, as the view has only what waits', async () => {
-    const { g, staff, base } = await ready();
-    g.settings.set(staff, base - 10); await g.pass(PAUSE_MS);
-    const again = createSettings(g.store, { now: () => T - 3 * HOUR, later: () => () => {}, storage: { getItem: (k) => g.device.get(k) ?? null, setItem: () => {} } }), elsewhere = createSettings(g.store, { now: () => T - 3 * HOUR, later: () => () => {}, storage: null });
-    expect(again.look(staff)).toMatchObject({ now: base, value: base - 10 });
-    expect(elsewhere.look(staff)).toMatchObject({ now: undefined, value: base - 10, state: 'waiting', undo: true });
   });
   it('still knows what is in force when two settings are changed together and the server is slow', async () => {
     const g = await game(), id = idOf(g.view(), 'M17'), a = SETTINGS.stance(id), b = SETTINGS.upkeep(id), before = b.view(g.view());
@@ -277,21 +259,19 @@ describe.each(SHAPES)('changing a setting, %s shape', (kind) => {
   });
 });
 
-describe('the prices that wait in the settings themselves', () => {
-  const OLD = ['pendingAskOffset', 'pendingAskPrice', 'pendingCityOffset', 'pendingRetail'] as const, late = { pendingAskOffset: 0.11, pendingAskPrice: 7700, pendingCityOffset: { 0: 0.12 }, pendingRetail: { shelfMarkup: 0.9, direct: false, directMarkup: 0.8 } };
+describe('what waits', () => {
   const priced = [SETTINGS.ask('M17'), SETTINGS.askFixed('M17'), SETTINGS.askInCity('M17', 0), SETTINGS.shelf('M17'), SETTINGS.direct('M17'), SETTINGS.directMarkup('M17')] as Setting<any>[];
-  const change = (v: PlayerView, how: (p: Record<string, unknown>) => void): PlayerView => { const x = sent(v); how(x.me.products.M17.settings as unknown as Record<string, unknown>); return x; };
-  it('are read only from a server without me.waiting, so that they may go', async () => {
-    use('new'); const v = (await game()).view(), is = priced.map((x) => x.now!(v)), look = (w: PlayerView) => priced.map((x) => chosen(w, x));
-    expect(look(v)).toEqual(is);
-    expect(look(change(v, (p) => { for (const k of OLD) delete p[k]; }))).toEqual(is);
-    const with_ = change(v, (p) => { Object.assign(p, late); }); expect(look(with_)).toEqual(is);
-    delete (with_.me as { waiting?: unknown }).waiting; expect(look(with_)).toEqual([0.11, 7700, 0.12, { markup: 0.9, price: null }, false, 0.8]);
+  it('is read from me.waiting alone, so that the fields of a price that waits may go', async () => {
+    const v = (await game()).view(), is = priced.map((x) => x.view(v)), with_ = (more: object): PlayerView => { const x = sent(v), p = x.me.products.M17.settings as unknown as Record<string, unknown>; for (const k of Object.keys(p)) if (k.startsWith('pending')) delete p[k]; Object.assign(p, more); return x; };
+    expect(priced.map((x) => chosen(v, x))).toEqual(is);
+    for (const w of [with_({}), with_({ pendingAskOffset: 0.11, pendingAskPrice: 7700, pendingCityOffset: { 0: 0.12 }, pendingRetail: { shelfMarkup: 0.9, direct: false, directMarkup: 0.8 } })]) {
+      expect(priced.map((x) => chosen(w, x))).toEqual(is);
+      expect(renderToStaticMarkup(createElement(Ops, { v: w, start: 'PRICES' }))).toBe(renderToStaticMarkup(createElement(Ops, { v, start: 'PRICES' })));
+    }
   });
 });
 
 describe('settings changed by a button or a window of their own', () => {
-  beforeAll(() => use('new'));
   /** The view with one order waiting, as the new server gives it. */
   const waits = (v: PlayerView, name: string, of: Args, values: Args): PlayerView => ({ ...v, me: { ...v.me, waiting: [{ order: 9, week: v.tick + 1, name, key: 'k', of, values } as unknown as PlayerView['me']['waiting'][number]] } });
   const shown = (page: ReactNode): string => renderToStaticMarkup(page).replaceAll('&#x27;', "'").replace(/<[^>]*>/g, '|');
@@ -311,15 +291,16 @@ describe('settings changed by a button or a window of their own', () => {
     expect(land(false)).toContain('by a company, not surveyed'); expect(land(true)).not.toContain('by a company, not surveyed');
   });
   it('know from the catalog what has a quality, and without it that power has none', () => {
-    for (const x of SHAPES) { use(x); expect([graded('E3'), graded('M17')]).toEqual([false, true]); }
-    const c = sent(catalogOf(E.worldOf(E.newGame(1))) as Catalog); for (const p of c.products) delete (p as { graded?: boolean }).graded; setCatalog(c);
-    expect([graded('E3'), graded('M17')]).toEqual([false, true]); use('new');
+    expect([graded('E3'), graded('M17')]).toEqual([false, true]);
+    const c = catalog(); for (const p of c.products) delete (p as { graded?: boolean }).graded; setCatalog(c);
+    expect([graded('E3'), graded('M17')]).toEqual([false, true]); setCatalog(catalog());
   });
 });
 
 describe('what goes with it', () => {
   it('steps from one round number to the next, inside the limits it knows', () => {
     expect([stepped(0.07, true, 0.01), stepped(0.05, false, 0.05), stepped(95, true, 10, 0, 100), stepped(100, true, 10, 0, 100), stepped(47, false, 5), stepped(0.3, true, 0.05)]).toEqual([0.08, 0, 100, 100, 45, 0.35]);
+    expect([moved(5033, true, 50), moved(5033, false, 50), moved(30, false, 50, 1), moved(99, true, 50, 1, 100)]).toEqual([5083, 4983, 1, 100]);
     expect(same({ on: true, minPrice: 1 }, { on: true, minPrice: 1 })).toBe(true); expect(same(0.1 + 0.2, 0.3)).toBe(true); expect(same(null, undefined)).toBe(false);
   });
   it('words the week', () => { expect([fromWeek(4, 4), fromWeek(5, 4), fromWeek(6, 4)]).toEqual(['from next week', 'from the week after', 'from week 6']); });
@@ -332,8 +313,7 @@ describe('what goes with it', () => {
   it('does not call a replaced order refused', () => { expect(resultText({ status: 'replaced', week: 3, reason: null } as Order)).toBe('A later order took its place'); });
 });
 
-describe.each(SHAPES)('the controls, %s shape', (kind) => {
-  beforeAll(() => use(kind));
+describe('the controls', () => {
   const draw = (g: Awaited<ReturnType<typeof game>>, x: ReactNode): string => renderToStaticMarkup(createElement(Changing, { value: g.settings }, x)).replaceAll('&#x27;', "'");
   const text = (html: string): string => html.replace(/<[^>]*>/g, '');
   it('draw every screen with settings, with a name on each control', async () => {
@@ -362,11 +342,25 @@ describe.each(SHAPES)('the controls, %s shape', (kind) => {
     g.settings.set(SETTINGS.autoCredit(), 3000_00); await g.pass(PAUSE_MS); expect(auto()).toContain('At most');
   });
   it('stop at the limits of the catalog', async () => {
-    const g = await game(), v = g.view(), most = limitsOf('stockWeeks').most, x = SETTINGS.stockWeeks('M17'), raise = (html: string): string => /<button[^>]*aria-label="Raise: Unsold [^"]*"[^>]*>/.exec(html)![0];
-    expect(most === undefined).toBe(kind === 'old');
-    const site = idOf(v, 'M17'), page = () => draw(g, createElement(Ops, { v: g.view(), site, chosen: 'out' }));
-    g.settings.set(x, most ?? 7); await g.pass(PAUSE_MS);
-    expect(raise(page()).includes('disabled')).toBe(kind === 'new');
+    const g = await game(), v = g.view(), x = SETTINGS.stockWeeks('M17'), raise = (html: string): string => /<button[^>]*aria-label="Raise: Unsold [^"]*"[^>]*>/.exec(html)![0], page = () => draw(g, createElement(Ops, { v: g.view(), site: idOf(v, 'M17'), chosen: 'out' }));
+    expect(raise(page())).not.toContain('disabled');
+    g.settings.set(x, limitsOf('stockWeeks').most!); await g.pass(PAUSE_MS);
+    expect(raise(page())).toContain('disabled');
+  });
+  it('take every step from the catalog: a fixed one, or a part of what the product is compared with', async () => {
+    const v = (await game()).view(), at = (id: string) => v.market.products[id as 'M17'].reference, step = (x: Setting<any>, value: number | null = null, range?: 'unitPrice' | 'shelfMarkup') => stepOf(v, x, value, range), plant = idOf(v, 'M17'), farm = idOf(v, 'F1'), input = inputOf(v, 'M17'), machine = v.me.facilities.find((f) => f.id === plant)!.machines!.product;
+    expect([step(SETTINGS.staff(plant)), step(SETTINGS.software(plant)), step(SETTINGS.upkeep(plant)), step(SETTINGS.soil(farm)), step(SETTINGS.soilSpend(farm)), step(SETTINGS.machines(plant)), step(SETTINGS.replaceBelow(plant)), step(SETTINGS.machineQuality(plant)), step(SETTINGS.parWeeks('M17')), step(SETTINGS.stockWeeks('M17')), step(SETTINGS.marketing('M17')), step(SETTINGS.autoCredit()), step(SETTINGS.ask('M17')), step(SETTINGS.askInCity('M17', 0)), step(SETTINGS.directMarkup('M17')), step(SETTINGS.shelf('M17'), 0.3, 'shelfMarkup')])
+      .toEqual([10, 10, 0.05, 0.05, 100_00, 1, 5, 5, 1, 1, 250_00, 1000_00, 0.01, 0.01, 0.01, 0.01]);
+    expect([step(SETTINGS.askFixed('M17')), step(SETTINGS.maxPrice('M17', input)), step(SETTINGS.machinePrice(plant)), step(SETTINGS.peaker(idOf(v, 'E3'))), step(SETTINGS.shelf('M17'), 9100, 'unitPrice')]).toEqual([[at('M17'), 0.01], [at(input), 0.02], [at(machine), 0.02], [at('E3'), 0.02], [9100, 0.02]].map(([x, share]) => Math.max(1, Math.round(x * share))));
+    const c = catalog(); c.rules.settings.staff.step = 7; c.rules.settings.staff.most = 133; setCatalog(c);
+    expect([step(SETTINGS.staff(plant)), limitsOf('staff').most]).toEqual([7, 133]);
+    setCatalog(null); expect([step(SETTINGS.staff(plant)), step(SETTINGS.askFixed('M17')), limitsOf('staff').most]).toEqual([undefined, undefined, undefined]);
+    setCatalog(catalog());
+  });
+  it('are off where no catalog tells the step', async () => {
+    const g = await game(); setCatalog(null);
+    const html = draw(g, createElement(Ops, { v: g.view(), site: idOf(g.view(), 'M17') }));
+    expect(/<button[^>]*aria-label="Raise: Employees"[^>]*>/.exec(html)![0]).toContain('disabled'); setCatalog(catalog());
   });
   it('are off with one line that says why', async () => {
     const g = await game(); g.server.status = 'held'; g.store.poke(); await settle();

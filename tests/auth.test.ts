@@ -16,7 +16,7 @@ import { createApp } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
 import { readConfig } from '../src/server/http/config.ts';
-import { emailFrom, logEmail, maskEmail } from '../src/server/http/email.ts';
+import { logEmail, maskEmail } from '../src/server/http/email.ts';
 import type { Email, SendEmail } from '../src/server/http/email.ts';
 import { betterAuthOptions, CODE_ATTEMPTS, normalEmail, SIGN_IN_LIMITS } from '../src/server/http/signIn.ts';
 
@@ -267,6 +267,36 @@ describe('asking for a code', () => {
     expect(faults.map(String)).toEqual([expect.stringContaining('mailbox unavailable')]);
     expect(faults.map((e) => `${(e as Error).stack} ${JSON.stringify(e)}`).join()).not.toContain(ANN);
   });
+
+  it('does not count a code that could not be sent, and that code does not work', async () => {
+    const lost: Email[] = [], down = make((m) => { lost.push(m); return Promise.reject(new Error('down')); });
+    for (let i = 0; i < SIGN_IN_LIMITS.emailDay[0] + 1; i++) {
+      const r = await askCode(ANN, { of: down });
+      expect([r.status, r.body.error.message]).toEqual([500, 'The email could not be sent. Try again in a moment']);
+    }
+    expect(code(await enter(ANN, /\b\d{6}\b/.exec(lost.at(-1)!.text)![0]))).toEqual([400, 'wrong_code']);
+    // All the codes the address may have are still there, and no more.
+    for (let i = 0; i < SIGN_IN_LIMITS.emailHour[0]; i++) expect((await askCode(ANN)).status).toBe(200);
+    expect(code(await askCode(ANN))).toEqual([429, 'too_many_requests']);
+    expect((await enter(ANN, lastCode())).status).toBe(200);
+  });
+
+  it('keeps a newer code when an older one turns out not to have been sent', async () => {
+    let fails = (): void => {}, begun = (): void => {};
+    const sending = new Promise<void>((r) => { begun = r; }), slow = make(() => new Promise((_, no) => { fails = () => no(new Error('down')); begun(); }));
+    const first = askCode(ANN, { of: slow });
+    await sending;
+    expect((await askCode(ANN)).status).toBe(200);
+    fails();
+    expect((await first).status).toBe(500);
+    expect((await enter(ANN, lastCode())).status).toBe(200);
+  });
+
+  it('still counts for the network address when the email could not be sent', async () => {
+    const down = make(() => Promise.reject(new Error('down')));
+    for (let i = 0; i < SIGN_IN_LIMITS.addressCodes[0]; i++) expect((await askCode(ANN, { of: down })).status).toBe(500);
+    expect(code(await askCode(ANN, { of: down }))).toEqual([429, 'too_many_requests']);
+  });
 });
 
 describe('signing out', () => {
@@ -348,7 +378,7 @@ describe('the server in production', () => {
   it('does not start without a way to send emails', () => {
     expect(() => signInFrom(PROD)).toThrow(/EMAIL_API_KEY/);
     expect(() => signInFrom({ ...PROD, EMAIL_API_KEY: 'k' })).toThrow(/EMAIL_FROM/);
-    expect(() => emailFrom({ ...PROD, EMAIL_API_KEY: 'hush', EMAIL_FROM: 'game@example.com' })).toThrow(/^(?!.*hush).*no email provider/);
+    expect(signInFrom({ ...PROD, EMAIL_API_KEY: 'k', EMAIL_FROM: 'game@example.com' }).development).toBe(false);
   });
   it('listens where it is told, but never with development sign-in', () => {
     expect(readConfig({ ...PROD, DATABASE_URL: 'x', HOST: '0.0.0.0', TRUSTED_PROXIES: '1' })).toMatchObject({ host: '0.0.0.0', trustedProxies: 1 });

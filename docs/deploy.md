@@ -4,13 +4,13 @@ How to run the server on Google Cloud: a Cloud Run service for the HTTP server, 
 PostgreSQL. **Nothing of this has been set up or tried in the cloud yet.** The image was built and run with Docker on one machine, against a
 PostgreSQL 16 there. Words in `<angle brackets>` are placeholders. This repository is public: real names, addresses and keys never go in it.
 
-- [Not built yet](#not-built-yet) · [The image](#the-image) · [Settings](#settings) · [Database](#database)
+- [Not built yet](#not-built-yet) · [The image](#the-image) · [Settings](#settings) · [Sending email](#sending-email) · [Database](#database)
 - [First start](#first-start) · [Service](#the-service) · [Tick job](#the-tick-job) · [Operator](#operators-commands) · [Load test](#load-test) · [Known limits](#known-limits)
 
 ## Not built yet
 
-- **Sending email.** `src/server/http/email.ts` is a stub. With `NODE_ENV=production`, which the image sets, the server **refuses to start** and says so. A provider
-  has to be chosen and written in there first. The tick job, the migrations and the operator's commands do not need it.
+- **The account for sending email.** The code is there (Resend), but there is no account, domain or key yet, and no email has really been sent. Until the settings are there, the server
+  **refuses to start** with `NODE_ENV=production`, which the image sets. See [Sending email](#sending-email). The tick job, the migrations and the operator's commands do not need it.
 - **Hosting the page** (`npm run build:live` makes one file) at `<game address>`. The image holds the server only.
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
@@ -50,7 +50,8 @@ Environment variables. `.env.example` explains each. Keep the secrets in Secret 
 | `TRUSTED_PROXIES` | 1; 2 behind a load balancer of your own | | | |
 | `AUTH_SECRET` | yes: `openssl rand -base64 32` | | | **yes** |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or neither | | | the second: **yes** |
-| `EMAIL_API_KEY`, `EMAIL_FROM` | yes, once there is a provider | | | the first: **yes** |
+| `EMAIL_API_KEY`, `EMAIL_FROM` | both, see [Sending email](#sending-email) | | | the first: **yes** |
+| `EMAIL_PROVIDER` (`resend`) | if not Resend | | | |
 | `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | choose before launch, see `.env.example` | | | |
 | `SNAPSHOT_DIR` | | `/tmp/snapshots` in the image | | |
 
@@ -63,6 +64,28 @@ postgres://<user>:<password>@/<database>?host=/cloudsql/<project>:<region>:<inst
 ```
 
 Special characters in the password have to be percent-encoded. A Postgres with a socket was tried in this form; Cloud SQL itself was not.
+
+## Sending email
+
+Sign-in codes go out through [Resend](https://resend.com).
+
+1. Make an account at Resend, under an address that belongs to the game and not to a person.
+2. Under Domains, add `<sending domain>`. Resend advises a subdomain, such as `mail.<your domain>`. Leave the tracking of opens and clicks off.
+3. Copy the DNS records it shows to wherever the domain's DNS is kept, exactly as they are. They are for SPF and DKIM: TXT and MX or CNAME. Switch off proxying for a CNAME. Resend usually confirms the domain
+   within 15 minutes, and it can take 72 hours. Then add a DMARC record too, which helps against emails landing in spam.
+4. Under API keys, make a key that may only send (`sending_access`), for that domain only. Resend does not show it again.
+5. Put the key in Secret Manager as `<email key secret>` and give it to the service as `EMAIL_API_KEY`. Set `EMAIL_FROM` to an address on `<sending domain>`, alone or with a name as in `Game <game@example.com>`. Players see it.
+6. Start the service and ask for a code with an address of your own.
+
+| | |
+| --- | --- |
+| The server does not start | A setting is missing, `EMAIL_FROM` is no address, or `EMAIL_PROVIDER` is unknown. The log says which. The key and the domain themselves are only tried when the first code is sent |
+| An email cannot be sent | The player is told to try again, and the code does not count toward their limit. The log has `The email was not sent` with Resend's status: 401 is a wrong key, 403 often a domain that is not confirmed, 429 too many a second or the plan's quota |
+| Time | 10 seconds at most, with one more try after a fault of the network or of Resend (5xx). Resend sends one email at most for both |
+
+**Switching the email sender.** Write one function of the type `EmailSender` in `src/server/http/email.ts`, next to `resendSender`, and name it in `PROVIDERS` there. Confirm
+the domain with the new service, whose DNS records can stand beside the old ones (an SPF record on the same name has to be merged into one). Then set `EMAIL_PROVIDER`, `EMAIL_API_KEY` and,
+if it changes, `EMAIL_FROM`, and start a new version of the service. Accounts and sessions are not touched. Keep the old account until the new one has sent a code.
 
 ## Database
 

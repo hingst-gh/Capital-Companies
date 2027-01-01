@@ -609,7 +609,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
-- [ ] An email provider, without which the server does not start in production
+- [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
 - [ ] Before 300 players are on at once: cheaper copies of the world (`trialWorld`, `trial`), which are still most of the server's work, and trades that do not read and write the whole world (known limits in `docs/deploy.md`)
 - [ ] Put it in the cloud
 

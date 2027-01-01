@@ -8,7 +8,7 @@ import { createAuthEndpoint, isAPIError } from 'better-auth/api';
 import { bearer, emailOTP } from 'better-auth/plugins';
 import { createAccount } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
-import { countAttempt, sweepSignIn } from '../../db/signIn.ts';
+import { countAttempt, sweepSignIn, uncountAttempt } from '../../db/signIn.ts';
 import type { SendEmail } from './email.ts';
 import { ApiError } from './errors.ts';
 import type { GoogleSignIn } from './google.ts';
@@ -37,7 +37,7 @@ export const SIGN_IN_LIMITS = {
 export type Method = 'email' | 'google' | 'passkey';
 export interface Session { /** For a program that keeps no cookies: sent as `Authorization: Bearer`. */ token: string; /** The `Set-Cookie` lines for a browser. */ cookies: string[] }
 export interface EmailSignIn {
-  /** Sends a code. What happens is the same whether or not the address has an account. */
+  /** Sends a code. What happens is the same whether or not the address has an account. An `ApiError` with the fault as its `cause` when the email could not be sent. */
   requestCode(email: string, address: string, now: Date): Promise<void>;
   /** Turns a code into a session. The first time, it makes the account too. */
   verify(email: string, code: string, remember: boolean, address: string, now: Date): Promise<Session>;
@@ -140,6 +140,13 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
     const row = await (await auth.$context).internalAdapter.findVerificationValue(`sign-in-otp-${email}`);
     return !!row && row.expiresAt > now && Number(row.value.slice(row.value.lastIndexOf(':') + 1)) >= CODE_ATTEMPTS;
   };
+  /** As if the code had never been asked for: it does not work, and does not count for its email address. For the network address it still counts. */
+  const takeBack = async (email: string, code: string, now: Date): Promise<void> => {
+    const row = await (await auth.$context).internalAdapter.findVerificationValue(`sign-in-otp-${email}`);
+    // Another one may have been asked for in the meantime, and that one stays.
+    if (row?.value.startsWith(`${keyed(o.secret, `code:${code}`)}:`)) await db.query('delete from auth."verification" where "id" = $1', [row.id]);
+    for (const rule of ['emailHour', 'emailDay']) await uncountAttempt(db, keyed(o.secret, `${rule}:${email}`), now);
+  };
   const usedUp = (): ApiError => new ApiError('code_used_up', 'This code has been tried too often. Ask for a new one');
 
   return {
@@ -150,10 +157,16 @@ export function emailSignIn(db: Db, o: { secret: string; origin: string; cookieD
       await limit('emailDay', email, now);
       await sweepSignIn(db, now);
       const code = await auth.api.createVerificationOTP({ body: { email, type: 'sign-in' } });
-      await o.sendEmail({
+      const message = {
         to: email, subject: 'Your Operating Capital sign-in code',
         text: `Your code is ${code}\n\nIt works once, for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email. Never give the code to anyone.`,
-      });
+      };
+      try { await discreet(() => o.sendEmail(message)); } catch (fault) {
+        await takeBack(email, code, now);
+        const e = new ApiError('internal', 'The email could not be sent. Try again in a moment');
+        e.cause = fault;
+        throw e;
+      }
     }),
     verify: (email, code, remember, address, now) => discreet(async () => {
       await limit('addressTries', address, now);

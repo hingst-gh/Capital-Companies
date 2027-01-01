@@ -10,6 +10,10 @@ export async function countAttempt(q: Queryable, key: string, max: number, windo
      returning n, until`, [key, new Date(+now + windowMs), now, max]);
   return r.n > max ? Math.max(1, Math.ceil((+r.until - +now) / 1000)) : 0;
 }
+/** Takes one try back, for something that came to nothing. */
+export async function uncountAttempt(q: Queryable, key: string, now: Date): Promise<void> {
+  await q.query('update auth.attempts set n = greatest(n - 1, 0) where key = $1 and until > $2', [key, now]);
+}
 /** Throws away what has run out, a little at a time: counts, codes, sessions and what was begun and never finished. */
 export async function sweepSignIn(q: Queryable, now: Date): Promise<void> {
   for (const [table, id, until] of [['attempts', 'key', 'until'], ['"verification"', '"id"', '"expiresAt"'], ['"session"', '"id"', '"expiresAt"'], ['pending', 'key', 'until']]) {

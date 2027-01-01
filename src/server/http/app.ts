@@ -123,8 +123,8 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     return c.json({ error: { code: e.code, message: e.message, ...e.more } }, STATUS[e.code]);
   };
   app.onError((e, c) => {
+    if (!(e instanceof ApiError) || e.cause !== undefined) log(`${c.req.method} ${c.req.path}`, e instanceof ApiError ? e.cause : e);
     if (e instanceof ApiError) return fail(c, e);
-    log(`${c.req.method} ${c.req.path}`, e);
     return fail(c, new ApiError('internal', 'Something went wrong. Try again in a moment'));
   });
   app.notFound((c) => fail(c, new ApiError('not_found', 'There is nothing here')));

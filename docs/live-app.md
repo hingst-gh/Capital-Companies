@@ -193,7 +193,7 @@ answers, each `https://` and a host without a path. On the server they are `ALLO
 - The redirect URI and the JavaScript origin at Google use the main domain, never the one that forwards.
 - `<app address>` and `<api address>` have to be on the same domain, such as two hosts of it. Otherwise browsers do not send the sign-in cookie.
 
-**Emails.** They come from the address in `EMAIL_FROM`, which has to be on a domain the email provider has confirmed.
+**Emails.** They come from the address in `EMAIL_FROM`, which has to be on a domain the email provider has confirmed. `docs/deploy.md` says how to set that up.
 
 ## Settings of the build
 

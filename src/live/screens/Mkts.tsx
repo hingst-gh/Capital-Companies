@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn } from '../catalog.ts';
 import type { Client } from '../client.ts';
-import { clean, money, one, pct, price, short, timeLeft } from '../format.ts';
+import { clean, money, one, pct, price, short } from '../format.ts';
 import { Kv, Row, Screen, SubNav, Table, Title, goods, lastClose, many, monthYear, partText, sum, unitPrice, usd } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
 import type { City, PlayerView } from '../types.ts';
@@ -58,7 +58,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
   );
 }
 function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
-  const p = v.market.products[id], toHomes = p.shelfPrice !== null, { made, weeks } = p.computerMakers, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', '), wait = rules()?.selling.newcomerWeeks;
+  const p = v.market.products[id], toHomes = p.shelfPrice !== null, { made } = p.computerMakers, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
@@ -68,7 +68,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}
-      {rivals && !made && <Kv label="Rivals">{weeks === null ? `None yet${wait === undefined ? '' : ` · one enters about ${timeLeft(wait)} after the first sale`}` : `None yet · one enters in about ${weeks} wk`}</Kv>}
+      {rivals && !made && <Kv label="Rivals">None yet</Kv>}
       <Kv label="Made in">{buildingName(id)}</Kv>
       {entry && <><Kv label="Made from">{names(entry.inputs.map((i) => i.product)) || 'no inputs'}</Kv><Kv label="Used in">{names(usedIn(id)) || 'end customers'}</Kv></>}
     </Panel>

@@ -50,7 +50,7 @@ const rules = () => ({
     buildWeeks: K.buildTicks, saleShare: K.divestRecovery, automationMaxLevel: K.automationMaxLevel, automationHoursCut: K.automationHoursCut, featureWeeks: FEATURE_RULES.buildTicks, featureSlotsMax: FEATURE_RULES.slotsMax,
     standardQuality: K.marketQuality, machineWarnQuality: K.machineWarnQ, searchWeeks: K.prospectTicks, autoSearchAt: K.autoProspectAt, depositTail: K.reserveTailShare, peakerExtra: K.peakerExtra, peakerFuel: K.peakerFuelMult,
   },
-  selling: { stockWeeks: K.finishedStockWeeks, directMarkup: K.directMarkupDefault, directHandling: K.directHandlingShare, parcelFeePerM3: K.parcelFeePerM3Cents, parcelHoursPerM3: K.parcelHoursPerM3, marketingFadeAWeek: K.brandDecay, newcomerWeeks: K.aiEntryDelayTicks },
+  selling: { stockWeeks: K.finishedStockWeeks, directMarkup: K.directMarkupDefault, directHandling: K.directHandlingShare, parcelFeePerM3: K.parcelFeePerM3Cents, parcelHoursPerM3: K.parcelHoursPerM3, marketingFadeAWeek: K.brandDecay },
   land: {
     buy: LAND.allowBuy, rent: LAND.allowRent, useIt: LAND.useIt, idleWeeks: LAND.idleWeeks, idleTaxAWeek: LAND.holdingTax, idleRefund: LAND.idleRefund, listWeeks: LAND.listWeeks, saleFee: LAND.sellFee,
     rentYield: LAND.rentYield, rentRiseAWeek: LAND.rentRiseCap, ownShareSurcharge: LAND.ownShareSurcharge, cityUse: LAND.cityUse, bigFind: [...LAND.bigFind],

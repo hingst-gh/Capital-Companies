@@ -73,7 +73,7 @@ describe('the figure screens', () => {
     Object.assign(m, { cashLastWeek: null, returnOnCapital: null, tax: { accrued: null, due: null, graceWeeksLeft: 0, loan: null, loanWeeksLeft: 0 }, creditLimit: null });
     for (const p of ['month', 'quarter', 'year'] as const) m.statements[p] = { current: null, prior: null, yearAgo: null };
     for (const c of v.cities) Object.assign(c, { economy: null, climate: null });
-    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false, weeks: null }, lastMonth: null });
+    for (const p of Object.values(v.market.products)) Object.assign(p, { price: null, history: [null, null], cityPrices: null, volume: null, shelfPrice: null, computerMakers: { made: false }, lastMonth: null });
     for (const x of Object.values(v.market.finds)) Object.assign(x, { size: null, grade: null });
     v.freight = { ...v.freight, lastWeek: null, index: null, publicPrice: null } as unknown as PlayerView['freight'];
     v.companies.forEach((c, n) => Object.assign(c, n % 3 === 0 ? { name: null, rating: null, industry: null, mainCity: null, ageWeeks: null, marketShare: null, unitShare: null, summary: null }

@@ -106,11 +106,8 @@ export function companyStatements(w: World, asker: GameState, companyId: string)
 export type StatementsRefusal = NonNullable<ReturnType<typeof companyStatements>['code']>;
 
 // --- markets --------------------------------------------------------------------------------
-/** Weeks until a computer-run company starts to make what none makes yet; null when one does, or before anyone has sold it. */
-function rivalIn(w: World, id: ProductId): { made: boolean; weeks: number | null } {
-  const made = E.computersOf(w).some((c) => c.facilities.some((f) => f.recipe === id)), first = w.firstSale?.[id];
-  return { made, weeks: made || first === undefined || !E.hasComputers(w) ? null : Math.max(0, K.aiEntryDelayTicks - (w.tick - first)) };
-}
+/** Whether a computer-run company makes this today. When one will start to is on no statement, so nobody is told: see `rules.ts`. */
+const computersMake = (w: World, id: ProductId): boolean => E.computersOf(w).some((c) => c.facilities.some((f) => f.recipe === id));
 export function marketView(w: World) {
   const s = host(w), sellers = E.companiesOf(w);
   return {
@@ -123,7 +120,7 @@ export function marketView(w: World) {
       volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),
       lastMonth: allowed('marketShare', false) ? soldOf(w, id) : null,
-      computerMakers: rivalIn(w, id),
+      computerMakers: { made: computersMake(w, id) },
       sellers: isConsumerProduct(id) ? sellers.filter((c) => (c.flows[id]?.sold ?? 0) > 0 && allowed('householdPrice', E.isPublic(c))).map((c) => ({ ...refTo(c), price: num(c.flows[id]!.avgPrice) })) : [],
     }])),
   };

@@ -1,12 +1,15 @@
 /** What a player may see of a world, and above all what they may not. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
+import { K } from '../src/data/constants.ts';
+import { ALL_PRODUCT_IDS } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { applyOrder, ORDER_TYPES } from '../src/server/orders/registry.ts';
 import type { Args } from '../src/server/orders/registry.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../src/server/previews.ts';
 import type { PreviewArgs, PreviewResults } from '../src/server/previews.ts';
+import { catalogOf } from '../src/server/catalog.ts';
 import { companyStatements, companyView, meView, playerView, publicView } from '../src/server/views/index.ts';
 import { byProduct, pick } from '../src/server/views/plain.ts';
 import { OTHER_BOOKS } from '../src/server/views/rules.ts';
@@ -343,6 +346,28 @@ describe('what is private about another company', () => {
           expectClean(r);
         }
       }
+    });
+    it('nor is when a computer-run company will start to make something, in any view, catalog or preview', () => {
+      /** Everything a player can be told of a world, with the rule for new makers and the first sales it counts from set to something else. */
+      const told = (s: GameState, delay: number, first: number | null): string => {
+        const tuning = K as unknown as Record<string, number>, was = tuning.aiEntryDelayTicks, w = E.worldOf(s);
+        try {
+          tuning.aiEntryDelayTicks = delay;
+          w.firstSale = first === null ? undefined : Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, first]));
+          return text([playerView(s), publicView(w), catalogOf(w), opened(s, s.rivals![0]), Object.entries(ASK).map(([name, ask]) => ask(s as never).map((a) => runPreview(PREVIEWS[name], E.cloneWorld(s), a as Args)))]);
+        } finally { tuning.aiEntryDelayTicks = was; }
+      };
+      const small = fresh({ args: () => [] }), big = world();
+      for (const s of [small, big]) {
+        // The big world has computer-run companies, the small one everything to ask about.
+        if (s === big) { s.plots = structuredClone(small.plots); s.surveys = []; }
+        const base = told(s, K.aiEntryDelayTicks, null);
+        for (const [delay, first] of [[K.aiEntryDelayTicks, s.tick - 1], [K.aiEntryDelayTicks, s.tick - 90], [Number(MARK), s.tick - 1], [1, 0]] as const) expect(told(s, delay, first) === base).toBe(true);
+        expect(base).not.toMatch(/newcomer|countdown|entersIn|entry(Delay|Weeks|In)|rivalIn/i);
+        expect(Object.values(playerView(s).market.products).every((p) => text(Object.keys(p.computerMakers)) === '["made"]')).toBe(true);
+      }
+      expect(big.rivals!.some((c) => c.ai)).toBe(true);
+      expect(Object.values(catalogOf(E.worldOf(small)).rules).flatMap((r) => Object.values(r))).not.toContain(K.aiEntryDelayTicks);
     });
     it('nor does a takeover, in its preview or as an order, tell what comes with the company', () => {
       const s = fresh({ args: () => [] }), other = s.rivals![0], x = listing(other), half = Math.floor(x.shares / 2), from = half - x.held.personal;

@@ -155,7 +155,7 @@ export const SYSTEM_CASES: Record<string, Order> = {
   wakeCompany: { args: (s) => [E.humansOf(s).at(-1)!.id], prepare: (s) => { const c = E.joinWorld(s, { name: 'Gone Fishing' }); if (typeof c !== 'string') E.freezeCompany(s, c.companyId); } },
 };
 /** Exports with the shape of an order that only other engine code calls, or that only answer a question. */
-export const NOT_ORDERS = [
+export const NOT_ORDERS = ['absenceOff', 
   'companyNameRefusal', 'humanNameRefusal', 'landError', 'takeoverRefusal', 'dividendRefusal', 'bidRefusal', 'bondOrderRefusal', 'offerRefusal', 'askRefusal', 'surveyBlock',
   'buyFromCompany', // the sale itself, between two companies the engine has looked up; a player names the offer in `buyOffer`
   'injectForShares', 'payDividendProRata', // steps of `inject` and `payDividend`, which check the amount

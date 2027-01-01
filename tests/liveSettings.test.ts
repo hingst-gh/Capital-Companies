@@ -215,7 +215,7 @@ describe('changing a setting', () => {
       expect([look().value, g.server.calls]).toEqual([base, []]);
     }
     const h = await ready(); h.g.server.world.frozen = true; h.g.server.week++; h.g.store.poke(); await settle();
-    expect(h.g.settings.blocked()).toMatch(/stands still because you were away\. It goes on with week \d+/);
+    expect(h.g.settings.blocked()).toMatch(/stands still because you were away\. Rejoin the world/);
   });
   it('forgets what was not sent when somebody else signs in', async () => {
     const { g, staff, base } = await ready();

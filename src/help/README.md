@@ -7,15 +7,18 @@ Two things, which share a panel and the boxes:
 - **The tour** (`pages/welcome.ts`) is the tutorial. It follows the round a player makes on each visit, explains every sub-tab, and draws an example
   where the player has nothing yet.
 
-Both only explain: while help is on, no tap reaches the game.
+Both only explain: while help is on, no tap reaches the game but those on the tabs, which only show another page.
 
-Both apps use this folder. It may import React and itself, nothing else. The code is in `HelpLayer.tsx` (what is drawn), `find.ts` (which page is open,
-where a step is, and the way to another page), `guard.ts` (stops the taps), `walk.ts` (the order), `examples.tsx` (what the tour draws) and `state.ts` (on or off, and the offer of the tour). Where the panel stands is
+Both apps use this folder: the sandbox (`src/app`) and the live app (`src/live`). It may import React and itself, nothing else. The code is in `HelpLayer.tsx` (what is drawn), `find.ts` (which page is open,
+where a step is, and the way to another page), `guard.ts` (stops the taps), `walk.ts` (the order), `examples.tsx` (what the tour draws), `types.ts` (the shape of a page and a step)
+and `state.ts` (on or off, and the offer of the tour). Where the panel stands is
 decided in `help.css` alone. Writing texts needs `pages/` only.
 
 ## Writing a page
 
-Each page is a `HelpPage` in `pages/`. `brief.ts` is the pattern. The keys, titles and introductions are all there; fill in `steps`.
+Each page is a `HelpPage` in `pages/`, and `brief.ts` is the pattern. The texts are in `brief.ts`, `ops.ts`, `mkts.ts`, `fin.ts`, `me.ts`, `other.ts` (pages and windows
+over a tab), `money.ts` (the steps of the windows about money), `desk.ts` (what only the live app's wide layout has) and `welcome.ts` (the tour). `index.ts` puts them together.
+All pages are written. A page without `steps` has an introduction only, as some small windows do.
 
 ```ts
 { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'],
@@ -48,7 +51,9 @@ Each page is a `HelpPage` in `pages/`. `brief.ts` is the pattern. The keys, titl
 - Write "tap". On a wide screen the live app shows it as "click".
 - Look the facts up in the code before writing them. The two apps differ in places: a list may open something in one and only be read in the other.
 
-`tests/help.test.ts` checks digits, dashes, empty texts and doubled keys and ids.
+`tests/help.test.ts` checks digits, dashes, empty texts and doubled keys and ids. It also checks that every sub-tab has a page and a step in the tour, that the examples hold what
+the tour points at, that the folder imports only React and itself, and that no tap gets through to the game. `tests/helpDom.ts` is the small stand-in for a browser page that it uses.
+No test checks whether a text is true of the game.
 
 ## The order of the walk
 
@@ -65,7 +70,8 @@ Without a building the page is passed over, and the tour draws one.
 
 A step of the tour is a `TourStep`. Beside what every step has:
 
-- `chapter`: the heading it is counted under ("TOUR · OPS, 3 of 13"). The step of each tab begins one. `when` puts a small word beside the title: to set up,
+- `chapter`: the heading it is counted under ("TOUR · OPS, 3 of 13"). The step of each tab begins one; "Start" stands before them and
+  "Your routine" after them. `when` puts a small word beside the title: to set up,
   each visit, or now and then.
 - `go`: the page to show. `show`: a second box. The step of a sub-tab has its box on the button, and the second on what it leads to.
 - `example`: a name in `examples.tsx`. It is drawn when `real` (or else `at`) is not found on the page, from the top of the page or from `from`.
@@ -92,7 +98,8 @@ everything is checked.
 
 It lists which steps found their place, which were skipped, and in the tour which drew an example or say their `missing` text, taps everything to see that nothing happens, and saves a
 picture of each step. Look at the pictures. The same works at http://localhost:5173/ with the live app running (`docs/live-app.md`); give `--account <id>`
-once a company has been claimed. `--make-world pglite:<folder>` makes a live world whose company has buildings.
+once a company has been claimed. `--make-world pglite:<folder>` makes a live world whose company has buildings. The script needs Playwright, which is not among the project's packages.
+The other options are listed at the top of the script.
 
 ## Page keys
 
@@ -117,5 +124,5 @@ wins, so a narrow pattern stands before a wide one. NEXT PAGE goes by `WALK`.
 | `building`, `company`, `company/INCOME`, `company/BALANCE`, `company/CASH FLOW`, `settings` | yes | yes |
 | `sign-in`, `frozen` | yes | |
 | `window/` build, source, buying, stock-target, selling, machines, survey, finds, ask-land, issue-bond, auto-bonds, sell-shares, go-public, buy-back, dividend, trade-shares, trade-bond, close, erase, sell-machine, take-out, divest, return-land, close-lane, close-terminal, and `window` for any other | yes | yes |
-| `window/` google, sign-out, orders, away, finish, expand, automate, deposit, listed, offered, take-land, lane, terminal, credit-line, takeover-loan, pay-tax, repay-bond, withdraw-bond, held-bond, put-in | yes | |
+| `window/` google, sign-out, orders, away, finish, expand, automate, deposit, listed, offered, take-land, lane, terminal, credit-line, takeover-loan, pay-tax, repay-bond, withdraw-bond, held-bond, put-in, course | yes | |
 | `window/` tuning, pay, auto-credit, city, product | | yes |

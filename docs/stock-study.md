@@ -1,5 +1,20 @@
 # Stock study
 
+## Status
+
+This is a study with measured results, not a plan. It asks what automatic stocking of stores and cafés is worth against looking after stock targets by hand.
+
+| What | State today |
+|---|---|
+| The stock rules described here | BUILT, and they match `src/engine/stock.ts` and `src/engine/stockView.ts`. Tests: `tests/stock.test.ts`, `tests/stockScreens.test.ts`. |
+| The command and the script | `npm run study:stock` still runs `scripts/stock-study.ts`. Its seeds, weeks, price changes and policies are the ones named below. |
+| The results | NOT RUN AGAIN since 2027-01-01. The stock rules and the script have not changed since, but other parts of the engine have (the store preview, the freezing of companies whose player is away, trading, and others). So the figures may have moved a little, and a new run is the only way to know. |
+| Policy g, "the rule before" | Kept in the code for computer-run companies and test bots. Players cannot choose it. |
+| Who may use automatic stocking | Everyone at present (`autoStockAllowed` in `src/engine/stock.ts`). |
+
+Running the script with `-- --write` replaces everything above "What it shows", this block included.
+
+
 Made by `npm run study:stock -- --write` (`node scripts/stock-study.ts --write`). Seeds 3, 7, 11, the mean of them; 120 weeks (30 real days) from the opening. The company's own prices change in weeks 40 and 88, by what each case says; another person opens the same buildings beside it from week 64.
 Missed is what the same week sells on a copy of the realm where this company's stock has no end, as a share of both together. Gross margin is sales less what the goods cost. Twice and once a day are every 2 and 4 ticks of six hours. Return on capital is profit after tax a year over all it has but cash. Only the tables are written by the script; the last section is kept as it is.
 

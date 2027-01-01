@@ -416,6 +416,11 @@ export function laborValueAt(ratio: number): number {
   return Math.exp(-K.overCapLaborK * Math.max(0, ratio - 1));
 }
 /** `extra`: one more building. `without`: a building left out, for what the load would be with `extra` in its place. */
+/** What running `steps` production steps adds on top of the charge per building type: nothing for two, then more for each further step. */
+export function furtherStepLoad(steps: number): number {
+  const n = Math.max(0, steps - 2);
+  return (K.cuFurtherStepRise * n * (n + 1)) / 2;
+}
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }, without?: Facility): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
   if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
@@ -443,13 +448,13 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
     sites += ease * (K.cuPerSite * (1 + K.cuPerSiteLevel * (b.level - 1)) * ((nth ? K.cuSiteRepeat : 1) + (n - 1) * K.cuSiteRepeat) /* capital-markets: a bought block counts every building in it */ + FEATURE_RULES.cuEach * (b.features ?? 0));
     labor += ease * K.cuPerFte * b.crew;
   }
-  // Running tall: each further kind of facility (farm or mine, utility, materials plant, goods plant, store or
-  // office) weighs heavily, each further product inside a kind lightly. This is what makes self-supply a choice.
-  const kinds = Math.max(0, tiers.size - 1);
-  const specs = new Set([...count.keys()].map((id) => specializationOf(id).id)), types = new Set([...count.keys()].map(buildingTypeOf));
-  const vertical = K.cuPerExtraKind * kinds + K.cuPerExtraRecipe * Math.max(0, count.size - 1 - kinds)
-    // By the levels of src/data/shells.ts. The settings are 0 until the owner picks them, so today these add nothing.
-    + K.cuPerExtraProduct * (count.size - specs.size) + K.cuPerExtraSpecialization * (specs.size - types.size) + K.cuPerExtraBuildingType * Math.max(0, types.size - 1);
+  // Running several things: a further product weighs a little, a further specialization more, a further building type a lot. A type
+  // that works at two production steps counts once for each, so making your own parts is a step like any other.
+  const ids = [...count.keys()];
+  const specs = new Set(ids.map((id) => specializationOf(id).id)), types = new Set(ids.map(buildingTypeOf));
+  const lines = new Set(ids.map((id) => buildingTypeOf(id) + '|' + RECIPES[id].tier));
+  const vertical = K.cuPerExtraProduct * (count.size - specs.size) + K.cuPerExtraSpecialization * (specs.size - types.size) + K.cuPerExtraBuildingType * Math.max(0, lines.size - 1)
+    + furtherStepLoad(tiers.size);
   const sector = 1 + K.cuSectorPenalty * Math.max(0, domains.size - 1);
   const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
   const total = parts.workforce + parts.footprint + parts.vertical;

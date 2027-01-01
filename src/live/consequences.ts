@@ -84,6 +84,13 @@ export function standingLines(o: { minCouponBp: number; worstGrade: number; maxT
   );
 }
 
+/** `due` is from the view: paying taxes has no preview of its own, only what any order does to the money. */
+export const taxLines = (p: OrderEffect | null, due: number, credit: number): Item[] => list(
+  row("Last year's taxes, paid in full", usd(due), { kind: 'b' }), credit > 0 && row('of that, from the credit line', usd(credit), { kind: 's', tone: 'amber' }),
+  row('Company cash', of(p, (x) => x.after?.companyCash, usd), { from: of(p, (x) => x.before.companyCash, usd) }), row('All debt', of(p, (x) => x.after?.debt, usd), { from: of(p, (x) => x.before.debt, usd) }),
+  row('Credit line left to draw', of(p, (x) => x.after?.creditLeft, usd), { from: of(p, (x) => x.before.creditLeft, usd) }),
+);
+
 // --- shares of the own company --------------------------------------------------------------
 type Deal = Figures<'newShares'> | Figures<'ownShareSale'>;
 export function saleStrip(p: Deal | null, fresh: boolean, f: Funding): Cell4[] {

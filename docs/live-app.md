@@ -199,7 +199,7 @@ the tick job or open the folder while the server runs: two programs on one `pgli
 ## Actions with a window
 
 What has several consequences opens a window from the bottom: it lists them all, and CANCEL and a button that names the action stay in place below. All of
-FIN > FUNDING and ME works this way, and so do BUY and SELL on the company page.
+FIN > FUNDING and ME works this way, and so do PAY TAXES in FIN > TAX and BUY and SELL on the company page.
 
 - **`window.tsx`** has `Window` (the frame, with the focus kept inside, Escape and a tap outside to close) and `ActionWindow`, which adds the preview's state,
   the note on timing and the confirm button. `useAsk` asks for a preview, `useFunded` one that may need the credit line (shown by `PayChoice`). `Stepper`,
@@ -223,6 +223,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - new shares, selling own shares and a buyback: how many shares there are afterwards;
 - paying something without enough cash: why no bond can be issued for it;
+- paying taxes: how much cash is short. It has no named preview, so the window takes what is due less the company's cash, both as the server gives them;
 - a bond held: interest that is overdue.
 
 ## What the view still lacks

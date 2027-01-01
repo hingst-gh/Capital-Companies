@@ -90,7 +90,9 @@ describe('the figure screens', () => {
     expect(fin(v, { report: 'year' })).toContain('No comparison period yet for this choice.');
     expect(fin(v, { versus: 't12m' })).toContain('Last 12M');
     expect(fin(at[0])).toContain('Income statement · to date');
-    expect(fin(v, { fin: 'TAX' })).toContain('Paying comes with the next update.');
+    const owing = (due: number): PlayerView => ({ ...v, me: { ...v.me, money: { ...v.me.money, tax: { ...v.me.money.tax, due } } } });
+    expect(fin(owing(12_345_00), { fin: 'TAX' })).toContain('PAY TAXES · $12,345');
+    expect(renderToStaticMarkup(createElement(Fin, { v: owing(0), prefs: { ...PREFS, fin: 'TAX' }, setPrefs: nothing }))).toMatch(/<button[^>]*disabled=""[^>]*>PAY TAXES</);
     const funding = fin(v, { fin: 'FUNDING' });
     expect(funding).toContain('Money borrowed');
     expect(funding).not.toContain('Income statement');

@@ -1,8 +1,8 @@
 /** The windows of FUNDING and of moving money between the founder and the company. The controls and words are the sandbox's (`src/app/Funding.tsx`), the figures the server's. */
 import { useState } from 'react';
 import { gradeAt, gradePlace, rules } from '../catalog.ts';
-import { bondCallLines, bondIssueLines, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
-import { YEAR_WEEKS, gradeTone, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
+import { bondCallLines, bondIssueLines, bondIssueStrip, debtLines, depositLines, dividendLines, dividendStrip, gateLines, heldSaleLines, listingLines, listingStrip, newSharesLines, ownPart, ownSaleLines, saleStrip, standingLines, taxLines, tenderLines, tenderStrip, withdrawLines } from '../consequences.ts';
+import { YEAR_WEEKS, gradeTone, many, manyShares, money, pct, rate, shares, short, timeLeft, usd } from '../format.ts';
 import { effect, emptyRefusal, niceStep, preview } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
 import { Choice, ExecRead, Setting, Strip } from '../ui.tsx';
@@ -39,6 +39,17 @@ export function LoanWindow({ v, row, onClose, done }: Base & { row: Funding['bor
       missing={base.current ? emptyRefusal(n, most, ENTER, `There is nothing to pay it with. The company has ${usd(v.me.money.cash)} in cash.`) : null}>
       <Stepper label="Pay some of it early" note={base.figures ? `at most ${dollars(most)}` : 'at most –'} off={!base.figures} value={n} set={setTyped} step={Math.max(1000, niceStep(most))} max={most} most={most} show={dollars} />
       <Items items={debtLines(p.figures, kind)} dim={p.figures !== null && !p.current} />
+    </ActionWindow>
+  );
+}
+/** Taxes are paid in full or not at all. The preview of an order names no shortage, so it is what is due beyond the cash the server says is there. */
+export function TaxWindow({ v, onClose, done }: Base) {
+  const { due: owed, graceWeeksLeft } = v.me.money.tax, due = owed ?? 0;
+  const p = useFunded((credit) => (due > 0 ? effect('payTaxes', credit ? { credit } : {}) : null), ({ before: b }) => ({ funds: { cashShort: Math.max(0, due - (b.companyCash ?? 0)), creditAvailable: b.creditLeft ?? 0, canIssueBond: false } }));
+  return (
+    <ActionWindow title="Pay the taxes due" cue={due > 0 ? `${many(graceWeeksLeft, 'week')} left` : undefined} onClose={onClose} done={done} answer={p} pay={{ ...p, rate: v.me.funding.rate }} missing={due > 0 ? null : 'No taxes are due.'}
+      label={`PAY ${usd(due)}`} order={{ name: 'payTaxes', args: p.pay.credit > 0 ? { credit: p.pay.credit } : {} }}>
+      <Items items={taxLines(p.figures, due, p.pay.need)} dim={p.figures !== null && !p.current} />
     </ActionWindow>
   );
 }

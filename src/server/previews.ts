@@ -121,7 +121,8 @@ const review = (c: GameState, takes: { id: number; tenure: Tenure }[] = [], opts
 // --- freight ------------------------------------------------------------------------------------
 /**
  * New levels of a port or airfield. On a plot of ours (`plotId`, for a new one only) `cost` and `land` are what is still to be paid, and `rent` is that of all
- * its land. `estimate` is the week the new levels should have, as the sandbox's quote gives it: with all the land at today's price, as `build` does too.
+ * its land. From `use` (a part of 1) to `roic` it is the week the new levels should have, as the sandbox's quote gives it: with all the land at today's price, as
+ * in the estimate of `build`. `profit` is after tax, `otherCosts` are all but the crew. These are null where nothing can be built.
  */
 const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, tenure?: Tenure, opts: { plotId?: number } & E.Paying = {}) => {
   const q = E.terminalQuote(c, kind, where, levels, tenure), plot = opts.plotId === undefined ? undefined : c.plots?.find((p) => p.id === opts.plotId);
@@ -132,10 +133,10 @@ const terminal = (c: GameState, kind: TerminalKind, where: number, levels = 1, t
     const under = wrong === null ? E.terminalsOf(x).find((t) => t.kind === kind && t.city === where)?.land : undefined;
     if (plot && under) { land = E.plotShortfall(c, plot, q.landUnits, q.tenure); rent = E.weeklyRent(under.rented, under.rent); }
   }
-  const cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
+  const week = (x: number): number | null => (q.error ? null : num(x)), cost = q.works + land, funds = E.payCheck(c, cost, opts.credit);
   return {
     refusal: wrong ?? funds.refusal, ...fundsOf(funds), weeks: K.buildTicks, cost: num(cost), works: num(q.works), land: num(land), rent: num(rent), ...pick(q, 'landUnits', 'capacity', 'crew', 'traffic', 'publicRoom', 'companyRoom'),
-    estimate: q.error ? null : { ...pick(q, 'use', 'fee', 'wages', 'afterTax', 'roic'), otherCosts: num(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead) },
+    use: week(q.use), fee: week(q.fee), wages: week(q.wages), otherCosts: week(q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead), profit: week(q.afterTax), roic: week(q.roic),
   };
 };
 /** `traffic` is what this lane's traffic would pay in fees a week. */
@@ -226,6 +227,7 @@ function wipe(c: GameState) {
   const v = E.wipePreview(c), w = v.windUp;
   return {
     ...pick(v, 'refusal', 'wait', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
+    /** Weeks there have to be from one wipe to the next. `wait` is how many are left of them. */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
     education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'),
   };

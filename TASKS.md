@@ -515,8 +515,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Renaming the company and starting over completely, in Settings (`src/live/Settings.tsx`, `src/live/Wipe.tsx`)
 - [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 - [x] `/me`: `graceWeeks` and `profitShare` of the absence loan in `govLoan` and on its row in `funding.borrowed[]`, whose next payment is that of the notice in every state
-- [x] `terminal` preview: `estimate` (use, fees, costs, profit) and land we have (`plotId`)
+- [x] `terminal` preview: `use`, fees, costs, `profit` and land we have (`plotId`)
 - [x] Catalog `rules.settings`: steps, and ranges for staff, software seats, upkeep, soil floor, machines wanted and automation credit
+- [x] A player's bond offer is refused when the company owes more than its rating allows, as the sandbox's window did; `weeksBetweenWipes` in the `wipe` preview
 - [x] Google sign-in begun signed in refuses another address (`?signin=mismatch`)
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)

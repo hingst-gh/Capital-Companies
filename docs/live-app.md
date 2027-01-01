@@ -281,7 +281,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 - a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
 - paying something without enough cash: why no bond can be issued for it;
-- a terminal: its expected use and profit. The preview has them in `estimate`; the window does not read it yet;
+- a terminal: its expected use and profit. The preview has them in `use` and `profit`; the window does not read it yet;
 - Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`);
 - selling some of a block of like buildings that came with a takeover: the price, which shows only in the cash afterwards;
 - a bond held: interest that is overdue.
@@ -320,9 +320,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   its machines and the whole crew at the staffing set), the `limit`, `over`, `dragBefore`/`dragAfter` (the admin rate) and `adminBefore`/`adminAfter` (that rate on the payroll, in cents
   a week, as the sandbox shows it for a takeover). Null where the building cannot go up whatever it costs. `expand` and `automate` also have `refusal`, `cost` and what is short.
   `build` has `estimate.opening.weeks`, how long a new service takes to gain its customers, where the engine gives one.
-- **Terminals, lanes, surveys** (previews): `terminal.weeks`; `terminal.estimate` is the week the new levels should have: `use` (a part of 1), `fee`, `wages`, `otherCosts`, `afterTax` in cents and `roic` a year,
+- **Terminals, lanes, surveys** (previews): `terminal.weeks`; the week its new levels should have is in `terminal.use` (a part of 1), `fee`, `wages`, `otherCosts` and `profit` (after tax) in cents, and `roic` a year,
   null where none can be built. With `plotId` (an empty plot of ours in the right district, for a new terminal only, and to be sent with `openTerminal` too) `cost` and `land` are what is still to be paid and `rent` is that of all its land;
-  the estimate stays that of the quote, with all land at today's price, as for a building. Without `plotId` new land is taken, and priced; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
+  the expected week stays that of the quote, with all land at today's price, as for a building. Without `plotId` new land is taken, and priced; `lane.traffic` is the fees a week that the lane's traffic would pay; `survey.next` is what one more plot costs, null at the most.
 - **MKTS**: `market.products[].reference`; in the catalog `rules.freight.terminals[].levelRoom` and `products[].graded` (false for power). Preview `terminal` has the cost of a level.
 - **Company page**: `companies[].summary.opening`, the balance a company began with, while only one month has closed; `soFar` in `GET /companies/:id/statements`, one
   statement over the months closed so far, up to twelve. `soFar.changes` says which changes there is something to compare with; null before the first month.
@@ -331,7 +331,8 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
 - **Our prices** (own): `products[id].ask` (`next` is the price a waiting setting leads to), `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
-- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan.
+- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
+- **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
 
 ## What is not served, and why
 

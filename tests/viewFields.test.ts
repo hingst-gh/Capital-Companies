@@ -432,17 +432,17 @@ describe('what is built', () => {
     }
   });
   /** The lines of the sandbox's quote (`src/app/Freight.tsx`, Terminals). */
-  const quoted = (q: E.TerminalQuote) => ({ use: q.use, fee: q.fee, wages: q.wages, otherCosts: q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead, afterTax: q.afterTax, roic: q.roic });
+  const quoted = (q: E.TerminalQuote) => ({ use: q.use, fee: q.fee, wages: q.wages, otherCosts: q.upkeep + q.depreciation + q.propertyTax + q.rent + q.overhead, profit: q.afterTax, roic: q.roic });
   it('previews the week a terminal should have, as the sandbox quotes it', () => {
     const c = small();
     for (const [levels, tenure] of [[1, 'buy'], [3, 'rent']] as const) {
       const q = E.terminalQuote(c, 'airport', 1, levels, tenure), v = ask(c, 'terminal', { kind: 'airport', city: 1, levels, tenure });
-      expect(v).toMatchObject({ cost: q.cost, works: q.works, land: q.land, rent: q.rent, estimate: quoted(q) });
-      expect(v.estimate!.fee! - v.estimate!.wages! - v.estimate!.otherCosts!).toBeCloseTo(q.pretax, 4);
-      expect(Object.keys(v.estimate!).sort()).toEqual(['afterTax', 'fee', 'otherCosts', 'roic', 'use', 'wages']); // the other costs in one sum, as on the screen
+      expect(v).toMatchObject({ cost: q.cost, works: q.works, land: q.land, rent: q.rent, ...quoted(q) });
+      expect(v.fee! - v.wages! - v.otherCosts!).toBeCloseTo(q.pretax, 4);
+      for (const k of ['upkeep', 'depreciation', 'propertyTax', 'overhead', 'pretax']) expect(v).not.toHaveProperty(k); // the other costs in one sum, as on the screen
     }
     const inland = (c.cities ?? []).find((x) => !E.isCoastal(x))!.id;
-    expect(ask(c, 'terminal', { kind: 'port', city: inland })).toMatchObject({ refusal: 'A port needs a city on the coast', estimate: null });
+    expect(ask(c, 'terminal', { kind: 'port', city: inland })).toMatchObject({ refusal: 'A port needs a city on the coast', use: null, fee: null, wages: null, otherCosts: null, profit: null, roic: null });
   });
   it('previews a terminal on land we have at what is still to be paid, as the order takes it', () => {
     const units = E.terminalUnits('airport', 1), district = TRANSPORT.terminals.airport.district;
@@ -452,7 +452,7 @@ describe('what is built', () => {
       const without = ask(c, 'terminal', args), v = ask(c, 'terminal', { ...args, plotId }), then = E.cloneWorld(c), q = E.terminalQuote(c, 'airport', 1, 1, tenure);
       expect(E.openTerminal(then, 'airport', 1, { levels: 1, tenure, plotId })).toBeNull();
       const land = E.terminalsOf(then).find((t) => t.kind === 'airport' && t.city === 1)!.land!;
-      expect(v, say).toMatchObject({ refusal: null, works: q.works, land: E.plotShortfall(c, plot, units, tenure), rent: E.weeklyRent(land.rented, land.rent), estimate: quoted(q) });
+      expect(v, say).toMatchObject({ refusal: null, works: q.works, land: E.plotShortfall(c, plot, units, tenure), rent: E.weeklyRent(land.rented, land.rent), ...quoted(q) });
       expect(v.cost, say).toBe(v.works! + v.land!);
       if (have <= units) expect(v.cost, say).toBe(c.ledger.cash - then.ledger.cash); // what is left over is sold as well
       if (have >= units) expect([v.land, v.rent], say).toEqual([0, 0]);
@@ -471,6 +471,9 @@ describe('what is built', () => {
       expect(v.refusal).toBe(E.openTerminal(E.cloneWorld(c), 'airport', 1, { plotId })); expect(v.refusal).not.toBeNull();
       expect(v.cost).toBe(E.terminalQuote(c, 'airport', 1).cost);
     }
+  });
+  it('tells how many weeks there are between two wipes, as the sandbox does', () => {
+    expect(ask(small(), 'wipe', {})).toMatchObject({ weeksBetweenWipes: K.wipeEveryTicks, wait: 0 });
   });
   it('previews the weeks of a terminal, the fees of a lane and one more plot in a survey', () => {
     const c = small(), then = E.cloneWorld(c); then.ledger.cash += 1e12;

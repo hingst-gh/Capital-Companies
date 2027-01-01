@@ -594,5 +594,5 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Orders `setStockTarget` and `setStockAuto`, `me.stock`, the preview `stockTarget`, limits in the catalog; own sales and forecast are in no other player's view
 - [x] Brief notes: ran out with a target below the forecast, and far more stock than sells
 - [x] Study of what automatic stocking is worth (`npm run study:stock`, `docs/stock-study.md`)
-- [ ] Screens for targets, forecast, risks and the switch; the OPS · STOCK page and its help still speak of weeks (Par) for stores and cafés
+- [x] Screens in both apps for targets, forecast, both risks and the switch, on OPS · STOCK and the page of a store or café, with their help; drawn from shared parts (`src/stock/parts.tsx`, `src/app/Targets.tsx`, `src/live/screens/Targets.tsx`, `tests/stockScreens.test.ts`)
 - [ ] Owner to decide who gets automatic stocking

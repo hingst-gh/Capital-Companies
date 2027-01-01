@@ -143,6 +143,22 @@ function closure(id: ProductId, next: (id: ProductId) => ProductId[]): Set<Produ
   return seen;
 }
 
+// --- made, run or resold ---------------------------------------------------------------------------
+/** A good can be stored. A store resells goods others make. A utility is capacity with no quality of its own, used as it is made. A service is the rest. */
+type Form = 'good' | 'store' | 'service' | 'utility';
+function formOf(id: ProductId): Form {
+  const def = RECIPES[id];
+  if (isStore(id)) return 'store';
+  if (def.storable) return 'good';
+  return def.tier === 'TIER_A_UTILITY' && def.qualityModel === 'QUALITYLESS_CAPACITY' ? 'utility' : 'service';
+}
+/** What a product that is no good sells, in a few words. */
+function sellsOf(id: ProductId): string | null {
+  const form = formOf(id);
+  if (form === 'good') return null;
+  return form === 'store' ? `Resells: ${merchOf(id).map(nameOf).join(', ')}` : `Sells a ${form}, per ${RECIPES[id].unitLabel}`;
+}
+
 // --- products -------------------------------------------------------------------------------------
 const world = newWorld(SEED);
 const tree = productTree();
@@ -156,6 +172,7 @@ const products = ALL_PRODUCT_IDS.map((id) => {
   const outlets = users.length + Number(household) + Number(government) + other.length;
   return {
     id, name: def.name, domain: def.domain, tier: def.tier, facilityName: def.facilityName, unit: def.unitLabel,
+    form: formOf(id), sells: sellsOf(id),
     buildingType: type.type, specialization: spec.specialization,
     madeByComputers: madeByComputers(world, id), store: isStore(id), household, government, stores, otherUses: other,
     depth: longestPath(id).length - 1, chainLength: longestPath(id).length, longestPath: longestPath(id),
@@ -171,6 +188,7 @@ interface Finding { id: string; title: string; about: string; items: Sentence[];
 const count = (id: ProductId, kind: EdgeKind): number => edges.filter((e) => e.from === id && e.kind === kind).length;
 const top = (by: (p: Product) => number): Product[] => [...products].sort((a, b) => by(b) - by(a)).slice(0, 8);
 const unmade = products.filter((p) => !p.madeByComputers);
+const notGoods = products.filter((p) => p.form !== 'good');
 const findings: Finding[] = [
   { id: 'dead', title: 'Dead ends', about: 'Nobody in the game world buys these. Only the outside market does.', none: 'Every product has a buyer.',
     items: products.filter((p) => p.deadEnd).map((p) => [P(p.id), ' is used by no product, household, government or building.']) },
@@ -196,6 +214,12 @@ const findings: Finding[] = [
       ...edges.filter((e) => e.engineRequires).map((e): Sentence => [P(e.to), ' must have ', P(e.from), '. The catalog calls it optional, the engine does not.']),
       ...substitutes.map((s): Sentence => [P(s.to), ' lists ', P(s.productId), ' in place of ', P(s.instead), s.machine ? ' as its machines' : '', s.usedByEngine ? '.' : '. The engine does not use this substitute.']),
     ] },
+  { id: 'forms', title: 'Services and stores', about: 'What each kind of building runs or resells. None of it can be stored.', none: 'Every product is a good that can be stored.', count: notGoods.length,
+    items: tree.flatMap((t): Sentence[] => {
+      const here = notGoods.filter((p) => p.buildingType === t.type), goods = products.filter((p) => p.buildingType === t.type).length - here.length;
+      if (!here.length) return [];
+      return [[`${t.name}: `, ...here.flatMap((p, i): Sentence => [i ? ', ' : '', P(p.id), ` (${p.form})`]), goods ? `. It also makes ${plural(goods, 'good')} that can be stored.` : '. It makes no goods that can be stored.']];
+    }) },
   { id: 'types', title: 'Building types', about: 'How many products each kind of building can make.', none: '',
     items: [...tree].map((t) => ({ t, ids: products.filter((p) => p.buildingType === t.type).map((p) => p.id) })).sort((a, b) => b.ids.length - a.ids.length)
       .map(({ t, ids }): Sentence => (ids.length === 1 ? [`${t.name} makes only `, P(ids[0]), '.'] : [`${t.name} makes ${ids.length} products.`])) },
@@ -243,6 +267,12 @@ findings.forEach((f, i) => {
   if (!f.items.length) console.log(`   ${f.none}`);
   for (const x of f.items) console.log(`   ${say(x)}`);
 });
+console.log('\nProducts by form');
+for (const form of ['good', 'store', 'service', 'utility'] as Form[]) {
+  const here = products.filter((p) => p.form === form);
+  console.log(`   ${form} (${here.length}): ${here.map((p) => p.name).join(', ') || 'none'}`);
+}
+for (const p of notGoods) console.log(`   ${p.name}: ${p.sells}`);
 console.log('\nProposals, not approved');
 for (const g of groups) console.log(`   ${g.name}: same building type ${g.sameType ? 'yes' : 'NO'}, same building cost ${g.sameCost ? 'yes' : 'NO'}, no computer-run maker: ${g.notMade.map(nameOf).join(', ') || 'none'}, shared inputs: ${g.shared.map(nameOf).join(', ') || 'none'}; differ: ${g.differ.map((d) => `${nameOf(d.id)} (${d.only.map(nameOf).join(', ') || 'nothing more'})`).join('; ')}`);
 const pairs = (xs: { from: ProductId; to: ProductId }[]): string => xs.map((e) => `${nameOf(e.from)} > ${nameOf(e.to)}`).join('; ') || 'none';

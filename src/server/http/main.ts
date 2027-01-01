@@ -10,6 +10,7 @@ import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { linkedAccounts } from '../../db/accounts.ts';
 import { openDb } from '../../db/client.ts';
+import { migrationRefusal } from '../../db/migrate.ts';
 import { clientAddress } from './address.ts';
 import { createApp } from './app.ts';
 import { DEV_HEADER, signInFrom } from './auth.ts';
@@ -22,8 +23,8 @@ const { config: { databaseUrl, worldId, host, port, trustedProxies, allowedOrigi
 
 const db = await openDb(databaseUrl, { max: connections });
 try {
-  const [ready] = await db.query<{ ok: boolean }>(`select to_regclass('auth.passkeys') is not null as ok`);
-  if (!ready.ok) throw new Error('The database is not up to date. Run: npm run db:migrate');
+  const refused = await migrationRefusal(db);
+  if (refused) throw new Error(refused);
   const [world] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
   if (!world) throw new Error(`There is no world ${worldId}. Make one: npm run tick -- --new --now`);
   if (signIn.development) {

@@ -5,6 +5,7 @@
 import { F, SHARE } from '../data/finance.ts';
 import { bondBoard, bondsHeldBy, companyOf, fairPrice, portfolioOf, sharesHeldBy } from './bonds.ts';
 import type { BondView } from './bonds.ts';
+import { founderIn, noteDeal } from './deals.ts';
 import { computerRun, debtOf, keyOf, ratingOf } from './credit.ts';
 import type { Grade } from '../data/finance.ts';
 import { complexity, countOf, creditAvailable, laborValueAt, weeklyWages } from './company.ts';
@@ -54,6 +55,7 @@ export function buyBond(s: GameState, id: number, face: number): string | null {
   b.held.pool -= face; b.held.personal += face; b.pressure = q.after;
   const mine = (p.bonds[id] ??= { face: 0, cost: 0 });
   mine.face += face; mine.cost += q.cash; p.bought += q.cash;
+  noteDeal(s, { kind: 'security', tick: s.tick, what: 'bond', issuer: b.issuer, bond: id, buyer: founderIn(s), units: face, price: q.cash, market: Math.round(face * fairPrice(s, b)), fraction: face / b.face, heldAfter: mine.face / b.face });
   return null;
 }
 export function sellBond(s: GameState, id: number, face: number): string | null {
@@ -66,6 +68,7 @@ export function sellBond(s: GameState, id: number, face: number): string | null 
   b.held.pool += face; b.held.personal -= face; b.pressure = q.after;
   mine.face -= face; mine.cost -= cost; p.sold += q.cash; p.gains += q.cash - cost;
   if (mine.face === 0) delete p.bonds[id];
+  noteDeal(s, { kind: 'security', tick: s.tick, what: 'bond', issuer: b.issuer, bond: id, seller: founderIn(s), units: face, price: q.cash, market: Math.round(face * fairPrice(s, b)), fraction: face / b.face });
   return null;
 }
 
@@ -165,7 +168,7 @@ export function buyShares(s: GameState, key: string, n: number, opts: { confirmT
 export const takeoverCreditRefusal = (drawn: number, loan: number, credit = 0): string | null => (drawn > credit ? askForCredit(drawn + loan, drawn, loan > 0 ? ' next to the takeover loan' : '') : null);
 /** Books an order that has been checked, with the takeover it sets off. */
 function carryOut(s: GameState, key: string, n: number, q: ShareTradeQuote): void {
-  const { pool } = s.capital!, c = companyOf(s, key)!, x = listingOf(s, key)!, p = portfolioOf(s), { fromPool, fresh, toPool, toCompany } = fillPurchase(x, fairValue(c), n);
+  const { pool } = s.capital!, c = companyOf(s, key)!, x = listingOf(s, key)!, p = portfolioOf(s), fair = fairValue(c), market = Math.round((fair / x.shares) * n), { fromPool, fresh, toPool, toCompany } = fillPurchase(x, fair, n);
   const cost = fromPool ? costPart(x.poolCost, fromPool, x.held.pool) : 0;
   s.personal.cash -= q.cash;
   pool.cash += toPool; pool.income += toPool - cost; x.poolCost -= cost;
@@ -176,6 +179,7 @@ function carryOut(s: GameState, key: string, n: number, q: ShareTradeQuote): voi
   const mine = (p.shares[key] ??= { n: 0, cost: 0 });
   mine.n += n; mine.cost += q.cash; p.bought += q.cash;
   reprice(c, x);
+  noteDeal(s, { kind: 'security', tick: s.tick, what: 'shares', issuer: key, buyer: founderIn(s), units: n, price: q.cash, market, fraction: n / x.shares, heldAfter: mine.n / x.shares });
   if (!q.takeover) return;
   // The founder's shares turn into a part of their own company. What they paid for them counts as personal money put into it, and the founder pays the tax on top.
   s.personal.cash -= mine.cost - takeEntryTax(s, mine.cost);
@@ -230,6 +234,7 @@ export function sellShares(s: GameState, key: string, n: number): string | null 
   const q = shareTradeQuote(s, key, n, 'sell');
   if (q.error) return q.error;
   const { pool } = s.capital!, x = listingOf(s, key)!, p = portfolioOf(s), mine = p.shares[key], cost = costPart(mine.cost, n, mine.n);
+  noteDeal(s, { kind: 'security', tick: s.tick, what: 'shares', issuer: key, seller: founderIn(s), units: n, price: q.cash, market: Math.round((fairValue(companyOf(s, key)!) / x.shares) * n), fraction: n / x.shares });
   s.personal.cash += q.cash;
   pool.cash -= q.cash; x.poolCost += q.cash;
   x.held.pool += n; x.held.personal -= n; x.pressure = q.after;

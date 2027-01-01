@@ -7,6 +7,7 @@ import { K } from '../data/constants.ts';
 import { DISTRICT_IDS, LAND, landUnits, roundUnits } from '../data/land.ts';
 import { blockRent, districtOf, landValue, quoteLand, saleProceeds, terminalRent, weeklyRent } from './districts.ts';
 import { keyOf } from './credit.ts';
+import { noteDeal } from './deals.ts';
 import { post } from './ledger.ts';
 import { badPaying, pay, shortOf } from './paying.ts';
 import type { Paying } from './paying.ts';
@@ -173,6 +174,7 @@ export function buyFromCompany(buyer: GameState, seller: GameState, plotId: numb
   if (p.from === keyOf(buyer) && price < (p.paid ?? 0)) return 'This land cannot be bought back for less than was paid for it';
   const refused = pay(buyer, price, opts.credit);
   if (refused) return refused;
+  if (!buyer.ai && !seller.ai) noteDeal(buyer, { kind: 'land', tick: buyer.tick, seller: keyOf(seller), buyer: keyOf(buyer), city: p.city, district: p.district, units: p.owned, price, market: landValue(seller, p.city, p) });
   const fee = p.find?.fee ?? 0, gain = price - p.cost - fee;
   post(seller.ledger, { cash: price, land: -p.cost, surveys: -fee, disposal: -gain }, seller.cf, 'investing');
   seller.tax.ytdPretax += gain;

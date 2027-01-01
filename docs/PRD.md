@@ -362,7 +362,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ## 13. Complexity and overhead
 
 - Every company has a **Complexity** load. Its three parts match the founder's three spans: workforce, footprint (sites and cities) and vertical (steps of a supply chain and range of products).
-- Further buildings of a type the company already runs add less than new types do. Each further production step adds a good deal. Working in unrelated industries multiplies the load, and experience in an industry reduces it.
+- Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it.
 - The founder's spans set the cap. Under the cap, administrative overhead is normal or lower. Above it, overhead rises steeply and the work of every Employee counts for less.
 - Computer-run companies pay a flat rate of overhead instead.
 - **Not built:** department clerks and hired executives. The founder's spans, experience and courses do that job.

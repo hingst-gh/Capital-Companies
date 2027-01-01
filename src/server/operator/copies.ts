@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Queryable } from '../../db/client.ts';
+import { dropRecords } from '../../db/records.ts';
 import { fromRows, readWorld, writeWorld } from '../../db/worldRows.ts';
 import { humansOf } from '../../engine/realm.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
@@ -132,6 +133,7 @@ export async function openTimes(q: Queryable, worldId: number, at: Date): Promis
 /** Empties a world down to its own row, which keeps its version: whoever has read the world sees that it has changed. */
 export async function clearWorld(q: Queryable, worldId: number): Promise<number> {
   for (const table of ['orders', 'founders', 'companies', 'ticks', 'snapshots', 'rebalances']) await q.query(`delete from game.${table} where world_id = $1`, [worldId]);
+  await dropRecords(q, worldId);
   return (await q.query<{ version: number }>('select version from game.worlds where id = $1', [worldId]))[0].version;
 }
 export async function openWeek(q: Queryable, worldId: number, number: number, times: { cutoffAt: Date; resolvesAt: Date }): Promise<void> {

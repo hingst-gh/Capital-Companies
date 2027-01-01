@@ -125,6 +125,8 @@ describe('the figure screens', () => {
     expect(v.me.facilities.map((f) => f.id)).toContain((went[0] as { site: number }).site); expect(v.market.products).toHaveProperty((went[1] as { product: string }).product);
     // And the place opens there.
     expect(shown(createElement(Mkts, { v, prefs: PREFS, setPrefs: nothing, client, product: 'M17' }), 'M17')).toContain('Made from');
+    const ranged = { ...v, market: { ...v.market, products: { ...v.market.products, F18: { ...v.market.products.F18, cityRange: { low: 410, high: 485 } } } } }; // for a wide page only
+    expect(shown(createElement(Mkts, { v: ranged, prefs: PREFS, setPrefs: nothing, client, product: 'F18' }), 'F18')).not.toMatch(/City low|\$4\.10/);
   });
   it('show the switch for notes only where there are notes, and hide them all with it', () => {
     const v = at[60], read = "CFO'S READ";

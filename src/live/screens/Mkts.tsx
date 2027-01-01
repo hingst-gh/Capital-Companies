@@ -47,6 +47,8 @@ function ourPart(v: PlayerView, id: string): (Cell | string)[] {
   const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.market.products[id].lastMonth?.rows.find((x) => x.company.id === v.me.company.id)?.share;
   return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share ? `${partText(share)} sold` : { text: '–', tone: 'muted' }];
 }
+/** The lowest and the highest price of a city. Nothing where there is one price everywhere. */
+const rangeText = (r: Product['cityRange']): string | null => (r ? `${unitPrice(r.low)}–${unitPrice(r.high)}` : null);
 export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCompany; first?: string | null }) {
   const [industry, setIndustry] = useState(''), [sel, setSel] = useState(first), rows = Object.entries(v.market.products).filter(([id]) => !industry || industryOf(id) === industry), weeks = Math.max(1, ...rows.map(([, p]) => p.history.length)), wide = useDesktop(), roomy = useRoomy();
   return (
@@ -55,23 +57,24 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         {[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <button key={key} className={'btn' + (industry === key ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={industry === key} onClick={() => setIndustry(key)}>{label}</button>)}
       </div>
-      <Table cols={roomy ? [['Item', 27], [`${weeks}w`, 9], ['Price', 11], ['Week', 9], [`${weeks} wk`, 9], [`Vol/w`, 10], ['Our price', 14], ['Our share', 11]] : wide ? [['Item', 38], [`${weeks}w`, 12], ['Price', 15], ['Week', 11], [`${weeks} wk`, 12], ['Vol/w', 12]] : [['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
+      <Table cols={roomy ? [['Item', 26], [`${weeks}w`, 7.5], ['Price', 8], ['Week', 7], [`${weeks} wk`, 7.5], ['Vol/w', 7.5], ['Our price', 11.5], ['Our share', 10.3], ['City low–high', 14.7]] : wide ? [['Item', 38], [`${weeks}w`, 12], ['Price', 15], ['Week', 11], [`${weeks} wk`, 12], ['Vol/w', 12]] : [['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
         {rows.map(([id, p]) => {
           const past = known(p), since = (old: number | undefined): number | null => (past.length > 1 && p.price !== null && old! > 0 ? p.price / old! - 1 : null);
           const moved = (by: number | null) => (by === null ? NONE : { text: pct(by, 1, true), tone: Math.abs(by) < 0.0005 ? 'muted' : by > 0 ? 'good' : 'bad' });
-          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? ourPart(v, id) : [])]} />;
+          return <Row key={id} sel={sel === id} tap={() => setSel(id)} head={{ text: <>{product(id)} <span className="tag muted">{id}</span></> }} cells={[{ text: <span style={{ display: 'flex', justifyContent: 'flex-end' }}><Spark data={past} /></span> }, unitPrice(p.price), ...(wide ? [moved(since(past.at(-2)))] : []), moved(since(past[0])), ...(wide ? [goods(p.volume)] : []), ...(roomy ? [...ourPart(v, id), rangeText(p.cityRange) ?? { text: '–', tone: 'muted' }] : [])]} />;
         })}
       </Table>
     </Screen>
   );
 }
 function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
-  const p = v.market.products[id], toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
+  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
     <Panel tall title={product(id)} onClose={onClose}>
       <Kv label={`Market price per ${unitOf(id)}`}>{unitPrice(p.price)}</Kv>
+      {range && <Kv label="City low–high">{range}</Kv>}
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}

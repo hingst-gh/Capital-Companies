@@ -1,0 +1,253 @@
+/**
+ * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [cap]
+ * A report only: it changes no rule. A is the player who resets, B the friend (or second account) who receives. Both start as anyone who joins does, unless a part says otherwise (money or a listing set up by hand),
+ * and everything they do goes through the orders a player can send. Wealth is the founder's money, holdings and company at book value, taxes owed taken off (`founderNetWorth`).
+ */
+import { K } from '../src/data/constants.ts';
+import { F, SHARE } from '../src/data/finance.ts';
+import { LAND } from '../src/data/land.ts';
+import * as E from '../src/engine/index.ts';
+import type { GameState } from '../src/engine/index.ts';
+import { resolveWeek } from '../src/server/tick/resolve.ts';
+import { ORDER_TYPES, applyOrder, carryOut } from '../src/server/orders/registry.ts';
+import type { Args } from '../src/server/orders/registry.ts';
+
+const usd = (c: number): string => (c < 0 ? '-' : '') + '$' + Math.abs(Math.round(c / 100)).toLocaleString('en-US');
+const START = K.startingPersonalCash, MONTH = 120; // ticks in thirty real days
+const wealth = (...cs: GameState[]): number => cs.reduce((a, c) => a + E.founderNetWorth(c), 0);
+const wanted = (part: string): boolean => process.argv.length < 3 || process.argv.includes(part);
+/** One order, refused or not as the server would. Trades in shares and bonds happen at once, the rest in the week. */
+const tryOrder = (c: GameState, type: string, args: Args = {}): string | null => (ORDER_TYPES[type].when === 'immediate' ? carryOut(ORDER_TYPES[type], c, args) : applyOrder(c, { type, args }));
+const order = (c: GameState, type: string, args: Args = {}): void => { const r = tryOrder(c, type, args); if (r) throw new Error(`${type}: ${r}`); };
+const week = (s: GameState, n = 1): void => { for (let i = 0; i < n; i++) { E.advanceTick(s); E.assertSound(s); } };
+function pair(): { s: GameState; a: GameState; b: GameState } {
+  const s = E.newWorld(7);
+  order(s, 'renameCompany', { name: 'Ash' });
+  week(s, 2);
+  const r = E.joinWorld(s, { name: 'Birch' });
+  if (typeof r === 'string') throw new Error(r);
+  week(s, 2);
+  const [a, b] = E.humansOf(s);
+  return { s, a, b };
+}
+const granted = (s: GameState): number => E.worldOf(s).gov?.grantsPaid ?? 0;
+/** All of a founder's own cash goes into the company. */
+const allIn = (c: GameState): void => { if (c.personal.cash > 0) order(c, 'inject', { amount: c.personal.cash }); };
+/** B buys the smallest plots there are and asks `price` for each. They are on the public list from the next week. */
+function list(b: GameState, n: number, price: number): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    order(b, 'buyPlot', { city: 0, district: 'outskirts', units: LAND.minUnits });
+    const p = b.plots!.at(-1)!;
+    order(b, 'askForPlot', { id: p.id, price });
+    ids.push(String(p.offerId));
+  }
+  return ids;
+}
+const say = (what: string, gain: number, ticks: number, more = ''): void => console.log(`  ${what}: pair gains ${usd(gain)} in ${ticks} ticks${more}`);
+
+if (wanted('land')) {
+  console.log('\n== land: B asks $700,000 for a tiny plot, A buys it and resets, one reset a week');
+  const idle = pair(); allIn(idle.a); allIn(idle.b); week(idle.s, 13);
+  const plain = pair(); allIn(plain.a); allIn(plain.b);
+  for (let i = 0; i < 12; i++) { order(plain.a, 'resetCompany'); week(plain.s); }
+  week(plain.s);
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const offers = list(b, 12, START);
+  week(s);
+  for (const [i, id] of offers.entries()) {
+    order(a, 'buyOffer', { id }); order(a, 'resetCompany'); week(s);
+    if (i < 2 || i === 11) console.log(`  after cycle ${i + 1}: A ${usd(wealth(a))}, B ${usd(wealth(b))} (cash ${usd(b.ledger.cash)}, tax owed ${usd(-b.ledger.taxesPayable - b.ledger.taxesDuePriorYear)}), grants paid ${usd(granted(s))}`);
+  }
+  const gain = wealth(a, b) - wealth(idle.a, idle.b);
+  console.log(`  without the trick: both idle ${usd(wealth(idle.a, idle.b))}; A resets 12 times and passes nothing ${usd(wealth(plain.a, plain.b))}, grants paid ${usd(granted(plain.s))}`);
+  say('with it', gain, 13, `, ${usd(gain / 12)} a cycle`);
+  say('at one cycle a week', (gain / 12) * MONTH, MONTH);
+}
+
+if (wanted('week')) {
+  console.log('\n== week: many cycles in one week, through the server\'s own resolver');
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const ids = list(b, 20, START);
+  week(s);
+  const before = wealth(a, b), list2 = ids.flatMap((id) => [{ type: 'buyOffer', args: { id } }, { type: 'resetCompany', args: {} }]);
+  const packed = JSON.stringify(E.packState(s));
+  const load = async (): Promise<never> => { const w = JSON.parse(packed) as GameState; E.linkRealm(w); return { state: w, saved: {} } as never; };
+  const r = await resolveWeek(load, list2.map((o, i) => ({ ...o, seq: i + 1, companyId: a.id, source: 'player' })) as never, ORDER_TYPES);
+  if (!r.ok) throw new Error(r.error);
+  const [a2, b2] = E.humansOf(r.state);
+  say(`20 cycles, ${r.applied.length} orders taken and ${r.rejected.length} refused`, wealth(a2, b2) - before, 1, `; B holds ${usd(b2.ledger.cash)}, owes ${usd(-b2.ledger.taxesPayable)} of tax`);
+}
+
+if (wanted('wipe')) {
+  console.log('\n== wipe: the same with a complete wipe instead of a reset');
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const ids = list(b, 1, START);
+  week(s);
+  const before = wealth(a, b), go = (id: string): void => { order(a, 'buyOffer', { id }); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s); };
+  go(ids[0]);
+  const once = wealth(a, b);
+  say('one wipe', once - before, 2);
+  allIn(a); console.log(`  a second wipe the week after: ${tryOrder(a, 'wipeAccount', { confirmName: E.nameOf(a) })}`);
+  week(s, K.wipeEveryTicks - 2); const [next] = list(b, 1, START); week(s); // listed anew: the city takes idle land back after a year
+  const idle = wealth(a, b); order(a, 'buyOffer', { id: next }); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s);
+  say('the next one, as soon as allowed', wealth(a, b) - idle, K.wipeEveryTicks, `, tax bill of B ${usd(-b.ledger.taxesPayable - b.ledger.taxesDuePriorYear)}`);
+}
+
+if (wanted('second')) {
+  console.log('\n== second: B is the main account, A a brand-new one that only joins, pays and resets');
+  const s = E.newWorld(7), b = s;
+  allIn(b); week(s, 4);
+  const ids = list(b, 2, START);
+  week(s);
+  const main = wealth(b), r = E.joinWorld(s, { name: 'Throwaway' });
+  if (typeof r === 'string') throw new Error(r);
+  const a = E.humansOf(s)[1]; allIn(a); order(a, 'buyOffer', { id: ids[0] }); week(s);
+  console.log(`  the main account after the new one joined and paid, no grant yet: ${usd(wealth(b) - main)} richer after tax`);
+  order(a, 'resetCompany'); order(a, 'buyOffer', { id: ids[1] }); week(s);
+  console.log(`  and after its first reset and grant: ${usd(wealth(b) - main)} richer`);
+}
+
+if (wanted('tax')) {
+  console.log('\n== tax: can the receiver escape the 25% company tax? It pays the cash out, its founder buys shares, and it resets too');
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const ids = list(b, 1, START), before = wealth(a, b);
+  week(s);
+  order(a, 'buyOffer', { id: ids[0] }); order(a, 'resetCompany');
+  order(b, 'payDividend', { amount: b.ledger.cash }); week(s);
+  console.log(`  B owes ${usd(-b.ledger.taxesPayable)} of tax and has ${usd(b.ledger.cash)} in the company, ${usd(b.personal.cash)} of its own`);
+  const had = b.personal.cash;
+  for (const v of E.shareBoard(b).filter((x) => x.capRoom !== null)) for (let n = v.roomToBuy; n > 1000 && b.personal.cash > 1_000_00; n = Math.floor(n / 2)) if (tryOrder(b, 'buyShares', { key: v.key, n }) === null) break;
+  console.log(`  B's founder put ${usd(had - b.personal.cash)} in shares, worth ${usd(E.portfolioWorth(b))} if sold at once`);
+  order(b, 'resetCompany'); week(s);
+  say('grant passed on and B\'s tax written off', wealth(a, b) - before, 3, `; exit tax B paid ${usd(b.founder!.resets.at(-1)!.tax)}, tax still owed ${usd(-b.ledger.taxesPayable)}`);
+}
+
+if (wanted('exit')) {
+  console.log('\n== exit: a rich A parks the company\'s cash with B before a reset, then B buys a tiny plot from A for what is left');
+  for (const rich of [2_000_000_00, 5_000_000_00, 20_000_000_00]) {
+    const make = (): ReturnType<typeof pair> => { const w = pair(); allIn(w.b); allIn(w.a); E.post(w.a.ledger, { cash: rich - w.a.ledger.cash, paidIn: w.a.ledger.cash - rich }, w.a.cf, 'financing'); return w; };
+    const honest = make(), h0 = wealth(honest.a, honest.b);
+    order(honest.a, 'resetCompany', { injection: 1e12 }); week(honest.s, 3);
+    const { s, a, b } = make(), before = wealth(a, b), [id] = list(b, 1, rich);
+    week(s);
+    order(a, 'buyOffer', { id }); order(a, 'resetCompany'); 
+    order(a, 'buyPlot', { city: 0, district: 'outskirts', units: LAND.minUnits });
+    const back = Math.floor(rich * 0.999), plot = a.plots!.at(-1)!;
+    order(a, 'askForPlot', { id: plot.id, price: back });
+    week(s);
+    order(b, 'buyOffer', { id: String(plot.offerId) }); order(b, 'sellPlot', { id: b.plots!.at(-1)!.id });
+    week(s);
+    console.log(`  ${usd(rich)} company: an honest reset costs the pair ${usd(h0 - wealth(honest.a, honest.b))} (exit tax ${usd(honest.a.founder!.resets[0].tax)}); with the detour ${usd(before - wealth(a, b))}: A has ${usd(wealth(a))} after tax, B ${usd(wealth(b))}, grant ${usd(granted(s))}`);
+  }
+}
+
+if (wanted('sell')) {
+  console.log('\n== sell: land the other way: A buys land from the city, sells it to B for $1, and B sells it to the city');
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const before = wealth(a, b);
+  let units = 0;
+  for (let step = 4096; step >= 1; step /= 2) if (E.quoteLand(a, 0, 'outskirts', units + step).cost <= a.ledger.cash) units += step;
+  order(a, 'buyPlot', { city: 0, district: 'outskirts', units });
+  const p = a.plots!.at(-1)!, paid = p.cost;
+  order(a, 'askForPlot', { id: p.id, price: 100 }); week(s);
+  order(b, 'buyOffer', { id: String(p.offerId) }); const cash = b.ledger.cash; order(b, 'sellPlot', { id: b.plots!.at(-1)!.id });
+  const got = b.ledger.cash - cash; week(s); order(a, 'resetCompany'); week(s);
+  console.log(`  ${units} units cost A ${usd(paid)}, the city paid B ${usd(got)}; grant ${usd(granted(s))}`);
+  say('one cycle', wealth(a, b) - before, 3);
+}
+
+if (wanted('goods')) {
+  console.log('\n== goods: B makes factory machinery, which no computer-run company does, and A buys one machine at a wild price');
+  const { s, a, b } = pair();
+  b.personal.cash += 3_000_000_00; order(b, 'inject', { amount: 2_900_000_00 }); // B is an established maker
+  allIn(a);
+  order(b, 'build', { recipe: 'M26', city: 0 }); order(b, 'finishNow', { kind: 'building', id: b.facilities[0].id });
+  order(b, 'setMachineWant', { id: b.facilities[0].id, want: 2 }); for (const i of E.inputsOf?.(b.facilities[0]) ?? []) tryOrder(b, 'setAllowImport', { product: i.productId, allow: true });
+  for (let i = 0; i < 16 && (b.inv.M26?.qty ?? 0) < 3000; i++) { tryOrder(b, 'setSell', { product: 'M26', sell: false }); week(s); }
+  console.log(`  B has ${((b.inv.M26?.qty ?? 0) / 1000).toFixed(1)} machines of quality ${b.inv.M26?.quality.toFixed(0)}; going price ${usd(E.priceOf(s, 'M26'))}; offers ${JSON.stringify(E.inputOffers(a, 'M26', 0).map((o) => [o.from, Math.round(o.quality), Math.round(o.unit / 100)]))}`);
+  const before = wealth(a, b), t0 = s.tick, price = 450_000_00;
+  order(a, 'build', { recipe: 'F8', city: 0 });
+  const f = a.facilities[0]; console.log(`  A builds a ${f.recipe} for ${usd(-a.cf.investing)}, ready in ${f.buildTicksLeft} ticks; cash left ${usd(a.ledger.cash)}`);
+  order(b, 'setSell', { product: 'M26', sell: true }); order(b, 'setAskPrice', { product: 'M26', price });
+  order(a, 'setMachineWant', { id: f.id, want: 0 }); while (f.buildTicksLeft > 0) week(s);
+  order(a, 'setMachineWant', { id: f.id, want: 1 }); order(a, 'setMachineLimits', { id: f.id, minQ: Math.floor(b.inv.M26!.quality) });
+  const had = b.ledger.cash; week(s);
+  console.log(`  A paid: cash ${usd(a.ledger.cash)}; B's cash moved by ${usd(b.ledger.cash - had)} that week; A's machines ${JSON.stringify(f.machines ?? null)?.slice(0, 120)}`);
+  order(a, 'resetCompany'); week(s);
+  say('one cycle', wealth(a, b) - before, s.tick - t0, `, grant ${usd(granted(s))} (B's ordinary costs included)`);
+}
+
+if (wanted('bonds')) {
+  console.log('\n== bonds: A lends to B by standing order, then resets');
+  const { s, a, b } = pair(); allIn(a); allIn(b); week(s, 2);
+  const before = wealth(a, b), face = 300_000_00, bp = E.floorBpOf(b, 240);
+  b.capital!.pool.weekLeft = 0; // set by hand, so that the investors leave it to A
+  console.log(`  B offers ${usd(face)} at ${bp / 100}%: ${tryOrder(b, 'issueBond', { face, termTicks: 240, couponBp: bp, mode: 'partial' })}`);
+  order(a, 'setBondOrder', { order: { minCouponBp: 0, worstGrade: 6, minFace: 0, maxFace: 10_000_000_00, maxTerm: 240, limit: 700_000_00, perIssuer: 700_000_00 } });
+  week(s);
+  const held = E.heldBondsOf(a).reduce((x, y) => x + y.face, 0), p = E.resetPreview(a);
+  console.log(`  A holds ${usd(held)} of it; at the reset investors pay ${usd(p.heldBonds)} for it, so A is left with ${usd(p.payout)}`);
+  order(a, 'resetCompany'); week(s);
+  say('one cycle', wealth(a, b) - before, 2, `, grant ${usd(granted(s))}`);
+
+  console.log('  borrowing first: A sells a bond to the investors, hands everything to B and resets with the debt unpaid');
+  const w = pair(); allIn(w.a); allIn(w.b); week(w.s, 2);
+  const start = wealth(w.a, w.b), coupon = E.floorBpOf(w.a, 240) + F.maxPremiumBp, most = E.bondQuote(w.a, { face: 100_000_00, termTicks: 240, couponBp: coupon, mode: 'partial' }).most;
+  order(w.a, 'issueBond', { face: most, termTicks: 240, couponBp: coupon, mode: 'partial' }); order(w.b, 'buyPlot', { city: 0, district: 'outskirts', units: LAND.minUnits });
+  const plot = w.b.plots!.at(-1)!, price = START + most - E.feeOn(most); order(w.b, 'askForPlot', { id: plot.id, price: Math.floor(price * 0.995) }); week(w.s);
+  order(w.a, 'buyOffer', { id: String(plot.offerId) }); order(w.a, 'resetCompany'); week(w.s);
+  say(`with a bond of ${usd(most)}`, wealth(w.a, w.b) - start, 2, `, grant ${usd(granted(w.s))}`);
+}
+
+if (wanted('shares')) {
+  console.log('\n== shares: A\'s company is public (set up by hand: an honest listing takes two years of books), B buys 40%, A buys it back 50% over the market');
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const x = E.listingOf(a)!, shares = 70_000 * SHARE, pool = Math.floor(shares * 0.4);
+  Object.assign(x, { public: true, shares, held: { founder: shares - pool, pool, personal: 0 }, poolCost: 0, lastIssue: -99, lastFounderSale: -99, lastBuyback: -99 });
+  b.personal.cash += 400_000_00; E.reprice(a, x); week(s);
+  const before = wealth(a, b), b0 = wealth(b);
+  for (let i = 0; i < 4; i++) { order(b, 'buyShares', { key: E.keyOf(a), n: Math.min(E.shareView(b, E.keyOf(a))!.roomToBuy, x.held.pool) }); week(s); }
+  const q = E.buybackQuote(a, pool, 0.5), r = tryOrder(a, 'buyback', { n: pool, premium: 0.5 });
+  console.log(`  tender for ${usd(q.cash)}, ${usd(q.holderCash)} of it to B: ${r ?? 'done'}; B gains ${usd(wealth(b) - b0)}`);
+  order(a, 'resetCompany'); week(s);
+  say('one cycle', wealth(a, b) - before, 5, `, grant ${usd(granted(s))}, after at least 96 ticks to list`);
+}
+
+if (wanted('solo')) {
+  console.log('\n== solo: the exit tax without any friend: A pays the cash out and its founder buys shares before the reset');
+  const { s, a } = pair(); allIn(a);
+  E.post(a.ledger, { cash: 5_000_000_00 - a.ledger.cash, paidIn: a.ledger.cash - 5_000_000_00 }, a.cf, 'financing');
+  const before = wealth(a);
+  order(a, 'payDividend', { amount: a.ledger.cash });
+  for (const v of E.shareBoard(a).filter((x) => x.capRoom !== null)) for (let n = v.roomToBuy; n > 1000; n = Math.floor(n / 2)) if (tryOrder(a, 'buyShares', { key: v.key, n }) === null) break;
+  const left = a.personal.cash;
+  order(a, 'resetCompany'); week(s);
+  console.log(`  of ${usd(before)}, ${usd(before - left)} went into shares; exit tax ${usd(a.founder!.resets.at(-1)!.tax)}; the reset cost ${usd(before - wealth(a))}`);
+}
+
+if (wanted('honest')) {
+  console.log('\n== honest: what a scripted player makes in the first thirty real days, and in the second, for scale');
+  const s = E.newGame(7, { stockBySales: true }), bot = E.strategies.manager(true), w = [wealth(s)];
+  for (let m = 0; m < 2; m++) { for (let i = 0; i < MONTH; i++) { bot(s); week(s); } w.push(wealth(s)); }
+  console.log(`  wealth ${w.map(usd).join(' -> ')}`);
+}
+
+if (wanted('cap')) {
+  console.log(`\n== cap: the land route again with the proposed rule acted out here: grants of the last ${MONTH} ticks count as money still held`);
+  const weeks = 2 * MONTH + 1, idle = pair(); allIn(idle.a); allIn(idle.b); week(idle.s, weeks);
+  const { s, a, b } = pair(); allIn(a); allIn(b);
+  const paid: { tick: number; n: number }[] = [];
+  for (let i = 0; i < weeks; i++) {
+    // Sells for all A has; B lists the plot the week before.
+    const offer = a.ledger.cash >= 1_000_00 ? list(b, 1, a.ledger.cash)[0] : null;
+    week(s);
+    if (!offer) { if (paid.some((g) => s.tick - g.tick < MONTH)) continue; } else order(a, 'buyOffer', { id: offer });
+    order(a, 'resetCompany');
+    const got = a.founder!.run.grant ?? 0, room = Math.max(0, START - paid.filter((g) => s.tick - g.tick < MONTH).reduce((x, g) => x + g.n, 0)), over = Math.max(0, got - room);
+    if (over) { E.post(a.ledger, { cash: -over, paidIn: over }, a.cf, 'financing'); a.founder!.run.grant = got - over; E.worldOf(s).gov!.grantsPaid! -= over; }
+    if (got > over) paid.push({ tick: s.tick, n: got - over });
+  }
+  const gain = wealth(a, b) - wealth(idle.a, idle.b);
+  console.log(`  grants ${paid.filter((g) => g.n >= 1_000_00).map((g) => `${usd(g.n)} at tick ${g.tick}`).join(', ')}; pair gains ${usd(gain)} in ${weeks} ticks (without the rule about ${usd(0.75 * START * weeks)})`);
+}

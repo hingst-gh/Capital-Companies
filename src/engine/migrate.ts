@@ -224,8 +224,13 @@ function upgradeMonthBought(s: GameState): void {
   }
 }
 
+/** Shape 13 to 14: what changed hands of each product in a month, counted from the next month that begins. One in which somebody has bought already is not counted in full. */
+function upgradeMonthTraded(s: GameState): void {
+  s.monthTraded = { now: s.tick % K.ticksPerMonth || humansOf(s).some((c) => c.monthBought === null || Object.keys(c.monthBought ?? {}).length > 0) ? null : {}, closes: [] };
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

@@ -30,6 +30,7 @@ function numbers(v: unknown, path = '', name = ''): string[] {
 /** A save without what is only kept for reading: sales and purchases by month, and more month ends of computer-run companies than 13 and the start of their books. */
 function bare(s: GameState): GameState {
   const p = JSON.parse(JSON.stringify(packState(s))) as GameState;
+  delete p.monthTraded;
   for (const c of [p, ...(p.rivals ?? [])] as (GameState & { monthSales?: unknown; monthBought?: unknown })[]) {
     delete c.monthSales; delete c.monthBought;
     for (const h of c.history as { sales?: unknown; bought?: unknown }[]) { delete h.sales; delete h.bought; }

@@ -184,13 +184,13 @@ export function companyShares(s: GameState, companyId: string): CompanyShares | 
 }
 
 /**
- * What a person's company bought of a product in the last closed month, as a part of all that companies sold of it then, and the same the month
- * before. Null when it bought none or that month was not counted in full. Imports are not in it. The exchange can hold more than companies
- * brought to it that month: a company that bought more than all of them sold has all of it, 1.
+ * What a person's company bought of a product in the last closed month, as a part of all of it that changed hands then, whoever bought and
+ * sold it (`MonthTraded`), and the same the month before. Null when it bought none or that month was not counted in full. Imports are in
+ * neither. The parts of all buyers add up to 1. It is not the part of what was used: many makers use their own, and that is never sold.
  */
 export function boughtShare(s: GameState, product: ProductId): { share: number; was: number | null } | null {
-  const all = companiesOf(worldOf(s)), end = closedEnd(s);
-  const at = (tick: number): number | null => { const n = closeAt(s, tick)?.bought, part = n && over(n[product] ?? 0, soldBy(all, product, tick)); return part === undefined || part === null ? null : Math.min(1, part); };
+  const end = closedEnd(s), closes = worldOf(s).monthTraded?.closes;
+  const at = (tick: number): number | null => { const n = closeAt(s, tick)?.bought, all = closes?.find((x) => x.tick === tick)?.units; return n && all ? over(n[product] ?? 0, all[product] ?? 0) : null; };
   const share = at(end);
   return share ? { share, was: at(end - MONTH) } : null;
 }

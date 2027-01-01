@@ -375,8 +375,9 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   `machines` has `ratedHours` (also per group and offer), `wear`, `wearUndone`; `ground` has `soilCare` and `unitCost`. `ground` is null for a building that is only ordered.
 - **Land** (own): `land.holdings[].empty` (cost, what the city pays now, refund later, survey fee, deposit), `idleTax` on `found[]` and `listed[]`, and
   `land.offers[]`, which says by `id` which of the public `land.offers` are ours and what tax the others would bring.
-- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month, imports apart, over all units companies sold of the product then, the total of `unitShare`; `was` is the month before, null if it is
-  not known. Null when we bought none, when nobody sold any, and until a month has been counted in full.
+- **What we buy** (own): `products[id].boughtShare`, `{ share, was }`: our purchases in the last closed month over all units of the product that changed hands then, whoever bought and sold them, the exchange's own supply among them; imports are in
+  neither. The parts of all buyers add up to 1. What a maker uses itself is never sold, so it does not count: the only buyer of a raw material whose makers use their own has 1, however much is made (`volume` is the depth of the market, not
+  what was sold). `was` is the month before, null if it is not known. Null when we bought none and until a month has been counted in full.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
 - **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
@@ -386,8 +387,6 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
 ## What is not served, and why
 
 - **When a computer-run company enters a product.** A plan is on no financial statement. `computerMakers.made` says whether one makes it now.
-- **Our part of all that was bought of a product in a month** (`boughtShare`). Nothing keeps it: a close has the month's sales of each product (`Snapshot.sales`) but not the purchases, `flows` has the last week only,
-  and the week's trades are not saved. It would take a count of the units bought of each product over the month, kept at each close beside the sales.
 - **Weeks left in a bond's first sale.** There is no such time limit: an offer stands until it is withdrawn. The sandbox shows what savings have left instead.
 - **Homes and city services as two parts of a district.** The sandbox shows one share for both, which the catalog has (`rules.land.cityUse`).
 - **The percentages of the credit line and what a rating does to them, the years a soil lasts, what resting wins back and the pay of a resting crew, how soil bears on quality, how crew size bears on

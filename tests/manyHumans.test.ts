@@ -285,7 +285,7 @@ describe('one person\'s company takes over another\'s', () => {
     expect(E.buyShares(a, key, x.held.pool + 1)).toEqual(expect.any(String));
     const t = threeOwners([0.48, 0.05, 0.3]);
     t.b.frozen = true;
-    expect(E.buyShares(t.a, t.key, 30_000 * SHARE, { confirmTakeover: true })).toMatch(/frozen/);
+    expect(E.buyShares(t.a, t.key, 30_000 * SHARE, { confirmTakeover: true })).toMatch(/stands still/);
     E.assertSound(s); E.assertSound(t.s);
   });
 });

@@ -118,13 +118,14 @@ without data is left out. How long one is away before a freeze is `freezeAfterDa
 - An item of `debtsReplaced` of the kind `bondInterest` is a coupon that was not paid and shows no rate.
 - `paidWhileAway` is what the government lent for lanes, ports and airfields once the company's cash was gone, and for taxes. It is part of `govLoan.balance`.
 - In `holdingsSold`, `units` are thousandths of a share or cents of a bond's face, and `price` is for one share or for $100 of face.
-- `govLoan.weeklyPayment` is worked out on today's balance. The interest of the first four weeks joins the loan, so the first payment is a little higher: "about".
-- `paidFromPersonal`, in cents beside `debtsReplaced`, **is not served yet**: what the owner's own cash paid of the debts before the government lent the rest. Above
-  zero it adds a row, and the loan is then "for the rest".
+- `govLoan.weeklyPayment` is the first payment: a week's interest, with that of the four weeks before it in the loan, and a quarter of the average weekly profit of the last closed
+  month, if there was one. It moves with the profit: "about". The loan has no last week.
+- `paidFromPersonal`, in cents beside `debtsReplaced`: what the owner's own cash paid of the debts before the government lent the rest. Above
+  zero it adds a row, and the loan is then "for the rest". `entryTaxPaid` would be there if that money were taxed, which it is not (`K.freezeInjectionPaysEntryTax`).
 
-**Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, and
-`resumesInWeek` and `govLoan.firstPaymentWeek` are a week too early. `resumesWith` in `frozen.ts` works it out from the clock, and the notice, the line on the
-Brief and the note in the windows follow it. While a week is held, null can mean either week, so the page names none.
+**Coming back after the cutoff.** The company then resumes with the week after the one that is being resolved. Until that week is published `resumesAt` is null, but
+`resumesInWeek` and `govLoan.firstPaymentWeek` are right, also while a week is held. `resumesWith` in `frozen.ts` works out from the clock whether it is this week or the
+next, and the notice, the line on the Brief and the note in the windows follow it. While a week is held, null can mean either week, so those name none.
 
 `tests/liveJoin.test.ts` covers all of it, once with what the server really sends. `tests/join.test.ts` runs the store against the server through a wait.
 

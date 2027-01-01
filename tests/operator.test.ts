@@ -15,7 +15,9 @@ import { migrate } from '../src/db/migrate.ts';
 import { submitOrder } from '../src/db/orders.ts';
 import { lockWorld, openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, toRows } from '../src/db/worldRows.ts';
-import { K } from '../src/data/constants.ts';
+import { K, touchTuning } from '../src/data/constants.ts';
+import { LAND } from '../src/data/land.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import { lendToAbsent } from '../src/engine/absence.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
@@ -25,8 +27,11 @@ import { joinAccount } from '../src/server/join.ts';
 import { Refused, runCommand } from '../src/server/operator/commands.ts';
 import type { Command, Options, Outcome } from '../src/server/operator/commands.ts';
 import { worldHash } from '../src/server/operator/copies.ts';
+import { restartEconomy } from '../src/server/operator/economy.ts';
 import { playersHold, removePlayers } from '../src/server/operator/players.ts';
 import { rejoin } from '../src/server/rejoin.ts';
+import { settingOf } from '../src/server/operator/trial.ts';
+import { planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { byName, copy as copyOf, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';
@@ -75,7 +80,7 @@ async function start(w = copyOf(PAIR)): Promise<{ id: string; companyId: string 
 }
 
 describe('every command that changes the world', () => {
-  const COMMANDS: Command[] = [{ do: 'reset players' }, { do: 'reset world', seed: 4 }, { do: 'copy restore', name: 'old', players: 'keep' }, { do: 'copy restore', name: 'old', players: 'detach' }];
+  const COMMANDS: Command[] = [{ do: 'reset players' }, { do: 'reset world', seed: 4 }, { do: 'reset economy', weeks: 1 }, { do: 'copy restore', name: 'old', players: 'keep' }, { do: 'copy restore', name: 'old', players: 'detach' }];
   it('shows what it would do and changes nothing, refuses a wrong name, keeps a copy first, and is undone by it to the last row', async () => {
     const [ann, ben] = await start();
     await op({ do: 'copy save', name: 'old' });
@@ -99,7 +104,7 @@ describe('every command that changes the world', () => {
       expect(did.copy).toMatch(/^auto-20300101t050000-before-/);
       expect(did.text).toContain('The world is sound');
       // What was shown is what was done.
-      for (const line of dry.text.split('\n').slice(1, -1)) expect(did.text).toContain(line);
+      for (const line of dry.text.split('\n\n')[0].split('\n').slice(1, c.do === 'reset economy' ? undefined : -1)) expect(did.text).toContain(line);
       expect(did.hash).toBe(await hash());
       expect(did.hash).not.toBe(was);
       E.assertSound(await world());
@@ -122,7 +127,7 @@ describe('every command that changes the world', () => {
     await op({ do: 'copy save', name: 'old' });
     await db.query(`update game.ticks set status = 'closed', started_at = $1`, [now()]);
     const all = await everything();
-    for (const c of [...COMMANDS, { do: 'copy save', name: 'new' }, { do: 'copy delete', name: 'old' }] as Command[]) await expect(sure(c)).rejects.toThrow(Refused);
+    for (const c of [...COMMANDS, { do: 'rebalance' }, { do: 'rebalance stop' }, { do: 'copy save', name: 'new' }, { do: 'copy delete', name: 'old' }] as Command[]) await expect(sure(c)).rejects.toThrow(Refused);
     expect(await everything()).toEqual(all);
     clock += 11 * 60_000;
     await sure({ do: 'reset players' });
@@ -335,6 +340,210 @@ describe('copies', () => {
   });
 });
 
+/** Runs something with other settings, and puts them back. */
+async function withSettings<T>(change: () => void, run: () => T | Promise<T>): Promise<T> {
+  const k = structuredClone(K), base = structuredClone(LAND.districts);
+  change(); touchTuning();
+  try { return await run(); } finally { Object.assign(K, k); Object.assign(LAND.districts, base); touchTuning(); }
+}
+const morePeople = (): void => { K.cities.realmPopulation *= 1.2; };
+const people = (w: GameState): number => w.cities!.flatMap((c) => c.people).reduce((a, b) => a + b, 0);
+/** Without what the tick job notes of each account. */
+const bare = (w: GameState): string => { const c = copyOf(w); for (const h of E.humansOf(c)) delete h.account; return worldHash(c); };
+/** Ann away and frozen without money, so that the government holds what was hers. */
+function annAway(): GameState {
+  const w = copyOf(PAIR);
+  byName(w, 'Ann').personal.cash = 0;
+  expect(E.freezeCompany(w, byName(w, 'Ann').id)).toBeNull();
+  E.advanceTick(w);
+  return w;
+}
+
+describe('rebalance', () => {
+  it('has nothing to do in a world whose settings have not changed, and knows its seed', async () => {
+    const w = copyOf(PAIR), seed = seedOf(w, []);
+    expect(seed).not.toBeNull();
+    expect(seedOf(w, [seed! + 1])).toBe(seed);
+    for (let i = 0; i < 4; i++) { expect(planRebalance(w, seed)).toEqual({}); E.advanceTick(w); }
+    await start();
+    expect((await op({ do: 'rebalance' })).text).toContain('Nothing to do');
+    const all = await everything();
+    await expect(sure({ do: 'rebalance' })).rejects.toThrow(/nothing to rebalance/);
+    await expect(op({ do: 'rebalance', seed: seed! + 1 })).rejects.toThrow(/not made from seed/);
+    await expect(op({ do: 'rebalance', over: 0 })).rejects.toThrow(/--over/);
+    await expect(sure({ do: 'rebalance stop' })).rejects.toThrow(/No rebalance/);
+    expect(await everything()).toEqual(all);
+  });
+
+  it('takes its steps with the weeks, one each, keeps books and frozen companies, and arrives', () => withSettings(() => { morePeople(); LAND.districts.commercial.ref *= 1.5; }, async () => {
+    const w = annAway();
+    await start(w);
+    const all = await everything(), was = await hash(), dry = await op({ do: 'rebalance', over: 3, weeks: 4 });
+    expect(dry.text).toMatch(/People: general \+20\.0%, skilled \+20\.0%, degreed \+20\.0%/);
+    expect(dry.text).toMatch(/2 players: /);
+    await expect(op({ do: 'rebalance' }, { confirm: 'x' })).rejects.toThrow(/called "world-1"/);
+    expect(await everything()).toEqual(all);
+    const did = await sure({ do: 'rebalance', over: 3 });
+    for (const line of dry.text.split('\n\n')[0].split('\n').slice(1)) expect(did.text).toContain(line);
+    expect(await hash()).toBe(was); // it starts with the next week
+    await expect(sure({ do: 'rebalance' })).rejects.toThrow(/under way: 0 of 3/);
+    // By hand, and by the tick job.
+    const { plan } = (await rebalanceOf(db, 1))!, hand = copyOf(w), sizes = [people(w)], price = w.cities![0].districts!.commercial!.base;
+    for (let k = 1; k <= 3; k++) {
+      expect((await rebalanceOf(db, 1))?.done).toBe(k - 1);
+      rebalanceStep(hand, plan, k, 3); E.assertSound(hand); E.advanceTick(hand);
+      await week();
+      const now = await world();
+      expect(bare(now)).toBe(bare(hand));
+      E.assertSound(now);
+      sizes.push(people(now));
+    }
+    expect(await rebalanceOf(db, 1)).toBeNull();
+    for (let k = 1; k <= 3; k++) expect(sizes[k] / sizes[k - 1]).toBeGreaterThan(1.03);
+    expect(hand.cities![0].districts!.commercial!.base).toBe(Math.round(price * 1.5));
+    expect(byName(hand, 'Ann').frozen).toBe(true);
+    const left = planRebalance(hand, seedOf(hand, []));
+    expect([left.people, left.cities]).toEqual([undefined, undefined]);
+    expect((await op({ do: 'log' })).text).toMatch(/rebalance \(tick job\), week \d+\n  Week \d+ was resolved with step 3 of 3, the last/);
+    await week();
+    await sure({ do: 'copy restore', name: did.copy!, players: 'keep' });
+    expect(await hash()).toBe(was);
+  }), 60_000);
+
+  it('opens and closes sites and asks other prices when a recipe changes, and the investors pay for it', () => {
+    const w = copyOf(PAIR), sites = (id: string): number => E.companiesOf(w).filter((c) => c.ai).flatMap((c) => c.facilities).filter((f) => f.recipe === id).reduce((a, f) => a + (f.count ?? 1), 0);
+    const [more, fewer] = (Object.keys(E.realmSiteNeeds(w)) as ProductId[]).filter((id) => sites(id) >= 10), from = [sites(more), sites(fewer)], put = w.capital!.pool.contributed;
+    const plan = { sites: { [more]: { from: from[0], to: from[0] + 7 }, [fewer]: { from: from[1], to: from[1] - 5 } }, asks: [more] };
+    for (let k = 1; k <= 3; k++) { rebalanceStep(w, plan, k, 3); E.assertSound(w); }
+    expect([sites(more), sites(fewer)]).toEqual([from[0] + 7, from[1] - 5]);
+    expect(w.capital!.pool.contributed).toBeGreaterThan(put);
+    for (let i = 0; i < 4; i++) { E.advanceTick(w); E.assertSound(w); }
+  });
+
+  it('goes into a copy and comes back with it, can be ended, and ends with a new world', () => withSettings(morePeople, async () => {
+    await start();
+    await sure({ do: 'rebalance', over: 5 });
+    await week();
+    await op({ do: 'copy save', name: 'half' });
+    const half = await rebalanceOf(db, 1);
+    expect(half).toMatchObject({ done: 1, weeks: 5 });
+    await sure({ do: 'reset players' });
+    expect(await rebalanceOf(db, 1)).toEqual(half);
+    await sure({ do: 'rebalance stop' });
+    expect(await rebalanceOf(db, 1)).toBeNull();
+    await sure({ do: 'copy restore', name: 'half', players: 'keep' });
+    expect(await rebalanceOf(db, 1)).toEqual(half);
+    const { text } = await sure({ do: 'reset economy' });
+    expect(text).toContain('ends after 1 of 5 steps');
+    expect(await rebalanceOf(db, 1)).toBeNull();
+    await sure({ do: 'copy restore', name: 'half', players: 'detach' });
+    await sure({ do: 'reset world' });
+    expect(await rebalanceOf(db, 1)).toBeNull();
+  }), 60_000);
+
+  it('never costs a week: a step that fails ends it, and a week that is held for another reason keeps it', async () => {
+    await start();
+    const bad = { jobs: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]] }, set = (plan: object) => db.query(`insert into game.rebalances (world_id, plan, weeks) values (1, $1::json, 2)`, [JSON.stringify(plan)]);
+    await set(bad);
+    const alone = copyOf(PAIR);
+    E.advanceTick(alone);
+    await week();
+    expect(bare(await world())).toBe(bare(alone));
+    expect(await rebalanceOf(db, 1)).toBeNull();
+    expect((await op({ do: 'log' })).text).toMatch(/could not be resolved with step 1 of 2, so the rebalance ended there/);
+
+    await set({ people: [1.1, 1.1, 1.1] });
+    const [{ state }] = await db.query<{ state: string }>(`select state::text as state from game.companies where kind = 'computer' order by id limit 1`), spoilt = JSON.parse(state) as { ledger: { cash: number } };
+    spoilt.ledger.cash += 1;
+    const text = JSON.stringify(spoilt), [{ id }] = await db.query<{ id: string }>(`select id from game.companies where kind = 'computer' order by id limit 1`);
+    const { createHash } = await import('node:crypto');
+    const write = (t: string) => db.query('update game.companies set state = $2::json, hash = $3 where id = $1', [id, t, createHash('sha256').update(t).digest('hex')]);
+    await write(text);
+    const r = await runTick(db, now, { worldId: 1, snapshotDir: dir, engineSha: 'abc', waitUntil: null }).catch((e) => e);
+    expect(r.status).toBe('held');
+    expect((await rebalanceOf(db, 1))!.done).toBe(0);
+    // The week is held, and the operator may still set things right.
+    await write(state);
+    await sure({ do: 'reset economy' });
+    await week();
+    E.assertSound(await world());
+  }, 60_000);
+});
+
+describe('reset economy', () => {
+  it('starts computer-run companies again around the players, and pays for what was held of the old ones', async () => {
+    const w = annAway(), seed = seedOf(w, []), old = E.companiesOf(w).filter((c) => c.ai).map(E.keyOf), hold = playersHold(w), gov = structuredClone(w.gov!.absence!);
+    const own = (s: GameState) => E.humansOf(s).map((c) => ({ id: c.id, frozen: !!c.frozen, facilities: c.facilities.map(({ wageRate: _, ...f }) => f), plots: c.plots, skills: c.founder, debts: [c.ledger.revolver, c.ledger.absenceLoan, c.ledger.taxLoan, c.ledger.taxesPayable], stock: c.ledger.inventory }));
+    const was = structuredClone(own(w)), cash = E.humansOf(w).map((c) => c.personal.cash + c.ledger.cash).reduce((a, b) => a + b, 0), again = copyOf(w);
+    expect(hold.sharesOfComputers + hold.bondsOfComputers + hold.companyBondsOfComputers).toBeGreaterThan(0);
+    expect(hold.govOfComputers.shares).toBeGreaterThan(0);
+    const out = restartEconomy(w, seed);
+    E.assertSound(w); E.assertIds(w); E.assertCapitalConserved(w);
+    expect(own(w)).toEqual(was);
+    expect([out.gone, out.come]).toEqual([old.length, E.companiesOf(w).filter((c) => c.ai).length]);
+    expect(out.come).toBeGreaterThan(5);
+    // Nothing of the old companies is left but their names.
+    expect(JSON.stringify([w.capital!.bonds.map((b) => b.issuer), w.capital!.listings.map((x) => x.key), w.haul!.lanes.map((l) => l.owner), E.humansOf(w).map((c) => Object.keys(c.personal.portfolio?.shares ?? {}))]).match(/c\d+/g)?.filter((id) => old.includes(id)) ?? []).toEqual([]);
+    for (const id of old) expect(w.gone![id]).toBeTruthy();
+    // To the cent: what founders and companies were paid is what they have more, and the same for the government.
+    expect(E.humansOf(w).map((c) => c.personal.cash + c.ledger.cash).reduce((a, b) => a + b, 0) - cash).toBe(out.paid.founders + out.paid.companies);
+    const g = w.gov!.absence!;
+    expect(g.sold + g.income - gov.sold - gov.income).toBe(out.paid.government);
+    expect(out.paid.government).toBeGreaterThan(0);
+    expect(Object.keys(g.shares).filter((k) => old.includes(k))).toEqual([]);
+    expect(byName(w, 'Ann').frozen).toBe(true);
+    expect(planRebalance(w, seed)).toEqual({});
+    restartEconomy(again, seed);
+    expect(worldHash(again)).toBe(worldHash(w));
+    for (let i = 0; i < 24; i++) { E.advanceTick(w); E.assertSound(w); }
+  });
+
+  it('holds wherever a busy world is, and without a seed', () => {
+    let n = 0;
+    peopleAtPlay(160, (s) => { if (s.tick % 20 === 5) { const c = copyOf(s); restartEconomy(c, null); E.assertSound(c); E.assertIds(c); E.advanceTick(c); E.advanceTick(c); E.assertSound(c); n++; } });
+    expect(n).toBeGreaterThan(6);
+  }, 120_000);
+
+  it('shows who gains and loses, keeps accounts and orders, and the next week is resolved', async () => {
+    const [ann] = await start(annAway()), before = await accounts();
+    await order({ ...ann }, 'renameCompany', { name: 'Ann & Co' }).catch(() => undefined);
+    const waiting = await db.query('select * from game.orders'), { text } = await op({ do: 'reset economy', weeks: 2 });
+    expect(text).toMatch(/Who gains and who loses, 2 weeks on/);
+    expect(text).toMatch(/\(1 frozen, which stay so\)/);
+    expect(text).toMatch(/--confirm world-1$/);
+    await sure({ do: 'reset economy' });
+    expect(await accounts()).toEqual(before);
+    expect(await db.query('select * from game.orders')).toEqual(waiting);
+    await week();
+    E.assertSound(await world());
+  });
+});
+
+describe('compare', () => {
+  it('tries a setting, a rebalance and an economy reset on a copy or the world, and writes nothing', async () => {
+    await start();
+    await op({ do: 'copy save', name: 'then' });
+    await week();
+    const all = await everything(), k = JSON.stringify(K), log = (await op({ do: 'log' })).text;
+    const tax = await op({ do: 'compare', name: 'then', weeks: 2, set: ['K.otherEmployersShare=0.3'] });
+    expect(tax.done).toBe(false);
+    expect(tax.text).toMatch(new RegExp(`^Compared from copy "then", week ${PAIR.tick},`));
+    expect(tax.text).toMatch(/Ann \(c\d+, founder f\d+\): net worth .*company cash .*personal cash .*profit .*rating /);
+    const big = await op({ do: 'compare', weeks: 3, with: 'rebalance', over: 2, set: [`K.cities.realmPopulation=${K.cities.realmPopulation * 2}`] });
+    expect(big.text).toMatch(/^Compared from world "world-1", week \d+/);
+    expect(Number(/People: .*\(\+([\d.]+)%\)/.exec(big.text)![1])).toBeGreaterThan(80);
+    expect((await op({ do: 'compare', name: 'then', weeks: 1, with: 'reset economy' })).text).toContain('With reset economy.');
+    expect((await op({ do: 'compare', name: 'then', weeks: 2, set: ['K.otherEmployersShare=0.3'] })).text).toBe(tax.text);
+    await expect(op({ do: 'compare' })).rejects.toThrow(/Say what to compare/);
+    await expect(op({ do: 'compare', name: 'none', with: 'rebalance' })).rejects.toThrow(/no copy/);
+    await expect(op({ do: 'compare', set: ['K.nothing=1'] })).rejects.toThrow(/no number K.nothing/);
+    for (const bad of ['process.exit=1', 'K.__proto__.x=1', 'K.cities.realmPopulation=much', 'K.cities=1']) expect(typeof settingOf(bad)).toBe('string');
+    expect(await everything()).toEqual(all);
+    expect(JSON.stringify(K)).toBe(k);
+    expect((await op({ do: 'log' })).text).toBe(log);
+  }, 60_000);
+});
+
 describe('reset world', () => {
   it('is a new world of its seed, keeps sign-ins and the timetable, and can be joined', async () => {
     const [ann] = await start(), version = async () => (await db.query<{ version: number }>('select version from game.worlds'))[0].version, was = await version();
@@ -363,7 +572,7 @@ describe('nobody else', () => {
       expect(files.filter((f) => f.includes('/server/operator/')), entry).toEqual([]);
     }
     const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-    for (const f of walk(ROOT + 'src').filter((x) => /\.tsx?$/.test(x) && !x.includes('/server/operator/'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/operator\/(commands|copies|players|main)/);
+    for (const f of walk(ROOT + 'src').filter((x) => /\.tsx?$/.test(x) && !x.includes('/server/operator/'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/operator\/(commands|copies|economy|players|trial|main)/);
   });
   it('has a route or an order for them', async () => {
     const app = createApp({ db, worldId: 1, allowedOrigin: 'https://play.example.com', now, ...signInFrom({ DEV_SIGN_IN: '1' }).connect(db, 1) });
@@ -373,6 +582,10 @@ describe('nobody else', () => {
     const run = (...args: string[]): string => { try { return execFileSync('node', [ROOT + 'src/server/operator/main.ts', ...args], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, DATABASE_URL: '' } }); } catch (e) { return (e as { stderr: string }).stderr; } };
     expect(run()).toMatch(/^Usage: npm run operator/);
     expect(run('reset', 'players', '--seed', '3')).toMatch(/Only reset world/);
+    expect(run('reset', 'players', '--weeks', '3')).toMatch(/--weeks/);
+    expect(run('compare', '--with', 'luck')).toMatch(/--with takes/);
+    expect(run('rebalance', 'stop', '--over', '2')).toMatch(/Only rebalance/);
+    expect(run('compare', 'a', 'b')).toMatch(/^Usage/);
     expect(run('copy', 'restore', 'x', '--keep-players', '--detach-players')).toMatch(/Choose one/);
   });
 });

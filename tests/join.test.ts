@@ -561,6 +561,55 @@ describe('staying away', () => {
     expect([await weeks(), await state(as)]).toEqual([[4, 8], [true, null]]);
   });
 
+  describe('the next payment on the funding screen is the one the notice tells of', () => {
+    /** The two, and the week it all counts from. The row has to agree with the notice, and with what `weeks` means on every other row. */
+    const agree = async (as: string, first: number, say = ''): Promise<void> => {
+      const view = (await ask('GET', '/me', { as })).body.view, loan = view.me.company.govLoan, rows = view.me.funding.borrowed.filter((b: { kind: string }) => b.kind === 'absenceLoan');
+      expect(rows, say).toHaveLength(1);
+      expect([view.tick + rows[0].next.weeks, rows[0].next.amount, rows[0].owed, rows[0].graceWeeks, rows[0].profitShare], say).toEqual([loan.firstPaymentWeek, loan.weeklyPayment, loan.balance, loan.graceWeeks, loan.profitShare]);
+      expect([loan.firstPaymentWeek, loan.graceWeeks, loan.profitShare], say).toEqual([first, 4, 0.25]);
+    };
+    const indebted = () => frozen((c) => { E.post(c.ledger, { cash: 100_000_00, revolver: -100_000_00 }, c.cf, 'financing'); });
+    const late = (n: number): void => { vi.setSystemTime(Date.parse(time(n)) - 5_000); };
+    it('frozen', async () => { const { as } = await indebted(); await agree(as, 6); await tick(); await agree(as, 7); });
+    it('frozen, after the cutoff', async () => { const { as } = await indebted(); late(2); await agree(as, 7); });
+    it('rejoining', async () => { const { as } = await indebted(); await rejoin(as); await agree(as, 6); late(2); await agree(as, 6); });
+    it('rejoining after the cutoff', async () => { const { as } = await indebted(); late(2); await rejoin(as); await agree(as, 7); await tick(); await agree(as, 7); });
+    it('while a week is held, asked to come back or not', async () => {
+      const { as } = await indebted();
+      await db.query("update game.ticks set status = 'held' where number = 2");
+      await agree(as, 7); await rejoin(as); await agree(as, 7);
+    });
+    it('in the first weeks back, and after the notice has gone', async () => {
+      const { as, companyId } = await indebted();
+      await rejoin(as); await tick(); await agree(as, 6);
+      late(3); await agree(as, 6);
+      const due: unknown[] = [];
+      for (let n = 3; n <= 7; n++) {
+        await tick();
+        const view = (await ask('GET', '/me', { as })).body.view, [row] = view.me.funding.borrowed.filter((b: { kind: string }) => b.kind === 'absenceLoan'), c = await company(companyId);
+        expect(view.me.company.govLoan).toBeUndefined();
+        expect(row).toMatchObject({ graceWeeks: 4, profitShare: 0.25, owed: -c.ledger.absenceLoan });
+        due.push(view.tick + row.next.weeks);
+      }
+      expect(due).toEqual([6, 6, 6, 7, 8]); // every week, once it has begun
+    });
+    it('frozen a second time with the first loan still owed', async () => {
+      const { as, companyId } = await indebted();
+      await rejoin(as);
+      for (let n = 2; n <= 7; n++) await tick();
+      expect((await company(companyId)).absenceLoan!.graceLeft).toBe(0); // the first loan is being paid back
+      await left(as, AWAY_TICKS + 1, 7);
+      expect((await tick()).absent.frozen).toEqual([companyId]);
+      const c = await company(companyId), { rate } = c.absenceLoan!, owed = -c.ledger.absenceLoan;
+      await agree(as, 13);
+      const { next } = (await me(as)).funding.borrowed.find((b: { kind: string }) => b.kind === 'absenceLoan');
+      expect(next.amount).toBeGreaterThan(Math.round((owed * rate) / 48) + next.principal); // with the interest of the weeks of grace
+      late(9); await agree(as, 14);
+      await rejoin(as); await agree(as, 14);
+    });
+  });
+
   it('goes on in the same week as somebody who waits gets their company, and before it', async () => {
     const { as, companyId } = await frozen(), late = await newcomer(), next = await newcomer();
     expect(await rejoin(as)).toEqual({ rejoining: true, resumesAt: time(2) });

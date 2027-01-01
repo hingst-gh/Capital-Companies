@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { QUIET, KINDS, NOT_ORDERS, ORDERS, SYSTEM_CASES, at, engine, fresh, trouble } from './orderCases.ts';
+import { QUIET, KINDS, NOT_ORDERS, ORDERS, SYSTEM_CASES, at, engine, fresh, overLimit, trouble } from './orderCases.ts';
 
 const NUMBERS = [NaN, Infinity, -Infinity, -1, 0, 1e308, -1e308, 1.5, Number.MAX_SAFE_INTEGER, 1e13, 1e11];
 const HOSTILE: unknown[] = [...NUMBERS, '5', '0', '', 'zzz', 'constructor', '__proto__', 'length', null, undefined, {}, [], [1], true];
@@ -70,6 +70,22 @@ describe('hostile orders', () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+
+  it('refuses a bond to a player\'s company that owes more than its rating allows, and to no other', () => {
+    const s = fresh({ args: () => [] }), [o] = [ORDERS.issueBond].flat()[0].args(s) as [E.BondOrder], room = E.debtRoom(s);
+    // The sandbox\'s window goes by the debt after the sale and what the rating then allows. An offer larger than the room is taken and sells up to it.
+    const over = (c: GameState, face: number): boolean => { const p = E.bondIssuePreview(c, face, o.termTicks / 48, o.couponBp / 10_000, o.mode); return p.debtAfter > p.debtCapAfter; };
+    for (const face of [o.face, Math.ceil(room / 100_000) * 100_000 + 1_000_00, 1e12]) { expect(over(s, face)).toBe(false); expect(E.issueBond(E.cloneWorld(s), { ...o, face })).toBeNull(); }
+    overLimit(s);
+    const before = E.cloneWorld(s);
+    for (const face of [50_000_00, o.face, 1e12]) { expect(over(s, face)).toBe(true); expect(E.issueBond(s, { ...o, face })).toBe('The company owes more than this rating allows'); }
+    expect(isDeepStrictEqual(s, before)).toBe(true);
+    expect(E.canIssueBond(s)).toBe(false);
+    const other = s.rivals![0], [theirs] = [ORDERS.issueBond].flat()[0].args(other) as [E.BondOrder];
+    overLimit(other);
+    expect(E.computerRun(other)).toBe(true);
+    expect(E.issueBond(other, theirs)).toBeNull();
   });
 
   it('refuses a sale to a bidder with bad terms before anything changes hands', () => {

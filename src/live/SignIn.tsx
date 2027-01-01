@@ -71,15 +71,23 @@ export function SignIn({ client, said, devAlways, devAccount, remember, setRemem
         {!ways.passkey && !(held > 0) && <small>We email you a six-digit code. There is no password.</small>}
       </form>}
       {ways && refusal && <p id="door-error" className="wrong" role="alert">{refusal}</p>}
-      {ways?.dev && <Developer open={!real} first={devAccount} onDev={onDev} />}
+      {ways?.dev && <Developer client={client} open={!real} first={devAccount} onDev={onDev} />}
     </DoorPage>
   );
 }
 
-function Developer({ open, first, onDev }: { open: boolean; first: string; onDev: (account: string) => void }) {
-  const [dev, setDev] = useState(first);
+function Developer({ client, open, first, onDev }: { client: Client; open: boolean; first: string; onDev: (account: string) => void }) {
+  const [dev, setDev] = useState(first), [offers, setOffers] = useState(false), [busy, setBusy] = useState(false), [refusal, setRefusal] = useState('');
+  // A server that does not answer offers nothing: the form below still works, and says what is wrong.
+  useEffect(() => { let here = true; client.offersTestCompany().then((yes) => { if (here) setOffers(yes); }, () => {}); return () => { here = false; }; }, [client]);
+  const start = async (): Promise<void> => {
+    setBusy(true); setRefusal('');
+    try { onDev((await client.startTestCompany(first)).accountId); } catch (e) { setRefusal(sayDoor(e)); setBusy(false); }
+  };
   return (
     <details className="dev" open={open}><summary>Developer sign-in</summary>
+      {offers && <div className="claim"><Wide pri disabled={busy} onClick={() => void start()}>START A TEST COMPANY</Wide>
+        {refusal ? <p className="wrong" role="alert">{refusal}</p> : <small>Gives you the company of this world, if nobody plays it yet.</small>}</div>}
       <form onSubmit={(e) => { e.preventDefault(); if (dev.trim()) onDev(dev.trim()); }}>
         <div><label htmlFor="dev">Test account id</label><input id="dev" autoComplete="off" spellCheck={false} required value={dev} onChange={(e) => setDev(e.target.value)} /></div>
         <small>A development server lists the ids when it starts.</small>

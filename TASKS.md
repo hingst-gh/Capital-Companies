@@ -476,8 +476,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] FIN read-only: income statement, balance sheet and cash flow with the periods and comparisons, what each line is made of, and TAX without paying (`src/live/screens/Fin.tsx`, `tests/liveScreens.test.ts`)
 - [x] MKTS read-only: prices with the product panel, cities, rivals and freight (`src/live/screens/Mkts.tsx`), and the company page with its figures in total or per share (`src/live/screens/Company.tsx`)
 - [x] OPS read-only: sites, the building page, compare, land, prices and stock; ME read-only: wealth, invest, skills and reset; FIN > FUNDING read-only (`src/live/screens`, `tests/liveOpsMe.test.ts`)
-- [ ] The route `GET /companies/:id/statements`; the page already asks for it and draws what `companyStatements` gives
-- [ ] What the view still lacks on FIN, MKTS and the company page: reference prices, recipes, last month's market shares, the month end before the first one
+- [x] The company page's statements from `GET /companies/:id/statements`, with a sentence for a company that is private or gone
+- [x] The screens show what the server now serves: costs of a building, recipes, last month's market shares, default standing, credit for automations, entry tax, cost and gain of holdings, and the public rules in their sentences
+- [ ] What the view still lacks: the list by screen in `docs/live-app.md`
 - [x] Landing page, sign-in, code page, fingerprint offer and the settings page "Sign-in" as approved (`src/live/door`, `tests/liveDoor.test.ts`)
 - [ ] The server's side of them: `GET /info`, `remember`, fingerprint or face sign-in, Google, and Google's mark by its branding rules
 - [x] The other read-only screens (FIN, MKTS, OPS and ME, listed above)
@@ -485,7 +486,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Preview windows: orders that show what they would do before they are sent
 - [ ] The build sheet
 - [ ] Trades and quick start: what happens at once
-- [ ] Names of products, buildings and upgrades from the server instead of `src/live/names.ts`
+- [x] Names, units, recipes and public rules from `GET /catalog` (`src/live/catalog.ts`), types from `src/shared/api.ts`, and START A TEST COMPANY under Developer sign-in
 
 
 ## Households in classes and government buying (`docs/plans/households-government.md`)

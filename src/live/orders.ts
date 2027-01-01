@@ -1,13 +1,13 @@
 /** Orders in plain words: "Ask price for Bread: +4%". */
-import { CATALOG, INDUSTRY_NAMES, UPGRADE_NAMES } from './names.ts';
+import { buildingName, industryName, productName, upgradeName } from './catalog.ts';
 import type { Args, Order, PlayerView } from './types.ts';
 import { clean, count, money, pct, price, shares } from './format.ts';
 
 /** Looks things up by the ids that orders carry. What is not found keeps its id, so that two orders can still be told apart. */
 const namer = (v: PlayerView) => {
-  const building = (id: unknown): string => CATALOG[String(id)]?.[1] ?? String(id), city = (id: unknown): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`;
+  const building = (id: unknown): string => buildingName(String(id)), city = (id: unknown): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`;
   return {
-    product: (id: unknown): string => CATALOG[String(id)]?.[0] ?? String(id), building, city,
+    product: (id: unknown): string => productName(String(id)), building, city,
     /** One of the player's own buildings. The city is named when there are several of the kind. */
     site(id: unknown): string {
       const all = v.me.facilities, f = all.find((x) => x.id === id);
@@ -35,8 +35,8 @@ const PHRASES: Record<string, Say> = {
   build: (a, k) => `Build: ${k.building(a.recipe)}${a.city === undefined ? '' : ` in ${k.city(a.city)}`}${rented(a.tenure)}`,
   upgrade: (a, k) => `Add a level: ${k.site(a.id)}`,
   automate: (a, k) => `Automate further: ${k.site(a.id)}`,
-  addFeature: (a, k) => `Upgrade for ${k.site(a.id)}: ${UPGRADE_NAMES[String(a.feature)] ?? a.feature}`,
-  removeFeature: (a, k) => `Take out of ${k.site(a.id)}: ${UPGRADE_NAMES[String(a.feature)] ?? a.feature}`,
+  addFeature: (a, k) => `Upgrade for ${k.site(a.id)}: ${upgradeName(String(a.feature))}`,
+  removeFeature: (a, k) => `Take out of ${k.site(a.id)}: ${upgradeName(String(a.feature))}`,
   divest: (a, k) => `Sell building: ${k.site(a.id)}${n(a.count) > 1 ? `, ${whole(a.count)} of them` : ''}`,
   configure: (a, k) => `${k.site(a.id)}: ${parts([a.paused, () => (a.paused ? 'pause' : 'start again')], [a.staffPct, () => `staffing ${n(a.staffPct)}%`], [a.stance, () => `pay ${a.stance}`], [a.maintFloor, () => `upkeep ${part(a.maintFloor)}`], [a.useOptional, () => `optional inputs ${onOff(a.useOptional)}`])}`,
   setSoilCare: (a, k) => `Soil care at ${k.site(a.id)}: ${parts([a.floor, () => `keep at ${part(a.floor)}`], [a.cap, () => `most a week ${limit(a.cap, cash)}`], [a.winterFallow, () => `winter rest ${onOff(a.winterFallow)}`])}`,
@@ -88,7 +88,7 @@ const PHRASES: Record<string, Say> = {
   sellFounderShares: (a) => `Sell your own shares in the company: ${shares(n(a.n))}`,
   buyback: (a) => `Buy back shares: ${shares(n(a.n))}${n(a.premium) > 0 ? ` at ${part(a.premium)} above the price` : ''}`,
   renameCompany: (a) => `Rename the company: ${a.name}`,
-  enroll: (a) => `Take a course: ${INDUSTRY_NAMES[String(a.domain)] ?? a.domain}`,
+  enroll: (a) => `Take a course: ${industryName(String(a.domain))}`,
   resetCompany: () => 'Close the company and start a new one',
   wipeAccount: () => 'Wipe everything and start over',
   finishNow: () => 'Finish a building at once',

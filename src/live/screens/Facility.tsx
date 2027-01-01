@@ -1,7 +1,7 @@
 /** One of our buildings, as it stands: results, staffing, machines, land, soil or deposit, goods in and out, and its upgrades. Laid out as in the sandbox (FacilityScreen). */
 import { useState } from 'react';
-import { bare, count, one, pct, price, qty, timeLeft, usd } from '../format.ts';
-import { UNITS, UPGRADE_NAMES } from '../names.ts';
+import { climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
+import { bare, clean, count, many, one, pct, price, qty, timeLeft, usd } from '../format.ts';
 import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, Window, opens } from '../ui.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock } from './Goods.tsx';
@@ -18,6 +18,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   const [edit, setEdit] = useState(chosen ?? null), close = () => setEdit(null);
   const r = f.results.month, label = periodLabel(v, 'month'), m = f.machines, g = f.ground, name = productOf(f.recipe), out = goodsOf(v, f.recipe), notice = v.me.notices.find((n) => n.facilityId === f.id);
   const crew = ((f.normalCrew ?? 0) * (f.staffPct ?? 0)) / 100, kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
+  const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance];
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
   return (
     <div className="body">
@@ -39,17 +40,17 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
       </div>
       <Sec title="Settings" right="as they stand" />
       <div className="rows">
-        <Held name="Employees" value={one(crew)} sub={f.staffPct === null ? undefined : pct(f.staffPct / 100, 0)} notes={[`normal ${one(f.normalCrew)} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
-        <Held name="Automation" value={f.automation ? `level ${f.automation}` : 'none'} notes={['each level cuts the hours a unit takes']} />
+        <Held name="Employees" value={one(crew)} sub={f.staffPct === null ? undefined : pct(f.staffPct / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
+        <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} />
         {m && <MachineRow f={f} m={m} open={() => setEdit('machines')} />}
-        {computers && <Held name="Enterprise SaaS seats" value={`${f.saasPct ?? 0}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
-        <Held name="Pay stance" value={f.stance} notes={['higher pay lifts quality']} />
+        {computers && <Held name="Enterprise SaaS seats" value={`${f.saasPct ?? 0}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
+        <Held name="Pay stance" value={f.stance} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
         {m && <Held name="Upkeep" value={pct(f.maintFloor, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Held name="Farm chemicals" value={f.useOptional ? 'on' : 'off'} notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} />
       </div>
       <Sec title="Inputs and output" right="prices publish next cycle" />
-      <div className="tw wide"><table className="t">
+      <div className="tw sideways"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
         <tbody>
           {inputs.map((i) => {
@@ -60,6 +61,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         </tbody>
       </table></div>
       <div className="lbl" style={{ padding: '6px 12px' }}>Tap a row to see what we pay or charge. Both are set for the whole company, so every {buildingOf(f.recipe)} follows them.</div>
+      <PerUnit v={v} f={f} />
       {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />
       <Sec title="Value" right="at today's market" />
@@ -67,14 +69,11 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <div className="kv"><span>Building</span><span>{usd(f.value.shell)}</span></div>{m && <div className="kv"><span>Machines</span><span>{usd(f.value.machines)}</span></div>}{f.value.land > 0 && <div className="kv"><span>Land</span><span>{usd(f.value.land)}</span></div>}
         <div className="kv"><span><b>In all</b></span><span><b>{usd(f.value.total)}</b></span></div>
         <div className="kv"><span>On the books, after depreciation</span><span>{usd(f.book)}</span></div><div className="kv"><span>Written down so far</span><span>{usd(f.accumDep)}</span></div>
+        {f.count === 1 && <div className="kv"><span>Expanding it to L{f.level + 1} costs</span><span>{usd(f.costs.upgrade)}{R && ` · ${many(R.buildings.buildWeeks, 'week')}`}</span></div>}
+        <div className="kv"><span>Selling it{f.land?.owned ? ', with its land,' : ''} pays</span><span>{usd(f.costs.sale)}</span></div>
+        {R && <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>A sale pays {clean(pct(R.buildings.saleShare))} of what the building itself is worth, and its machines in full.{f.land?.owned ? ` Selling the land costs ${clean(pct(R.land.saleFee))} of its worth.` : ''}</p>}
       </div>
-      <Sec title="Upgrades" right={`${f.upgrades.length} of ${count(f.upgradeSlots)} slot${f.upgradeSlots === 1 ? '' : 's'} used`} />
-      <div className="rows">
-        {f.upgrades.map((x) => <Held key={x.id + (x.leaving ? 'x' : '')} name={UPGRADE_NAMES[x.id] ?? x.id} value={x.leaving || x.ticksLeft > 0 ? `${x.ticksLeft} wk` : 'in use'} notes={[
-          x.leaving ? 'Being taken out' : x.ticksLeft > 0 ? 'Being built' : x.id === 'aiIntegration' ? `Software did ${pct(f.aiLive ?? 0, 0)} of the crew's hours last week.` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : null,
-        ]} />)}
-        {f.upgrades.length === 0 && <div className="pad sub">None installed.</div>}
-      </div>
+      <Upgrades f={f} />
       <p className="muted pad" style={{ fontSize: 11.5 }}>Changing a building comes with a later update.</p>
       {edit !== null && edit !== 'out' && edit !== 'machines' && <BuyWindow v={v} building={f.recipe} input={edit} onClose={close} />}
       {edit === 'out' && (
@@ -85,6 +84,37 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
       )}
       {edit === 'machines' && m && <MachineWindow v={v} f={f} m={m} onClose={close} />}
     </div>
+  );
+}
+
+/** What one unit takes of each input, and what the company pays for that now. */
+function PerUnit({ v, f }: { v: PlayerView; f: Site }) {
+  const inputs = (entryOf(f.recipe)?.inputs ?? []).filter((i) => !i.optional || f.useOptional);
+  return inputs.length > 0 && (
+    <>
+      <Sec title={`Inputs for one ${unitOf(f.recipe)}`} right="at today's bids" />
+      <div className="tw"><table className="t">
+        <thead><tr><th scope="col">Item</th><th scope="col">Per unit</th><th scope="col">Bid</th></tr></thead>
+        <tbody>{inputs.map((i) => <tr key={i.product}><th scope="row">{productOf(i.product)}</th><td>{i.qty} {unitOf(i.product)}</td><td>{price(goodsOf(v, i.product)?.bid ?? null)}</td></tr>)}</tbody>
+      </table></div>
+    </>
+  );
+}
+/** Its upgrade slots: what is in them, and what could go in a free one. */
+function Upgrades({ f }: { f: Site }) {
+  const R = rules()?.buildings, can = Object.entries(f.costs.features), slots = f.upgradeSlots ?? 0;
+  if (!f.upgrades.length && !can.length) return null;
+  return (
+    <>
+      <Sec title="Upgrades" right={`${f.upgrades.length} of ${count(f.upgradeSlots)} slot${slots === 1 ? '' : 's'} used`} />
+      <div className="rows">
+        {f.upgrades.map((x) => <Held key={x.id + (x.leaving ? 'x' : '')} name={upgradeName(x.id)} value={x.leaving || x.ticksLeft > 0 ? `${x.ticksLeft} wk` : 'in use'} notes={[
+          x.leaving ? 'Being taken out' : x.ticksLeft > 0 ? 'Being built' : x.id === 'aiIntegration' ? `Software did ${pct(f.aiLive ?? 0, 0)} of the crew's hours last week.` : x.id === 'computerization' && (f.compLive ?? 0) <= 0 ? 'No software seats were bought last week, so admin was not reduced.' : upgradeOf(x.id)?.blurb ?? null,
+        ]} />)}
+        {can.map(([id, cost]) => { const u = upgradeOf(id); return <Held key={id} name={upgradeName(id)} value={usd(cost)} faint={f.upgrades.length >= slots} notes={[u && `${u.blurb} ${R ? `Takes ${many(R.featureWeeks, 'week')} and adds` : 'Adds'} ${clean(pct(u.addedToExpansion))} to each expansion.`, f.upgrades.length >= slots && 'no slot is free']} />; })}
+      </div>
+      {R && <p className="muted pad" style={{ margin: 0, fontSize: 11.5 }}>{slots >= R.featureSlotsMax ? `A building holds at most ${R.featureSlotsMax} upgrades.` : `More slots come with higher levels, up to ${R.featureSlotsMax}.`} Removing one takes {many(R.featureWeeks, 'week')} and what it cost is written off.</p>}
+    </>
   );
 }
 
@@ -107,13 +137,13 @@ function MachineRow({ f, m, open }: { f: Site; m: Machines; open: () => void }) 
   );
 }
 function MachineWindow({ v, f, m, onClose }: { v: PlayerView; f: Site; m: Machines; onClose: () => void }) {
-  const all = m.count ?? 0, want = f.machineWant ?? Math.round(all), buy = buys(f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length;
+  const all = m.count ?? 0, want = f.machineWant ?? Math.round(all), buy = buys(f, m), below = m.replaceBelow ?? 0, ok = m.offers.filter((o) => o.inReach).length, standard = rules()?.buildings.standardQuality;
   return (
     <Window title={`Machines · ${productOf(m.product)}`} onClose={onClose}>
       <div className="grp">Holding</div>
       <div style={{ margin: '0 -12px' }}><Held name="Machines to hold" value={want} notes={[`${m.normal === null ? 'n/a' : some(m.normal)} carry a normal crew · room for ${m.room === null ? 'n/a' : some(m.room)} · working machines carry ${count(m.hours)} h a week`, buy && <span className="amber">{buy}</span>]} /></div>
       {all >= 0.01 && <>
-        <Ln label="Working, of those it holds">{some(Math.min(m.working ?? 0, all))} of {some(all)}</Ln><Ln label="Quality, on average">Q{count(m.quality)}{failing(v, f) && <span className="bad"> · some near their end</span>}</Ln>
+        <Ln label="Working, of those it holds">{some(Math.min(m.working ?? 0, all))} of {some(all)}</Ln><Ln label="Quality, on average">Q{count(m.quality)}{failing(f) && <span className="bad"> · some near their end</span>}</Ln>
         {m.groups.map((x, n) => <Ln key={n} kind="s" label={<>{some(x.n)} at Q{count(x.q)}{x.q < below && <span className="amber"> · due for replacement</span>}</>}>trade-in {usd(x.tradeIn)} each</Ln>)}
         {m.resale !== null && <Ln label="The weakest would sell for">{usd(m.resale)}</Ln>}
         <div className="grp">Replacing</div>
@@ -123,7 +153,7 @@ function MachineWindow({ v, f, m, onClose }: { v: PlayerView; f: Site; m: Machin
       <div className="grp">Buying</div>
       <p className="sub" style={{ fontSize: 12, margin: '8px 0 4px' }}>Machines on offer, delivered to {cityOf(v, f.city)}, best value first. A better machine carries more hours and lasts longer.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={m.offers} maxPrice={f.machineMaxPrice} q each={m.unitsEach ?? 1} />
-        <div className="rows"><Held name="Machine target Q" value={f.machineMinQ ? `Q${f.machineMinQ}` : 'any'} notes={[`lowest quality of machine or part this building buys · ${ok} of ${m.offers.length} offers in reach`]} />
+        <div className="rows"><Held name="Machine target Q" value={f.machineMinQ ? `Q${f.machineMinQ}` : 'any'} notes={[`lowest quality of machine or part this building buys · ${ok} of ${m.offers.length} offers in reach${standard === undefined ? '' : ` · standard is Q${standard}`}`]} />
           <Held name="Machine max price" value={f.machineMaxPrice === undefined ? 'any' : price(f.machineMaxPrice)} notes={[`most this building pays per unit of ${productOf(m.product)}, delivered`]} /></div></div>
     </Window>
   );
@@ -132,27 +162,27 @@ function MachineWindow({ v, f, m, onClose }: { v: PlayerView; f: Site; m: Machin
 // --- land -----------------------------------------------------------------------------------
 /** A farm's crop and soil, a mine's deposit, a power plant's reserve. */
 function LandSettings({ v, f }: { v: PlayerView; f: Site }) {
-  const unit = UNITS[f.recipe] ?? 'unit', g = f.ground, d = g?.deposit;
+  const unit = unitOf(f.recipe), g = f.ground, d = g?.deposit, R = rules()?.buildings, grown = entryOf(f.recipe)?.building.crop;
   if (f.crop) {
     return (
       <>
         <Kv label="Crop in the ground">{f.crop.qty > 0 ? `${count(f.crop.qty / 1000)} ${unit} · harvest in ${f.crop.weeksToHarvest ?? 'some'} wk` : f.resting ? 'fields resting for the winter' : 'nothing sown yet'}</Kv>
-        <Kv muted label="The whole harvest comes in at once">cost so far {usd(f.crop.cost)}</Kv>
+        <Kv muted label={`${grown ? `Grows ${many(grown.weeks, 'week')}, then the` : 'The'} whole harvest comes in at once`}>cost so far {usd(f.crop.cost)}</Kv>
         <Held name="Hold soil at" value={f.soilFloor ? pct(f.soilFloor, 0) : 'off'} notes={[g ? `soil now ${pct(g.soil, 0)}, found at ${pct(g.found, 0)}` : null, 'a year of full work wears it, and worn soil gives a poorer crop']} />
         {!!f.soilFloor && <Held name="Soil spend cap" value={f.chemCap === undefined ? 'none' : usd(f.chemCap)} notes={['most to spend on soil chemicals in a week']} />}
-        <Held name="Rest fields in winter" value={f.winterFallow ? 'on' : 'off'} notes={['a resting field wins back some of its soil']} />
+        <Held name="Rest fields in winter" value={f.winterFallow ? 'on' : 'off'} notes={[`${grown ? `winter yield is ${clean(pct(grown.winterYield))} of normal · ` : ''}a resting field wins back some of its soil`]} />
       </>
     );
   }
   if (d) {
-    const warned = v.me.notices.some((n) => n.facilityId === f.id && / deposit /.test(n.text) && n.level !== 'info');
+    const low = R !== undefined && (d.left ?? 1) <= R.autoSearchAt;
     if (d.renewable) return <Kv label="Living stock"><span className={(d.left ?? 1) < 0.5 ? 'bad' : ''}>{pct(d.left, 0)} of full</span> · a bigger crew runs it down</Kv>;
     return (
       <>
-        <Kv label="Deposit"><span className={warned ? 'bad' : ''}>{pct(d.left, 0)} left</span> · {d.weeks === null ? 'holds at the normal take' : `about ${timeLeft(Math.round(d.weeks))} at the normal take`}</Kv>
-        <Kv muted label={`Grade now ${pct(d.grade, 0)}, found at ${pct(g!.found, 0)}`}>it fades as the deposit empties</Kv>
-        <Held name="New deposit" value={f.search ? `${f.search.weeksLeft} wk` : 'none'} notes={[f.search ? 'search under way · the mine works the old deposit meanwhile' : 'a search replaces this deposit with what it finds: grade and size are a roll']} />
-        <Held name="Search by itself" value={f.autoProspect ? 'on' : 'off'} notes={['orders the search when the deposit runs low, if the cash is there']} />
+        <Kv label="Deposit"><span className={low ? 'bad' : ''}>{pct(d.left, 0)} left</span> · {d.weeks === null ? 'holds at the normal take' : `about ${timeLeft(Math.round(d.weeks))} at the normal take`}</Kv>
+        <Kv muted label={`Grade now ${pct(d.grade, 0)}, found at ${pct(g!.found, 0)}`}>{R ? `output slows below ${clean(pct(R.depositTail))} left` : 'it fades as the deposit empties'}</Kv>
+        <Held name="New deposit" value={f.search ? `${f.search.weeksLeft} wk` : 'none'} notes={[f.search ? 'search under way · the mine works the old deposit meanwhile' : `a search ${R ? `takes ${many(R.searchWeeks, 'week')} and ` : ''}replaces this deposit with what it finds: grade and size are a roll`, !f.search && f.costs.search !== null && `a search costs ${usd(f.costs.search)}`]} />
+        <Held name="Search by itself" value={f.autoProspect ? 'on' : 'off'} notes={[`orders the search when ${R ? `${clean(pct(R.autoSearchAt))} of the deposit is left` : 'the deposit runs low'}, if the cash is there`]} />
       </>
     );
   }
@@ -160,7 +190,7 @@ function LandSettings({ v, f }: { v: PlayerView; f: Site }) {
     const going = marketOf(v, 'E3')?.cityPrices?.[f.city] ?? marketOf(v, 'E3')?.price ?? null;
     return (
       <>
-        <Held name="Peaker reserve" value={f.peaker?.on ? 'on' : 'off'} notes={[<>{f.peaker?.on && f.peaking && <span className="good">switched in this week · </span>}adds output while the city's going price is at or above a set price, for more fuel</>]} />
+        <Held name="Peaker reserve" value={f.peaker?.on ? 'on' : 'off'} notes={[<>{f.peaker?.on && f.peaking && <span className="good">switched in this week · </span>}adds {R ? `${clean(pct(R.peakerExtra))} ` : ''}output while the city's going price is at or above a set price · the extra burns {R ? `${R.peakerFuel}x the` : 'more'} fuel</>]} />
         {f.peaker?.on && <Held name="Switch in at" value={price(f.peaker.minPrice)} notes={[`going price here is ${price(going)} per ${unit}`]} />}
       </>
     );
@@ -170,7 +200,7 @@ function LandSettings({ v, f }: { v: PlayerView; f: Site }) {
 function FacilityLand({ v, f }: { v: PlayerView; f: Site }) {
   const h = f.land, place = v.me.land.holdings.find((x) => x.use.kind === 'building' && x.use.id === f.id);
   if (!h) return null;
-  const district = v.cities.find((c) => c.id === f.city)?.districts.find((d) => d.id === h.district)?.name ?? place?.districtName ?? '';
+  const city = v.cities.find((c) => c.id === f.city), here = city?.districts.find((d) => d.id === h.district), district = here?.name ?? place?.districtName ?? '', entry = entryOf(f.recipe), likes = entry?.building.crop?.climates as string[] | undefined, suits = !!city?.climate && !!likes?.includes(city.climate);
   return (
     <>
       <Sec title="Land" right={`${district} · ${cityOf(v, f.city)}`} />
@@ -178,7 +208,9 @@ function FacilityLand({ v, f }: { v: PlayerView; f: Site }) {
         <div className="kv"><span>Land units</span><span>{one(h.owned + h.rented)} · {h.owned > 0 && h.rented > 0 ? `${one(h.owned)} bought, ${one(h.rented)} rented` : h.owned > 0 ? 'bought' : 'rented'}</span></div>
         {h.owned > 0 && <div className="kv"><span>Paid · worth today</span><span>{usd(h.cost)} · <span className={f.value.land < h.cost ? 'bad' : 'good'}>{usd(f.value.land)}</span></span></div>}
         {h.rented > 0 && place && <div className="kv"><span>Rent</span><span>{usd(place.rent)} a week</span></div>}
+        {here && entry?.building.landUse === 'shop' && <div className="kv"><span>Shoppers passing, against a commercial street</span><span>{pct(here.shoppers, 0)}</span></div>}
         {!!place?.tax && <div className="kv"><span>Property tax on the land</span><span>{usd(place.tax)} a week</span></div>}
+        {likes && city?.climate && <p className={suits ? 'sub' : 'bad'} style={{ margin: '6px 0' }}>{city.name} has a {climateName(city.climate).toLowerCase()} climate. {suits ? `It suits ${entry!.name}, so the harvest is full.` : `It does not suit ${entry!.name}, which grows fully in these climates: ${likes.map((x) => climateName(x).toLowerCase()).join(', ')}.`}</p>}
       </div>
     </>
   );

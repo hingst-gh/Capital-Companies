@@ -47,4 +47,4 @@
 .kv.pad { padding: 6px 12px; }
 .body > .banner { flex: none; }
 /* A table that may be wider than a small phone scrolls by itself, not with the page. */
-.tw.wide { flex: none; overflow-x: auto; }
+.tw.sideways { flex: none; overflow-x: auto; }

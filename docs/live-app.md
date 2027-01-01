@@ -8,12 +8,13 @@ game at all: it shows what the server sends and sends the player's orders back. 
 ```
 cp .env.example .env          # DEV_SIGN_IN=1 and ALLOWED_ORIGIN=http://localhost:5173 are what the live app needs
 npm run tick -- --new --now   # makes the database and a world, and runs its first week
-npm run server                # prints a line "x-dev-account: <id>" for the company
+npm run server
 npm run dev:live              # http://localhost:5173
 ```
 
-Open http://localhost:5173 (the server allows that address and no other, so `127.0.0.1:5173` does not work) and press SIGN IN and paste the account id under
-"Developer sign-in". The page remembers it. `npm run build:live` writes `dist-live/live.html`, one file, and `npm run preview:live` serves it at the same address. The
+Open http://localhost:5173 (the server allows that address and no other, so `127.0.0.1:5173` does not work) and press SIGN IN. Under
+"Developer sign-in", START A TEST COMPANY makes an account, gives it the world's company and signs in (`POST /dev/claim`). When somebody has the
+company already, paste their account id there instead: the server prints it as "x-dev-account: <id>" when it starts. The page remembers the account. `npm run build:live` writes `dist-live/live.html`, one file, and `npm run preview:live` serves it at the same address. The
 sandbox uses port 5173 too, so only one of them can run.
 
 **Running a week.** A `pglite:` folder opens in one process at a time. Stop the server, run `npm run tick -- --now`, and start the server again; the
@@ -73,25 +74,54 @@ numbers the server did not send. `vite.live.config.ts` stops the build, and the 
 another file (`src/app/kit.tsx` loads the engine, so its pieces are copied to `src/live/ui.tsx` and `format.ts`). `tests/liveBundle.test.ts` builds
 the app and looks for names out of the tuning. `import type` is free, and only `src/live/types.ts` uses it on the server's files.
 
-Names of products and buildings are an exception for now: the view has ids only, so `src/live/names.ts` holds a copy of the names, and a test
-compares it with the catalog. It goes when the server sends one. The same file holds a few
-lists the screens cannot do without: units of products, names of grades and climates, which buildings are stores and which products cannot be
-stored. `tests/liveOpsMe.test.ts` compares those.
+Types come from `src/shared/api.ts`, which has no code in it. `tests/db.test.ts` checks that it is only imported with `import type`, and that `src/live`
+imports nothing from the server's folders, types included.
+
+Names, units, grades, climates, recipes and the public rules come from `GET /catalog`. `src/live/catalog.ts` holds the one that was fetched and is the only
+place that looks things up in it. What it does not have shows as its id, and a sentence that needs a missing rule leaves the number out.
 
 ## How it works
 
 - `client.ts` is the one way to the server. It answers with plain data or throws a `LiveError` with a sentence for the player.
 - `store.ts` keeps the clock, the view and the orders up to date. It asks for the clock about every 20 seconds, more often near the cutoff, and not
   while the page is hidden. It asks for the view when the week changes or the player has sent something.
+  It asks for the catalog once after sign-in. If that fails, it tries again in the next round and the game shows ids meanwhile. Between visits
+  the browser's own cache keeps the catalog, by the headers and the ETag the server sends.
 - `clock.ts` turns the clock into words by the server's time, not the phone's. `orders.ts` does the same for orders.
 
 - `screens/` has one file for each tab, and others for the larger parts of a tab: the company page, FUNDING, a building, land and goods. FIN, MKTS and the
   company page take their tables and number formats from `figures.tsx`, OPS, ME and FUNDING theirs from `ui.tsx` and `format.ts`, and `glossary.ts` the
-  notes on statement lines. The company page asks for `GET /companies/:id/statements`; while the server has no such route it says so.
+  notes on statement lines. The company page asks for `GET /companies/:id/statements` when one of its statement tabs is opened, and `sayStatements` has the sentences
+  for a company that is private or gone. A private company's page has no such tabs.
+
+**Errors in the console that are expected.** The browser writes a line for every refused request. Before sign-in these are 401 for `/clock`, 404 for
+`/info`, and on a development server 404 for `/sign-in/code` and 401 for `/dev/claim`. The last two are how the page finds out what the server offers.
+
+## What the view still lacks
+
+What the sandbox shows and the live app cannot, as neither the view nor the catalog has it. Add it to the server first; do not work it out in the page.
+
+- **FIN:** spending on each building in a period, for the parts of cash from investing.
+- **FUNDING:** weeks left in a bond's first sale, whether a bond is overdue, the terms for paying a bond back early, what a bond the company holds
+  would sell for, and how the credit line is made up.
+- **MKTS, prices:** the reference price of a product.
+- **MKTS, cities:** how the use of a district splits into homes and city services.
+- **MKTS, freight:** what a port or airfield level can load. A quote to build one comes only from `POST /preview`.
+- **Company page:** a part year before week 48, and the change from the month before until two months have closed.
+- **OPS, facility page:** hours per unit with automation in it, floor area, the largest crew by space and whether more or fewer people would pay; what a
+  software seat costs; the cost of each part of a unit; rated hours by machine quality, weekly wear and what upkeep changes; soil wear, its life, what
+  resting wins back and costs; how much a poor climate takes off; the level that opens the next upgrade slot; how much winter lifts power demand.
+- **OPS, land:** what a plot for nothing yet cost and what the city pays for it now; the deposit and survey fee of a find; the tax on a find if left
+  empty; a mark on our own public offers (matched on price, place and size today). Survey quotes per city come only from `POST /preview`.
+- **OPS, prices:** our price at a percent that waits; the going shelf price at our quality; a store's margin and what a shelf markup applies to.
+- **OPS, stock:** nothing known.
+- **ME:** the fair value of the company; what the next course level does, except for the default one; results of other reset plans; how many companies
+  the founder has closed.
+- **Catalog:** a mark on products without a quality. `graded` in `screens/look.ts` names power itself.
 
 ## Moving a screen over
 
-1. Take its layout from `src/app`, and its figures from `PlayerView` (`src/server/views`). What the view lacks is added there first, by the rules in
+1. Take its layout from `src/app`, its figures from `PlayerView` (`src/server/views`) and its rules from the catalog (`src/server/catalog.ts`). What the view lacks is added there first, by the rules in
    `src/server/views/rules.ts`. It is not worked out in the page.
 2. Write it as a component of `{ v }` in `screens/`, as `Fin.tsx` is, and mount it in `App.tsx`.
 3. A change the player makes is `store.send(name, args)` with a name from `src/server/orders/registry.ts`. The view that follows has the order carried

@@ -20,6 +20,7 @@ export * from './freight.ts';
 export * from './brief.ts';
 export * from './skills.ts';
 export * from './progression.ts';
+export * from './grants.ts';
 export * from './routes.ts';
 export * from './carriers.ts';
 export * from './physical.ts';

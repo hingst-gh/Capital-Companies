@@ -20,6 +20,7 @@ import type { MergedYear } from './takeover.ts'; // capital-markets:
 import { ensureHouseholds } from './owners.ts';
 import type { OwnerCity } from './owners.ts';
 import { ensureGround } from './survey.ts';
+import type { GrantRecord } from './grants.ts';
 import type { Founder } from './skills.ts';
 import { SPANS, newFounder } from './skills.ts';
 import { humanNameRefusal, linkCompany, takeCompanyId, takeFounderId, worldOf } from './realm.ts';
@@ -349,7 +350,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 16;
+export const SAVE_SCHEMA = 17;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -383,7 +384,7 @@ export interface GameState {
    * What belongs to the player's account and outlives a complete wipe. The multiplayer server keeps this in its own account table;
    * a game on one device has no server, so it stands here.
    */
-  account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number };
+  account?: { /** How often the player has wiped everything, and the tick of the last time. */ wipes: number; lastWipeTick?: number; /** What was drawn from this player's grant reserve. Absent while it is full. */ grants?: GrantRecord };
   /**
    * How much the tick's automatic buying (stock, machines, repairs, soil, software, ads) may have drawn on the credit line and still owe, in
    * cents, before it spends cash only. What the player or a fixed cost drew does not count (see `creditWeek.owed`). Unset means the whole

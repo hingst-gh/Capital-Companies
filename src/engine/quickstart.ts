@@ -27,6 +27,8 @@ import { badPaying } from './paying.ts';
 import type { Paying } from './paying.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
+import { grantOffer } from './grants.ts';
+import type { GrantReserveView } from './grants.ts';
 import type { ResetPreview } from './progression.ts';
 import { companyById, runningOf, trialWorld, worldOf } from './realm.ts';
 import { terminalsOf } from './routes.ts';
@@ -319,17 +321,24 @@ export interface WipePreview {
   resets: number; history: number;
   /** What the new founder starts with: cash in the company and in their own pocket, and the ticks of their first days. */
   start: { company: number; personal: number; welcome: number };
+  /** The player's grant reserve, which gives what their own money does not cover of the start. */
+  reserve: GrantReserveView;
 }
+const reserveChange = (s: GameState, then: GameState): GrantReserveView => {
+  const was = grantOffer(s, 0, 0).reserve, is = grantOffer(then, 0, 0).reserve;
+  return { now: was.now, fullIn: was.fullIn, after: is.now, fullInAfter: is.fullIn };
+};
 /** Everything a complete wipe would take away. Changes nothing. */
 export function wipePreview(s: GameState): WipePreview {
-  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true);
+  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true), then = trialWorld(s), discarded = s.ai ? 0 : startAgain(then);
   return {
     refusal: s.ai ? 'Only a player can wipe an account' : wait > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(wait)} left` : null,
     wait, company: companyNameOf(s), windUp, buildings: s.facilities.length,
-    cash: s.personal.cash, investments: portfolioWorth(s), discarded: s.ai ? 0 : startAgain(trialWorld(s)),
+    cash: s.personal.cash, investments: portfolioWorth(s), discarded,
     skills: { ...fo.skills }, speed: { ...fo.speed }, expertise: { ...fo.expertise }, education: structuredClone(fo.education ?? {}), ...(fo.study ? { study: { ...fo.study } } : {}), clearances: [...(fo.clearances ?? [])],
     resets: fo.resets.length, history: s.history.length,
-    start: { company: K.startingInjection, personal: K.startingPersonalCash - K.startingInjection, welcome: K.welcomeTicks },
+    start: { company: then.ledger.cash, personal: then.personal.cash, welcome: K.welcomeTicks },
+    reserve: reserveChange(s, then),
   };
 }
 /**
@@ -343,6 +352,6 @@ export function wipeAccount(s: GameState, opts: { confirmName: string }): Result
   if (refusal) return refusal;
   if (opts.confirmName !== company) return 'Type the name of your company exactly as it is to confirm';
   startAgain(s);
-  s.account = { wipes: (s.account?.wipes ?? 0) + 1, lastWipeTick: s.tick };
+  s.account = { wipes: (s.account?.wipes ?? 0) + 1, lastWipeTick: s.tick, ...(s.account?.grants ? { grants: s.account.grants } : {}) };
   return null;
 }

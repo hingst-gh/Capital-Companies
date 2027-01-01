@@ -18,7 +18,7 @@ import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
-import { closingView, finishNowView, stockWeekView, studyView } from './views/me.ts';
+import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick, shown } from './views/plain.ts';
 import { worded } from './words.ts';
 
@@ -297,7 +297,7 @@ function wipe(c: GameState) {
     ...pick(v, 'refusal', 'wait', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
     /** Weeks there have to be from one wipe to the next. `wait` is how many are left of them. */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
-    education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'),
+    education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), reserve: reserveView(v.reserve),
   };
 }
 

@@ -107,6 +107,7 @@ export function removePlayers(w: GameState): PlayersGone {
   let personalMoney = 0;
   // First, so that the investors get what the companies pay out on it.
   for (const c of all) handOver(w, c);
+  for (const c of all) if (c.account) delete c.account.grants; // whoever comes next is somebody new, and starts in full
   for (const c of all) personalMoney += startAgain(c);
   // Everybody's affairs are settled, and each has the empty company that a wipe starts. Those go; the world's first has to stay.
   for (const c of all.slice(1)) {

@@ -9,7 +9,7 @@ import type { Cell } from '../figures.tsx';
 import type { City, PlayerView } from '../types.ts';
 import { Kpi, Panel, Sec } from '../ui.tsx';
 import type { Prefs } from '../ui.tsx';
-import { Grade, NONE, ROUGH, WithCompany, isRough, movedPart, notYet, partOf, shortIndustry, wasRough } from './Company.tsx';
+import { Grade, NONE, ROUGH, ROUGH_BEFORE, WithCompany, isRough, movedPart, notYet, partOf, shortIndustry, wasRough } from './Company.tsx';
 import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -47,6 +47,8 @@ function ourPart(v: PlayerView, id: string): (Cell | string)[] {
   const g = v.me.products[id], makes = v.me.facilities.some((f) => f.recipe === id), buys = v.me.buying.some((b) => b.inputs.some((i) => i.product === id)), share = v.me.about.unitShare?.[id]?.share;
   return [!g || (!makes && !buys) ? { text: '–', tone: 'muted' } : `${makes ? 'ask' : 'bid'} ${unitPrice(makes ? g.price : g.bid)}`, share !== undefined ? `${partOf(share, isRough(v, id, true))} sold` : { text: '–', tone: 'muted' }];
 }
+/** Why some parts in the list are not exact. */
+const ROUGH_SHARES = '~ means about. Too few private companies sell those products to show exact shares.';
 /** The lowest and the highest price of a city. Nothing where there is one price everywhere. */
 const rangeText = (r: Product['cityRange']): string | null => (r ? `${unitPrice(r.low)}–${unitPrice(r.high)}` : null);
 /** What we bought of a product in the last closed month, as a part of all that changed hands of it, and how that moved. */
@@ -61,6 +63,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 0 }}>
         {[['', 'ALL'], ...INDUSTRIES].map(([key, label]) => <button key={key} className={'btn' + (industry === key ? ' on' : '')} style={{ padding: '0 8px', minWidth: 44, fontSize: 11 }} aria-pressed={industry === key} onClick={() => setIndustry(key)}>{label}</button>)}
       </div>
+      {roomy && rows.some(([id]) => (v.me.about.unitShare?.[id] && isRough(v, id, true)) || boughtOf(v, id)?.rough) && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_SHARES}</p>}
       <Table cols={bought ? [['Item', 23], [`${weeks}w`, 6.5], ['Price', 7.5], ['Week', 6.5], [`${weeks} wk`, 7], ['Vol/w', 7], ['Our price', 10.5], ['Our share', 10], ['We bought', 8.5], ['City low–high', 13.5]] : roomy ? [['Item', 26], [`${weeks}w`, 7.5], ['Price', 8], ['Week', 7], [`${weeks} wk`, 7.5], ['Vol/w', 7.5], ['Our price', 11.5], ['Our share', 10.3], ['City low–high', 14.7]] : wide ? [['Item', 38], [`${weeks}w`, 12], ['Price', 15], ['Week', 11], [`${weeks} wk`, 12], ['Vol/w', 12]] : [['Item', 43], [`${weeks}w`, 17], ['Price', 22], ['Change', 18]]}>
         {rows.map(([id, p]) => {
           const past = known(p), since = (old: number | undefined): number | null => (past.length > 1 && p.price !== null && old! > 0 ? p.price / old! - 1 : null);
@@ -81,6 +84,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       {range && <Kv label="City low–high">{range}</Kv>}
       <Kv label={toHomes ? 'Households buy, a week' : 'Weekly market volume'}>{goods(p.volume)}</Kv>
       {ours && <Kv label={`We bought, of all sold in ${monthYear(lastClose(v))}`}>{boughtText(ours)}{moved !== NONE && !(isAll(ours.share) && isAll(ours.was ?? 0)) && <> · {moved.text}</>}</Kv>}
+      {ours?.rough && !toHomes && <p className="sub">{ROUGH}</p>}
       {local && <Kv label="Sold only in the city it is made in">{v.cities.map((c) => `${c.name} ${goods(demand(c) ?? 0)}`).join(' · ')}</Kv>}
       {p.cityPrices && <Kv label="Price by city">{v.cities.map((c, n) => `${c.name} ${unitPrice(p.cityPrices![n] ?? null)}`).join(' · ')}</Kv>}
       {toHomes && <WhoSold v={v} id={id} open={open} />}
@@ -92,15 +96,15 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
 }
 /** Who sold a product in the last closed month: their part of the units, how it moved, and the average price they got. A row opens the company's page; the one for all private companies together opens nothing. Our own part is the one only we see. */
 function WhoSold({ v, id, open }: { v: PlayerView; id: string; open: OpenCompany }) {
-  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick), us = v.me.company.id, mine = v.me.about.unitShare?.[id], alone = !!mine && !m?.rows.some((x) => x.company?.id === us), rough = isRough(v, id, false), ownRough = isRough(v, id, true);
+  const m = v.market.products[id].lastMonth, at = m && monthYear(m.toTick), us = v.me.company.id, mine = v.me.about.unitShare?.[id], alone = !!mine && !m?.rows.some((x) => x.company?.id === us), rough = isRough(v, id, false), ownRough = isRough(v, id, true), before = wasRough(v, id, false);
   return (
     <div className="who-sold">
       <div className="lbl">Who sold it{at && ` in ${at}`}</div>
       {!m?.rows.length ? <p className="sub">{at ? `No company sold any in ${at}.` : notYet(v)}</p>
-        : <><Table cols={[['Company', 33], ['Share', 16], ['vs last month', 29], ['Avg price', 22]]}>
+        : <><Table cols={[['Company', 32], ['Share', 18], ['vs last month', 28], ['Avg price', 22]]}>
           {alone && <Row tap={() => open(us, 'PRICES')} head="Us" cells={[partOf(mine.share, ownRough), movedPart(mine, ownRough, wasRough(v, id, true)), NONE]} />}
           {m.rows.map((x) => { const who = x.company, ours = who?.id === us && !!mine, part = ours ? mine : x, tenths = ours ? ownRough : rough; return <Row key={who?.id ?? 'private'} tap={who ? () => open(who.id, 'PRICES') : undefined} head={!who ? { text: 'Private companies', sub: alone ? 'with us among them' : undefined } : who.id === us ? 'Us' : who.name} cells={[partOf(part.share, tenths), movedPart(part, tenths, wasRough(v, id, ours)), x.avgPrice === null ? NONE : unitPrice(x.avgPrice)]} />; })}
-        </Table>{rough && <p className="sub">{ROUGH}</p>}</>}
+        </Table>{(rough || before) && <p className="sub">{rough ? ROUGH : ROUGH_BEFORE}</p>}</>}
       <div className="lbl">About</div>
     </div>
   );
@@ -152,6 +156,10 @@ function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => v
     </Panel>
   );
 }
+/** Why some parts of what was paid for freight are not exact. */
+const ROUGH_FREIGHT = '~ means about. Where too few companies were paid for a part of it, one of them private, what it took is not public.';
+/** Why companies' ports and airfields have no figures, and the city's own only rough ones. */
+const ROUGH_PORTS = '~ means about. Where a private company runs the only one, or one of two, its size is not public.';
 /** How finds of a mineral stand against normal, in plain words. */
 const findWord = (size: number): string => (size > 0.985 ? 'normal' : size > 0.9 ? 'a little poorer' : size > 0.75 ? 'poorer' : 'much poorer');
 function CityLand({ v, c }: { v: PlayerView; c: City }) {
@@ -174,8 +182,9 @@ function CityLand({ v, c }: { v: PlayerView; c: City }) {
       <Lbl>Port and airfield · last week</Lbl>
       {KINDS.map(([kind, name]) => {
         const u = c.terminals[kind];
-        return <Kv key={kind} label={name}>{!u?.cityRoom ? 'none, the city is inland' : <>city's own {u.rough ? '~' : ''}{pct(part(u.cityUsed, u.cityRoom), 0)} full of {money(u.cityRoom)}/wk<br />{u.rough ? 'privately owned ones too' : u.companyRoom ? `companies' ${pct(part(u.companyUsed, u.companyRoom), 0)} full of ${money(u.companyRoom)}/wk` : 'no company runs one'}</>}</Kv>;
+        return <Kv key={kind} label={name}>{!u?.cityRoom ? 'none, the city is inland' : <>city's own {u.rough ? '~' : ''}{pct(part(u.cityUsed, u.cityRoom), 0)} full of {money(u.cityRoom)}/wk<br />{u.rough ? v.me.freight.terminals.some((t) => t.kind === kind && t.city === c.id) ? 'companies run some too, ours among them' : 'privately owned ones too' : u.companyRoom ? `companies' ${pct(part(u.companyUsed, u.companyRoom), 0)} full of ${money(u.companyRoom)}/wk` : 'no company runs one'}</>}</Kv>;
       })}
+      {KINDS.some(([kind]) => c.terminals[kind]?.rough) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 11.5 }}>{ROUGH_PORTS}</p>}
     </>
   );
 }
@@ -211,7 +220,7 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
   const [doing, setDoing] = useState(work), [finishing, finish] = useState<Goal | null>(null), shut = () => setDoing(null), lane = doing?.on === 'closeLane' ? v.me.freight.lanes.find((l) => l.id === doing.id) : undefined, place = doing?.on === 'closeTerminal' ? v.me.freight.terminals.find((t) => t.kind === doing.kind && t.city === doing.city) : undefined;
   const [sel, setSel] = useState(first), { index, publicPrice, lastWeek: w, routes, lanes } = v.freight, { carrier, lanes: ours, terminals } = v.me.freight;
   const name = (id: number): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`, coast = (id: number): boolean => !!v.cities.find((c) => c.id === id)?.coastal, key = (r: { a: number; b: number }): string => `${r.a}:${r.b}`;
-  const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, premium = rules()?.freight.publicPremium, chosen = routes.find((r) => key(r) === sel);
+  const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, took = (n: number, what: string, k: NonNullable<typeof w>['rough'][number]) => { const about = w!.rough.includes(k); return about && n === 0 ? { value: 'little', sub: 'not exact' } : { value: `${about ? '~' : ''}${pct(part(n, w!.paid) ?? 0, 0)}`, sub: `${about ? '~' : ''}$${short(n)}${what}` }; }, premium = rules()?.freight.publicPremium, chosen = routes.find((r) => key(r) === sel);
   const cell = (r: Route, mode: 'sea' | 'air'): Cell => {
     const q = r[mode];
     if ('refusal' in q) return { text: mode === 'sea' && !(coast(r.a) && coast(r.b)) ? 'inland' : fit('too short', 8), tone: 'muted' };
@@ -223,13 +232,14 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
       {w && (
         <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <Kpi label="Paid last week" value={money(w.paid)} sub="all shippers" />
-          <Kpi label="Company trucks" value={pct(part(w.carriers, w.paid) ?? 0, 0)} sub={`$${short(w.carriers)}`} />
-          <Kpi label="Public carrier" value={pct(part(w.public - cityFees, w.paid) ?? 0, 0)} sub={`$${short(w.public - cityFees)} by truck`} />
-          <Kpi label="Sea, air lanes" value={pct(part(w.lanes, w.paid) ?? 0, 0)} sub={`$${short(w.lanes)}`} />
-          <Kpi label="Company ports" value={pct(part(w.terminals ?? 0, w.paid) ?? 0, 0)} sub={`$${short(w.terminals ?? 0)} handling`} />
-          <Kpi label="City ports" value={pct(part(cityFees, w.paid) ?? 0, 0)} sub={`$${short(cityFees)} handling`} />
+          <Kpi label="Company trucks" {...took(w.carriers ?? 0, '', 'carriers')} />
+          <Kpi label="Public carrier" {...took(Math.max(0, (w.public ?? 0) - cityFees), ' by truck', 'public')} />
+          <Kpi label="Sea, air lanes" {...took(w.lanes ?? 0, '', 'lanes')} />
+          <Kpi label="Company ports" {...took(w.terminals ?? 0, ' handling', 'terminals')} />
+          <Kpi label="City ports" {...took(cityFees, ' handling', 'cityTerminals')} />
         </div>
       )}
+      {w && w.rough.length > 0 && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_FREIGHT}</p>}
       <p className="sub pad" style={{ margin: 0 }}>Goods moving between cities pay freight to whoever carries them. Carriers are companies with a {buildingName('M28')}; the cheapest for its quality gets the work first. What they cannot carry goes with the public carrier, {premium === undefined ? 'which asks more than the base rate' : `at ${clean(pct(premium))} over the base rate`}. Loading at ports and airfields is paid on its own, and both count as ports above. Each week's price level is what carriers really charged the week before. Nothing arrives later by any mode: sea, air and truck differ only in cost and in the cities they link.</p>
 
       <Sec title="Our carrier" right={depots ? many(depots, 'depot') : 'no depot'} />
@@ -257,13 +267,13 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
             {t.adding && t.adding.ticksLeft > 0 && <tr className="under"><td colSpan={4} style={{ paddingTop: 8 }}><BuildTimer v={v} goal={{ kind: 'terminal', id: t.id, feature: null, name: label }} left={t.adding.ticksLeft} word="Opens" total={rules()?.buildings.buildWeeks} finish={finish} /></td></tr>}</Fragment>;
         })}
       </Table>}
-      <p className="sub pad" style={{ margin: 0 }}>Ports load sea freight and airfields load air freight, for a fee. Companies' own work first; the city's takes what is left, up to its room. When all are full, the rest goes by truck.</p>
+      <p className="sub pad" style={{ margin: 0 }}>Ports load sea freight and airfields load air freight, for a fee. Companies' own work first; the city's takes what is left, up to its room. When all are full, the rest goes by truck.{v.cities.some((c) => KINDS.some(([kind]) => c.terminals[kind]?.rough)) && ` ${ROUGH_PORTS}`}</p>
       <Table cols={[['City', 27], ["City's room", 26], ["Companies'", 26], ['', 21]]}>
         {v.cities.flatMap((c) => KINDS.flatMap(([kind, label]) => {
           const u = c.terminals[kind];
           if (!u?.cityRoom) return [];
-          const full = part(u.cityUsed, u.cityRoom);
-          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${u.rough ? '~' : ''}${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.rough ? { text: 'some', sub: 'private' } : u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${terminals.some((t) => t.kind === kind && t.city === c.id) ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{terminals.some((t) => t.kind === kind && t.city === c.id) ? 'OURS' : 'QUOTE'}</button> }]} />];
+          const full = part(u.cityUsed, u.cityRoom), ours = terminals.some((t) => t.kind === kind && t.city === c.id);
+          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${u.rough ? '~' : ''}${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.rough ? { text: 'some', sub: ours ? 'ours included' : 'private' } : u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${ours ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{ours ? 'OURS' : 'QUOTE'}</button> }]} />];
         }))}
       </Table>
 

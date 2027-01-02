@@ -13,7 +13,7 @@ import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick, shown } from './plain.ts';
 import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
 import type { Period } from './rules.ts';
-import { capacityIn, needIn, needsOf, terminalUse } from './room.ts';
+import { capacityIn, freightWeek, needIn, needsOf, terminalUse } from './room.ts';
 import { booksEnd, monthsOf, sharesOf, soldOf } from './shares.ts';
 import type { Months } from './shares.ts';
 import { closedMonths, closedStatements, openingLevels, partYear, TICKS, trailingYear } from './statements.ts';
@@ -160,7 +160,7 @@ export function freightView(w: World) {
   const link = (mode: LaneMode, a: number, b: number) => { const q = E.laneQuote(s, mode, a, b); return q.error ? { refusal: q.error } : pick(q, 'cost', 'capacity', 'traffic', 'room', 'priceRatio'); };
   return {
     index: num(book?.index ?? 1), publicPrice: num(E.publicRate()),
-    lastWeek: book?.last ? pick(book.last, 'paid', 'carriers', 'lanes', 'terminals', 'public', 'cityTerminals') : null,
+    lastWeek: freightWeek(w),
     routes: cities.flatMap((x) => cities.filter((y) => y.id > x.id).map((y) => ({
       a: x.id, b: y.id, km: num(E.laneQuote(s, 'air', x.id, y.id).km), traffic: num(book?.lastPair?.[E.pairKey(x.id, y.id)]?.[0] ?? 0), sea: link('sea', x.id, y.id), air: link('air', x.id, y.id),
     }))),

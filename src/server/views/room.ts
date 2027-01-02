@@ -19,7 +19,8 @@ import type { BuildBrief, GameState, World } from '../../engine/index.ts';
 import { num } from './plain.ts';
 
 const STEP = 0.25;
-const nearest = (x: number, whole: number): number => Math.round(x / (whole * STEP)) * whole * STEP;
+const steps = (x: number, step: number): number => Math.round(x / step) * step;
+const nearest = (x: number, whole: number): number => steps(x, whole * STEP);
 const hides = (some: GameState[]): boolean => some.some((c) => !E.isPublic(c));
 /** Whether a sum over these companies may not be told to everybody. */
 const traceable = (some: GameState[]): boolean => some.length <= 2 && hides(some);
@@ -79,6 +80,8 @@ export function supplyFor(c: GameState, id: ProductId, brief: BuildBrief, needs:
 }
 
 // --- ports and airfields --------------------------------------------------------------------
+/** The steps in which room at a city's ports or airfields is told: quarters of the city's own, or three levels of a company's where that is more. In a small city a quarter is about one level, and would tell how many there are. */
+const portStep = (kind: TerminalKind, cityRoom: number): number => Math.max(STEP * cityRoom, 3 * TRANSPORT.terminals[kind].capacityCents);
 /** The companies with a port or airfield in a city, or building one there. */
 function operatorsAt(w: World, kind: TerminalKind, city: number): GameState[] {
   const keys = new Set((w.haul?.terminals ?? []).filter((t) => t.kind === kind && t.city === city).map((t) => t.owner));
@@ -86,21 +89,42 @@ function operatorsAt(w: World, kind: TerminalKind, city: number): GameState[] {
 }
 /**
  * Last week's handling at a city's ports or airfields against their room, for everybody. Companies' own come first, the city's take the rest.
- * With `rough` the companies' figures are null and the use of the city's own is in quarters of its room, as the companies' follows from it.
+ * With `rough` the companies' figures are null and the use of the city's own is in steps (`portStep`), as the companies' follows from it.
  */
 export function terminalUse(s: GameState, kind: TerminalKind, city: number) {
   const key = E.terminalKey(kind, city), companyRoom = E.companyTerminalRoom(s, kind, city), cityRoom = E.publicTerminalRoom(s, kind, city), rough = traceable(operatorsAt(E.worldOf(s), kind, city));
   const moved = Math.min(companyRoom + cityRoom, (s.haul?.lastTermPaid?.[key] ?? 0) / (s.haul?.index || 1)), company = Math.min(moved, companyRoom), rest = moved - company;
-  return { companyRoom: rough ? null : num(companyRoom), cityRoom: num(cityRoom), companyUsed: rough ? null : num(company), cityUsed: num(rough ? nearest(rest, cityRoom) : rest), wanted: num(s.haul?.lastTermWant?.[key] ?? 0), rough };
+  return { companyRoom: rough ? null : num(companyRoom), cityRoom: num(cityRoom), companyUsed: rough ? null : num(company), cityUsed: num(rough ? Math.min(cityRoom, steps(rest, portStep(kind, cityRoom))) : rest), wanted: num(s.haul?.lastTermWant?.[key] ?? 0), rough };
 }
 /**
- * The quote for a port or airfield, as `c` is told it. Where the only other company there is private, its room counts as the nearest quarter of the
- * city's own room, and one quarter at least. The expected use and the money follow from that, or they would tell the real one.
+ * The quote for a port or airfield, as `c` is told it. Where what everybody is sent leaves the companies' room out for the sake of somebody else, the room of
+ * the others is in steps (`portStep`), and one step at least. That is so with two others as well, one of them private: levels
+ * are few and all alike, so a sum of two levels is one each. The expected use and the money follow from that, or they would tell the real one.
  */
 export function quoteFor(c: GameState, ...[kind, city, levels, tenure]: Parameters<typeof E.terminalQuote> extends [GameState, ...infer R] ? R : never): E.TerminalQuote & { rough: boolean } {
-  const others = operatorsAt(E.worldOf(c), kind, city).filter((o) => o !== c), theirs = others.length === 1 && hides(others) ? E.keyOf(others[0]) : null;
-  if (theirs === null) return { ...E.terminalQuote(c, kind, city, levels, tenure), rough: false };
-  const x = E.trialWorld(c), t = x.haul!.terminals!.find((y) => y.owner === theirs && y.kind === kind && y.city === city)!, one = TRANSPORT.terminals[kind].capacityCents, whole = E.publicTerminalRoom(c, kind, city);
-  t.level = Math.max(STEP * whole, nearest(E.terminalLevels(t) * one, whole)) / one; delete t.adding;
+  const all = operatorsAt(E.worldOf(c), kind, city), others = all.filter((o) => o !== c), keys = others.map(E.keyOf);
+  if (!traceable(all) || !hides(others)) return { ...E.terminalQuote(c, kind, city, levels, tenure), rough: false };
+  const x = E.trialWorld(c), theirs = x.haul!.terminals!.filter((y) => keys.includes(y.owner) && y.kind === kind && y.city === city), one = TRANSPORT.terminals[kind].capacityCents, step = portStep(kind, E.publicTerminalRoom(c, kind, city));
+  const told = Math.max(step, steps(theirs.reduce((a, t) => a + E.terminalLevels(t), 0) * one, step));
+  theirs.forEach((t, i) => { t.level = i === 0 ? told / one : 0; t.adding = undefined; });
   return { ...E.terminalQuote(x, kind, city, levels, tenure), rough: true };
+}
+
+// --- who was paid for freight ----------------------------------------------------------------
+type Paid = 'carriers' | 'lanes' | 'terminals';
+/**
+ * Who was paid for last week's freight, for everybody. What the companies with depots, lanes, or ports and airfields took is a sum of its own each. One that
+ * would tell what a private company took is in quarters of all that was paid. So is what the public carrier and the cities took, as all the parts add up to what
+ * was paid, and the cities' ports with the companies'. `rough` lists what is rounded.
+ */
+export function freightWeek(w: World) {
+  const book = w.haul, last = book?.last;
+  if (!last) return null;
+  const took: Record<Paid, (c: GameState) => boolean> = {
+    carriers: (c) => (c.hauled ?? 0) > 0, lanes: (c) => Object.values(c.laneFees ?? {}).some((n) => n > 0), terminals: (c) => E.terminalsOf(c).some((t) => (t.last?.fee ?? 0) > 0),
+  };
+  const hidden = (['carriers', 'lanes', 'terminals'] as Paid[]).filter((k) => last[k] > 0 && traceable(E.companiesOf(w).filter(took[k])));
+  const rough: (Paid | 'public' | 'cityTerminals')[] = [...hidden, ...(hidden.length ? ['public' as const] : []), ...(hidden.includes('terminals') ? ['cityTerminals' as const] : [])];
+  const of = (k: typeof rough[number]): number | null => num(rough.includes(k) ? Math.round(nearest(last[k] ?? 0, last.paid)) : last[k] ?? 0);
+  return { paid: num(last.paid), carriers: of('carriers'), lanes: of('lanes'), terminals: of('terminals'), public: of('public'), cityTerminals: of('cityTerminals'), rough };
 }

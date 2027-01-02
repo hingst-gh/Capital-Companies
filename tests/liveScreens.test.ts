@@ -193,9 +193,20 @@ describe('the company page', () => {
     expect(page(v, c.id)).toContain('\n~60%\n–\n');
     // The month before was in tenths and this one is not: the two cannot be compared.
     c.unitShare = { [id]: { share: 0.634, was: 0.5 } }; v.market.products[id].lastMonth = { toTick: 60, units: 1, rough: false, roughBefore: true, rows: [row(0.634, 0.5)] };
-    expect(page(v, c.id)).toContain('\n63.4%\n–\n');
+    expect(page(v, c.id)).toContain('\n63.4%\n–\n'); expect(page(v, c.id)).toContain('No change is shown where too few private companies sold the product the month before.'); expect(page(v, c.id)).not.toContain('~ means about');
     // An exact part that happens to be a whole tenth is compared.
-    v.market.products[id].lastMonth!.roughBefore = false; expect(page(v, c.id)).toContain('\n63.4%\n+13.4 pt\n');
+    v.market.products[id].lastMonth!.roughBefore = false; expect(page(v, c.id)).toContain('\n63.4%\n+13.4 pt\n'); expect(page(v, c.id)).not.toContain('No change is shown');
+  });
+  it('says once why the room of ports and airfields is not exact, and that ours are among them', () => {
+    const v = sent(at[60]), c = v.cities[0], NOTE = '~ means about. Where a private company runs the only one, or one of two, its size is not public.';
+    for (const x of v.cities) for (const t of Object.values(x.terminals)) Object.assign(t, { cityRoom: 100_000, cityUsed: 50_000, companyRoom: 0, companyUsed: 0, rough: false });
+    const freight = (): string => textOf(renderToStaticMarkup(createElement(screens.Freight, { v, open: nothing }))), city = (): string => textOf(renderToStaticMarkup(createElement(screens.Cities, { v, first: c.id })));
+    v.me.freight.terminals = []; expect(freight()).not.toContain('~'); expect(city()).not.toContain('~');
+    Object.assign(c.terminals.airport!, { companyRoom: null, companyUsed: null, rough: true });
+    for (const text of [freight(), city()]) { expect(text.split(NOTE)).toHaveLength(2); expect(text).toContain('~50% full'); expect(text).not.toMatch(/null|NaN/); }
+    expect(freight()).toContain('\nsome\nprivate\n'); expect(city()).toContain('privately owned ones too');
+    v.me.freight.terminals = [{ ...at[60].me.freight.terminals[0], id: 1, kind: 'airport', city: c.id, level: 1, room: 250_000, staff: 1, crew: 1 }] as never;
+    expect(freight()).toContain('\nsome\nours included\n'); expect(city()).toContain('companies run some too, ours among them');
   });
   it('puts all private sellers in one last row that opens nothing', () => {
     const v = sent(at[60]), id = 'M17', listed = v.companies.find((c) => c.listed)!, panel = (rough: boolean): string => {

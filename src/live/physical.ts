@@ -37,10 +37,12 @@ export const supplyAbout = (room: number | null, rough: boolean | undefined): st
 /** What can be made, and about what where it is in quarters. */
 export const madeText = (x: { capacity: number | null; rough?: boolean } | null | undefined): string => (!x?.rough ? qty(x?.capacity ?? null) : x.capacity === null ? 'some' : x.capacity === 0 ? 'little' : `~${qty(x.capacity)}`);
 /** Why what is made is not exact. */
-export const ROUGH_MADE = '~ means about. One private company makes it, or most of it, and what it can make is not public.';
+export const ROUGH_MADE = '~ means about. Where the only other maker is a private company, what it can make is not public.';
 /** What companies use, and about what where the part of one private company is rounded. */
 export const usedText = (x: { business: number | null; roughNeed?: boolean }): string => (!x.roughNeed ? qty(x.business) : x.business ? `~${qty(x.business)}` : 'little');
-const ROUGH_USED = '~ means about. One private company uses it, or most of it, and how much is not public.';
+const ROUGH_USED = '~ means about. Where the only other user is a private company, how much it uses is not public.';
+/** The same where a figure can be rough for either reason. */
+export const ROUGH_EITHER = '~ means about. Where the only other maker or user is a private company, its figures are not public.';
 export const supplyTone = (room: number | null): string => (room === null ? '' : room > 0.05 ? 'good' : room < -0.25 ? 'bad' : '');
 export const returnTone = (x: number | null): string => (x === null ? '' : x > 0.15 ? 'good' : x < 0 ? 'bad' : '');
 export function buildStrip(p: Figures<'build'> | null): Cell4[] {
@@ -58,9 +60,9 @@ export function makesText(recipe: string): string {
 const compared = (room: number | null, rough: boolean): string => (room === null && rough ? '' : `: ${supplyAbout(room, rough)}`);
 /** What is wanted of a product and what can be made already. */
 export function demandText(p: Figures<'build'>, cityName: string): string {
-  const m = p.market, here = p.cities.find((c) => c.city === p.city), people = `Wage and people available to hire are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
-  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}${compared(here?.room ?? null, !!here?.rough || m.roughNeed)}. ${here?.rough ? `${ROUGH_MADE} ` : m.roughNeed ? `${ROUGH_USED} ` : ''}${people}`
-    : `Across the realm homes want ${qty(m.households)} a week and companies use ${usedText(m)}. All makers together can make ${madeText(m)}${compared(m.room, m.rough || m.roughNeed)}. ${m.rough ? `${ROUGH_MADE} ` : ''}${m.roughNeed ? `${ROUGH_USED} ` : ''}${people}`;
+  const m = p.market, made = m.rough || p.cities.some((c) => c.rough), why = made && m.roughNeed ? `${ROUGH_EITHER} ` : made ? `${ROUGH_MADE} ` : m.roughNeed ? `${ROUGH_USED} ` : '', here = p.cities.find((c) => c.city === p.city), people = `Wage and people available to hire are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
+  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}${compared(here?.room ?? null, !!here?.rough || m.roughNeed)}. ${why}${people}`
+    : `Across the realm homes want ${qty(m.households)} a week and companies use ${usedText(m)}. All makers together can make ${madeText(m)}${compared(m.room, m.rough || m.roughNeed)}. ${why}${people}`;
 }
 /** `equip`: its normal machines are ordered with it, or not. `m` is what the order does to the money, with `credit` from the line. */
 export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load }): Item[] {
@@ -221,7 +223,7 @@ export const terminalLines = (p: Figures<'terminal'> | null, m: OrderEffect | nu
   row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', weeks(p?.weeks ?? rules()?.buildings.buildWeeks)),
   row('New levels can handle, a week', of(p, (x) => x.capacity, usd)), row("Handling the city's lanes bring, a week", of(p, (x) => x.traffic, usd)), row('Room of companies there, or being built', of(p, (x) => x.companyRoom, (n) => `${p?.rough ? '~' : ''}${usd(n)}`)), row("The city's own room", of(p, (x) => x.publicRoom, usd)),
   row('Expected use of the new levels', of(p, (x) => x.use, (n) => `${p?.rough ? '~' : ''}${pct(n)}`)), row('Fees, a week', of(p, (x) => x.fee, usd)), row(`Wages${p ? `, a crew of ${count(p.crew)}` : ''}`, of(p, (x) => x.wages, (n) => usd(-n))), row('Other costs', of(p, (x) => x.otherCosts, (n) => usd(-n))),
-  row('Profit after tax, a week', of(p, (x) => x.profit, usd), { kind: 'b', tone: lossTone(p?.profit) }), row('Return a year', of(p, (x) => x.roic, pct), { tone: lossTone(p?.roic) }), p?.rough && you('~ means about. The only other one here is privately owned, and its size is not public.'), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
+  row('Profit after tax, a week', of(p, (x) => x.profit, usd), { kind: 'b', tone: lossTone(p?.profit) }), row('Return a year', of(p, (x) => x.roic, pct), { tone: lossTone(p?.roic) }), p?.rough && you('~ means about. One here is privately owned and its size is not public, so the fees and the profit are rough too.'), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
 );
 export const closeLines = (p: OrderEffect | null, what: 'lane' | 'terminal', pays: number | null): Item[] => list(
   what === 'terminal' && row('It pays', usd(pays), { kind: 'b' }), ...moneyRows(p, 0), you(what === 'terminal' ? 'The works are sold at a discount, and the land goes back to the city. Its crew leaves.' : 'What can be sold of the lane is sold, all its levels at once. Goods on this route go by truck again, or with another carrier.'),
@@ -291,6 +293,6 @@ export function wipeSteps(p: Figures<'wipe'> | null): [head: string, note: strin
   ];
 }
 /** How often this may be done. Nothing until the preview is here. */
-export const wipeLimit = (p: Figures<'wipe'> | null): string => p === null ? '' : `Allowed only once in ${of(p, (x) => x.weeksBetweenWipes, (n) => many(n, 'week'))}.${(p.wait ?? 0) > 0 ? ` It can be done again in ${many(p.wait!, 'week')}.` : ''}`;
+export const wipeLimit = (p: Figures<'wipe'> | null, waits = false): string => p === null ? '' : `Allowed only once in ${of(p, (x) => x.weeksBetweenWipes, (n) => many(n, 'week'))}.${!waits && (p.wait ?? 0) > 0 ? ` It can be done again in ${many(p.wait!, 'week')}.` : ''}`;
 /** Why the button is off, known without asking: the name has to be typed letter for letter. */
 export const wipeMissing = (p: Figures<'wipe'> | null, typed: string): string | null => (p === null || p.refusal !== null || typed === p.company ? null : typed === '' ? 'Type the name of your company to confirm.' : 'That is not the name of your company.');

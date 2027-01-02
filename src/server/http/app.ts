@@ -449,7 +449,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   });
 
   app.post('/preview', signedIn('read'), limitBody, async (c) => {
-    const SHAPE = 'Send "args" with either "preview" or "order", the name of one', { preview: name, order, args: sent = {} } = await sentObject(c, SHAPE), { companyId } = await player(c);
+    const SHAPE = 'Send "args" with either "preview" or "order", the name of one', { preview: name, order, args: sent = {} } = await sentObject(c, SHAPE), { founderId, companyId } = await player(c);
     if ((typeof name === 'string') === (typeof order === 'string')) throw new ApiError('bad_request', SHAPE);
     const type = typeof name === 'string' ? (Object.hasOwn(PREVIEWS, name) ? PREVIEWS[name] : undefined) : orderType(order as string, registry);
     if (!type) throw name === undefined ? new ApiError('unknown_order', 'There is no such order') : new ApiError('unknown_preview', 'There is no such preview');
@@ -467,7 +467,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       });
     } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
     if ('wrong' in said) throw new ApiError('bad_arguments', said.wrong);
-    const no = await waitingRefusal(db, worldId, companyId, type);
+    const no = await waitingRefusal(db, { worldId, founderId, companyId }, type);
     return c.json(no === null ? said : { result: { ...(said.result as object), refusal: no } });
   });
 

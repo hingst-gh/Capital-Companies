@@ -33,11 +33,14 @@ const emptyRow = (left?: number | null): Item | null => { const R = rules()?.lan
 // --- a new building -------------------------------------------------------------------------
 export const supplyText = (room: number | null): string => (room === null ? GAP : room > 0.005 ? `${pct(room, 0)} short` : room < -0.005 ? `${pct(-room, 0)} over` : 'in balance');
 /** The same where the server gives only quarters, as one private company makes all or most of it. */
-export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough || room === null ? supplyText(room) : room > 0.005 ? `~${pct(room, 0)} short` : 'enough made');
+export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough || room === null ? supplyText(room) : room > 0.005 ? `~${pct(room, 0)} short` : room < -0.005 ? `~${pct(-room, 0)} over` : 'enough made');
 /** What can be made, and about what where it is in quarters. */
 export const madeText = (x: { capacity: number | null; rough?: boolean } | null | undefined): string => (!x?.rough ? qty(x?.capacity ?? null) : x.capacity === null ? 'some' : x.capacity === 0 ? 'little' : `~${qty(x.capacity)}`);
 /** Why what is made is not exact. */
 export const ROUGH_MADE = '~ means about. One private company makes it, or most of it, and what it can make is not public.';
+/** What companies use, and about what where the part of one private company is rounded. */
+export const usedText = (x: { business: number | null; roughNeed?: boolean }): string => (!x.roughNeed ? qty(x.business) : x.business ? `~${qty(x.business)}` : 'little');
+const ROUGH_USED = '~ means about. One private company uses it, or most of it, and how much is not public.';
 export const supplyTone = (room: number | null): string => (room === null ? '' : room > 0.05 ? 'good' : room < -0.25 ? 'bad' : '');
 export const returnTone = (x: number | null): string => (x === null ? '' : x > 0.15 ? 'good' : x < 0 ? 'bad' : '');
 export function buildStrip(p: Figures<'build'> | null): Cell4[] {
@@ -51,11 +54,13 @@ export function makesText(recipe: string): string {
   return b.store ? `A store makes nothing of its own. It sells on ${b.sells.map(productName).join(', ')}, bought from any maker. The revenue below is the margin it keeps.`
     : `Makes ${productName(recipe)}: ${qty(b.output)} ${unitOf(recipe)} a week with a normal crew of ${one(b.crew)} Employees.`;
 }
+/** How that compares, after a figure. Nothing where too little is known of what is wanted. */
+const compared = (room: number | null, rough: boolean): string => (room === null && rough ? '' : `: ${supplyAbout(room, rough)}`);
 /** What is wanted of a product and what can be made already. */
 export function demandText(p: Figures<'build'>, cityName: string): string {
   const m = p.market, here = p.cities.find((c) => c.city === p.city), people = `Wage and people available to hire are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
-  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}: ${supplyAbout(here?.room ?? null, here?.rough)}. ${here?.rough ? `${ROUGH_MADE} ` : ''}${people}`
-    : `Across the realm homes want ${qty(m.households)} a week and companies use ${qty(m.business)}. All makers together can make ${madeText(m)}: ${supplyAbout(m.room, m.rough)}. ${m.rough ? `${ROUGH_MADE} ` : ''}${people}`;
+  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}${compared(here?.room ?? null, !!here?.rough || m.roughNeed)}. ${here?.rough ? `${ROUGH_MADE} ` : m.roughNeed ? `${ROUGH_USED} ` : ''}${people}`
+    : `Across the realm homes want ${qty(m.households)} a week and companies use ${usedText(m)}. All makers together can make ${madeText(m)}${compared(m.room, m.rough || m.roughNeed)}. ${m.rough ? `${ROUGH_MADE} ` : ''}${m.roughNeed ? `${ROUGH_USED} ` : ''}${people}`;
 }
 /** `equip`: its normal machines are ordered with it, or not. `m` is what the order does to the money, with `credit` from the line. */
 export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load }): Item[] {

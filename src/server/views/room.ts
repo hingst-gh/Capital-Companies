@@ -1,15 +1,17 @@
 /**
- * What companies can make in a city, and the room of their ports and airfields, without telling what one private company has. How many buildings
+ * What companies can make in a city, what they use, and the room of their ports and airfields, without telling what one private company has. How many buildings
  * and levels it runs is its own business, and a sum that only it is in gives that away, as what one building or level can do is in the catalog.
  *
  *  - In what everybody is sent, a sum of one or two companies is left out if one of them is private: with two, each would know the other by taking away
  *    its own.
  *  - In what one company asks, its own part is exact, and so is the rest unless that is exactly one company and private. Then the rest is given in
- *    quarters, of what is wanted or of the city's own room. All that is wanted is the most that is told.
+ *    quarters: of what is wanted for what it makes (all of that is the most that is told), of what the exchange deals in a week for what it uses, and of
+ *    the city's own room for a port. What follows from a rounded figure is worked out from the rounded one.
  *
  * Where a listed company is in the sum too, the sum stays exact: what that one has is not told either, so nothing can be taken away.
  */
 import type { ProductId } from '../../data/recipes.ts';
+import { tunedRecipes } from '../../data/balance.ts';
 import { TRANSPORT } from '../../data/transport.ts';
 import type { TerminalKind } from '../../data/transport.ts';
 import * as E from '../../engine/index.ts';
@@ -29,30 +31,51 @@ const makersIn = (w: World, id: ProductId, city: number): GameState[] => E.runni
 export const capacityIn = (w: World, city: number): Partial<Record<ProductId, number | null>> =>
   Object.fromEntries((Object.entries(w.realmSites ?? {}) as [ProductId, number[]][]).map(([id, at]) => [id, at[city] && traceable(makersIn(w, id, city)) ? null : num(at[city] ?? 0)]));
 
-interface Supply { capacity: number | null; /** The part of what is wanted that today's makers cannot make; below zero they make too much. */ room: number | null; /** The part of one private company is in quarters of what is wanted. */ rough: boolean }
-const roomOf = (want: number, made: number): number => (want > 0 ? (want - made) / want : made > 0 ? -1 : 0);
-/** What can be made in the realm and in each city, as `c` is told it. */
-export function supplyFor(c: GameState, id: ProductId, brief: BuildBrief): { all: Supply; cities: Supply[] } {
-  const w = E.worldOf(c), people = brief.households, want = people + brief.business;
-  const wantIn = (i: number): number => brief.cities[i].demand + (people > 0 ? (brief.business * brief.cities[i].demand) / people : brief.business / Math.max(1, brief.cities.length));
+/**
+ * What each running company needs of a product a week, by product: the sum of these is the engine's `realmNeeds`. Computer-run companies are companies like
+ * any other here. What homes, the government and the exchange want is not in this sum, and is no company's secret.
+ */
+type Needs = Map<ProductId, Map<GameState, number>>;
+export function needsOf(w: World): Needs {
+  const out: Needs = new Map();
+  for (const c of E.runningOf(w)) for (const [id, n] of E.weeklyNeeds(c, w.tick)) if (n > 0) { if (!out.has(id)) out.set(id, new Map()); out.get(id)!.set(c, n); }
+  return out;
+}
+/** What companies use of a product a week, for everybody. Null where it is left out. */
+export const needIn = (w: World, id: ProductId, needs: Needs): number | null => (traceable([...(needs.get(id)?.keys() ?? [])]) ? null : num(w.realmNeeds?.[id] ?? 0));
+/** The same as `c` is told it: where the only other user is private, its part is in quarters of what the exchange deals in a week (`depthMilli`), which is the same whoever asks and whatever it has ordered. */
+function needFor(c: GameState, id: ProductId, all: number, needs: Needs): { business: number; /** That without our own where it is rounded, for measuring: orders of ours that wait change our own. */ fixed: number; rough: boolean } {
+  const users = needs.get(id), others = [...(users?.keys() ?? [])].filter((o) => o !== c);
+  if (others.length !== 1 || !hides(others)) return { business: all, fixed: all, rough: false };
+  const theirs = nearest(users!.get(others[0])!, tunedRecipes()[id].depthMilli);
+  return { business: (users!.get(c) ?? 0) + theirs, fixed: theirs, rough: true };
+}
+
+interface Supply { capacity: number | null; /** The part of what is wanted that today's makers cannot make; below zero they make too much. Null where too little is known of what is wanted. */ room: number | null; /** The part of one private company in `capacity` is in quarters of what is wanted. */ rough: boolean }
+/** What can be made in the realm and in each city, and what companies use, as `c` is told it. With `roughNeed` the part of one private company in `business` is rounded, and every `room` goes by that. */
+export function supplyFor(c: GameState, id: ProductId, brief: BuildBrief, needs: Needs = needsOf(E.worldOf(c))): { business: number | null; roughNeed: boolean; all: Supply; cities: Supply[] } {
+  const w = E.worldOf(c), people = brief.households, { business, fixed, rough: roughNeed } = needFor(c, id, brief.business, needs), want = people + business;
+  const roomOf = (of: number, made: number): number | null => num(of > 0 ? (of - made) / of : roughNeed ? null : made > 0 ? -1 : 0);
+  const wantIn = (i: number, used = business): number => brief.cities[i].demand + (people > 0 ? (used * brief.cities[i].demand) / people : used / Math.max(1, brief.cities.length));
   // What can be shipped is measured against the whole realm: one city often makes it for all.
   const shown = (hidden: number, of: number): number => (of > 0 ? Math.min(of, nearest(hidden, of)) : 0);
   let hidden = 0, told = 0; const whose = new Set<GameState>();
   const cities = brief.cities.map((x, i): Supply => {
     const others = makersIn(w, id, x.city).filter((o) => o !== c);
-    if (others.length !== 1 || !hides(others)) return { capacity: num(x.capacity), room: num(brief.roomByCity[i]), rough: false };
+    if (others.length !== 1 || !hides(others)) return { capacity: num(x.capacity), room: roughNeed ? roomOf(wantIn(i), x.capacity) : num(brief.roomByCity[i]), rough: false };
     // Theirs, not the sum without ours: orders of ours that wait would move what is left over a step, and so tell how near it is.
     const rest = Math.min(x.capacity, E.realmSitesOf(others, brief.cities.length)[id]?.[x.city] ?? 0), own = x.capacity - rest;
     hidden += rest; whose.add(others[0]);
-    const of = brief.local ? wantIn(i) : want, part = shown(rest, of), capacity = own + part;
+    const of = brief.local ? wantIn(i, fixed) : people + fixed, part = shown(rest, of), capacity = own + part;
     told += part;
-    return { capacity: of > 0 ? num(capacity) : null, room: num(wantIn(i) > 0 ? roomOf(wantIn(i), capacity) : -1), rough: true };
+    return { capacity: of > 0 ? num(capacity) : null, room: of > 0 ? roomOf(wantIn(i), capacity) : roughNeed ? null : -1, rough: true };
   });
+  const need = { business: num(business), roughNeed };
   // The cities that are exact could be taken away from an exact sum. What is left then may be of two companies, but not of one.
-  if (whose.size !== 1) return { all: { capacity: num(brief.capacity), room: num(brief.room), rough: false }, cities };
+  if (whose.size !== 1) return { ...need, all: { capacity: num(brief.capacity), room: roughNeed ? roomOf(want, brief.capacity) : num(brief.room), rough: false }, cities };
   // What can be sold only where it is made is the sum of the cities, each at most what it wants.
-  const capacity = brief.capacity - hidden + (brief.local ? told : shown(hidden, want));
-  return { all: { capacity: want > 0 ? num(capacity) : null, room: num(want > 0 ? roomOf(want, capacity) : -1), rough: true }, cities };
+  const of = people + fixed, capacity = brief.capacity - hidden + (brief.local ? told : shown(hidden, of));
+  return { ...need, all: { capacity: of > 0 ? num(capacity) : null, room: of > 0 ? roomOf(want, capacity) : roughNeed ? null : -1, rough: true }, cities };
 }
 
 // --- ports and airfields --------------------------------------------------------------------

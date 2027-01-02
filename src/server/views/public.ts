@@ -13,7 +13,7 @@ import type { GameState, World } from '../../engine/index.ts';
 import { byProduct, num, numbers, pick, shown } from './plain.ts';
 import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
 import type { Period } from './rules.ts';
-import { capacityIn, terminalUse } from './room.ts';
+import { capacityIn, needIn, needsOf, terminalUse } from './room.ts';
 import { booksEnd, monthsOf, sharesOf, soldOf } from './shares.ts';
 import type { Months } from './shares.ts';
 import { closedMonths, closedStatements, openingLevels, partYear, TICKS, trailingYear } from './statements.ts';
@@ -95,7 +95,7 @@ function cityRange(prices: number[] | undefined) {
 /** Whether a computer-run company makes this today. When one will start to is on no statement, so nobody is told: see `rules.ts`. */
 const computersMake = (w: World, id: ProductId): boolean => E.computersOf(w).some((c) => c.facilities.some((f) => f.recipe === id));
 export function marketView(w: World, months: Months = monthsOf(w)) {
-  const s = host(w);
+  const s = host(w), needs = needsOf(w);
   return {
     phase: E.macroPhase(w.tick + 1), baseRate: K.baseRate,
     /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
@@ -103,7 +103,7 @@ export function marketView(w: World, months: Months = monthsOf(w)) {
     products: Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, {
       price: num(E.priceOf(s, id)), /** What the price is compared with on the exchange. */ reference: RECIPES[id].referenceUnitPriceCents, history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null, cityRange: cityRange(w.market.cityPrice?.[id]),
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
-      volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),
+      volume: num(E.sellDepth(s, id)), /** Null where that would tell what one private company uses: see `room.ts`. */ businessNeed: needIn(w, id, needs),
       shelfPrice: isConsumerProduct(id) ? num(E.shelfGoing(s, id)) : null, adLift: num(w.adLift?.[id] ?? 0),
       lastMonth: soldOf(s, w, id, months),
       computerMakers: { made: computersMake(w, id) },

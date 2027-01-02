@@ -1,5 +1,5 @@
 /** Brings saves made by older versions up to date, one numbered shape at a time, and reads and writes copies of the game. */
-import { DEFAULT_COMPANY_NAME, SAVE_SCHEMA, companyNameRefusal } from './state.ts';
+import { DEFAULT_COMPANY_NAME, SAVE_SCHEMA, companyNameRefusal, holdingOf } from './state.ts';
 import type { GameState } from './state.ts';
 import type { Ledger } from './ledger.ts';
 import { K } from '../data/constants.ts';
@@ -8,12 +8,13 @@ import { homeDistrict, landRef, landUnits } from '../data/land.ts';
 import { ensureDistricts, publishLand, recountLand } from './districts.ts';
 import { economyOf } from './economy.ts';
 import { assertBalanced, post } from './ledger.ts';
+import { addLot } from './lots.ts';
 import { beginAbsence } from './freeze.ts';
 import { beginRest } from './statements.ts';
 import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
-import { machineUnitCost } from './company.ts';
-import { seedRivals, sellBlock } from './rivals.ts';
+import { countOf, levelScale, machineUnitCost } from './company.ts';
+import { addBlock, seedRivals, sellBlock } from './rivals.ts';
 import { ensureGround } from './survey.ts';
 import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
 import { noteLicenceTotal } from './licences.ts';
@@ -23,7 +24,7 @@ import { linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
-import { researchWeightOf } from '../data/balance.ts';
+import { researchWeightOf, tunedRecipes } from '../data/balance.ts';
 
 const NEWER_SAVE = 'This saved game was made by a newer version of the game';
 export const DAMAGED_SAVE = 'This saved game is damaged and cannot be loaded';
@@ -291,13 +292,60 @@ function upgradeExecutives(s: GameState): void {
   for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) { l.execPay ??= 0; l.hiring ??= 0; l.severance ??= 0; }
 }
 
-/** Shape 22 to 23: what a maker ever used of licences (`GameState.licensedIn`). Earlier weeks were not kept, so the count begins with the last one. */
+/**
+ * Shape 22 to 23: synthetic rubber (M33) is a product of its own, and M7 is tires alone, which are made from it. Nobody made rubber before, so the
+ * computer-run makers of tires open plants for all the realm uses, paid in by their owners like those they began with, with some weeks of it in stock.
+ * Clothing is made with rubber instead of tires: what a clothing maker held of M7 for that becomes rubber of the same worth on the books, and its
+ * limit for buying it goes over too. What a tire maker holds of the oil and polymers it no longer uses stays its own, to sell.
+ */
+function upgradeRubber(s: GameState): void {
+  const T = tunedRecipes(), RUBBER: ProductId = 'M33', TIRES: ProductId = 'M7', CLOTHES: ProductId = 'M18', all = companiesOf(s);
+  const uses = (c: GameState, good: ProductId, by?: ProductId): number => c.facilities.reduce((a, f) => (by && f.recipe !== by ? a : a + countOf(f) * levelScale(f.level) * T[f.recipe].capacityMilli * (T[f.recipe].inputs.find((i) => i.productId === good && !i.optional)?.qty ?? 0)), 0);
+  const perTire = RECIPES[TIRES].referenceUnitPriceCents / RECIPES[RUBBER].referenceUnitPriceCents;
+  for (const c of all) {
+    const had = c.buyLimits?.[`${CLOTHES}:${TIRES}`];
+    if (had) { c.buyLimits![`${CLOTHES}:${RUBBER}`] = { ...had, ...(had.maxPrice ? { maxPrice: Math.round(had.maxPrice / perTire) } : {}), ...(had.maxValue ? { maxValue: Math.round(had.maxValue / perTire) } : {}) }; delete c.buyLimits![`${CLOTHES}:${TIRES}`]; }
+    for (const old of ['E1', 'M6']) delete c.buyLimits?.[`${TIRES}:${old}`];
+    // A company that makes tires keeps them all, as does one whose other buildings fit them: it shares them out by what each uses.
+    const h = c.inv[TIRES], clothes = uses(c, RUBBER, CLOTHES) / perTire, other = uses(c, TIRES);
+    if (!h?.qty || clothes <= 0 || c.facilities.some((f) => f.recipe === TIRES)) continue;
+    const qty = Math.round(h.qty * (clothes / (clothes + other))), cost = qty === h.qty ? h.cost : Math.round((h.cost * qty) / h.qty);
+    c.inv[RUBBER] = { ...h, qty: Math.round(qty * perTire), cost };
+    delete c.inv[RUBBER]!.rp; // what was researched about tires says nothing about rubber
+    h.qty -= qty; h.cost -= cost;
+    delete c.invAt?.[TIRES]; // both are counted again where they are used
+    if (h.qty <= 0) delete c.inv[TIRES];
+  }
+  const computers = all.filter((c) => c.ai);
+  if (!computers.length || computers.some((c) => c.facilities.some((f) => f.recipe === RUBBER))) return;
+  const need = all.reduce((a, c) => a + uses(c, RUBBER), 0), sites = (K.aiCoverage * need) / T[RUBBER].capacityMilli;
+  if (sites <= 0) return;
+  let makers = computers.flatMap((c) => c.facilities.filter((f) => f.recipe === TIRES).map((f) => ({ c, city: f.city ?? 0, n: countOf(f) })));
+  if (!makers.length) makers = computers.filter((c) => c.ai!.domain === RECIPES[RUBBER].domain).slice(0, 1).map((c) => ({ c, city: c.facilities[0]?.city ?? 0, n: 1 }));
+  const tires = makers.reduce((a, m) => a + m.n, 0);
+  for (const { c, city, n } of makers) {
+    const count = Math.max(1, Math.round((sites * n) / tires)), made = count * T[RUBBER].capacityMilli, qty = Math.round(made * RUBBER_WEEKS), cost = Math.round((qty * RECIPES[RUBBER].referenceUnitPriceCents) / 1000);
+    addBlock(c, RUBBER, city, count);
+    addLot(holdingOf(c, RUBBER), { qty, cost, quality: K.marketQuality });
+    // Its first weeks of supplies and wages come with it, as for the companies a realm opens with.
+    const cash = Math.round((made * RECIPES[RUBBER].referenceUnitPriceCents * K.aiStartCashWeeks) / 1000);
+    post(c.ledger, { inventory: cost, cash, paidIn: -cost - cash }, c.cf, 'financing');
+    (c.lastLocal ??= {})[`x:${RUBBER}`] = (c.lastLocal[`x:${RUBBER}`] ?? 0) + made;
+    // Its people come from the other employers of the city.
+    const jobs = s.otherJobs?.[city], tier = T[RUBBER].wageTier - 1;
+    if (jobs) jobs[tier] = Math.max(0, jobs[tier] - Math.ceil((T[RUBBER].fteTenths / 10) * count));
+  }
+}
+/** Weeks of its output a rubber plant has in stock on the day of the upgrade, so that the makers of tires run on. */
+const RUBBER_WEEKS = 4;
+
+/** Shape 23 to 24: what a maker ever used of licences (`GameState.licensedIn`). Earlier weeks were not kept, so the count begins with the last one. */
 function upgradeLicenceTotals(s: GameState): void {
   for (const c of humansOf(s)) for (const [id, w] of Object.entries(c.licences ?? {})) if (w.used.length) noteLicenceTotal(c, id as ProductId, w.tick, w.used);
 }
 
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeLicenceTotals] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

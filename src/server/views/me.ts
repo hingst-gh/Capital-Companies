@@ -152,6 +152,8 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
   return {
     ...pick(f, 'id', 'recipe', 'level', 'stance', 'paused', 'buildTicksLeft', 'book', 'accumDep', 'machineWant', 'replaceNow', 'machineMinQ', 'machineMaxPrice', 'saasPct', 'saasLive', 'aiLive', 'compLive',
       'maintFloor', 'useOptional', 'lastUtil', 'lastQuality', 'lastNote', 'laborValue', 'soilFloor', 'chemCap', 'winterFallow', 'resting', 'autoProspect', 'peaking'),
+    /** A building that holds no machine yet hires nobody, whatever its crew is set to: the page says it is waiting for machines rather than 0 Employees. */
+    waitsForMachines: !f.retool && !!f.machines && !f.machines.some((m) => m.n > 0),
     city: f.city ?? 0, count: E.countOf(f), staffPct: num(E.staffPctOf(f)), automation: num(E.automationOf(f)), normalCrew: num(E.crewOf(f)), employees: num(E.headcount(f)), hours: num(E.weeklyHours(f)), wages: num(E.weeklyWages(f)),
     upgrades: (f.features ?? []).map((x) => pick(x, 'id', 'ticksLeft', 'leaving')), upgradeSlots: num(E.featureSlots(f.level)), nextSlotAt: nextSlotAt(f.level),
     /** Work hours for a unit with its automation and upgrades: now, and `normal` when the company is not over its Complexity cap. */

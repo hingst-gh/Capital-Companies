@@ -8,12 +8,12 @@ the record, in the order the work was written down.
 Checked against the code on 2027-01-01.
 
 **Built**
-- The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
+- The engine (`src/engine`): one world with several cities, 97 products (the designer's 91, synthetic rubber on its own, and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
 - What a player can do in a company: build, staff, equip, expand and upgrade buildings; change what a building makes, inside its building type; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 23, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 24, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -794,6 +794,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Hosting (`Dockerfile`, `docs/deploy.md`)
 - [x] One image for the server, the tick job, the migrations and the operator, tried with Docker on one machine (`tests/deploy.test.ts`)
 - [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
+- [x] A held week ends the tick job with exit code 20, so that the host shows a failed run; a retry of it changes nothing but the count and time of its tries (`tests/tickjob.test.ts`)
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
@@ -803,6 +804,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
 - [ ] The owner runs the scripts and approves the first deployment
+- [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)
@@ -835,13 +837,16 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Build list in both apps: building types are closed until opened and stay as left (`buildOpen`), with the lowest capex and best return of each; a search at the bottom finds the building for a product (`searched`, `useTypes`, `ListSearch` in `src/switching/parts.tsx`)
 - [x] Machines on the market (`src/engine/usedMachines.ts`, `tests/usedMachines.test.ts`): `listMachines` offers a building's most worn machines to every player's buildings at the market price for their quality, `unlistMachines` takes them back into any building of ours with room, `sellListedNow` and `sellMachine` with a count sell at 30% less at once; a COO note offers that after 13 weeks; window "Sell machines" and block "Listed machines" in both apps, with their help
 - [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type
+- [x] Specializations of several products (`GROUPS` in `src/data/shells.ts`, Drenin's grouping of 2027-01-02): 26 groups, which can span building types. A free change needs the same specialization and the same building type. Shown in the window "Change product", on the build window (`SpecializationNote`) and in the help; `specializationOf` is the one place to ask
+- [x] Synthetic rubber (M33) and tires (M7) as two products; save 23 gives older games computer-run rubber plants with stock and turns clothing makers' tires into rubber (`upgradeRubber`, `tests/rubber.test.ts`)
+- [ ] An upgrade of a lab for products of one field: take one specialization as the field
 
 ## Research (`src/engine/research.ts`, `tests/research.test.ts`)
 - [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. At this step nothing earned research, so play was unchanged, to the byte
 - [x] Labs: the office building of T14 researches one product the player picks (`setResearch`) and sells nothing; Tech Blueprints are gone as a good and as an input. All work of a week is added before the bar is set (`researchWeek`), a company behind gains faster (`researchSpeed`), computer-run makers stand at one fixed level (`computerLevel`), and a lab adds nothing to the vertical load; save 19 with a year of weekly history. Screens in both apps (`src/research/parts.tsx`, `tests/researchScreens.test.ts`): picker on the lab and in the build sheet, cost in place of a return, the weeks behind the figures, and the list "Research" under OPS > SITES, with help and sample data
 - [x] Goods age with the bar (`src/engine/lots.ts`, `tests/researchStock.test.ts`): a lot carries the research points in it beside its quality (`Grade.rp`, left out when there are none), every place that joins lots goes through `addLot` / `blendOf`, and `settleResearch` ages stock, crops, carried work and batches made ahead wherever they are (`ageStock`). Cost and money do not move, goods made by the computer do not age, and the views send nothing new; save 20
 - [x] Licences on research (`src/engine/licences.ts`, `tests/licences.test.ts`): a company with a working lab publishes a royalty a unit (`setRoyalty`, waits like an ask), a maker sets a highest royalty and a lowest quality (`setLicenceLimits`), and `licensed` in `tick.ts` takes the best offers week by week, in the makers' changing order, for units that are paid for. What an offer covers follows its labs' work (`K.research.coverPerLab`). Royalties are cost of goods for the maker and revenue for the lab company; computer-run companies take no part; save 21 adds only fields that are left out where unused. `me.licences` in the views, screens in both apps, help
-- [x] Both sides of a licence read why nothing was licensed last week, and a maker keeps the last week it used one and its total (`whyNoLicence`, `whyNoTaker`, `GameState.licensedIn`, save shape 23, `tests/licenceServer.test.ts`)
+- [x] Both sides of a licence read why nothing was licensed last week, and a maker keeps the last week it used one and its total (`whyNoLicence`, `whyNoTaker`, `GameState.licensedIn`, save shape 24, `tests/licenceServer.test.ts`)
 - [x] An order to trade machines in is refused while nothing more than a point better is on offer, and leaves a note when it lapses at the week's end (`NO_BETTER_MACHINE`, `tests/usedMachines.test.ts`)
 - [ ] Research that changes hands: an outright sale, what becomes of it when a company fails, and its value in a reset
 
@@ -858,5 +863,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at
+- [x] The charge goes by specializations that span building types (`rangeLoad`): a building type that shares one with the rest weighs like a specialization, a product and its own ingredient inside one weigh like two specializations (`ownChainSteps`), and a company whose products share none pays what it did
 - [x] Each production step after the second costs more than the one before (`K.cuFurtherStepRise`, `furtherStepLoad`), so a whole chain on a new founder's first day runs over the cap and is no longer the best opening; nothing is locked
 - [x] Playtest option `TARGET` (share of the cap to run at) in `npm run playtest:reset`: coasting, at the cap and well over it, for a new and a rich founder

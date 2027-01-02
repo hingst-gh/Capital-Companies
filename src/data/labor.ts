@@ -39,7 +39,7 @@ export const LABOR: Record<string, LaborSpec> = {
   M4: { hoursPerUnit: 2.0364, sizeHours: 80 }, // Structural & Sheet Steel, per ton
   M5: { hoursPerUnit: 2.7124, sizeHours: 84 }, // Aluminum & Copper Wire, per ton
   M6: { hoursPerUnit: 1.2853, sizeHours: 72 }, // Polymers & Plastics, per ton
-  M7: { hoursPerUnit: 3.3807, sizeHours: 64 }, // Synthetic Rubber & Tires, per set
+  M7: { hoursPerUnit: 3.3807, sizeHours: 64 }, // Tires, per set
   M8: { hoursPerUnit: 1.2156, sizeHours: 72 }, // Ind. Solvents & Chemicals, per drum
   M9: { hoursPerUnit: 2.285, sizeHours: 72 }, // Ag Chemicals & Fertilizers, per ton
   M10: { hoursPerUnit: 1.4213, sizeHours: 48 }, // Paper & Packaging, per pallet
@@ -65,6 +65,7 @@ export const LABOR: Record<string, LaborSpec> = {
   M30: { hoursPerUnit: 347.72, sizeHours: 140 }, // City Buses, per bus
   M31: { hoursPerUnit: 1743.6, sizeHours: 364 }, // Aircraft, per aircraft
   M32: { hoursPerUnit: 720, sizeHours: 276 }, // Rail Cars & Locomotives, per rail unit
+  M33: { hoursPerUnit: 2.462, sizeHours: 64 }, // Synthetic Rubber, per ton
   T1: { hoursPerUnit: 0.99508, sizeHours: 44 }, // Silica Sand, per ton
   T2: { hoursPerUnit: 8.4828, sizeHours: 100 }, // Lithium & Rare Earths, per ton
   T3: { hoursPerUnit: 3.5217, sizeHours: 112 }, // Silicon Wafers, per cassette

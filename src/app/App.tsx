@@ -35,7 +35,7 @@ import { ChangeProduct } from './ChangeProduct.tsx';
 import { CompanyResearch, LabPart, LabPicker, MakerLicences, MakerResearch, workOf } from './Research.tsx';
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
-import { ListSearch, NothingFound, RetoolBanner, RetoolOff, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
+import { ListSearch, NothingFound, RetoolBanner, RetoolOff, SpecializationNote, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
 import { added } from '../research/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
@@ -542,6 +542,7 @@ export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; 
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
           <p className="sub" data-help-page="window/build" style={{ margin: '0 0 8px' }}>{lab ? 'Researches one product at a time and makes nothing to sell. Research is one part of the quality of what we make. A normal crew works ' : <>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is </>}{(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>
+          <SpecializationNote product={sel} makes={s.facilities.map((f) => f.recipe)} tree={E.productTree()} />
           {lab && <><div className="lbl">What it researches</div><div style={{ margin: '4px 0' }}><LabPicker s={s} value={studied} pick={study} none="Choose a product, now or later" /></div>
             <p className="sub" style={{ margin: '0 0 8px' }}>{studied ? 'It starts on this as soon as it is open.' : 'Without a product the lab stands idle once it is open.'} The product can be changed for free at any time.</p></>}
           <div className="lbl">Where to build · tap a city</div>
@@ -1017,6 +1018,9 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const def = RECIPES[f.recipe], t = tunedRecipes()[f.recipe], spend = useSpend(s, act);
   const staff = E.staffPctOf(f), normal = E.crewOf(f), auto = E.automationOf(f);
   const emp = (normal * staff) / 100, hrs = emp * K.hoursPerEmployeeWeek;
+  // A building that holds no machine yet hires nobody, whatever its crew is set to. It says so rather than showing 0 Employees.
+  const waits = !f.retool && !!f.machines && !f.machines.some((m) => m.n > 0), WAITS = 'Nobody is hired until it holds machines. Set how many under Machines; its crew setting counts from then.';
+  const waiting = <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{WAITS}</span></span><span className="v amber" style={{ gridColumn: '2 / -1', fontSize: 12, textAlign: 'right' }}>waiting for machines</span></div>;
   const life = E.machineLifeHours(f.recipe, f.level);
   const outNow = E.staffOutputFactor(f.recipe, staff);
   const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax;
@@ -1065,9 +1069,9 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           <Sec title="Fix it here" right="applies next week" />
           <div className="rows">
             <AskStepper s={s} id={f.recipe} act={act} q={f.lastQuality} />
-            <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
+            {waits ? waiting : <div className="ctl"><span><span className="t1">Employees</span><span className="t2">running at {pct(f.lastUtil)} · a smaller crew costs less while sales are short</span></span>
               <button className="step" aria-label="Fewer Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v">{emp.toFixed(1)}</span>
-              <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+              <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>}
           </div>
         </>
       )}
@@ -1092,9 +1096,9 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <Sec title="Controls" right="apply next week" />
       {off && <RetoolOff {...off} />}
       <div className="rows">
-        <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{!lab && <>{(E.siteHoursPerUnit(f) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.siteHoursPerUnit(f).toFixed(1)})` : ""} · </>}normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
+        {waits ? waiting : <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{!lab && <>{(E.siteHoursPerUnit(f) / (f.laborValue ?? 1)).toFixed(1)} h per unit{(f.laborValue ?? 1) < 0.995 ? ` (over cap, normally ${E.siteHoursPerUnit(f).toFixed(1)})` : ""} · </>}normal {normal.toFixed(1)} ({(normal * K.hoursPerEmployeeWeek).toFixed(0)} h) · {(E.floorAreaM2(f.recipe, f.level) * E.countOf(f)).toFixed(1)} m² floor has room for {E.maxEmployees(f).toFixed(1)} ({E.maxWeeklyHours(f).toFixed(0)} h) · {hint}</span></span>
           <button className="step" aria-label="Fewer Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff - 10 }))}>−</button><span className="v" style={{ lineHeight: 1.25 }}>{emp.toFixed(1)}<br /><span className="muted" style={{ fontSize: 10.5, fontWeight: 400 }}>{hrs.toFixed(0)} h/wk</span></span>
-          <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>
+          <button className="step" aria-label="More Employees" disabled={shut} onClick={() => act(E.configure(s, f.id, { staffPct: staff + 10 }))}>+</button></div>}
         <StaffCurve recipe={f.recipe} staff={staff} />
         <div className="ctl"><span><span className="t1">Automation</span><span className="t2">each level cuts {lab ? 'the hours its work takes' : 'hours per unit'} {pct(K.automationHoursCut)}{auto >= K.automationMaxLevel && ' · maxed'}</span>{auto < K.automationMaxLevel && <span className="cost">+ costs ${k(E.automationCost(f.recipe, f.level))}</span>}</span>
           <span /><span className="v">{auto} of {K.automationMaxLevel}</span>

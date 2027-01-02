@@ -97,7 +97,7 @@ export function catalogOf(w: World) {
     products: ALL_PRODUCT_IDS.map(productOf),
     industries: named(E.INDUSTRY_NAMES), districts: DISTRICT_IDS.map((id) => ({ id, name: E.DISTRICT_NAMES[id] })), climates: named(E.CLIMATE_NAMES), spans: named(E.SPAN_NAMES),
     laborTiers: ['General', 'Skilled', 'Degreed'], grades: [...GRADE_NAMES],
-    features: FEATURE_IDS.map((id) => ({ id, ...pick(FEATURES[id], 'name', 'blurb'), addedToExpansion: FEATURES[id].costShare, /** For the buildings of these products it is another share. */ addedFor: Object.fromEntries(ALL_PRODUCT_IDS.filter((p) => costShareOf(id, p) !== FEATURES[id].costShare && E.featureFits(p, id)).map((p) => [p, costShareOf(id, p)])) })),
+    features: FEATURE_IDS.map((id) => ({ id, ...pick(FEATURES[id], 'name', 'blurb'), addedToExpansion: FEATURES[id].costShare, /** For the buildings of these products it is another share, also where one can only stand from before the type came to hold one specialization. */ addedFor: Object.fromEntries(ALL_PRODUCT_IDS.filter((p) => costShareOf(id, p) !== FEATURES[id].costShare).map((p) => [p, costShareOf(id, p)])) })),
     cities: (w.cities ?? []).map((c) => ({ ...pick(c, 'id', 'name', 'kind', 'climate'), coastal: E.isCoastal(c) })),
     rules: rules(),
   };

@@ -168,13 +168,13 @@ Both have the same five main tabs:
 
 ## 7. Products and recipes
 
-There are **96 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
+There are **97 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
 
 | Industry | Products | Examples |
 | :--- | ---: | :--- |
 | Energy and Utilities | 6 | Crude oil, natural gas, grid power, water, refined fuel |
 | Food, Beverage and Hospitality | 19 | Crops, livestock, packaged food, cafés and restaurants |
-| Manufacturing and Logistics | 32 | Ores, steel, chemicals, appliances, cars, trucks, machinery, freight |
+| Manufacturing and Logistics | 33 | Ores, steel, chemicals, rubber, tires, appliances, cars, trucks, machinery, freight |
 | Tech and Software | 16 | Silica, chips, displays, phones, software; research, which is not a good (see Research below) |
 | Real Estate and Construction | 11 | Limestone, timber, cement, lumber, building services |
 | Media, Creative and Retail | 7 | Advertising, media, five store formats |
@@ -183,6 +183,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - Products sit in five tiers: utilities and logistics, raw materials and crops, intermediates, finished goods and equipment, services and retail.
 - **Changed:** the original planned about 82 products in six industries. Financial Services became the seventh.
 - **Added:** five of the products exist mainly for government buying: city buses, aircraft, rail cars and locomotives, satellites, and medical equipment.
+- **Added:** synthetic rubber and tires are two products (Drenin, 2027-01-02); the original had them as one. Tires are made from rubber and steel, and clothing uses rubber.
 - Households buy 19 of the products. The rest are bought by companies or the government.
 - **Changed:** the bank, the property trust and the fund sponsor are ordinary service businesses. They use inputs and Employees and sell their service. They take no deposits, make no loans, hold no property pool and run no funds.
 
@@ -290,20 +291,21 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - **Changed:** there are no shifts. The player sets the crew as a share of the normal crew. Too few or too many both work less well for each Employee.
 - Pay follows one of three stances: budget, standard or elite.
 - Automation has a limited number of levels, and each cuts the hours of work a unit takes.
-- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 5% for a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
+- **Added:** eight upgrades can be installed in a limited number of slots: Ship to home, Extra machine room, Signage, Control station, Computerization, AI integration, Special menu and Dedicated line ([src/data/features.ts](../src/data/features.ts)). Some of them need rented software seats. An upgrade costs a share of the building it goes into, and what a Dedicated line costs depends on the building type: 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% for the rest.
 
 ### Changing what a building makes
 
-- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Three levels decide what that takes: the building type, the specialization inside it, and the product ([src/data/shells.ts](../src/data/shells.ts)). Today every product is a specialization of its own.
-- Inside one specialization a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
-- A building can never change to a product of another building type. The player has to sell it and build a new one.
+- **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Two things decide what that takes: the building type and the specialization of each product ([src/data/shells.ts](../src/data/shells.ts)).
+- A **specialization** is a trade that holds several related products, such as Food processing, Road vehicles or Digital services. There are 26 of them, grouped by Drenin on 2027-01-02, and the products in none of them each stand alone. A specialization can span several types of building: Animal products holds the dairy farm, the ranch and the fishery.
+- Between products of the same specialization and the same building type a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
+- A building can never change to a product of another building type, not even inside its specialization. The player has to sell it and build a new one.
 - The machines stay, because all products of a building type run on the same kind of machine. They may be too few or more than enough for the new product.
 - The building keeps what it is worth and not its level, so it can come out larger or smaller. Where even the first level costs more for the new product, the player pays the difference as building work. Land it lacks is taken in the same district, bought or rented like the land it has.
-- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start.
+- Upgrades that do not fit the new product are taken out and written off. A service that moves to another specialization has to win its customers again from the start. Inside its specialization, as from a café to a restaurant, it keeps them.
 - A crop farm can change only while no crop is in the ground, such as in the week its harvest comes in. Mines, wells, quarries, forests and fisheries cannot change, because nobody knows of a deposit of anything else under them. The player surveys land for the other product and builds there.
 - Buildings that came with a takeover and are run as one block cannot be changed. Computer-run companies never change a building: they sell and build.
 - The player picks the product and the way in a "Change product" window on the building's page, which shows the cost, what is lost and the expected return first. The build list is grouped by building type. Each type is closed until the player opens it, shows the lowest capex and the best return among its products, and stays as the player left it. A search at the bottom of the list finds a product, a building or a building type by part of its name.
-- The "Dedicated line" upgrade takes one slot and costs a share of the building that depends on its type: 5% on a crop farm, 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% elsewhere, so that it earns its cost back in about 4 to 5 years everywhere. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization and computer-run companies cannot have it.
+- The "Dedicated line" upgrade takes one slot and costs a share of the building that depends on its type: 18% for a store, a café, restaurant or plaza, a warehouse or depot and an office, and 8% elsewhere, so that it earns its cost back in about 4 to 5 years everywhere. The crew then needs 5% fewer work hours. While it is in, being installed or being taken out, the building cannot change to another specialization. Changes inside its specialization stay free. Mines and wells, building types with one specialization, such as crop farms and food plants, and computer-run companies cannot have it.
 - Machines can be taken out of a building and listed on the market at the full price for their quality, where other players' buildings, or the seller's own, buy them like any other offer. Listed machines do not wear. They can be taken back into a building or sold at once to a dealer for 30% less. After 13 weeks unsold, a COO note on the BRIEF offers that sale. Computer-run companies neither list nor buy them.
 
 ### Machines
@@ -393,7 +395,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ## 13. Complexity and overhead
 
 - Every company has a **Complexity** load. Its three parts match the founder's three spans: workforce, footprint (sites and cities) and vertical (steps of a supply chain and range of products).
-- Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
+- Further buildings of a type the company already runs add less than new types do. A further product of a specialization and a building type the company already runs adds a little. A further specialization in a building type it runs adds more, and so does a further building type inside a specialization it runs. A type of building that shares no specialization with the rest adds a good deal. Making a product and its own ingredient inside one specialization is a step up the supply chain and adds as much as a further specialization. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
 - The founder's spans set the cap. Under the cap, administrative overhead is normal or lower. Above it, overhead rises steeply and the work of every Employee counts for less.
 - Computer-run companies pay a flat rate of overhead instead.
 
@@ -509,7 +511,7 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | Start of the game | Choose a founder type, use vouchers, perhaps begin as an employee | Everyone founds the same kind of company with the same money |
 | First session | Vouchers give instant work | Finish Now and Source Now are free for the first 12 ticks |
 | Company forms | Four tiers, from garage to bank or property trust | One kind of company, private until it goes public |
-| Product count | About 82 in six industries | 96 in seven industries |
+| Product count | About 82 in six industries | 97 in seven industries |
 | Access to recipes | Learned one by one or through degrees | All open from the first day; courses raise skill |
 | Banks, property trusts, funds | Special institutions with their own rules | Ordinary service businesses |
 | Research labs | Discover blueprints that can be sold | Raise the company's own research on a product, a part of its quality |

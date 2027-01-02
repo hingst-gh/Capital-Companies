@@ -146,3 +146,45 @@ export function LicenceOffers({ offers, own, most, least, write: w }: { offers: 
     </table></div>
   );
 }
+
+// --- research for sale ----------------------------------------------------------------------
+/** Our research on a product as something to sell, in cents: what we ask, what the government would pay for it if the company ended now, and, where it was bought, what it cost and what the books still carry. */
+export interface OwnSale { product: string; name: string; quality: number; ask: N; worth: N; cost: N; book: N; /** Written off a week. */ weekly: N; /** The price was set this week and is not public yet. */ waits?: boolean }
+/** Another company's offer, as everybody sees it. */
+export interface SaleOffer { product: string; name: string; seller: { id: string; name: string }; quality: N; price: N }
+/** Research the government auctions. `bid` is our own: nobody is told of any other. */
+export interface SaleLot { id: number; product: string; name: string; quality: N; least: N; weeksLeft: N; bid: N }
+export type ForSale = { kind: 'offer'; offer: SaleOffer } | { kind: 'lot'; lot: SaleLot };
+/** What a line of `OwnForSale` says beside its name. */
+/** One line of what bought research stands for in the books, for FIN. */
+export const bookNote = (x: { cost: N; weekly: N }, money: (cents: number) => string): string => `cost ${money(x.cost ?? 0)}, ${money(x.weekly ?? 0)} a week written off`;
+export const askNotes = (x: OwnSale, w: Writes): string[] => [`all we know of it · research ${x.quality}${x.ask === null ? ' · not for sale' : ''}`, ...(x.cost ? [`bought for ${w.money(x.cost)} · ${w.money(x.book ?? 0)} still in the books`] : []), ...(x.waits ? ['applies next week'] : [])];
+/** What we ask for our research, product by product, with a button that opens the window for it. */
+export function OwnForSale({ rows, open, off, write: w }: { rows: readonly OwnSale[]; open: (x: OwnSale) => void; off: boolean; write: Writes }) {
+  return rows.length > 0 && <div className="rows" data-help="research-sell">{rows.map((x) => (
+    <div className="ctl" key={x.product} style={{ gridTemplateColumns: 'minmax(0, 1fr) auto auto' }}><span><span className="t1">Sell research on {x.name}</span>{askNotes(x, w).map((t) => <span className="t2" key={t}>{t}</span>)}</span>
+      <span className={'v' + (x.waits ? ' amber' : '')}>{x.ask === null ? '' : w.money(x.ask)}</span><button className="btn" disabled={off || (x.quality < 1 && x.ask === null)} aria-label={`${x.ask === null ? 'Set a price' : 'Change the price'} for research on ${x.name}`} onClick={() => open(x)}>{x.ask === null ? 'SELL' : 'CHANGE'}</button></div>))}</div>;
+}
+const weeksLeft = (n: N): string => `${n ?? 0} wk left`;
+/** All that is for sale on the products we make or research: auctions first, as they end. A line opens the window to buy or bid. `own` is our research on a product. */
+export function ResearchForSale({ offers, lots, own, pick, write: w, named = true }: { offers: readonly SaleOffer[]; lots: readonly SaleLot[]; own: (product: string) => number; pick: (x: ForSale) => void; write: Writes; /** Off on the page of one product. */ named?: boolean }) {
+  if (!offers.length && !lots.length) return <p className="pad muted" data-help="research-for-sale" style={{ margin: 0, fontSize: 12 }}>No research on {named ? 'what we make or research' : 'this product'} is for sale now.</p>;
+  const line = (key: string, x: ForSale, product: string, head: string, quality: N, price: string, notes: [string, string?][]): ReactNode => (
+    <tr key={key} className="tap" tabIndex={0} onClick={() => pick(x)} onKeyDown={(e) => { if (e.key === 'Enter') pick(x); }}>
+      <th scope="row">{head}{[...notes, ...((quality ?? 0) > own(product) ? [] : [['no better than ours', 'muted'] as [string, string]])].map(([t, tone]) => <span className={`tag ${tone ?? 'muted'}`} style={{ display: 'block' }} key={t}>{t}</span>)}</th><td>{quality}</td><td>{price}</td></tr>);
+  return (
+    <div className="tw" data-help="research-for-sale"><table className="t">
+      <thead><tr><th scope="col">Research for sale</th><th scope="col">Quality</th><th scope="col">Price</th></tr></thead>
+      <tbody>
+        {lots.map((x) => line(`lot${x.id}`, { kind: 'lot', lot: x }, x.product, named ? x.name : 'Government auction', x.quality, `${w.money(x.least ?? 0)} or more`, [[`${named ? 'government auction · ' : ''}${weeksLeft(x.weeksLeft)}`], x.bid === null ? ['no bid of ours'] : [`our bid ${w.money(x.bid)}`, 'good']]))}
+        {offers.map((x) => line(`${x.product} ${x.seller.id}`, { kind: 'offer', offer: x }, x.product, named ? x.name : x.seller.name, x.quality, w.money(x.price ?? 0), named ? [[`from ${x.seller.name}`]] : []))}
+      </tbody>
+    </table></div>
+  );
+}
+/** What the windows say under their figures. */
+export const SALE_WORDS = {
+  sell: 'The buyer gets all we know of it. Our labs go on, and start again from nothing. Our license on it ends. Any company can buy it at this price until you take it off the list.',
+  buy: 'Our research becomes as good as this. Nothing adds up: what we had is replaced. It stands in the books at its price, which is written off week by week and lowers the tax.',
+  bid: 'Bids are sealed: nobody sees ours, and we do not see whether others bid. The highest bid wins when the auction closes, if its company has the cash then. No money is held until then, and a loser pays nothing.',
+};

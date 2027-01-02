@@ -98,6 +98,19 @@ describe('two players with ateliers and a store owner', () => {
     expect(b.licences!.M18!.used[0]).toMatchObject({ from: E.keyOf(a), royalty: Math.round(9000 / U) });
     expect(a.royalties!.M18!.income).toBeGreaterThan(raw[0].royalties![OLD]!.income);
   });
+  it('keep what they ask, paid and spent for research, and a lot of it goes on as one of apparel', () => {
+    const s = read('v24-apparel.json.gz'), [a, b, c] = E.humansOf(s), NEW: ProductId = 'M18';
+    a.research = { [OLD]: 0.9, [NEW]: 0.4 }; a.researchOffers = { [OLD]: 700_00, [NEW]: 300_00 }; a.researchSpent = { [OLD]: 1000_01, [NEW]: 200_02 };
+    a.researchBook = { [OLD]: { cost: 480_00, book: 100_01 }, [NEW]: { cost: 96_00, book: 50_02 } };
+    b.research = { [OLD]: 0.2, [NEW]: 0.8 }; b.researchOffers = { [OLD]: 100_00 }; // for what is less than it knows of the other
+    c.research = { [OLD]: 0.5 }; c.researchOffers = { [OLD]: 250_00 }; c.researchBids = { 7: { cash: 900_00, at: 3 } }; c.researchNews = [{ level: 'info', role: 'CTO', product: OLD, text: `Research on ${RETIRED.M19.name} is up for auction`, note: '' }];
+    s.researchLots = [{ id: 7, product: OLD, level: 0.9, least: 800_00, closes: s.tick + 3 }]; a.facilities[0].researching = OLD;
+    mergeRetired(s);
+    expect([a.research, a.researchOffers, a.researchSpent, a.researchBook]).toEqual([{ [NEW]: 0.9 }, { [NEW]: 700_00 }, { [NEW]: 1200_03 }, { [NEW]: { cost: 576_00, book: 150_03 } }]);
+    expect([b.research, b.researchOffers]).toEqual([{ [NEW]: 0.8 }, undefined]);
+    expect([c.researchOffers, c.researchBids, c.researchNews![0].product, c.researchNews![0].text]).toEqual([{ [NEW]: 250_00 }, { 7: { cash: 900_00, at: 3 } }, NEW, 'Research on Apparel is up for auction']);
+    expect(s.researchLots).toEqual([{ id: 7, product: NEW, level: 0.9, least: 800_00, closes: s.tick + 3 }]); expect(a.facilities[0].researching).toBe(NEW);
+  });
   it('keep the count of what was ever made under licences', () => {
     const s = read('v24-apparel.json.gz'), b = E.humansOf(s)[1], was = structuredClone(b.licensedIn![OLD]!), many = (n: number): number => Math.floor(n * U);
     b.licensedIn!.M18 = { units: 1000, paid: 500, last: { ...was.last, units: 400, paid: 200 } };

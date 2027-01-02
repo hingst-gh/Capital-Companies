@@ -85,6 +85,8 @@ export interface LicenceTotal { units: number; paid: number; last: { tick: numbe
  * What a company's offer of a licence on one product brought. `week`: what its labs could cover in that week and how much of it was used, in cents of
  * the licensees' output at reference prices, with the milli-units made and the royalties. `units` and `income` are the same since the company began.
  */
+/** Research of a company that ended, which the government sells by sealed bids: its level on the scale of the bar, the lowest bid in cents, and the week before which it closes. */
+export interface ResearchLot { id: number; product: ProductId; level: number; least: number; closes: number }
 export interface RoyaltyRecord { week?: { tick: number; cover: number; used: number; units: number; income: number }; units: number; income: number }
 
 export interface Facility {
@@ -386,7 +388,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 26;
+export const SAVE_SCHEMA = 27;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -455,6 +457,15 @@ export interface GameState {
   royalties?: Partial<Record<ProductId, RoyaltyRecord>>;
   /** What licences on others' research came to since the company began, by product made. Left out where it never used one. */
   licensedIn?: Partial<Record<ProductId, LicenceTotal>>;
+  /**
+   * Research that changes hands (researchSale.ts), in cents, and each left out while there is none: the price asked for ours, what the books still carry of what was
+   * bought and what it cost, all we ever spent on it, our sealed bids by lot with the week they were made in, and what we are told after the coming week.
+   */
+  researchOffers?: Partial<Record<ProductId, number>>;
+  researchBook?: Partial<Record<ProductId, { cost: number; book: number }>>;
+  researchSpent?: Partial<Record<ProductId, number>>;
+  researchBids?: Record<number, { cash: number; at: number }>;
+  researchNews?: Exception[];
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
   /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */
@@ -545,6 +556,9 @@ export interface GameState {
   realmNeeds?: Partial<Record<ProductId, number>>;
   /** Products for which a company that is not frozen holds research. Kept by `settleResearch`; left out while there are none. */
   researched?: Partial<Record<ProductId, true>>;
+  /** On the realm: research the government is selling, left out while there is none. */
+  researchLots?: ResearchLot[];
+  nextResearchLotId?: number;
   /** Products some computer-run company makes. For these there is no outside buyer and the price comes from real sales. */
   realmMakers?: Partial<Record<ProductId, true>>;
   /** Realm-wide: weekly capacity of each product by city, over every company. Tells a maker how far its inputs and customers are. */

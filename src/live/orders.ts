@@ -28,6 +28,7 @@ const namer = (v: PlayerView) => {
     },
     survey(id: unknown): string | null { const x = surveysOf(v.me.land).find((y) => y.id === id) ?? surveys.get(`${v.me.company.id} ${id}`); return x ? `${productName(x.product)} in ${city(x.city)}` : null; },
     district: (at: unknown, id: unknown): string => v.cities.find((c) => c.id === at)?.districts.find((d) => d.id === id)?.name ?? String(id),
+    lot(id: unknown): string { const x = v.me.researchSale.lots.find((y) => y.id === id); return x ? ` on ${productName(x.product)}` : ''; },
     company: (id: unknown): string => v.companies.find((c) => c.id === id)?.name ?? `company ${id}`,
     plot(id: unknown): string { const h = v.me.land.holdings.find((x) => x.use.kind === 'empty' && x.use.id === id); return h ? `${h.districtName}, ${h.cityName}` : made(id) ? 'new land' : `plot ${id}`; },
   };
@@ -62,6 +63,9 @@ const PHRASES: Record<string, Say> = {
   setResearch: (a, k) => `Research at ${k.site(a.id)}: ${a.product === null ? 'none' : k.product(a.product)}`,
   setRoyalty: (a, k) => `License on our research on ${k.product(a.product)}: ${a.cents === null ? 'none offered' : `${price(n(a.cents))} a unit`}`,
   setLicenceLimits: (a, k) => `Licenses for ${k.product(a.product)}: ${parts([a.maxRoyalty, () => `highest royalty ${limit(a.maxRoyalty, (x) => price(n(x)))}`], [a.minQuality, () => `lowest research quality ${limit(a.minQuality, whole)}`])}`,
+  offerResearch: (a, k) => `Our research on ${k.product(a.product)}: ${a.cents === null ? 'not for sale' : `for sale at ${cash(a.cents)}`}`,
+  buyResearch: (a, k) => `Buy research on ${k.product(a.product)} from ${k.company(a.seller)} for ${cash(a.price)}`,
+  bidResearch: (a, k) => `Bid for research${k.lot(a.lot)}: ${a.cents === null ? 'withdrawn' : cash(a.cents)}`,
   setPeaker: (a, k) => `Extra output at ${k.site(a.id)}: ${a.on ? (a.minPrice === undefined ? 'on' : `from a price of ${price(n(a.minPrice))}`) : 'off'}`,
   setSaas: (a, k) => `Rented software at ${k.site(a.id)}: up to ${n(a.pct)}%`,
   setMachineWant: (a, k) => `Machines at ${k.site(a.id)}: ${whole(a.want)}`,

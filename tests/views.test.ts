@@ -48,7 +48,7 @@ function plant(o: unknown, keep: (path: string) => boolean, done: Planted, path 
 /** What all companies share. The compiler asks for every field of `World`. */
 const SHARED: Record<keyof E.World, true> = {
   schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true, wanted: true, offered: true, realmNeeds: true,
-  realmMakers: true, realmSites: true, researched: true, firstSale: true, orphaned: true, trades: true, deals: true, otherJobs: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
+  realmMakers: true, realmSites: true, researched: true, firstSale: true, orphaned: true, trades: true, deals: true, otherJobs: true, researchLots: true, nextResearchLotId: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
   owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
 };
 /**
@@ -83,6 +83,8 @@ function privateDealings(c: GameState): void {
   Object.assign(E.policyOf(c, 'M17'), { royalty: 700, pendingRoyalty: 1, maxRoyalty: 1, minResearch: 1 });
   c.royalties = { M17: { units: 1, income: 1, week: { tick: w.tick, cover: 1, used: 1, units: 1, income: 1 } } };
   c.licences = { M17: { tick: w.tick, made: 1, quality: 1, used: [{ from: 'x', units: 1, quality: 1, royalty: 1, paid: 1 }] } };
+  // What it asks, paid, spent and bids for research, and what it is about to be told.
+  c.researchOffers = { M17: 1 }; c.researchBook = { M17: { cost: 2, book: 1 } }; c.researchSpent = { M17: 1 }; c.researchBids = { 1: { cash: 1, at: 1 } }; c.researchNews = [{ level: 'info', role: 'CTO', text: 'x', note: 'x' }];
   // What it sells, and what it means to hold of it.
   c.stockTargets = { 'F18:F8': { min: 1000, max: 2000 } }; c.stockLog = { 'F18:F8': { sold: [1000, 1200], out: [0, 1] } }; c.stockAuto = true;
 }
@@ -535,7 +537,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research licences stock execs land freight funding founder'],
+      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research licences researchSale stock execs land freight funding founder'],
       [v.me.company, 'id name rating life load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
@@ -563,6 +565,7 @@ describe('the shape of a view', () => {
       [v.me.execs, 'pay seats'], [v.me.execs.seats[0], 'role title level pay nextPay lessPay fee severance wait lift effects'], [v.me.execs.seats[0].lift, 'span now next less'], [v.me.execs.seats[0].effects[0], 'id now soon next less'],
       [v.me.licences, 'offered taken'],
       [v.me.licences.taken.M17, 'why last total maxRoyalty minQuality most quality made units paid from offers'],
+      [v.me.researchSale, 'own offers lots'],
       [v.me.quickStart, 'welcomeLeft finishNow sourceNow'],
       [v.me.quickStart.finishNow, 'refusal left items'],
       [v.me.quickStart.sourceNow, 'available wait free'],
@@ -597,7 +600,7 @@ describe('the shape of a view', () => {
       [books.statements!.month!, 'current prior yearAgo'],
       [month, 'fromTick toTick income balance cashFlow'],
       [month.income, 'revenue cogs grossProfit wages maintenance sga freight rent depreciation execPay hiring severance ebit interest propertyTax disposal bondIncome pretax incomeTax netIncome'],
-      [month.balance, 'cash inventory netPpe land surveys goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan absenceLoan totalLiabilities paidIn retained equity'],
+      [month.balance, 'cash inventory netPpe land surveys research goodwill bondsHeld totalAssets revolver overdraft taxLoan taxesPayable taxesDuePriorYear bonds bondInterest acquisitionLoan absenceLoan totalLiabilities paidIn retained equity'],
       [month.cashFlow, 'operating investing financing net'],
       [big.freight, 'index publicPrice lastWeek routes lanes'],
       [big.freight.lanes[0], 'id mode a b level owner room'],

@@ -108,6 +108,13 @@ function merge(s: GameState, old: ProductId, r: Retired): Facility[] {
     if (c.early) { move(c.early.flows, flow); moveKeys(c.early.soldLocal, units); move<{ spare: number; units: number }>(c.early.took, (has, was) => ({ spare: units(has?.spare, was.spare), units: units(has?.units, was.units) })); }
     for (const t of [...(c.early?.trades ?? []), ...(c.trades ?? [])]) if (t.product === old) Object.assign(t, { product: now, units: many(t.units), price: each(t.price), market: each(t.market) });
 
+    // Research that changes hands. An offer is for all there is to know of a product, so the one that stands is that of the higher level. What was paid and spent adds up: no cent of it goes.
+    const knew = c.research?.[old] ?? 0, knows = c.research?.[now] ?? 0;
+    if (knew > knows) delete c.researchOffers?.[now]; else if (knows > 0) delete c.researchOffers?.[old];
+    move<number>(c.researchOffers, keep);
+    if (c.researchOffers && !Object.keys(c.researchOffers).length) delete c.researchOffers;
+    move<{ cost: number; book: number }>(c.researchBook, (has, was) => ({ cost: money(has?.cost, was.cost), book: money(has?.book, was.book) }));
+    move<number>(c.researchSpent, money);
     // As when one company takes over another: the higher level of the two.
     move<number>(c.research, (has, was) => Math.max(has ?? 0, was));
     move<NonNullable<GameState['researchLog']>[ProductId] & object>(c.researchLog, (has, was) => {
@@ -135,12 +142,13 @@ function merge(s: GameState, old: ProductId, r: Retired): Facility[] {
     move(c.monthSales, sales);
     move(c.monthBought, units);
     for (const h of c.history) { move(h.sales, sales); move(h.bought, units); }
-    for (const x of c.exceptions) {
+    for (const x of [...c.exceptions, ...(c.researchNews ?? [])]) {
       if (x.product === old) x.product = now;
       for (const k of ['text', 'note'] as const) if (typeof x[k] === 'string') x[k] = x[k].replaceAll(r.building, RECIPES[now].facilityName).replaceAll(r.name, RECIPES[now].name);
     }
   }
 
+  for (const x of s.researchLots ?? []) if (x.product === old) x.product = now; // bids go by the number of the lot
   // What belongs to the realm. The new product's own prices stand: they are for a unit of it at standard quality.
   const m = s.market as Book;
   for (const book of [m.pressure, m.price, m.history, m.cityPrice, m.runRate, s.shelf, s.adLift]) move(book, drop);

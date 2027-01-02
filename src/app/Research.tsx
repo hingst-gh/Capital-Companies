@@ -6,6 +6,7 @@ import type { Facility, GameState } from '../engine/index.ts';
 import { LabResearch, LicenceFigures, LicenceOffers, ProductPicker, ResearchList, ResearchPast, offeredNotes, optionGroups, qualityNotes, usedNotes } from '../research/parts.tsx';
 import type { Known, Offered, Writes } from '../research/parts.tsx';
 import { money, price } from './kit.tsx';
+import { ResearchSales } from './ResearchSale.tsx';
 import type { Act } from './kit.tsx';
 
 const nameOf = (id: string): string => RECIPES[id as ProductId].name;
@@ -55,6 +56,7 @@ export function MakerLicences({ s, id, act, off }: { s: GameState; id: ProductId
           <button className="step" aria-label="Raise the research quality we accept" disabled={off || (least ?? 0) >= 100} onClick={() => set({ minQuality: Math.min(100, (least ?? 0) + 5) })}>+</button></div>
       </div>
       <LicenceOffers offers={E.licenceOffers(s, id).map((o) => ({ ...o, name: named(o.company) }))} own={E.researchQuality(s, id)} most={most} least={least} write={WRITE} />
+      <ResearchSales s={s} act={act} only={id} sells={false} />
     </>
   );
 }
@@ -76,7 +78,7 @@ export function LabPart({ s, f, act, off }: { s: GameState; f: Facility; act: Ac
         <LabPicker s={s} value={to} pick={(id) => act(E.setResearch(s, f.id, id))} none="No product: the lab stands idle" off={off} />
       </div></div>
       <LabResearch product={to && nameOf(to)} known={to && knownOf(s, to)} perWeek={to && E.researchOf(s, f.recipe, E.capacityOf(f, s.tick + 1), to)} />
-      {to && <><div className="sec"><h2>Licenses to others</h2><span>prices publish next week</span></div><div className="rows"><Royalty s={s} id={to} act={act} off={off} /></div><LicenceFigures x={offeredOf(s, to)} write={WRITE} /></>}
+      {to && <><div className="sec"><h2>Licenses to others</h2><span>prices publish next week</span></div><div className="rows"><Royalty s={s} id={to} act={act} off={off} /></div><LicenceFigures x={offeredOf(s, to)} write={WRITE} /><div className="sec"><h2>Buy and sell research</h2><span>booked at once</span></div><ResearchSales s={s} act={act} only={to} /></>}
     </>
   );
 }
@@ -88,7 +90,9 @@ export function MakerResearch({ s, id, pct }: { s: GameState; id: ProductId; pct
 /** What the company has researched, and the labs that work on it. Nothing without either. */
 export function CompanyResearch({ s, place, open, act }: { act: Act; s: GameState; place: (city: number | undefined) => string; open: (id: number) => void }) {
   const labs = s.facilities.filter((f) => isLab(f.recipe)), ids = new Set<ProductId>([...(Object.keys(s.research ?? {}) as ProductId[]).filter((id) => E.researchQuality(s, id) > 0), ...labs.flatMap((f) => f.researching ?? [])]);
-  return ids.size > 0 && <><div className="sec"><h2>Research</h2><span>as of last week</span></div>
+  const sells = E.canTradeResearch(s);
+  return (ids.size > 0 || sells) && <><div className="sec"><h2>Research</h2><span>as of last week</span></div>
     <ResearchList open={open} rows={[...ids].map((id) => ({ quality: E.researchQuality(s, id), share: knownOf(s, id).share ?? 0, product: id, name: nameOf(id), labs: labs.filter((f) => f.researching === id).map((f) => ({ id: f.id, name: `${RECIPES[f.recipe].facilityName} L${f.level}, ${place(f.city)}` })) }))} />
-    {[...ids].filter((id) => labs.some((f) => f.researching === id) || s.policy[id]?.royalty !== undefined).map((id) => <Royalty key={id} s={s} id={id} act={act} off={!!s.frozen} name={`License for ${nameOf(id)}`} />)}</>;
+    {[...ids].filter((id) => labs.some((f) => f.researching === id) || s.policy[id]?.royalty !== undefined).map((id) => <Royalty key={id} s={s} id={id} act={act} off={!!s.frozen} name={`License for ${nameOf(id)}`} />)}
+    {sells && <ResearchSales s={s} act={act} />}</>;
 }

@@ -28,6 +28,7 @@ export * from './carriers.ts';
 export * from './physical.ts';
 export * from './lots.ts';
 export * from './research.ts';
+export * from './researchSale.ts';
 export * from './licences.ts';
 export * from './credit.ts';
 export * from './capital.ts';

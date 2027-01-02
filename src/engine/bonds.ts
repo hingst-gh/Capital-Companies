@@ -18,6 +18,7 @@ import { equity, post } from './ledger.ts';
 import { unbookedTax } from './periods.ts';
 import type { Account } from './ledger.ts';
 import { companyById, computersOf, humansOf, nameOfId, worldOf } from './realm.ts';
+import { researchWorth } from './researchSale.ts';
 import type { GameState } from './state.ts';
 import { badChoice, badFields } from './validate.ts';
 
@@ -95,7 +96,7 @@ export interface Waterfall { buildings: number; stock: number; pot: number; paid
 /** Who would get what if the company were wound up today. Changes nothing. */
 export function waterfallOf(c: GameState): Waterfall {
   const buildings = clearance(c, true).total;
-  const stock = c.ai ? c.ledger.inventory : stockClearance(c, true), pot = Math.max(0, buildings + stock + heldBondsBid(c) + c.ledger.cash);
+  const stock = c.ai ? c.ledger.inventory : stockClearance(c, true), pot = Math.max(0, buildings + stock + heldBondsBid(c) + researchWorth(c) + c.ledger.cash);
   const paid: Waterfall['paid'] = {};
   let left = pot;
   for (const group of F.waterfall) {

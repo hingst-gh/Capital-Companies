@@ -71,7 +71,7 @@ async function start(s: GameState): Promise<void> {
   await createWorld(raw, 1, s);
   clock = CUTOFF - 5 * 60_000;
   await openFirstTick(raw, 1, { cutoffAt: new Date(CUTOFF), resolvesAt: new Date(T0) });
-  me = (await accountsForFounders(raw, 1))[0].id;
+  me = (await accountsForFounders(raw, 1)).find((a) => a.companyId === E.keyOf(s))!.id; // those made at once come in no order
   [faults, txs, app] = [[], 0, make()];
 }
 beforeAll(async () => { lite = await PGlite.create(); raw = pgliteDb(lite); dir = mkdtempSync(join(tmpdir(), 'http-')); });
@@ -441,7 +441,7 @@ describe('every order there is', () => {
     const s = fresh({ args: () => [] });
     expect(E.joinWorld(s, { name: 'Second Street' })).toEqual(expect.any(Object));
     await start(s);
-    const other = (await accountsForFounders(raw, 1))[1].id, before = (await ask('GET', '/me', { as: other })).text;
+    const other = (await accountsForFounders(raw, 1)).find((a) => a.id !== me)!.id, before = (await ask('GET', '/me', { as: other })).text;
     await send('setStockWeeks', { product: 'M17', weeks: 9 }); await send('renameCompany', { name: 'Secret Plans' });
     expect((await ask('GET', '/me', { as: other })).text).toBe(before);
   });

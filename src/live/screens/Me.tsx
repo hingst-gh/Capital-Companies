@@ -271,6 +271,7 @@ function Reset({ v }: { v: PlayerView }) {
       <div className={dim}><Table low cols={[['Line', 44], ['Basis', 28], ['Amount', 28]]}>
         <Row head="Buildings and land" cells={[{ text: 'at market', tone: 'muted' }, usd(r.assets)]} />
         <Row head="Stock" cells={[{ text: `${pct(r.stockAt, 0)} of cost`, tone: 'muted' }, usd(r.stock)]} />
+        {(r.research ?? 0) > 0 && <Row head="Research" cells={[{ text: 'to the government', tone: 'muted' }, usd(r.research)]} />}
         {r.heldBonds > 0 && <Row head="Bonds it holds" cells={[{ text: 'to investors', tone: 'muted' }, usd(r.heldBonds)]} />}
         <Row head="Company cash" cells={[{ text: 'in full', tone: 'muted' }, usd(r.cash)]} />
         <Row head="Debts, bonds and tax owed" cells={[{ text: 'paid first', tone: 'muted' }, minus(r.debts)]} />

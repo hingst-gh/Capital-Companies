@@ -72,8 +72,8 @@ export function badList(x: unknown, checks: Record<string, Check>): string | nul
 
 // --- the state itself ------------------------------------------------------------------------------
 /** Objects whose every number is whole cents, and fields that are whole cents wherever they stand but in the household economy, which is worked out in fractions. */
-const CENTS_IN = new Set(['ledger', 'cf', 'personal']);
-const CENTS = new Set(['cash', 'cost', 'book', 'accumDep', 'rent', 'd', 'poolCost', 'face', 'accrued', 'overdue', 'ytdPretax', 'ytdAccrued', 'adBudget', 'chemCap', 'machineMaxPrice', 'depositCost']);
+const CENTS_IN = new Set(['ledger', 'cf', 'personal', 'researchOffers', 'researchSpent']);
+const CENTS = new Set(['cash', 'cost', 'book', 'accumDep', 'rent', 'd', 'poolCost', 'face', 'accrued', 'overdue', 'ytdPretax', 'ytdAccrued', 'adBudget', 'chemCap', 'machineMaxPrice', 'depositCost', 'least']);
 /** Every number in a state that would break its books: NaN, an infinity, or money that is not whole cents. Each is given as its path and value. Parts that `skip` says yes to are left out. */
 export function findBadNumbers(state: unknown, skip: (x: object) => boolean = () => false): string[] {
   const out: string[] = [], seen = new Set<object>();

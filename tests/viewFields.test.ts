@@ -20,7 +20,7 @@ import type { Args } from '../src/server/orders/registry.ts';
 import type { PreviewName, PreviewResults } from '../src/shared/api.ts';
 import { companyStatements, companyView, PAST, pastStatements, playerView, publicView } from '../src/server/views/index.ts';
 import { byName, pair, week } from './freezeWorld.ts';
-import { at, fresh, KINDS, labAtWork, QUIET } from './orderCases.ts';
+import { at, fresh, KINDS, labAtWork, QUIET, researchLot, researchOnOffer } from './orderCases.ts';
 
 const small = (): GameState => fresh({ args: () => [] });
 const own = (s: GameState, staged?: GameState) => playerView(s, staged).me;
@@ -242,6 +242,17 @@ describe('the page of a building', () => {
     // What it cost is spread over all that was made, and is part of what a unit costs.
     const cost = own(c).facilities.find((f) => f.recipe === 'M17')!.ground!.unitCost!;
     expect([plain.royalty, cost.royalty, cost.total! - plain.total!, plain.left! - cost.left!]).toEqual([0, 200, 200, 200]);
+  });
+  it('has research for sale as the sandbox lists it, with what ours is worth, costs and stands for in the books', () => {
+    const c = fresh({ args: () => [], prepare: researchOnOffer }), view = () => own(c).researchSale, seller = c.rivals!.find((x) => x.research)!;
+    expect(view()).toEqual({ own: {}, offers: [{ product: 'M17', company: { id: E.keyOf(seller), name: E.nameOf(seller) }, quality: 100, price: 40_000_00 }], lots: [] });
+    E.post(c.ledger, { cash: 50_000_00, paidIn: -50_000_00 }, c.cf, 'financing');
+    expect(applyOrder(c, { type: 'buyResearch', args: { product: 'M17', seller: E.keyOf(seller), price: 40_000_00 } })).toBeNull(); expect(E.offerResearch(c, 'M17', 90_000_00)).toBeNull();
+    const weekly = Math.ceil(40_000_00 / (K.research.boughtLifeYears * K.ticksPerYear));
+    expect(view()).toEqual({ own: { M17: { ask: 90_000_00, worth: E.researchWorth(c), cost: 40_000_00, book: 40_000_00, weekly } }, offers: [], lots: [] });
+    expect(own(c).money.statements.toDate.balance.research).toBe(40_000_00); expect(E.researchWorth(c)).toBe(Math.floor(K.research.salvageShare * 40_000_00));
+    const d = fresh({ args: () => [], prepare: researchLot }), lot = E.worldOf(d).researchLots![0]; expect(E.bidResearch(d, lot.id, lot.least + 5)).toBeNull();
+    expect(own(d).researchSale.lots).toEqual([{ id: lot.id, product: 'M17', quality: 100, least: lot.least, weeksLeft: lot.closes - d.tick, bid: lot.least + 5 }]);
   });
   it.each(KINDS)('%s: hours, room, hint, software, climate and the next slot', (id) => {
     const f = at(s, id), v = site(s, id), auto = E.automationOf(f), staff = E.staffPctOf(f), pay = (p: number) => E.estimate(s, id, f.level, p, false, auto, f.city ?? 0).pretax;

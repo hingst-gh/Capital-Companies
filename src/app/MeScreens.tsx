@@ -361,7 +361,8 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         <Table low cols={[['Line', 44], ['Basis', 28], ['Amount', 28]]}>
           <Row head="Buildings and land" cells={[{ text: 'at market', tone: 'muted' }, usd(v.assets)]} />
           <Row head="Stock" cells={[{ text: `${pct(v.stockAt, 0)} of cost`, tone: 'muted' }, usd(v.stock)]} />
-          {v.heldBonds > 0 && <Row head="Bonds it holds" cells={[{ text: 'to investors', tone: 'muted' }, usd(v.heldBonds)]} />}
+          {(v.research ?? 0) > 0 && <Row head="Research" cells={[{ text: 'to the government', tone: 'muted' }, usd(v.research)]} />}
+        {v.heldBonds > 0 && <Row head="Bonds it holds" cells={[{ text: 'to investors', tone: 'muted' }, usd(v.heldBonds)]} />}
           <Row head="Company cash" cells={[{ text: 'in full', tone: 'muted' }, usd(v.cash)]} />
           <Row head="Debts, bonds and tax owed" cells={[{ text: 'paid first', tone: 'muted' }, minus(v.debts)]} />
           {v.severance > 0 && <Row head="Severance of executives" cells={[{ text: 'then', tone: 'muted' }, minus(v.severance)]} />}
@@ -386,7 +387,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         {v.points > 0 ? <Note head={`${bonus(v.points)} learning speed`}>for skills that grew {pct(v.growth)} in this run. {E.SPANS.map((k) => `${SPAN_SHORT[k]} ${bonus(v.gained[k])}`).join(', ')}.</Note>
           : <Note head="No bonus today.">{ready ? 'Your skills have not grown in this run.' : `The company has held ${pct(K.resetGateRatio, 0)} of its cap for ${v.weeksAtCap} of ${v.weeksNeeded} weeks, ${v.weeksShort} short.`}{v.given > 0 ? ` The ${usd(v.given)} you chose to give up would buy nothing.` : ''}</Note>}
         <div className="grp">Sold</div>
-        <Ln label="Buildings and land, at market">{usd(v.assets)}</Ln><Ln label={`Stock, at ${pct(v.stockAt, 0)} of cost`}>{usd(v.stock)}</Ln>{v.heldBonds > 0 && <Ln label="Bonds of other companies, to investors">{usd(v.heldBonds)}</Ln>}<Ln label="Cash in the company">{usd(v.cash)}</Ln>
+        <Ln label="Buildings and land, at market">{usd(v.assets)}</Ln><Ln label={`Stock, at ${pct(v.stockAt, 0)} of cost`}>{usd(v.stock)}</Ln>{v.research > 0 && <Ln label="Research, to the government">{usd(v.research)}</Ln>}{v.heldBonds > 0 && <Ln label="Bonds of other companies, to investors">{usd(v.heldBonds)}</Ln>}<Ln label="Cash in the company">{usd(v.cash)}</Ln>
         <div className="grp">Paid first</div>
         <Ln label="Credit line" tone={v.owed.creditLine ? 'bad' : ''}>{usd(-v.owed.creditLine)}</Ln>
         {v.owed.takeoverLoan > 0 && <Ln label="Takeover loan" tone="bad">{usd(-v.owed.takeoverLoan)}</Ln>}

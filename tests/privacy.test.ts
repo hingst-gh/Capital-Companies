@@ -433,6 +433,36 @@ describe('a licence on research', () => {
   });
 });
 
+describe('research for sale', () => {
+  const id: ProductId = 'M17';
+  /** Ann sells her research, and Ben and Cleo make the product. Another company of Ann's ended, and its research is up for auction. */
+  function selling(): { ann: GameState; ben: GameState; cleo: GameState } {
+    const all = people(), { ann, ben, cleo } = all, w = E.worldOf(ann);
+    for (const c of [ben, cleo]) { ok(E.build(c, id, 0)); c.facilities.at(-1)!.buildTicksLeft = 0; }
+    cleo.research = { [id]: 0.7 }; ann.research = { [id]: 1 }; E.resettleResearch(w); E.auctionResearch(cleo, true);
+    ok(E.offerResearch(ann, id, 777_777_00)); ann.research = { [id]: 0.853 };
+    return all;
+  }
+  it('shows a maker the product, the seller, the research quality in whole points and the price, and of an auction no seller', () => {
+    const { ann, ben } = selling(), { offers, lots } = plain(playerView(ben).me.researchSale);
+    expect(offers).toEqual([{ product: id, company: { id: E.keyOf(ann), name: E.nameOf(ann) }, quality: 85, price: 777_777_00 }]);
+    expect(lots).toEqual([{ id: 1, product: id, quality: 70, least: expect.any(Number), weeksLeft: 4, bid: null }]);
+    expect(JSON.stringify(publicView(E.worldOf(ben)))).not.toMatch(/researchSale|researchLots|researchOffers|77777700/);
+  });
+  it('does not show others a bid, what was spent or paid, or the exact level, nor the seller who bids or looks', () => {
+    const { ann, ben, cleo } = selling(), look = (): string => JSON.stringify([ann, ben].map((c) => playerView(c))), before = look(), least = E.worldOf(ann).researchLots![0].least;
+    ok(E.bidResearch(cleo, 1, least + 12_345)); cleo.researchSpent = { [id]: 9_999_999 }; cleo.researchBook = { [id]: { cost: 8, book: 7 } };
+    expect(look()).toBe(before);
+    const others = (): string => JSON.stringify(playerView(ben)), was = others();
+    ann.researchSpent = { [id]: 8_888_888 }; ann.researchBook = { [id]: { cost: 8, book: 7 } }; ann.research = { [id]: 0.8549 }; expect(others()).toBe(was);
+    expect(playerView(cleo).me.researchSale.lots[0].bid).toBe(least + 12_345);
+  });
+  it('is shown only to those who make or research the product', () => {
+    const { ann, ben } = selling(); ben.facilities = ben.facilities.filter((f) => f.recipe !== id);
+    expect(playerView(ben).me.researchSale).toEqual({ own: {}, offers: [], lots: [] }); expect(playerView(ann).me.researchSale.lots).toHaveLength(1);
+  });
+});
+
 describe('the leaderboards', () => {
   const COMPANY = ['largest', 'profit', 'growth', 'research'];
   /** Ann is private, as is Cleo; Ben and Dora are listed. Ann's books, research and founder's cash are as given. */

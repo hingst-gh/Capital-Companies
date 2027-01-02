@@ -13,7 +13,7 @@ Checked against the code on 2027-01-01.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 24, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 27, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -22,7 +22,6 @@ World and economy
 - A central bank and a price index. The base interest rate is fixed, and the business cycle is a fixed wave on prices.
 - City taxes, schools and public works that make a city grow or decline. People only follow jobs from city to city.
 - Power traded between cities, fixed supply contracts, and solar or wind plants.
-- Selling research outright, or at the end of a company: it can be licensed to others, and is lost with the company that did it.
 - Real machines for computer-run companies, which still pay for upkeep in cash.
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
@@ -850,7 +849,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Licences on research (`src/engine/licences.ts`, `tests/licences.test.ts`): a company with a working lab publishes a royalty a unit (`setRoyalty`, waits like an ask), a maker sets a highest royalty and a lowest quality (`setLicenceLimits`), and `licensed` in `tick.ts` takes the best offers week by week, in the makers' changing order, for units that are paid for. What an offer covers follows its labs' work (`K.research.coverPerLab`). Royalties are cost of goods for the maker and revenue for the lab company; computer-run companies take no part; save 21 adds only fields that are left out where unused. `me.licences` in the views, screens in both apps, help
 - [x] Both sides of a licence read why nothing was licensed last week, and a maker keeps the last week it used one and its total (`whyNoLicence`, `whyNoTaker`, `GameState.licensedIn`, save shape 24, `tests/licenceServer.test.ts`)
 - [x] An order to trade machines in is refused while nothing more than a point better is on offer, and leaves a note when it lapses at the week's end (`NO_BETTER_MACHINE`, `tests/usedMachines.test.ts`)
-- [ ] Research that changes hands: an outright sale, what becomes of it when a company fails, and its value in a reset
+- [x] Research that changes hands (`src/engine/researchSale.ts`, `tests/researchSale.test.ts`): a sale between players (`offerResearch`, `buyResearch`), bought research as an asset that is written down, what the government pays when a company ends (`researchWorth`, the lower of a part of the cost of doing it again and of what was spent), and its auctions by sealed bids (`bidResearch`, `closeAuctions`); save 27 with a line in the books and what each company has spent. `me.researchSale` in the views, lists and windows in both apps, help and sample data
 
 ## Executives (`src/data/executives.ts`, `src/engine/executives.ts`, `tests/executives.test.ts`)
 - [x] Six seats with levels (`setExecLevel`, one level at a time, a raise once a day for each seat), fee, weekly pay, severance, and the lift of the cap by COO, CHRO and CPO; learning keeps to the founder's own cap (`ownRatio`); save 22

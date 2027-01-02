@@ -37,6 +37,7 @@ import type { Facility, GameState, LandHolding, ProductPolicy } from './state.ts
 import { working } from './statements.ts';
 import { addLot } from './lots.ts';
 import { takeOverResearch } from './research.ts';
+import { forgetResearchTrade, joinBoughtResearch } from './researchSale.ts';
 import { clearExecutives, controlPremiumFor, creditSpread, severanceOwed } from './executives.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
 import { sellToDealer } from './usedMachines.ts';
@@ -281,10 +282,11 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   const hauls = [...(s.haul?.lanes ?? []), ...(s.haul?.terminals ?? [])].filter((d) => d.owner === old), things = [...target.facilities, ...hauls];
   const lots: { cost: number }[] = [...Object.values(target.inv), ...Object.values(target.wip ?? {}), ...target.facilities.flatMap((f) => f.crop ?? []), ...(target.usedMachines ?? [])];
   const assumed = -LIABILITY_ACCOUNTS.reduce((a, k) => a + t[k], 0), worth = paid + exchanged + assumed - t.cash - t.bondsHeld;
+  const studied = joinBoughtResearch(buyer, target);
   const plots = holdingsOf(target).map((h) => h.land), finds: { fee?: number }[] = [...(target.surveys ?? []), ...(target.plots ?? []).flatMap((p) => p.find ?? [])];
-  const stood = things.reduce((a, d) => a + d.book - d.accumDep, 0) + [...lots, ...plots].reduce((a, h) => a + h.cost, 0) + finds.reduce((a, x) => a + (x.fee ?? 0), 0);
+  const stood = things.reduce((a, d) => a + d.book - d.accumDep, 0) + [...lots, ...plots].reduce((a, h) => a + h.cost, 0) + finds.reduce((a, x) => a + (x.fee ?? 0), 0) + studied.reduce((a, x) => a + x.book, 0);
   const scale = stood > 0 ? Math.min(1, Math.max(0, worth) / stood) : 0, cut = (n: number): number => (scale < 1 ? Math.floor(n * scale) : n);
-  let plant = 0, off = 0, stock = 0, land = 0, fees = 0;
+  let plant = 0, off = 0, stock = 0, land = 0, fees = 0, research = 0;
   for (const d of things) {
     if (!buyer.ai && (!('recipe' in d) || d.land)) { d.book = cut(d.book); d.accumDep = cut(d.accumDep); } else { d.book = cut(d.book - d.accumDep); d.accumDep = 0; }
     plant += d.book; off += d.accumDep;
@@ -298,7 +300,8 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   for (const x of target.usedMachines ?? []) x.dep = cut(x.dep);
   for (const h of plots) { h.cost = cut(h.cost); land += h.cost; }
   for (const x of finds) if (x.fee) { x.fee = cut(x.fee); fees += x.fee; }
-  let rest = worth - (plant - off) - stock - land - fees;
+  for (const { id, cost, book } of studied) { const x = { cost: cut(cost), book: cut(book) }; research += x.book; if (x.book) buyer.researchBook = { ...buyer.researchBook, [id]: x }; }
+  let rest = worth - (plant - off) - stock - land - fees - research;
   if (rest > 0 && scale < 1 && things.length) { things[0].book += rest; plant += rest; rest = 0; } // the cents that rounding left
   const goodwill = Math.max(0, rest), gain = Math.max(0, -rest), debts: Partial<Record<Account, number>> = {};
   for (const k of LIABILITY_ACCOUNTS) if (t[k]) debts[k] = t[k];
@@ -307,7 +310,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   buyer.takeoverLoan = blend(buyer.takeoverLoan, -l.acquisitionLoan, target.takeoverLoan, -t.acquisitionLoan);
   if (l.acquisitionLoan + t.acquisitionLoan === 0) delete buyer.takeoverLoan;
   if (l.absenceLoan + t.absenceLoan < 0) buyer.absenceLoan = { rate: (l.absenceLoan * (buyer.absenceLoan?.rate ?? 0) + t.absenceLoan * (target.absenceLoan?.rate ?? 0)) / (l.absenceLoan + t.absenceLoan), graceLeft: Math.max(buyer.absenceLoan?.graceLeft ?? 0, target.absenceLoan?.graceLeft ?? 0) };
-  post(l, { ppe: plant, accumDep: -off, inventory: stock, land, surveys: fees, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
+  post(l, { ppe: plant, accumDep: -off, inventory: stock, land, surveys: fees, research, goodwill, bondsHeld: t.bondsHeld, cash: t.cash - paid, paidIn: -exchanged, disposal: -gain, ...debts }, buyer.cf, 'investing');
   buyer.goodwillWeekly = Math.ceil(l.goodwill / F.goodwillTicks);
   buyer.tax.ytdPretax += Math.max(0, target.tax.ytdPretax);
   buyer.tax.ytdAccrued += target.tax.ytdAccrued;
@@ -389,6 +392,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;
   clearExecutives(target);
+  forgetResearchTrade(target);
   takeOverResearch(buyer, target); // once the bought company has no goods left, as a bar that moves ages the stock of everybody once
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);

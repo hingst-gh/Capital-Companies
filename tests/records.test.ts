@@ -155,7 +155,7 @@ describe('what the engine writes down', () => {
         seen.push(d);
         if (d.kind === 'grant' || d.kind === 'wipe') continue;
         expect([w.tick - 1, w.tick]).toContain(d.tick);
-        expect(d.units).toBeGreaterThan(0);
+        if (d.kind !== 'research') expect(d.units).toBeGreaterThan(0);
         for (const n of [d.price, d.market]) expect(Number.isSafeInteger(n) && n >= 0).toBe(true);
         for (const who of [d.seller, d.buyer]) if (who !== undefined) expect(human.has(who) || founders.has(who), who).toBe(true);
         expect(d.seller ?? d.buyer).toBeDefined();

@@ -27,6 +27,7 @@ import { assertCapitalConserved } from './capital.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { researchWeightOf, tunedRecipes } from '../data/balance.ts';
+import { labCosts, spentOnResearch } from './researchSale.ts';
 
 const NEWER_SAVE = 'This saved game was made by a newer version of the game';
 export const DAMAGED_SAVE = 'This saved game is damaged and cannot be loaded';
@@ -358,8 +359,19 @@ function upgradePremium(s: GameState): void {
  */
 function upgradeApparel(s: GameState): void { choosePremiumMaker(s); }
 
+/**
+ * Shape 26 to 27: research that changes hands. The line for it is opened in the books. What a company has spent on a product was not kept before, so the labs that work
+ * on it now count with what they have cost since they were built. Research that no lab works on any more counts as if it had cost nothing.
+ */
+function upgradeResearchSale(s: GameState): void {
+  for (const c of companiesOf(s)) {
+    for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) l.research ??= 0;
+    if (!c.ai) for (const f of c.facilities) if (isLab(f.recipe) && f.researching && f.pnl) spentOnResearch(c, f.researching, labCosts(f.pnl));
+  }
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals, upgradePremium, upgradeApparel] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals, upgradePremium, upgradeApparel, upgradeResearchSale] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** Saves of this shape and later know only the products there are now: the place of `upgradeApparel` in the list, and one. */
 const RETIRED_BEFORE = UPGRADES.indexOf(upgradeApparel) + 1;

@@ -118,7 +118,7 @@ export function removePlayers(w: GameState): PlayersGone {
     gov.wipeStarts! -= K.startingPersonalCash; // nor did anybody get this money
   }
   // What was bought and sold since the last week is of companies that are gone.
-  delete w.early;
+  delete w.early; delete w.researchLots;
   w.account = { wipes: 0 };
   recountLand(w);
   linkRealm(w);

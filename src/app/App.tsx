@@ -32,6 +32,7 @@ import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlo
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
 import { ChangeProduct } from './ChangeProduct.tsx';
+import { bookNote } from '../research/parts.tsx';
 import { CompanyResearch, LabPart, LabPicker, MakerLicences, MakerResearch, workOf } from './Research.tsx';
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
@@ -274,7 +275,7 @@ const IS_LINES: Line[] = [
 ];
 const BS_LINES: Line[] = [
   { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
-  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+  { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true }, { label: 'Research bought', get: (x) => x.balance.research, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true } /* capital-markets: */, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true } /* capital-markets: */, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
   { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
   { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true },
   { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true }, // capital-markets:
@@ -1427,6 +1428,7 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
     }
     case 'Facilities (net)': case 'Total assets': return bySite((x) => x.f.book - x.f.accumDep, 'book value now');
     case 'Inventory': return bal([...Object.entries(s.inv), ...Object.entries(s.wip ?? {})].map(([id, h]) => [RECIPES[id as ProductId].name, `${qty(h!.qty)} on hand`, h!.cost, { ops: 'STOCK' }]), 'stock at cost now');
+    case 'Research bought': return bal(Object.entries(E.ownResearch(s)).map(([id, x]) => [RECIPES[id as ProductId].name, bookNote(x, usd), x.book, { ops: 'SITES' }]), 'what the books carry now');
     case 'SG&A and admin': return bal(Object.entries(s.policy).filter(([, pol]) => pol?.adBudget).map(([id, pol]) => [`${RECIPES[id as ProductId].name} marketing`, 'weekly budget', -(pol?.adBudget ?? 0) * (per.to - per.from), { ops: 'PRICES' }]), `marketing budgets · ${per.label}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
       return bal([['Credit line', 'drawn', l.revolver, { fin: 'FUNDING' }], ['Overdraft', 'penalty rate', l.overdraft, { fin: 'FUNDING' }], ['Government tax loan', 'unpaid tax', l.taxLoan, { fin: 'TAX' }], ['Takeover loan', 'repaid weekly', l.acquisitionLoan, { fin: 'FUNDING' }] /* capital-markets: */, ['Government absence loan', 'lent while you were away', l.absenceLoan, { fin: 'FUNDING' }], ...(line === 'Total liabilities' ? [['Taxes owed', 'accrued and due', l.taxesPayable + l.taxesDuePriorYear, { fin: 'TAX' }] as [string, string, number, Jump]] : [])], 'balances now');

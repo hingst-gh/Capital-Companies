@@ -34,7 +34,7 @@ import { ensureCapital } from './capital.ts';
 import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
 import { clearExecutives, severanceOwed } from './executives.ts';
-import { releaseResearch } from './research.ts';
+import { auctionResearch, researchWorth } from './researchSale.ts';
 import { clearance, complexity, countOf, headcount, stockClearance } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { exitTax, restartAllowance, takeEntryTax } from './founderTax.ts';
@@ -125,7 +125,7 @@ export function spreadOf(weights: Partial<Spans>): Spans {
 
 export interface ResetPreview {
   /** Winding up: what the buildings, land, freight lanes, terminals and stock fetch, what is owed, and debt the lenders lose if it falls short. */
-  assets: number; /** The part of `assets` that is land, sold back to the cities. */ land: number; stock: number; cash: number; debts: number; shortfall: number;
+  assets: number; /** The part of `assets` that is land, sold back to the cities. */ land: number; stock: number; /** What the government pays for what the company has researched. */ research: number; cash: number; debts: number; shortfall: number;
   /** The part of `debts` that is income tax on this year's profit not in the books yet: what was earned since the last week closed. Negative when a loss since then lowers the tax owed. */
   unbookedTax: number;
   /** What the executives are owed as they leave, as far as what is left after the debts covers it. */
@@ -154,7 +154,7 @@ export interface ResetPreview {
 }
 
 /** What a reset would pay today for a share of the proceeds given up (0 to 1) and a spread over the spans. */
-export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}, forced = false): ResetPreview {
+export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {}, forced = false, /** The whole account goes: the government takes the research and pays nothing for it. */ wiped = false): ResetPreview {
   const fo = founderOf(s);
   const l = s.ledger;
   const { total: assets, land } = clearance(s, forced);
@@ -163,7 +163,8 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const owes = -(l.revolver + l.overdraft + l.taxLoan + l.taxesDuePriorYear + l.taxesPayable + l.bonds + l.bondInterest + l.acquisitionLoan + l.absenceLoan); // capital-markets: bonds rank last
   const bonds = -(l.bonds + l.bondInterest); // capital-markets:
   const heldBonds = heldBondsBid(s); // capital-markets: investors buy the bonds the company holds
-  const gross = assets + stock + heldBonds + cash;
+  const research = wiped ? 0 : researchWorth(s);
+  const gross = assets + stock + research + heldBonds + cash;
   // Severance comes after all debts and before any owner. It is a cost of the year, so what can be paid of it lowers the tax.
   const leaving = severanceOwed(s), unbooked = unbookedTax(s, Math.min(leaving, Math.max(0, gross - owes - unbookedTax(s)))); // profit since the last week closed is taxed like the rest
   const debts = owes + unbooked, severance = Math.min(leaving, Math.max(0, gross - debts));
@@ -186,7 +187,7 @@ export function resetPreview(s: GameState, give = 0, weights: Partial<Spans> = {
   const spread = spreadOf(weights);
   const gained = { workforce: points * spread.workforce, footprint: points * spread.footprint, vertical: points * spread.vertical };
   const payout = mine - given - tax, { grant, reserve } = grantOffer(s, grantBack, shortOfStart(s, s.personal.cash + payout) - given);
-  return { assets, land, stock, cash, debts, unbookedTax: unbooked, shortfall, severance, proceeds, given, tax, payout, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds, grant, reserve };
+  return { assets, land, stock, research, cash, debts, unbookedTax: unbooked, shortfall, severance, proceeds, given, tax, payout, growth, eligible, weeksAtCap: fo.run.weeksAtCap, points, gained, bonds, bondsPaid: Math.min(bonds, Math.max(0, gross - (debts - bonds))), outside, founderPart, grantBack, securities, heldBonds, taxed: holds, grant, reserve };
 }
 
 /** What is wrong with the choices for a reset, or null. */
@@ -207,6 +208,9 @@ function payOut(s: GameState, p: ResetPreview): void {
   if (s.haul && lanes.length) { s.haul.lanes = s.haul.lanes.filter((x) => !lanes.includes(x)); s.haul.net++; }
   if (s.haul?.terminals) { const gone = terminalsOf(s); s.haul.terminals = s.haul.terminals.filter((x) => !gone.includes(x)); }
   if (l.inventory) post(l, { cash: p.stock, disposal: l.inventory - p.stock, inventory: -l.inventory }, s.cf, 'operating');
+  // The government buys the research. What the books still carry of what was bought goes with it.
+  if (p.research || l.research) post(l, { cash: p.research, disposal: l.research - p.research, research: -l.research }, s.cf, 'investing');
+  if (p.research && s.gov) s.gov.researchBought = (s.gov.researchBought ?? 0) + p.research;
   clearHeldBonds(s); if (s.capital) dropOffers(s.capital, s); // capital-markets:
   if (l.goodwill) post(l, { disposal: l.goodwill, goodwill: -l.goodwill }); // capital-markets: nobody buys goodwill
   // 2. Debts in order: the credit line, overdraft and takeover loan, what the government lent, then taxes. What cannot be paid is written off.
@@ -234,7 +238,7 @@ function payOut(s: GameState, p: ResetPreview): void {
   if (s.gov) s.gov.taxesReceived += p.tax;
 }
 /** Clears the wound-up company off the books, so that a new one can start in the same realm. */
-function emptyCompany(s: GameState): void {
+function emptyCompany(s: GameState, /** It failed, as a week was worked out. */ inWeek = false): void {
   s.ledger = newLedger();
   s.cf = { operating: 0, investing: 0, financing: 0 };
   s.facilities = [];
@@ -256,7 +260,7 @@ function emptyCompany(s: GameState): void {
   s.exceptions = []; s.monthSales = {}; s.monthBought = {};
   s.lastAdminRate = 0;
   s.frozen = false;
-  releaseResearch(s);
+  auctionResearch(s, inWeek);
   clearExecutives(s);
   delete s.ahead; delete s.creditWeek;
   // Purchases since the last tick stay on the week's list of sales, and still count toward what one company may take of a product.
@@ -277,7 +281,7 @@ export function resetCompany(s: GameState, opts: { give?: number; weights?: Part
   for (const k of SPANS) fo.speed[k] += p.gained[k];
   fo.resets.push({ tick: s.tick, growth: p.growth, eligible: p.eligible, points: p.points, gained: p.gained, payout: p.payout, given: p.given, tax: p.tax, ...(opts.forced ? { forced: true } : {}) });
   // 5. A new company in the same realm. Skills, expertise and personal money carry over; nothing of the old company does.
-  emptyCompany(s);
+  emptyCompany(s, !!opts.forced);
   // A span rests only as far as it has grown since it last did, so a quick reset clears little of its slowdown.
   const was = fo.run.restSkills ?? fo.run.startSkills, rest = {} as Spans;
   for (const k of SPANS) rest[k] = was[k] + (fo.skills[k] - was[k]) * restAt(fo.skills[k] / was[k] - 1);
@@ -364,7 +368,7 @@ export function windUpPlayer(s: GameState): void {
  * founder joins, as in a new game, with what the account's grant reserve gives them. Returns the money that left. Whether the player may do this is for the caller to check.
  */
 export function startAgain(s: GameState): number {
-  payOut(s, resetPreview(s, 0, {}, true));
+  payOut(s, resetPreview(s, 0, {}, true, true));
   emptyCompany(s);
   releasePortfolio(s);
   // The new company and founder are nobody the world has seen: old records go on naming the ones before.

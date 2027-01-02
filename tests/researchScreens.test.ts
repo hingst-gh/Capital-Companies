@@ -14,6 +14,7 @@ import type { Item } from '../src/live/consequences.ts';
 import { equipNow } from '../src/live/equip.ts';
 import { buildLines, buildStrip, makesText } from '../src/live/physical.ts';
 import { Build } from '../src/live/screens/Build.tsx';
+import { ResearchSales } from '../src/live/screens/researchSale.tsx';
 import { Facility } from '../src/live/screens/Facility.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
@@ -167,5 +168,17 @@ describe('licences on the screens of both apps', () => {
     expect(usedNotes({ ...idle, ...none, why: 'tooDear' }, write)).toEqual(['owned · no license was used last week: every offer that is good enough is over our highest royalty']);
     expect(usedNotes({ ...idle, why: 'ended', last: { tick: 24, units: 9000, paid: 2700 }, total: { units: 180_000, paid: 54_000 } }, write)).toEqual(['owned · no license was used last week: no company offers a license on it any more', 'last used in week 24: 9 units for $27', 'in all 180 units made under licenses, for $540']);
     expect(usedNotes({ ...none, why: null, quality: 20, made: 9000, units: 4000, paid: 2800, from: [{ name: null, quality: 50, royalty: 700, units: 4000, paid: 2800 }] }, write).join()).toMatch(/licensed in part · 4 of 9.*\$28/);
+  });
+});
+
+describe('research for sale on the screens of both apps', () => {
+  it('lists what we ask, what others ask and the auctions, with our own bid, and keeps quiet without any', () => {
+    const us = E.cloneWorld(s), ids: GameState[] = [];
+    for (const name of ['Ann Works', 'Gone Works']) { expect(E.joinWorld(us, { name })).toEqual(expect.any(Object)); ids.push(E.humansOf(us).find((c) => E.nameOf(c) === name)!); }
+    const [ann, gone] = ids, draw = (c: GameState): string[] => { const v = sent(playerView(c)) as PlayerView; return [text(createElement(CompanyResearch, { s: c, act: nothing, place: () => 'Here', open: nothing })), text(createElement(ResearchSales, { v }))]; };
+    for (const got of draw(us)) { expect(got).toContain(`Sell research on ${RECIPES[MADE].name}`); expect(got).toContain('not for sale'); expect(got).toContain('No research on what we make or research is for sale now'); }
+    us.research = { ...us.research, [MADE]: 0.2, [OTHER]: 0.9 }; ann.research = { [MADE]: 1 }; gone.research = { [MADE]: 0.6 }; E.resettleResearch(E.worldOf(us)); E.auctionResearch(gone, true);
+    expect(E.offerResearch(ann, MADE, 400_000_00)).toBeNull(); expect(E.offerResearch(us, OTHER, 50_000_00)).toBeNull(); const lot = us.researchLots![0]; expect(E.bidResearch(us, lot.id, lot.least)).toBeNull();
+    for (const got of draw(us)) { expect(got).toMatch(/from Ann Works 100 \$400/); expect(got).toMatch(/government auction · 4 wk left our bid \$[\d.,km]+ 60 \$[\d.,km]+ or more/); expect(got).toContain('$50.0k'); expect(got).not.toContain('Gone Works'); }
   });
 });

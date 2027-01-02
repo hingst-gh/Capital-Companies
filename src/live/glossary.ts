@@ -38,6 +38,7 @@ export const GLOSSARY: Record<string, string> = {
   Freight: 'What carriers are paid to bring goods from one city to another. Goods that stay in their city pay none.',
   'Income from bonds held': 'Interest that other companies pay on bonds of theirs that the company owns, and what it gains or loses when such a bond is sold or paid back.',
   'Surveys and finds': 'What was paid for surveys that are under way or whose finds are not built on yet. It becomes part of a building\'s cost, or an expense if the find is given up.',
+  'Research bought': 'What was paid for research bought from other companies or at an auction, less what is written off of it a little each week. What our own labs find out is an expense and never stands here.',
   'Paid above asset value': 'What was paid for companies taken over, beyond the value of what they owned. It is written off a little each week.',
   'Bonds of other companies': 'Money lent to other companies by buying their bonds, at what was paid for them.',
   'Takeover loan': 'What is left of a loan that paid for taking over another company. It is paid back a little each week, with interest.',

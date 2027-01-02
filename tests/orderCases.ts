@@ -115,6 +115,17 @@ export const LAB: ProductId = 'T14';
 const lab = (s: GameState): void => { expect(E.build(s, LAB, 0)).toBeNull(); at(s, LAB).buildTicksLeft = 0; };
 /** The same with a product it worked on last week, which its research can be licensed for. */
 export const labAtWork = (s: GameState): void => { lab(s); const f = at(s, LAB); f.researching = 'M17'; f.lastUtil = 1; f.laborFill = 1; f.machines = [{ n: E.normalMachines(LAB, 1), q: 50 }]; E.poolMachines(f); };
+/** Another player's company that sells its research on a product. */
+const withResearch = (s: GameState): GameState => {
+  const x = E.joinWorld(s, { name: 'Bright Minds' });
+  if (typeof x === 'string') throw new Error(x);
+  const c = E.companyById(s, x.companyId)!;
+  c.research = { M17: 1 }; E.resettleResearch(E.worldOf(s));
+  return c;
+};
+export const researchOnOffer = (s: GameState): void => { expect(E.offerResearch(withResearch(s), 'M17', 40_000_00)).toBeNull(); };
+/** Research of a company that ended, up for auction. */
+export const researchLot = (s: GameState): void => { E.auctionResearch(withResearch(s), true); };
 const plain = (...args: unknown[]): Order => ({ args: () => args });
 /**
  * Every order a player can give. Left out on purpose are arguments that are not the player's to send: `realm` of `callBond` and `sellHeldBond`, `owner` of
@@ -129,6 +140,9 @@ export const ORDERS: Record<string, Order | Order[]> = {
   divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true, { credit: 1000_00 })], setPeaker: on('E3', true, 5000),
   setResearch: [{ args: (s) => [at(s, LAB).id, 'M17'], prepare: lab }, { args: (s) => [at(s, LAB).id, null], prepare: (s) => { lab(s); expect(E.setResearch(s, at(s, LAB).id, 'M17')).toBeNull(); } }],
   setRoyalty: { args: () => ['M17', 500], prepare: labAtWork }, setLicenceLimits: [plain('M17', { maxRoyalty: 500, minQuality: 40 }), plain('C5', { maxRoyalty: 5 })],
+  offerResearch: { args: () => ['M17', 500_000_00], prepare: (s) => { s.research = { M17: 1 }; } },
+  buyResearch: { args: (s) => ['M17', E.keyOf(s.rivals!.find((c) => !c.ai)!), { price: 40_000_00, credit: 1000_00 }], prepare: researchOnOffer },
+  bidResearch: { args: (s) => [s.researchLots![0].id, s.researchLots![0].least + 1], prepare: researchLot },
   configure: [...['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: id === 'F1' })), { args: (s) => [at(s, 'M21').id, { useOptional: true }], prepare: (s) => { expect(E.build(s, 'M21', 0)).toBeNull(); } }],
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),

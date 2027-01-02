@@ -296,7 +296,7 @@ describe('a setting given again', () => {
     // What does something, rather than set something, is done as often as it is asked for.
     const acts = Object.entries(ORDERS).filter(([name, o]) => key(name, plain(named(ORDER_TYPES[name], [o].flat()[0].args(fresh([o].flat()[0])))) as Args) === null).map(([name]) => name).sort();
     expect(acts).toEqual([
-      'addFeature', 'automate', 'borrow', 'build', 'buyBond', 'buyOffer', 'buyPlot', 'buyShares', 'buyback', 'callBond', 'closeLane', 'closeTerminal', 'divest', 'enroll', 'expandTerminal', 'finishNow', 'followOn', 'goPublic', 'inject', 'issueBond', 'listMachines',
+      'addFeature', 'automate', 'borrow', 'build', 'buyBond', 'buyOffer', 'buyPlot', 'buyResearch', 'buyShares', 'buyback', 'callBond', 'closeLane', 'closeTerminal', 'divest', 'enroll', 'expandTerminal', 'finishNow', 'followOn', 'goPublic', 'inject', 'issueBond', 'listMachines',
       'openLane', 'openTerminal', 'payDividend', 'payTaxes', 'prospect', 'removeFeature', 'repay', 'repayAbsenceLoan', 'repayTakeoverLoan', 'resetCompany', 'reviewSurvey', 'sellBond', 'sellFounderShares', 'sellHeldBond', 'sellListedNow', 'sellMachine', 'sellPlot', 'sellShares', 'setExecLevel', 'sourceNow', 'surveyLand', 'switchProduct', 'takeListed', 'unlistMachines', 'upgrade', 'wipeAccount', 'withdrawOffer',
     ]);
   });

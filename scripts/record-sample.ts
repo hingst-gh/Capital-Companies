@@ -115,6 +115,12 @@ for (const takes of [[], ...finds.flatMap((id) => [[{ id, tenure: 'buy' }], [{ i
 for (const h of empty) { const id = h.use.id; await effect('sellPlot', { id }); for (const n of around(Math.round((h.worth ?? 0) / 100), 1000, Infinity)) if (Number.isFinite(n)) await look('askForPlot', { id, price: n * 100 }); }
 for (const r of v.freight.routes) for (const mode of ['sea', 'air'] as const) if (!('refusal' in r[mode])) await bought('lane', { mode, a: r.a, b: r.b }, 'openLane');
 
+// Research for sale
+for (const o of v.me.researchSale.offers) await priced('buyResearch', { product: o.product, seller: o.company.id, price: o.price }, o.price);
+const asked = async (order: OrderName, args: Args, dollars: number): Promise<void> => { for (const n of around(dollars, 10_000, Infinity)) if (Number.isFinite(n)) await effect(order, { ...args, cents: n * 100 }); };
+for (const x of v.me.researchSale.lots) await asked('bidResearch', { lot: x.id }, Math.ceil((x.bid ?? x.least ?? 0) / 100));
+for (const [product, x] of Object.entries(v.me.researchSale.own)) await asked('offerResearch', { product }, Math.round((x.ask ?? x.worth ?? 0) / 100));
+
 // The company's money
 for (const kind of ['borrow', 'repay']) {
   const all = (await look('debt', { kind, amount: 100 }))?.most ?? 0, most = Math.floor(all / 100);

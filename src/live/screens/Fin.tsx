@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { buildingName, isLab, productName, rules, userName } from '../catalog.ts';
 import type { Client } from '../client.ts';
 import { useDesktop, useRoom } from '../desktop.ts';
+import { bookNote } from '../../research/parts.tsx';
 import { MONTHS, bare, clean, count, many, one, pct, usd } from '../format.ts';
 import { MONTH, Row, Screen, SubNav, Table, goods, monthOf } from '../figures.tsx';
 import type { Cell } from '../figures.tsx';
@@ -49,7 +50,7 @@ const LINES: Record<'IS' | 'BS' | 'CF', FinLine[]> = {
   BS: [
     { label: 'Cash', get: (x) => x.balance.cash }, { label: 'Inventory', get: (x) => x.balance.inventory },
     { label: 'Facilities (net)', get: (x) => x.balance.netPpe }, { label: 'Land', get: (x) => x.balance.land, hideZero: true }, { label: 'Surveys and finds', get: (x) => x.balance.surveys, hideZero: true },
-    { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true }, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
+    { label: 'Research bought', get: (x) => x.balance.research, hideZero: true }, { label: 'Paid above asset value', get: (x) => x.balance.goodwill, hideZero: true }, { label: 'Bonds of other companies', get: (x) => x.balance.bondsHeld, hideZero: true }, { label: 'Total assets', get: (x) => x.balance.totalAssets, bold: true },
     { label: 'Credit line', get: (x) => x.balance.revolver, costUp: true }, { label: 'Overdraft', get: (x) => x.balance.overdraft, costUp: true, hideZero: true },
     { label: 'Government tax loan', get: (x) => x.balance.taxLoan, costUp: true, hideZero: true }, { label: 'Takeover loan', get: (x) => x.balance.acquisitionLoan, costUp: true, hideZero: true },
     { label: 'Government absence loan', get: (x) => x.balance.absenceLoan, costUp: true, hideZero: true },
@@ -169,6 +170,7 @@ export function partsOf(v: PlayerView, line: string, report: Report, by: 'buildi
     }
     case 'Net change in cash': return list([['Operations', 'selling less running costs', c.cur.cashFlow.operating], ['Investing', 'buildings and machines', c.cur.cashFlow.investing], ['Financing', 'debt and owner money', c.cur.cashFlow.financing]], at);
     case 'Inventory': return list(Object.entries(products).flatMap(([id, p]) => [p!.stock, p!.inWork].flatMap((h): [string, string, number, Jump][] => (h ? [[product(id), `${goods(h.qty)} on hand`, h.cost, { ops: 'STOCK' }]] : []))), 'stock at cost now');
+    case 'Research bought': return list(Object.entries(v.me.researchSale.own).map(([id, x]) => [product(id), bookNote(x, usd), x.book, { ops: 'SITES' }]), 'what the books carry now');
     case 'SG&A and admin': return list(Object.entries(products).map(([id, p]): [string, string, number, Jump] => [`${product(id)} marketing`, 'weekly budget', -(p!.settings.adBudget ?? 0) * (c.cur.toTick - c.cur.fromTick), { ops: 'PRICES' }]), `marketing budgets · ${at}`);
     case 'Interest': case 'Credit line': case 'Overdraft': case 'Total liabilities':
       return list([['Credit line', 'drawn', -now.revolver, FUNDING], ['Overdraft', 'penalty rate', -now.overdraft, FUNDING], ['Government tax loan', 'unpaid tax', -now.taxLoan, TAX], ['Takeover loan', 'repaid weekly', -now.acquisitionLoan, FUNDING], ['Government absence loan', 'lent while you were away', -now.absenceLoan, FUNDING],

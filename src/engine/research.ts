@@ -20,7 +20,7 @@ const countsForBar = (c: GameState): boolean => !c.frozen;
  * The level a company goes on with when it comes back, or that goes to who takes it over: what it kept, but no more than the bar stands at, so that nobody
  * else's quality drops in the week it returns.
  */
-const levelOnReturn = (kept: number): number => Math.min(1, kept);
+export const levelOnReturn = (kept: number): number => Math.min(1, kept);
 
 // --- what a company holds --------------------------------------------------------------------------
 /** A company's level, 0 to 1. What a frozen one has stored may have passed 1; it counts as 1. */
@@ -122,6 +122,8 @@ export function settleResearch(w: World, id: ProductId, added: ReadonlyMap<GameS
   let bar = 0;
   for (const x of all) if (countsForBar(x.c)) bar = Math.max(bar, x.level);
   for (const x of all) setLevel(x.c, id, bar > 0 ? x.level / bar : x.level);
+  // What waits for a buyer keeps its place on the scale as well, like the research of a frozen company.
+  if (bar > 0 && bar !== 1 && w.researchLots?.some((x) => x.product === id)) w.researchLots = w.researchLots.map((x) => (x.product === id ? { ...x, level: x.level / bar } : x));
   if (bar > 0) ageStock(w, id, researchWeightOf(id), bar);
   if (bar > 0 === (w.researched?.[id] === true)) return;
   const known = { ...w.researched };
@@ -142,9 +144,15 @@ export function returnResearch(c: GameState): void {
   resettleResearch(worldOf(c));
 }
 /**
- * A company that ends gives up its research: at a reset, a wipe and a failure. For now it is simply gone. Step 4 values it here instead: at a
- * reset it counts in what the company sells for, like its other assets, and at a wipe of the account everything goes to the government.
+ * One company gets research of a level on a product, from another that then has none or from the government. It keeps the higher of that and its own; nothing adds
+ * up. As after an absence it counts for no more than the bar stands at, so that nobody else's quality drops. The bar is set once.
  */
+export function passResearch(w: World, id: ProductId, to: GameState, level: number, from?: GameState): void {
+  if (from) setLevel(from, id, 0);
+  setLevel(to, id, Math.max(to.research?.[id] ?? 0, levelOnReturn(level)));
+  settleResearch(w, id);
+}
+/** A company that ends has no research any more, and the bars are set without it. What becomes of it is in researchSale.ts (`auctionResearch`). */
 export function releaseResearch(c: GameState): void {
   delete c.researchLog; delete c.licences; delete c.licensedIn; delete c.royalties;
   if (!c.research) return;

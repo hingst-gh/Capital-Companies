@@ -230,6 +230,15 @@ export const K = {
     coverPerLab: 1_000_000_00,
     /** The highest royalty a unit may carry, as a part of the product's reference price. Far above what research adds to a price, and low enough that a licence is no way to hand over a fortune. */
     royaltyMax: 1,
+    /** Years over which bought research is written down. A single lab at the bar moves it by about a quarter a year, so after three what was bought is worth about half. */
+    boughtLifeYears: 3,
+    /**
+     * What the government pays for the research of a company that ends, as a part of what it would cost to do again and of what was spent on it. It has to stay
+     * well under 1 less the company tax rate, as what a lab costs also lowers the tax.
+     */
+    salvageShare: 0.4,
+    /** Weeks its auction of each product is open, and the lowest bid as a part of what the government takes the research to be worth. At 1 or more nobody can buy their own back for less than they were paid. */
+    auctionTicks: 4, auctionFloor: 1,
   },
 
   // --- market ----------------------------------------------------------------

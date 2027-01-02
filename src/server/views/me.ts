@@ -294,6 +294,19 @@ function licencesView(c: GameState) {
   return { offered, taken };
 }
 
+/**
+ * Research that changes hands. `own`: what we ask for our research on a product, what the government would pay for it if the company ended now, and what we paid for it where it was bought. `offers` and `lots`
+ * are what others ask and what the government auctions, for what we make or research. A lot has our own bid, and says neither whose research it was nor whether anybody else bids. Who looks at an offer of ours is not told.
+ */
+function researchSaleView(c: GameState) {
+  const sale = E.researchForSale(c), w = E.worldOf(c);
+  return {
+    own: Object.fromEntries(Object.entries(E.ownResearch(c)).map(([id, x]) => [id, pick(x, 'ask', 'worth', 'cost', 'book', 'weekly')])),
+    offers: sale.offers.map((o) => ({ product: o.product, company: refTo(E.companyById(w, o.company)!), quality: num(o.quality), price: num(o.price) })),
+    lots: sale.lots.map((x) => pick(x, 'id', 'product', 'quality', 'least', 'weeksLeft', 'bid')),
+  };
+}
+
 /** A week that lies ahead if nobody touches the target again. Quantities in milli-units, money in cents. */
 export const stockWeekView = (w: E.StockWeek) => ({ ...pick(w, 'week', 'stock', 'forecast', 'missed', 'missedValue', 'tied'), cover: w.cover === null ? null : shown(w.cover, 1) });
 /**
@@ -474,7 +487,7 @@ export const reserveView = (v: E.GrantReserveView) => pick(v, 'now', 'fullIn', '
 export function closingView(c: GameState, give?: number, weights?: Partial<E.Spans>) {
   const v = E.resetView(c, give, weights);
   return {
-    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'severance', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed', 'grant',
+    ...pick(v, 'assets', 'land', 'stock', 'research', 'cash', 'debts', 'shortfall', 'severance', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed', 'grant',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
     owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'absenceLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
     reserve: reserveView(v.reserve), entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
@@ -544,7 +557,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     usedMachines: E.usedOffers(c).map(usedView),
     products: productsView(c, months),
-    buying: buyingView(c), research: researchView(c), licences: licencesView(c),
+    buying: buyingView(c), research: researchView(c), licences: licencesView(c), researchSale: researchSaleView(c),
     stock: stockView(c),
     execs: execsView(c),
     land: landView(c, asPublished),

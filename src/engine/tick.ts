@@ -61,6 +61,7 @@ import { agingResearch, researchLately, researchQuality, researchWeek, withResea
 import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
+import { closeAuctions, labCosts, researchNotes, researchWriteDown, spentOnResearch } from './researchSale.ts';
 import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
@@ -856,6 +857,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   if (lab) {
     // What it used is a cost of the week. What it found out is counted once every company has run its week (`researchWeek`).
     if (out.cost > 0) post(s.ledger, { cogs: out.cost, inventory: -out.cost });
+    spentOnResearch(s, f.researching!, out.cost);
     const work = studied?.get(f.researching!) ?? new Map<ProductId, number>();
     studied?.set(f.researching!, work.set(f.recipe, (work.get(f.recipe) ?? 0) + runs));
     wearMachines(f, f.lastUtil, machineWearOf(s));
@@ -2314,6 +2316,7 @@ function close(run: Run, tick: number): void {
   }
 
   absenceWeek(s);
+  researchWriteDown(s);
   acquisitionWeek(s); // capital-markets: the loan and goodwill of a takeover
   bondWeek(s, tick); // capital-markets: bond interest, coupons and repayments
 
@@ -2356,6 +2359,7 @@ function close(run: Run, tick: number): void {
   if (!s.ai) for (const f of s.facilities) {
     const now = sitePnlOf(f), was = f.pnlPrev ?? zeroSitePnl();
     weekCost.set(f.recipe, (weekCost.get(f.recipe) ?? 0) + (now.materials - was.materials) + (now.wages - was.wages) + (now.maintenance - was.maintenance) + (now.depreciation - was.depreciation) + (now.propertyTax - was.propertyTax) + ((now.rent ?? 0) - (was.rent ?? 0)));
+    if (isLab(f.recipe) && f.researching && f.buildTicksLeft === 0 && !f.paused) spentOnResearch(s, f.researching, labCosts(now) - labCosts(was));
     f.pnlPrev = { ...now };
   }
   if (!s.ai) for (const id of new Set(s.facilities.map((f) => f.recipe))) {
@@ -2382,6 +2386,7 @@ export function advanceTick(s: GameState): void {
   if (Object.keys(s.market.price).length === 0) refreshPricesFor(s);
   haulBook(s);
   linkRealm(s);
+  if (s.researchLots) closeAuctions(s);
   sellHoldingsOfFrozen(s);
   entryStep(s);
   carrierStep(s);
@@ -2453,7 +2458,7 @@ export function advanceTick(s: GameState): void {
   refreshPrices(s);
   endDeals(s);
   // These name an amount, which is at the prices of the week that starts.
-  for (const c of humansOf(s)) if (!c.frozen) usedNotes(c);
+  for (const c of humansOf(s)) if (!c.frozen) { usedNotes(c); researchNotes(s, c); }
 }
 
 function refreshPricesFor(s: GameState): void {

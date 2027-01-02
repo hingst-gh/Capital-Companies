@@ -7,7 +7,7 @@ import type { ProductId } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { Exception, GameState, Paying } from '../src/engine/index.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
-import { engine, fresh, NOT_ORDERS, ORDERS as CASES } from './orderCases.ts';
+import { engine, fresh, NOT_ORDERS, ORDERS as CASES, researchOnOffer } from './orderCases.ts';
 
 const copy = (s: GameState): GameState => E.cloneWorld(s);
 function sound(s: GameState): void {
@@ -64,6 +64,7 @@ const ORDERS: Record<string, (s: GameState, o?: Paying) => string | null> = {
   prospect: (s, o) => E.prospect(s, at(s, 'M1'), undefined, o),
   buyPlot: (s, o) => E.buyPlot(s, 0, 'downtown', 5, 'buy', o),
   buyOffer: (s, o) => E.buyOffer(s, s.rivals![0].plots![0].offerId!, o),
+  buyResearch: (s, o) => E.buyResearch(s, 'M17', E.keyOf(s.rivals!.find((c) => !c.ai)!), { price: 40_000_00, ...o }),
   surveyLand: (s, o) => E.surveyLand(s, 0, 'M1', 2, o),
   reviewSurvey: (s, o) => E.reviewSurvey(s, E.surveyFinds(s).map((x) => ({ id: x.id, tenure: 'buy' })), o),
   takeListed: (s, o) => E.takeListed(s, s.listed![0].id, 'buy', o),
@@ -84,6 +85,7 @@ const start = (name: string): GameState => {
     expect(E.build(s, 'M17', 1, { tenure: 'rent' })).toBeNull(); s.facilities.at(-1)!.buildTicksLeft = 0;
     expect(E.listMachines(s, at(s, 'M17'), 1)).toBeNull();
   }
+  if (name === 'buyResearch') researchOnOffer(s);
   if (name === 'buyOffer') {
     const c = s.rivals![0];
     expect(E.buyPlot(c, 0, 'outskirts', 20)).toBeNull();
@@ -116,7 +118,7 @@ describe('what a player buys at once', () => {
     const dir = new URL('../src/engine/', import.meta.url), found: string[] = [], draws: string[] = [];
     for (const file of readdirSync(dir)) {
       const text = readFileSync(new URL(file, dir), 'utf8');
-      for (const m of text.matchAll(/^export function (\w+)\(.*(?:Paying|SourceOptions) = \{\}(?:, \w+[^()]*)?\): (?:Result|string \| null) \{/gm)) found.push(m[1]);
+      for (const m of text.matchAll(/^export function (\w+)\(.*(?:Paying|SourceOptions)(?: = \{\}| & \{ price: number \})(?:, \w+[^()]*)?\): (?:Result|string \| null) \{/gm)) found.push(m[1]);
       for (const _ of text.matchAll(/revolver: -(?!l\b)\w/g)) draws.push(file);
     }
     expect(found.filter((x) => !NOT_ORDERS.includes(x)).sort()).toEqual([...Object.keys(ORDERS), 'sourceNow'].sort());

@@ -17,6 +17,7 @@ export const GLOSSARY: Record<string, string> = {
   'Income tax': 'Corporate tax accrued on this year\'s profit so far. It builds up as a liability and is only paid after the year closes.',
   'Net income': 'What is left for the owner after every cost and tax. It adds to retained earnings.',
   Cash: 'Money in the corporate account. Profit and cash differ: building stock or facilities uses cash without reducing profit.',
+  'Research bought': 'What was paid for research bought from other companies or at an auction, less what is written off of it a little each week. What our own labs find out is an expense and never stands here.',
   Inventory: 'Materials and finished goods on hand, valued at what they cost you.',
   'Facilities (net)': 'Build cost of your facilities less depreciation to date.',
   'Total assets': 'Everything the company owns. It always equals liabilities plus equity.',

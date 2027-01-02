@@ -10,7 +10,7 @@ import type { Period } from './rules.ts';
 export const fullStatement = (st: Statements) => ({
   ...pick(st, 'fromTick', 'toTick'),
   income: pick(st.income, 'revenue', 'cogs', 'grossProfit', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'execPay', 'hiring', 'severance', 'depreciation', 'ebit', 'interest', 'propertyTax', 'pretax', 'incomeTax', 'netIncome', 'disposal', 'bondIncome'),
-  balance: pick(st.balance, 'cash', 'inventory', 'surveys', 'bondsHeld', 'netPpe', 'land', 'goodwill', 'totalAssets', 'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'absenceLoan', 'totalLiabilities', 'paidIn', 'retained', 'equity'),
+  balance: pick(st.balance, 'cash', 'inventory', 'surveys', 'bondsHeld', 'netPpe', 'land', 'research', 'goodwill', 'totalAssets', 'revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'absenceLoan', 'totalLiabilities', 'paidIn', 'retained', 'equity'),
   cashFlow: pick(st.cash, 'operating', 'investing', 'financing', 'net'),
 });
 

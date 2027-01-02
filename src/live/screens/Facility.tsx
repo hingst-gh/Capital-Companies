@@ -13,6 +13,7 @@ import { preview } from '../preview.ts';
 import { LabResearch, LicenceFigures, LicenceOffers, ResearchPast, optionGroups, premiumNotes, qualityNotes, usedNotes } from '../../research/parts.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffer } from './Goods.tsx';
 import { RoyaltyStep, WRITE, royaltyStart } from './Licences.tsx';
+import { ResearchSales } from './researchSale.tsx';
 import { StockTargets } from './Targets.tsx';
 import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -141,6 +142,7 @@ function LabPart({ v, f, lab, idle }: { v: PlayerView; f: Site; lab: NonNullable
       <div className="rows"><ResearchPick v={v} of={SETTINGS.research(f.id)} groups={groups} product={productOf} idle={idle} notes={['a change is free · what we know of the old product stays']} /></div>
       <LabResearch product={lab.product && productOf(lab.product)} known={(lab.product && v.me.research[lab.product]) || null} perWeek={lab.perWeek} />
       {lab.product && v.me.licences.offered[lab.product] && <><Sec title="Licenses to others" right="prices publish next cycle" /><div className="rows"><RoyaltyStep v={v} id={lab.product} idle={idle} /></div><LicenceFigures x={v.me.licences.offered[lab.product]} write={WRITE} /></>}
+      {lab.product && <><Sec title="Buy and sell research" right="settled when a week starts" /><ResearchSales v={v} only={lab.product} /></>}
     </>
   );
 }
@@ -158,6 +160,7 @@ function MakerLicences({ v, id, own, idle }: { v: PlayerView; id: string; own: n
         <div data-help="licence-least"><Step v={v} idle={idle} of={SETTINGS.minResearch(id)} name="Lowest research quality" show={count} none="any" offAt={0} start={limitsOf('researchQuality').step ?? null} notes={['licenses on research under this are left alone · it has to be better than ours in any case']} /></div>
       </div>
       <LicenceOffers offers={t.offers.map(named)} own={own} most={chosen(v, SETTINGS.maxRoyalty(id)) ?? null} least={chosen(v, SETTINGS.minResearch(id)) ?? null} write={WRITE} />
+      <ResearchSales v={v} only={id} sells={false} />
     </>
   );
 }

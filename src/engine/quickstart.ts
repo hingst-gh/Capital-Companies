@@ -339,7 +339,7 @@ const reserveChange = (s: GameState, then: GameState): GrantReserveView => {
 };
 /** Everything a complete wipe would take away. Changes nothing. */
 export function wipePreview(s: GameState): WipePreview {
-  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, since = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true), full = K.startingPersonalCash;
+  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, since = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true, true), full = K.startingPersonalCash;
   let then = trialWorld(s);
   const discarded = s.ai ? 0 : startAgain(then), own = Math.min(Math.max(0, discarded), full), short = s.ai ? 0 : Math.max(0, full - then.ledger.cash - then.personal.cash), covered = short ? grantWait(s, windUp.grantBack, full - own) : 0, wait = Math.max(since, covered);
   if (wait && !s.ai && s.account?.grants) { // the same with the reserve as it will be by then. One that was never drawn is full now and then.

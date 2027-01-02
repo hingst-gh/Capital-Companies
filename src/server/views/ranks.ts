@@ -46,7 +46,10 @@ export function fullRanks(world: World): FullRanks {
   const { week, month, year } = E.dateOf(world.tick), asOf = { week, month, year }, end = booksEnd(world), last = E.dateOf(end), closed = end > 0 ? { month: last.month, year: last.year } : null;
   if (world.tick === 0) return { asOf, closed, boards: [] }; // no week has finished
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
-  return E.tryOn(E.companiesOf(world)[0], (host) => {
+  // A world is made with its first company and keeps at least one (`newGame`), so there is always a host; an empty one has nobody to rank.
+  const first = E.companiesOf(world)[0];
+  if (!first) return { asOf, closed, boards: [] };
+  return E.tryOn(first, (host) => {
     const all = E.humansOf(E.worldOf(host)).filter((c) => !c.frozen).map((c) => ({ figures: figuresOf(c), who: { companyId: E.keyOf(c), name: E.nameOf(c), listed: E.isPublic(c), weeks: E.weeksOnBooks(c) + E.restWeeks(c) } }));
     const boards = BOARDS.map((id) => ({
       id, rows: all.flatMap(({ who, figures }): Entry[] => {

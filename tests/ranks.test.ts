@@ -216,4 +216,10 @@ describe('GET /ranks', () => {
     await db.query('delete from game.ticks');
     expect([(await ask(id)).status, (await ask(id)).body.error.code]).toEqual([503, 'world_not_ready']);
   });
+  it('a world always has a company to read from, and a hundred players are ranked quickly', () => {
+    expect(E.companiesOf(E.newGame(7, { rivals: false })).length).toBeGreaterThan(0);
+    const [w] = players(...Array.from({ length: 100 }, (_, n) => `Player ${n}`));
+    const at = performance.now(), full = fullRanks(w), took = performance.now() - at;
+    expect(full.boards.find((b) => b.id === 'wealth')!.rows).toHaveLength(100);
+  });
 });

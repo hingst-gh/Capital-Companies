@@ -273,7 +273,7 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
           const u = c.terminals[kind];
           if (!u?.cityRoom) return [];
           const full = part(u.cityUsed, u.cityRoom), ours = terminals.some((t) => t.kind === kind && t.city === c.id);
-          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${u.rough ? '~' : ''}${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.rough ? { text: 'some', sub: ours ? 'ours included' : 'private' } : u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : NONE, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${ours ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{ours ? 'OURS' : 'QUOTE'}</button> }]} />];
+          return [<Row key={`${kind}:${c.id}`} head={{ text: c.name, sub: label.toLowerCase() }} cells={[{ text: `${money(u.cityRoom)}/wk`, sub: `${u.rough ? '~' : ''}${pct(full, 0)} full`, subTone: (full ?? 0) > 0.9 ? 'bad' : '' }, u.rough ? { text: 'some', sub: ours ? 'ours included' : 'private' } : u.companyRoom ? { text: `${money(u.companyRoom)}/wk`, sub: `${pct(part(u.companyUsed, u.companyRoom), 0)} full` } : { text: 'none', tone: 'muted' }, { text: <button className="btn" style={{ padding: '0 4px', width: '100%', fontSize: 11 }} aria-label={`${ours ? 'Our' : 'What it takes to build a'} ${label.toLowerCase()} in ${c.name}`} onClick={() => setDoing({ on: 'terminal', kind, city: c.id })}>{ours ? 'OURS' : 'QUOTE'}</button> }]} />];
         }))}
       </Table>
 
@@ -281,7 +281,7 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
       {lanes.length ? <Table cols={[['Lane', 52], ['Room/wk', 22], ['Fees last wk', 26]]}>
         {lanes.map((l) => {
           const own = ours.find((x) => x.id === l.id), mine = !!own, fees = own?.fees ?? 0;
-          return <Row key={l.id} tap={mine ? () => setSel(key(l)) : l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'privately owned'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'n/a', tone: 'muted' }]} />;
+          return <Row key={l.id} tap={mine ? () => setSel(key(l)) : l.owner ? () => open(l.owner!.id, 'FREIGHT') : undefined} head={{ text: `${MODE[l.mode]} · ${name(l.a)} – ${name(l.b)}`, sub: `${mine ? 'ours' : l.owner?.name ?? 'privately owned'} · level ${l.level}` }} cells={[money(l.room), mine ? money(fees) : { text: 'not public', tone: 'muted' }]} />;
         })}
       </Table> : <p className="sub pad" style={{ margin: 0 }}>No carrier has opened a sea or air lane yet, so everything moves by truck.</p>}
     </Screen>

@@ -123,6 +123,10 @@ export function useMoney<N extends OrderName>(name: N, args: OrderArgs[N], p: Fu
 /** Whether an order can be given now, kept up to date as the clock runs. */
 function useGate(atOnce: boolean): Gate { const acts = useContext(Acting), now = useNow(); return gateOf(acts?.s ?? null, now, atOnce); }
 
+/** Said once the player has another company than when the window opened. The figures in it have changed with that, so nothing can be confirmed any more. */
+const MOVED = 'Your company is not the one it was when you opened this window. Press CANCEL and look at the one you have now.';
+/** Why an order that names its company cannot go any more, or null. `opened` and `life`: the company when the window opened, and now. `failed`: what the server said when it was sent, which stays readable when the page has caught up. */
+export const movedText = (opened: unknown, life: unknown, failed: string | null): string | null => (opened === undefined || life === opened ? null : failed === null ? MOVED : `${failed} Press CANCEL to look at it.`);
 /** For an order with a single consequence, which the button itself names: sends it without a window. */
 export function useGive(atOnce = false): { off: boolean; give: (order: Order) => void } {
   const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), here = useRef(true);
@@ -153,10 +157,11 @@ interface ActionProps {
   onClose: () => void; /** After it has been sent, with the server's answer. */ done?: (sent: Sent) => void;
 }
 export function ActionWindow({ title, cue, strip, children, answer, missing = null, pay, label, order, danger, atOnce = false, onClose, done }: ActionProps) {
-  const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), here = useRef(true), key = JSON.stringify(order);
+  const acts = useContext(Acting), gate = useGate(atOnce), [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), here = useRef(true), { life, ...rest } = order.args as Args, opened = useRef(life), key = JSON.stringify([order.name, rest]);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   useEffect(() => setFailed(null), [key]);
-  const refusal = answer?.refusal ?? null, says = gate.block ?? missing ?? (refusal === null ? null : sentence(refusal)), ready = !answer || answer.current, settled = !pay || pay.pay.ready || !!pay.part?.on;
+  useEffect(() => { opened.current ??= life; }, [life]);
+  const refusal = answer?.refusal ?? null, moved = movedText(opened.current, life, failed), says = gate.block ?? moved ?? missing ?? (refusal === null ? null : sentence(refusal)), ready = !answer || answer.current, settled = !pay || pay.pay.ready || !!pay.part?.on;
   const run = async () => {
     const week = acts!.s.clock!.week;
     setBusy(true); setFailed(null);

@@ -1,7 +1,7 @@
 # Setting up Google Cloud and the deployment
 
-This guide is for the owner of the Google Cloud project. It has the steps to click and run, what they cost and how to undo them. **None of it has been carried out yet**: the scripts and the
-deployment were checked on one machine, against stand-ins for the cloud. `docs/deploy.md` says what the server needs and why.
+This guide is for the owner of the Google Cloud project. It has the steps to click and run, what they cost and how to undo them. The owner ran both scripts on 2027-01-01 and they finished. **The deployment has not been run yet**, so sections 4 and 5 are checked on one machine only, against stand-ins for the cloud.
+`docs/deploy.md` says what the server needs and why.
 
 Words in `<angle brackets>` are placeholders. This repository is public. Your project id and number, region, names of pool and provider, and every address with the project in it stay out of
 its files, issues and pull requests. They go into GitHub's secrets only.
@@ -10,7 +10,7 @@ How it fits together:
 
 1. `scripts/cloud/bootstrap.sh`, once: lets this repository's default branch deploy, without any key that could be stolen.
 2. `scripts/cloud/create-test-stack.sh`, once: makes the database, the secrets, an empty service and the schedule.
-3. `.github/workflows/deploy.yml`, for each new version: builds the server and puts it online after you approve.
+3. `.github/workflows/deploy.yml`, each time you start it by hand: builds the server and puts it online after you approve.
 
 Nobody but you ever signs in to Google for this. The AI sessions that write the code get no Google credential, and must not approve a deployment either.
 
@@ -23,7 +23,7 @@ List prices in US dollars for Iowa, read on 2027-01-02. Other regions can cost m
 | Database: smallest shared size ($0.0105 an hour), 10 GB, backups | about $10, whether anybody plays or not |
 | Server, no instance kept warm | $0 within the free 180,000 CPU seconds, then $0.000024 a CPU second and $0.0000025 a GB second |
 | Weekly job, four times a day for ten minutes | $0 within the free 240,000 CPU seconds. It uses about 75,000 |
-| Images | $0 for the first 0.5 GB, then $0.10 a GB. Delete old ones now and then |
+| Images | $0 for the first 0.5 GB, then $0.10 a GB. See [Keeping old images from piling up](#keeping-old-images-from-piling-up) |
 | Four secrets, one schedule, one budget alert | $0 |
 | GitHub Actions on a public repository | $0 |
 
@@ -87,8 +87,8 @@ Settings > Environments > `production`:
 | Variable | `API_ADDRESS` | Empty for the test: the service's own `run.app` address is used. Later `https://<server address>` |
 | Variable | `GOOGLE_CLIENT_ID`, `EMAIL_PROVIDER`, `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | only if used, see the settings in `docs/deploy.md` |
 
-Last, the switch: Settings > Secrets and variables > Actions > **Variables** > New **repository** variable `DEPLOY_REPOSITORY_ID` with the number of the repository. Until it is there, every deployment is skipped.
-Delete it to switch deployments off.
+Last, the switch: Settings > Secrets and variables > Actions > **Variables** > New **repository** variable `DEPLOY_REPOSITORY_ID` with the number of the repository. Until it is there, every deployment you start is skipped.
+It starts nothing by itself. Delete it to switch deployments off.
 
 ## 5. The first deployment
 
@@ -105,11 +105,30 @@ gcloud scheduler jobs resume game-tick --project=<project id> --location=<region
 The address of the server is in the console under Cloud Run > `game-server`. `<that address>/ready` says `ok`. Signing in from the game's page cannot be tested there: the page and the server
 have to be under the same domain, or browsers do not send the sign-in cookie.
 
-From then on each change to the server on the default branch starts a deployment that waits for your approval. To go back a version, revert the change on the default branch and approve that. If the change brought a new
+From then on nothing is deployed until you say so. A change on the default branch starts no deployment, so changes can collect there. To put them online, start one by hand as in step 1, without the tick at
+**Make the world**, and approve it. It takes the newest state of the default branch. To go back a version, revert the change on the default branch, then run the workflow and approve it. If the change brought a new
 migration, the old version refuses to start on the newer database, so write a new change instead.
 
 **When something fails:** the log of GitHub says which step. What the server or a job wrote itself is only in the console, under Cloud Run > the service or job > Logs, as GitHub's log is public.
 "Permission denied" in the first minutes after the scripts: wait five minutes and run it again.
+
+## Keeping old images from piling up
+
+Each deployment adds an image to the store and none goes away by itself. This tells Google to keep the 5 newest versions in the store `game` and delete the others. Run it once in Cloud Shell, any time after the bootstrap:
+
+```
+cat > keep-newest.json <<'JSON'
+[
+  { "name": "keep-newest", "action": { "type": "Keep" }, "mostRecentVersions": { "keepCount": 5 } },
+  { "name": "delete-the-rest", "action": { "type": "Delete" }, "condition": { "tagState": "any" } }
+]
+JSON
+gcloud artifacts repositories set-cleanup-policies game --project=<project id> --location=<region> --policy=keep-newest.json --no-dry-run
+```
+
+Both rules are needed: the second chooses every image, and the first wins over it for the 5 newest. Google cleans up in the background, and a new rule takes about a day to work. Deleted images do not come back. With `--dry-run` instead of
+`--no-dry-run` nothing is deleted. To see the rules: `gcloud artifacts repositories list-cleanup-policies game --project=<project id> --location=<region>`.
+Google's page: [cleanup policies](https://docs.cloud.google.com/artifact-registry/docs/repositories/cleanup-policy), read on 2027-01-02.
 
 ## Why a fork cannot deploy
 
@@ -117,14 +136,14 @@ A fork can change its own copy of the workflow, so the guards that count against
 
 | Guard | Where |
 | --- | --- |
-| The workflow never starts for a pull request | `deploy.yml`, `on:` |
+| The workflow starts by hand only, never for a push or a pull request. Only people who may write to the repository can start it | `deploy.yml`, `on:` |
 | The job runs only where the repository variable holds the repository's own number. Forks do not get variables | `deploy.yml`, `if:` |
 | The job runs only for the default branch | `deploy.yml`, `if:`, and the branch rule of the environment |
 | You approve each run, and the secrets are not handed out before that. Forks get no secrets | environment `production` |
 | Google takes a token only from the repository with this number and the owner with that number. A fork has other numbers, and GitHub signs them | the condition in `bootstrap.sh` |
 | ... and only for the default branch. A pull request has another `ref` | same |
 | ... and only from a job in the environment `production` | same |
-| ... and only when started by hand or by a push. The kinds of run that outsiders can set off on the default branch are left out | same |
+| ... and only when started by hand or by a push. The rule still accepts a push, but the workflow no longer starts for one. The kinds of run that outsiders can set off on the default branch are left out | same |
 
 If somebody got past all of them, they could put an image into the one store, change or delete one service and two jobs, run them under the server's account and see what else runs in Cloud Run. Code run that way reads the server's secrets and the
 database. It could not make or delete a database, give anybody a role or touch another project.

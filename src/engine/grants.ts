@@ -52,6 +52,15 @@ export function grantOffer(s: GameState, back: number, need: number): { grant: n
   const was = recordAt(s.account, s.tick), then = paidBack(was, back), grant = Math.min(Math.max(0, need), left(then)), end = drawn(then, grant);
   return { grant, reserve: { now: left(was), fullIn: fullIn(s.account?.grants ?? was, s.tick), after: left(end), fullInAfter: back || grant ? fullIn(end, s.tick) : fullIn(s.account?.grants ?? was, s.tick) } };
 }
+/** Ticks until the reserve can give all of `need` to a restart that first pays `back` into it, if nothing else is drawn or paid back. 0 when it can now. `need` is at most a full grant. */
+export function grantWait(s: GameState, back: number, need: number): number {
+  const r = s.account?.grants, has = (n: number): number => left(paidBack(recordAt(s.account, s.tick + n), back));
+  if (!r || has(0) >= need) return 0;
+  // What still has to come back, counted from the record as it was written. The loop settles the last tick exactly.
+  let n = Math.max(1, Math.ceil(((r.missing - back - (F.restartWealth - need)) * fillTicks(r.recent)) / F.restartWealth) - (s.tick - r.tick) - 1);
+  while (has(n) < need) n++;
+  return n;
+}
 /** Takes up to `need` out of the reserve and returns what there was. */
 export function drawGrant(s: GameState, need: number): number {
   const r = recordAt(s.account, s.tick), grant = Math.min(Math.max(0, need), left(r));

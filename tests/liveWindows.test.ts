@@ -338,7 +338,7 @@ describe('the consequences, from the real previews', () => {
     for (const [lost, resets] of [[0, 0], [500_000_00, 0], [700_000_00, 1]]) {
       const s = E.newGame(1, { rivals: false }); s.personal.cash = 0; if (lost) E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating');
       if (resets) { expect(E.resetCompany(s)).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s); E.post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); s.personal.cash = 0; }
-      const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p.grant).toBe(p.reserve.now - p.reserve.after); expect(line(items, 'Government grant for the new start')).toBe(usd(p.grant)); expect(line(C.wipeLines({ ...p, grant: 123_00 }), 'Government grant for the new start')).toBe('$123');
+      const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p.grant).toBe(resets ? 700_000_00 : p.reserve.now - p.reserve.after); expect([p.refusal === null, p.wait > 0]).toEqual(resets ? [false, true] : [true, false]); expect(line(items, 'Government grant for the new start')).toBe(usd(p.grant)); expect(line(C.wipeLines({ ...p, grant: 123_00 }), 'Government grant for the new start')).toBe('$123');
       expect(text(items).includes('not full yet')).toBe(!!resets);
     }
     expect(text(C.wipeLines(null))).toBe('Leaves the game with you, in all: –\nGovernment grant for the new start: –');

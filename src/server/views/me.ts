@@ -16,6 +16,7 @@ import { tunedRecipes } from '../../data/balance.ts';
 import { isStore, merchOf } from '../../data/retail.ts';
 import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
+import { lifeMark } from '../../db/orders.ts';
 import type { WaitingSetting } from '../../db/orders.ts';
 import { byCity, byProduct, num, pick, shown } from './plain.ts';
 import { plainWords, worded } from '../words.ts';
@@ -460,6 +461,8 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
   const load = E.complexity(c), months = monthsOf(E.worldOf(c));
   return {
     company: { id: E.keyOf(c), name: E.nameOf(c), rating: ratingOf(c),
+      /** Which of the player's companies this is, to send back with an order that closes it or wipes the account. It says nothing else. */
+      life: lifeMark(published),
       /** The company stands still because its player was away, until they rejoin (`POST /rejoin`). */
       frozen: !!published.frozen,
       /** They have rejoined: when it goes on, if that is known. */

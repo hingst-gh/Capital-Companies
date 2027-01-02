@@ -440,7 +440,7 @@ Each equals what the sandbox shows for the same world (`tests/viewFields.test.ts
   Both months have their own flag (`isRough`, `wasRough`). The company page reads our own company from `me.about` (`aboutOf`). In Source Now
   `upTo` puts "up to" before each limit (`upTo` in `physical.ts`) and "at least" before what is left. A lane without an `owner` reads "privately owned" and opens nothing.
 - **Our prices** (own): `products[id].ask`, `goingShelf`, `shelf` (what a markup is taken on), `lastWeek.margin` of a store.
-- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes.
+- **ME** (own): `founder.wealth.companyValue`, `founder.closed`. Previews: `course` with a `level` for what it does next, `reset` for any plan, `wipe` with `weeksBetweenWipes`, the weeks there have to be between two wipes; `wait`, `possibleTick` and `short` say when a wipe is possible, which needs the full start. `life` in `company` and in the previews `reset` and `wipe` says which company it is, for the orders `resetCompany` and `wipeAccount` to send back.
 - **Bonds**: an offer of a company that owes more than its rating allows is refused (`order_refused`), and the preview `bondIssue` says the same. A larger offer than there is room for is taken, and sells up to the room.
   `bondIssue` has the limit that applies in `limit` (`demand`, `debtCap`, `poolWeek` or `poolShare`), what it leaves room for in cents in `limitRoom`, and the sentence on it in `why`. The window shows `why` and then "So it sells up to" `limitRoom`.
 - **Money in a preview** is in whole cents, also where the engine reckons in parts of one.

@@ -17,7 +17,7 @@ import * as E from '../src/engine/index.ts';
 import type { Deal, GameState } from '../src/engine/index.ts';
 import { buildReport, recordTick, reportText, runExploitChecks, DEFAULT_RULES } from '../src/ops/index.ts';
 import { eventsOf } from '../src/ops/stats.ts';
-import type { OpsEvent, TickRecord } from '../src/ops/index.ts';
+import type { OpsEvent, OpsEventOf, TickRecord } from '../src/ops/index.ts';
 import { catalogOf } from '../src/server/catalog.ts';
 import { Refused, runCommand } from '../src/server/operator/commands.ts';
 import { tradeNow } from '../src/server/orders/trade.ts';
@@ -131,6 +131,17 @@ describe('the way from a deal to the report', () => {
 });
 
 describe('what the engine writes down', () => {
+  it('has a wipe in the shape the report reads, with the founder who came after at once', () => {
+    const s = E.newGame(1, { rivals: false }), { id } = s.founder!, before = recordTick(s);
+    s.personal.cash -= 20_000_00; // what the player gives up is short by this, so the reserve adds it
+    expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull();
+    const event: OpsEventOf<'wipe'> = { kind: 'wipe', tick: 0, founder: id, next: s.founder!.id, grant: 20_000_00 };
+    expect(s.founder!.id).not.toBe(id);
+    expect(deals(s)).toEqual([event]);
+    E.advanceTick(s);
+    expect(recordTick(s, before).events.filter((e) => ['wipe', 'grant', 'reset'].includes(e.kind))).toEqual([event]);
+  });
+
   it('has every kind of deal between three people who play for years, with who, how much and both prices', () => {
     const seen: Deal[] = [], records: TickRecord[] = [];
     const human = new Set<string>(), founders = new Set<string>(); // all there ever were: a wipe or a failure takes its seller out of the world
@@ -142,7 +153,7 @@ describe('what the engine writes down', () => {
       const before = JSON.stringify(E.packState(w));
       for (const d of deals(w)) {
         seen.push(d);
-        if (d.kind === 'grant') continue;
+        if (d.kind === 'grant' || d.kind === 'wipe') continue;
         expect([w.tick - 1, w.tick]).toContain(d.tick);
         expect(d.units).toBeGreaterThan(0);
         for (const n of [d.price, d.market]) expect(Number.isSafeInteger(n) && n >= 0).toBe(true);

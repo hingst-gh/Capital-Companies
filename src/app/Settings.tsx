@@ -72,7 +72,7 @@ function WipeWindow({ s, act, wiped, onClose }: { s: GameState; act: Act; wiped:
       <Ln label="Leaves the game with you, in all">{usd(p.discarded)}</Ln>
       {p.reserve.fullInAfter > 0 && <Ln label="Left in your grant reserve">{usd(p.reserve.after)}, full in {days(p.reserve.fullInAfter)}</Ln>}
       <p className="bad" style={{ margin: '8px 0' }}>Allowed once every {days(K.wipeEveryTicks)}. A normal reset keeps your skills; this does not.</p>
-      {p.refusal ? <p className="amber" style={{ margin: '8px 0 12px' }}>It can be done again in {days(p.wait)}.</p> : <>
+      {p.refusal ? <p className="amber" style={{ margin: '8px 0 12px' }}>{p.short > 0 && `A new start needs the full ${usd(K.startingPersonalCash)}, and your money and your grant reserve do not cover it yet. `}It can be done in {days(p.wait)}.</p> : <>
         <label htmlFor="wipe-name" style={{ display: 'block', margin: '0 0 6px' }}>Type <b className="mono" style={{ fontWeight: 600 }}>{p.company}</b> to confirm</label>
         <input id="wipe-name" className="inp" style={{ width: '100%', boxSizing: 'border-box', marginBottom: 12, borderColor: 'var(--amber)' }} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </>}

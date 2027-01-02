@@ -24,7 +24,7 @@ List prices in US dollars for Iowa, read on 2027-01-02. Other regions can cost m
 | Server, no instance kept warm | $0 within the free 180,000 CPU seconds, then $0.000024 a CPU second and $0.0000025 a GB second |
 | Weekly job, four times a day for ten minutes | $0 within the free 240,000 CPU seconds. It uses about 75,000 |
 | Images | $0 for the first 0.5 GB, then $0.10 a GB. See [Keeping old images from piling up](#keeping-old-images-from-piling-up) |
-| Four secrets, one schedule, one budget alert | $0 |
+| Five secrets, one schedule, one budget alert | $0 while the secrets have six versions or fewer together, then $0.06 a version |
 | GitHub Actions on a public repository | $0 |
 
 The free amounts are for a whole billing account. Of what the bootstrap makes, only the image store can ever cost anything.
@@ -67,7 +67,7 @@ bash scripts/cloud/create-test-stack.sh
 The bootstrap prints this command with its values. It names the price and asks before each piece. The database takes about ten minutes. Choose none of this in the console by hand, and above all not the
 "Cloud SQL free trial instance": it is another kind of instance with its own end date.
 
-Then give the server a key for sending email. **It does not start without one.** For a first test that only asks whether the server runs, any made-up word will do, and sign-in codes are then not sent. What you type is not shown:
+Then give the server a key for sending email. **It does not start without one**, unless `EMAIL_SIGN_IN` is `off` ([Testing at the server's own address](#testing-at-the-servers-own-address)). For a first test that only asks whether the server runs, any made-up word will do, and sign-in codes are then not sent. What you type is not shown:
 
 ```
 read -rs KEY && printf %s "$KEY" | gcloud secrets versions add email-api-key --project=<project id> --data-file=- && unset KEY
@@ -82,10 +82,11 @@ Settings > Environments > `production`:
 | Kind | Name | Value |
 | --- | --- | --- |
 | Secret | `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER` | as the bootstrap printed them |
-| Variable | `ALLOWED_ORIGIN` | `https://<game address>`, without a path. Needed, also before anything is served there |
-| Variable | `EMAIL_FROM` | `Game <game@example.com>` with your own address. Needed |
+| Variable | `ALLOWED_ORIGIN` | `https://<game address>`, without a path. Needed, also before anything is served there, unless `SERVE_GAME` is `1` |
+| Variable | `EMAIL_FROM` | `Game <game@example.com>` with your own address. Needed, unless `EMAIL_SIGN_IN` is `off` |
 | Variable | `API_ADDRESS` | Empty for the test: the service's own `run.app` address is used. Later `https://<server address>` |
 | Variable | `GOOGLE_CLIENT_ID`, `EMAIL_PROVIDER`, `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | only if used, see the settings in `docs/deploy.md` |
+| Variable | `SERVE_GAME`, `EMAIL_SIGN_IN`, `LIMIT_SIGN_IN` | only for a test, see [Testing at the server's own address](#testing-at-the-servers-own-address) |
 
 Last, the switch: Settings > Secrets and variables > Actions > **Variables** > New **repository** variable `DEPLOY_REPOSITORY_ID` with the number of the repository. Until it is there, every deployment you start is skipped.
 It starts nothing by itself. Delete it to switch deployments off.
@@ -102,8 +103,8 @@ It starts nothing by itself. Delete it to switch deployments off.
 gcloud scheduler jobs resume game-tick --project=<project id> --location=<region>
 ```
 
-The address of the server is in the console under Cloud Run > `game-server`. `<that address>/ready` says `ok`. Signing in from the game's page cannot be tested there: the page and the server
-have to be under the same domain, or browsers do not send the sign-in cookie.
+The address of the server is in the console under Cloud Run > `game-server`. `<that address>/ready` says `ok`. To play there, before the game has its
+own address, see [Testing at the server's own address](#testing-at-the-servers-own-address).
 
 From then on nothing is deployed until you say so. A change on the default branch starts no deployment, so changes can collect there. To put them online, start one by hand as in step 1, without the tick at
 **Make the world**, and approve it. It takes the newest state of the default branch. To go back a version, revert the change on the default branch, then run the workflow and approve it. If the change brought a new
@@ -111,6 +112,54 @@ migration, the old version refuses to start on the newer database, so write a ne
 
 **When something fails:** the log of GitHub says which step. What the server or a job wrote itself is only in the console, under Cloud Run > the service or job > Logs, as GitHub's log is public.
 "Permission denied" in the first minutes after the scripts: wait five minutes and run it again.
+
+## Testing at the server's own address
+
+The server can give out the game's page itself. Then a test needs no domain, no host for the page and no email service: people open the server's address and sign in with Google. This is off unless you switch it on.
+It has not been tried on Cloud Run or with Google yet.
+
+**Without the list in step 3, anybody with a Google account who finds the address can join.** Google does not keep them out, also while the app is "in testing" there: that limit does not count for an app that asks for no more
+than the email address ([Google's page](https://support.google.com/cloud/answer/15549945), read on 2027-01-02).
+
+1. In Cloud Shell, read the address of the server. Use this one: the console may show a second address, which only leads to this one. Put it in no file, issue or GitHub variable:
+
+```
+gcloud run services describe game-server --project=<project id> --region=<region> --format='value(status.url)'
+```
+
+2. At Google, set up the consent screen and make a client of the type "Web application", as in "What the owner sets up for sign-in" in `docs/live-app.md`. Its redirect URI is `https://<server address>/sign-in/google/callback`,
+   letter for letter. Put its secret into `google-client-secret`. What you type is not shown:
+
+```
+read -rs KEY && printf %s "$KEY" | gcloud secrets versions add google-client-secret --project=<project id> --data-file=- && unset KEY
+```
+
+3. Say who may sign in. If you made the pieces before there was a fifth secret, get the newest code (`git pull`) and run `bash scripts/cloud/create-test-stack.sh` again with the same values. It leaves what is there alone and adds
+   the secret `allowed-emails`. Then put the list in: type the addresses on one line with commas between them, yours too, and press Enter. They do not get into the history of the shell:
+
+```
+read -r LIST && printf %s "$LIST" | gcloud secrets versions add allowed-emails --project=<project id> --data-file=- && unset LIST
+```
+
+4. In GitHub, Settings > Environments > `production`, add these variables:
+
+| Variable | Value |
+| --- | --- |
+| `SERVE_GAME` | `1` |
+| `LIMIT_SIGN_IN` | `1`: only the people on the list may sign in |
+| `EMAIL_SIGN_IN` | `off`: no sign-in codes are sent, and the page does not offer them. `EMAIL_FROM` and the key in `email-api-key` are then not needed |
+| `GOOGLE_CLIENT_ID` | the client ID from step 2 |
+
+   Leave `API_ADDRESS`, `PASSKEY_RP_ID` and `COOKIE_DOMAIN` empty. `ALLOWED_ORIGIN` is not used while `SERVE_GAME` is `1`: the deployment puts in the server's own address.
+5. Deploy as in section 5 and open the address from step 1.
+
+Good to know:
+
+- **To change the list**, do the command of step 3 again with the whole list, then deploy again. Somebody taken off it is signed out at their next click. Their account and company stay.
+- The address has to be the one of the person's Google account, with its dots. Capitals do not matter. Everybody else reads that the test is by invitation.
+- Each change adds a version of the secret. Old ones can be destroyed in the console under Secret Manager.
+- **A fingerprint or face sign-in made at this address will not work at the final one.** People sign in with Google there and add it again.
+- This is for testing. Once the page has a host of its own, delete `SERVE_GAME`, set `ALLOWED_ORIGIN` and `API_ADDRESS`, add the new redirect URI at Google, and deploy. Decide then about the other two switches as well.
 
 ## Keeping old images from piling up
 
@@ -177,7 +226,7 @@ gcloud run jobs delete game-tick --project=$P --region=$R
 gcloud run jobs delete game-migrate --project=$P --region=$R
 gcloud sql instances patch game-db --project=$P --no-deletion-protection
 gcloud sql instances delete game-db --project=$P
-for s in database-url auth-secret email-api-key google-client-secret; do gcloud secrets delete $s --project=$P; done
+for s in database-url auth-secret email-api-key google-client-secret allowed-emails; do gcloud secrets delete $s --project=$P; done
 gcloud artifacts repositories delete game --project=$P --location=$R
 gcloud iam workload-identity-pools delete $POOL --project=$P --location=global
 gcloud iam service-accounts delete game-runtime@$P.iam.gserviceaccount.com --project=$P

@@ -132,6 +132,7 @@ describe('coming back from Google', () => {
     expect(googleReturn('http://localhost:5173/?signin=ok')).toEqual({ came: 'ok', address: '/' });
     expect(googleReturn('https://play.example.com/?signin=failed')).toEqual({ came: 'failed', address: '/' });
     expect(googleReturn('https://play.example.com/?signin=mismatch')).toEqual({ came: 'mismatch', address: '/' });
+    expect(googleReturn('https://play.example.com/?signin=uninvited')).toEqual({ came: 'uninvited', address: '/' });
     expect(googleReturn('https://play.example.com/live.html?a=1&signin=ok&b=2#x')).toEqual({ came: 'ok', address: '/live.html?a=1&b=2#x' });
   });
   it('leaves every other address alone', () => {

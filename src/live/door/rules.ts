@@ -52,7 +52,7 @@ export function waysIn(info: Info, byEmail: boolean | null, device: { supported:
 }
 
 // --- Google ---------------------------------------------------------------------------------
-const RETURNS: readonly string[] = ['ok', 'failed', 'mismatch'] satisfies SignInReturn[];
+const RETURNS: readonly string[] = ['ok', 'failed', 'mismatch', 'uninvited'] satisfies SignInReturn[];
 /** What the address says after the way to Google and back, and the address without it. Null when it says nothing of the kind. */
 export function googleReturn(href: string): { came: SignInReturn; address: string } | null {
   const u = new URL(href), came = u.searchParams.get('signin');
@@ -61,6 +61,8 @@ export function googleReturn(href: string): { came: SignInReturn; address: strin
   return { came: came as SignInReturn, address: u.pathname + u.search + u.hash };
 }
 export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again, or use your email.';
+/** The server has a list of who may sign in, and the address of the Google account is not on it. The same words as the server's for the other ways in. */
+export const NOT_INVITED = 'This test is by invitation. Ask the owner to add your address.';
 /** For a player who is still signed in, and wanted to link Google. */
 export const LINK_FAILED = 'Google sign-in did not finish. Nothing was changed.';
 /** The same, when they chose a Google account with another address than theirs, or one that another account of the game has. */

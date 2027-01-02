@@ -5,7 +5,7 @@
  * `remember` left out means true to the server, so it is always sent.
  *
  *   GET  /info                      { clock?, date?: { month, year }, baseRate?, companies?, signIn?: { methods: [...], remember? } }
- *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game as /?signin=ok, failed or mismatch (`googleReturn`)
+ *   GET  /sign-in/google/start      ?remember=0|1, opened as a page; it comes back to the game as /?signin=ok, failed, mismatch or uninvited (`googleReturn`)
  *   DELETE /account/google          -> { google: false }
  *   POST /sign-in/passkey/start     {} -> the options of the browser call, bytes as base64url
  *   POST /sign-in/passkey/finish    { response, remember } -> { signedIn: true }

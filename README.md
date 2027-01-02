@@ -130,7 +130,7 @@ Options go after `--`, as in `npm run tick -- --now`.
 | `npm test` | Runs the tests once |
 | `npm run typecheck` | Checks the types of all TypeScript code without building anything |
 | `npm run server` | Starts the HTTP server of the shared world |
-| `npm run tick` | Works out the week that is due. `--now` does the open week at once, `--new` makes a world first, `--watch 60` runs a week every 60 seconds |
+| `npm run tick` | Works out the week that is due. `--now` does the open week at once, `--new` makes a world first (`--grow 60` plays it 60 weeks forward before anybody joins), `--watch 60` runs a week every 60 seconds |
 | `npm run db:migrate` | Brings the tables of the database in `DATABASE_URL` up to date |
 | `npm run operator` | Runs an operator's command, such as `-- copy list`; see `docs/operator-tools.md` |
 | `npm run load:test` | Plays many people at once against the real server and tick job; needs a local PostgreSQL |

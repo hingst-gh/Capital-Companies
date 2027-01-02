@@ -13,6 +13,10 @@ on:
         description: Make the world if there is none (first deployment). Harmless when there is one
         type: boolean
         default: false
+      grow_weeks:
+        description: Weeks a new world is played forward without players, 0 to 200. Only with the tick above, and ignored when there is a world
+        type: number
+        default: 0
 
 permissions: {}
 
@@ -51,7 +55,11 @@ jobs:
           SERVE_GAME: ${{ vars.SERVE_GAME }}
           EMAIL_SIGN_IN: ${{ vars.EMAIL_SIGN_IN }}
           LIMIT_SIGN_IN: ${{ vars.LIMIT_SIGN_IN }}
+          MAKE_WORLD: ${{ inputs.make_world }}
+          GROW_WEEKS: ${{ inputs.grow_weeks }}
         run: |
+          if [[ ! "$GROW_WEEKS" =~ ^(0|[1-9][0-9]?|1[0-9][0-9]|200)$ ]]; then echo "::error::The weeks to play a new world forward are a whole number from 0 to 200"; exit 1; fi
+          if [ "$GROW_WEEKS" != 0 ] && [ "$MAKE_WORLD" != true ]; then echo "::error::Only a new world is played forward. Tick Make the world too, or leave the weeks at 0"; exit 1; fi
           # A slip in a switch must not pass for "off"
           if [[ ! "$SERVE_GAME,$LIMIT_SIGN_IN,$EMAIL_SIGN_IN" =~ ^1?,(1|open)?,(off)?$ ]]; then
             echo "::error::SERVE_GAME is 1 or not there, LIMIT_SIGN_IN is 1, open or not there, EMAIL_SIGN_IN is off or not there. See docs/cloud-setup.md"; exit 1
@@ -119,7 +127,12 @@ jobs:
       # Without `--now`, which would end the open week of a world that is there already
       - name: Make the world
         if: inputs.make_world
-        run: gcloud run jobs execute "$TICK_JOB" --project="$PROJECT" --region="$REGION" --args=src/server/tick/main.ts,--new --wait
+        env:
+          GROW_WEEKS: ${{ inputs.grow_weeks }}
+        run: |
+          args=src/server/tick/main.ts,--new
+          if [ "$GROW_WEEKS" != 0 ]; then args+=",--grow=$GROW_WEEKS"; fi
+          gcloud run jobs execute "$TICK_JOB" --project="$PROJECT" --region="$REGION" --args="$args" --wait
 
       - name: Deploy the server
         env:

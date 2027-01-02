@@ -803,6 +803,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [ ] Before more than 300 players come within minutes: past share prices in rows of their own, so that a trade does not write them all again (known limits in `docs/deploy.md`)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
+- [x] A new world can be played forward without players before it opens: `npm run tick -- --new --grow <weeks>`, the same for `reset world`, and a field in the deployment (`src/server/starter.ts`, `tests/grow.test.ts`)
+- [ ] The owner decides whether the first test opens on a brand-new world or on one that was played forward
 - [ ] The owner runs the scripts and approves the first deployment
 - [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails
 - [ ] Put it in the cloud

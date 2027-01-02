@@ -4,6 +4,7 @@
  *   npm run tick -- --now           the open week at once
  *   npm run tick -- --watch 60      a week every 60 seconds until stopped
  * With `--new`, a database without a world is brought up to date and given one first. `--world <n>` picks another world than 1.
+ * With `--new --grow <weeks>` the new world is first played that many weeks forward without players, 200 at most. A world that is there already is left alone.
  * Exits with 0 when there is nothing left to do now: the week is published, is not due, or another run has done it. Exits with HELD_EXIT when the week
  * is held, by this run or from before, so that the host shows a failure and somebody is told; the line "is HELD" on stderr says which week. Trying
  * that again at once ends the same and does no harm. Anything else, such as a database that cannot be reached, exits with 1 and is worth trying
@@ -16,18 +17,21 @@ import { openDb } from '../../db/client.ts';
 import { migrate, migrationRefusal } from '../../db/migrate.ts';
 import { openFirstTick } from '../../db/ticks.ts';
 import { createWorld } from '../../db/worldRows.ts';
-import { openingWorld } from '../starter.ts';
+import { grownWorld, growRefusal } from '../starter.ts';
 import { MIN_LEAD_MS, nextTimes, runTick, WEEK_MS } from './run.ts';
 import type { TickOptions, TickRun } from './run.ts';
 
 /** The exit code when the week is held. Not 1, which is a crash, and none of those that Node gives a meaning (1 to 13, and from 128 on). */
 const HELD_EXIT = 20;
-const { values: flags } = parseArgs({ options: { now: { type: 'boolean' }, new: { type: 'boolean' }, watch: { type: 'string' }, world: { type: 'string', default: '1' } } });
+const { values: flags } = parseArgs({ options: { now: { type: 'boolean' }, new: { type: 'boolean' }, grow: { type: 'string' }, watch: { type: 'string' }, world: { type: 'string', default: '1' } } });
 const fail = (why: string): never => { console.error(why); process.exit(1); };
 const url = process.env.DATABASE_URL ?? fail('Set DATABASE_URL to the database the world is in.');
-const worldId = Number(flags.world), seconds = flags.watch === undefined ? null : Number(flags.watch);
+const worldId = Number(flags.world), seconds = flags.watch === undefined ? null : Number(flags.watch), grow = flags.grow === undefined ? 0 : /^\d+$/.test(flags.grow) ? Number(flags.grow) : NaN;
 if (!Number.isInteger(worldId) || worldId < 1) fail('--world takes the number of a world.');
 if (seconds !== null && !(seconds >= 1 && seconds <= 86_400)) fail('--watch takes a number of seconds, from 1 to 86400.');
+const noGrow = growRefusal(grow);
+if (noGrow !== null) fail(noGrow);
+if (flags.grow !== undefined && !flags.new) fail('--grow goes with --new: only a new world can be played forward.');
 
 function engineSha(): string {
   if (process.env.ENGINE_SHA) return process.env.ENGINE_SHA;
@@ -67,10 +71,12 @@ try {
     await migrate(db);
     const [there] = await db.query('select 1 from game.worlds where id = $1', [worldId]);
     if (!there) {
-      await createWorld(db, worldId, openingWorld(worldId));
+      const from = performance.now(), world = grownWorld(worldId, grow), took = ((performance.now() - from) / 1000).toFixed(1);
+      await createWorld(db, worldId, world);
       // The timetable runs from midnight UTC, so the weeks of the live game end at 0, 6, 12 and 18 o'clock.
       await openFirstTick(db, worldId, nextTimes(now(), new Date(0), weekMs, opts.minLeadMs!));
-    }
+      if (grow > 0) console.log(`World ${worldId} was played ${grow} weeks forward in ${took} s. The first week for players is week ${world.tick + 1}`);
+    } else if (grow > 0) console.log(`World ${worldId} is there already, so --grow ${grow} is ignored`);
   }
   // A newer database is let pass: between the migrations of a new version and its tick job, the old one still has weeks to resolve.
   const refused = await migrationRefusal(db, { newer: 'ok' });

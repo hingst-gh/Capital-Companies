@@ -180,6 +180,7 @@ The program takes these options:
 | --- | --- |
 | `--now` | Resolves the open week at once, without waiting for its times |
 | `--new` | Brings the database up to date and makes the world if there is none |
+| `--grow <weeks>` | With `--new`: plays the new world this many weeks forward without players before it is stored, from 0 (as without it) to 200. Ignored, with a line that says so, when there is a world already. See below |
 | `--world <n>` | Another world than 1 |
 | `--watch <seconds>` | Resolves a week every so many seconds until stopped. For one's own machine |
 
@@ -196,6 +197,11 @@ A retry of a held week works the week out again from last week's world. It leave
 `started_at` in `game.ticks`). If the database cannot be reached, the log begins with `The database cannot be reached:` and the reason, before the technical details.
 
 A deployment with **Make the world** ticked runs this job too, so it stops there when a week is held and stays held. Without the tick it goes through, which is how a mended version gets in.
+
+**A world that is not empty on its first day.** In a new world few computer-run companies have goods to offer at first. `--new --grow 60` lets them play 60 weeks alone before anybody can join. It takes about 4 seconds on a development machine, and
+200 weeks about 11; expect longer on Cloud Run. The weeks are the same as the tick job would have published without players, but are worked out in memory: the world is stored once, at week 60, and the first open week is
+week 61, with the usual times. There are no rows, copies or records of the weeks before, so the operator's report begins with week 61. Players see the calendar where it stands then: week 61 is the first week of the fourth month
+of year 2. The company that nobody plays does nothing in those weeks and keeps its money and its name.
 
 Two jobs at once are harmless: one resolves the week, the other waits for the world's lock and finds it done (`tests/tickjob.test.ts`).
 

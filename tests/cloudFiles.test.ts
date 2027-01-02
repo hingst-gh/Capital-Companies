@@ -60,7 +60,7 @@ function withCloud(script: string[], env: Record<string, string>, answers: strin
 describe('the switches of a test', () => {
   const OWN = 'https://own.example.com', GAME = 'https://play.example.com', FROM = 'Game <game@example.com>';
   const step = (name: string): string => new RegExp(`- name: ${name}[^]*?\\n {8}run: \\|\\n((?: {10}.*\\n|\\n)+)`).exec(read(WORKFLOW))![1].replace(/^ {10}/gm, '');
-  const checks = (env: Record<string, string>) => withCloud(['-eo', 'pipefail', '-c', step('Check the settings')], { PROJECT: 'p', REGION: 'r', PROVIDER: 'projects/1/x', ALLOWED_ORIGIN: '', EMAIL_FROM: '', SERVE_GAME: '', EMAIL_SIGN_IN: '', LIMIT_SIGN_IN: '', ...env }, '');
+  const checks = (env: Record<string, string>) => withCloud(['-eo', 'pipefail', '-c', step('Check the settings')], { PROJECT: 'p', REGION: 'r', PROVIDER: 'projects/1/x', ALLOWED_ORIGIN: '', EMAIL_FROM: '', SERVE_GAME: '', EMAIL_SIGN_IN: '', LIMIT_SIGN_IN: '', MAKE_WORLD: 'false', GROW_WEEKS: '0', ...env }, '');
   /** The settings and the secrets the service gets. */
   const deployed = (env: Record<string, string>): { settings: string[]; secrets: string[]; said: string } => {
     const { calls, said, status } = withCloud(['-eo', 'pipefail', '-c', step('Deploy the server')], { PROJECT: 'p', REGION: 'r', SERVICE: 's', IMAGE: 'i', ...env }, `case "$*" in *describe*) echo ${OWN} ;; esac`), call = calls.at(-1)!;
@@ -95,6 +95,18 @@ describe('the switches of a test', () => {
     expect(checks({ LIMIT_SIGN_IN: 'open', ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM }).status).toBe(0);
     const env = { SERVE_GAME: '1', EMAIL_FROM: FROM };
     expect(deployed({ ...env, LIMIT_SIGN_IN: 'open' })).toEqual(deployed(env));
+  });
+  it('a new world is played forward only when weeks are given, and only when it is made', () => {
+    const made = (GROW_WEEKS: string) => withCloud(['-eo', 'pipefail', '-c', step('Make the world')], { PROJECT: 'p', REGION: 'r', TICK_JOB: 't', GROW_WEEKS }, ''), ok = { ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM };
+    expect(made('0')).toMatchObject({ status: 0, calls: ['run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new --wait'] });
+    expect(made('60')).toMatchObject({ status: 0, calls: ['run jobs execute t --project=p --region=r --args=src/server/tick/main.ts,--new,--grow=60 --wait'] });
+    expect(part('on')).toMatch(/grow_weeks:\n.*\n {8}type: number\n {8}default: 0\n/);
+    expect(flow).toMatch(/- name: Make the world\n {8}if: inputs\.make_world\n/);
+    for (const weeks of ['0', '1', '60', '199', '200']) expect(checks({ ...ok, MAKE_WORLD: 'true', GROW_WEEKS: weeks }).status, weeks).toBe(0);
+    for (const weeks of ['', '201', '1000', '-1', '1.5', '060', '60,--now', '60\n1', '$(date)']) expect(checks({ ...ok, MAKE_WORLD: 'true', GROW_WEEKS: weeks }), weeks).toMatchObject({ status: 1, said: expect.stringMatching(/from 0 to 200/) });
+    expect(checks({ ...ok, GROW_WEEKS: '60' })).toMatchObject({ status: 1, said: expect.stringMatching(/Tick Make the world too/) });
+    // What is typed in reaches a script only as a variable, never as part of its text
+    for (const line of flow.match(/^.*inputs\.grow_weeks.*$/gm)!) expect(line).toBe('          GROW_WEEKS: ${{ inputs.grow_weeks }}');
   });
   it('a slip in one of them stops the deployment', () => {
     for (const [name, slip] of [['SERVE_GAME', 'true'], ['LIMIT_SIGN_IN', 'yes'], ['LIMIT_SIGN_IN', 'Open'], ['EMAIL_SIGN_IN', 'Off'], ['LIMIT_SIGN_IN', '1,']]) expect(checks({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM, [name]: slip }).status, slip).toBe(1);

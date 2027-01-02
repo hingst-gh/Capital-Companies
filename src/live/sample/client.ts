@@ -6,7 +6,7 @@ import { kept, keyOf, shifted } from './recording.ts';
 import type { Kept } from './recording.ts';
 
 export interface World { recordedAt: string; clock: Clock; me: Me; orders: Order[]; account: Account; info: Record<string, unknown>; catalog: Catalog; /** Our earlier periods, by report. */ past: Record<PastStatements['report'], PastStatements> }
-export interface Recording { world: World; statements: Record<string, CompanyStatements>; previews: Record<string, Kept>; /** Made by hand, with the companies of the recording. */ ranks: Ranks }
+export interface Recording { world: World; statements: Record<string, CompanyStatements>; previews: Record<string, Kept>; /** The leaderboards. */ ranks: Ranks }
 
 export const ONLY = 'This is a preview with sample data. Nothing is sent.', NO_FIGURES = 'This is a preview with sample data. It has no figures for this choice.';
 const MINUTE = 60_000, /** What is left of the week when the page opens, and when it is given that much again. */ LEFT = 288 * MINUTE, LEAST = 60 * MINUTE;

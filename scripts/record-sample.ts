@@ -3,7 +3,7 @@
  *
  *   npm run record:sample -- http://localhost:8787 <account id> [origin the server allows]
  *
- * It asks what a player's own app asks, by the same routes, and nothing else: the screens, our earlier statements, the statements of the listed companies, and the questions
+ * It asks what a player's own app asks, by the same routes, and nothing else: the screens, the leaderboards, our earlier statements, the statements of the listed companies, and the questions
  * of the windows with what stands in them when they open and a few steps of their buttons around that. What is not asked here has no figures in the
  * preview. The arguments must be those of the windows in `src/live/screens/`. A server lets one account ask 120 times a minute, so it takes a while.
  */
@@ -12,7 +12,7 @@ import { niceStep, payOf } from '../src/live/preview.ts';
 import type { Funds } from '../src/live/preview.ts';
 import { keep, keyOf } from '../src/live/sample/recording.ts';
 import type { Kept } from '../src/live/sample/recording.ts';
-import type { Catalog, CompanyStatements, Me, OrderName, PastStatements, PreviewName } from '../src/live/types.ts';
+import type { Catalog, CompanyStatements, Me, OrderName, PastStatements, PreviewName, PreviewResults, Ranks } from '../src/live/types.ts';
 
 const [base = 'http://localhost:8787', account = '', origin = 'http://localhost:5173'] = process.argv.slice(2), OUT = new URL('../src/live/sample/data/', import.meta.url);
 if (!account) throw new Error('Name the account: the server prints it when it starts.');
@@ -35,6 +35,7 @@ const own = { ...(await need<object>('/account')), email: 'player@example.com' }
 const world = { recordedAt, clock: await need('/clock'), me, orders: (await need<{ orders: unknown[] }>('/orders')).orders, account: own, info,
   /** As FIN asks on a wide page. */
   past: { month: await past('month'), quarter: await past('quarter'), year: await past('year') }, catalog };
+const ranks = await need<Ranks>('/ranks');
 const statements: Record<string, CompanyStatements> = {};
 for (const c of v.companies) if (c.listed) statements[c.id] = await need(`/companies/${c.id}/statements`);
 
@@ -99,7 +100,17 @@ for (const f of v.me.facilities) {
   for (const [preview, order] of [['expand', 'upgrade'], ['automate', 'automate']] as const) await bought(preview, { id }, order);
   for (const [feature, cost] of Object.entries(f.costs.features)) for (const replace of f.upgrades.length >= (f.upgradeSlots ?? 0) ? f.upgrades.filter((x) => !('leaving' in x && x.leaving)).map((x) => ({ replace: x.id })) : [{}]) await priced('addFeature', { id, feature, ...replace }, cost ?? null);
   for (const x of f.upgrades) await priced('removeFeature', { id, feature: x.id }, 0);
-  await priced('prospect', { id }, f.costs.search); await priced('divest', { id }, 0);
+  await priced('prospect', { id }, f.costs.search);
+  // A block can be sold in parts.
+  for (const args of [{ id }, ...(f.count > 1 ? [10, 50].map((part) => ({ id, count: Math.max(1, Math.round((f.count * part) / 100)) })) : [])]) await priced('divest', args, 0);
+  // Another product: what it could make, what each would take, and the money for each way of changing.
+  const could = (await look('switchOptions', { id })) as PreviewResults['switchOptions'] | null;
+  for (const { products } of could && 'groups' in could ? could.groups : []) for (const { product } of products) {
+    const x = await look('switchPreview', { id, product });
+    if (!x?.pay) continue;
+    if (x.sameSpecialization) await priced('switchProduct', { id, product }, x.pay.cashNeeded ?? 0);
+    else for (const route of ['pay', 'close'] as const) await priced('switchProduct', { id, product, route }, x[route].cashNeeded ?? 0);
+  }
 }
 for (const x of v.me.usedMachines) { await priced('sellListedNow', { listing: x.id }, 0); for (const f of x.into) await priced('unlistMachines', { listing: x.id, id: f.id }, f.freight); }
 for (const r of v.me.stock.rows) for (const t of [r.target, r.suggestion]) await look('stockTarget', { user: r.user, good: r.good, min: t.min, max: t.max });
@@ -110,6 +121,13 @@ for (const c of v.cities) {
   for (const d of c.districts) for (const tenure of ['buy', 'rent']) await bought('land', { city: c.id, district: d.id, units: 10, tenure }, 'buyPlot');
   for (const kind of ['port', 'airport']) for (const tenure of ['buy', 'rent']) { const args = { kind, city: c.id, levels: 1, tenure }, x = await look('terminal', args); await priced('openTerminal', args, x?.cost ?? null); }
 }
+for (const t of v.me.freight.terminals) {
+  await effect('closeTerminal', { id: t.id });
+  for (const tenure of ['buy', 'rent']) await priced('expandTerminal', { id: t.id, levels: 1, tenure }, (await look('terminal', { kind: t.kind, city: t.city, levels: 1, tenure }))?.cost ?? null);
+}
+for (const l of v.me.freight.lanes) await effect('closeLane', { id: l.id });
+for (const f of v.me.land.listed) for (const tenure of ['buy', 'rent']) await priced('takeListed', { id: f.id, tenure }, tenure === 'buy' ? f.claimCost : 0);
+for (const o of v.land.offers) await priced('buyOffer', { id: o.id }, o.ask);
 const finds = v.me.land.found.map((f) => f.id);
 for (const takes of [[], ...finds.flatMap((id) => [[{ id, tenure: 'buy' }], [{ id, tenure: 'rent' }]])]) await funded((credit) => ({ preview: 'review', args: withCredit({ takes }, credit) }));
 for (const h of empty) { const id = h.use.id; await effect('sellPlot', { id }); for (const n of around(Math.round((h.worth ?? 0) / 100), 1000, Infinity)) if (Number.isFinite(n)) await look('askForPlot', { id, price: n * 100 }); }
@@ -136,6 +154,12 @@ for (const years of bonds.termWeeks.map((t) => t / 48)) for (const mode of ['par
   for (const extra of [25, 50, 75, 100]) await look('bondIssue', { amount: first * 100, years, coupon: floor + extra / 10_000, mode });
 }
 for (const b of v.me.funding.borrowed) if (b.kind === 'bond') await funded((credit) => ({ preview: 'bondCall', args: withCredit({ id: b.id }, credit) }));
+for (const o of v.me.funding.offers) await effect('withdrawOffer', { id: o.id });
+for (const h of v.me.funding.bondsHeld) for (const n of around(h.face / 100, lot, h.face / 100)) await look('heldBondSale', { id: h.id, face: n * 100 });
+/** As the window for automatic buying opens. */
+const standing = v.me.funding.bondOrder;
+await effect('setBondOrder', { order: { minCouponBp: standing?.minCouponBp ?? 600, worstGrade: standing?.worstGrade ?? 3, minFace: standing?.minFace ?? bonds.min, maxFace: standing?.maxFace ?? 10_000_000_00, maxTerm: standing?.maxTerm ?? bonds.termWeeks[0], limit: standing?.limit ?? 500_000_00, perIssuer: standing?.perIssuer ?? 100_000_00 } });
+if (v.me.funding.shares.listed) for (const name of ['newShares', 'ownShareSale'] as const) { const most = (await look(name, { n: 1 }))?.most ?? 0; if (most) for (const n of around(Math.min(most, niceStep(most) * 10), niceStep(most), most)) await look(name, { n }); }
 const sale = await look('listing', { newShares: 0, founderShares: 0 });
 if (sale) await look('listing', { newShares: Math.ceil((sale.leastNew ?? 0) / 1000) * 1000, founderShares: 0 });
 await look('tender', { n: 1, premium: 0.2 });
@@ -163,7 +187,7 @@ for (const give of [0, 5, 10, 15, 20, 25]) await look('reset', { give: give / 10
 // --- writing it down ------------------------------------------------------------------------
 /** An entry a line, so that a new recording shows what changed. */
 const lines = (x: object): string => `{\n${Object.entries(x).map(([k, y]) => `${JSON.stringify(k)}:${JSON.stringify(y)}`).join(',\n')}\n}\n`;
-for (const [name, x] of Object.entries({ world, statements, previews })) {
+for (const [name, x] of Object.entries({ world, ranks, statements, previews })) {
   const text = lines(x), secret = text.replaceAll('player@example.com', '').match(/[\w.+-]+@[\w-]+\.\w+/)?.[0] ?? (text.includes(account) ? 'the account id' : null);
   if (secret) throw new Error(`${name} holds ${secret}. Nothing of it was written.`);
   writeFileSync(new URL(`${name}.json`, OUT), text);

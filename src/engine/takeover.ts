@@ -13,7 +13,7 @@
  * This module must not import `tick.ts`, `carriers.ts` or `progression.ts`: `state.ts` loads it through `capital.ts`.
  */
 import { K } from '../data/constants.ts';
-import { D, F, MAX_SHARES, SHARE, revolverSpread } from '../data/finance.ts';
+import { D, F, MAX_SHARES, SHARE } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import { LAND, homeDistrict, roundUnits } from '../data/land.ts';
 import { TRANSPORT } from '../data/transport.ts';
@@ -36,7 +36,7 @@ import type { Facility, GameState, LandHolding, ProductPolicy } from './state.ts
 import { working } from './statements.ts';
 import { addLot } from './lots.ts';
 import { takeOverResearch } from './research.ts';
-import { clearExecutives, controlPremiumFor, severanceOwed } from './executives.ts';
+import { clearExecutives, controlPremiumFor, creditSpread, severanceOwed } from './executives.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
 import { sellToDealer } from './usedMachines.ts';
 import { badNumber } from './validate.ts';
@@ -253,7 +253,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   const exchanged = Math.round((price * (inCash ? (buyer.ai ? 0 : sharesHeldBy(buyer, old)) : x.shares - x.held.founder)) / SHARE);
   // 2. The money: cash, the credit line, then a loan at what the credit line costs this company today.
   const cash = Math.min(paid, Math.max(0, l.cash)), credit = Math.min(paid - cash, creditAvailable(buyer)), loan = paid - cash - credit;
-  const rate = K.baseRate + revolverSpread(gradeBefore);
+  const rate = K.baseRate + creditSpread(buyer, gradeBefore);
   if (credit) post(l, { cash: credit, revolver: -credit }, buyer.cf, 'financing');
   if (loan) {
     buyer.takeoverLoan = blend(buyer.takeoverLoan, -l.acquisitionLoan, { ticksLeft: F.acquisitionTicks, rate }, loan);

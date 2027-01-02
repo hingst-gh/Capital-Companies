@@ -10,7 +10,7 @@
 import { absencePrincipal, loanAhead, loanWeek, repayAbsenceLoan } from './absence.ts';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
-import { CCC, D, F, GRADE_NAMES, SHARE, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
+import { CCC, D, F, GRADE_NAMES, SHARE, sizeCeiling, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import { DISTRICT_IDS, LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
@@ -21,6 +21,7 @@ import type { BondOrder } from './bonds.ts';
 import { bondTradeQuote, portfolioView, roomThisWeek, shareBoard, shareTradeQuote, shareView, takeoverPreview } from './brokerage.ts';
 import type { ControlStop } from './brokerage.ts';
 import { complexity, creditAssets, creditAvailable, laborValueAt, machineCount, usesMachines } from './company.ts';
+import { creditSpread } from './executives.ts';
 import { computerRun, creditView, debtOf, keyOf, rerate, scoreOf } from './credit.ts';
 import type { CreditView, ScoreParts } from './credit.ts';
 import { climateSuits, districtOf, effectiveArea, landPrice, landValue, quoteLand, weeklyRent } from './districts.ts';
@@ -624,7 +625,7 @@ export function fundingView(s: GameState): FundingView {
   const first = own.listed ? x!.history[0] : undefined, gates = own.listed ? [] : ipoGates(s);
   const holder = (id: HolderRow['id'], shares: number, w: number, paidYear: number): HolderRow => ({ id, shares, part: shares / own.shares, worth: w, paidYear });
   return {
-    grade: v.grade, gradeName: v.name, provisional: v.provisional, score, ratedScore: v.score, rate: v.rate, baseRate: K.baseRate, spread: revolverSpread(v.grade), unused: v.available, limit: v.limit,
+    grade: v.grade, gradeName: v.name, provisional: v.provisional, score, ratedScore: v.score, rate: v.rate, baseRate: K.baseRate, spread: creditSpread(s, v.grade), unused: v.available, limit: v.limit,
     debt: sum(borrowed.filter((r) => r.capped), (r) => r.owed), debtCap: v.debtCap, room: v.room, allDebt: debtOf(s) || 0, borrowed,
     shares: {
       listed: own.listed, total: own.shares, price: own.price, change: first && first.mid > 0 ? mid / first.mid - 1 : null, changeWeeks: first ? s.tick - first.tick : 0, sinceListing: !!first && x!.history.length < F.priceHistory,

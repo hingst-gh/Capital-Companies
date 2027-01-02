@@ -6,11 +6,12 @@
  * is what a player in a shared world may be told: of the other company it knows only the closed books that everybody can read.
  */
 import { K } from '../data/constants.ts';
-import { CCC, D, F, GRADE_NAMES, gradeFrom, ltvMult, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
+import { CCC, D, F, GRADE_NAMES, gradeFrom, ltvMult, sizeCeiling, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import { absencePrincipal, loanWeek, taxLoanRate } from './absence.ts';
 import { bondsIssuedBy } from './bonds.ts';
 import { borrowingBase, complexity, creditAssets, creditAvailable } from './company.ts';
+import { creditSpread } from './executives.ts';
 import { debtOf, keyOf, mergedPart, scoreFrom, taxOwedOf, weeklyCosts, yearEbit } from './credit.ts';
 import { isPublic } from './shares.ts';
 import type { GameState } from './state.ts';
@@ -49,11 +50,11 @@ function debtsOf(c: GameState): Debts {
     bonds: c.capital ? bondsIssuedBy(c.capital, keyOf(c)).map((b) => ({ face: b.face, couponBp: b.couponBp, weeks: b.matures - c.tick })) : [],
   };
 }
-/** What the debts take in a week, as the weekly close charges it. */
-function weekOf(d: Debts, grade: Grade): { interest: number; repayments: number } {
+/** What the debts take company `s` in a week, as the weekly close charges it. */
+function weekOf(s: GameState, d: Debts, grade: Grade): { interest: number; repayments: number } {
   const loans = d.loans.map((x) => loanWeek(x.owed, x)), year = (owed: number, rate: number): number => Math.round((owed * rate) / K.ticksPerYear);
   return {
-    interest: year(d.revolver, K.baseRate + revolverSpread(grade)) + year(d.overdraft, K.baseRate + K.overdraftSpread) + loans.reduce((a, x) => a + x.interest, 0)
+    interest: year(d.revolver, K.baseRate + creditSpread(s, grade)) + year(d.overdraft, K.baseRate + K.overdraftSpread) + loans.reduce((a, x) => a + x.interest, 0)
       + year(d.absence.owed, d.absence.rate) + d.bonds.reduce((a, b) => a + year(b.face, b.couponBp / 10_000), 0),
     repayments: loans.reduce((a, x) => a + x.principal, 0) + d.absence.principal,
   };
@@ -70,7 +71,7 @@ const usd = (cents: number): string => `$${Math.round(cents / 100).toLocaleStrin
 const many = (n: number): string => `${n} week${n === 1 ? '' : 's'}`;
 
 function judge(s: GameState, target: GameState, x: Outlook, basis: TakeoverWarning['basis'], from: string): TakeoverWarning | null {
-  const W = F.takeoverWarning, { interest, repayments } = weekOf(x.debts, x.grade), pay = interest + repayments, net = x.profit - pay, weeks = weeksOf(x.funds, net, x.debts.bonds);
+  const W = F.takeoverWarning, { interest, repayments } = weekOf(s, x.debts, x.grade), pay = interest + repayments, net = x.profit - pay, weeks = weeksOf(x.funds, net, x.debts.bonds);
   const load = complexity(s).ratio, grade = s.credit?.grade ?? 3, reasons: TakeoverWarning['reasons'] = [];
   const last = weeks === 0 ? 'Cash and unused credit would not cover the first week' : `Cash and unused credit would last about ${many(weeks ?? 0)}`;
   if (net < 0 && weeks !== null) reasons.push({ id: 'payments', text: `${x.profit >= 0 ? `Interest and loan payments would take ${usd(pay)} a week, and both companies together earned ${usd(x.profit)} a week` : `Both companies together lost ${usd(-x.profit)} a week, and interest and loan payments would take ${usd(pay)} more`}. ${last}.` });
@@ -105,7 +106,7 @@ function publishedYear(c: GameState, end: number): Statements | null {
 /** The same with nothing of the other company but its books as published up to week `end`, and its rating and bonds as on the boards. So some of it is rough, and the load is not told. `deal`: how the buyer pays. */
 export function publishedWarning(s: GameState, target: GameState, deal: { cash: number; credit: number; loan: number; rate: number }, end: number): TakeoverWarning | null {
   const st = publishedYear(target, end), b = st?.balance, i = st?.income, weeks = Math.max(1, st ? st.toTick - st.fromTick : 1), l = s.ledger, own = debtsOf(s), at = (what: keyof Statements['balance']): number => b?.[what] ?? 0;
-  const tick = (x: number): number => x * (F.scoreWeeks / weeks), t = working(s, F.scoreWeeks), ran = Math.max(1, t.toTick - t.fromTick), rate = K.baseRate + revolverSpread(s.credit?.grade);
+  const tick = (x: number): number => x * (F.scoreWeeks / weeks), t = working(s, F.scoreWeeks), ran = Math.max(1, t.toTick - t.fromTick), rate = K.baseRate + creditSpread(s);
   // Every one of its bonds is on the board with its interest and its last day, but not how large it is: the sum in the books is spread over them.
   const issued = s.capital ? bondsIssuedBy(s.capital, keyOf(target)) : [];
   const takeover = own.loans.filter((x) => x.rate === s.takeoverLoan?.rate && x.owed === -l.acquisitionLoan), rest = own.loans.filter((x) => !takeover.includes(x));

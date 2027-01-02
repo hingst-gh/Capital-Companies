@@ -259,6 +259,9 @@ const IS_LINES: Line[] = [
   { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
   { label: 'Freight', get: (x) => -x.income.freight, costUp: true, sub: true, hideZero: true },
   { label: 'Land rent', get: (x) => -x.income.rent, costUp: true, sub: true, hideZero: true },
+  { label: 'Executive pay', get: (x) => -x.income.execPay, costUp: true, sub: true, hideZero: true },
+  { label: 'Recruiting fees', get: (x) => -x.income.hiring, costUp: true, sub: true, hideZero: true },
+  { label: 'Severance', get: (x) => -x.income.severance, costUp: true, sub: true, hideZero: true },
   { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
@@ -287,7 +290,7 @@ const CF_LINES: Line[] = [
 ];
 const BRIEF_LINES: Line[] = [
   IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
-  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.rent + x.income.depreciation + x.income.propertyTax), costUp: true },
+  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.rent + x.income.execPay + x.income.hiring + x.income.severance + x.income.depreciation + x.income.propertyTax), costUp: true },
   { label: 'Operating profit', get: (x) => x.income.ebit, bold: true },
   { label: 'Interest and other', get: (x) => -(x.income.interest + x.income.disposal), costUp: true, hideZero: true },
   { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
@@ -1135,7 +1138,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
               {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
-              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
+              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * E.machineWearOf(s) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
                   </div>
                   <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={shut} onClick={() => setSelling('machine')}>SELL MACHINES</button>
                   </>}
@@ -1525,7 +1528,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
       <>
         <div className="kv pad" style={{ fontSize: 11.5 }}><span>Crop in the ground</span><span>{crop.qty > 0 ? `${Math.round(crop.qty / 1000).toLocaleString()} ${def.unitLabel} · harvest in ${E.weeksToHarvest(f)} wk` : f.resting ? 'fields resting for the winter' : 'nothing sown yet'}</span></div>
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grows {ag.growthCycleTicks} weeks, then the whole harvest comes in at once</span><span>cost so far {usd(crop.cost)}</span></div>
-        <div className="ctl"><span><span className="t1">Hold soil at</span><span className="t2">soil now {pct(soil)}, found at {pct(f.site)} · a year of full work wears it {pct(E.soilWearPerWeek(f.recipe, f.site) * K.ticksPerYear, 1)}, so neglected land is worn out in about {K.soilLifeYears} years · it is {pct((E.qualityWeightsOf(f.recipe).fertility ?? 0) * (1 - E.researchShare(s, f.recipe)))} of crop quality{E.soilYield(f) < 0.999 ? <span className="bad"> · the soil is worn out and grows {pct(1 - E.soilYield(f))} less crop</span> : ''} · holding it steady takes about {usd(hold)} a week of {RECIPES[E.CHEMICALS].name}</span></span>
+        <div className="ctl"><span><span className="t1">Hold soil at</span><span className="t2">soil now {pct(soil)}, found at {pct(f.site)} · a year of full work wears it {pct(E.soilWearPerWeek(f.recipe, f.site) * E.soilWearOf(s) * K.ticksPerYear, 1)}, so neglected land is worn out in about {K.soilLifeYears} years · it is {pct((E.qualityWeightsOf(f.recipe).fertility ?? 0) * (1 - E.researchShare(s, f.recipe)))} of crop quality{E.soilYield(f) < 0.999 ? <span className="bad"> · the soil is worn out and grows {pct(1 - E.soilYield(f))} less crop</span> : ''} · holding it steady takes about {usd(hold)} a week of {RECIPES[E.CHEMICALS].name}</span></span>
           <button className="step" aria-label="Hold soil lower" onClick={() => act(E.setSoilCare(s, f.id, { floor: Math.round(floor * 20 - 1) / 20 }))}>−</button><span className="v">{floor > 0 ? pct(floor) : 'off'}</span>
           <button className="step" aria-label="Hold soil higher" onClick={() => act(E.setSoilCare(s, f.id, { floor: floor > 0 ? Math.round(floor * 20 + 1) / 20 : Math.round(soil * 20) / 20 }))}>+</button></div>
         {floor > 0 && (
@@ -1540,7 +1543,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
     );
   }
   if (E.isExtraction(f.recipe) && f.reserve !== undefined) {
-    const left = E.reserveLeft(f), weeks = E.reserveWeeks(f), cost = E.prospectCost(f);
+    const left = E.reserveLeft(f), weeks = E.reserveWeeks(f), cost = E.prospectCost(f, s);
     const life = Number.isFinite(weeks) ? (weeks >= K.ticksPerYear ? `about ${(weeks / K.ticksPerYear).toFixed(1)} years at the normal take` : `about ${Math.round(weeks)} weeks at the normal take`) : 'holds at the normal take';
     if (E.isRenewable(f.recipe))
       return <div className="kv pad" style={{ fontSize: 11.5 }}><span>Living stock</span><span className={left < 0.5 ? 'bad' : ''}>{pct(left)} of full · grows back a normal week's take each week · a bigger crew runs it down</span></div>;
@@ -1550,7 +1553,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grade now {pct(E.depositGrade(f))}, found at {pct(f.site)}</span><span>output slows below {pct(K.reserveTailShare)} left</span></div>
         <div className="ctl"><span><span className="t1">New deposit</span><span className="t2">{f.prospect ? `search under way · ${f.prospect.ticksLeft} wk left · the mine works the old deposit meanwhile` : `a search takes ${K.prospectTicks} weeks and replaces this deposit with what it finds: grade and size are a roll`}</span>{!f.prospect && <span className="cost">+ costs ${k(cost)}</span>}</span>
           <span /><span className="v">{f.prospect ? `${f.prospect.ticksLeft} wk` : 'search'}</span>
-          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
+          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f, s), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
         <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
           <button className="step" aria-label="Toggle automatic prospecting" onClick={() => act(E.prospect(s, f.id, !f.autoProspect))}>{f.autoProspect ? '−' : '+'}</button></div>
       </>

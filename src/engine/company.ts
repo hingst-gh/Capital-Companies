@@ -16,7 +16,7 @@ import type { Facility, GameState, Tenure, UsedMachines } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
-import { spanLifts } from './executives.ts';
+import { fasterCustom, freightPartOf, spanLifts } from './executives.ts';
 import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import { madeByComputers, makerPremium, priceIn, priceOf, qualityMult, soldAgainstImports } from './market.ts';
@@ -160,14 +160,14 @@ export function poolMachines(f: Facility): void {
   // The old pooled condition, kept for screens that still read it: quality against a new standard machine.
   f.condition = n > 0 ? Math.min(1, (f.machineQ ?? 0) / K.marketQuality) : 1;
 }
-/** A week of use. The hours are shared by the machines that work, so each wears from where it stands. */
-export function wearMachines(f: Facility, util: number): void {
+/** A week of use. The hours are shared by the machines that work, so each wears from where it stands. `part`: how much of the ordinary wear they see (`machineWearOf`). */
+export function wearMachines(f: Facility, util: number, part = 1): void {
   if (!usesMachines(f.recipe)) return;
-  if (!f.machines) { f.condition = Math.max(0, f.condition - weeklyWear(f, util)); return; }
+  if (!f.machines) { f.condition = Math.max(0, f.condition - weeklyWear(f, util) * part); return; }
   // The lower a machine has run, the faster it goes.
   for (const m of f.machines) {
     const before = m.q;
-    m.q = Math.max(0, m.q - K.marketQuality * weeklyWear(f, util, m.q / K.marketQuality));
+    m.q = Math.max(0, m.q - K.marketQuality * weeklyWear(f, util, m.q / K.marketQuality) * part);
     m.w = before - m.q;
   }
   poolMachines(f);
@@ -617,10 +617,16 @@ export interface Estimate {
    */
   lab?: { cost: number; research?: number };
 }
-/** Weeks a new service takes to fill: it starts at K.customStart of capacity and adds that much, and K.customGrowth on last week, each week. */
-function weeksToFill(): number {
-  let share: number = K.customStart, weeks = 0;
-  while (share < 1 && weeks < K.ticksPerYear) { share = share * K.customGrowth + K.customStart; weeks++; }
+/** How a service of a player gains customers each week: `growth` times last week's, and `start` of its capacity. A marketing chief makes both larger. */
+export function customPace(s: GameState): { growth: number; start: number } {
+  const more = fasterCustom(s);
+  return more > 0 ? { growth: 1 + (K.customGrowth - 1) * (1 + more), start: K.customStart * (1 + more) } : { growth: K.customGrowth, start: K.customStart };
+}
+/** Weeks a new service takes to fill at that pace. */
+function weeksToFill(s: GameState): number {
+  const { growth, start } = customPace(s);
+  let share = start, weeks = 0;
+  while (share < 1 && weeks < K.ticksPerYear) { share = share * growth + start; weeks++; }
   return weeks;
 }
 /** True when a player's new site of this can only fill as fast as customers find it. The rule is in `customAllowance` and `exchangeAllowance` in the tick. */
@@ -637,6 +643,16 @@ function fillsSlowly(s: GameState, id: ProductId): boolean {
  * customers find them, not by a lack of them, so their idle hours do not count.
  */
 function idleService(s: GameState, id: ProductId, city: number): number {
+  const { sites, unsold, gaining } = serviceWork(s, id, city);
+  return gaining ? unsold : sites.reduce((a, f) => a + (f.lastNote.startsWith('Limited') ? capacityOf(f, s.tick + 1) * (1 - f.lastUtil) : 0), unsold);
+}
+/** True while the sites of a service, those in one city for one sold to households, sell about all they make and so are still gaining customers. Also before their first week. */
+export function gainsCustom(s: GameState, id: ProductId, city: number): boolean {
+  const { made, gaining } = serviceWork(s, id, city);
+  return made <= 0 || gaining;
+}
+/** Last week of a service, those sites of ours counted that `idleService` counts. */
+function serviceWork(s: GameState, id: ProductId, city: number): { sites: Facility[]; made: number; unsold: number; gaining: boolean } {
   const local = sellsLocally(id), all = s.facilities.filter((f) => f.recipe === id && f.buildTicksLeft === 0 && !f.paused);
   const sites = local ? all.filter((f) => (f.city ?? 0) === city) : all;
   const made = sites.reduce((a, f) => a + capacityOf(f, s.tick) * f.lastUtil, 0);
@@ -647,7 +663,7 @@ function idleService(s: GameState, id: ProductId, city: number): number {
   // customers leaves a tenth or more of its work unsold, and half of what the growth adds tells the two apart. A company alone in its
   // world has no such allowance for what it sells to other companies.
   const gaining = made > 0 && unsold < (made * (1 - 1 / K.customGrowth)) / 2 && (local || companiesOf(worldOf(s)).length > 1);
-  return gaining ? unsold : sites.reduce((a, f) => a + (f.lastNote.startsWith('Limited') ? capacityOf(f, s.tick + 1) * (1 - f.lastUtil) : 0), unsold);
+  return { sites, made, unsold, gaining };
 }
 /**
  * Milli-units a week of a service that a computer-run company plans for its own buildings: what they needed for the work they found takers for last week.
@@ -681,9 +697,10 @@ function customersForAnother(s: GameState, id: ProductId, size: number, replaces
   // A realm's first weeks have no sales to go by.
   if (s.tick < 4 || wanted <= 0 || offered <= 0) return null;
   const others = Math.max(0, offered - (s.lastLocal?.[`x:${id}`] ?? 0) - (s.wip?.[id]?.qty ?? 0));
+  const { growth, start } = customPace(s);
   const sells = (most: number): number => {
     let sold = 0;
-    for (let week = 0; week < K.ticksPerYear; week++) { const offer = Math.min(most, sold * K.customGrowth + most * K.customStart); sold = offer * Math.min(1, wanted / (others + offer)); }
+    for (let week = 0; week < K.ticksPerYear; week++) { const offer = Math.min(most, sold * growth + most * start); sold = offer * Math.min(1, wanted / (others + offer)); }
     return sold;
   };
   return sells(all + size) - sells(all);
@@ -804,7 +821,8 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     overCap = (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
   // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
-  materials += units * (inboundFreight(s, recipe, city) + royalty);
+  const pays = freightPartOf(s);
+  materials += units * (inboundFreight(s, recipe, city) * pays + royalty);
   // A store also ties money up in the goods on its shelves.
   const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
   // Shippable consumer goods sell into every city in proportion to its demand; freight is this week's price of the cheapest route.
@@ -815,7 +833,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
       const d = s.econ![i].demand[recipe] ?? 0;
       total += d; weighted += d * freightPerUnit(s, recipe, city, c.id);
     });
-    if (total > 0) freight = units * (weighted / total);
+    if (total > 0) freight = units * (weighted / total) * pays;
     // Sold straight to homes: parcel handling and pick-and-pack hours.
     const vol = t.def.freightWeightPer100 / 100;
     freight += units * vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
@@ -832,7 +850,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const week = earn(revenueAt(lasting)), studied = site.researching;
   return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ, materials, wages, depreciation, propertyTax, freight,
     stock, quality, demandLimited, ...week, ...(lab ? { lab: { cost: -week.pretax, ...(studied ? { research: researchOf(s, recipe, units * 1000, studied) } : {}) } } : {}), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}),
-    ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: weeksToFill() } } : {}) };
+    ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: weeksToFill(s) } } : {}) };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

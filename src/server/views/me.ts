@@ -67,7 +67,7 @@ function quoteFor(c: GameState, f: Facility, used: boolean): { cost: number; qua
 function soilCare(c: GameState, f: Facility) {
   const grown = E.soilYield(f), whole = { ...f, resting: false, paused: false };
   return {
-    wearYear: shown(E.soilWearPerWeek(f.recipe, f.site) * K.ticksPerYear, 3), yieldLost: grown < 0.999 ? shown(1 - grown, 2) : 0,
+    wearYear: shown(E.soilWearPerWeek(f.recipe, f.site) * E.soilWearOf(c) * K.ticksPerYear, 3), yieldLost: grown < 0.999 ? shown(1 - grown, 2) : 0,
     holdCost: num(Math.round(E.soilUpkeepShare(f.recipe) * (f.site / K.typicalSoil) * (E.capacityOf(whole, c.tick + 1) / 1000) * E.priceOf(c, f.recipe))),
   };
 }
@@ -89,7 +89,7 @@ function machinesView(c: GameState, f: Facility) {
     hours: num(E.machineHoursCap(f)), quality: num(f.machineQ ?? K.marketQuality), replaceBelow: num(E.replaceBelowOf(f)), unitsEach: num(E.unitsPerMachine(f.recipe, f.level)), resale: num(E.machineResaleValue(c, f)),
     ratedHours: any ? shown(E.machineHoursFactor(f), 2) : null,
     /** Quality points lost in a week at full use before upkeep, and the part of each week's wear that the upkeep set undoes. */
-    wear: any ? shown(E.weeklyWear(f, 1) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
+    wear: any ? shown(E.weeklyWear(f, 1) * E.machineWearOf(c) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
     groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), ratedHours: rated(m.q), tradeIn: num(E.tradeInValue(c, f, m.q)), /** What one would be offered at on the market. */ ask: num(E.machineAsk(c, f, m.q)) })),
     quote: quote && pick(quote, 'cost', 'quality'), /** The same among new ones only: a worn machine is never replaced by a used one. */ quoteNew: fresh && pick(fresh, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f), f).map((o) => ({ ...o, ratedHours: o.quality === null ? null : rated(o.quality) })),
   };
@@ -116,7 +116,7 @@ function costsView(c: GameState, f: Facility) {
   return {
     upgrade: num(E.upgradeCost(c, f) + E.upgradeLandCost(c, f)), automate: E.automationOf(f) < K.automationMaxLevel ? num(E.automationCost(f.recipe, f.level)) : null,
     features: Object.fromEntries(FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !has.has(id)).map((id) => [id, num(E.featureCost(c, f, id))])),
-    search: E.isExtraction(f.recipe) && !E.isRenewable(f.recipe) ? num(E.prospectCost(f)) : null,
+    search: E.isExtraction(f.recipe) && !E.isRenewable(f.recipe) ? num(E.prospectCost(f, c)) : null,
     sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
   };
 }

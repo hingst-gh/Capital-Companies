@@ -8,6 +8,8 @@
 import { K } from '../data/constants.ts';
 import { EXEC, EXEC_ROLES } from '../data/executives.ts';
 import type { ExecEffect, ExecRole } from '../data/executives.ts';
+import { revolverSpread, termsOf } from '../data/finance.ts';
+import type { Grade } from '../data/finance.ts';
 import { weeklyWages } from './company.ts';
 import { post } from './ledger.ts';
 import type { Account } from './ledger.ts';
@@ -43,6 +45,22 @@ export function spanLifts(s: GameState): Spans | null {
 export const effectAt = (role: ExecRole, effect: ExecEffect, level: number): number => (EXEC.effects[role][effect] ?? 0) * reached(level, EXEC.effectKeep);
 /** What a seat's effect comes to this week. 0 for a clerk. */
 export const execEffect = (s: GameState, role: ExecRole, effect: ExecEffect): number => (s.ai ? 0 : effectAt(role, effect, s.execs?.[role]?.inForce ?? 0));
+
+/** What is left of a cost that a seat's effect makes smaller: exactly 1 for a clerk. */
+const less = (s: GameState, role: ExecRole, effect: ExecEffect): number => 1 - execEffect(s, role, effect);
+/** Of the ordinary wear of its machines and of its soil in a week, the part this company's see. */
+export const machineWearOf = (s: GameState): number => less(s, 'COO', 'machineWear');
+export const soilWearOf = (s: GameState): number => less(s, 'COO', 'soilWear');
+/** Of the ordinary cost of a search for a deposit, the part this company pays. */
+export const searchCostOf = (s: GameState): number => less(s, 'COO', 'searchCost');
+/** Of the ordinary freight on what it buys and on its own goods, the part this company pays. The carriers are asked for that much less work. */
+export const freightPartOf = (s: GameState): number => less(s, 'CPO', 'freight');
+/** How much faster than others a new service site of this company finds customers: 0 for a clerk. */
+export const fasterCustom = (s: GameState): number => execEffect(s, 'CMO', 'customerGrowth');
+/** The credit line's interest above the base rate for this company at a grade, its own unless another is asked about. */
+export const creditSpread = (s: GameState, grade: Grade | undefined = s.credit?.grade): number => revolverSpread(grade) * less(s, 'CFO', 'borrowSpread');
+/** What investors take off the yearly interest they ask for a new bond of this company, in basis points, because of who keeps its books. */
+export const bondRelief = (s: GameState, grade: Grade): number => termsOf(grade).bondBp * execEffect(s, 'CFO', 'borrowSpread');
 
 /** The fee for raising a seat to this level, in cents. */
 export const hiringFee = (level: number): number => Math.round(EXEC.feeBase * Math.pow(EXEC.feeGrowth, level - 1));

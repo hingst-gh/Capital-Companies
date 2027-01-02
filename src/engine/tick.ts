@@ -12,7 +12,7 @@
 import { RECIPES, ALL_PRODUCT_IDS, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
-import { F, revolverSpread } from '../data/finance.ts'; // capital-markets:
+import { F } from '../data/finance.ts'; // capital-markets:
 import { capitalStep, ensureCapital } from './capital.ts'; // capital-markets:
 import { bondWeek } from './bonds.ts'; // capital-markets:
 import { acquisitionWeek } from './takeover.ts'; // capital-markets:
@@ -53,7 +53,7 @@ import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
-import { payExecutives, startExecWeek } from './executives.ts';
+import { creditSpread, execEffect, fasterCustom, freightPartOf, machineWearOf, payExecutives, soilWearOf, startExecWeek } from './executives.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { addLot, blendOf, partOf, setGrade } from './lots.ts';
@@ -61,7 +61,7 @@ import { agingResearch, researchLately, researchQuality, researchWeek, withResea
 import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
-import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -136,7 +136,7 @@ let early: Early | null = null;
 function betterWaits(s: GameState, id: ProductId, imported: InputOffer, lim: BuyLimit, to?: number): boolean {
   if (!early || !RECIPES[id].storable) return false;
   const better = (o: { unit: number; quality: number; freight: number; score: number }): boolean => o.score <= imported.score && offerPasses(id, o, lim);
-  if (early.room <= 0 && offerIndex!.list(id, to).some(({ lot, freight, score }) => !lot.used && activeRuns![lot.seller].c !== s && lot.left > 0 && better({ unit: lot.unit, quality: lot.quality, freight, score }))) return true;
+  if (early.room <= 0 && offerIndex!.list(id, to).some(({ lot, freight, score }) => !lot.used && activeRuns![lot.seller].c !== s && lot.left > 0 && better({ unit: lot.unit, quality: lot.quality, freight: freight * freightPartOf(s), score }))) return true;
   if (early.exchange) return false;
   early.exchange = true;
   const there = outsideOffers(s, id, to).some((o) => o.kind === 'exchange' && better(o));
@@ -150,7 +150,7 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
   return s.buyLimits?.[`${recipe}:${input}`] ?? {};
 }
 /** One source a company can buy an input from this week. */
-export interface InputOffer extends Grade { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** The part of `unit` that is a speed premium. Only when buying between ticks. */ premium?: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run; /** Used machines, and whether they are the buyer's own: those change hands at what they stand at in the books, and only their freight costs cash. */ used?: UsedMachines; own?: boolean }
+export interface InputOffer extends Grade { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** The part of `unit` that is a speed premium. Only when buying between ticks. */ premium?: number; /** Freight per unit to the buyer's city, in cents, as this buyer pays it on top of the price. */ freight: number; /** Price for the quality: unit price with the ordinary freight, over the quality multiplier. Lower is better value. */ score: number; run?: Run; /** Used machines, and whether they are the buyer's own: those change hands at what they stand at in the books, and only their freight costs cash. */ used?: UsedMachines; own?: boolean }
 const EQUIPMENT = new Set<ProductId>(Object.values(RECIPES).map((r) => r.maintenanceOemId));
 /** Quality the exchange sells. Machines get better each year, so the ones a company already runs fall behind what is on sale. */
 export function exchangeQuality(s: GameState, id: ProductId): number {
@@ -196,7 +196,7 @@ const OFFER_RANK = { company: 0, exchange: 1, import: 2 };
 const byValue = (a: InputOffer, b: InputOffer): number => a.score - b.score || OFFER_RANK[a.kind] - OFFER_RANK[b.kind];
 /** What a buyer can get from outside the realm's companies: the exchange and the import desk, best value first. */
 function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
-  const out: InputOffer[] = [];
+  const out: InputOffer[] = [], pays = freightPartOf(s);
   // Sellers outside the realm are a set distance away.
   const away = (km: number): number => (to === undefined || !RECIPES[id].storable ? 0 : freightForKm(id, km, s));
   // Where companies in the realm make and trade a stored good, there is no anonymous seller either: only them, then imports.
@@ -205,17 +205,18 @@ function outsideOffers(s: GameState, id: ProductId, to?: number): InputOffer[] {
   if (m > 0) { const freight = away(K.exchangeFreightKm); const q = exchangeQuality(s, id); out.push({ from: 'OpsX', kind: 'exchange', left: m, unit: buyUnitPrice(s, id), freight, quality: q, score: offerValue(id, buyUnitPrice(s, id) + freight, q) }); }
   if (policyOf(s, id).allowImport) { const freight = away(K.importFreightKm); out.push({ from: 'Import desk', kind: 'import', left: Number.MAX_SAFE_INTEGER, unit: importUnitPrice(id), freight, quality: K.importQuality, score: offerValue(id, importUnitPrice(id) + freight, K.importQuality) }); }
   if (early?.rate) for (const o of out) { o.premium = premiumOn(o.unit); o.unit += o.premium; o.score = offerValue(id, o.unit + o.freight, o.quality); }
+  if (pays !== 1) for (const o of out) o.freight *= pays;
   return out.sort(byValue);
 }
 function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number, f?: Facility): InputOffer[] {
-  const out: InputOffer[] = [];
+  const out: InputOffer[] = [], pays = freightPartOf(s);
   if (RECIPES[id].storable) for (const [k, x] of sellers.entries()) if (x.c !== s) for (const { city, left, unit, quality } of lotsOf(x, id, k)) {
     const freight = to === undefined ? 0 : freightPerUnit(x.c, id, city, to);
-    out.push({ from: nameOf(x.c), kind: 'company', seller: keyOf(x.c), city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality) });
+    out.push({ from: nameOf(x.c), kind: 'company', seller: keyOf(x.c), city, left, unit, freight: freight * pays, quality, score: offerValue(id, unit + freight, quality) });
   }
   if (f) for (const [k, c] of humansOf(worldOf(s)).entries()) if (!c.frozen && c.usedMachines) for (const { city, left, unit, quality, used } of usedLotsOf(c, id, k)) if (takesUsed(f, quality)) {
     const freight = to === undefined ? 0 : freightPerUnit(c, id, city, to);
-    out.push({ from: nameOf(c), kind: 'company', seller: keyOf(c), city, left, unit, freight, quality, score: offerValue(id, unit + freight, quality), used, ...(c === s ? { own: true } : {}) });
+    out.push({ from: nameOf(c), kind: 'company', seller: keyOf(c), city, left, unit, freight: freight * pays, quality, score: offerValue(id, unit + freight, quality), used, ...(c === s ? { own: true } : {}) });
   }
   return [...out, ...outsideOffers(s, id, to)].sort(byValue);
 }
@@ -226,15 +227,15 @@ function offersFor(s: GameState, id: ProductId, sellers: Seller[], to?: number, 
  */
 function walkOffers(s: GameState, id: ProductId, lim: BuyLimit, to?: number, f?: Facility): { peek: () => InputOffer | undefined; next: () => void } {
   // Between ticks a company may take only so much from others. Its own used machines are not part of that.
-  const listed = offerIndex && RECIPES[id].storable ? offerIndex.list(id, to) : [], closed = !!early && early.room <= 0;
+  const listed = offerIndex && RECIPES[id].storable ? offerIndex.list(id, to) : [], closed = !!early && early.room <= 0, pays = freightPartOf(s);
   const outside = outsideOffers(s, id, to).filter((o) => offerPasses(id, o, lim));
   let i = 0, j = 0, at: InputOffer | undefined;
   const peek = (): InputOffer | undefined => {
     if (at) return at;
     for (; i < listed.length; i++) {
-      const { lot, freight, score } = listed[i], run = activeRuns![lot.seller];
-      // Offers come in order of value, so none after this one is within a value limit either.
-      if (lim.maxValue !== undefined && score > lim.maxValue) i = listed.length;
+      const { lot, score } = listed[i], freight = listed[i].freight * pays, run = activeRuns![lot.seller];
+      // Offers come in order of value, so none after this one is within a value limit either. Not so for a buyer who pays less than the freight they are ranked by.
+      if (pays === 1 && lim.maxValue !== undefined && score > lim.maxValue) i = listed.length;
       else if (closed && run.c !== s) continue;
       else if (onOffer(s, lot, f) && offerPasses(id, { unit: lot.unit, quality: lot.quality, freight }, lim)) {
         if (j < outside.length && outside[j].score < score) break;
@@ -250,9 +251,10 @@ function walkOffers(s: GameState, id: ProductId, lim: BuyLimit, to?: number, f?:
 /** How many offers a buyer's limits rule out right now. */
 function countRuledOut(s: GameState, id: ProductId, lim: BuyLimit, to?: number, f?: Facility): number {
   if (lim.maxPrice === undefined && lim.maxValue === undefined && lim.minQ === undefined) return 0;
+  const pays = freightPartOf(s);
   let n = 0;
   if (offerIndex && RECIPES[id].storable && !(early && early.room <= 0)) for (const { lot, freight } of offerIndex.list(id, to))
-    if (onOffer(s, lot, f) && !offerPasses(id, { unit: lot.unit, quality: lot.quality, freight }, lim)) n++;
+    if (onOffer(s, lot, f) && !offerPasses(id, { unit: lot.unit, quality: lot.quality, freight: freight * pays }, lim)) n++;
   for (const o of outsideOffers(s, id, to)) if (!offerPasses(id, o, lim)) n++;
   return n;
 }
@@ -443,7 +445,7 @@ function putStock(c: GameState, id: ProductId, lot: Holding, city: number): void
  */
 interface Taken { lot: Holding; freight: number; id: ProductId; to?: number; /** Cents owed by the city each part came from. */ from: [number, number][] }
 function takeStock(c: GameState, id: ProductId, qty: number, city?: number): Taken {
-  const a = placeOf(c, id);
+  const a = placeOf(c, id), pays = freightPartOf(c);
   const lot = takeFrom(holdingOf(c, id), qty);
   const far = (i: number): number => (city === undefined ? -a[i] : freightPerUnit(c, id, i, city));
   let left = lot.qty, freight = 0;
@@ -452,7 +454,7 @@ function takeStock(c: GameState, id: ProductId, qty: number, city?: number): Tak
     if (left <= 0) break;
     const q = Math.min(left, a[i]);
     a[i] -= q; left -= q;
-    if (city !== undefined && i !== city) { const cents = valueOf(q, freightPerUnit(c, id, i, city)); freight += cents; if (cents > 0) from.push([i, cents]); }
+    if (city !== undefined && i !== city) { const cents = valueOf(q, freightPerUnit(c, id, i, city) * pays); freight += cents; if (cents > 0) from.push([i, cents]); }
   }
   return { lot, freight, id, to: city, from };
 }
@@ -661,6 +663,9 @@ function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
   return out;
 }
 
+const AI_PACE = { growth: K.aiCustomGrowth, start: K.aiCustomStart }, PACE = { growth: K.customGrowth, start: K.customStart };
+/** How fast a service gains customers this week. A marketing chief hurries it only while it is gaining them: after that it would be more work for nobody. */
+const paceOf = (s: GameState, id: ProductId, city: number): { growth: number; start: number } => (fasterCustom(s) > 0 && gainsCustom(s, id, city) ? customPace(s) : PACE);
 /**
  * How much of a local service a company's sites in one city may make this week: a little more than
  * they sold last week, plus a slice of their capacity. A new shop starts small and builds custom.
@@ -668,8 +673,8 @@ function ownOutput(s: GameState, tick: number): Map<ProductId, number> {
 function customAllowance(s: GameState, id: ProductId, city: number, tick: number): number {
   let cap = 0;
   for (const f of s.facilities) if (f.recipe === id && (f.city ?? 0) === city) cap += capacityOf(f, tick);
-  const slow = s.ai && !isStore(id);
-  return Math.floor((s.lastLocal?.[`${city}:${id}`] ?? 0) * (slow ? K.aiCustomGrowth : K.customGrowth) + cap * (slow ? K.aiCustomStart : K.customStart));
+  const { growth, start } = s.ai && !isStore(id) ? AI_PACE : paceOf(s, id, city);
+  return Math.floor((s.lastLocal?.[`${city}:${id}`] ?? 0) * growth + cap * start);
 }
 
 /**
@@ -827,7 +832,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     if (out.cost > 0) post(s.ledger, { cogs: out.cost, inventory: -out.cost });
     const work = studied?.get(f.researching!) ?? new Map<ProductId, number>();
     studied?.set(f.researching!, work.set(f.recipe, (work.get(f.recipe) ?? 0) + runs));
-    wearMachines(f, f.lastUtil);
+    wearMachines(f, f.lastUtil, machineWearOf(s));
     return;
   }
   const w = qualityWeightsOf(f.recipe);
@@ -883,7 +888,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     addTo(p, out);
     pool.set(f.recipe, p);
   }
-  wearMachines(f, f.lastUtil);
+  wearMachines(f, f.lastUtil, machineWearOf(s));
   void T;
   return out;
 }
@@ -1307,7 +1312,8 @@ function exchangeAllowance(s: GameState, id: ProductId, tick: number): number {
   if (!s.ai && companiesOf(worldOf(s)).length < 2) return 0;
   let cap = 0;
   for (const f of s.facilities) if (f.recipe === id) cap += capacityOf(f, tick);
-  return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * (s.ai ? K.aiCustomGrowth : K.customGrowth) + cap * (s.ai ? K.aiCustomStart : K.customStart));
+  const { growth, start } = s.ai ? AI_PACE : paceOf(s, id, 0);
+  return Math.floor((s.lastLocal?.[`x:${id}`] ?? 0) * growth + cap * start);
 }
 interface Run {
   /** Its place in the week's list of companies, and in this week's draw between tied sellers. */
@@ -1603,7 +1609,7 @@ function produce(run: Run, tick: number): void {
     runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par, run.studied);
     expireMachines(s, f);
     maintain(s, f);
-    wearSoil(f, f.lastUtil, tick);
+    wearSoil(f, f.lastUtil, tick, soilWearOf(s));
     tendSoil(s, f);
     if (!s.ai && f.machines) {
       const near = f.machines.filter((m) => m.n > 0 && m.q < K.machineWarnQ).reduce((a, m) => a + m.n, 0);
@@ -1910,7 +1916,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);
       site.output += valueOf(Math.round(used * part), Math.round(priceOf(c, store) * qualityMult(store, f.lastQuality)));
-      wearMachines(f, f.lastUtil);
+      wearMachines(f, f.lastUtil, machineWearOf(c));
     }
   }
 }
@@ -2162,7 +2168,7 @@ function runCampaigns(s: GameState, runs: Run[], tick: number): void {
       const got = buy(c, 'C1', Math.floor((budget * 1000) / buyUnitPrice(c, 'C1')));
       if (got.cost <= 0) continue;
       post(c.ledger, { sga: got.cost, inventory: -got.cost });
-      (c.brand ??= {})[id] = (c.brand[id] ?? 0) + Math.round(got.cost * (0.5 + got.quality / 100));
+      (c.brand ??= {})[id] = (c.brand[id] ?? 0) + Math.round(got.cost * (0.5 + got.quality / 100) * (1 + execEffect(c, 'CMO', 'advertising')));
     }
     for (const id of Object.keys(c.brand ?? {}) as ProductId[]) total[id] = (total[id] ?? 0) + c.brand![id]!;
   }
@@ -2263,7 +2269,7 @@ function close(run: Run, tick: number): void {
   chargeTerminals(s);
   chargeLand(s);
 
-  const interest = Math.round((-l.revolver * (K.baseRate + revolverSpread(s.credit?.grade))) / K.ticksPerYear) // capital-markets: the rating sets the spread
+  const interest = Math.round((-l.revolver * (K.baseRate + creditSpread(s))) / K.ticksPerYear) // capital-markets: the rating sets the spread
     + Math.round((-l.overdraft * (K.baseRate + K.overdraftSpread)) / K.ticksPerYear);
   if (interest) post(l, { interest, cash: -interest }, s.cf, 'operating');
   if (s.taxLoan.ticksLeft > 0 && l.taxLoan < 0) {

@@ -310,6 +310,7 @@ function upgradeRubber(s: GameState): void {
     if (!h?.qty || clothes <= 0 || c.facilities.some((f) => f.recipe === TIRES)) continue;
     const qty = Math.round(h.qty * (clothes / (clothes + other))), cost = qty === h.qty ? h.cost : Math.round((h.cost * qty) / h.qty);
     c.inv[RUBBER] = { ...h, qty: Math.round(qty * perTire), cost };
+    delete c.inv[RUBBER]!.rp; // what was researched about tires says nothing about rubber
     h.qty -= qty; h.cost -= cost;
     delete c.invAt?.[TIRES]; // both are counted again where they are used
     if (h.qty <= 0) delete c.inv[TIRES];

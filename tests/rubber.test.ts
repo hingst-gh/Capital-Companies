@@ -58,10 +58,11 @@ describe('a game from before', () => {
     expect([s.ledger.inventory, s.ledger.cash]).toEqual([was.ledger.inventory, was.ledger.cash]);
   });
   it('turns what a clothing maker held for its clothes into rubber of the same worth', () => {
-    const was = old(); was.facilities[0].recipe = 'M4';
+    const was = old(); was.facilities[0].recipe = 'M4'; was.inv.M7!.rp = 5;
     const s = E.upgradeSave(structuredClone(was)), held = was.inv.M7!;
     expect(s.inv.M7).toBeUndefined();
     expect([s.inv.M33!.cost, s.inv.M33!.quality]).toEqual([held.cost, held.quality]);
+    expect(s.inv.M33!.rp).toBeUndefined();
     expect(s.inv.M33!.qty / held.qty).toBeCloseTo(RECIPES.M7.referenceUnitPriceCents / RECIPES.M33.referenceUnitPriceCents, 3);
     // One that also builds cars keeps the part its cars use.
     was.facilities[0].recipe = 'M23';

@@ -3,14 +3,16 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { GONE } from '../src/db/orders.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { setCatalog } from '../src/live/catalog.ts';
 import { LiveError, createClient } from '../src/live/client.ts';
 import * as C from '../src/live/consequences.ts';
 import type { Item } from '../src/live/consequences.ts';
-import { price, realTime, setExact, shares, usd } from '../src/live/format.ts';
-import { hasPhrase, orderText } from '../src/live/orders.ts';
+import { monthYear, price, realTime, setExact, shares, usd } from '../src/live/format.ts';
+import { Orders } from '../src/live/Orders.tsx';
+import { hasPhrase, orderText, resultText } from '../src/live/orders.ts';
 import { AT_ONCE, NOTHING, PAUSE_MS, createAsker, createSender, effect, emptyRefusal, gateOf, isEffect, mostDollars, niceStep, orEffect, payOf, preview, sentText, sharesOf } from '../src/live/preview.ts';
 import type { Ask } from '../src/live/preview.ts';
 import { Funding } from '../src/live/screens/Funding.tsx';
@@ -339,9 +341,25 @@ describe('the consequences, from the real previews', () => {
       const s = E.newGame(1, { rivals: false }); s.personal.cash = 0; if (lost) E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating');
       if (resets) { expect(E.resetCompany(s)).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s); E.post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); s.personal.cash = 0; }
       const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p.grant).toBe(resets ? 700_000_00 : p.reserve.now - p.reserve.after); expect([p.refusal === null, p.wait > 0]).toEqual(resets ? [false, true] : [true, false]); expect(line(items, 'Government grant for the new start')).toBe(usd(p.grant)); expect(line(C.wipeLines({ ...p, grant: 123_00 }), 'Government grant for the new start')).toBe('$123');
-      expect(text(items).includes('not full yet')).toBe(!!resets);
+      // The full start is certain, so nothing says that the grant is all there is.
+      expect(text(items)).not.toContain('all that is in it'); expect(C.wipeBlocked(p)).toBe(!!resets); expect(text(items).includes('Not possible yet')).toBe(!!resets);
+      if (resets) { expect(line(items, 'Missing today')).toBe(usd(p.short)); expect(p.short).toBe(700_000_00 - p.reserve.now!); expect(line(items, 'It becomes possible')).toBe(`in ${realTime(p.wait)}, ${monthYear(p.possibleTick)}`); expect(p.possibleTick).toBe(s.tick + p.wait); expect(text(items)).toMatch(/\[On that day, not today\]\nGovernment grant .*\n.*\nfull again, from that day, in: about \d+ days\nThis is if your own money stays/); expect(text(items)).not.toContain('done again'); }
     }
     expect(text(C.wipeLines(null))).toBe('Leaves the game with you, in all: –\nGovernment grant for the new start: –');
+  });
+  it('says that a wipe can be done again only to who has done it before', () => {
+    const s = E.newGame(1, { rivals: false }); expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s);
+    const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p).toMatchObject({ short: 0, wait: 80 }); expect(line(items, 'It can be done again')).toBe(`in about 20 days, ${monthYear(p.possibleTick)}`);
+    expect(text(items)).toContain('[If it were possible today]'); expect(text(items)).not.toMatch(/Missing today|On that day|becomes possible/);
+    // A wipe that waits brings a refusal of its own, and nothing is in the way.
+    expect(C.wipeBlocked({ ...p, wait: 0, refusal: 'Starting over completely is already waiting for this company' })).toBe(false); expect(C.wipeBlocked(null)).toBe(false);
+  });
+  it('says that a waiting close or wipe will be refused, and why', () => {
+    const o = (name: string, status = 'queued'): Order => ({ id: 7, name, args: {}, status, week: 3 }) as Order, s = { refused: [{ id: 7, name: 'x', reason: 'Too early' }] };
+    expect(C.startRefused(o('wipeAccount'), s)).toEqual({ head: 'The order to start over completely will be refused as things stand.', reason: 'Too early.' }); expect(C.startRefused(o('resetCompany'), s)?.head).toBe('The order to close the company will be refused as things stand.');
+    for (const [x, y] of [[o('borrow'), s], [o('wipeAccount', 'rejected'), s], [o('wipeAccount'), { refused: [] }]] as [Order, typeof s][]) expect(C.startRefused(x, y)).toBeNull();
+    const html = draw(createElement(Orders, { s: { ...state({}, [{ ...o('wipeAccount'), args: { confirmName: 'Us', life: 'c1-0' } }]), refused: [{ id: 7, name: 'wipeAccount', reason: 'Too early' }] } as LiveState, v, cancel: async () => {}, onClose: () => {} }));
+    expect(html).toContain('It will be refused as things stand. Too early.'); expect(html).not.toMatch(/grant reserve|c1-0/);
   });
   it('says what a waiting close or wipe brings, once the view knows of it', () => {
     const s = E.newGame(1, { rivals: false }), lost = s.ledger.cash; E.post(s.ledger, { disposal: lost, cash: -lost }, s.cf, 'operating'); s.personal.cash = 0;
@@ -419,6 +437,8 @@ describe('the window', () => {
     const args: Record<string, Args> = { borrow: { amount: 1 }, repay: { amount: 1 }, repayTakeoverLoan: { amount: 1 }, repayAbsenceLoan: { amount: 1 }, issueBond: { face: 200_000_00, termTicks: 96, couponBp: 650, mode: 'all' }, withdrawOffer: { id: 1 }, callBond: { id: 1, credit: 5000_00 }, sellHeldBond: { id: 1, face: 1 }, setBondOrder: { order: null }, goPublic: { newShares: 1, founderShares: 0 }, followOn: { n: 1 }, sellFounderShares: { n: 1 }, buyback: { n: 1, premium: 0.2 }, payDividend: { amount: 1 }, inject: { amount: 1 }, payTaxes: { credit: 5000_00 }, enroll: { domain: 'MANUFACTURING_LOGISTICS', level: 1 }, resetCompany: { give: 0.5 }, buyShares: { key: QUIET, n: 1000 }, sellShares: { key: QUIET, n: 1000 }, buyBond: { id: 1, face: 1 }, sellBond: { id: 1, face: 1 } };
     for (const [name, a] of Object.entries(args)) { expect(ORDER_TYPES[name], name).toBeDefined(); expect(hasPhrase(name)).toBe(true); expect(orderText(name, a, v)).not.toMatch(/NaN|undefined|null/); }
     expect(orderText('setBondOrder', { order: { minCouponBp: 600, worstGrade: 3, limit: 500_000_00 } }, v)).toBe('Automatic bond buying: 6.0% or more, BBB or better, up to $500.0k in all');
+    for (const name of ['resetCompany', 'wipeAccount']) expect(orderText(name, { confirmName: 'Us', life: 'c12-3' }, v)).toBe(orderText(name, {}, v));
+    expect(resultText({ status: 'rejected', week: 3, reason: GONE } as Order)).toBe('Refused in week 3: This order was for another company, not the one you have now');
     expect(orderText('resetCompany', { give: 0.5 }, v)).toBe('Close the company and start a new one, giving up 50% of the cash'); expect(orderText('goPublic', { newShares: 2000, founderShares: 1000 }, v)).toBe('Go public: 2 new shares and 1 of your own');
   });
 });

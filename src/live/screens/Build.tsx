@@ -54,7 +54,7 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
           return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${r.lab ? 'research for our products' : productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) || r.lab ? '–' : supplyAbout(r.room, r.rough)}</span>, tone: isStore(r.recipe) || r.lab ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, r.lab || isLab(r.recipe) ? { text: money(r.lab?.cost ?? null), sub: 'cost/wk' } : { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
         })}</Fragment>)}
       </Table></div>
-      {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. A lab sells nothing, so its weekly cost stands in place of a return. ${tap} one to see what it takes.`}</p>}
+      {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${rows.some((r) => isStore(r.recipe)) ? 'A store makes nothing of its own, so it has no supply figure. ' : ''}${rows.some((r) => r.lab) ? 'A lab sells nothing, so its weekly cost stands in place of a return. ' : ''}${tap} one to see what it takes.`}</p>}
       {sel && <BuildWindow key={sel} v={v} recipe={sel} city={cityFor(sel)} plot={from ?? null} onClose={() => setSel(null)} done={done} />}
     </>
   );

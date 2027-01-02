@@ -112,8 +112,12 @@ export const MKTS: HelpPage[] = [
     key: 'mkts/FREIGHT', title: 'MKTS · FREIGHT',
     intro: 'How goods travel between cities, what that costs, and how a company can earn from carrying them. You need nothing here for your own goods to arrive.',
     steps: [
-      { id: 'figures', title: 'Last week', at: ['.kpis'],
+      { id: 'figures', title: 'Last week', at: ['.kpis'], only: 'sandbox',
         what: 'What everybody together paid for freight last week, and how that was shared out: trucks of companies, the public carrier, ships and planes, and the fees for loading at ports and airfields.',
+        missing: 'The first week has not passed yet. Afterwards this shows what everybody paid for freight, and who earned it.',
+        why: 'There is nothing to tap. It shows how big the freight business is, and how much of it companies already have.' },
+      { id: 'figures-live', title: 'Last week', at: ['.kpis'], only: 'live',
+        what: 'What everybody together paid for freight last week, and how that was shared out: trucks of companies, the public carrier, ships and planes, and the fees for loading at ports and airfields. Where too few companies were paid for a part, one of them private, it is only about right or says little.',
         missing: 'The first week has not passed yet. Afterwards this shows what everybody paid for freight, and who earned it.',
         why: 'There is nothing to tap. It shows how big the freight business is, and how much of it companies already have.' },
       { id: 'how', title: 'How freight works', at: ['.body > .sec ~ p.pad'],

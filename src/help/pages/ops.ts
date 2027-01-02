@@ -90,7 +90,7 @@ export const OPS: HelpPage[] = [
         what: 'Whether the product is scarce. Short means people want more of it than all makers together can make, and over means the opposite.',
         why: 'There is nothing to tap. What is short tends to sell easier and at better prices than what is over.' },
       { id: 'supply-live', title: 'Supply', at: ['.body .tw thead th:nth-child(2)'], only: 'live',
-        what: 'Whether the product is scarce. Short means people want more of it than all makers together can make, and over means the opposite. Where the only other maker is a private company, the figure is only about right, or just says enough made.',
+        what: 'Whether the product is scarce. Short means people want more of it than all makers together can make, and over means the opposite. Where the only other maker or user is a private company, the figure is only about right, or it says enough made or not known. A store makes nothing of its own, so it shows a dash.',
         why: 'There is nothing to tap. What is short tends to sell easier and at better prices than what is over.' },
       { id: 'capex', title: 'Capex', at: ['.body .tw thead th:nth-child(3)'],
         what: 'Short for capital expenditure: what the building, its land and its machines cost you once, before it earns anything.',

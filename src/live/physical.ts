@@ -5,7 +5,7 @@
 import { addedShare, buildingName, climateName, districtName, isLab, laborTier, productName, productOf, rules, unitOf, upgradeName, upgradeOf } from './catalog.ts';
 import { GAP, list, moneyRows, of, row, you } from './consequences.ts';
 import type { Item } from './consequences.ts';
-import { area, clean, count, many, money, one, pct, price, qty, usd } from './format.ts';
+import { area, clean, count, many, money, one, pct, price, qty, realTime, usd } from './format.ts';
 import type { Figures } from './preview.ts';
 import { added } from '../research/parts.tsx';
 import type { OrderEffect, PlayerView } from './types.ts';
@@ -34,7 +34,7 @@ const emptyRow = (left?: number | null): Item | null => { const R = rules()?.lan
 // --- a new building -------------------------------------------------------------------------
 export const supplyText = (room: number | null): string => (room === null ? GAP : room > 0.005 ? `${pct(room, 0)} short` : room < -0.005 ? `${pct(-room, 0)} over` : 'in balance');
 /** The same where the server gives only quarters, as one private company makes all or most of it. */
-export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough || room === null ? supplyText(room) : room > 0.005 ? `~${pct(room, 0)} short` : room < -0.005 ? `~${pct(-room, 0)} over` : 'enough made');
+export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough ? supplyText(room) : room === null ? 'not known' : room > 0.005 ? `~${pct(room, 0)} short` : room < -0.005 ? `~${pct(-room, 0)} over` : 'enough made');
 /** What can be made, and about what where it is in quarters. */
 export const madeText = (x: { capacity: number | null; rough?: boolean } | null | undefined): string => (!x?.rough ? qty(x?.capacity ?? null) : x.capacity === null ? 'some' : x.capacity === 0 ? 'little' : `~${qty(x.capacity)}`);
 /** Why what is made is not exact. */
@@ -297,10 +297,10 @@ export function wipeSteps(p: Figures<'wipe'> | null): [head: string, note: strin
     ['The company is wound up', `${of(p, (x) => x.buildings, (n) => many(n, 'building'))} sold; lenders are paid first, then shareholders`],
     ['Your own money is erased', `personal cash ${of(p, (x) => x.cash, usd)} and investments ${of(p, (x) => x.investments, usd)}`],
     ['Your record is erased', `skills, ${study ? 'courses, ' : ''}experience and past results${p?.resets ? `, ${p.resets} closed compan${p.resets === 1 ? 'y' : 'ies'}` : ''}`],
-    ['You start as a new founder', `${of(p, (x) => x.start.company, usd)} in the company, ${of(p, (x) => x.start.personal, usd)} of your own and a new welcome boost of ${of(p, (x) => x.start.welcome, (n) => many(n, 'week'))}`],
+    [`You start as a new founder${(p?.short ?? 0) > 0 ? ', once it is possible' : ''}`, `${of(p, (x) => x.start.company, usd)} in the company, ${of(p, (x) => x.start.personal, usd)} of your own and a new welcome boost of ${of(p, (x) => x.start.welcome, (n) => many(n, 'week'))}`],
   ];
 }
-/** How often this may be done. Nothing until the preview is here. */
-export const wipeLimit = (p: Figures<'wipe'> | null, waits = false): string => p === null ? '' : `Allowed only once in ${of(p, (x) => x.weeksBetweenWipes, (n) => many(n, 'week'))}.${!waits && (p.wait ?? 0) > 0 ? ` It can be done again in ${many(p.wait!, 'week')}.` : ''}`;
+/** How often this may be done, in real time as in the sandbox. Nothing until the preview is here. */
+export const wipeLimit = (p: Figures<'wipe'> | null): string => p === null ? '' : `Allowed only once in ${of(p, (x) => x.weeksBetweenWipes, realTime)}.`;
 /** Why the button is off, known without asking: the name has to be typed letter for letter. */
 export const wipeMissing = (p: Figures<'wipe'> | null, typed: string): string | null => (p === null || p.refusal !== null || typed === p.company ? null : typed === '' ? 'Type the name of your company to confirm.' : 'That is not the name of your company.');

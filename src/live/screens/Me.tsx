@@ -2,13 +2,14 @@
 import { useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { briefName, fewShares, gradeTone, many, manyShares, money, one, partText, pct, price, rate, shares, short, timeLeft, usd } from '../format.ts';
-import { SPANS, SPAN_SHORT, bonus, closingLines, courseLines, startText } from '../consequences.ts';
+import { SPANS, SPAN_SHORT, bonus, closingLines, courseLines, lifeFor, startRefused, startText } from '../consequences.ts';
 import { effect, preview } from '../preview.ts';
-import type { Side } from '../preview.ts';
+import type { Figures, Side } from '../preview.ts';
 import type { PlayerView } from '../types.ts';
 import { Chev, Choice, Dock, ExecRead, Ln, Note, Row, Screen, Strip, SubNav, Table, TightSec, To, useKept } from '../ui.tsx';
 import type { Cell } from '../ui.tsx';
 import { Acting, ActionWindow, Items, Stepper, following, useAsk } from '../window.tsx';
+import type { Asked } from '../window.tsx';
 import type { OpenCompany as OpenFrom } from './Company.tsx';
 import { DepositWindow, DividendWindow, SellSharesWindow } from './moneyWindows.tsx';
 import { BondOrder, ShareOrder } from './tradeWindows.tsx';
@@ -246,10 +247,10 @@ const EVEN: Weights = { workforce: 1, footprint: 1, vertical: 1 };
 function Reset({ v }: { v: PlayerView }) {
   const [give, setGive] = useState(0), [w, setW] = useState(EVEN), [asking, setAsking] = useState(false), parts = w.workforce + w.footprint + w.vertical, usual = give === 0 && w.workforce === w.footprint && w.footprint === w.vertical;
   // The view has the figures of the plan that gives up nothing and is even. Any other is asked for, and so is every one before the last check.
-  const plan = { give: give / 100, weights: w }, p = useAsk(!usual || asking ? preview('reset', plan) : null), r = p.figures ?? v.me.founder.closing, dim = (!usual || asking) && !p.current ? 'dim' : undefined, heldAt = v.me.founder.skills.heldAt;
+  const plan = { give: give / 100, weights: w }, p = useAsk(!usual || asking ? preview('reset', plan) : null), r = p.figures ?? v.me.founder.closing, dim = (!usual || asking) && !p.current ? 'dim' : undefined;
   const minus = (c: number): Cell => (c > 0 ? { text: usd(-c), tone: 'bad' } : { text: '$0' }), gated = r.weeksNeeded > 0, ready = r.weeksShort === 0;
   // With a close or a wipe already ordered, the view is of the company that comes after it.
-  const s = useContext(Acting)?.s, ordered = s?.orders.find((o) => startText(o, s, v) !== null);
+  const s = useContext(Acting)?.s, ordered = s?.orders.find((o) => startText(o, s, v) !== null), refused = s?.orders.flatMap((o) => startRefused(o, s) ?? []) ?? [];
   return (<>
     <Screen strip={<Strip cells={[
       gated ? [`Held ${pct(v.me.founder.skills.heldAt, 0)}`, `${r.weeksAtCap} of ${r.weeksNeeded}`, ready ? 'bonus is open' : `${r.weeksShort} wk short`, ready ? 'good' : 'amber'] : ['Exit tax', money(r.tax), `$${short(r.taxFree)} free`],
@@ -265,6 +266,7 @@ function Reset({ v }: { v: PlayerView }) {
       </aside>
     }>
       {s && ordered && <div style={{ padding: '8px 12px 0' }}><Note head={`${ordered.name === 'resetCompany' ? 'Your company closes' : 'You start over completely'} when week ${ordered.week} is resolved.`}>{startText(ordered, s, v)} The figures below are already those of the company that comes next. Until orders close you can take it back under Orders.</Note></div>}
+      {refused.map((no) => <div key={no.head} style={{ padding: '8px 12px 0' }}><Note bad head={no.head}>{no.reason} {ordered ? 'You can take that order back under Orders.' : 'Your company then goes on as it is. You can take the order back under Orders.'}</Note></div>)}
       <TightSec title="If you closed today" right="whole dollars" />
       <div className={dim}><Table low cols={[['Line', 44], ['Basis', 28], ['Amount', 28]]}>
         <Row head="Buildings and land" cells={[{ text: 'at market', tone: 'muted' }, usd(r.assets)]} />
@@ -289,8 +291,14 @@ function Reset({ v }: { v: PlayerView }) {
       <div className="pad lbl" style={{ padding: '8px 12px 4px' }}>After</div>
       <div style={{ padding: '0 12px 8px', borderTop: '1px solid var(--line)' }}><Ln label="You keep">skills, courses, own money</Ln><Ln kind="s" label="and your investments">{usd(r.investments)}</Ln><Ln label="New company starts with">{usd(r.nextInjection)} of your cash</Ln><Ln kind="s" label="and a government grant">{usd(r.grant)}</Ln><Ln kind="s" label="Your own cash after that">{usd(r.ownCashAfter)}</Ln></div>
     </Screen>
-    {asking && <ActionWindow title={`Close ${briefName(v.me.company.name)}?`} cue="a last check" onClose={() => setAsking(false)} done={() => { setGive(0); setW(EVEN); }} danger answer={p} label="CLOSE THE COMPANY" order={{ name: 'resetCompany', args: plan }}>
-      <Items items={closingLines(r, v.me.company.name, give, heldAt)} dim={!p.current} />
-    </ActionWindow>}
+    {asking && <CloseWindow v={v} plan={plan} p={p} onClose={() => setAsking(false)} done={() => { setGive(0); setW(EVEN); }} />}
   </>);
+}
+/** The last check before the company is closed. The order names the company whose figures it shows. */
+export function CloseWindow({ v, plan, p, onClose, done }: { v: PlayerView; plan: { give: number; weights: Weights }; p: Asked<Figures<'reset'>>; onClose: () => void; done: () => void }) {
+  return (
+    <ActionWindow title={`Close ${briefName(v.me.company.name)}?`} cue="a last check" onClose={onClose} done={done} danger answer={p} label="CLOSE THE COMPANY" order={{ name: 'resetCompany', args: { ...plan, life: lifeFor(p.figures, v) } }}>
+      <Items items={closingLines(p.figures ?? v.me.founder.closing, v.me.company.name, Math.round(plan.give * 100), v.me.founder.skills.heldAt)} dim={!p.current} />
+    </ActionWindow>
+  );
 }

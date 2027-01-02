@@ -3,6 +3,7 @@
  * the server gave, and "–" stands for one that it has not given or does not give. No React here, so that each list can be tested against the real preview.
  */
 import { gradeAt, rules } from './catalog.ts';
+import { sentence } from './client.ts';
 import { YEAR_WEEKS, briefName, fewShares, fine, gradeTone, many, manyShares, money, monthYear, one, partText, pct, price, rate, realTime, shares, short, timeLeft, usd } from './format.ts';
 import type { Figures, Side } from './preview.ts';
 import type { LiveState } from './store.ts';
@@ -241,15 +242,30 @@ export function courseLines(p: Figures<'course'> | null, money: OrderEffect | nu
 }
 type Closing = PlayerView['me']['founder']['closing'];
 type Reserve = Closing['reserve'];
-/** What a new start leaves in the grant reserve, and when that is full again. */
-export const reserveLines = (r: Reserve): Item[] => list(
-  row('Left in your grant reserve', usd(r.after)), r.fullInAfter > 0 ? row('full again in', realTime(r.fullInAfter), { kind: 's' }) : row('the reserve is then', 'full', { kind: 's' }),
+/** What a new start leaves in the grant reserve, and when that is full again. `later`: the start is not today. */
+export const reserveLines = (r: Reserve, later = false): Item[] => list(
+  row('Left in your grant reserve', usd(r.after)), r.fullInAfter > 0 ? row(later ? 'full again, from that day, in' : 'full again in', realTime(r.fullInAfter), { kind: 's' }) : row('the reserve is then', 'full', { kind: 's' }),
 );
 /** When the grant takes all there is before the reserve has filled up. How much more waiting would bring is not known: what a founder lacks by then is not either. */
 const notFull = (r: Reserve): Item | false => r.fullIn > 0 && r.after === 0 && { say: `Your grant reserve is not full yet, so the grant is all that is in it. If you wait, it is full in ${realTime(r.fullIn)}.`, tone: 'amber' };
+/** Something is in the way of a wipe: the full start is not covered, or the last wipe was too short a time ago. Not `refusal`, which also comes when one waits already. */
+export const wipeBlocked = (p: Figures<'wipe'> | null): boolean => p !== null && ((p.short ?? 0) > 0 || (p.wait ?? 0) > 0);
+/**
+ * While the start is short of money, the preview has the grant and the reserve as they will be on the day it becomes possible. While only the time since the last wipe is in the way, they are
+ * today's. With both in the way only the server's sentence tells which takes longer, so the line on the day then holds for either.
+ */
 export function wipeLines(p: Figures<'wipe'> | null): Item[] {
-  return list(row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)), row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? [...reserveLines(p.reserve), notFull(p.reserve)] : []));
+  const lacks = (p?.short ?? 0) > 0, blocked = wipeBlocked(p), when = blocked ? `in ${realTime(p!.wait ?? 0)}, ${monthYear(p!.possibleTick)}` : '';
+  return list(
+    blocked && { note: lacks ? 'Not possible yet: it always gives the full start.' : 'Not possible yet: the last time was not long enough ago.', text: lacks ? 'What you give up and your grant reserve do not cover that today. The reserve fills up by itself.' : 'What you give up and your grant reserve would cover the new start today.', bad: true },
+    lacks && row('Missing today', usd(p!.short), { kind: 'b', tone: 'amber' }), blocked && row(lacks ? 'It becomes possible' : 'It can be done again', when, { kind: 'b' }),
+    row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)),
+    blocked && { head: lacks ? 'On that day, not today' : 'If it were possible today' },
+    row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? reserveLines(p.reserve, lacks) : []), lacks && you('This is if your own money stays as it is now.'),
+  );
 }
+/** Which company a close or a wipe is for: the one whose figures the window shows, or else the one on the page. The server refuses the order for any other. */
+export const lifeFor = (figures: { life?: string } | null, v: PlayerView | null | undefined): string | undefined => figures?.life ?? v?.me.company.life;
 const STARTS = ['resetCompany', 'wipeAccount'];
 /**
  * For a waiting order that starts over: the grant it brings and what stays in the reserve. The view has waiting orders carried out, so `closing` there is
@@ -259,6 +275,11 @@ export function startText(o: Order, s: Pick<LiveState, 'fresh' | 'refused' | 'or
   const starts = s.orders.filter((x) => x.status === 'queued' && STARTS.includes(x.name) && !s.refused.some((r) => r.id === x.id)), { closing: { reserve: r }, wealth } = v.me.founder;
   if (!s.fresh || starts.at(-1)?.id !== o.id) return null;
   return `${o.name === 'resetCompany' ? `Government grant for the new company: ${usd(wealth.grantOwed)}. ` : ''}Left in your grant reserve: ${usd(r.now)}, ${r.fullIn > 0 ? `full again in ${realTime(r.fullIn)}` : 'so it is full'}.`;
+}
+/** For a waiting order that starts over and would be refused as things stand: why, as a sentence. Null for any other. */
+export function startRefused(o: Order, s: Pick<LiveState, 'refused'>): { head: string; reason: string } | null {
+  const no = o.status === 'queued' && STARTS.includes(o.name) ? s.refused.find((r) => r.id === o.id) : undefined;
+  return no ? { head: `${o.name === 'resetCompany' ? 'The order to close the company' : 'The order to start over completely'} will be refused as things stand.`, reason: sentence(no.reason) } : null;
 }
 export const SPANS = ['workforce', 'footprint', 'vertical'] as const;
 export const SPAN_SHORT = { workforce: 'Workforce', footprint: 'Footprint', vertical: 'Vertical' };

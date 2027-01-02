@@ -292,14 +292,14 @@ export const K = {
   cuSiteRepeat: 0.5,
   cuPerFte: 3,
   /**
-   * Running several things weighs by the levels of src/data/shells.ts, more at each level: a further product adds up slowly, a further
+   * Running several things weighs by the groups of src/data/shells.ts (`rangeLoad`, src/engine/company.ts): a further product adds up slowly, a further
    * specialization counts, and a further building type counts a lot.
    */
-  /** Each further product inside a specialization the company already runs: its products less its specializations. */
+  /** Each further product in a specialization and building type the company already runs. */
   cuPerExtraProduct: 0.75,
-  /** Each further specialization inside a building type the company already runs: its specializations less its building types. */
+  /** Each further specialization in a building type the company already runs, and each further building type in a specialization it already runs. Also each product made from another one of the same specialization and building type. */
   cuPerExtraSpecialization: 3,
-  /** Each building type after the first. A type that works at two production steps (parts and the goods made of them) counts once for each. */
+  /** Each building type after the first that shares no specialization with the rest. A type that works at two production steps (parts and the goods made of them) counts once for each. */
   cuPerExtraBuildingType: 8,
   /** Each production step after the second costs this much more than the step before it, so a whole chain weighs far more than its parts. */
   cuFurtherStepRise: 4,

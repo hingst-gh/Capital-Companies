@@ -55,6 +55,19 @@ export function ProductList({ type, now, groups, pick }: { /** The building type
   );
 }
 
+/**
+ * On the build window: the specialization of what the new building would make, what else belongs to it, and which of that the company makes.
+ * Nothing for a product that stands alone, or while the tree has not come.
+ */
+export function SpecializationNote({ product, makes, tree }: { product: string; /** What the company's buildings make. */ makes: readonly string[]; tree: readonly TypeEntry[] }) {
+  const all = tree.flatMap((t) => t.specializations), own = all.find((x) => x.products.some((p) => p.product === product));
+  const kin = own ? all.filter((x) => x.specialization === own.specialization).flatMap((x) => x.products).filter((p) => p.product !== product) : [];
+  if (!own || !kin.length) return null;
+  const ours = makes.includes(product) ? [] : kin.filter((p) => makes.includes(p.product)).map((p) => p.name);
+  return <p className="sub" data-help="build-specialization" style={{ margin: '0 0 8px' }}>Specialization: <b>{own.name}</b>, with {listed(kin.map((p) => p.name))}.{ours.length > 0 && ` We already make ${listed(ours)}, so this is less of a load to run than a product of another specialization in a new type of building.`}</p>;
+}
+const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
 // --- the second step ------------------------------------------------------------------------
 type CardLine = [label: string, value: string, note?: string];
 function Card({ title, lines, on, tap }: { title: string; lines: CardLine[]; on: boolean; tap?: () => void }) {
@@ -115,7 +128,7 @@ export const RetoolOff = ({ to, left }: { to: string; left: number }) => <p clas
 
 // --- the build list ---------------------------------------------------------------------------
 /** A building type and the products made in it. */
-export interface TypeEntry { type: string; name: string; specializations: readonly { products: readonly { product: string }[] }[] }
+export interface TypeEntry { type: string; name: string; specializations: readonly { specialization: string; name: string; products: readonly { product: string; name: string }[] }[] }
 /**
  * The rows of a list by building type. Inside a type they keep the order they came in, and a type stands where its first row did, so a list that puts
  * the best return first still does. Products the tree does not know, or all of them while it has not come, stand without a heading.

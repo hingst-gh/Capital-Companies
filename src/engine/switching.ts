@@ -1,7 +1,7 @@
 /**
- * Changing what a standing building makes. Three levels decide what it costs (src/data/shells.ts): inside its specialization nothing, to
- * another specialization of its building type a tooling charge ('pay') or a closure with the crew on full pay ('close'), and to another
- * building type it cannot change at all. Only people do this: computer-run companies sell and build.
+ * Changing what a standing building makes. Two things decide what it costs (src/data/shells.ts): inside its building type and its specialization
+ * nothing, to another specialization of its building type a tooling charge ('pay') or a closure with the crew on full pay ('close'), and to
+ * another building type it cannot change at all, not even inside its specialization. Only people do this: computer-run companies sell and build.
  *
  * `switchPreview` and `switchOptions` only read: the world they are given may be frozen.
  */
@@ -13,7 +13,7 @@ import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
-import { BUILDING_TYPE_IDS, SPECIALIZATIONS, buildingTypeName, buildingTypeOf, specializationOf } from '../data/shells.ts';
+import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf } from '../data/shells.ts';
 import type { SpecializationId } from '../data/shells.ts';
 import { automationOf, capacityOf, complexity, countOf, estimate, featureFits, featureLive, levelScale, machineCount, machineRoom, machineSetPrice, normalMachines, poolMachines, qualityWeightsOf, shellCost, unitsPerMachine, usesComputers, usesMachines, weeklyWages } from './company.ts';
 import type { Estimate } from './company.ts';
@@ -193,12 +193,16 @@ export function switchOptions(s: GameState, id: number): SwitchGroup[] {
   }
   return groups.sort((a, b) => Number(b.current) - Number(a.current));
 }
-/** The catalog by building type, specialization and product, with the names to show. */
+/** The catalog by building type, specialization and product, with the names to show. A specialization that spans building types stands under each of them, with the products made there. */
 export function productTree() {
-  const at = new Map<SpecializationId, { product: ProductId; name: string }[]>();
-  for (const id of Object.keys(RECIPES) as ProductId[]) { const spec = specializationOf(id).id; at.set(spec, [...(at.get(spec) ?? []), { product: id, name: RECIPES[id].name }]); }
-  return BUILDING_TYPE_IDS.map((type) => ({ type, name: buildingTypeName(type),
-    specializations: Object.values(SPECIALIZATIONS).filter((x) => x.type === type && at.has(x.id)).map((x) => ({ specialization: x.id, name: x.name, products: at.get(x.id)! })) }));
+  const tree = BUILDING_TYPE_IDS.map((type) => ({ type, name: buildingTypeName(type), specializations: [] as { specialization: SpecializationId; name: string; products: { product: ProductId; name: string }[] }[] }));
+  for (const id of Object.keys(RECIPES) as ProductId[]) {
+    const { specializations } = tree.find((t) => t.type === buildingTypeOf(id))!, spec = specializationOf(id);
+    let at = specializations.find((x) => x.specialization === spec.id);
+    if (!at) specializations.push(at = { specialization: spec.id, name: spec.name, products: [] });
+    at.products.push({ product: id, name: RECIPES[id].name });
+  }
+  return tree;
 }
 
 /** No software is rented for a closed building, so none of it stands in for its crew. */

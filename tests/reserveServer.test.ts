@@ -157,19 +157,17 @@ describe('the grant reserve on the server', () => {
     await holds(ann, 6);
   });
 
-  it('stays with the account in a new world, and fills up by the new clock', async () => {
+  it('is full for everybody in a new world, also for who was sent away before', async () => {
     const ann = await player('Ann'), dan = await player('Dan');
     await restart(ann); await restart(dan);
     await op({ do: 'reset players' });
-    await rejoinWorld(ann);
-    await week(4); // Dan stays away
+    await rejoinWorld(ann); // Dan stays away
+    await week(2);
+    expect(await reserve(ann)).toBeLessThan(FULL);
     await op({ do: 'reset world', seed: 3 });
-    for (const as of [ann, dan]) expect(await row(as)).toMatchObject({ founder_id: null, grant_reserve: { tick: 0 } });
-    expect([(await row(ann)).grant_reserve.missing, (await row(dan)).grant_reserve.missing]).toEqual([FULL - back(6), FULL - back(5)]);
-    await rejoinWorld(ann);
-    expect(await reserve(ann)).toBe(back(6));
-    await week(6);
-    expect(await reserve(ann)).toBe(back(12));
+    for (const as of [ann, dan]) { expect(await row(as)).toMatchObject({ founder_id: null, grant_reserve: null }); const r = await ask('POST', '/join', as, { name: as === ann ? 'Ann' : 'Dan' }); expect(r.status).toBe(200); }
+    expect(await restart(ann)).toBe(FULL);
+    expect([await reserve(ann), await reserve(dan)]).toEqual([back(1), FULL]);
   });
 
   it('goes back with a copy that gives the companies back, and stays as it is with one that does not', async () => {

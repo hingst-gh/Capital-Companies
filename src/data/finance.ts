@@ -247,6 +247,13 @@ export const F = {
   /** New shares in one owner refinancing or injection, at most this many times the shares there are. */
   rescueDilution: 9,
 
+  /**
+   * When a takeover comes with a warning. It never stops one: see plan, section 19. `horizonWeeks`: how far ahead the cash is counted, the life
+   * of the takeover loan. `bondWeeks`: bonds that fall due within this time and are not covered count. `noShares`: from this rating down investors
+   * buy no new shares, and at CCC no bonds either. `load`: part of the Complexity cap above which people get less done.
+   */
+  takeoverWarning: { horizonWeeks: 240, bondWeeks: 48, noShares: 5 as Grade, load: 1 },
+
   // --- shares of computer-run companies -----------------------------------------------------
   rivalDividends: true,
   /** Cash they keep: weeks of costs, and this many times the cost of their pending growth steps (they spend at most half their cash on one). */

@@ -1000,3 +1000,40 @@ Drenin (2027-01-01): "hiding your books and assets are the best feature of being
 - The bond window of a private company says what an offer shows to others (`BondIssuePreview.shows`).
 
 `tests/privateBooks.test.ts` changes a private company's cash and debt and checks that everything the other players are sent, and the answers to what they can ask, stay the same to the byte.
+
+## 19. A warning before a takeover that can sink the buyer
+
+Drenin (2027-01-02): "there should be a warning, but if it is hardcoded at that point with no doubt or a change in any market couldn't not sink the company, then it shouldn't be allowed. [...] if there is a chance the company could maneuver out of that debt then it should be allowed to do it with a warning".
+
+### 19.1 The warning
+
+`takeoverPreview` has a `warning` (`src/engine/takeoverWarning.ts`), null when there is nothing to say. It is raised for any of these, with limits in `F.takeoverWarning`:
+
+| Reason | When |
+|---|---|
+| `payments` | Interest and loan payments are more than what both companies earned, and cash and unused credit run out before the takeover loan would be repaid |
+| `bonds` | The weekly result is enough, but bonds fall due soon that cash, unused credit and profit do not cover |
+| `rating` | The rating afterwards shuts the company out of selling bonds and new shares, or, for a public company, new shares |
+| `load` | The Complexity load afterwards is above the cap |
+| `default` | The target is in default: its missed payments come with it |
+
+Profit is the last year of both, as the rating counts it (`yearEbit` after the merge), with write-offs added back because they take no cash. Loan payments are those of the first week. The cash is counted ahead at a steady rate; tax bills are left out. The text says that it assumes nothing changes.
+
+### 19.2 What the live app may say
+
+The exact figures after a deal give away the target's running books, which the server tells nobody. `publishedWarning` therefore uses the buyer's own books and, of the target, only its last published close, its rating and its bonds on the board. Debt, payments, profit and rating are then estimates, and the load is not told: that reason appears only when the buyer is above the cap already.
+
+### 19.3 Why nothing is refused
+
+A block needs a deal after which the company fails whatever its founder does. There is none:
+
+- A company is wound up only for bond money it did not pay or an overdraft that stays too large (`defaultCheck`). A low rating, a high load, or owing more than it owns ends nothing. The takeover loan is never called in early.
+- The fastest case is a target whose missed bond payment comes with it. The buyer is in default after one tick and is wound up only after the whole notice, and its founder can act before every one of those ticks.
+- In that time there is no most that it can raise. Another player may pay any price for a plot of its land. Its founder can sell securities and put money in, also in default. It can sell buildings and stock and cut costs, and its markets may turn.
+
+The size of a rescue has no limit, so no debt is certain to be too large. `tests/takeoverWarning.test.ts` plays the fastest case both ways.
+
+### 19.4 Ways past half
+
+Only `buyShares` can set off a takeover. It trades at once; there is no standing or queued order for shares, and the queue does not accept it. An order split over several purchases meets the warning at the one that passes half, as each has its own preview. Without `confirmTakeover` that one is refused, and the message sends the player to the figures. The switched-off computer bids (`sellToBidder`) have no player to warn.
+

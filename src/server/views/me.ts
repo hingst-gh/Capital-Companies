@@ -233,6 +233,15 @@ function buyingView(c: GameState) {
   });
 }
 
+/**
+ * Our own research, by product, for what we make or have researched, and the part it is of the product's quality (`weight`). A product is there only while
+ * research counts for it, which our own goods show anyway. It tells nothing of other companies: not their levels, nor who is ahead, nor how far.
+ */
+function researchView(c: GameState): Partial<Record<string, { quality: number | null; weight: number | null }>> {
+  const ids = [...new Set([...c.facilities.map((f) => f.recipe), ...Object.keys(c.research ?? {}) as ProductId[]])].filter((id) => E.researchShare(c, id) > 0);
+  return Object.fromEntries(ids.map((id) => [id, { quality: num(E.researchQuality(c, id)), weight: num(E.researchShare(c, id)) }]));
+}
+
 /** A week that lies ahead if nobody touches the target again. Quantities in milli-units, money in cents. */
 export const stockWeekView = (w: E.StockWeek) => ({ ...pick(w, 'week', 'stock', 'forecast', 'missed', 'missedValue', 'tied'), cover: w.cover === null ? null : shown(w.cover, 1) });
 /**
@@ -468,7 +477,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     usedMachines: E.usedOffers(c).map(usedView),
     products: productsView(c, months),
-    buying: buyingView(c),
+    buying: buyingView(c), research: researchView(c),
     stock: stockView(c),
     land: landView(c, asPublished),
     freight: freightView(c),

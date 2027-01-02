@@ -43,6 +43,7 @@ import type { Funds, Paying } from './paying.ts';
 import type { SurveyQuote } from './survey.ts';
 import { repayTakeoverLoan } from './takeover.ts';
 import type { TakeoverPath } from './takeover.ts';
+import type { TakeoverWarning } from './takeoverWarning.ts';
 import { TERMINAL_NAME } from './terminals.ts';
 import { companiesOf, copyCapital, copyOf, nameOfId, overParts, replaceCompanies, worldOf } from './realm.ts';
 
@@ -329,6 +330,8 @@ export interface TakeoverTerms extends Funds {
   gradeBefore: string; gradeAfter: string; debtAfter: number;
   /** The founder's part of their own company. */
   ownPartBefore: number; ownPartAfter: number;
+  /** Why the company may not be able to carry the deal, or null. It stops nothing. It reads the other company's running books, so the server sends `publishedWarning` instead. */
+  warning: TakeoverWarning | null;
 }
 export interface ShareOrderPreview {
   key: string; name: string; side: 'buy' | 'sell'; shares: number;
@@ -379,7 +382,7 @@ export function shareOrderPreview(s: GameState, companyId: string, shares: numbe
     newForYou: d.newShares.founder, newForOthers: d.newShares.pool + d.newShares.personal + d.newShares.others + (d.newShares.gov ?? 0), counted: plan.counted, entryTax: plan.entryTax, total: plan.total, fromCash: d.cash, fromCredit: d.credit, loan: d.loan, loanRate: d.rate, loanWeeks: F.acquisitionTicks, loanWeekly: d.weekly,
     buildings: plan.buildings, cashGained: d.cashGained, debtsAssumed: d.assumed,
     loadBefore: plan.loadBefore, loadAfter: plan.loadAfter, workBefore: laborValueAt(plan.loadBefore), workAfter: plan.workAfter, overheadAfter: plan.overheadAfter,
-    gradeBefore: GRADE_NAMES[plan.gradeBefore], gradeAfter: GRADE_NAMES[plan.gradeAfter], debtAfter: plan.debtAfter, ownPartBefore: ownStake(s).part, ownPartAfter: plan.ownAfter,
+    gradeBefore: GRADE_NAMES[plan.gradeBefore], gradeAfter: GRADE_NAMES[plan.gradeAfter], debtAfter: plan.debtAfter, ownPartBefore: ownStake(s).part, ownPartAfter: plan.ownAfter, warning: plan.warning,
   };
   return out;
 }

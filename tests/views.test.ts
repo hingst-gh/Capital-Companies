@@ -48,7 +48,7 @@ function plant(o: unknown, keep: (path: string) => boolean, done: Planted, path 
 /** What all companies share. The compiler asks for every field of `World`. */
 const SHARED: Record<keyof E.World, true> = {
   schema: true, nextCompanyId: true, nextFounderId: true, nextLandOfferId: true, gone: true, tick: true, cities: true, econ: true, gov: true, market: true, capital: true, haul: true, shelf: true, adLift: true, wanted: true, offered: true, realmNeeds: true,
-  realmMakers: true, realmSites: true, firstSale: true, orphaned: true, trades: true, deals: true, otherJobs: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
+  realmMakers: true, realmSites: true, researched: true, firstSale: true, orphaned: true, trades: true, deals: true, otherJobs: true, basketGap: true, popBase: true, popExtra: true, standIns: true,
   owners: true, ground: true, listed: true, nextListedId: true, usualIdle: true, monthTraded: true,
 };
 /**
@@ -528,7 +528,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying stock land freight funding founder'],
+      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research stock land freight funding founder'],
       [v.me.company, 'id name rating load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],

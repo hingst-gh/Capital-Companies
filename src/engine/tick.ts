@@ -55,6 +55,7 @@ import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, world
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
+import { withResearch } from './research.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
@@ -779,8 +780,8 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
-  out.quality = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
-    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem);
+  out.quality = withResearch(s, f.recipe, 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
+    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem));
   if (carried) {
     out.cost += carried.cost;
     out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
@@ -1815,8 +1816,8 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       const part = total > 0 ? capacityOf(f, tick) / total : 0;
       f.lastUtil = total > 0 ? used / total : 0;
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
-      const q = 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
-        + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site);
+      const q = withResearch(c, store, 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
+        + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site));
       f.lastQuality = c.ai ? Math.max(0, q - rivalQualityGap(store)) : q;
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);

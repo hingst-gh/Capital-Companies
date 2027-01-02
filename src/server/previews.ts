@@ -21,6 +21,8 @@ import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick, shown } from './views/plain.ts';
 import { needsOf, quoteFor, supplyFor } from './views/room.ts';
+import { statementsShown } from './views/rules.ts';
+import { booksEnd } from './views/shares.ts';
 import { worded } from './words.ts';
 
 type Tenure = 'buy' | 'rent';
@@ -218,17 +220,23 @@ const listing = (c: GameState, plan: { newShares: number; founderShares: number 
 /**
  * An order for a public company's shares. Of a takeover it gives what the other holders get, in shares or in cash, and how the bill is paid. `stopped` says why an order ends at half. Left out is what would come
  * with the company (buildings, cash, debts) and the load, rating and debt afterwards, from which that can be worked out: it is from books that
- * are still running, and others only see closed ones.
+ * are still running, and others only see closed ones. The `warning` is worked out without them: of the other company it knows the closed books that everybody can read.
  */
 function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Paying = {}) {
   const target = E.companyById(E.worldOf(c), key);
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
+  const warning = t && E.publishedWarning(c, target, { cash: t.fromCash, credit: t.fromCredit, loan: t.loan, rate: t.loanRate }, statementsShown(E.isPublic(target)) ? booksEnd(target) : -1);
   return {
     ...pick(v, 'key', 'name', 'side', 'shares', 'trades', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
     stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'entryTax', 'ownShort', 'why'),
     takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'counted', 'entryTax', 'total', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    /** Why the company may not be able to carry the takeover, or null. It stops nothing. */
+    warning: warning && {
+      reasons: warning.reasons.map((r) => pick(r, 'id', 'text')), ...pick(warning, 'assumes', 'basis', 'interest', 'repayments', 'profit', 'funds', 'weeks'),
+      debt: pick(warning.debt, 'before', 'after', 'added'), rating: pick(warning.rating, 'before', 'after'), load: pick(warning.load, 'before', 'after'),
+    },
   };
 }
 /** How many shares an amount of money buys, or has to be sold for it. */

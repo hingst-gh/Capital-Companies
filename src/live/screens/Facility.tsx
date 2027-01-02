@@ -31,6 +31,8 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   const r = f.results.month, label = periodLabel(v, 'month'), m = f.machines, g = f.ground, name = productOf(f.recipe), out = goodsOf(v, f.recipe), notice = v.me.notices.find((n) => n.facilityId === f.id);
   const kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
   const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance];
+  // Only where research counts toward the product's quality now.
+  const research = v.me.research[f.recipe];
   // Closed while it changes over: what the closure holds still is off, and the page says why.
   const off = f.retool ? { to: productOf(f.retool.to), left: f.retool.left, level: f.retool.level === f.level ? undefined : f.retool.level } : null, shut = off !== null;
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
@@ -64,6 +66,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {m && <MachineRow v={v} f={f} m={m} open={() => setEdit('machines')} />}
         {computers && <Step v={v} of={SETTINGS.software(f.id)} name="Enterprise SaaS seats" show={(x) => `${x}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
         <Pick<Stance> v={v} idle={shut} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
+        {research && <Held name="Research" value={count(research.quality)} notes={[`our research on this product · ${pct(research.weight, 0)} of its quality`]} />}
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />

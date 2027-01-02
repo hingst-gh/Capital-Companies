@@ -33,6 +33,7 @@ import type { GameState } from './state.ts';
 import { ensureCapital } from './capital.ts';
 import { lanesOf } from './carriers.ts';
 import { recountLand } from './districts.ts';
+import { releaseResearch } from './research.ts';
 import { clearance, complexity, countOf, headcount, stockClearance } from './company.ts';
 import { terminalStaff, terminalsOf } from './routes.ts';
 import { exitTax, restartAllowance, takeEntryTax } from './founderTax.ts';
@@ -248,6 +249,7 @@ function emptyCompany(s: GameState): void {
   s.exceptions = []; s.monthSales = {}; s.monthBought = {};
   s.lastAdminRate = 0;
   s.frozen = false;
+  releaseResearch(s);
   delete s.ahead; delete s.creditWeek;
   // Purchases since the last tick stay on the week's list of sales, and still count toward what one company may take of a product.
   if (s.early) s.early = { flows: {}, revenue: 0, pretax: 0, soldLocal: {}, trades: s.early.trades, took: s.early.took };

@@ -208,6 +208,11 @@ export const K = {
   importQuality: 20,
   qualityPremiumBase: 0.15,
   qualityPremiumPrestige: 0.35,
+  /**
+   * The part of a product's quality that is research, once a company in the realm has researched it: from the simplest product to the most
+   * complex. The other parts shrink in proportion. `least`: a level below this share of the bar counts as none.
+   */
+  research: { weightMin: 0.05, weightMax: 0.30, least: 1e-6 },
 
   // --- market ----------------------------------------------------------------
   depthMultiple: 200,

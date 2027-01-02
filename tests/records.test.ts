@@ -142,7 +142,7 @@ describe('what the engine writes down', () => {
       const before = JSON.stringify(E.packState(w));
       for (const d of deals(w)) {
         seen.push(d);
-        if (d.kind === 'grant') continue;
+        if (d.kind === 'grant' || d.kind === 'wipe') continue;
         expect([w.tick - 1, w.tick]).toContain(d.tick);
         expect(d.units).toBeGreaterThan(0);
         for (const n of [d.price, d.market]) expect(Number.isSafeInteger(n) && n >= 0).toBe(true);

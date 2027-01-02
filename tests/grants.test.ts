@@ -163,17 +163,79 @@ describe('a wipe and the reserve', () => {
     expect(E.resetPreview(s).grant).toBe(0);
   });
 
-  it('starts with less when the reserve was drawn on, as the preview says, and books what it gave', () => {
+  const refused = (s: GameState): string | null => { const before = JSON.stringify(s), r = E.wipeAccount(s, { confirmName: E.companyNameOf(s) }); if (r !== null) expect(JSON.stringify(s)).toBe(before); return r; };
+  const WEEKS = (n: number): string => `${n} week${n === 1 ? '' : 's'}.`;
+
+  it('is refused until the reserve covers the whole start, and says when', () => {
     const s = broke();
     E.resetCompany(s);
     E.advance(s, 60); ruin(s);
-    const had = E.grantReserve(s), starts = s.gov!.wipeStarts ?? 0, p = wipe(s);
-    expect(had).toBe(FULL / 2);
-    expect(p).toMatchObject({ grant: had, start: { company: had, personal: 0 } });
-    expect([s.ledger.cash, s.personal.cash]).toEqual([had, 0]);
-    expect(s.gov!.wipeStarts).toBe(starts + had);
+    expect(E.grantReserve(s)).toBe(FULL / 2);
+    const p = E.wipePreview(s);
+    expect(p).toMatchObject({ refusal: 'Starting over completely needs the full $700,000 start. Your reserve covers it in 60 weeks.', wait: 60, possibleTick: 120, short: FULL / 2 });
+    // The figures are those of that week: the full start, all of it from the reserve.
+    expect(p).toMatchObject({ grant: FULL, start: { company: K.startingInjection, personal: FULL - K.startingInjection }, reserve: { now: FULL / 2, after: 0 } });
+    expect(refused(s)).toBe(p.refusal);
+    E.advance(s, 59); ruin(s);
+    expect(refused(s)).toBe(`Starting over completely needs the full $700,000 start. Your reserve covers it in ${WEEKS(1)}`);
+    E.advance(s, 1); ruin(s);
+    expect(E.wipePreview(s)).toMatchObject({ refusal: null, wait: 0, possibleTick: 120, short: 0 });
+    expect(refused(s)).toBeNull();
+    expect(s.ledger.cash + s.personal.cash).toBe(FULL);
     E.advance(s, 4);
     E.assertSound(s);
+  });
+
+  it('counts the money that is given up, and a grant that goes back', () => {
+    const s = broke();
+    E.resetCompany(s);
+    E.advance(s, 60); ruin(s);
+    s.personal.cash = FULL / 2 - 1;
+    expect(refused(s)).toBe('Starting over completely needs the full $700,000 start. The money you give up and your reserve cover it in 1 week.');
+    s.personal.cash = FULL / 2;
+    expect(E.wipePreview(s)).toMatchObject({ refusal: null, grant: FULL / 2 });
+    expect(refused(s)).toBeNull();
+    expect(s.ledger.cash + s.personal.cash).toBe(FULL);
+    // With the whole grant still in the company it goes back first, so closing and starting over the same day is fine.
+    const t = broke();
+    E.resetCompany(t);
+    expect(E.grantReserve(t)).toBe(0);
+    expect(refused(t)).toBeNull();
+    expect(t.ledger.cash + t.personal.cash).toBe(FULL);
+  });
+
+  it('tells the exact week whatever was drawn, given up and owed back', () => {
+    for (const [draws, own, held] of [[[0], 0, 0], [[0, 0], 1, 0], [[0, 33], 123_456_78, 0], [[0, 120, 240], 0, 0], [[0, 40, 80], 200_000_01, 50_000_00], [[7, 90, 91], 0, 300_000_00]] as const) {
+      const s = broke(); let t = 0;
+      for (const at of draws) { t = at; s.tick = at; E.drawGrant(s, FULL); }
+      s.tick = t + 3; s.personal.cash = own; s.founder!.run.grant = held || undefined;
+      if (held) E.post(s.ledger, { cash: held, paidIn: -held }, s.cf, 'financing');
+      const { wait, possibleTick, short } = E.wipePreview(s);
+      expect([short > 0, possibleTick]).toEqual([true, s.tick + wait]);
+      s.tick = possibleTick - 1; expect(E.wipePreview(s).wait).toBe(1);
+      s.tick = possibleTick; expect(E.wipePreview(s)).toMatchObject({ refusal: null, short: 0 });
+      expect(refused(s)).toBeNull();
+      expect(s.ledger.cash + s.personal.cash).toBe(FULL);
+    }
+  });
+
+  it('keeps the wait between two wipes beside it, and names the one that takes longer', () => {
+    const s = broke(); wipe(s); ruin(s);
+    expect(refused(s)).toBe(`An account can be wiped once in 120 weeks: 120 weeks left`);
+    E.advance(s, 20); ruin(s); E.resetCompany(s); ruin(s);
+    const p = E.wipePreview(s);
+    expect(p.refusal).toMatch(/^Starting over completely needs the full \$700,000 start\. Your reserve covers it in/);
+    expect(p.wait).toBeGreaterThan(100);
+  });
+
+  it('leaves a reset and a failure as they were: both work with an empty reserve', () => {
+    for (const end of [(s: GameState) => { expect(E.resetCompany(s)).toBeNull(); }, E.windUpPlayer]) {
+      const s = broke(); end(s); E.advance(s, 30); ruin(s);
+      const had = E.grantReserve(s);
+      expect(had).toBe(FULL / 4);
+      end(s);
+      expect([s.ledger.cash, E.founderOf(s).run.grant]).toEqual([had, had]);
+    }
   });
 });
 

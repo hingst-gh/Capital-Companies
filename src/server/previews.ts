@@ -17,6 +17,7 @@ import { badChoice, badCents, badCity, badCredit, badNumber, badProduct, badTenu
 import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
+import { lifeMark } from '../db/orders.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick, shown } from './views/plain.ts';
@@ -36,6 +37,8 @@ export interface PreviewType {
   refers?: OrderType['refers'];
   /** The orders that may not be waiting, as on the order it is for. */
   notAfter?: OrderType['notAfter'];
+  /** The answer has `life` as well, which the order it is for sends back (`lifeMark`). */
+  life?: true;
 }
 type Run = PreviewType['run'];
 type Typed<F extends Run, A extends Arg[]> = PreviewType & { sent?: ArgsOf<F, A>; gives?: ReturnType<F> };
@@ -43,6 +46,8 @@ const staged = <F extends Run, const A extends Arg[]>(run: F, ...args: A): Typed
 const published = <F extends Run, const A extends Arg[]>(run: F, ...args: A): Typed<F, A> => ({ on: 'published', run, args });
 const checked = <T extends PreviewType>(checks: Record<string, Check>, type: T): T => ({ ...type, checks });
 const about = <T extends PreviewType>(refers: Record<string, Kind>, type: T): T => ({ ...type, refers });
+
+const endsCompany = <T extends PreviewType & { gives?: unknown }>(type: T) => ({ ...type, life: true }) as Omit<T, 'gives' | 'life'> & { life: true; gives?: NonNullable<T['gives']> & { life: string } };
 
 const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 1000 ? null : 'Enter a whole number of levels'), city: Check = (x, c) => badCity(c, x);
 /** What a purchase needs beyond cash, and what there is to cover it. */
@@ -297,8 +302,8 @@ const course = (c: GameState, domain: IndustryDomain, level?: number) => {
 function wipe(c: GameState) {
   const v = E.wipePreview(c), w = v.windUp;
   return {
-    ...pick(v, 'refusal', 'wait', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
-    /** Weeks there have to be from one wipe to the next. `wait` is how many are left of them. */ weeksBetweenWipes: num(K.wipeEveryTicks),
+    ...pick(v, 'refusal', 'wait', 'possibleTick', 'short', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
+    /** Weeks there have to be from one wipe to the next. `wait` is how many weeks are left until it is allowed, for this and for the full start; `possibleTick` is the tick then, and `short` what the start lacks now. */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
     education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), /** The part of that start which comes from the government. */ grant: num(v.grant), reserve: reserveView(v.reserve),
   };
@@ -337,9 +342,9 @@ const PREVIEW_LIST = {
   bondOrder: checked({ face: badCents, side }, published(bondOrder, 'id', 'face', 'side')),
   finishNow: published(finishNowView),
   sourceNow: published(sourceNow, ['credit?']),
-  reset: { ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter },
+  reset: endsCompany({ ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter }),
   course: checked({ domain: badChoice(Object.keys(E.INDUSTRY_NAMES)), level: badNumber }, staged(course, 'domain', 'level?')),
-  wipe: staged(wipe),
+  wipe: endsCompany({ ...staged(wipe), notAfter: ORDER_TYPES.wipeAccount.notAfter }),
 } satisfies Record<string, PreviewType>;
 export const PREVIEWS: Readonly<Record<string, PreviewType>> = PREVIEW_LIST;
 type List = typeof PREVIEW_LIST;
@@ -355,8 +360,11 @@ export function wrongArgs(type: PreviewType, c: GameState, args: Args): string |
   return null;
 }
 
-/** The answer to a preview. `c` is a copy: some of the engine's reading functions fill in settings that are missing. */
-export const runPreview = (type: PreviewType, c: GameState, args: Args): unknown => worded((type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args)));
+/** The answer to a preview. `c` is a copy: some of the engine's reading functions fill in settings that are missing. `published` is the same company without its waiting orders. */
+export const runPreview = (type: PreviewType, c: GameState, args: Args, published = c): unknown => {
+  const life = type.life && { life: lifeMark(published) }, said = worded((type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args)));
+  return life ? { ...(said as object), ...life } : said;
+};
 
 /** What any order would do to the money, for those that have no preview of their own. `c` is a copy, which is changed. */
 export function orderEffect(type: OrderType, c: GameState, args: Args) {

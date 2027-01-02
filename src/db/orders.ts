@@ -1,4 +1,5 @@
 /** The order queue: what players want done when the next week is resolved. */
+import { keyOf } from '../engine/credit.ts';
 import type { GameState } from '../engine/index.ts';
 import { companyById, isSealed, tryOn } from '../engine/realm.ts';
 import { makersOf, resolveHandles, withHandles } from '../server/orders/handles.ts';
@@ -60,6 +61,8 @@ export const ordersFor = (q: Queryable, worldId: number, tick: number): Promise<
 export const GONE = 'This order was for another company, not the one you have now';
 /** Tells a founder's companies apart. The id of a company does not: after a close, a takeover or a failure the founder's next company has the same one. Only a wipe gives a new id. */
 export const lifeOf = (c: GameState): number => c.founder?.resets.length ?? 0;
+/** The same for a page to send back with an order that ends the company (`life` in the registry). With the company's id in it, as no two players have that and a wipe gives a new one. `storeOrder` puts it together in SQL. */
+export const lifeMark = (c: GameState): string => `${keyOf(c)}-${lifeOf(c)}`;
 /**
  * Lets orders through only to the company they were written for. Made once for each week, from the company as it is before the first order. An order
  * given for that week has the number that company had; those that follow the player's own close in the week are for the company it starts. When the company ends in
@@ -159,14 +162,15 @@ export async function admitOrder(q: Queryable, o: NewOrder, text: string): Promi
 /** In SQL: how many companies the founder `$2` has closed in the published world, as `lifeOf` counts them, and whether the waiting order `e` is not for one of those. */
 const CLOSED = `(select coalesce(json_array_length(f.state->'founder'->'resets'), 0) from game.founders f where f.world_id = $1 and f.id = $2)`;
 const ALIVE = `(e.life is null or e.life >= ${CLOSED})`;
-/** Writes an order down, for the company the player has in that week: the published one, or the one that a close from the week before it will have started. As waiting for a week, or as already carried out in it. */
-export async function storeOrder(q: Queryable, o: NewOrder, text: string, week: number, status: 'queued' | 'applied', now?: Date, key: string | null = null): Promise<Order> {
-  const [{ seq }] = await q.query<{ seq: unknown }>(
+/** Writes an order down, for the company the player has in that week: the published one, or the one that a close from the week before it will have started. As waiting for a week, or as already carried out in it. Null, and nothing written, when the order says it is for another company than the published one: told in the same statement, so that no takeover comes in between. */
+export async function storeOrder(q: Queryable, o: NewOrder, text: string, week: number, status: 'queued' | 'applied', now?: Date, key: string | null = null, life: string | null = null): Promise<Order | null> {
+  const [row] = await q.query<{ seq: unknown }>(
     `insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args, received_at, status, applied_tick, replace_key, life)
-     values ($1, $2, $3, $4, $5, $6, $7::json, coalesce($8::timestamptz, clock_timestamp()), $9, $10, $11, ${CLOSED} + (
-       select count(*)::int from game.orders e where e.world_id = $1 and e.company_id = $3 and e.status = 'queued' and e.source = 'player' and e.type = 'resetCompany' and e.for_tick < $5 and ${ALIVE})) returning seq`,
-    [o.worldId, o.founderId, o.companyId, o.clientId, week, o.type, text, now ?? null, status, status === 'applied' ? week : null, key]);
-  return (await select(q, 'seq = $1', [seq]))[0];
+     select $1::int, $2::text, $3::text, $4::uuid, $5::int, $6::text, $7::json, coalesce($8::timestamptz, clock_timestamp()), $9::text, $10::int, $11::text, ${CLOSED} + (
+       select count(*)::int from game.orders e where e.world_id = $1 and e.company_id = $3 and e.status = 'queued' and e.source = 'player' and e.type = 'resetCompany' and e.for_tick < $5 and ${ALIVE})
+     where $12::text is null or $12 = $3 || '-' || ${CLOSED} returning seq`,
+    [o.worldId, o.founderId, o.companyId, o.clientId, week, o.type, text, now ?? null, status, status === 'applied' ? week : null, key, life]);
+  return row ? (await select(q, 'seq = $1', [row.seq]))[0] : null;
 }
 
 /** Why an order cannot join those of the company that wait, for a player to read, or null (`notAfter`). Between the cutoff and the new week the ones that are being carried out still wait. One for a company that is gone does not count. */
@@ -195,7 +199,8 @@ export function submitOrder(db: Db, o: NewOrder, now?: Date, registry: Registry 
     if (n >= MAX_WAITING) return refuse('too_many_waiting', `A company can have ${MAX_WAITING} orders waiting. Cancel some first`);
     const week = await weekOpen(q, o.worldId, now);
     if (o.week !== undefined && o.week !== week) return refuse('week_closed', `Week ${o.week} is not taking orders. An order sent now applies in week ${week}`);
-    const order = await storeOrder(q, o, read.text, week, 'queued', now, key);
+    const order = await storeOrder(q, o, read.text, week, 'queued', now, key, read.args.life as string | undefined);
+    if (!order) return refuse('order_refused', GONE);
     // Only for the same week: an order whose week has closed is being carried out, and this one comes after it.
     if (key !== null) await q.query(`update game.orders set status = 'replaced', replaced_by = $5 where ${waiting} and for_tick = $3 and replace_key = $4 and seq <> $5`, [o.worldId, o.companyId, week, key, order.seq]);
     return { ok: true, order };

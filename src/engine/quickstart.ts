@@ -27,7 +27,8 @@ import { badPaying } from './paying.ts';
 import type { Paying } from './paying.ts';
 import { isCrop } from './physical.ts';
 import { resetPreview, startAgain } from './progression.ts';
-import { grantOffer } from './grants.ts';
+import { noteDeal } from './deals.ts';
+import { grantOffer, grantWait } from './grants.ts';
 import type { GrantReserveView } from './grants.ts';
 import type { ResetPreview } from './progression.ts';
 import { companyById, runningOf, trialWorld, worldOf } from './realm.ts';
@@ -307,8 +308,10 @@ export function sourceNow(s: GameState, opts: SourceOptions = {}): Result {
 
 // --- a complete wipe -----------------------------------------------------------------------------
 export interface WipePreview {
-  /** Why the account cannot be wiped now, or null, and the ticks until it can. */
-  refusal: string | null; wait: number;
+  /** Why the account cannot be wiped now, or null, and the ticks until it can: both for the time since the last wipe and for the full start. `possibleTick` is the tick that comes to, now when nothing is in the way. */
+  refusal: string | null; wait: number; possibleTick: number;
+  /** Cents that the money given up and the reserve lack now of the start everyone gets. A wipe never starts anyone with less, so it waits until this is 0. */
+  short: number;
   /** The name that has to be typed to confirm. */
   company: string;
   /** How the company is wound up: lenders, bondholders and outside shareholders are paid from it as when a company fails. */
@@ -319,7 +322,7 @@ export interface WipePreview {
   education: NonNullable<Founder['education']>; study?: Founder['study']; clearances: string[];
   /** Companies run before this one, and the monthly closes on record. */
   resets: number; history: number;
-  /** What the new founder starts with: cash in the company and in their own pocket, and the ticks of their first days. */
+  /** From here on, with something lacking, as it will be at `possibleTick`. What the new founder starts with: cash in the company and in their own pocket, and the ticks of their first days. */
   start: { company: number; personal: number; welcome: number };
   /** What the government gives toward that, in cents: what the founder's own money does not cover. */
   grant: number;
@@ -332,28 +335,39 @@ const reserveChange = (s: GameState, then: GameState): GrantReserveView => {
 };
 /** Everything a complete wipe would take away. Changes nothing. */
 export function wipePreview(s: GameState): WipePreview {
-  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, wait = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true), then = trialWorld(s), discarded = s.ai ? 0 : startAgain(then);
+  const fo = s.founder ?? newFounder(''), last = s.account?.lastWipeTick, since = last === undefined ? 0 : Math.max(0, last + K.wipeEveryTicks - s.tick), windUp = resetPreview(s, 0, {}, true), full = K.startingPersonalCash;
+  let then = trialWorld(s);
+  const discarded = s.ai ? 0 : startAgain(then), own = Math.min(Math.max(0, discarded), full), short = s.ai ? 0 : Math.max(0, full - then.ledger.cash - then.personal.cash), covered = short ? grantWait(s, windUp.grantBack, full - own) : 0, wait = Math.max(since, covered);
+  if (short) { // the same with the reserve as it will be by then
+    const { grants } = s.account!;
+    then = trialWorld(s);
+    then.account = { ...s.account!, grants: { ...grants!, tick: grants!.tick - wait } };
+    startAgain(then);
+  }
   return {
-    refusal: s.ai ? 'Only a player can wipe an account' : wait > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(wait)} left` : null,
-    wait, company: companyNameOf(s), windUp, buildings: s.facilities.length,
+    refusal: s.ai ? 'Only a player can wipe an account'
+      : covered > since ? `Starting over completely needs the full $${(full / 100).toLocaleString('en-US')} start. ${own > 0 ? 'The money you give up and your reserve cover' : 'Your reserve covers'} it in ${weeks(covered)}.`
+      : since > 0 ? `An account can be wiped once in ${weeks(K.wipeEveryTicks)}: ${weeks(since)} left` : null,
+    wait, possibleTick: s.tick + wait, short, company: companyNameOf(s), windUp, buildings: s.facilities.length,
     cash: s.personal.cash, investments: portfolioWorth(s), discarded,
     skills: { ...fo.skills }, speed: { ...fo.speed }, expertise: { ...fo.expertise }, education: structuredClone(fo.education ?? {}), ...(fo.study ? { study: { ...fo.study } } : {}), clearances: [...(fo.clearances ?? [])],
     resets: fo.resets.length, history: s.history.length,
     start: { company: then.ledger.cash, personal: then.personal.cash, welcome: K.welcomeTicks },
-    grant: s.ai ? 0 : then.ledger.cash + then.personal.cash - Math.min(Math.max(0, discarded), K.startingPersonalCash), reserve: reserveChange(s, then),
+    grant: s.ai ? 0 : then.ledger.cash + then.personal.cash - own, reserve: reserveChange(s, then),
   };
 }
 /**
  * Wipes the account: the company is wound up, the founder's investments go back to the investors, their money leaves the game, and a new
- * founder joins the same world as anyone new would. `confirmName` has to be the company's name, letter for letter.
+ * founder joins the same world as anyone new would, with the full start or not at all. `confirmName` has to be the company's name, letter for letter.
  */
 export function wipeAccount(s: GameState, opts: { confirmName: string }): Result {
   const bad = badFields(opts, {});
   if (bad) return bad;
-  const { refusal, company } = wipePreview(s);
+  const { refusal, company, grant } = wipePreview(s), founder = founderOf(s).id;
   if (refusal) return refusal;
   if (opts.confirmName !== company) return 'Type the name of your company exactly as it is to confirm';
   startAgain(s);
+  noteDeal(s, { kind: 'wipe', tick: s.tick, founder, next: founderOf(s).id, grant });
   s.account = { wipes: (s.account?.wipes ?? 0) + 1, lastWipeTick: s.tick, ...(s.account?.grants ? { grants: s.account.grants } : {}) };
   return null;
 }

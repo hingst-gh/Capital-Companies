@@ -1,5 +1,5 @@
 /**
- * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [curve] [steady] [reinvest] [buyin] [unpaid]
+ * Can two players draw restart grants by passing money to each other? Usage: node scripts/grant-study.ts [land] [week] [wipe] [wait] [second] [tax] [exit] [sell] [goods] [bonds] [shares] [solo] [honest] [curve] [steady] [reinvest] [buyin] [unpaid]
  * A report only: it changes no rule. A is the player who resets, B the friend (or second account) who receives. Both start as anyone who joins does, unless a part says otherwise (money or a listing set up by hand),
  * and everything they do goes through the orders a player can send. Wealth is the founder's money, holdings and company at book value, taxes owed taken off (`founderNetWorth`).
  */
@@ -80,19 +80,63 @@ if (wanted('week')) {
   say(`20 cycles, ${r.applied.length} orders taken and ${r.rejected.length} refused`, wealth(a2, b2) - before, 1, `; B holds ${usd(b2.ledger.cash)}, owes ${usd(-b2.ledger.taxesPayable)} of tax`);
 }
 
+/** What a page would tell this player who wants to start over now. */
+const wipeNow = (c: GameState): string => { const p = E.wipePreview(c); return p.refusal ?? `allowed, grant ${usd(p.grant)}`; };
 if (wanted('wipe')) {
-  console.log('\n== wipe: the same with a complete wipe instead of a reset');
+  console.log('\n== wipe: A hands all it has to B for a tiny plot and wipes the account, which needs the full start');
   const { s, a, b } = pair(); allIn(a); allIn(b);
-  const ids = list(b, 1, START);
+  const [id] = list(b, 1, START);
   week(s);
-  const before = wealth(a, b), go = (id: string): void => { order(a, 'buyOffer', { id }); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s); };
-  go(ids[0]);
-  const once = wealth(a, b);
-  say('one wipe', once - before, 2);
+  const before = wealth(a, b);
+  order(a, 'buyOffer', { id }); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s);
+  say('one wipe', wealth(a, b) - before, 2);
   allIn(a); console.log(`  a second wipe the week after: ${tryOrder(a, 'wipeAccount', { confirmName: E.nameOf(a) })}`);
-  week(s, K.wipeEveryTicks - 2); const [next] = list(b, 1, START); week(s); // listed anew: the city takes idle land back after a year
-  const idle = wealth(a, b); order(a, 'buyOffer', { id: next }); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s);
+  week(s, K.wipeEveryTicks - 2); const [next] = list(b, 1, Math.floor(a.ledger.cash * 0.995)); week(s); // listed anew: the city takes idle land back after a year
+  const idle = wealth(a, b); order(a, 'buyOffer', { id: next }); console.log(`  ${K.wipeEveryTicks} ticks after the first: ${wipeNow(a)}`); order(a, 'wipeAccount', { confirmName: E.nameOf(a) }); week(s);
   say('the next one, as soon as allowed', wealth(a, b) - idle, K.wipeEveryTicks, `, tax bill of B ${usd(-b.ledger.taxesPayable - b.ledger.taxesDuePriorYear)}`);
+  console.log('  after resets have emptied the reserve, with all the cash handed over each time:');
+  for (const resets of [1, 2, 3]) {
+    const w = pair(); allIn(w.a); allIn(w.b);
+    for (let i = 0; i < resets; i++) { const [x] = list(w.b, 1, Math.floor(w.a.ledger.cash * 0.995)); week(w.s); tryOrder(w.a, 'buyOffer', { id: x }); order(w.a, 'resetCompany'); allIn(w.a); }
+    const [x] = list(w.b, 1, Math.max(1_00, Math.floor(w.a.ledger.cash * 0.995))); week(w.s); tryOrder(w.a, 'buyOffer', { id: x });
+    console.log(`    ${resets}: ${wipeNow(w.a)}`);
+  }
+  // Sixteen months of it. 'reset first' resets every month and wipes instead whenever that is allowed; 'wipe only' waits for the wipe.
+  const weeks = 16 * MONTH, early = 2 * MONTH;
+  for (const [name, every, resets] of [['wipe only', 1, false], ['wipes and a reset every 30 days', MONTH, true], ['wipes and a reset every 2 ticks', 2, true], ['wipes and a reset every 90 days', 3 * MONTH, true], ['resets only, every 30 days', MONTH, null]] as const) {
+    const idle = pair(), w = pair(), gains: number[] = []; let wipes = 0, closes = 0;
+    for (const c of [idle.a, idle.b, w.a, w.b]) allIn(c);
+    for (let i = 0; i < weeks; i++) {
+      const due = i === 0 || (i + 1) % every === 0, can = resets !== null && due && (() => { const c = E.trialWorld(w.a); c.ledger.cash = 1; return E.wipePreview(c).wait <= 1; })();
+      const act = due && (can || resets !== false), offer = act && w.a.ledger.cash >= 5_000_00 ? list(w.b, 1, Math.floor(w.a.ledger.cash * 0.995))[0] : null;
+      week(w.s); week(idle.s);
+      if (act) {
+        if (offer) tryOrder(w.a, 'buyOffer', { id: offer });
+        if (can && tryOrder(w.a, 'wipeAccount', { confirmName: E.nameOf(w.a) }) === null) wipes++; else if (resets !== false) { order(w.a, 'resetCompany'); closes++; }
+        allIn(w.a);
+      }
+      if (i + 1 === early || i + 1 === weeks / 2 || i + 1 === weeks) gains.push(wealth(w.a, w.b) - wealth(idle.a, idle.b));
+    }
+    console.log(`  ${name}: ${wipes} wipes, ${closes} resets; pair gains ${usd(gains[0])} in the first 60 days, then ${usd(((gains[2] - gains[1]) * MONTH) / (weeks / 2))} a month in the second half of ${weeks / 4} days`);
+  }
+}
+
+if (wanted('wait')) {
+  console.log('\n== wait: how long an honest player may have to wait before they can start over, in real days. Worked out with the engine\'s own reserve');
+  const x = (): GameState => ({ account: { wipes: 0 }, tick: 0 }) as GameState, days = (ticks: number): string => `${(ticks / 4).toFixed(1)} days`;
+  for (const [what, at] of [['one full grant', [0]], ['two in a row, the second 30 days later', [0, MONTH]], ['grants at day 0, 30 and 60', [0, MONTH, 2 * MONTH]], ['full grants each time the reserve is full', [0, 120, 240, 360, 480, 600]], ['three on one day', [0, 0, 0]]] as const) {
+    const s = x(); for (const tick of at) { s.tick = tick; E.drawGrant(s, START); }
+    console.log(`  after ${what}: ${[0, 0.25, 0.5, 0.75].map((part) => `${days(E.grantWait(s, 0, START * (1 - part)))} giving up ${part * 100}% of the start`).join(', ')}`);
+  }
+  // The longest of all: every way to draw all there is up to seven times, a week to forty weeks apart.
+  let worst = { n: 0, how: '' };
+  const go = (s: GameState, gaps: number[]): void => {
+    const n = E.grantWait(s, 0, START); if (n > worst.n) worst = { n, how: `all drawn at ticks ${gaps.reduce((a, g) => [...a, a.at(-1)! + g], [0]).join(', ')}` };
+    if (gaps.length === 6) return;
+    for (const g of [1, 10, 20, 40, 60, 80, 100, 120, 140, 160, 200, 240]) { const t = { ...s, tick: s.tick + g, account: structuredClone(s.account) } as GameState; E.drawGrant(t, START); go(t, [...gaps, g]); }
+  };
+  const s = x(); E.drawGrant(s, START); go(s, []);
+  console.log(`  the longest found: ${days(worst.n)} (${worst.how})`);
 }
 
 if (wanted('second')) {

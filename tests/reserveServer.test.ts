@@ -10,6 +10,7 @@ import { pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { storeOrder } from '../src/db/orders.ts';
+import { lastRecords } from '../src/db/records.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, loadWorld, readWorld, writeWorld } from '../src/db/worldRows.ts';
 import { K } from '../src/data/constants.ts';
@@ -67,6 +68,11 @@ async function ruin(as: string): Promise<void> {
     await writeWorld(q, state, saved);
   });
 }
+/** Gives a founder money of their own. */
+const give = async (as: string, n: number): Promise<void> => {
+  const { id } = await mine(as);
+  await db.tx(async (q) => { const { state, saved } = await readWorld(q, 1); E.companyById(state, id)!.personal.cash += n; await writeWorld(q, state, saved); });
+};
 /** Closes the company with nothing left, and says what the next one got. */
 async function restart(as: string): Promise<number> {
   await ruin(as);
@@ -97,7 +103,8 @@ describe('the grant reserve on the server', () => {
     expect(await reserve(ann)).toBe(back(12));
     await ruin(ann);
     expect(await preview(ann, 'reset')).toMatchObject({ grant: back(12), reserve: { now: back(12), after: 0 } });
-    expect(await preview(ann, 'wipe')).toMatchObject({ grant: back(12), start: { company: back(12), personal: 0 }, reserve: { now: back(12), after: 0 } });
+    // A wipe gives the full start or is refused, and the page has the figures of the week it becomes possible in.
+    expect(await preview(ann, 'wipe')).toMatchObject({ refusal: 'Starting over completely needs the full $700,000 start. Your reserve covers it in 108 weeks.', wait: 108, possibleTick: 120, short: FULL - back(12), grant: FULL, start: { company: K.startingInjection, personal: FULL - K.startingInjection }, reserve: { now: back(12), after: 0 } });
     expect(await restart(ann)).toBe(back(12));
     expect(await reserve(ben)).toBe(FULL);
     E.assertSound(await world());
@@ -117,15 +124,59 @@ describe('the grant reserve on the server', () => {
     await restart(ann);
     const { founder_id: old } = await row(ann);
     await week(11); await ruin(ann);
-    const shown = await preview(ann, 'wipe');
-    await sent(ann, 'wipeAccount', { confirmName: 'Ann' });
+    // Too early: the order waits, says so at once, and is refused when the week is resolved.
+    const shown = await preview(ann, 'wipe'), early = (await order(ann, 'wipeAccount', { confirmName: 'Ann' })).body;
+    expect(early.wouldRefuse).toEqual({ code: 'order_refused', text: shown.refusal });
+    expect((await week()).rejected).toEqual([{ seq: early.order.id, reason: shown.refusal }]);
+    expect((await ask('GET', '/orders', ann)).body.orders.at(-1)).toMatchObject({ status: 'rejected', reason: shown.refusal });
+    await give(ann, FULL - back(13));
+    const good = await preview(ann, 'wipe');
+    expect(good).toMatchObject({ refusal: null, wait: 0, possibleTick: 13, short: 0, grant: back(13) });
+    await order(ann, 'wipeAccount', { confirmName: 'Ann' });
     expect((await week()).rejected).toEqual([]);
-    expect(await row(ann)).toMatchObject({ wipe_count: 1, grant_reserve: { missing: FULL, tick: 12 } });
-    expect((await row(ann)).founder_id).not.toBe(old);
-    const c = await mine(ann);
-    expect(c.ledger.cash + c.personal.cash).toBeLessThanOrEqual(back(12));
-    expect(shown.grant).toBe(back(12));
+    expect(await row(ann)).toMatchObject({ wipe_count: 1, grant_reserve: { missing: FULL, tick: 13 } });
+    const next = (await row(ann)).founder_id, c = await mine(ann);
+    expect(next).not.toBe(old);
+    expect(c.ledger.cash + c.personal.cash).toBeGreaterThan(FULL - 20_000_00); // less what the first week cost
     expect(await reserve(ann)).toBeLessThan(back(1)); // slower after the second
+    // For the operator: who went, who came, and the grant, once. A wipe is no reset.
+    const events = (await lastRecords(db, 1)).flatMap((r) => r.events), of = (kind: string) => events.filter((e) => e.kind === kind);
+    expect(of('wipe')).toEqual([{ kind: 'wipe', tick: 13, founder: old, next, grant: back(13) }]);
+    expect(of('reset')).toEqual([]); // the close of the first week has none: the record knows a founder from the week before
+    expect(of('grant')).toEqual([{ kind: 'grant', tick: 0, founder: old, amount: FULL }]);
+    for (const path of ['/me', '/orders', '/account']) expect(JSON.stringify((await ask('GET', path, ann)).body), path).not.toMatch(/"kind":"wipe"/);
+  });
+
+  it('refuses a wipe in the week when the money that made it possible has gone since, and keeps the founder', async () => {
+    const ann = await player('Ann');
+    await restart(ann);
+    await ruin(ann); await give(ann, FULL - back(1));
+    const r = (await order(ann, 'wipeAccount', { confirmName: 'Ann' })).body, { founder_id: id } = await row(ann);
+    expect(r.wouldRefuse).toBeNull();
+    await ruin(ann);
+    expect((await week()).rejected).toEqual([{ seq: r.order.id, reason: 'Starting over completely needs the full $700,000 start. Your reserve covers it in 119 weeks.' }]);
+    expect(await row(ann)).toMatchObject({ founder_id: id, wipe_count: 0 });
+    expect((await lastRecords(db, 1)).flatMap((x) => x.events).filter((e) => e.kind === 'wipe')).toEqual([]);
+  });
+
+  it('tells the operator of closes, failures and wipes apart', async () => {
+    const ann = await player('Ann'), ben = await player('Ben'), { founder_id: a } = await row(ann), { founder_id: b } = await row(ben);
+    await week();
+    await sent(ann, 'resetCompany'); await sent(ann, 'wipeAccount', { confirmName: 'Ann' });
+    await db.tx(async (q) => { const { state, saved } = await readWorld(q, 1); E.windUpPlayer(E.humansOf(state).find((c) => c.founder!.id === b)!); await writeWorld(q, state, saved); });
+    expect((await week()).rejected).toEqual([]);
+    const events = (await lastRecords(db, 1)).flatMap((r) => r.events).filter((e) => e.kind === 'reset' || e.kind === 'wipe'), { founder_id: next } = await row(ann);
+    // A founder who is wiped has no `reset` for it, nor for a close in the same week.
+    expect(events).toMatchObject([{ kind: 'reset', founder: b, forced: true, tick: 1 }, { kind: 'wipe', founder: a, next, tick: 1, grant: expect.any(Number) }]);
+    expect(events).toHaveLength(2);
+  });
+
+  it('refuses a second wipe while one waits, in the preview too', async () => {
+    const ann = await player('Ann'), says = 'Starting over completely is already waiting for this company';
+    await sent(ann, 'wipeAccount', { confirmName: 'Ann' });
+    const r = await order(ann, 'wipeAccount', { confirmName: 'My Company' });
+    expect([r.status, r.body.error]).toEqual([422, { code: 'order_refused', message: says }]);
+    expect((await preview(ann, 'wipe')).refusal).toBe(says);
   });
 
   it('outlives a freeze and the return from it', async () => {

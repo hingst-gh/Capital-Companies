@@ -160,6 +160,12 @@ export const ORDERS: Record<string, Order | Order[]> = {
 export const NOT_AFTER = [
   { order: 'resetCompany', waits: 'resetCompany', says: 'A close is already waiting for this company' },
   { order: 'resetCompany', waits: 'wipeAccount', says: 'Starting over completely is already waiting for this company' },
+  { order: 'wipeAccount', waits: 'wipeAccount', says: 'Starting over completely is already waiting for this company' },
+];
+/** What a hostile or an old page may send as the `life` of the company that `resetCompany` or `wipeAccount` is for (`mine`, as it was served). `says` is what the player reads. */
+export const BAD_LIVES = (mine: string, others: string): { life: unknown; code: string; says: string }[] => [
+  ...[mine.replace(/\d+$/, (n) => String(Number(n) + 1)), `${mine} `.trim() + '0', mine.replace(/-.*/, ''), mine.toUpperCase(), others, 'constructor', '-'].map((life) => ({ life, code: 'order_refused', says: 'This order was for another company, not the one you have now' })),
+  ...['', `${mine} `, `${mine}'--`, 'x'.repeat(41), 0, null, true, {}, [mine], -1].map((life) => ({ life, code: 'bad_arguments', says: '"life" cannot be read' })),
 ];
 /** What only the server orders, for players who stay away (`SYSTEM_ORDERS`). Called on the world, with a company nobody depends on. */
 export const SYSTEM_CASES: Record<string, Order> = {

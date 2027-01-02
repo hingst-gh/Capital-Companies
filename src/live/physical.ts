@@ -297,7 +297,7 @@ export function wipeSteps(p: Figures<'wipe'> | null): [head: string, note: strin
     ['The company is wound up', `${of(p, (x) => x.buildings, (n) => many(n, 'building'))} sold; lenders are paid first, then shareholders`],
     ['Your own money is erased', `personal cash ${of(p, (x) => x.cash, usd)} and investments ${of(p, (x) => x.investments, usd)}`],
     ['Your record is erased', `skills, ${study ? 'courses, ' : ''}experience and past results${p?.resets ? `, ${p.resets} closed compan${p.resets === 1 ? 'y' : 'ies'}` : ''}`],
-    [`You start as a new founder${(p?.short ?? 0) > 0 ? ', once it is possible' : ''}`, `${of(p, (x) => x.start.company, usd)} in the company, ${of(p, (x) => x.start.personal, usd)} of your own and a new welcome boost of ${of(p, (x) => x.start.welcome, (n) => many(n, 'week'))}`],
+    [`You start as a new founder${(p?.wait ?? 0) > 0 ? ', once it is possible' : ''}`, `${of(p, (x) => x.start.company, usd)} in the company, ${of(p, (x) => x.start.personal, usd)} of your own and a new welcome boost of ${of(p, (x) => x.start.welcome, (n) => many(n, 'week'))}`],
   ];
 }
 /** How often this may be done, in real time as in the sandbox. Nothing until the preview is here. */

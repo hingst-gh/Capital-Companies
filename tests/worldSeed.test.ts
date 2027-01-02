@@ -16,6 +16,7 @@ import { joinAccount } from '../src/server/join.ts';
 import { catalogOf } from '../src/server/catalog.ts';
 import { worldHash } from '../src/server/operator/copies.ts';
 import { BAD_DICE, BAD_SEED, grownWorld, openingWorld, secretSeed } from '../src/server/starter.ts';
+import { clockFrom } from './jobClock.ts';
 
 /** Seeds of the test only, long enough that no other number is taken for one. */
 const SEED = 3_141_592_653, OTHER = 2_718_281_828, DICE = 1_618_033_988, DICE2 = 1_414_213_562;
@@ -26,7 +27,7 @@ afterAll(() => { rmSync(dir, { recursive: true }); });
 const at = (name: string): string => `pglite:${join(dir, name)}`;
 /** Runs a program with a WORLD_SEED. Gives its exit code and all it printed. */
 const run = (main: string, url: string, seed: string | undefined | { seed?: string; dice?: string }, ...args: string[]): Promise<[number, string]> => new Promise((done) => {
-  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...clockFrom(), DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' };
   delete env.WORLD_SEED; delete env.WORLD_DICE;
   const set = typeof seed === 'object' ? seed : { seed };
   if (set.seed !== undefined) env.WORLD_SEED = set.seed;

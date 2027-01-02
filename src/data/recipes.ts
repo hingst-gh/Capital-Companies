@@ -1690,7 +1690,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 38_000_000,
     referenceUnitPriceCents: 67_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'E1', quantity: 1.5 },
       { productId: 'M6', quantity: 1.0 },

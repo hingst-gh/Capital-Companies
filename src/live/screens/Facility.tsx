@@ -68,7 +68,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <Kpi label="Output val" value={bare(r.output)} /><Kpi label="Direct cost" value={bare(-r.directCost)} />
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
       </div></>}</div>
-      <div className="contents fac"><div className="contents fac-set">{lab && <LabPart v={v} f={f} lab={lab} idle={shut} />}{f.prestige && <PrestigePart v={v} f={f} x={f.prestige} idle={shut} />}<Sec title="Settings" />
+      <div className={'contents fac' + (lab && !lab.product ? ' fac-none' : '')}>{lab && <div className="contents fac-lab"><LabPart v={v} f={f} lab={lab} idle={shut} /></div>}<div className="contents fac-set">{f.prestige && <PrestigePart v={v} f={f} x={f.prestige} idle={shut} />}<Sec title="Settings" />
       <SettingsNote />{off && <RetoolOff {...off} />}
       <div className="rows">
         <Switch v={v} idle={shut} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={[lab ? 'paused, it researches nothing and uses no inputs' : 'paused, it makes nothing and uses no inputs']} />

@@ -188,3 +188,5 @@ export const SALE_WORDS = {
   buy: 'Our research becomes as good as this. Nothing adds up: what we had is replaced. It stands in the books at its price, which is written off week by week and lowers the tax.',
   bid: 'Bids are sealed: nobody sees ours, and we do not see whether others bid. The highest bid wins when the auction closes, if its company has the cash then. No money is held until then, and a loser pays nothing.',
 };
+/** A bid may be over what the company has now: a word about that, in both apps. Nothing while the cash covers it. The gap is in whole dollars, rounded up, so that it is never $0. */
+export const shortBid = (bid: number, cash: number, money: (cents: number) => string): string | null => (bid > cash ? `This bid is ${money(Math.ceil((bid - cash) / 100) * 100)} more than the company's cash today. It only wins if the cash is there when the auction closes.` : null);

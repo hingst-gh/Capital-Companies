@@ -6,7 +6,7 @@ import { effect } from '../preview.ts';
 import { waitingValue } from '../setting.ts';
 import type { OrderArgs, PlayerView } from '../types.ts';
 import { ActionWindow, Items, Stepper, creditOf, dollarText, useAsk, useGive, usePriced } from '../window.tsx';
-import { OwnForSale, ResearchForSale, SALE_WORDS } from '../../research/parts.tsx';
+import { OwnForSale, ResearchForSale, SALE_WORDS, shortBid } from '../../research/parts.tsx';
 import type { ForSale, OwnSale, SaleLot, SaleOffer } from '../../research/parts.tsx';
 import { WRITE } from './Licences.tsx';
 import { productOf } from './look.ts';
@@ -49,12 +49,12 @@ function BuyWindow({ v, x, onClose }: { v: PlayerView; x: SaleOffer; onClose: ()
     </ActionWindow>
   );
 }
-function BidWindow({ v, x, onClose }: { v: PlayerView; x: SaleLot; onClose: () => void }) {
-  const least = Math.ceil((x.least ?? 0) / 100), [n, setN] = useState(x.bid === null ? least : Math.round(x.bid / 100)), args = { lot: x.id, cents: n * 100 }, p = useAsk(n > 0 ? effect('bidResearch', args) : null), { off, give } = useGive();
+export function BidWindow({ v, x, onClose }: { v: PlayerView; x: SaleLot; onClose: () => void }) {
+  const least = Math.ceil((x.least ?? 0) / 100), [n, setN] = useState(x.bid === null ? least : Math.round(x.bid / 100)), args = { lot: x.id, cents: n * 100 }, p = useAsk(n > 0 ? effect('bidResearch', args) : null), { off, give } = useGive(), cash = v.me.money.cash, short = cash === null ? null : shortBid(args.cents, cash, usd);
   return (
     <ActionWindow title="Bid for research" cue={x.name} onClose={onClose} answer={p} missing={n > 0 ? null : ENTER} label={`BID ${usd(args.cents)}`} order={{ name: 'bidResearch', args }}>
       <Stepper label="Our bid" note={`the lowest is ${usd(x.least)}`} value={n} set={setN} step={STEP} width={112} show={dollarText} />
-      <Items items={list(figures(v, x), row('The auction closes in', many(x.weeksLeft ?? 0, 'week')), row('We pay, if we win', usd(args.cents), { kind: 'b' }), row('Company cash today', usd(v.me.money.cash)), you(SALE_WORDS.bid), you(SALE_WORDS.buy))} />
+      <Items items={list(figures(v, x), row('The auction closes in', many(x.weeksLeft ?? 0, 'week')), row('We pay, if we win', usd(args.cents), { kind: 'b' }), row('Company cash today', usd(cash)), short !== null && { say: short, tone: 'amber' }, you(SALE_WORDS.bid), you(SALE_WORDS.buy))} />
       {x.bid !== null && <button className="btn" disabled={off} onClick={() => { give({ name: 'bidResearch', args: { ...args, cents: null } }); onClose(); }}>WITHDRAW OUR BID</button>}
     </ActionWindow>
   );

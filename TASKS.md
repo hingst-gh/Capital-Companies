@@ -775,6 +775,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The sample recorded again, with our earlier periods and the previews in whole cents
 - [x] MKTS, PRICES: the column "We bought" from 1440 px, and a line with the change in the product's panel (`me.products[].boughtShare`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
+- [x] A lab's page uses both columns, and the window to bid for research says when the bid is more than today's cash, in both apps (`shortBid` in `src/research/parts.tsx`, `tests/researchBid.test.ts`)
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
 - [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
 - [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)

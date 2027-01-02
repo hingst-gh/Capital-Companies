@@ -88,6 +88,11 @@ describe('the live app', () => {
     for (const has of ['Product to research', 'Our research', 'It adds', 'Cost ', 'Supplies', 'Employees', 'Machines', 'Pay stance', 'CHANGE PRODUCT', 'DIVEST']) expect(got, has).toContain(has);
     for (const no of ['Q out', 'Margin', 'Contrib', 'Inputs and output', ' ask', 'Past sales', 'market price', 'Stock targets', 'Inputs for one', 'lifts quality', 'osing money']) expect(got, no).not.toContain(no);
   });
+  it('keeps the parts of a lab in one order, each in a box that the desktop layout can place', () => {
+    const boxes = (f: PlayerView['me']['facilities'][number]): string[] => [...html(createElement(Facility, { v, f, back: nothing })).matchAll(/class="contents (fac[^"]*)"/g)].map((m) => m[1]);
+    expect(boxes(site(LAB))).toEqual(['fac', 'fac-lab', 'fac-set', 'fac-io', 'fac-more', 'fac-up']); expect(boxes({ ...site(LAB), lab: { product: null, perWeek: null } })[0]).toBe('fac fac-none');
+    expect(boxes(site(MADE))).toEqual(['fac', 'fac-set', 'fac-io', 'fac-more', 'fac-up']);
+  });
   it('says when a lab has nothing to work on', () => {
     const f = { ...site(LAB), lab: { product: null, perWeek: null } };
     expect(page(f, { ...v, me: { ...v.me, facilities: v.me.facilities.map((x) => (x.id === f.id ? f : x)) } })).toContain('no product to research yet');

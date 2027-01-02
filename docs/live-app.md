@@ -296,6 +296,7 @@ phone's, unchanged.
   `past.ts` asks for the earlier periods (`GET /me/statements`) when a statement is opened on a wide page, once per report until the next week. Until they come, and if they do not, the page shows what `GET /me` has,
   without a word about it. A phone never asks.
 - On the Brief, `BriefTables.tsx` stands beside the P&L. Where a text says "Tap", `useTap()` says "Click" on a desktop, and the help does the same with its own texts.
+- A building's page has two columns (`.fac`). A lab has research, licenses and research sales at the left, its settings, land and value at the right, and the upgrades over the full width below. Without a product (`.fac-none`) the upgrades stand at the left.
 - The help panel stands at the foot of the right column (`src/help/help.css`), and the steps for the desk are in `src/help/pages/desk.ts`.
 
 ## Changing settings

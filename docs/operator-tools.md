@@ -39,7 +39,7 @@ A command that changes something prints what it would do and stops. To do it, ru
 
 `compare`, `rebalance` and `reset economy` also take `--weeks <n>` (how far the report looks ahead: 12, or as many as `--over` if that is more), `--all` (list every player and price) and `--seed <n>` (only
 needed when the seed of the world's map is not found). A world made with a `WORLD_DICE` does not hold its seed, so have the seed in `WORLD_SEED` for these three: it is tried and never printed. Without it they say that it was not found, and leave out
-what a new world opens with.
+what a new world opens with. They say so too when the number there is not this world's, and refuse one that is no seed at all.
 
 Copies are named with small letters, digits, dots, hyphens and underscores, 60 at most, and not beginning with `auto-`. Worlds are named with 2 to 40 small letters, digits and hyphens. Players never see either.
 

@@ -246,14 +246,15 @@ function planLines(w: GameState, p: RebalancePlan): string[] {
   if (p.pressure) out.push(`Held at last week's price for now, and let go over about ten weeks: ${names(Object.keys(p.pressure))}.`);
   return out;
 }
-const NO_SEED = 'The seed of this world was not found, so what a new world opens with could not be looked at. Give it with --seed, or have it in WORLD_SEED.';
+/** Why what a new world opens with is left out. `tried`: there is a seed in `WORLD_SEED`, and it did not fit. */
+const noSeed = (tried: boolean): string => `${tried ? 'The number in WORLD_SEED is not the seed of this world\'s map, and the seed was not found otherwise' : 'The seed of this world was not found'}, so what a new world opens with could not be looked at. Give it with --seed, or have it in WORLD_SEED.`;
 function rebalance({ worldId, mapSeed }: Options, { over = 4, seed, weeks = Math.max(WEEKS, over), all }: Extract<Command, { do: 'rebalance' }>): Change {
   whole('--over', over, 1, 52); whole('--weeks', weeks, 1, 104);
   return {
     plan: async (q) => {
       const { state } = await readWorld(q, worldId), running = await rebalanceOf(q, worldId);
       if (running) throw new Refused(`A rebalance is under way: ${running.done} of ${running.weeks} steps are done. Wait for it, or end it with "rebalance stop"`);
-      const from = await seedFor(q, worldId, state, seed, mapSeed), plan = planRebalance(state, from), note = from === null ? [NO_SEED] : [];
+      const from = await seedFor(q, worldId, state, seed, mapSeed), plan = planRebalance(state, from), note = from === null ? [noSeed(mapSeed !== undefined)] : [];
       if (emptyPlan(plan)) return { lines: ['Nothing to do: what this world has saved is what today\'s settings give.', ...note], nothing: true, apply: () => { throw new Refused('There is nothing to rebalance. Nothing has changed'); } };
       const trial = cloneWorld(state);
       for (let k = 1; k <= over; k++) { rebalanceStep(trial, plan, k, over); assertSound(trial); }
@@ -285,7 +286,7 @@ function resetEconomy({ worldId, mapSeed }: Options, { seed, weeks = WEEKS, all 
           `Goes: ${many(o.gone, 'computer-run company', 'computer-run companies')} with buildings, stock, shares and bonds, ${many(o.lanes, 'freight lane')} and ${many(o.terminals, 'port or airfield', 'ports and airfields')}.`, `Comes: ${many(o.come, 'new one')}, sized for what players do not make themselves, with ${usd(o.started)} from the investors.`,
           `Shares and bonds of the old ones are paid at their last price: ${usd(paid.founders)} to founders, ${usd(paid.companies)} to players' companies, ${usd(paid.government)} to the government for founders who went away, ${usd(paid.outside)} to people outside. The investors bring this money in and book it as a loss, with ${usd(o.writtenOff)} they had paid for their own.`,
           `Cash of the old ones: ${usd(o.lenders)} to lenders, ${usd(o.taxes)} in taxes, ${usd(o.left)} out of the game with the investors.${o.poolTopUp ? ` The investors bring their cash up to what a new world has: ${usd(o.poolTopUp)}.` : ''}`,
-          `Prices, wages and freight start as in a new world. ${from === null ? NO_SEED + ' People stay where they are.' : `${o.moved.toLocaleString('en-US')} people move so that cities are as they opened; ${Math.round(before.popExtra ?? 0).toLocaleString('en-US')} who came for players' companies stay.`}`,
+          `Prices, wages and freight start as in a new world. ${from === null ? noSeed(mapSeed !== undefined) + ' People stay where they are.' : `${o.moved.toLocaleString('en-US')} people move so that cities are as they opened; ${Math.round(before.popExtra ?? 0).toLocaleString('en-US')} who came for players' companies stay.`}`,
           `Players keep their ${many(hold.companies, 'company', 'companies')} (${hold.frozen} frozen, which stay so), cash, ${many(hold.buildings, 'building')}, land, finds, skills, debts and lanes. What investors, the government and people outside hold in them stays, and so do ${usd(hold.absenceLoans)} lent while players were away.`,
           `${many(orders, 'order')} that wait stay. One that buys or sells shares or bonds of an old company is refused when its week comes.`, 'How hard the ground was worked, and finds on the public list, stay: players\' mines depend on them.',
           ...(running ? [`The rebalance that is under way ends after ${running.done} of ${many(running.weeks, 'step')}: new companies and prices are of today's settings already.`] : []),
@@ -320,7 +321,7 @@ async function compare(db: Db, { worldId, mapSeed }: Options, c: Extract<Command
   });
   return { done: false, text: [
     `Compared from ${c.name === undefined ? `world "${name}"` : `copy "${c.name}"`}, ${worldLine(w)}. Nothing is written.`, ...settings.map((s) => `With ${s.text}.`),
-    ...(c.with ? [`With ${c.with}${c.with === 'rebalance' ? ` over ${many(over, 'week')}` : ''}.`] : []), ...(c.with && seed === null ? [NO_SEED] : []), ...(running ? ['A rebalance is under way in this world. Neither run takes its steps.'] : []), '',
+    ...(c.with ? [`With ${c.with}${c.with === 'rebalance' ? ` over ${many(over, 'week')}` : ''}.`] : []), ...(c.with && seed === null ? [noSeed(mapSeed !== undefined)] : []), ...(running ? ['A rebalance is under way in this world. Neither run takes its steps.'] : []), '',
     tryOut(w, { weeks, all: c.all, settings, with: c.with === 'rebalance' ? { do: c.with, over, seed } : c.with && { do: c.with, seed } }),
   ].join('\n') };
 }

@@ -53,8 +53,9 @@ function read(): { command: Command; worldId: number; confirm?: string; mapSeed?
   if ((f.with !== undefined || f.set) && a !== 'compare') return 'Only compare takes --with and --set';
   if (f.with !== undefined && f.with !== 'rebalance' && f.with !== 'reset-economy') return '--with takes rebalance or reset-economy';
   if (f.over !== undefined && !(a === 'rebalance' && rest === 1) && f.with !== 'rebalance') return 'Only rebalance takes --over';
-  const secrets = worldSecrets(f.seed === undefined ? process.env : { WORLD_DICE: process.env.WORLD_DICE }), { seed: secret, dice } = typeof secrets === 'string' ? { seed: null, dice: null } : secrets;
-  if (typeof secrets === 'string' && two === 'reset world') return secrets;
+  // Each command looks only at what it takes: --seed goes before WORLD_SEED, and only a new world has dice to start.
+  const secrets = worldSecrets({ ...(f.seed === undefined ? { WORLD_SEED: process.env.WORLD_SEED } : {}), ...(two === 'reset world' ? { WORLD_DICE: process.env.WORLD_DICE } : {}) }), { seed: secret, dice } = typeof secrets === 'string' ? { seed: null, dice: null } : secrets;
+  if (typeof secrets === 'string' && (two === 'reset world' || shows)) return secrets;
   const look = { seed: number(f.seed), weeks: number(f.weeks), all: f.all };
   const command: Command | null =
     (two === 'copy save' || two === 'copy delete') && c !== undefined && rest === 3 ? { do: two, name: c }

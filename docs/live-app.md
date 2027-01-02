@@ -359,7 +359,7 @@ the order, and the order's words in `orders.ts`. An order without a named previe
 
 **What the previews lack.** These show as "–" or as today's value:
 
-- a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards;
+- a takeover: the buildings and cash gained, the debts and taxes taken on, and all debt, the complexity load and the rating afterwards. `warning` of `shareOrder` has a forecast of debt and rating instead, when the company may not be able to carry the deal. It is worked out from the other company's last published books (`publishedWarning` in `takeoverWarning.ts`), never from its running ones, and its `load.after` is null;
 - paying something without enough cash: why no bond can be issued for it;
 - Source now: amount and cost for each seller, as that could tell another company's stock (`offerStock` in `rules.ts`). Where even the sum would tell it, `upTo` is true, on the whole, a line or a batch, and the figures are limits:
   `cost`, `total`, `fullCost`, `cashShort`, `creditUsed` and `debtAfter` are the most it can be and `cashAfter` the least (each unit at the dearest offer used), `got` is null unless the line is filled, and a batch has no `quality`, `cost` and

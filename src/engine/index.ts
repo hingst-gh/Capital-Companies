@@ -32,6 +32,7 @@ export * from './offers.ts';
 export * from './shares.ts';
 export * from './insolvency.ts';
 export * from './takeover.ts';
+export * from './takeoverWarning.ts';
 export * from './deals.ts';
 export * from './brokerage.ts';
 export * from './migrate.ts';

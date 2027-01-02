@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { secretSeed } from '../src/server/starter.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), read = (f: string): string => readFileSync(resolve(ROOT, f), 'utf8');
 const under = (dir: string): string[] => readdirSync(resolve(ROOT, dir), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => resolve(e.parentPath, e.name).slice(resolve(ROOT).length + 1));
@@ -48,10 +49,11 @@ describe('the deployment', () => {
 });
 
 /** Runs a script with a `gcloud` that writes its arguments down, one call a line, and answers as `answers` says (shell, `$*` are the arguments). */
-function withCloud(script: string[], env: Record<string, string>, answers: string, input = ''): { status: number | null; said: string; calls: string[] } {
+function withCloud(script: string[], env: Record<string, string>, answers: string, input = '', /** Other programs to stand in for, as shell. */ programs: Record<string, string> = {}): { status: number | null; said: string; calls: string[] } {
   const dir = mkdtempSync(join(tmpdir(), 'cloud-')), log = join(dir, 'calls');
   try {
     writeFileSync(log, ''); writeFileSync(join(dir, 'gcloud'), `#!/bin/bash\necho "$*" >> '${log}'\n${answers}\n`); chmodSync(join(dir, 'gcloud'), 0o755);
+    for (const [name, text] of Object.entries(programs)) { writeFileSync(join(dir, name), `#!/bin/bash\n${text}\n`); chmodSync(join(dir, name), 0o755); }
     const r = spawnSync('bash', script, { env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, GITHUB_ENV: join(dir, 'env'), ...env }, input, encoding: 'utf8' });
     return { status: r.status, said: r.stdout + r.stderr, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
   } finally { rmSync(dir, { recursive: true }); }
@@ -97,17 +99,17 @@ describe('the switches of a test', () => {
     expect(deployed({ ...env, LIMIT_SIGN_IN: 'open' })).toEqual(deployed(env));
   });
   const made = (GROW_WEEKS: string, answers = '') => withCloud(['-eo', 'pipefail', '-c', step('Make the world')], { PROJECT: 'p', REGION: 'r', TICK_JOB: 't', GROW_WEEKS }, answers);
-  const GIVE = 'run jobs update t --project=p --region=r --update-secrets=WORLD_SEED=world-seed:latest', TAKE = 'run jobs update t --project=p --region=r --remove-secrets=WORLD_SEED';
-  it('the seed of the map reaches only the run that makes the world, and only as a secret', () => {
+  const GIVE = 'run jobs update t --project=p --region=r --update-secrets=WORLD_SEED=world-seed:latest,WORLD_DICE=world-dice:latest', TAKE = 'run jobs update t --project=p --region=r --remove-secrets=WORLD_SEED,WORLD_DICE';
+  it('the seed of the map and the number of the dice reach only the run that makes the world, and only as secrets', () => {
     // No input, no variable and no secret of GitHub: nothing that the workflow could show
     expect([...part('on').matchAll(/^ {6}(\w+):$/gm)].map((m) => m[1])).toEqual(['make_world', 'grow_weeks']);
-    expect(flow).not.toMatch(/(inputs|vars|secrets|env)\.\w*seed/i);
-    expect(flow).not.toMatch(/\$\{?!?\w*SEED/);
-    expect(flow.match(/^.*seed.*$/gim)!.map((l) => l.trim())).toEqual([
-      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --update-secrets=WORLD_SEED=world-seed:latest',
-      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --remove-secrets=WORLD_SEED',
+    expect(flow).not.toMatch(/(inputs|vars|secrets|env)\.\w*(seed|dice)/i);
+    expect(flow).not.toMatch(/\$\{?!?\w*(SEED|DICE)/);
+    expect(flow.match(/^.*(world.seed|world.dice).*$/gim)!.map((l) => l.trim())).toEqual([
+      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --update-secrets=WORLD_SEED=world-seed:latest,WORLD_DICE=world-dice:latest',
+      'gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --remove-secrets=WORLD_SEED,WORLD_DICE',
     ]);
-    expect(step('Make the world').match(/WORLD_SEED/g)).toHaveLength(2);
+    expect(step('Make the world').match(/WORLD_(SEED|DICE)/g)).toHaveLength(4);
     // Nobody reads the secret here, and it is taken away after a failure too
     expect(flow).not.toMatch(/secrets versions/);
     const failed = made('0', `case "$*" in *execute*) exit 3 ;; esac`);
@@ -136,8 +138,23 @@ describe('the script for the pieces', () => {
   it('run again makes only the secret that is not there yet', () => {
     const r = again("'secrets describe allowed-emails'*"), made = (calls: string[]) => calls.filter((c) => /^(?:\S+ )+?(create|deploy|add|set-password|delete|pause|update|patch)(?= )/.test(c));
     expect([r.status, made(r.calls)]).toEqual([0, ['secrets create allowed-emails --project=some-game --replication-policy=automatic']]);
-    expect(r.calls.filter((c) => c.includes('secretmanager.secretAccessor')).map((c) => c.split(' ')[2])).toEqual(['database-url', 'auth-secret', 'email-api-key', 'google-client-secret', 'allowed-emails', 'world-seed']);
+    expect(r.calls.filter((c) => c.includes('secretmanager.secretAccessor')).map((c) => c.split(' ')[2])).toEqual(['database-url', 'auth-secret', 'email-api-key', 'google-client-secret', 'allowed-emails', 'world-seed', 'world-dice']);
     expect(made(again('nothing').calls)).toEqual([]);
+  });
+  it('makes up the number of the dice when there is none, and neither shows it nor puts it on a command line', () => {
+    const missing = (secret: string, add: string, programs: Record<string, string> = {}) => withCloud([resolve(ROOT, 'scripts/cloud/create-test-stack.sh'), '--project', 'some-game', '--region', `r-${'east'}1`, '--pool', 'pool-1', '--repository-id', '1'], {},
+      `case "$*" in 'secrets versions list ${secret} '*) ;; 'secrets versions add '*) ${add} ;; 'projects describe'*) echo 1 ;; *list*) echo there ;; esac`, 'yes\n'.repeat(9), programs);
+    const added = (calls: string[]) => calls.filter((c) => c.startsWith('secrets versions add')), stored = (openssl?: string) => /STORED<(.*?)>/.exec(missing('world-dice', `echo "STORED<$(cat)>"`, openssl ? { openssl } : {}).said)![1];
+    const r = missing('world-dice', 'cat >/dev/null', { openssl: 'echo beefbeef' });
+    expect([r.status, added(r.calls)]).toEqual([0, ['secrets versions add world-dice --project=some-game --data-file=- --format=none']]);
+    for (const text of [r.said, ...r.calls]) expect(text).not.toMatch(new RegExp(`${0xbeefbeef}|beefbeef`));
+    const two = [stored(), stored()];
+    expect(two[0]).not.toBe(two[1]);
+    for (const n of two) expect(String(secretSeed(n))).toBe(n); // the game takes it
+    expect([stored('echo ffffffff'), stored('echo 00000001')]).toEqual([String(0xffffffff), '1']);
+    const broken = missing('world-dice', 'cat >/dev/null', { openssl: 'exit 1' });
+    expect([broken.status === 0, added(broken.calls)]).toEqual([false, []]);
+    expect(added(missing('no-such', 'cat >/dev/null').calls)).toEqual([]); // one that has a value is left alone
   });
   it('makes every secret that a deployment reads', () => {
     for (const [, name] of flow.matchAll(/[A-Z_]+=([a-z-]+):latest/g)) expect(read('scripts/cloud/create-test-stack.sh')).toMatch(new RegExp(`^for secret in .*\\b${name}\\b.*; do$`, 'm'));

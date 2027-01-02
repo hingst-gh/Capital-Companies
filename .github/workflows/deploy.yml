@@ -132,11 +132,11 @@ jobs:
         run: |
           args=src/server/tick/main.ts,--new
           if [ "$GROW_WEEKS" != 0 ]; then args+=",--grow=$GROW_WEEKS"; fi
-          # The seed of the map is for this one run. Nothing here reads it, and it must never be an input: those are public
-          gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --update-secrets=WORLD_SEED=world-seed:latest
+          # The seed of the map and the number behind the dice are for this one run. Nothing here reads them, and neither must ever be an input: those are public
+          gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --update-secrets=WORLD_SEED=world-seed:latest,WORLD_DICE=world-dice:latest
           failed=0
           gcloud run jobs execute "$TICK_JOB" --project="$PROJECT" --region="$REGION" --args="$args" --wait || failed=$?
-          gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --remove-secrets=WORLD_SEED
+          gcloud run jobs update "$TICK_JOB" --project="$PROJECT" --region="$REGION" --remove-secrets=WORLD_SEED,WORLD_DICE
           exit "$failed"
 
       - name: Deploy the server

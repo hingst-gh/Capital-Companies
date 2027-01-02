@@ -110,7 +110,11 @@ export function restartEconomy(w: GameState, seed: number | null): EconomyAgain 
   const made: Parameters<typeof seedRivals>[1] = {};
   for (const c of runningOf(w)) for (const f of c.facilities) if (f.buildTicksLeft === 0 && !f.paused) made[f.recipe] = (made[f.recipe] ?? 0) + capacityOf(f, w.tick + 1) * Math.min(1, f.lastUtil);
   const brought = pool.contributed;
+  // The names of the new companies begin at a place that follows from the generator, and everybody sees them. So it stands at the seed meanwhile, as in a new world: the real dice stay secret.
+  const dice = w.rng;
+  w.rng = seed ?? 1;
   seedRivals(w, made);
+  w.rng = dice;
   linkRealm(w); // gives the new companies their listings
   out.come = computersOf(w).length; out.started = pool.contributed - brought;
   // Other employers have as many jobs as `planRebalance` would want, so that there is nothing to rebalance afterwards.

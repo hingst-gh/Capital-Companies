@@ -349,10 +349,27 @@ describe('the consequences, from the real previews', () => {
   });
   it('says that a wipe can be done again only to who has done it before', () => {
     const s = E.newGame(1, { rivals: false }); expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull(); for (let i = 0; i < 40; i++) E.advanceTick(s);
-    const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p).toMatchObject({ short: 0, wait: 80 }); expect(line(items, 'It can be done again')).toBe(`in about 20 days, ${monthYear(p.possibleTick)}`);
-    expect(text(items)).toContain('[If it were possible today]'); expect(text(items)).not.toMatch(/Missing today|On that day|becomes possible/);
+    const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p).toMatchObject({ short: 0, wait: 80, waitReserve: 0, waitBetween: 80, refusalKind: 'between' }); expect(line(items, 'It can be done again')).toBe(`in about 20 days, ${monthYear(p.possibleTick)}`);
+    expect(text(items)).toMatch(/\[On that day, not today\]\nGovernment grant /); expect(text(items)).toContain('What you give up and your grant reserve would cover the full start today.'); expect(text(items)).not.toMatch(/Missing today|possible today|becomes possible|two reasons/);
+    expect(C.wipeRefusal(p)).toBe('Not possible yet: it can be done again in about 20 days.');
     // A wipe that waits brings a refusal of its own, and nothing is in the way.
-    expect(C.wipeBlocked({ ...p, wait: 0, refusal: 'Starting over completely is already waiting for this company' })).toBe(false); expect(C.wipeBlocked(null)).toBe(false);
+    expect(C.wipeBlocked({ ...p, wait: 0, waitBetween: 0, refusalKind: 'waiting', refusal: 'Starting over completely is already waiting for this company' })).toBe(false); expect(C.wipeBlocked(null)).toBe(false);
+  });
+  it('gives each wait its own time when both are in the way, and says which takes longer', () => {
+    const s = E.newGame(1, { rivals: false }), ruin = () => { E.post(s.ledger, { disposal: s.ledger.cash, cash: -s.ledger.cash }, s.cf, 'operating'); s.personal.cash = 0; }, run = (n: number) => { for (let i = 0; i < n; i++) E.advanceTick(s); };
+    const seen = () => { const p = serve(s, preview('wipe', {})), items = C.wipeLines(p); sound(items); expect(p.short).toBeGreaterThan(0); expect(Math.min(p.waitReserve, p.waitBetween)).toBeGreaterThan(0); expect(line(items, 'Missing today')).toBe(usd(p.short)); expect(line(items, 'It becomes possible')).toBe(`in ${realTime(Math.max(p.waitReserve, p.waitBetween))}, ${monthYear(p.possibleTick)}`); expect(text(items)).toContain('[On that day, not today]'); expect(text(items)).not.toContain('done again'); return { p, said: text(items) }; };
+    const both = (p: { waitReserve: number; waitBetween: number }, end: string) => `What you give up and your grant reserve cover the full start in ${realTime(p.waitReserve)}. The last time was too recent: that is over in ${realTime(p.waitBetween)}. ${end}`;
+    ruin(); expect(E.wipeAccount(s, { confirmName: E.companyNameOf(s) })).toBeNull(); run(20); ruin();
+    const same = seen(); expect(same.p).toMatchObject({ waitReserve: 100, waitBetween: 100, refusalKind: 'between' }); expect(same.said).toContain('Not possible yet, for two reasons.'); expect(same.said).toContain(both(same.p, 'Both take equally long.'));
+    s.personal.cash = 300_000_00; const first = seen(); expect(first.p).toMatchObject({ waitBetween: 100, refusalKind: 'between' }); expect(first.p.waitReserve).toBeLessThan(100); expect(first.said).toContain(both(first.p, 'The second takes longer.'));
+    ruin(); expect(E.resetCompany(s)).toBeNull(); ruin(); const long = seen(); expect(long.p).toMatchObject({ waitBetween: 100, refusalKind: 'reserve' }); expect(long.said).toContain(both(long.p, 'The first takes longer.'));
+    expect(C.wipeRefusal(long.p)).toBe(`Not possible yet: it becomes possible in ${realTime(long.p.wait)}.`);
+  });
+  it('puts its own sentence only in place of the two refusals that count in weeks', () => {
+    const p = serve(E.newGame(1, { rivals: false }), preview('wipe', {})), late = { ...p, wait: 48, waitReserve: 48 };
+    expect(C.wipeRefusal({ ...late, refusalKind: 'reserve' })).toBe('Not possible yet: the full start is covered in about 12 days.');
+    for (const refusalKind of ['waiting', 'life', null, 'new' as never] as const) expect(C.wipeRefusal({ ...late, refusalKind })).toBeNull();
+    expect(C.wipeRefusal(p)).toBeNull(); expect(C.wipeRefusal(null)).toBeNull(); expect(C.wipeWait(p)).toBeNull();
   });
   it('says that a waiting close or wipe will be refused, and why', () => {
     const o = (name: string, status = 'queued'): Order => ({ id: 7, name, args: {}, status, week: 3 }) as Order, s = { refused: [{ id: 7, name: 'x', reason: 'Too early' }] };

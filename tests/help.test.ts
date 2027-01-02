@@ -184,11 +184,12 @@ describe('walking through', () => {
   it('leads through every page the tabs reach and a building, in the order of a round, and from no other', () => {
     for (const app of APPS) {
       const way = ['brief', ...pagesAfter(PAGES, 'brief', app).map((p) => p.key)];
-      expect(way).toEqual(WALK);
-      expect([...way].sort()).toEqual([...PAGES.filter((p) => byTabs(p.key)).map((p) => p.key), 'building'].sort());
+      const here = (p: HelpPage): boolean => !p.only || p.only === app;
+      expect(way).toEqual(WALK.filter((k) => here(pageOf(k)!)));
+      expect([...way].sort()).toEqual([...PAGES.filter((p) => byTabs(p.key) && here(p)).map((p) => p.key), 'building'].sort());
       const of = (tab: string) => way.filter((k) => k.startsWith(tab) || (tab === 'ops' && k === 'building')).map((k) => k.replace(/^.*[/]/, ''));
       expect(of('ops')).toEqual(['LAND', 'BUILD', 'SITES', 'building', 'PRICES', 'STOCK', 'TEAM', 'COMPARE']);
-      expect(of('mkts')).toEqual(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT']);
+      expect(of('mkts')).toEqual(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT', ...(app === 'live' ? ['RANKS'] : [])]);
       expect(of('fin')).toEqual(['IS', 'BS', 'CF', 'TAX', 'FUNDING']);
       expect(of('me')).toEqual(['WEALTH', 'INVEST', 'SKILLS', 'RESET']);
       expect(pagesAfter(PAGES, way[way.length - 1], app)).toEqual([]);

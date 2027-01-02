@@ -20,7 +20,7 @@ import { lastMonthEnd, TICKS } from './statements.ts';
 
 type By<T> = Partial<Record<ProductId, T>>;
 /** The last month end others may see the books of. */
-export const booksEnd = (c: GameState): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
+export const booksEnd = (c: Pick<GameState, 'tick'>): number => lastMonthEnd(c) - OTHER_BOOKS.monthsLate * TICKS.month;
 /** The engine gives units as of the last month end, so they wait with everything else when other companies' books are shown later. */
 export const unitsShown = (): boolean => OTHER_BOOKS.monthsLate === 0;
 const salesOf = (c: GameState, end: number) => E.closeAt(c, end)?.sales;

@@ -46,7 +46,7 @@ Both have the same five main tabs:
 | :--- | :--- |
 | **BRIEF** | The home screen: what needs attention, most serious first, and the company's key figures. |
 | **OPS** | SITES, COMPARE, BUILD, LAND, PRICES, STOCK and TEAM (the executives). Each building has a page of its own. |
-| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS and FREIGHT. |
+| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS, FREIGHT and RANKS. |
 | **FIN** | IS (income statement), BS (balance sheet), CF (cash flow), FUNDING and TAX. |
 | **ME** | The founder's own side: WEALTH, INVEST, SKILLS and RESET. |
 
@@ -489,13 +489,14 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Most changes to a company wait as orders for the next tick. At the announced cutoff the tick job closes the week, carries out the orders, resolves the tick and publishes the result in one database transaction. Players see either the whole old week or the whole new one.
 - If a week cannot be resolved or fails a check, it is held. Last week's world stays in place until the next try.
 - The few actions that happen at once ([section 3](#3-clock-and-cadence)) are applied between ticks.
-- **Who sees what.** Every company's name, products, cities and rating are public, and so are its shares of product markets once a month has closed. Full statements can be seen only for companies whose shares are public, up to the last closed month. Everything else about another player's company stays hidden.
+- **Who sees what.** Every company's name and industry are public. Its products, cities, rating and shares of product markets, and its full statements up to the last closed month, can be seen only when its shares are public. A private company shows its rating only while it has bonds on offer or outstanding. Everything else about another player's company stays hidden.
+- **Leaderboards** (MKTS, RANKS in the live app). Five boards compare the players' companies: the founder's personal wealth without the stake in their own company, sales over the last closed year, return on equity over the same months, growth of sales from one closed quarter to the next, and the number of products a company leads in research. Companies run by the computer and frozen companies are on none of them. Wealth and research are as of the last finished week, the other three as of the last closed month. Players see their own row exactly, and the figures of listed companies. Private companies of other players are not ranked on the four boards of companies, and nothing tells that one was left out; the owner of a private company sees where it would stand among the listed ones. The wealth board has everybody, with the wealth of others rounded. There are no rewards for a place, and nothing is forecast.
 - Players sign in with a code sent by email, with Google, or with a passkey.
 - The live app works on phones and has a wider layout for desktop screens.
 - An operator has command line tools for saved copies, resets and rebalancing.
 - The sandbox and the server use the same engine, so the same rules apply in both, apart from the freeze.
 
-**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards, payments and native phone apps are not built.
+**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards are built in the live app; the sandbox has none. Payments and native phone apps are not built.
 
 More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools.md](operator-tools.md).
 

@@ -18,18 +18,18 @@ export const EXEC = {
   /** Weeks between two raises of one seat: a real day. The seats do not wait for one another. */
   raiseEvery: 4,
   /** The fee for level 1, in cents, and how many times as much each further level costs. */
-  feeBase: 30_000_00,
-  feeGrowth: 2,
+  feeBase: 40_000_00,
+  feeGrowth: 1.3,
   /** Weekly pay at level 1: a share of the company's weekly wages, but never less than the floor (cents). Each further level earns this many times as much. */
-  salaryShare: 0.004,
-  salaryFloor: 150_00,
-  salaryGrowth: 1.6,
+  salaryShare: 0.0025,
+  salaryFloor: 50_00,
+  salaryGrowth: 1.35,
   /** Weeks of the pay given up that are owed when a level or a whole seat goes. */
   severanceWeeks: 12,
   /** The part of a founder's reach that each of these three adds to: at most `liftMax`, with the share `liftKeep` of what is missing left over by every level. */
   lifts: { COO: 'footprint', CHRO: 'workforce', CPO: 'vertical' } as Partial<Record<ExecRole, 'workforce' | 'footprint' | 'vertical'>>,
-  liftMax: 0.5,
-  liftKeep: 0.8,
+  liftMax: 1,
+  liftKeep: 0.9,
   /** The most each effect can come to, and the share of what is missing that every level leaves over. */
   effectKeep: 0.8,
   effects: {

@@ -61,7 +61,7 @@ and `npm run operator -- report` prints it. Some goals wait for records that the
 
 ### What is not built, or not live
 
-- **Hosting.** There is an image (`Dockerfile`) and a guide for Google Cloud, but no cloud service, database, schedule, backup or alert has been set up.
+- **Hosting.** There is an image (`Dockerfile`), and scripts, a deployment from GitHub and a guide for Google Cloud (`docs/cloud-setup.md`), but no cloud service, database, schedule, backup or alert has been set up.
 - **Real sign-in.** The code for email and Google is there. There is no account with an email service yet and no Google client, so neither has
   been used for real. Google's button still needs its official look.
 - **Phone apps.** There is only the web version.
@@ -178,6 +178,7 @@ Some rules hold throughout:
 | `CLAUDE.md` | Working rules for the AI assistant that writes the code |
 | `docs/live-app.md` | How the live app works, how to run it, and how it talks to the server |
 | `docs/deploy.md` | How to put the server on Google Cloud, what is missing for that, and the load test results |
+| `docs/cloud-setup.md` | The owner's steps for the cloud project: what to click and run, what it costs, why a fork cannot deploy and how to undo it |
 | `docs/operator-tools.md` | The operator's commands for playtests |
 | `docs/plans/capital-markets.md` | The plan behind ratings, bonds, shares and takeovers |
 | `docs/plans/households-government.md` | The plan behind household classes and government buying |

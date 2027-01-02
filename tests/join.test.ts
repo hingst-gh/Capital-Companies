@@ -41,7 +41,8 @@ async function ask(method: string, path: string, { as, body, cookie, of = app }:
 const code = (a: Answer): [number, string] => [a.status, a.body?.error?.code];
 const newcomer = async (): Promise<string> => (await db.query<{ id: string }>('insert into game.accounts default values returning id'))[0].id;
 const enter = (as: string, name: unknown, of = app): Promise<Answer> => ask('POST', '/join', { as, body: { name }, of });
-const order = (who: { as?: string; cookie?: string; of?: typeof app }, name: string, args: unknown = {}): Promise<Answer> => ask('POST', '/orders', { ...who, body: { name, args, clientId: randomUUID() } });
+const lifeOn = async (who: { as?: string; cookie?: string; of?: typeof app }): Promise<string> => (await ask('GET', '/me', who)).body.view.me.company.life;
+const order = async (who: { as?: string; cookie?: string; of?: typeof app }, name: string, args: object = {}): Promise<Answer> => ask('POST', '/orders', { ...who, body: { name, args: name === 'wipeAccount' ? { life: await lifeOn(who), ...args } : args, clientId: randomUUID() } });
 const world = async (): Promise<GameState> => (await loadWorld(db, 1)).state;
 const company = async (id: string): Promise<GameState> => E.companyById(await world(), id)!;
 const row = async (id: string): Promise<Record<string, any>> => (await db.query<Record<string, any>>('select * from game.accounts where id = $1', [id]))[0];

@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lifeMark } from '../src/db/orders.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
+import { LiveError, sayError, sentence } from '../src/live/client.ts';
 import type { LiveState } from '../src/live/store.ts';
 import type { Order, PlayerView } from '../src/live/types.ts';
-import { ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
+import { NO_LIFE, ORDER_TYPES, readArgs } from '../src/server/orders/registry.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import { playerView } from '../src/server/views/index.ts';
 
@@ -49,12 +50,19 @@ describe('the erase window', () => {
   /** Everything was lost twice, so the reserve is empty. */
   const ruined = (): GameState => { const lose = (x: GameState) => { E.post(x.ledger, { disposal: x.ledger.cash, cash: -x.ledger.cash }, x.cf, 'operating'); x.personal.cash = 0; }, x = E.cloneWorld(s); lose(x); expect(E.resetCompany(x)).toBeNull(); lose(x); return x; };
   it('asks for the name only while it can be done', () => {
-    expect(wipe(asked(s, 'wipe'))).toContain('to confirm'); const no = wipe(asked(ruined(), 'wipe')); expect(no).not.toContain('to confirm'); expect(no).toContain('Missing today|'); expect(no).toContain('On that day, not today'); expect(no).not.toMatch(/NaN|undefined|null|can still cancel/);
+    expect(wipe(asked(s, 'wipe'))).toContain('to confirm'); const no = wipe(asked(ruined(), 'wipe')); expect(no).not.toContain('to confirm'); expect(no).toContain('Missing today|'); expect(no).toContain('On that day, not today'); expect(no).not.toMatch(/NaN|undefined|null|can still cancel|\bweeks? (left|in)\b/); expect(seen.props.missing).toMatch(/^Not possible yet: the full start is covered in about \d+ days\.$/);
   });
   it('shows nothing of the next founder while a wipe waits that will go ahead', () => {
     const html = wipe(asked(s, 'wipe'), waits()); expect(html).toContain('It is already ordered.| It happens when week 3 is resolved.'); expect(html).not.toMatch(/What happens, in order|to confirm|Government grant/); expect(seen.props.missing).toContain('already waiting');
   });
   it('says why one that waits will be refused, with the figures of today', () => {
-    const html = wipe(asked(ruined(), 'wipe'), { ...waits(), refused: [{ id: 5, name: 'wipeAccount', reason: 'Too early' }] as never }); expect(html).toContain('The order that waits will be refused as things stand.| Too early. You can take it back under Orders.'); expect(html).toContain('Missing today|'); expect(seen.props.missing).toContain('already waiting');
+    const late = { ...asked(ruined(), 'wipe'), refusal: 'Starting over completely is already waiting for this company', refusalKind: 'waiting' }, no = (args: object, figures: object = late) => wipe(figures, { orders: [{ ...waits().orders![0], args }] as never, refused: [{ id: 5, name: 'wipeAccount', reason: 'In 60 weeks' }] as never });
+    // For the company there is now, the waits of the preview say it in days. What they do not explain keeps the server's words.
+    const html = no({ life: late.life }); expect(html).toMatch(/The order that waits will be refused as things stand\.\| Not possible yet: the full start is covered in about \d+ days\. You can take it back under Orders\./); expect(html).not.toContain('60 weeks'); expect(html).toContain('Missing today|'); expect(seen.props.missing).toContain('already waiting');
+    expect(no({ life: 'another' })).toContain('| In 60 weeks. You can take it back'); expect(no({ life: lifeMark(s) }, asked(s, 'wipe'))).toContain('| In 60 weeks. You can take it back');
+  });
+  it('says plainly what the server says of an order without its company', () => {
+    expect(readArgs(ORDER_TYPES.wipeAccount, { confirmName: 'Us' })).toBe(NO_LIFE); expect(readArgs(ORDER_TYPES.resetCompany, {})).toBe(NO_LIFE);
+    expect(sayError(new LiveError('bad_arguments', sentence(NO_LIFE)))).toBe(`${NO_LIFE}.`);
   });
 });

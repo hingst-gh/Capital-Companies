@@ -38,8 +38,9 @@ async function ask(method: string, path: string, as: string, body?: unknown): Pr
   const r = await app.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { origin: ORIGIN, [DEV_HEADER]: as, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } });
   return { status: r.status, body: await r.json() };
 }
-const order = (as: string, name: string, args: unknown = {}) => ask('POST', '/orders', as, { name, args, clientId: randomUUID() });
-const sent = async (as: string, name: string, args: unknown = {}): Promise<number> => { const r = await order(as, name, args); if (r.status !== 200) throw new Error(JSON.stringify(r.body)); return r.body.order.seq; };
+const lifeOn = async (as: string): Promise<string> => (await ask('GET', '/me', as)).body.view.me.company.life;
+const order = async (as: string, name: string, args: object = {}) => ask('POST', '/orders', as, { name, args: { ...(name === 'resetCompany' || name === 'wipeAccount' ? { life: await lifeOn(as) } : {}), ...args }, clientId: randomUUID() });
+const sent = async (as: string, name: string, args: object = {}): Promise<number> => { const r = await order(as, name, args); if (r.status !== 200) throw new Error(JSON.stringify(r.body)); return r.body.order.seq; };
 const preview = async (as: string, name: string): Promise<any> => { const r = await ask('POST', '/preview', as, { preview: name, args: {} }); expect(r.status).toBe(200); return r.body.result; };
 async function week(n = 1): Promise<Extract<TickRun, { status: 'published' }>> {
   for (;;) {
@@ -126,12 +127,13 @@ describe('the grant reserve on the server', () => {
     await week(11); await ruin(ann);
     // Too early: the order waits, says so at once, and is refused when the week is resolved.
     const shown = await preview(ann, 'wipe'), early = (await order(ann, 'wipeAccount', { confirmName: 'Ann' })).body;
+    expect(shown).toMatchObject({ refusalKind: 'reserve', wait: 108, waitReserve: 108, waitBetween: 0, possibleTick: 120 });
     expect(early.wouldRefuse).toEqual({ code: 'order_refused', text: shown.refusal });
     expect((await week()).rejected).toEqual([{ seq: early.order.id, reason: shown.refusal }]);
     expect((await ask('GET', '/orders', ann)).body.orders.at(-1)).toMatchObject({ status: 'rejected', reason: shown.refusal });
     await give(ann, FULL - back(13));
     const good = await preview(ann, 'wipe');
-    expect(good).toMatchObject({ refusal: null, wait: 0, possibleTick: 13, short: 0, grant: back(13) });
+    expect(good).toMatchObject({ refusal: null, refusalKind: null, wait: 0, waitReserve: 0, waitBetween: 0, possibleTick: 13, short: 0, grant: back(13) });
     await order(ann, 'wipeAccount', { confirmName: 'Ann' });
     expect((await week()).rejected).toEqual([]);
     expect(await row(ann)).toMatchObject({ wipe_count: 1, grant_reserve: { missing: FULL, tick: 13 } });
@@ -176,7 +178,7 @@ describe('the grant reserve on the server', () => {
     await sent(ann, 'wipeAccount', { confirmName: 'Ann' });
     const r = await order(ann, 'wipeAccount', { confirmName: 'My Company' });
     expect([r.status, r.body.error]).toEqual([422, { code: 'order_refused', message: says }]);
-    expect((await preview(ann, 'wipe')).refusal).toBe(says);
+    expect(await preview(ann, 'wipe')).toMatchObject({ refusal: says, refusalKind: 'waiting' });
   });
 
   it('outlives a freeze and the return from it', async () => {
@@ -308,12 +310,12 @@ describe('the grant reserve on the server', () => {
 
   it('refuses a second close while one waits, in the preview too', async () => {
     const ann = await player('Ann'), says = 'A close is already waiting for this company';
-    expect((await preview(ann, 'reset')).refusal).toBeNull();
+    expect(await preview(ann, 'reset')).toMatchObject({ refusal: null, refusalKind: null });
     await sent(ann, 'resetCompany');
     const r = await order(ann, 'resetCompany');
     expect([r.status, r.body.error]).toEqual([422, { code: 'order_refused', message: says }]);
-    expect((await preview(ann, 'reset')).refusal).toBe(says);
-    expect((await ask('POST', '/preview', ann, { order: 'resetCompany', args: {} })).body.result.refusal).toBe(says);
+    expect(await preview(ann, 'reset')).toMatchObject({ refusal: says, refusalKind: 'waiting' });
+    expect((await ask('POST', '/preview', ann, { order: 'resetCompany', args: { life: await lifeOn(ann) } })).body.result.refusal).toBe(says);
     const { id } = await mine(ann);
     expect((await week()).applied).toHaveLength(1);
     expect((await mine(ann)).founder!.resets).toHaveLength(1);

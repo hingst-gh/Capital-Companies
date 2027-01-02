@@ -1,0 +1,171 @@
+# Setting up Google Cloud and the deployment
+
+This guide is for the owner of the Google Cloud project. It has the steps to click and run, what they cost and how to undo them. **None of it has been carried out yet**: the scripts and the
+deployment were checked on one machine, against stand-ins for the cloud. `docs/deploy.md` says what the server needs and why.
+
+Words in `<angle brackets>` are placeholders. This repository is public. Your project id and number, region, names of pool and provider, and every address with the project in it stay out of
+its files, issues and pull requests. They go into GitHub's secrets only.
+
+How it fits together:
+
+1. `scripts/cloud/bootstrap.sh`, once: lets this repository's default branch deploy, without any key that could be stolen.
+2. `scripts/cloud/create-test-stack.sh`, once: makes the database, the secrets, an empty service and the schedule.
+3. `.github/workflows/deploy.yml`, for each new version: builds the server and puts it online after you approve.
+
+Nobody but you ever signs in to Google for this. The AI sessions that write the code get no Google credential, and must not approve a deployment either.
+
+## What it costs
+
+List prices in US dollars for Iowa, read on 2027-01-02. Other regions can cost more.
+
+| Piece | A month |
+| --- | --- |
+| Database: smallest shared size ($0.0105 an hour), 10 GB, backups | about $10, whether anybody plays or not |
+| Server, no instance kept warm | $0 within the free 180,000 CPU seconds, then $0.000024 a CPU second and $0.0000025 a GB second |
+| Weekly job, four times a day for ten minutes | $0 within the free 240,000 CPU seconds. It uses about 75,000 |
+| Images | $0 for the first 0.5 GB, then $0.10 a GB. Delete old ones now and then |
+| Four secrets, one schedule, one budget alert | $0 |
+| GitHub Actions on a public repository | $0 |
+
+The free amounts are for a whole billing account. Of what the bootstrap makes, only the image store can ever cost anything.
+
+## 1. GitHub: the environment
+
+Do this first. GitHub makes an environment without any protection when a workflow names one that does not exist.
+
+1. In the repository: Settings > Environments > New environment, name `production`.
+2. Tick **Required reviewers** and add yourself. Leave "Prevent self-review" off, or you could not approve what you started.
+3. Take away the tick at **Allow administrators to bypass configured protection rules**.
+4. Under **Deployment branches and tags** choose "Selected branches and tags" and add the default branch, by its exact name.
+5. Also worth doing, in Settings > Rules: a rule for the default branch that allows changes by pull request only.
+
+## 2. Cloud Shell: let GitHub in
+
+1. Sign in to the Google Cloud console as the owner of the project, choose the project at the top, and open Cloud Shell (the `>_` button). Billing has to be switched on for the project. The free trial counts.
+2. Get the code: `git clone https://github.com/<owner>/<name> && cd <name>`
+3. Read the two numbers of the repository. Where `gh` is signed in: `gh api repos/<owner>/<name> --jq '.id,.owner.id'`. Without it: `curl -s https://api.github.com/repos/<owner>/<name> | jq '.id,.owner.id'`.
+   The first is the repository, the second its owner.
+4. Choose a region near the players with the lower "Tier 1" prices ([list](https://cloud.google.com/run/docs/locations)). Everything goes there, and moving later means starting over.
+5. Look at what would happen, then do it:
+
+```
+bash scripts/cloud/bootstrap.sh --dry-run
+bash scripts/cloud/bootstrap.sh
+```
+
+It asks for what it needs, says each step before doing it and can be run again. At the end it prints the values for GitHub.
+
+**If it stops at "An organization policy refuses this grant":** organizations made since May 2024 allow roles only for people and accounts they know. The script says which policy it is and what an administrator adds to it.
+
+## 3. Cloud Shell: the pieces for the test
+
+```
+bash scripts/cloud/create-test-stack.sh --dry-run
+bash scripts/cloud/create-test-stack.sh
+```
+
+The bootstrap prints this command with its values. It names the price and asks before each piece. The database takes about ten minutes. Choose none of this in the console by hand, and above all not the
+"Cloud SQL free trial instance": it is another kind of instance with its own end date.
+
+Then give the server a key for sending email. **It does not start without one.** For a first test that only asks whether the server runs, any made-up word will do, and sign-in codes are then not sent. What you type is not shown:
+
+```
+read -rs KEY && printf %s "$KEY" | gcloud secrets versions add email-api-key --project=<project id> --data-file=- && unset KEY
+```
+
+The secret of the Google sign-in goes into `google-client-secret` the same way, if you use it. A changed secret reaches the server with the next deployment.
+
+## 4. GitHub: the values
+
+Settings > Environments > `production`:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER` | as the bootstrap printed them |
+| Variable | `ALLOWED_ORIGIN` | `https://<game address>`, without a path. Needed, also before anything is served there |
+| Variable | `EMAIL_FROM` | `Game <game@example.com>` with your own address. Needed |
+| Variable | `API_ADDRESS` | Empty for the test: the service's own `run.app` address is used. Later `https://<server address>` |
+| Variable | `GOOGLE_CLIENT_ID`, `EMAIL_PROVIDER`, `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | only if used, see the settings in `docs/deploy.md` |
+
+Last, the switch: Settings > Secrets and variables > Actions > **Variables** > New **repository** variable `DEPLOY_REPOSITORY_ID` with the number of the repository. Until it is there, every deployment is skipped.
+Delete it to switch deployments off.
+
+## 5. The first deployment
+
+1. Actions > "Deploy the server" > Run workflow, on the default branch, with the tick at **Make the world**.
+2. Open the run, press "Review deployments" and approve. Look at what you approve: the commit is named there.
+3. It builds the image, brings the database up to date, gives the weekly job the new image, makes the world, starts the server and asks it at `/ready`. If one step fails, the later ones are not done.
+   It may wait up to half an hour first, because nothing is changed around the end of a week.
+4. Switch the schedule on:
+
+```
+gcloud scheduler jobs resume game-tick --project=<project id> --location=<region>
+```
+
+The address of the server is in the console under Cloud Run > `game-server`. `<that address>/ready` says `ok`. Signing in from the game's page cannot be tested there: the page and the server
+have to be under the same domain, or browsers do not send the sign-in cookie.
+
+From then on each change to the server on the default branch starts a deployment that waits for your approval. To go back a version, revert the change on the default branch and approve that. If the change brought a new
+migration, the old version refuses to start on the newer database, so write a new change instead.
+
+**When something fails:** the log of GitHub says which step. What the server or a job wrote itself is only in the console, under Cloud Run > the service or job > Logs, as GitHub's log is public.
+"Permission denied" in the first minutes after the scripts: wait five minutes and run it again.
+
+## Why a fork cannot deploy
+
+A fork can change its own copy of the workflow, so the guards that count against a fork are those at Google and the environment. The ones in `deploy.yml` also keep mistakes and pull requests from starting anything.
+
+| Guard | Where |
+| --- | --- |
+| The workflow never starts for a pull request | `deploy.yml`, `on:` |
+| The job runs only where the repository variable holds the repository's own number. Forks do not get variables | `deploy.yml`, `if:` |
+| The job runs only for the default branch | `deploy.yml`, `if:`, and the branch rule of the environment |
+| You approve each run, and the secrets are not handed out before that. Forks get no secrets | environment `production` |
+| Google takes a token only from the repository with this number and the owner with that number. A fork has other numbers, and GitHub signs them | the condition in `bootstrap.sh` |
+| ... and only for the default branch. A pull request has another `ref` | same |
+| ... and only from a job in the environment `production` | same |
+| ... and only when started by hand or by a push. The kinds of run that outsiders can set off on the default branch are left out | same |
+
+If somebody got past all of them, they could put an image into the one store, change or delete one service and two jobs, run them under the server's account and see what else runs in Cloud Run. Code run that way reads the server's secrets and the
+database. It could not make or delete a database, give anybody a role or touch another project.
+
+What this does **not** protect against: a bad change that you merge and approve yourself. The actions of others that the workflow uses are fixed to one exact version each.
+
+## Before the free trial ends
+
+The trial ends after 90 days or when the $300 are used up, whichever is first. Google then **stops everything**, and deletes it for good if you do not upgrade within 30 days. So some days before:
+
+- **To go on:** Billing > Upgrade. What is left of the credit stays usable until the 90 days are over. From then on the prices above are charged. The budget alert only sends emails and stops nothing.
+- **To stop:** save what you want to keep (`copy save` in `docs/operator-tools.md`), then take it down as below.
+
+The trial gives no larger quotas. Nothing here needs any.
+
+## Taking it down
+
+First delete the repository variable `DEPLOY_REPOSITORY_ID` in GitHub. Then, if the project holds nothing else, delete all of it at once. Google keeps it for 30 days in case you change your mind:
+
+```
+gcloud projects delete <project id>
+```
+
+Or piece by piece. **The database is gone after this, and its backups sooner or later**: look under Cloud SQL > Backups whether any are kept, as they are charged.
+
+```
+P=<project id> R=<region> POOL=<pool name>
+gcloud scheduler jobs delete game-tick --project=$P --location=$R
+gcloud run services delete game-server --project=$P --region=$R
+gcloud run jobs delete game-tick --project=$P --region=$R
+gcloud run jobs delete game-migrate --project=$P --region=$R
+gcloud sql instances patch game-db --project=$P --no-deletion-protection
+gcloud sql instances delete game-db --project=$P
+for s in database-url auth-secret email-api-key google-client-secret; do gcloud secrets delete $s --project=$P; done
+gcloud artifacts repositories delete game --project=$P --location=$R
+gcloud iam workload-identity-pools delete $POOL --project=$P --location=global
+gcloud iam service-accounts delete game-runtime@$P.iam.gserviceaccount.com --project=$P
+gcloud iam service-accounts delete game-scheduler@$P.iam.gserviceaccount.com --project=$P
+```
+
+The pool can be brought back for 30 days, and `bootstrap.sh` does that when it is run again with the same name. In IAM & Admin > IAM, remove what is left of the deleted accounts. Delete the budget under Billing > Budgets & alerts, and in
+GitHub the environment `production`.
+
+Stopping the database instead of deleting it saves almost nothing: its address then costs $0.01 an hour, and the disk is charged as before.

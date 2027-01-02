@@ -172,14 +172,14 @@ describe('a wipe and the reserve', () => {
     E.advance(s, 60); ruin(s);
     expect(E.grantReserve(s)).toBe(FULL / 2);
     const p = E.wipePreview(s);
-    expect(p).toMatchObject({ refusal: 'Starting over completely needs the full $700,000 start. Your reserve covers it in 60 weeks.', wait: 60, possibleTick: 120, short: FULL / 2 });
+    expect(p).toMatchObject({ refusal: 'Starting over completely needs the full $700,000 start. Your reserve covers it in 60 weeks.', wait: 60, waitReserve: 60, waitBetween: 0, refusalKind: 'reserve', possibleTick: 120, short: FULL / 2 });
     // The figures are those of that week: the full start, all of it from the reserve.
     expect(p).toMatchObject({ grant: FULL, start: { company: K.startingInjection, personal: FULL - K.startingInjection }, reserve: { now: FULL / 2, after: 0 } });
     expect(refused(s)).toBe(p.refusal);
     E.advance(s, 59); ruin(s);
     expect(refused(s)).toBe(`Starting over completely needs the full $700,000 start. Your reserve covers it in ${WEEKS(1)}`);
     E.advance(s, 1); ruin(s);
-    expect(E.wipePreview(s)).toMatchObject({ refusal: null, wait: 0, possibleTick: 120, short: 0 });
+    expect(E.wipePreview(s)).toMatchObject({ refusal: null, refusalKind: null, wait: 0, waitReserve: 0, waitBetween: 0, possibleTick: 120, short: 0 });
     expect(refused(s)).toBeNull();
     expect(s.ledger.cash + s.personal.cash).toBe(FULL);
     E.advance(s, 4);
@@ -225,7 +225,21 @@ describe('a wipe and the reserve', () => {
     E.advance(s, 20); ruin(s); E.resetCompany(s); ruin(s);
     const p = E.wipePreview(s);
     expect(p.refusal).toMatch(/^Starting over completely needs the full \$700,000 start\. Your reserve covers it in/);
-    expect(p.wait).toBeGreaterThan(100);
+    expect(p).toMatchObject({ refusalKind: 'reserve', waitBetween: 100, wait: p.waitReserve, possibleTick: s.tick + p.waitReserve });
+    expect(p.waitReserve).toBeGreaterThan(100);
+  });
+
+  it('shows the week it becomes possible also when only the time between two wipes is in the way', () => {
+    const s = broke(); wipe(s); ruin(s); E.advance(s, 30); ruin(s);
+    s.personal.cash = FULL * 0.9; // enough with what the reserve holds, so only the time is left
+    const had = E.grantReserve(s), p = E.wipePreview(s);
+    expect(had).toBe(FULL / 4);
+    expect(p).toMatchObject({ refusal: 'An account can be wiped once in 120 weeks: 90 weeks left', refusalKind: 'between', wait: 90, waitReserve: 0, waitBetween: 90, short: 0, possibleTick: 120 });
+    expect(p.reserve).toMatchObject({ now: had, after: FULL - p.grant }); // full again by then, less the grant
+    expect([p.grant, p.start.company + p.start.personal]).toEqual([FULL - s.personal.cash, FULL]);
+    s.tick = p.possibleTick;
+    const then = E.wipePreview(s);
+    expect(then).toMatchObject({ refusal: null, refusalKind: null, grant: p.grant, start: p.start, reserve: { now: FULL, after: p.reserve.after, fullInAfter: p.reserve.fullInAfter } });
   });
 
   it('leaves a reset and a failure as they were: both work with an empty reserve', () => {

@@ -305,7 +305,12 @@ function sourceNow(c: GameState, opts: { credit?: number } = {}) {
 }
 
 // --- the founder ------------------------------------------------------------------------------------
-const reset = (c: GameState, opts: { give?: number; weights?: Partial<E.Spans> } = {}) => ({ refusal: E.resetCompany(E.trialWorld(c), opts), ...closingView(c, opts.give, opts.weights) });
+/**
+ * Which refusal a close or a wipe got, for a page that writes its own sentence: `reserve` and `between` have their weeks in `waitReserve` and `waitBetween`; `waiting`: another close or wipe waits already;
+ * `life`: the order is for a company the player no longer has. Null without a refusal, and with one that has no kind, for which there is only the text.
+ */
+export type RefusalKind = NonNullable<E.WipePreview['refusalKind']> | 'waiting' | 'life';
+const reset = (c: GameState, opts: { give?: number; weights?: Partial<E.Spans> } = {}) => ({ refusal: E.resetCompany(E.trialWorld(c), opts), refusalKind: null as RefusalKind | null, ...closingView(c, opts.give, opts.weights) });
 const course = (c: GameState, domain: IndustryDomain, level?: number) => {
   const v = E.courseView(c, domain, level);
   return {
@@ -316,8 +321,12 @@ const course = (c: GameState, domain: IndustryDomain, level?: number) => {
 function wipe(c: GameState) {
   const v = E.wipePreview(c), w = v.windUp;
   return {
-    ...pick(v, 'refusal', 'wait', 'possibleTick', 'short', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
-    /** Weeks there have to be from one wipe to the next. `wait` is how many weeks are left until it is allowed, for this and for the full start; `possibleTick` is the tick then, and `short` what the start lacks now. */ weeksBetweenWipes: num(K.wipeEveryTicks),
+    ...pick(v, 'refusal', 'wait', 'possibleTick', 'waitReserve', 'waitBetween', 'short', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
+    refusalKind: v.refusalKind as RefusalKind | null,
+    /**
+     * Weeks there have to be from one wipe to the next. `waitBetween` is how many of them are left, `waitReserve` how many until the full start is covered, and `wait` the larger; `possibleTick` is the tick then, and `short`
+     * what the start lacks now. `start`, `grant` and the `after` of the reserve are always those of `possibleTick`.
+     */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
     education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), /** The part of that start which comes from the government. */ grant: num(v.grant), reserve: reserveView(v.reserve),
   };

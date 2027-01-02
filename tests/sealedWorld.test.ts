@@ -9,7 +9,7 @@ import { recallAccounts } from '../src/db/accounts.ts';
 import { pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { stagedView, submitOrder } from '../src/db/orders.ts';
+import { lifeMark, stagedView, submitOrder } from '../src/db/orders.ts';
 import { holdTick, openFirstTick } from '../src/db/ticks.ts';
 import { createWorld, KeptRows, readKept, readWorld, toRows } from '../src/db/worldRows.ts';
 import { joinAccount } from '../src/server/join.ts';
@@ -169,8 +169,8 @@ describe('in the database', () => {
     for (const [n, c] of E.humansOf(CROWD).entries()) {
       if (c.frozen || n > 9) continue;
       const list: [string, Args][] = [['build', { recipe: 'F18', city: n % 3, tenure: 'rent' }], ['setAutoCredit', { cents: 1_000_00 * n }], ['borrow', { amount: 1e13 }], ['configure', { id: c.facilities[0]?.id ?? 1, staffPct: 90 }]];
-      if (n % 3 === 0) list.push(['resetCompany', { give: 0.1 }]);
-      if (n % 3 === 1) list.push(['wipeAccount', { confirmName: E.nameOf(c) }]);
+      if (n % 3 === 0) list.push(['resetCompany', { give: 0.1, life: lifeMark(c) }]);
+      if (n % 3 === 1) list.push(['wipeAccount', { confirmName: E.nameOf(c), life: lifeMark(c) }]);
       for (const [type, args] of list) expect(await submitOrder(db, { ...as(1, c), type, args })).toMatchObject({ ok: true });
       const o = as(1, c), [a, b] = [await stagedView(db, same(c, sealed), o, undefined, { dice: 'fixed' }), await stagedView(db, E.cloneWorld(c), o, undefined, { dice: 'fixed' })];
       for (const x of [a.company, a.inForce]) E.sealWorld(x);

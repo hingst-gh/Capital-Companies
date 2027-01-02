@@ -55,6 +55,8 @@ export interface AppOptions {
   /** Whether whoever asks is believed (`signInFrom`). Only then is there a `/dev/claim`. */
   development?: boolean;
   allowedOrigin: string | null;
+  /** The game's page, when this server is to give it out at `/` (`gamePage.ts`). */
+  gamePage?: Page | null;
   /** Where a request comes from, for limiting callers who are not signed in. */
   addressOf?: (c: Context) => string;
   /** Stands in for the clock, in tests. The cutoff goes by the database's clock otherwise. */
@@ -105,9 +107,9 @@ const READY_WAIT_MS = 3_000, READY_MS = 1_000;
 const INFO_SECONDS = 5;
 /**
  * What `?signin=` says at the game's address after the way to Google and back. `mismatch`: somebody who was signed in chose a Google account
- * with another address than theirs. Nothing was changed, and they are still signed in.
+ * with another address than theirs. Nothing was changed, and they are still signed in. `uninvited`: the address is not on the list of who may sign in.
  */
-export type SignInReturn = 'ok' | 'failed' | 'mismatch';
+export type SignInReturn = 'ok' | 'failed' | 'mismatch' | 'uninvited';
 /** What a browser holds between the two halves of a sign-in. Lax, so that it comes along when Google sends the browser back. */
 const TICKET = { google: '__Secure-capital.google', passkey: '__Secure-capital.passkey' } as const;
 const iso = (d: Date | null): string | null => d && d.toISOString();
@@ -117,7 +119,7 @@ const unpacks = (header: string | undefined): boolean => (header ?? '').split(',
 const matches = (header: string | undefined, etag: string): boolean => (header ?? '').split(',').some((t) => t.trim() === '*' || t.trim().replace(/^W\//, '') === etag);
 
 export function createApp(opts: AppOptions): Hono<Vars> {
-  const { db, worldId, resolveAccount, signIn, development = false, allowedOrigin, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
+  const { db, worldId, resolveAccount, signIn, development = false, allowedOrigin, gamePage = null, addressOf = () => 'unknown', now, registry = ORDER_TYPES, log = (what, error) => console.error(what, error) } = opts;
   const app = new Hono<Vars>(), time = (): Date => now?.() ?? new Date(), wait = rateLimiter({ ...LIMITS, ...opts.limits }), worlds = reader(db, worldId, registry, time), page = mePages(worlds), seen = new Map<string, { at: number; tick: number | null }>();
 
   const fail = (c: Ctx, e: ApiError): Response => {
@@ -186,13 +188,13 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     seen.set(accountId, { at: +at, tick });
   };
 
-  const sendPage = (c: Ctx, page: Page, cache: string): Response => {
+  const sendPage = (c: Ctx, page: Page, cache: string, type = 'application/json'): Response => {
     const pack = unpacks(c.req.header('accept-encoding'));
     c.header('ETag', pack ? `W/${page.etag}` : page.etag); // the same page, though not the same bytes
     c.header('Cache-Control', cache);
     c.header('Vary', 'Accept-Encoding', { append: true });
     if (matches(c.req.header('if-none-match'), page.etag)) return c.body(null, 304);
-    c.header('Content-Type', 'application/json');
+    c.header('Content-Type', type);
     if (!pack) return c.body(page.body);
     c.header('Content-Encoding', 'gzip');
     return c.body(packedOf(page));
@@ -233,7 +235,17 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   const catalogPage = async (): Promise<Page> => (catalog ??= pageOf(catalogOf((await worlds.world()).state)));
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));
 
-  const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : ['email', ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
+  if (gamePage) {
+    const host = allowedOrigin && new URL(allowedOrigin).host;
+    app.get('/', (c) => {
+      count(addressOf(c), 'signedOut');
+      // The server can have a second address. Signing in works at one only, so the page is given out at that one.
+      if (host && new URL(c.req.url).host !== host) return c.redirect(`${allowedOrigin}/`);
+      return sendPage(c, gamePage, 'no-cache', 'text/html; charset=UTF-8');
+    });
+  }
+
+  const methods: InfoAnswer['signIn']['methods'] = development ? ['dev'] : [...(signIn?.byEmail === false ? [] : ['email' as const]), ...(signIn?.google ? ['google' as const] : []), ...(signIn?.passkeys ? ['passkey' as const] : [])];
   // For the host the server runs on, which asks often and without signing in. Not counted, so that they cost next to nothing and say nothing.
   app.get('/health', (c) => c.text('ok'));
   const shipped = shippedMigrations();
@@ -312,12 +324,14 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       return sent;
     };
     const giveTicket = (c: Ctx, name: string, ticket: string, minutes: number): void => setCookie(c, name, ticket, { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: minutes * 60 });
-    app.post('/sign-in/code', anyone, limitBody, async (c) => {
+    /** For both routes of the emailed code. */
+    const byEmail: MiddlewareHandler<Vars> = async (_, next) => { if (!signIn.byEmail) throw new ApiError('not_found', 'This server sends no sign-in codes. Sign in with Google'); await next(); };
+    app.post('/sign-in/code', anyone, byEmail, limitBody, async (c) => {
       const { email } = await sentObject(c, 'Send an object with "email"');
       await signIn.requestCode(emailIn(email), addressOf(c), time());
       return c.json({ sent: true });
     });
-    app.post('/sign-in', anyone, limitBody, async (c) => {
+    app.post('/sign-in', anyone, byEmail, limitBody, async (c) => {
       const { email, code, keep = 'cookie', remember } = await sentObject(c, 'Send an object with "email" and "code"');
       if (typeof code !== 'string' || (keep !== 'cookie' && keep !== 'token')) throw new ApiError('bad_request', '"code" is text, and "keep" is "cookie" or "token"');
       const { token, cookies } = await signIn.verify(emailIn(email), code.replace(/\s/g, '').slice(0, 20), rememberIn(remember), addressOf(c), time());
@@ -333,7 +347,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       const orBack = (work: (c: Ctx) => Promise<Response>) => async (c: Ctx): Promise<Response> => {
         try { count(addressOf(c), 'signedOut'); return await discreet(() => work(c)); } catch (e) {
           if (!(e instanceof ApiError)) log('sign-in with Google', e);
-          return back(c, 'failed');
+          return back(c, e instanceof ApiError && e.code === 'not_invited' ? 'uninvited' : 'failed');
         }
       };
       app.get('/sign-in/google/start', orBack(async (c) => {
@@ -348,6 +362,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
         giveTicket(c, TICKET.google, '', 0);
         await limit('googleReturns', addressOf(c), time());
         const { sub, email, remember, account } = await google.finish(ticket, { code: c.req.query('code'), state: c.req.query('state') }, time());
+        if (account === null) signIn.admit(email); // before anything is written. Signed in, only the address of that account passes the next line
         const id = await accountForGoogle(db, sub, email, account);
         if (id === null) return back(c, 'mismatch');
         setCookies(c, (await signIn.open(id, remember)).cookies);
@@ -373,9 +388,10 @@ export function createApp(opts: AppOptions): Hono<Vars> {
         const { response, remember } = await sentObject(c, 'Send an object with "response"'), sent = responseIn(response), stay = rememberIn(remember);
         await limit('passkeyTries', addressOf(c), time());
         const accountId = await passkeys.signInFinish(getCookie(c, TICKET.passkey), sent, time());
-        await createAccount(db, accountId);
         giveTicket(c, TICKET.passkey, '', 0);
-        setCookies(c, (await signIn.open(accountId, stay)).cookies);
+        const { cookies } = await signIn.open(accountId, stay); // refuses who is not on the list, so it comes first
+        await createAccount(db, accountId);
+        setCookies(c, cookies);
         return c.json({ signedIn: true });
       });
       app.post('/passkeys/register/start', signedIn('order'), async (c) => {

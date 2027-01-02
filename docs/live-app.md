@@ -189,7 +189,8 @@ answers, each `https://` and a host without a path. On the server they are `ALLO
    - App name: Operating Capital. User support email and developer contact: an address the owner reads.
    - Application home page: `<app address>`. Privacy policy and terms of service: pages on the same domain, needed before it is published.
    - Authorised domain: the domain `<app address>` is on, and that of `<api address>` if it is another.
-   - Audience: External. While it is in testing, only the test users listed there can sign in; publish it before launch.
+   - Audience: External. Publish it before launch. Being in testing keeps nobody out: with only the two scopes below, Google does not limit sign-in to the test users listed there
+     (Google's page [Manage App Audience](https://support.google.com/cloud/answer/15549945), read on 2027-01-02). To limit who can sign in, give the server a list, `ALLOWED_EMAILS`.
    - Scopes: `openid` and `.../auth/userinfo.email`, and no others. These need no security review by Google; a logo may need a check of the brand.
 2. An OAuth client (Clients, Create client):
    - Type: Web application.
@@ -208,6 +209,7 @@ answers, each `https://` and a host without a path. On the server they are `ALLO
 - Browsers open `.app` domains over https only. So the host that forwards needs a certificate as well, or the redirect is never reached.
 - The redirect URI and the JavaScript origin at Google use the main domain, never the one that forwards.
 - `<app address>` and `<api address>` have to be on the same domain, such as two hosts of it. Otherwise browsers do not send the sign-in cookie.
+  For a test they can be one and the same: with `SERVE_GAME=1` the server gives out the page itself (`docs/cloud-setup.md`, "Testing at the server's own address").
 
 **Emails.** They come from the address in `EMAIL_FROM`, which has to be on a domain the email provider has confirmed. `docs/deploy.md` says how to set that up.
 
@@ -215,7 +217,7 @@ answers, each `https://` and a host without a path. On the server they are `ALLO
 
 | Variable | Meaning |
 |---|---|
-| `VITE_API` | Address of the server. Without it `http://localhost:8787` |
+| `VITE_API` | Address of the server. Without it `http://localhost:8787`. `/` for a page that the server itself gives out |
 | `VITE_DEV_ACCOUNT` | Test account to sign in as at once |
 | `VITE_DEV_SIGN_IN` | `1` shows the test sign-in even when the server signs in by email. Otherwise it shows only when `GET /info` lists no other way to sign in, as on a development server, or when the server has no sign-in routes |
 

@@ -14,7 +14,7 @@ export interface Page { etag: string; body: string; /** The body packed, once so
 export interface PlayerPage extends Page { tick: number }
 /** An answer as text, with a tag that is the same whenever the text is. */
 export const pageOf = (content: unknown): Page => tagged(JSON.stringify(content));
-function tagged(body: string): Page {
+export function tagged(body: string): Page {
   return { body, etag: `"${createHash('sha256').update(body).digest('base64url')}"` };
 }
 /** The page for a browser that can unpack it: a player's is a quarter of the size then. Packing harder takes twice as long and saves a twentieth. */

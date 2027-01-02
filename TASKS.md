@@ -794,6 +794,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Hosting (`Dockerfile`, `docs/deploy.md`)
 - [x] One image for the server, the tick job, the migrations and the operator, tried with Docker on one machine (`tests/deploy.test.ts`)
 - [x] `GET /health` and `GET /ready`, requests finish before a stop, `DB_CONNECTIONS`, and exit codes of the tick job that a scheduler can go by
+- [x] A held week ends the tick job with exit code 20, so that the host shows a failed run; a retry of it changes nothing but the count and time of its tries (`tests/tickjob.test.ts`)
 - [x] Load test with 100 players (`npm run load:test`), and what it showed to be slow in `GET /me`: courses, the public part, copies of the world
 - [x] The copy that shares closed books changes none of them, for every order, a wipe, a reset, a freeze and two years of weeks (`tests/trialWorld.test.ts`); what all players share is new after every trade and holds nothing private
 - [x] Sign-in codes are sent through Resend, chosen by `EMAIL_PROVIDER` behind one small interface (`src/server/http/email.ts`, `tests/email.test.ts`); a code that could not be sent does not count
@@ -803,6 +804,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Scripts for the cloud project (`scripts/cloud`), a deployment from GitHub without a stored key and with the owner's approval (`.github/workflows/deploy.yml`), and the owner's guide (`docs/cloud-setup.md`); `tests/cloudFiles.test.ts` keeps pull requests, unpinned actions and the identity of the project out. Tried with stand-ins for `gcloud` only
 - [x] A test at the server's own address, off by default: the server gives out the page (`SERVE_GAME`), no emailed codes (`EMAIL_SIGN_IN=off`), and a list of who may sign in (`ALLOWED_EMAILS` from the secret `allowed-emails`, `LIMIT_SIGN_IN`). Steps in `docs/cloud-setup.md`. Not tried on Cloud Run or with Google
 - [ ] The owner runs the scripts and approves the first deployment
+- [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails
 - [ ] Put it in the cloud
 
 ## Help and tour (`src/help`, `tests/help.test.ts`)

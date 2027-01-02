@@ -106,12 +106,51 @@ gcloud scheduler jobs resume game-tick --project=<project id> --location=<region
 The address of the server is in the console under Cloud Run > `game-server`. `<that address>/ready` says `ok`. To play there, before the game has its
 own address, see [Testing at the server's own address](#testing-at-the-servers-own-address).
 
+Then have yourself told when a week fails: [Being told when a week fails](#being-told-when-a-week-fails).
+
 From then on nothing is deployed until you say so. A change on the default branch starts no deployment, so changes can collect there. To put them online, start one by hand as in step 1, without the tick at
 **Make the world**, and approve it. It takes the newest state of the default branch. To go back a version, revert the change on the default branch, then run the workflow and approve it. If the change brought a new
 migration, the old version refuses to start on the newer database, so write a new change instead.
 
 **When something fails:** the log of GitHub says which step. What the server or a job wrote itself is only in the console, under Cloud Run > the service or job > Logs, as GitHub's log is public.
 "Permission denied" in the first minutes after the scripts: wait five minutes and run it again.
+
+## Being told when a week fails
+
+When a week cannot be resolved, the game stands still until somebody mends it. The weekly job then ends as failed, which you would only see by looking. This sends you an email. Do it once, after the first deployment.
+It is done by clicking, because the command that makes an address for alerts is not in the released `gcloud` yet, only in its beta. **It has not been tried yet.**
+
+First your address. It stays in Google Cloud and goes into no file:
+
+1. In the Google Cloud console, choose the project at the top and open **Monitoring > Alerting**.
+2. **Edit notification channels**. In the section **Email**, press **Add new**, type your address and a name for it, and **Save**.
+
+Then the alert:
+
+1. Open **Logging > Logs Explorer**. Put this into the **Query** pane and press **Run query**. Finding nothing is right, as long as no week has failed:
+
+```
+resource.type="cloud_run_job"
+resource.labels.job_name="game-tick"
+(textPayload:"is HELD" OR (logName:"cloudaudit.googleapis.com%2Fsystem_event" AND severity>=ERROR))
+```
+
+2. In the toolbar of **Query results**, open **Actions** and choose **Create log alert**.
+3. Name it `A week failed`. In the documentation field write: `See "When a week is held" in docs/operator-tools.md`. **Next**.
+4. The query is there already. **Next**.
+5. Time between notifications: an hour, or the nearest that is offered. The job tries up to four times, and one email is enough. **Next**.
+6. Choose your address and **Save**.
+
+The first half of the last line finds a held week by the words the job writes. The second finds a run that failed in any other way, such as without a database, by the entry that Cloud Run writes itself. That the entry looks like this
+comes from a [report by another company](https://blog.g-gen.co.jp/entry/create-alerts-for-cloud-run-with-terraform), not from Google's pages. So when a run has failed for the first time, check that an email came.
+
+**What it does not notice:** a job that never starts, for instance because the schedule is still paused. Cloud Run > Jobs > `game-tick` shows when it last ran.
+
+**Cost:** nothing now. [Google's price list](https://cloud.google.com/products/observability/pricing) says that alerting is charged from 2027-09-01 at the earliest: $0.35 a month for each metric in an alert, and for the data points it reads. This
+alert reads log entries and no metric, and the list names no price for that kind. Look again before that date.
+
+Read on 2027-01-02: [alerts from logs](https://docs.cloud.google.com/logging/docs/alerting/log-based-alerts), [addresses for alerts](https://docs.cloud.google.com/monitoring/support/notification-options),
+[the beta command](https://docs.cloud.google.com/monitoring/alerts/using-channels-api).
 
 ## Testing at the server's own address
 

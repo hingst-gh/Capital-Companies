@@ -84,6 +84,12 @@ export type OpsEvent =
   | { kind: 'shares'; tick: number; buyer: string; company: string; fractionBought: number; fractionHeldAfter: number; price: number; market: number }
   /** `market`: what was bought for cash was worth this at the takeover price, before the premium for control. */
   | { kind: 'takeover'; tick: number; buyer: string; target: string; paid: number; market?: number }
+  /**
+   * A player erased their whole account. The erased founder is gone from the world, so only the server, which knows the
+   * account, can say who they came back as (`next`) and what new starting money that brought (`grant`, cents).
+   * Where they come back in a later week, the server tells of the wipe again then, with `next` and a grant of 0.
+   */
+  | { kind: 'wipe'; tick: number; founder: string; next?: string; grant: number }
   /** A direct transfer between founders or companies, if the server allows any. */
   | { kind: 'gift'; tick: number; from: string; to: string; amount: number }
   /** The government paid something for a company whose player is away (`engine/absence.ts`). */

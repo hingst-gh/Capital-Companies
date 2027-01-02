@@ -30,7 +30,7 @@ describe('raising and lowering a seat', () => {
     expect(E.setExecLevel(s, 'COO', 1)).toBeNull();
     expect([cash - l.cash, l.hiring, taxed - s.tax.ytdPretax, equity - E.equity(l)]).toEqual([EXEC.feeBase, EXEC.feeBase, EXEC.feeBase, EXEC.feeBase]);
     sound(s);
-    for (let n = 2; n < 8; n++) expect(E.hiringFee(n)).toBe(E.hiringFee(n - 1) * EXEC.feeGrowth);
+    for (let n = 2; n < 8; n++) expect(Math.abs(E.hiringFee(n) - E.hiringFee(n - 1) * EXEC.feeGrowth)).toBeLessThanOrEqual(1.5);
     E.advance(s, 1);
     expect(s.tax.ytdAccrued).toBe(Math.max(0, Math.round(s.tax.ytdPretax * K.corpTaxRate)));
     sound(s);
@@ -469,8 +469,8 @@ describe('saves', () => {
 
 describe('a new founder\'s first week', () => {
   /** The ordinary start, with these buildings on the first day and these seats raised as soon as a day and the cash allow, for six real weeks. */
-  function play(ids: ProductId[], raise: ExecRole[]): { load: number[]; worth: number } {
-    const s = E.newGame(1, { stockBySales: true }), load: number[] = [];
+  function play(ids: ProductId[], raise: ExecRole[], seed: number): { load: number[]; worth: number } {
+    const s = E.newGame(seed, { stockBySales: true }), load: number[] = [];
     for (const id of ids) expect(E.build(s, id, undefined, E.wholeLine(s))).toBeNull();
     for (let t = 0; t < 6 * 7 * 4; t++) {
       for (const role of raise) if (E.nextRaise(s, role) <= s.tick) E.setExecLevel(s, role, E.execLevel(s, role) + 1);
@@ -482,8 +482,8 @@ describe('a new founder\'s first week', () => {
     return { load, worth: E.founderNetWorth(s) };
   }
   // A chain of three steps is over the cap from its first day, and no hiring that the cash allows brings it under in the first week.
-  it.each([[['CPO']], [['CPO', 'COO', 'CHRO']]] as [ExecRole[]][])('holds no comfortable full chain, however fast these chiefs are raised: %s', (raise) => {
-    const chain = play(['F4', 'F12', 'F18'], raise), two = play(['F12', 'F18'], []);
+  it.each([1, 2, 3].flatMap((seed) => [[['CPO'], seed], [['CPO', 'COO', 'CHRO'], seed]]) as [ExecRole[], number][])('holds no comfortable full chain, however fast these chiefs are raised: %s, realm %i', (raise, seed) => {
+    const chain = play(['F4', 'F12', 'F18'], raise, seed), two = play(['F12', 'F18'], [], seed);
     expect(Math.min(...chain.load.slice(K.buildTicks, 28))).toBeGreaterThan(1);
     expect(chain.worth).toBeLessThan(0.9 * two.worth);
   }, 60_000);

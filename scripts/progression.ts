@@ -4,7 +4,7 @@
  *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
  *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
  * Environment: TARGET (share of the cap to run at, for example 0.7 or 1.25), LOAD (three-tier load set, for example 8,3,0.75), WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
- * hold the cap, EXECS (seats to raise, for example COO,CHRO,CPO) with EXECPART (raise one when its fee is at most this part of the cash, 0.1) and EXECWHEN=cap (only while the load is near the cap, and only the one whose span carries most of it) and EXECKEEP (dollars that stay in cash after the fee, to build into the new room), EXECSET (JSON laid over the executives' numbers, to try others), SEED picks the realm. One real month is 120 ticks (2.5 game years).
+ * hold the cap, SPREAD (most buildings of one product, so that the founder does not flood one market), EXECS (seats to raise, for example COO,CHRO,CPO) with EXECPART (raise one when its fee is at most this part of the cash, 0.1) and EXECWHEN=cap (only while the load is near the cap, and only the one whose span carries most of it) and EXECKEEP (dollars that stay in cash after the fee, to build into the new room), EXECSET (JSON laid over the executives' numbers, to try others), SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
 import { isStore } from '../src/data/retail.ts';
@@ -28,7 +28,8 @@ const stores = env.STORES !== '0', quiet = false;
 const even = { workforce: span, footprint: span, vertical: span };
 const cash = env.CASH ? Number(env.CASH) * 100 : restartAllowance(even);
 const s = newGame(Number(env.SEED ?? 1), { personalCash: cash, injection: cash - 60_000_00, spans: span, stockBySales: true });
-const inner = strategies.founder((id) => stores || !isStore(id));
+const spread = Number(env.SPREAD ?? 99);
+const inner = strategies.founder((id) => (stores || !isStore(id)) && s.facilities.filter((f) => f.recipe === id).length < spread);
 const plain = env.PAD === '0' ? inner : rideCap(inner, false);
 // TARGET: the share of the cap the founder aims to run at (1 is the edge; 0.7 coasts, 1.25 runs well over it).
 const target = Number(env.TARGET ?? 1);

@@ -151,6 +151,7 @@ for (const { id } of v.securities.bonds) for (const side of ['buy', 'sell']) {
   if (q?.most) for (const n of around(Math.min(q.most / 100, 10 * lot), lot, q.most / 100, 0, 2)) await look('bondOrder', { id, face: n * 100, side });
 }
 for (const x of v.me.founder.skills.industries) for (const c of x.offered) if (c.state === 'open') { const args = { domain: x.domain, level: c.level }; await look('course', args); await effect('enroll', args); }
+for (const r of v.me.execs.seats) for (const level of [r.level + 1, r.level - 1]) if (level >= 0) await look('executive', { role: r.role, level });
 for (const give of [0, 5, 10, 15, 20, 25]) await look('reset', { give: give / 100, weights: { workforce: 1, footprint: 1, vertical: 1 } });
 
 // --- writing it down ------------------------------------------------------------------------

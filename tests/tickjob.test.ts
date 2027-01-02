@@ -303,6 +303,47 @@ describe('the timetable', () => {
     const at = (after: number): number => +nextTimes(new Date(T0 + after), new Date(T0), WEEK_MS, LEAD).resolvesAt - T0;
     expect([0, WEEK_MS - LEAD - 1, WEEK_MS - LEAD, WEEK_MS].map(at)).toEqual([WEEK_MS, WEEK_MS, 2 * WEEK_MS, 2 * WEEK_MS]);
   });
+
+  /** Runs the job at these times, in hours after the end of week 1, and says when each week was published and when the next closes and ends. */
+  const hours = (d: Date | number): number => (+d - T0) / 3_600_000, CLOSE = LEAD / 3_600_000;
+  async function runsAt(...starts: number[]): Promise<{ tick: number; at: number; closes: number; ends: number }[]> {
+    const out = [];
+    for (const h of starts) {
+      clock = T0 + h * 3_600_000;
+      const due = await rows<{ cutoff_at: Date }>(`select cutoff_at from game.ticks where status <> 'published' order by number limit 1`), r = published(await run());
+      expect(clock).toBeGreaterThanOrEqual(+due[0].cutoff_at); // never before the time that players were shown
+      expect(+r.next.cutoffAt - clock).toBeGreaterThan(15 * 60_000); // and they get time for the next
+      out.push({ tick: r.tick, at: hours(clock), closes: hours(r.next.cutoffAt), ends: hours(r.next.resolvesAt) });
+    }
+    return out;
+  }
+  const EARLY = -1 / 6; // the schedule starts the job ten minutes before the hour
+  it('is right again with the first run after one that was missed', async () => {
+    expect(await runsAt(6 + EARLY, 12 + EARLY, 18 + EARLY)).toEqual([
+      { tick: 1, at: 6 + EARLY, closes: 12 - CLOSE, ends: 12 }, { tick: 2, at: 12, closes: 18 - CLOSE, ends: 18 }, { tick: 3, at: 18, closes: 24 - CLOSE, ends: 24 },
+    ]);
+  });
+  it('and after many', async () => {
+    expect(await runsAt(EARLY, 48 + EARLY, 54 + EARLY, 60 + EARLY)).toEqual([
+      { tick: 1, at: 0, closes: 6 - CLOSE, ends: 6 }, { tick: 2, at: 48 + EARLY, closes: 54 - CLOSE, ends: 54 }, { tick: 3, at: 54, closes: 60 - CLOSE, ends: 60 }, { tick: 4, at: 60, closes: 66 - CLOSE, ends: 66 },
+    ]);
+  });
+  it('leaves no week out for a run that is a few seconds or hours late', async () => {
+    const late = 5 / 3600;
+    expect(await runsAt(late, 6 + late, 15, 18 + EARLY)).toEqual([
+      { tick: 1, at: late, closes: 6 - CLOSE, ends: 6 }, { tick: 2, at: 6 + late, closes: 12 - CLOSE, ends: 12 }, { tick: 3, at: 15, closes: 18 - CLOSE, ends: 18 }, { tick: 4, at: 18, closes: 24 - CLOSE, ends: 24 },
+    ]);
+  });
+  it('is right again after a week that was held, which is held until it is mended', async () => {
+    const broken = await loadWorld(db, 1), cash = broken.state.personal.cash;
+    broken.state.personal.cash += 0.5;
+    await saveWorld(db, broken.state, broken.saved);
+    for (const h of [EARLY, 6 + EARLY]) { clock = T0 + h * 3_600_000; expect(await run()).toMatchObject({ status: 'held', tick: 1 }); }
+    const again = await loadWorld(db, 1);
+    again.state.personal.cash = cash;
+    await saveWorld(db, again.state, again.saved);
+    expect(await runsAt(12 + EARLY, 18 + EARLY)).toEqual([{ tick: 1, at: 12 + EARLY, closes: 18 - CLOSE, ends: 18 }, { tick: 2, at: 18, closes: 24 - CLOSE, ends: 24 }]);
+  });
 });
 
 /** The job as the host starts it. The first answer of `job` is the exit code. */

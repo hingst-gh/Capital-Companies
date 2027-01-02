@@ -105,7 +105,7 @@ if it changes, `EMAIL_FROM`, and start a new version of the service. Accounts an
 
 The plan is PostgreSQL 16 in the smallest shared size (about 0.6 GB, 25 connections), with daily backups turned on.
 
-There are 13 migrations, `src/db/migrations/001_world.sql` to `013_grant_reserves.sql`. `node scripts/db-migrate.ts` (on one's own machine `npm run db:migrate`) runs those the database has not had, all of them or none, and notes them in
+There are 14 migrations, `src/db/migrations/001_world.sql` to `014_order_lives.sql`. `node scripts/db-migrate.ts` (on one's own machine `npm run db:migrate`) runs those the database has not had, all of them or none, and notes them in
 `public.schema_migrations`. A file that was changed after it ran is refused. The game's tables are in the schema `game`, and those for signing in are in `auth`.
 
 Connections, at most:

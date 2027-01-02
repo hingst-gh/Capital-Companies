@@ -148,7 +148,7 @@ reset, restore a copy from before players grew large.
 
 ## Reset the world
 
-A new world from today's settings (`newWorld`), with the world's number as its seed unless `--seed` gives another. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
+A new world from today's settings (`newWorld`), from the seed that `--seed` gives, or else the secret one in `WORLD_SEED` ([the seed of the map](deploy.md#the-seed-of-the-map)), or else the world's number, which is public. No command prints the seed or puts it in the log, but `--seed` leaves it in the history of your shell. As a one-off job in the cloud, give that job the secret: `--set-secrets=…,WORLD_SEED=world-seed:latest`. For another map, change `WORLD_SEED` first: the same seed gives the same one. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
 With `--grow <weeks>`, 200 at most, the new world is first played that many weeks forward without players, as `npm run tick -- --new --grow` does ([the tick job](deploy.md#the-tick-job)); after 60 weeks the open week becomes week 61.
 The government's record of absences starts empty. Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
 

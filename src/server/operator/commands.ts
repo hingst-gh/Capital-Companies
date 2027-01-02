@@ -26,14 +26,14 @@ import type { CopyInfo } from './copies.ts';
 import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
 import { settingOf, tryOut } from './trial.ts';
-import { grownWorld, growRefusal } from '../starter.ts';
+import { BAD_SEED, grownWorld, growRefusal } from '../starter.ts';
 
 /** The command was not carried out, and nothing has changed. The message is for the operator. */
 export class Refused extends Error {}
 export type Command =
   | { do: 'copy save' | 'copy delete'; name: string } | { do: 'copy list' | 'log' }
   | { do: 'copy restore'; name: string; /** What becomes of today's players. Left out, both answers are shown and nothing is done. */ players?: 'keep' | 'detach' }
-  | { do: 'reset players' } | { do: 'reset world'; seed?: number; /** Weeks the new world is played forward without players. */ grow?: number } | { do: 'name'; name: string }
+  | { do: 'reset players' } | { do: 'reset world'; seed?: number; /** The seed is the secret one of `WORLD_SEED`. */ secret?: boolean; /** Weeks the new world is played forward without players. */ grow?: number } | { do: 'name'; name: string }
   | { do: 'rebalance'; /** Weeks to spread it over. */ over?: number; seed?: number; /** Weeks the report looks ahead. */ weeks?: number; all?: boolean } | { do: 'rebalance stop' }
   | { do: 'reset economy'; seed?: number; weeks?: number; all?: boolean }
   | { do: 'report'; /** The last weeks to look at. All that are kept, if left out. */ weeks?: number; /** As data, with everything in it. */ json?: boolean; /** The private thresholds (`WATCH_RULES`), as text. */ rules?: string }
@@ -186,8 +186,11 @@ function resetPlayers(worldId: number): Change {
   };
 }
 
-function resetWorld(worldId: number, seed = worldId, grow = 0): Change {
-  if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Refused('--seed takes a whole number from 1 to 4294967295');
+function resetWorld(worldId: number, { seed: given, secret = false, grow = 0 }: Extract<Command, { do: 'reset world' }>): Change {
+  const seed = given ?? worldId;
+  // What is said here is printed and kept in the log, so the seed itself is never in it.
+  const from = secret ? 'the secret seed in WORLD_SEED' : given !== undefined ? 'the seed that was given' : "the world's number as its seed, so its map is public knowledge (WORLD_SEED keeps it secret)";
+  if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Refused(secret ? BAD_SEED : '--seed takes a whole number from 1 to 4294967295');
   const refused = growRefusal(grow);
   if (refused !== null) throw new Refused(refused);
   const fresh = grownWorld(seed, grow); // before the world's lock is taken, as it can take a while
@@ -196,7 +199,7 @@ function resetWorld(worldId: number, seed = worldId, grow = 0): Change {
       const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId);
       return {
         lines: [
-          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}${grow ? `, played ${many(grow, 'week')} forward without players` : ''}: ${worldLine(fresh)}.`,
+          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings and ${from}${grow ? `, played ${many(grow, 'week')} forward without players` : ''}: ${worldLine(fresh)}.`,
           `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay. Every account starts with a full grant reserve.`, `The week that is open now keeps its times and becomes week ${fresh.tick + 1}.`,
         ],
         apply: async (r) => {
@@ -219,11 +222,11 @@ function whole(what: string, n: number, least: number, most: number): number {
   if (!Number.isInteger(n) || n < least || n > most) throw new Refused(`${what} takes a whole number from ${least} to ${most}`);
   return n;
 }
-/** The seed of the world's map: what was given, or else found out. */
+/** The seed of the world's map: what was given, or else found out. The dice of the first company stand at the seed until it searches for land, which the one nobody plays never does. Logs from before the seed was left out of them say it too. */
 async function seedFor(q: Queryable, worldId: number, w: GameState, given?: number): Promise<number | null> {
-  if (given !== undefined) { if (seedOf(w, [given]) !== given) throw new Refused(`This world was not made from seed ${given}: its cities lie elsewhere`); return given; }
+  if (given !== undefined) { if (seedOf(w, [given]) !== given) throw new Refused(`This world was not made from the seed that was given: its cities lie elsewhere`); return given; }
   const logs = await q.query<{ summary: string }>(`select summary from game.operator_log where world_id = $1 and command = 'reset world' order by id desc`, [worldId]);
-  return seedOf(w, [...logs.flatMap((l) => { const m = /today's settings, seed (\d+)/.exec(l.summary); return m ? [Number(m[1])] : []; }), worldId]);
+  return seedOf(w, [...logs.flatMap((l) => { const m = /today's settings, seed (\d+)/.exec(l.summary); return m ? [Number(m[1])] : []; }), w.rng, worldId]);
 }
 const signed = (n: number, digits = 1): string => `${n > 0 ? '+' : ''}${n.toFixed(digits)}%`;
 const names = (ids: string[]): string => ids.map((id) => RECIPES[id as ProductId].name).join(', ');
@@ -352,7 +355,7 @@ export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcom
     }) }, o);
     case 'copy restore': return change(db, c.do, restore(c.name, c.players, o.confirm !== undefined, worldId), o);
     case 'reset players': return change(db, c.do, resetPlayers(worldId), o);
-    case 'reset world': return change(db, c.do, resetWorld(worldId, c.seed, c.grow), o);
+    case 'reset world': return change(db, c.do, resetWorld(worldId, c), o);
     case 'reset economy': return change(db, c.do, resetEconomy(worldId, c), o);
     case 'rebalance': return change(db, c.do, rebalance(worldId, c), o);
     case 'rebalance stop': return change(db, c.do, stopRebalance(worldId), o);

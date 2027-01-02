@@ -96,6 +96,10 @@ export async function keepReserves(q: Queryable, worldId: number, companies: Gam
      where a.world_id = $1 and a.founder_id = r.id and a.grant_reserve is distinct from r.reserve::jsonb`,
     [worldId, companies.map((c) => c.founder!.id), companies.map((c) => (c.account?.grants ? JSON.stringify(recordOf(c.account.grants)) : null))]);
 }
+/** For a new world that the operator puts in the place of this one: every reserve is full again, also of who plays in no world now. */
+export async function fillReserves(q: Queryable, worldId: number): Promise<void> {
+  await q.query('update game.accounts set grant_reserve = null where grant_reserve is not null and (world_id = $1 or world_id is null)', [worldId]);
+}
 /** When a world goes to another tick: what each reserve has got back until `from` stays, and goes on coming back from `to`. For who plays in this world, and who plays in none and may come back to it. */
 export async function moveReserves(q: Queryable, worldId: number, from: number, to: number): Promise<void> {
   const rows = await q.query<{ id: string; reserve: GrantRecord }>('select id, grant_reserve as reserve from game.accounts where grant_reserve is not null and (world_id = $1 or world_id is null) order by id for update', [worldId]);

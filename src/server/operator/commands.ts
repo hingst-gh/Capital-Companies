@@ -5,7 +5,7 @@
  * A command that changes a world shows what it would do and stops. With `confirm`, the world's name, it does it: in one transaction that
  * holds the lock the tick job takes, after keeping a copy that undoes it, and only if the world that comes out is sound.
  */
-import { recallAccounts } from '../../db/accounts.ts';
+import { fillReserves, recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { K } from '../../data/constants.ts';
 import { KEEP_WEEKS, lastRecords } from '../../db/records.ts';
@@ -194,12 +194,12 @@ function resetWorld(worldId: number, seed = worldId): Change {
       return {
         lines: [
           `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings, seed ${seed}: ${worldLine(fresh)}.`,
-          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay, and so does what each account has drawn from its grant reserve.`, 'The week that is open now keeps its times and becomes week 1.',
+          `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay. Every account starts with a full grant reserve.`, 'The week that is open now keeps its times and becomes week 1.',
         ],
         apply: async (r) => {
           const times = await openTimes(r, worldId, at);
-          await carryReserves(r, worldId, fresh.tick);
           await detachPlayers(r, worldId, 'drop');
+          await fillReserves(r, worldId);
           const version = await clearWorld(r, worldId);
           await writeWorld(r, fresh, { worldId, version, world: '', companies: {}, founders: {} });
           await r.query('update game.worlds set engine_sha = null where id = $1', [worldId]);

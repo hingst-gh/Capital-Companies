@@ -31,7 +31,7 @@ const COLUMNS = {
   ticks: { number: 'int', status: 'text', cutoff_at: 'timestamptz', resolves_at: 'timestamptz', started_at: 'timestamptz', engine_ms: 'int', total_ms: 'int', attempts: 'int', error: 'text' },
   orders: {
     seq: 'bigint', founder_id: 'text', company_id: 'text', client_id: 'uuid', for_tick: 'int', type: 'text', args: 'json', source: 'text', status: 'text', reason: 'text',
-    received_at: 'timestamptz', applied_tick: 'int', replace_key: 'text', replaced_by: 'bigint', created: 'json',
+    received_at: 'timestamptz', applied_tick: 'int', replace_key: 'text', replaced_by: 'bigint', created: 'json', life: 'int',
   },
   /** Only what ties an account to this world. An account is known by its id alone. */
   accounts: {
@@ -48,7 +48,7 @@ async function put(q: Queryable, table: Exclude<Table, 'accounts'>, worldId: num
   await q.query(
     `insert into game.${table} (world_id, ${cols.map(([c]) => c).join(', ')}) ${table === 'orders' ? 'overriding system value' : ''}
      select $1::int, ${cols.map(([c, type]) => `r.${c}::${type}`).join(', ')} from unnest(${cols.map((_, i) => `$${i + 2}::text[]`).join(', ')}) as r (${cols.map(([c]) => c).join(', ')})`,
-    [worldId, ...cols.map(([c]) => rows.map((r) => r[c]))]);
+    [worldId, ...cols.map(([c]) => rows.map((r) => r[c] ?? null))]);
 }
 
 export interface CopyInfo { name: string; savedAt: Date; reason: string; tick: number; schema: number; engineSha: string | null; worldHash: string; /** Unpacked, and in the database. */ textBytes: number; bytes: number }

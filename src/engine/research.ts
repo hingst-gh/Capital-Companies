@@ -7,6 +7,7 @@ import { researchWeightOf, tunedRecipes } from '../data/balance.ts';
 import { K } from '../data/constants.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
+import { ageStock } from './lots.ts';
 import { companiesOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import type { GameState, ResearchWeek } from './state.ts';
@@ -41,6 +42,8 @@ export function withResearch(c: GameState, id: ProductId, quality: number): numb
   const w = researchShare(c, id);
   return w > 0 ? mixed(quality, w, c.ai ? points(K.research.computerLevel) : researchQuality(c, id)) : quality;
 }
+/** The research points `withResearch` puts into what a company makes, which the goods carry with them to age by (`ageStock`): none where the level is fixed. */
+export const agingResearch = (c: GameState, id: ProductId): number => (!c.ai && researchShare(c, id) > 0 ? researchQuality(c, id) : 0);
 /** The same for what a computer-run company makes, whoever asks. */
 export function withComputerResearch(c: GameState, id: ProductId, quality: number): number {
   const w = researchShare(c, id);
@@ -96,13 +99,15 @@ function setLevel(c: GameState, id: ProductId, level: number): void {
 /**
  * Sets the bar of one product. Every company first adds what it did this week (`added`, as a share of the bar), which may take it past 1. The
  * highest company that counts is then the bar, and every level is divided by it, those of frozen companies too, which may stay above 1. With
- * no such company, levels stay as they are. All additions come before the bar, so the order of companies cannot matter.
+ * no such company, levels stay as they are. All additions come before the bar, so the order of companies cannot matter. Goods made before keep
+ * their place on the scale too, whoever made or holds them: as the bar moves on they fall behind, and as it falls back they gain.
  */
 export function settleResearch(w: World, id: ProductId, added: ReadonlyMap<GameState, number> = new Map()): void {
   const all = companiesOf(w).map((c) => ({ c, level: (c.research?.[id] ?? 0) + Math.max(0, added.get(c) ?? 0) })).filter((x) => x.level > 0);
   let bar = 0;
   for (const x of all) if (countsForBar(x.c)) bar = Math.max(bar, x.level);
   for (const x of all) setLevel(x.c, id, bar > 0 ? x.level / bar : x.level);
+  if (bar > 0) ageStock(w, id, researchWeightOf(id), bar);
   if (bar > 0 === (w.researched?.[id] === true)) return;
   const known = { ...w.researched };
   if (bar > 0) known[id] = true; else delete known[id];

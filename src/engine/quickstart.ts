@@ -35,6 +35,7 @@ import { companyById, runningOf, trialWorld, worldOf } from './realm.ts';
 import { terminalsOf } from './routes.ts';
 import { founderOf, newFounder } from './skills.ts';
 import type { Founder } from './skills.ts';
+import { addLot, partOf } from './lots.ts';
 import { companyNameOf, holdingOf, takeBackBatches } from './state.ts';
 import type { AheadBatch, Facility, GameState } from './state.ts';
 import { betweenTicks, inWorkOrder, inputOffers, inputOrders, placeOf, weeklyNeeds, workAhead } from './tick.ts';
@@ -202,15 +203,15 @@ function buyAll(s: GameState, credit: number): Pick<Sourced, 'lines' | 'atTick'>
 function planBatch(s: GameState, f: Facility): AheadBatch | null {
   if (f.buildTicksLeft > 0 || f.paused || isStore(f.recipe) || isCrop(f.recipe) || !RECIPES[f.recipe].storable || capacityOf(f, s.tick + 1) <= 0) return null;
   const c = trialWorld(s), stocked = Object.keys(s.inv) as ProductId[], places = new Map(stocked.map((id) => [id, [...placeOf(c, id)]]));
-  const { made, quality } = workAhead(c, c.facilities.find((x) => x.id === f.id)!);
+  const { made, grade } = workAhead(c, c.facilities.find((x) => x.id === f.id)!);
   if (made <= 0) return null;
   const had = s.inv[f.recipe], used: AheadBatch['used'] = [];
   for (const id of stocked) {
     const h = s.inv[id]!, left = c.inv[id]!;
     if (id === f.recipe || left.qty >= h.qty) continue;
-    used.push({ id, lot: { qty: h.qty - left.qty, cost: h.cost - left.cost, quality: h.quality }, at: places.get(id)!.map((n, i) => n - (c.invAt![id]![i] ?? 0)) });
+    used.push({ id, lot: partOf(h, h.qty - left.qty, h.cost - left.cost), at: places.get(id)!.map((n, i) => n - (c.invAt![id]![i] ?? 0)) });
   }
-  return { facility: f.id, product: f.recipe, city: f.city ?? 0, goods: { qty: made, cost: used.reduce((a, u) => a + u.lot.cost, 0), quality }, was: had ? { qty: had.qty, quality: had.quality } : null, used };
+  return { facility: f.id, product: f.recipe, city: f.city ?? 0, goods: partOf(grade, made, used.reduce((a, u) => a + u.lot.cost, 0)), was: had ? { qty: had.qty, quality: had.quality, ...(had.rp ? { rp: had.rp } : {}) } : null, used };
 }
 /** Takes back what was made ahead, and says how much that was at each building. */
 function takeBack(s: GameState): Map<number, number> {
@@ -235,9 +236,8 @@ export function startProduction(s: GameState, before = takeBack(s)): BatchPrevie
       h.qty -= lot.qty; h.cost -= lot.cost;
       at.forEach((n, i) => { row[i] -= n; });
     }
-    const h = holdingOf(s, product), row = placeOf(s, product);
-    h.quality = (h.quality * h.qty + goods.quality * goods.qty) / (h.qty + goods.qty);
-    h.qty += goods.qty; h.cost += goods.cost;
+    const row = placeOf(s, product);
+    addLot(holdingOf(s, product), goods);
     row[city] = (row[city] ?? 0) + goods.qty;
     (s.ahead ??= []).push(b);
     out.push({ facility: f.id, recipe: product, units: goods.qty, already: Math.min(goods.qty, before.get(f.id) ?? 0), quality: goods.quality, cost: goods.cost, unitCost: Math.round((goods.cost * 1000) / goods.qty) });

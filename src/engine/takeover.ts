@@ -32,8 +32,9 @@ import { clearHeldBonds, dropOffers, markBonds, mergeHeldBonds } from './offers.
 import { companiesOf, computersOf, nameOf, removeCompany, worldOf } from './realm.ts';
 import { averageMid, fairValue, ipoGates, listingOf, perShare, reprice } from './shares.ts';
 import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
-import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
+import type { Facility, GameState, LandHolding, ProductPolicy } from './state.ts';
 import { working } from './statements.ts';
+import { addLot } from './lots.ts';
 import { takeOverResearch } from './research.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
 import { sellToDealer } from './usedMachines.ts';
@@ -142,10 +143,6 @@ export function buyoutGap(s: GameState, buyer: GameState, target: GameState, bou
   return { cost, funds, short, listing, why: `Your company is private, so it can hold at most half of this one unless it goes public first or buys out every other shareholder. To go public: ${listing === null ? 'it meets every condition, so you can do that now' : `still missing: ${listing}`}. To buy them out it needs ${usd(cost)}, which is ${usd(short)} more than its cash and what its rating lets it borrow` };
 }
 
-const add = (h: Holding, lot: Holding): void => {
-  if (lot.qty > 0) h.quality = (h.quality * h.qty + lot.quality * lot.qty) / (h.qty + lot.qty);
-  h.qty += lot.qty; h.cost += lot.cost;
-};
 /** Two loans of one kind become one: the longer term and the average rate. */
 function blend(a: { ticksLeft: number; rate: number } | undefined, owedA: number, b: { ticksLeft: number; rate: number } | undefined, owedB: number): { ticksLeft: number; rate: number } {
   if (!b || owedB <= 0) return a ?? { ticksLeft: 0, rate: 0 };
@@ -360,20 +357,20 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   for (const id of Object.keys(target.inv) as ProductId[]) {
     const mine = placed(buyer, id), theirs = placed(target, id);
     (buyer.invAt ??= {})[id] = mine.map((n, i) => n + (theirs[i] ?? 0));
-    add(holdingOf(buyer, id), target.inv[id]!);
+    addLot(holdingOf(buyer, id), target.inv[id]!);
   }
-  for (const id of Object.keys(target.wip ?? {}) as ProductId[]) add(((buyer.wip ??= {})[id] ??= { qty: 0, cost: 0, quality: target.wip![id]!.quality }), target.wip![id]!);
+  for (const id of Object.keys(target.wip ?? {}) as ProductId[]) addLot(((buyer.wip ??= {})[id] ??= { qty: 0, cost: 0, quality: target.wip![id]!.quality }), target.wip![id]!);
   for (const [k, n] of Object.entries(target.lastLocal ?? {})) (buyer.lastLocal ??= {})[k] = (buyer.lastLocal[k] ?? 0) + n;
   addStockPlan(buyer, plan);
   for (const [k, n] of Object.entries(target.brand ?? {}) as [ProductId, number][]) (buyer.brand ??= {})[k] = (buyer.brand[k] ?? 0) + n;
   if (target.laneFees) Object.assign((buyer.laneFees ??= {}), target.laneFees);
-  takeOverResearch(buyer, target);
   // 8. The bought company is gone.
   for (const a of ACCOUNTS) t[a] = 0;
   target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = []; delete target.usedMachines;
   target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees; delete target.stockTargets; delete target.stockLog;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;
+  takeOverResearch(buyer, target); // once the bought company has no goods left, as a bar that moves ages the stock of everybody once
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);
     for (const y of book.listings) delete y.bought?.by[old];

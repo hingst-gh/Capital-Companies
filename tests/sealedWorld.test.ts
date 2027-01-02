@@ -35,6 +35,8 @@ const sealedCopy = (s: GameState): GameState => { const c = E.cloneWorld(s); E.s
 function studied(s: GameState): void {
   const all = E.humansOf(s), ids = [...new Set(all.flatMap((c) => c.facilities.slice(0, 3).map((f) => f.recipe)))];
   all.forEach((c, i) => { c.research = Object.fromEntries(ids.map((id) => [id, (i + 1) / all.length])); });
+  // What is in stock has some of it too, so that it ages wherever a bar moves.
+  for (const c of E.companiesOf(s)) for (const id of ids) if (c.inv[id]) c.inv[id] = { ...c.inv[id], rp: 40 };
   E.resettleResearch(E.worldOf(s));
 }
 /** Twenty people, run by bots, in a world of some age: shares of each other and of computer-run companies, debts, and some who stay away. */

@@ -18,6 +18,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { tunedRecipes, isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek, usesMachines } from '../data/balance.ts';
 import { dateOf, post } from './ledger.ts';
+import { blendOf, setGrade } from './lots.ts';
 import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
@@ -73,9 +74,9 @@ export function growCrop(f: Facility, lot: Holding, share = 1): Holding | null {
   if (crop.length < cycle) return null;
   const ready = plantsInTurn(f) ? crop.splice(0, crop.length - cycle + 1) : crop.splice(0, crop.length);
   const out: Holding = { qty: 0, cost: 0, quality: 0 };
-  let q = 0;
-  for (const l of ready) { out.qty += l.qty; out.cost += l.cost; q += l.quality * l.qty; }
-  out.quality = out.qty > 0 ? q / out.qty : lot.quality;
+  for (const l of ready) { out.qty += l.qty; out.cost += l.cost; }
+  const all = out.qty > 0 ? blendOf(ready) : lot;
+  setGrade(out, all.quality, all.rp);
   return out;
 }
 /** Crops lost with their fields (a farm sold or closed): their cost leaves inventory as a loss. */

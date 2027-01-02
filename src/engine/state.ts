@@ -2,6 +2,7 @@ import type { FeatureId } from '../data/features.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
 import { newLedger, post } from './ledger.ts';
+import { returnLot, setGrade, unblend } from './lots.ts';
 import type { Ledger, CashFlows } from './ledger.ts';
 import type { City, DistrictId } from '../data/cities.ts';
 import { ensureDistricts, publishLand, recountLand } from './districts.ts';
@@ -200,7 +201,13 @@ export const zeroSitePnl = (): SitePnl => ({ output: 0, materials: 0, wages: 0, 
 /** Site results, tolerating saves made before they were tracked. */
 export function sitePnlOf(f: Facility): SitePnl { return (f.pnl ??= zeroSitePnl()); }
 
-export interface Holding { qty: number; cost: number; quality: number }
+/**
+ * What every unit of a lot has: its quality, 0 to 100, and the research points that are a part of it, 0 to 100, which fall behind as the bar advances (`ageStock`).
+ * Left out when there are none, as in goods made by the computer or before anybody had researched them. Both are averages where lots were joined (`lots.ts`).
+ */
+export interface Grade { quality: number; rp?: number }
+/** A lot: milli-units, all of its cost in cents, and what its units are like. */
+export interface Holding extends Grade { qty: number; cost: number }
 
 /**
  * Machines a player took out of a building and put on the market (usedMachines.ts). Their worth on the books stands in inventory meanwhile. They
@@ -347,7 +354,7 @@ export interface CreditWeek {
 export interface AheadBatch {
   facility: number; product: ProductId; city: number;
   /** The goods as they went into stock, and what there was of the product before: null for nothing at all. */
-  goods: Holding; was: { qty: number; quality: number } | null;
+  goods: Holding; was: (Grade & { qty: number }) | null;
   /** The stock used up, with what came out of each city. */
   used: { id: ProductId; lot: Holding; at: number[] }[];
 }
@@ -355,7 +362,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 19;
+export const SAVE_SCHEMA = 20;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -634,15 +641,14 @@ export function takeBackBatches(c: GameState): void {
   for (const b of [...(c.ahead ?? [])].reverse()) {
     const h = c.inv[b.product]!, at = c.invAt;
     const rest = h.qty - b.goods.qty;
-    if (rest <= 0 || rest === b.was?.qty) h.quality = b.was?.quality ?? K.marketQuality;
-    else h.quality = Math.min(100, Math.max(0, (h.quality * h.qty - b.goods.quality * b.goods.qty) / rest));
+    const left = rest <= 0 || rest === b.was?.qty ? b.was ?? { quality: K.marketQuality } : unblend(h, b.goods, rest);
+    setGrade(h, left.quality, left.rp);
     h.qty = rest; h.cost -= b.goods.cost;
     if (at?.[b.product]) at[b.product]![b.city] -= b.goods.qty;
     if (!b.was && h.qty === 0 && h.cost === 0) { delete c.inv[b.product]; delete at?.[b.product]; }
     for (const { id, lot, at: from } of b.used) {
       const x = holdingOf(c, id), row = c.invAt?.[id];
-      if (x.quality !== lot.quality) x.quality = (x.quality * x.qty + lot.quality * lot.qty) / (x.qty + lot.qty);
-      x.qty += lot.qty; x.cost += lot.cost;
+      returnLot(x, lot);
       if (row) from.forEach((n, i) => { row[i] = (row[i] ?? 0) + n; });
     }
   }

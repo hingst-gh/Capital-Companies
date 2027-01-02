@@ -23,7 +23,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { CityEconomy, Government, HouseholdGroup } from './economy.ts';
 import { beginDeals, endDeals, noteDeal } from './deals.ts';
-import type { BuyLimit, Facility, Flow, GameState, Holding, Trade, UsedMachines } from './state.ts';
+import type { BuyLimit, Facility, Flow, GameState, Grade, Holding, Trade, UsedMachines } from './state.ts';
 import { milliPerMachine, sellUsed, takeOut, takeUsed, usedNotes } from './usedMachines.ts';
 import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
@@ -55,7 +55,8 @@ import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, world
 import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
-import { researchWeek, withResearch } from './research.ts';
+import { addLot, blendOf, partOf, setGrade } from './lots.ts';
+import { agingResearch, researchWeek, withResearch } from './research.ts';
 import type { LabWork } from './research.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
@@ -144,7 +145,7 @@ export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): B
   return s.buyLimits?.[`${recipe}:${input}`] ?? {};
 }
 /** One source a company can buy an input from this week. */
-export interface InputOffer { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** The part of `unit` that is a speed premium. Only when buying between ticks. */ premium?: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; quality: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run; /** Used machines, and whether they are the buyer's own: those change hands at what they stand at in the books, and only their freight costs cash. */ used?: UsedMachines; own?: boolean }
+export interface InputOffer extends Grade { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** The part of `unit` that is a speed premium. Only when buying between ticks. */ premium?: number; /** Freight per unit to the buyer's city, in cents. The buyer pays it on top of the price. */ freight: number; /** Price for the quality: unit price over the quality multiplier. Lower is better value. */ score: number; run?: Run; /** Used machines, and whether they are the buyer's own: those change hands at what they stand at in the books, and only their freight costs cash. */ used?: UsedMachines; own?: boolean }
 const EQUIPMENT = new Set<ProductId>(Object.values(RECIPES).map((r) => r.maintenanceOemId));
 /** Quality the exchange sells. Machines get better each year, so the ones a company already runs fall behind what is on sale. */
 export function exchangeQuality(s: GameState, id: ProductId): number {
@@ -165,7 +166,7 @@ function lotsOf({ c, par }: Seller, id: ProductId, seller: number): Lot[] {
   const unit = sellUnitPrice(c, id, h.quality), lots: Lot[] = [];
   placeOf(c, id).forEach((n, city) => {
     const part = Math.floor((left * Math.min(n, h.qty)) / h.qty);
-    if (part > 0) lots.push({ seller, city, left: part, unit, quality: h.quality });
+    if (part > 0) lots.push({ seller, city, left: part, unit, quality: h.quality, rp: h.rp });
   });
   return lots;
 }
@@ -234,7 +235,7 @@ function walkOffers(s: GameState, id: ProductId, lim: BuyLimit, to?: number, f?:
         if (j < outside.length && outside[j].score < score) break;
         // Nobody pays themselves for speed.
         if (run.c === s) return at = { from: nameOf(s), kind: 'company', seller: keyOf(s), city: lot.city, left: lot.left, unit: lot.unit - (lot.premium ?? 0), freight, quality: lot.quality, score, run, used: lot.used, own: true };
-        return at = { from: nameOf(run.c), kind: 'company', seller: keyOf(run.c), city: lot.city, left: lot.left, unit: lot.unit, premium: lot.premium, freight, quality: lot.quality, score, run, ...(lot.used ? { used: lot.used } : {}) };
+        return at = { from: nameOf(run.c), kind: 'company', seller: keyOf(run.c), city: lot.city, left: lot.left, unit: lot.unit, premium: lot.premium, freight, quality: lot.quality, rp: lot.rp, score, run, ...(lot.used ? { used: lot.used } : {}) };
       }
     }
     return at = outside[j];
@@ -319,8 +320,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
       // From one of our own buildings to another: what it stands at moves along, and carrying it is a cost like carrying any stock of ours.
       const part = takeUsed(s, o.used!, q);
       if (carried > 0) post(s.ledger, { freight: carried, cash: -carried }, s.cf, 'operating');
-      got.quality = (got.quality * got.qty + o.quality * q) / (got.qty + q);
-      got.qty += q; got.cost += part.cost; got.own = (got.own ?? 0) + part.cost; got.dep = (got.dep ?? 0) + part.dep;
+      addLot(got, partOf(o, q, part.cost)); got.own = (got.own ?? 0) + part.cost; got.dep = (got.dep ?? 0) + part.dep;
       budget -= carried; rest -= q; o.left -= q; sold.set(o, q);
       if (early) { const x = early.taken.get(o) ?? { offer: o, units: 0, cost: 0, premium: 0, freight: 0 }; x.units += q; x.freight += carried; early.taken.set(o, x); }
       return;
@@ -336,8 +336,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
       o.run.soldLocal[`x:${id}`] = (o.run.soldLocal[`x:${id}`] ?? 0) + q;
       fl.direct = (fl.direct ?? 0) + q;
     }
-    got.quality = (got.quality * got.qty + o.quality * q) / (got.qty + q);
-    got.qty += q; got.cost += cost + carried;
+    addLot(got, partOf(o, q, cost + carried));
     budget -= cost + carried; rest -= q; o.left -= q;
     if (carried > 0) { fl.freightIn = (fl.freightIn ?? 0) + carried; if (stat) stat.freight = (stat.freight ?? 0) + carried; }
     if (o.kind === 'import') fl.imported += q; else fl.bought += q;
@@ -414,12 +413,7 @@ function sellStock(run: Run, id: ProductId, qty: number, unit: number, city?: nu
   return fl;
 }
 
-function addTo(h: Holding, add: Holding): void {
-  if (add.qty <= 0) return;
-  h.quality = (h.quality * h.qty + add.quality * add.qty) / (h.qty + add.qty);
-  h.qty += add.qty;
-  h.cost += add.cost;
-}
+function addTo(h: Holding, add: Holding): void { if (add.qty > 0) addLot(h, add); }
 /** Where a company's stock of a product sits, in milli-units per city. Stock with no record sits where the product is made. */
 export function placeOf(c: GameState, id: ProductId): number[] {
   const all = (c.invAt ??= {});
@@ -470,11 +464,11 @@ function payHaul(c: GameState, t: Taken): void {
 /** Removes `qty` from a holding at average cost and returns the removed slice. */
 function takeFrom(h: Holding, qty: number): Holding {
   const q = Math.min(qty, h.qty);
-  if (q <= 0) return { qty: 0, cost: 0, quality: h.quality };
+  if (q <= 0) return partOf(h, 0, 0);
   const cost = q === h.qty ? h.cost : Math.round((h.cost * q) / h.qty);
   h.qty -= q;
   h.cost -= cost;
-  return { qty: q, cost, quality: h.quality };
+  return partOf(h, q, cost);
 }
 
 /**
@@ -666,7 +660,7 @@ function customAllowance(s: GameState, id: ProductId, city: number, tick: number
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
-function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>, studied?: LabWork): void {
+function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>, studied?: LabWork): Holding | undefined {
   const def = t.def;
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
@@ -795,9 +789,11 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
   out.quality = withResearch(s, f.recipe, 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
     + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem));
+  setGrade(out, out.quality, agingResearch(s, f.recipe));
   if (carried) {
     out.cost += carried.cost;
-    out.quality = (out.quality * fresh + carried.quality * carried.qty) / runs;
+    const both = blendOf([{ ...out, qty: fresh }, carried]);
+    setGrade(out, both.quality, both.rp);
   }
   if (f.features && featureLive(f, 'specialMenu')) out.quality = Math.min(100, out.quality + FEATURE_RULES.menuQuality);
   if (s.ai) out.quality = Math.max(0, out.quality - rivalQualityGap(f.recipe));
@@ -827,6 +823,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   wearMachines(f, f.lastUtil);
   void T;
+  return out;
 }
 
 /** A building's own limits for machines and parts. */
@@ -1451,16 +1448,16 @@ export function betweenTicks<T>(s: GameState, rate: number, credit: number, work
 }
 /**
  * One building's coming week, worked now from the stock on hand: how much it makes and how good. It runs on the state it is given
- * and does not finish the week's books, so give it a copy.
+ * and does not finish the week's books, so give it a copy. `grade`: what each unit of it is like.
  */
-export function workAhead(s: GameState, f: Facility): { made: number; quality: number } {
+export function workAhead(s: GameState, f: Facility): { made: number; grade: Grade } {
   const tick = s.tick + 1, needs = weeklyNeeds(s, tick);
   s.flows = s.early?.flows ?? {};
   for (const x of s.facilities) if (x.buildTicksLeft === 1) x.buildTicksLeft = 0;
   setWorkValue(s);
   const was = s.flows[f.recipe]?.produced ?? 0;
-  runFacility(s, f, tunedRecipes()[f.recipe], tick, new Map(), needs, new Map(needs), new Map(), parTargets(s, tick));
-  return { made: (s.flows[f.recipe]?.produced ?? 0) - was, quality: f.lastQuality };
+  const out = runFacility(s, f, tunedRecipes()[f.recipe], tick, new Map(), needs, new Map(needs), new Map(), parTargets(s, tick));
+  return { made: (s.flows[f.recipe]?.produced ?? 0) - was, grade: out ?? { quality: f.lastQuality } };
 }
 
 // 2-4. Sourcing, production and maintenance.

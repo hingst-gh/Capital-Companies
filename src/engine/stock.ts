@@ -10,7 +10,7 @@ import { tunedRecipes } from '../data/balance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
-import { capacityOf, countOf, customPace, inputsOf, levelScale } from './company.ts';
+import { capacityOf, countOf, customPace, inputsOf, levelScale, usesInput } from './company.ts';
 import { sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import type { GameState, StockTarget } from './state.ts';
 import { STOCK_TARGET } from './validate.ts';
@@ -80,14 +80,13 @@ export function parParts(s: GameState, tick: number): Map<ProductId, Map<Product
   return partsOf(s, tick, stocksBySales(s));
 }
 function partsOf(s: GameState, tick: number, weeksOnly: boolean): Map<ProductId, Map<ProductId, number>> {
-  const T = tunedRecipes();
   const parts = new Map<ProductId, Map<ProductId, number>>();
   for (const f of s.facilities) {
     const cap = capacityOf(f, tick);
     if (cap <= 0) continue;
     const weeks = parWeeksOf(s, f.recipe), target = !weeksOnly && holdsByTarget(f.recipe);
     for (const i of inputsOf(f)) {
-      if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
+      if (!usesInput(f, i)) continue;
       let by = parts.get(i.productId);
       if (!by) parts.set(i.productId, by = new Map());
       if (target && RECIPES[i.productId].storable) { if (!by.has(f.recipe)) by.set(f.recipe, stockTargetOf(s, f.recipe, i.productId, tick).max); }

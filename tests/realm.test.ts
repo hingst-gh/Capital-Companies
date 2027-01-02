@@ -243,7 +243,7 @@ describe('the link to the world', () => {
 describe('reading the shape of the state', () => {
   const src = new URL('../src/', import.meta.url);
   /** The files that make or change the shape themselves, and lines elsewhere that take a save apart or put it together. Nothing else may read `rivals`: ask `realm.ts`. */
-  const SHAPE = ['engine/realm.ts', 'engine/migrate.ts', 'engine/state.ts', 'engine/rivals.ts'];
+  const SHAPE = ['engine/realm.ts', 'engine/migrate.ts', 'engine/retired.ts', 'engine/state.ts', 'engine/rivals.ts'];
   const LINES: Record<string, string[]> = {
     'engine/tick.ts': ['return { ...s, trades: undefined, deals: undefined, rivals: s.rivals?.map('],
     'db/worldRows.ts': ['for (const c of [host, ...(host.rivals ?? [])]) {', "if (Object.hasOwn(host, 'rivals')) host.rivals = others;"],

@@ -30,7 +30,7 @@ import { dividendRefusal } from './bonds.ts'; // capital-markets:
 import { BLOCK, RETOOLING, dropFeature, plainSite } from './switching.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
-import { NO_BETTER_MACHINE, betterMachine, machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, hasOptional, machineRoom } from './company.ts';
 import { freightPartOf } from './executives.ts';
 
 type Result = string | null;
@@ -374,6 +374,7 @@ export function configure(s: GameState, id: number, patch: Partial<Pick<Facility
   if (bad) return bad;
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
+  if (patch.useOptional && !hasOptional(f.recipe)) return 'This building has no optional inputs';
   const staffPct = patch.staffPct === undefined ? f.staffPct : Math.min(K.staffMaxPct, Math.max(0, Math.round(patch.staffPct))), stance = (patch.stance ?? f.stance) as Stance;
   if (f.retool && (staffPct !== f.staffPct || stance !== f.stance || patch.paused)) return RETOOLING;
   f.staffPct = staffPct;

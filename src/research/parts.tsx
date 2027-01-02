@@ -11,6 +11,11 @@ export interface PastWeek { tick: number; own: number; share: number }
 export interface Known { quality: number | null; share: number | null; history: readonly PastWeek[] }
 export interface OptionGroup { name: string; products: readonly string[] }
 
+/** Under the switch for a building's premium inputs: which they are, what they take for a unit now, and what they did last week where it used them. Money comes written out. */
+export const premiumNotes = (names: readonly string[], perUnit: string, last: { points: number | null; cost: string; covered: number | null } | null): string[] => [
+  `optional: ${names.join(' and ')} · they lift the quality`, `about ${perUnit} a unit at today's bids`,
+  ...(last ? [`last week +${(last.points ?? 0).toFixed(1)} quality for ${last.cost} · ${(last.covered ?? 0) >= 0.995 ? 'all units' : `${Math.round((last.covered ?? 0) * 100)}% of what it takes`}`] : []),
+];
 /** What a lab adds in a week, in points: small steps keep two decimals. `part` is a part of 1. */
 export const added = (part: number | null | undefined): string => { const n = (part ?? 0) * 100; return part == null ? '–' : `+${n.toFixed(n >= 9.95 ? 0 : n >= 0.995 ? 1 : 2)}`; };
 /** What the company makes comes first, then everything else by building type. What the tree does not know, or all of it while it has not come, stands under one heading. */

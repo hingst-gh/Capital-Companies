@@ -124,7 +124,7 @@ function costsView(c: GameState, f: Facility) {
 function unitCostView(c: GameState, f: Facility) {
   if (isStore(f.recipe)) return null;
   const units = E.capacityOf(f, c.tick + 1) / 1000, wages = E.weeklyWages(f), hours = E.weeklyHours(f), some = (x: number): number => shown(x, x >= 100 ? 1 : x >= 1 ? 2 : 3);
-  const parts = tunedRecipes()[f.recipe].inputs.filter((i) => !i.optional || f.useOptional).map((i) => { const bid = E.buyUnitPrice(c, i.productId); return { id: i.productId, qty: i.qty, bid, cost: i.qty * bid }; });
+  const parts = tunedRecipes()[f.recipe].inputs.filter((i) => E.usesInput(f, i)).map((i) => { const bid = E.buyUnitPrice(c, i.productId); return { id: i.productId, qty: i.qty, bid, cost: i.qty * bid }; });
   const materials = parts.reduce((a, p) => a + p.cost, 0), { royalty } = E.researchLately(c, f.recipe), labor = units > 0 ? wages / units : null, price = isLab(f.recipe) ? null : E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
   return {
     inputs: parts.map((p) => ({ product: p.id, qty: some(p.qty), bid: num(p.bid), cost: num(Math.round(p.cost)) })), materials: num(Math.round(materials)),
@@ -136,8 +136,17 @@ function unitCostView(c: GameState, f: Facility) {
 /** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
 function staffHint(c: GameState, f: Facility): 'more' | 'fewer' | 'right' {
   if (isLab(f.recipe)) return 'right'; // it earns nothing by itself, so how fast it should go is the player's choice
-  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax, now = pay(staff);
+  const staff = E.staffPctOf(f), pay = (pct: number): number => E.estimate(c, f.recipe, f.level, pct, false, E.automationOf(f), f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine'), premium: f.useOptional }).pretax, now = pay(staff);
   return pay(staff + 10) > now ? 'more' : pay(staff - 10) > now ? 'fewer' : 'right';
+}
+/** The premium inputs of what it makes: which they are, what they take for one unit at today's bids, and what they did last week where it used them. Null for a product without any. How many points each could add is not told. */
+function premiumView(c: GameState, f: Facility) {
+  if (!E.takesPremium(f.recipe)) return null;
+  const inputs = tunedRecipes()[f.recipe].inputs.filter((i) => i.premium !== undefined), x = f.premium;
+  return {
+    inputs: inputs.map((i) => i.productId), perUnit: num(Math.round(inputs.reduce((a, i) => a + i.qty * E.buyUnitPrice(c, i.productId), 0))),
+    /** The quality points they added, what they cost in all with their freight, and the part of the units they reached. */ lastWeek: x ? { points: shown(x.lift, 1), cost: num(x.cost), covered: shown(x.cover, 2) } : null,
+  };
 }
 /** The level at which a building gets its next upgrade slot. Null once it has all it can have. */
 function nextSlotAt(level: number): number | null {
@@ -164,6 +173,7 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     seatCost: E.usesComputers(f.recipe) ? num(Math.round(E.buyUnitPrice(c, 'T13') / 100)) : null,
     /** The part of a full harvest this city's climate takes off. A farm that stood here before climates counted loses nothing in one that does not suit it. */
     climate: crop && { suits: E.climateSuits(c, f.recipe, f.city ?? 0), penalty: shown(1 - E.fitOf(c, f), 2) },
+    premium: premiumView(c, f),
     /** What households want of power this season, against the year's average. */
     seasonDemand: f.recipe === E.POWER ? shown(E.seasonalDemand(E.POWER, c.tick + 1), 2) : null,
     // Everything that follows from the roll of the dice stands together, so that it is there or not as a whole.

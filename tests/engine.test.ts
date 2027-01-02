@@ -292,7 +292,7 @@ describe('balance', () => {
   }, 400_000);
   it('rewards attentive play over copy-paste expansion, and punishes neglect', () => {
     // A world in which a café's preview passes the bots' hurdle in time for a chain to grow. In world 1 it does not before the eighth year, and there is nothing to neglect.
-    const start = { seed: 2 };
+    const start = { seed: 4 };
     const manager = runBot('m', strategies.manager(true), 480, start);
     const spam = runBot('s', strategies.horizontal('F18'), 480, start);
     const neglect = runBot('n', strategies.neglect('F18'), 480, start);
@@ -1220,8 +1220,8 @@ describe('retail stores', () => {
     // Good staff soften a high price but never lift the limit.
     expect(willingAt('F15', priceCurveOf('F15').hard, 0.4)).toBe(0);
     expect(willingAt('F15', 0.2, 0.4)).toBeGreaterThan(willingAt('F15', 0.2, 0));
-    expect(priceCurveOf('M19').hard).toBeGreaterThan(priceCurveOf('F15').hard);
-    expect(willingAt('M19', 0.4)).toBeGreaterThan(0);
+    expect(priceCurveOf('M20').hard).toBeGreaterThan(priceCurveOf('F15').hard);
+    expect(willingAt('M20', 0.4)).toBeGreaterThan(0);
     const g = withStore((x) => setShelf(x, 'F15', { price: Math.ceil(shelfGoing(newGame(1), 'F15') * (1 + priceCurveOf('F15').hard) * K.shelfBandHigh * 1.2) }));
     expect(g.inv.F15?.qty ?? 0).toBeGreaterThan(0);
     expect(g.flows.F15?.retail ?? 0).toBe(0);

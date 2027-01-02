@@ -8,7 +8,7 @@ the record, in the order the work was written down.
 Checked against the code on 2027-01-01.
 
 **Built**
-- The engine (`src/engine`): one world with several cities, 97 products (the designer's 91, synthetic rubber on its own, and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
+- The engine (`src/engine`): one world with several cities, 96 products (the designer's 91 less luxury fashion, now a part of apparel, synthetic rubber on its own, and five made for the government), households in classes, computer-run companies, and the companies of one or many players. Every week is worked out the same way from the same start, and the books are checked to the cent.
 - What a player can do in a company: build, staff, equip, expand and upgrade buildings; change what a building makes, inside its building type; farms, mines and power plants with their own rules; stores and cafés with stock targets; land, districts and surveys; freight lanes, ports and airfields; taxes; a credit line with a rating; bonds, shares, going public and takeovers.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
@@ -721,8 +721,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 ## Luxury as quality (`careOf` and `qualitySlopeOf` in `src/data/retail.ts`, `tests/households.test.ts`)
 - [x] Demand by wealth and quality: the prestige number of each product is gone. Each need is split in the basket's own shares, the worth of quality depends only on who buys (`K.qualitySlope`), and how much it counts grows with a household's wealth (`K.qualityCare`), for goods (`shopAround`) and now for services too, by income group (`shopForService`)
 - [ ] Recalibrate `src/data/rivalReturns.ts` after it (`npm run gen:returns`): services sold to households are the furthest off
-- [ ] Optional inputs that raise quality (piece 5b)
-- [ ] One apparel product in place of two (piece 5c)
+- [x] Premium inputs (`RecipeInput.premium`, `usePremium` in `src/engine/tick.ts`, `tests/premium.test.ts`): leather for apparel, furniture and economy cars, and precious metals for apparel, add quality points on top before research; one switch a building (`configure.useOptional`), cover short of the whole gives plain goods for the rest, and `hasOptional` / `usesInput` are the one place that says which inputs a building uses; save 25 puts stray switches off. Computer-run makers got them with the next point
+- [x] One apparel product in place of two: `M19` is gone from the catalog and from every save (`src/data/retired.ts`, `mergeRetired` in `src/engine/retired.ts`, `tests/retired.test.ts`; save 26). It runs before the numbered upgrades, posts nothing and keeps the value of stock and buildings. The smaller computer-run maker takes premium inputs (`choosePremiumMaker`)
+- [ ] Recalibrate after the merge (`npm run gen:returns`)
 
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise

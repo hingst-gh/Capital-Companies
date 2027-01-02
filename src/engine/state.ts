@@ -162,8 +162,10 @@ export interface Facility {
   climateFit?: number;
   legacyClimate?: boolean;
   maintFloor: number;
-  /** Use optional inputs (farm chemicals). */
+  /** Use optional inputs: farm chemicals, or the premium inputs of a product that has them (`hasOptional`). */
   useOptional: boolean;
+  /** What its premium inputs did last week, in a player's building that used them: the quality points they added, what they cost with their freight, in cents, and the share of the units they reached. */
+  premium?: { lift: number; cost: number; cover: number };
   lastUtil: number;
   lastQuality: number;
   lastNote: string;
@@ -384,7 +386,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 24;
+export const SAVE_SCHEMA = 26;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -492,7 +494,7 @@ export interface GameState {
   /** Households that live off company profits, by city. Shared by every company in the realm. */
   owners?: OwnerCity[];
   /** Set on computer-run companies. */
-  ai?: { domain: string; /** Times its owners had to refinance it. */ rescues?: number; };
+  ai?: { domain: string; /** Times its owners had to refinance it. */ rescues?: number; /** Its makers take the premium inputs of every product that has them (`choosePremiumMaker`). */ premium?: true };
   /** The other companies in the realm: the computer-run ones, and those of other people, which have no `ai`. They live inside the first player's state and share its cities and markets. */
   rivals?: GameState[];
   /** The week a player first sold each product that no computer-run company makes; rivals enter some time after. */

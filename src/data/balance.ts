@@ -11,7 +11,7 @@
  *   2c. Farms pay to keep their soil and mines to find their next deposit (physical rules); both count as costs here.
  *   3. All of a recipe's input quantities are scaled by one factor so that a single Level-1
  *      facility earns the target return for its complexity at reference prices. Recipes with
- *      no required inputs get their capacity solved instead.
+ *      no required inputs get their capacity solved instead. Premium inputs are left as the catalog has them.
  */
 import { RECIPES, ALL_PRODUCT_IDS, isLab } from './recipes.ts';
 import type { ProductId, RecipeDefinition } from './recipes.ts';
@@ -25,6 +25,8 @@ export interface TunedInput {
   /** Units consumed per unit of output, after scaling. */
   qty: number;
   optional: boolean;
+  /** Of a premium input: the quality points it adds, see `RecipeInput.premium`. */
+  premium?: number;
 }
 
 export interface TunedRecipe {
@@ -133,11 +135,11 @@ function economics(id: ProductId) {
   const forced = K.requiredOptionalInputs[id] ?? [];
   const material = def.inputs
     .filter((i) => !i.isEquipmentWear)
-    .map((i) => ({ productId: i.productId, quantity: i.quantity, optional: !!i.optional && !forced.includes(i.productId) }));
+    .map((i) => ({ productId: i.productId, quantity: i.quantity, optional: !!i.optional && !forced.includes(i.productId), premium: i.premium }));
   for (const kind of ['farm', 'mine'] as const) {
     if (!K.fuelUsers[kind].includes(id) || material.some((i) => i.productId === K.fuelProduct)) continue;
     const fuelQty = (K.fuelShareOfPrice[kind] * revenue) / refPrice(K.fuelProduct as ProductId);
-    material.push({ productId: K.fuelProduct as ProductId, quantity: fuelQty, optional: false });
+    material.push({ productId: K.fuelProduct as ProductId, quantity: fuelQty, optional: false, premium: undefined });
   }
   const requiredCost = material
     .filter((i) => !i.optional)
@@ -199,8 +201,9 @@ export function tunedRecipes(): Record<ProductId, TunedRecipe> {
     const inputScale = e.ov.inputScale ?? (e.share > 0 ? target / e.share : 1);
     const inputs: TunedInput[] = e.material.map((i) => ({
       productId: i.productId,
-      qty: (i.quantity * inputScale) / def.batchOutputUnits,
+      qty: (i.quantity * (i.premium === undefined ? inputScale : 1)) / def.batchOutputUnits,
       optional: !!i.optional,
+      ...(i.premium === undefined ? {} : { premium: i.premium }),
     }));
     table[id] = {
       id,

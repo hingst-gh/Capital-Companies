@@ -64,7 +64,7 @@ describe('building types and specializations', () => {
     expect([at('ranch', 'animalProducts'), at('dairy', 'animalProducts'), at('extraction', 'animalProducts')]).toEqual([['F7'], ['F8'], ['F9']]);
     expect(at('cropFarm', 'fieldCrops')).toEqual(['F1', 'F2', 'F3', 'F4', 'F5', 'F6']);
     // A product can be moved by itself, or taken out to stand alone.
-    withShared({ M17: 'M18', F13: 'F13' }, () => { expect(specializationOf('M17').id).toBe('clothing'); expect(specializationOf('F13')).toEqual({ id: 'F13', name: RECIPES.F13.name }); expect(at('foodPlant', 'F13')).toEqual(['F13']); });
+    withShared({ M17: 'M18', F13: 'F13' }, () => { expect(specializationOf('M17').id).toBe('M18'); expect(specializationOf('F13')).toEqual({ id: 'F13', name: RECIPES.F13.name }); expect(at('foodPlant', 'F13')).toEqual(['F13']); });
   });
 });
 
@@ -568,7 +568,7 @@ describe('a dedicated line', () => {
     expect(E.switchProduct(s, f.id, 'M18')).toBeNull();
     expect([f.recipe, s.ledger.cash, line(f)!.v]).toEqual(['M18', cash, v]);
     expect(E.featureLive(f, 'dedicatedLine')).toBe(true);
-    expect(E.switchPreview(s, f.id, 'M19')).toMatchObject({ ok: false, reason: expect.stringContaining('ties it to') });
+    expect(E.switchPreview(s, f.id, 'M20')).toMatchObject({ ok: false, reason: expect.stringContaining('ties it to') });
     E.advance(s, 1);
     sound(s);
   }));

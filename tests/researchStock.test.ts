@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { isStore, merchOf } from '../src/data/retail.ts';
+import { mergeRetired } from '../src/engine/retired.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState, Holding } from '../src/engine/index.ts';
 import { fromRows, toRows } from '../src/db/worldRows.ts';
@@ -280,6 +281,7 @@ describe('a save from when goods did not age', () => {
     const read = (): GameState => JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v19-research.json.gz', import.meta.url))).toString()) as GameState;
     const was = read(), s = E.upgradeSave(read());
     expect([was.ahead!.length > 0, Object.keys(was.research!), was.schema]).toEqual([true, [GOOD], 19]);
+    mergeRetired(was); // the stock of a product that is gone has joined another's (retired.test.ts)
     [was, ...was.rivals!].forEach((c, i) => { const now = [s, ...s.rivals!][i]; const { M33: rubber, ...inv } = now.inv; expect([inv, now.wip, now.ahead]).toEqual([c.inv, c.wip, c.ahead]); if (rubber) expect(now.ai).toBeTruthy(); }); // rubber is new with the plants that make it
     ok(E.setAskPrice(s, GOOD, 9_999_00)); E.advance(s, 3); E.assertSound(s); graded(s);
     const h = s.inv[GOOD]!;

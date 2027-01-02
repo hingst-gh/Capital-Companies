@@ -14,7 +14,9 @@ import { beginRest } from './statements.ts';
 import { isCrop } from './physical.ts';
 import { ensureHouseholds } from './owners.ts';
 import { countOf, levelScale, machineUnitCost } from './company.ts';
-import { addBlock, seedRivals, sellBlock } from './rivals.ts';
+import { addBlock, choosePremiumMaker, seedRivals, sellBlock } from './rivals.ts';
+import { isRetired, mergeRetired } from './retired.ts';
+import { resettleResearch } from './research.ts';
 import { ensureGround } from './survey.ts';
 import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
 import { noteLicenceTotal } from './licences.ts';
@@ -344,8 +346,22 @@ function upgradeLicenceTotals(s: GameState): void {
   for (const c of humansOf(s)) for (const [id, w] of Object.entries(c.licences ?? {})) if (w.used.length) noteLicenceTotal(c, id as ProductId, w.tick, w.used);
 }
 
+/** Shape 24 to 25: the switch for farm chemicals also turns on the premium inputs of a maker. It could always be set at any building, where it did nothing, so there it is put off. */
+function upgradePremium(s: GameState): void {
+  for (const c of companiesOf(s)) for (const f of c.facilities) if (f.useOptional && !isCrop(f.recipe)) f.useOptional = false;
+}
+
+/**
+ * Shape 25 to 26: luxury fashion is no longer a product of its own. What a save held of it was merged into apparel before the numbered upgrades (`mergeRetired`),
+ * and the buildings that made it take premium inputs. So does one of the computer-run companies (`choosePremiumMaker`).
+ */
+function upgradeApparel(s: GameState): void { choosePremiumMaker(s); }
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals, upgradePremium, upgradeApparel] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+
+/** Saves of this shape and later know only the products there are now: the place of `upgradeApparel` in the list, and one. */
+const RETIRED_BEFORE = UPGRADES.indexOf(upgradeApparel) + 1;
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {
@@ -357,9 +373,12 @@ export function checkSchema(s: { schema?: unknown }): number {
 /** Makes a loaded save ready to play: every upgrade it has not had, in order. Throws `SaveRefused`, changing nothing, on a newer save. */
 export function upgradeSave(s: GameState): GameState {
   const from = checkSchema(s);
+  const merged = from < RETIRED_BEFORE ? mergeRetired(s) : [];
   if (from < 7) giveIds(s);
   for (let n = from; n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
   linkRealm(s); // a save leaves out what computer-run companies share with the player
+  for (const f of merged) f.useOptional = true;
+  if (from < RETIRED_BEFORE) resettleResearch(s);
   return s;
 }
 
@@ -383,7 +402,7 @@ function hasCompanyParts(c: unknown): boolean {
   return isObject(ledger) && Object.values(ledger).every(isWhole) && isWhole(ledger.cash) && isObject(cf) && isObject(tax) && isObject(taxLoan) && isObject(inv) && isObject(policy)
     && isObject(personal) && [personal.cash, personal.invested, personal.dividends].every(isWhole)
     && Array.isArray(exceptions) && Array.isArray(history) && history.length > 0 && history.every((h) => isObject(h) && isWhole(h.tick) && isObject(h.ledger) && isObject(h.cf))
-    && Array.isArray(facilities) && facilities.every((f) => isObject(f) && typeof f.recipe === 'string' && Object.hasOwn(RECIPES, f.recipe) && isWhole(f.book) && isWhole(f.accumDep));
+    && Array.isArray(facilities) && facilities.every((f) => isObject(f) && typeof f.recipe === 'string' && (Object.hasOwn(RECIPES, f.recipe) || isRetired(f.recipe)) && isWhole(f.book) && isWhole(f.accumDep));
 }
 /** Reads a copy made by `exportSave`, brought up to date and with its books checked: the game, or a sentence on why it cannot be loaded. */
 export function importSave(text: string): GameState | string {

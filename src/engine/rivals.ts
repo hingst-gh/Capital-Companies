@@ -21,7 +21,7 @@ import { computersOf, humansOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
-import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, makerQuality } from './company.ts';
+import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, makerQuality, takesPremium } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
@@ -35,11 +35,25 @@ const DOMAIN_NAME: Record<string, string> = {
 };
 const HOUSES = ['Northgate', 'Meridian', 'Halcyon', 'Ironvale', 'Crestline', 'Bluewater', 'Summit', 'Arden', 'Kestrel', 'Lumen', 'Vantage', 'Pinecrest', 'Orchard', 'Redfern'];
 
+/** Whether a computer-run company makes this product with the premium inputs it can have. What it has of a product is one lot, so it does so in every building or in none. */
+export const usesPremium = (c: GameState, recipe: ProductId): boolean => !!c.ai?.premium && takesPremium(recipe);
+/** The product whose computer-run makers decide which company makes the better goods. */
+const PREMIUM_BY: ProductId = 'M18';
+/** One computer-run company, the smaller of those that make apparel, takes premium inputs for all it makes, so that there is a better and a cheaper maker to buy from. A lone maker stays plain. */
+export function choosePremiumMaker(s: GameState): void {
+  const sites = (c: GameState): number => c.facilities.reduce((a, f) => a + (f.recipe === PREMIUM_BY ? countOf(f) : 0), 0);
+  const makers = computersOf(s).filter((c) => c.ai && sites(c) > 0);
+  if (makers.length < 2 || makers.some((c) => c.ai!.premium)) return;
+  const c = makers.reduce((a, b) => (sites(b) < sites(a) ? b : a));
+  c.ai!.premium = true;
+  for (const f of c.facilities) if (usesPremium(c, f.recipe)) f.useOptional = true;
+}
+
 export function addBlock(c: GameState, recipe: ProductId, city: number, count: number, fromCash = false): void {
   const cost = blockCost(recipe, 1, 1) * count;
   const f: Facility = {
     id: c.nextFacilityId++, recipe, city, count, level: 1, staffPct: 100, automation: 0, extraMachines: 0, stance: 'standard', paused: false,
-    condition: 0.9, site: 0.65, buildTicksLeft: 0, book: cost, accumDep: 0, maintFloor: K.defaultMaintFloor, useOptional: false,
+    condition: 0.9, site: 0.65, buildTicksLeft: 0, book: cost, accumDep: 0, maintFloor: K.defaultMaintFloor, useOptional: usesPremium(c, recipe),
     lastUtil: 0, lastQuality: 0, lastNote: '', pnl: zeroSitePnl(),
   };
   c.facilities.push(f);
@@ -56,10 +70,10 @@ function householdsWant(s: GameState, id: ProductId): number { return isConsumer
 export function realmSiteNeeds(s: GameState): Partial<Record<ProductId, number>> {
   const T = tunedRecipes();
   const sites: Partial<Record<ProductId, number>> = {};
-  const use: Partial<Record<ProductId, number>> = {};
+  const use: Partial<Record<ProductId, number>> = {}, premium = Math.min(...K.aiSplit); // the part of the makers that takes premium inputs
   for (let pass = 0; pass < 12; pass++) {
     for (const id of ALL_PRODUCT_IDS) use[id] = 0;
-    for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) if (!i.optional) use[i.productId] = (use[i.productId] ?? 0) + (sites[id] ?? 0) * T[id].capacityMilli * i.qty;
+    for (const id of ALL_PRODUCT_IDS) for (const i of T[id].inputs) if (!i.optional || i.premium) use[i.productId] = (use[i.productId] ?? 0) + (sites[id] ?? 0) * T[id].capacityMilli * i.qty * (i.premium ? premium : 1);
     // Farms also buy chemicals to hold their soil.
     for (const id of ALL_PRODUCT_IDS) { const soil = soilUpkeepShare(id) / (1 + K.soilRestoreLaborShare); if (soil > 0) use[CHEMICALS] = (use[CHEMICALS] ?? 0) + ((sites[id] ?? 0) * T[id].capacityMilli * soil * RECIPES[id].referenceUnitPriceCents) / RECIPES[CHEMICALS].referenceUnitPriceCents; }
     for (const id of ALL_PRODUCT_IDS) sites[id] = (K.aiCoverage * (householdsWant(s, id) + governmentWants(s, id) + (use[id] ?? 0))) / T[id].capacityMilli;
@@ -134,6 +148,7 @@ export function seedRivals(s: GameState, made: Partial<Record<ProductId, number>
     });
   }
   s.rivals = [...(s.rivals ?? []).filter((c) => !c.ai), ...rivals];
+  choosePremiumMaker(s);
   // Their hires come out of the "other employers" block, so the realm starts with the same jobless rate.
   s.otherJobs = (s.cities ?? []).map((city) => {
     const jobs = [0, 0, 0];
@@ -375,7 +390,7 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
  */
 function costPrice(c: GameState, id: ProductId, city: number, made: ProductId[]): number {
   const T = tunedRecipes();
-  const e = estimate(c, id, 1, 100, false, 0, city, 1);
+  const better = usesPremium(c, id), e = estimate(c, id, 1, 100, false, 0, city, 1, { premium: better });
   // Farms from before climates counted still bring in full harvests.
   const farm = c.facilities.find((x) => x.recipe === id && (x.city ?? 0) === city);
   const units = (T[id].capacityMilli / 1000) * (farm ? fitOf(c, farm) : 1), lost = climateYield(c, id, city);
@@ -386,7 +401,7 @@ function costPrice(c: GameState, id: ProductId, city: number, made: ProductId[])
   // Materials and freight follow output; the rest is paid whether or not the building is full.
   let materials = 0;
   for (const i of T[id].inputs) {
-    if (i.optional) continue;
+    if (i.optional && !(i.premium && better)) continue;
     // Household goods still come through the exchange at its buying price; the rest is bought from makers at their quality.
     const bought = priceOf(c, i.productId) * (RECIPES[i.productId].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(i.productId, makerQuality(c, i.productId)));
     const own = made.includes(i.productId) ? policyOf(c, i.productId).askPrice : undefined;

@@ -10,7 +10,7 @@ import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
 import { Window, useAsk, useGive } from '../window.tsx';
 import { preview } from '../preview.ts';
-import { LabResearch, LicenceFigures, LicenceOffers, ResearchPast, optionGroups, qualityNotes, usedNotes } from '../../research/parts.tsx';
+import { LabResearch, LicenceFigures, LicenceOffers, ResearchPast, optionGroups, premiumNotes, qualityNotes, usedNotes } from '../../research/parts.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffer } from './Goods.tsx';
 import { RoyaltyStep, WRITE, royaltyStart } from './Licences.tsx';
 import { StockTargets } from './Targets.tsx';
@@ -79,6 +79,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {research && <div data-help="research-row"><Held name="Research" value={count(research.quality)} sub="of 100" notes={qualityNotes(research, pct(research.weight, 0))} /><ResearchPast weeks={research.history} /></div>}
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" show={(x) => pct(x, 0)} notes={['COO · it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
+        {f.premium && <div data-help="premium"><Switch v={v} of={SETTINGS.optional(f.id)} name="Premium inputs" notes={premiumNotes(f.premium.inputs.map(productOf), price(f.premium.perUnit), f.premium.lastWeek && { ...f.premium.lastWeek, cost: usd(f.premium.lastWeek.cost) })} /></div>}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />
       </div>{!lab && research && <MakerLicences v={v} id={f.recipe} own={research.quality ?? 0} idle={shut} />}</div>
       <div className="contents fac-io">{lab ? <Sec title="Supplies" right="bought each week" /> : <Sec title="Inputs and output" right="prices publish next cycle" />}

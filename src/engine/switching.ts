@@ -15,7 +15,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf } from '../data/shells.ts';
 import type { SpecializationId } from '../data/shells.ts';
-import { automationOf, capacityOf, complexity, countOf, estimate, featureFits, featureLive, levelScale, machineCount, machineRoom, machineSetPrice, normalMachines, poolMachines, qualityWeightsOf, shellCost, unitsPerMachine, usesComputers, usesMachines, weeklyWages } from './company.ts';
+import { automationOf, capacityOf, complexity, countOf, estimate, featureFits, featureLive, levelScale, machineCount, machineRoom, machineSetPrice, normalMachines, poolMachines, shellCost, unitsPerMachine, usesComputers, usesMachines, weeklyWages } from './company.ts';
 import type { Estimate } from './company.ts';
 import { tunedRecipes } from '../data/balance.ts';
 import { climateSuits, quoteLand } from './districts.ts';
@@ -154,14 +154,14 @@ export function switchPreview(s: GameState, id: number, product: ProductId): Swi
 }
 function figures(s: GameState, f: Facility, product: ProductId): SwitchPreview {
   const plan = planFor(s, f, product), { land } = plan, same = sameSpecialization(f.recipe, product), k = s.facilities.indexOf(f) + 1, city = f.city ?? 0;
-  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f), dedicated: featureLive(f, 'dedicatedLine'), ...(f.researching ? { researching: f.researching } : {}) };
+  const site = { district: f.land?.district, tenure: growTenure(f), holds: heldLand(f), dedicated: featureLive(f, 'dedicatedLine'), ...(f.researching ? { researching: f.researching } : {}) }, premium = f.useOptional;
   const { machineSet, charge } = same ? { machineSet: toolingOf(s, f, product, plan.level).machineSet, charge: 0 } : toolingOf(s, f, product, plan.level);
-  const before = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), city, k, site);
+  const before = estimate(s, f.recipe, f.level, f.staffPct, false, automationOf(f), city, k, { ...site, premium });
   // Judged like a new site, so that other sites of ours with this product count, but with its load in place of this building's.
   const after: Estimate = estimate(s, product, plan.level, f.staffPct, true, automationOf(f), city, k, { ...site, replaces: f });
   // Inside a specialization the customers stay with the building.
   if (same) delete after.opening;
-  const like: Estimate = estimate(s, f.recipe, f.level, f.staffPct, true, automationOf(f), city, k, { ...site, replaces: f });
+  const like: Estimate = estimate(s, f.recipe, f.level, f.staffPct, true, automationOf(f), city, k, { ...site, premium, replaces: f });
   delete like.opening;
   const weeks = same ? 0 : K.retool.closeTicks;
   const wages = weeklyWages({ ...f, ...CLOSED, retool: { to: product, level: plan.level, left: weeks } }), admin = complexity(s).adminRate;
@@ -271,7 +271,9 @@ function turn(s: GameState, f: Facility, to: ProductId, level: number): void {
   if (!usesComputers(to)) delete f.saasPct;
   if (to !== POWER) { delete f.peaker; delete f.peaking; }
   if (!isCrop(to)) { delete f.soil; delete f.soilFloor; delete f.chemCap; delete f.winterFallow; delete f.resting; }
-  if (!qualityWeightsOf(to).agChem) f.useOptional = false;
+  // A switch for farm chemicals stays for another crop. Premium inputs are another choice for each product, so it makes the plain one until told otherwise.
+  if (!isCrop(to)) f.useOptional = false;
+  delete f.premium;
   Object.assign(f, { lastUtil: 0, lastQuality: 0, lastNote: '' });
   if (!isLab(to)) policyOf(s, to).sell = true;
   clearSettings(s, old);

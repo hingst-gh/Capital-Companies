@@ -18,7 +18,7 @@ export const HOUSEHOLD_BASKET: Record<SpendCategory, { rest: number; products: P
   eatingOut: { rest: 0, products: { F18: 0.367, F19: 0.633 } },
   utilities: { rest: 0, products: { E3: 1 } },
   transport: { rest: 0.15, products: { M23: 0.298, M24: 0.155, E6: 0.247 } },
-  goods: { rest: 0, products: { M17: 0.116, M18: 0.099, M19: 0.065, M20: 0.054, M21: 0.116, M22: 0.093, T7: 0.1, T8: 0.067 } },
+  goods: { rest: 0, products: { M17: 0.116, M18: 0.164, M20: 0.054, M21: 0.116, M22: 0.093, T7: 0.1, T8: 0.067 } },
   services: { rest: 0.45, products: { T12: 0.254, C2: 0.296 } },
 };
 

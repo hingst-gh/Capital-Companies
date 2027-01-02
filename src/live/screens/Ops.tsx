@@ -246,7 +246,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
       <Sec title="Buying" right="CPO · how much, at what price and Q" />
       {!hasTargets(v) && <SettingsNote />}
       {v.me.buying.map((b) => {
-        const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));
+        const inputs = b.inputs.filter((i) => !optional(b.building, i.product) || v.me.facilities.some((f) => f.recipe === b.building && f.useOptional)), stored = inputs.some((i) => storable(i.product));
         return inputs.length > 0 && (
           <div className="rows" key={b.building}>
             {stored && b.stockBy === 'targets' ? <Held name={userName(b.building)} value="" notes={['supplies are held to stock targets']} act={<button className="btn" aria-label={`Stock targets for ${userName(b.building)}`} onClick={toTargets}>TARGETS</button>} />

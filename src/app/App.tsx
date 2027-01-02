@@ -36,7 +36,7 @@ import { CompanyResearch, LabPart, LabPicker, MakerLicences, MakerResearch, work
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
 import { ListSearch, NothingFound, RetoolBanner, RetoolOff, SpecializationNote, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
-import { added } from '../research/parts.tsx';
+import { added, premiumNotes } from '../research/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
 // Keeps the game's working title on purpose, so stored games and settings survive the rename.
@@ -565,7 +565,7 @@ export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; 
           <LandBlock s={s} id={sel} city={city} pick={spot} set={(p) => { setSite(p); setCityPick(city); }} />
           <div className="lbl" style={{ marginTop: 10 }}>{lab ? 'Supplies for a week of full work' : `Inputs per ${RECIPES[sel].unitLabel}`}</div>
           {T[sel].inputs.length === 0 && <div className="kv"><span>None</span><span /></div>}
-          {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.optional ? ' (optional)' : ''}</span><span>{(lab ? (i.qty * T[sel].capacityMilli) / 1000 : i.qty).toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
+          {T[sel].inputs.map((i) => <div className="kv" key={i.productId}><span>{RECIPES[i.productId].name}{i.premium !== undefined ? ' (premium, optional)' : i.optional ? ' (optional)' : ''}</span><span>{(lab ? (i.qty * T[sel].capacityMilli) / 1000 : i.qty).toFixed(2)} × {px(E.priceOf(s, i.productId))}</span></div>)}
           <div className="lbl" style={{ marginTop: 10 }}>Weekly estimate · today's prices · normal crew</div>
           {!lab && <div className="kv"><span>Revenue</span><span>{k(e.weeklyRevenue)}</span></div>}
           <div className="kv"><span>{lab ? 'Supplies' : 'Materials'}</span><span>{k(-e.materials)}</span></div>
@@ -846,7 +846,7 @@ const userName = (id: ProductId): string => (isLab(id) ? RECIPES[id].facilityNam
 function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const [open, setOpen] = useState<ProductId | null>(null);
   // A store also buys the goods it resells; they take the same price and Q limits as any input.
-  const inputs = [...tunedRecipes()[id].inputs.filter((x) => !x.optional), ...(isStore(id) ? merchOf(id).map((g) => ({ productId: g })) : [])];
+  const inputs = [...tunedRecipes()[id].inputs.filter((x) => !x.optional || s.facilities.some((f) => f.recipe === id && E.usesInput(f, x))), ...(isStore(id) ? merchOf(id).map((g) => ({ productId: g })) : [])];
   const weeks = E.parWeeksOf(s, id), byTarget = E.holdsByTarget(id);
   const stored = inputs.some((x) => RECIPES[x.productId].storable);
   return (
@@ -987,7 +987,7 @@ function StaffCurve({ recipe, staff }: { recipe: ProductId; staff: number }) {
 function UnitCost({ s, f }: { s: GameState; f: Facility }) {
   const t = tunedRecipes()[f.recipe], def = RECIPES[f.recipe];
   const units = E.capacityOf(f, s.tick + 1) / 1000;
-  const rows = t.inputs.filter((i) => !i.optional || f.useOptional).map((i) => ({ id: i.productId, per: i.qty, bid: E.buyUnitPrice(s, i.productId), cost: i.qty * E.buyUnitPrice(s, i.productId) }));
+  const rows = t.inputs.filter((i) => E.usesInput(f, i)).map((i) => ({ id: i.productId, per: i.qty, bid: E.buyUnitPrice(s, i.productId), cost: i.qty * E.buyUnitPrice(s, i.productId) }));
   const materials = rows.reduce((a, r) => a + r.cost, 0);
   const wages = E.weeklyWages(f), hours = E.weeklyHours(f);
   const labor = units > 0 ? wages / units : 0;
@@ -1023,7 +1023,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
   const waiting = <div className="ctl"><span><span className="t1">Employees</span><span className="t2">{WAITS}</span></span><span className="v amber" style={{ gridColumn: '2 / -1', fontSize: 12, textAlign: 'right' }}>waiting for machines</span></div>;
   const life = E.machineLifeHours(f.recipe, f.level);
   const outNow = E.staffOutputFactor(f.recipe, staff);
-  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine') }).pretax;
+  const pay = (pc: number) => E.estimate(s, f.recipe, f.level, pc, false, auto, f.city ?? 0, undefined, { dedicated: E.featureLive(f, 'dedicatedLine'), premium: f.useOptional }).pretax;
   const lab = isLab(f.recipe), studied = f.researching ?? null;
   const hint = lab ? 'a larger crew adds more research and costs more' : pay(staff + 10) > pay(staff) ? 'more would pay at full sales' : pay(staff - 10) > pay(staff) ? 'fewer would pay better' : 'about right at full sales';
   const ex = s.exceptions.find((x) => x.facilityId === f.id);
@@ -1206,6 +1206,10 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
           <div className="ctl"><span><span className="t1">Farm chemicals</span><span className="t2">optional input, lifts crop quality</span></span><span /><span className="v">{f.useOptional ? 'on' : 'off'}</span>
             <button className="step" aria-label="Toggle farm chemicals" onClick={() => act(E.configure(s, f.id, { useOptional: !f.useOptional }))}>{f.useOptional ? '−' : '+'}</button></div>
         )}
+        {E.takesPremium(f.recipe) && (() => { const ins = t.inputs.filter((i) => i.premium !== undefined); return (
+          <div data-help="premium"><div className="ctl"><span><span className="t1">Premium inputs</span>{premiumNotes(ins.map((i) => RECIPES[i.productId].name), px(Math.round(ins.reduce((a, i) => a + i.qty * E.buyUnitPrice(s, i.productId), 0))), f.premium ? { points: f.premium.lift, cost: k(f.premium.cost), covered: f.premium.cover } : null).map((n) => <span className="t2" key={n}>{n}</span>)}</span><span /><span className="v">{f.useOptional ? 'on' : 'off'}</span>
+            <button className="step" aria-label="Toggle premium inputs" onClick={() => act(E.configure(s, f.id, { useOptional: !f.useOptional }))}>{f.useOptional ? '−' : '+'}</button></div></div>
+        ); })()}
         <LandControls s={s} f={f} act={act} />
       </div>
       {!lab && <MakerLicences s={s} id={f.recipe} act={act} off={shut} />}
@@ -1213,7 +1217,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
         <tbody>
-          {t.inputs.filter((i) => !i.optional || f.useOptional).map((i) => {
+          {t.inputs.filter((i) => E.usesInput(f, i)).map((i) => {
             const have = s.inv[i.productId]?.qty ?? 0, need = needs.get(i.productId) ?? 0, st = RECIPES[i.productId].storable;
             return <tr key={i.productId} className={st && need > 0 && have < need ? 'sel' : ''} {...tap(i.productId)} aria-label={`Buying limits for ${RECIPES[i.productId].name}`}><th scope="row">{RECIPES[i.productId].name} · in <span className="amber">›</span></th><td>{st ? qty(have) : 'n/a'}</td><td>{qty(need)}</td><td>{px(E.buyUnitPrice(s, i.productId))}</td><td>{px(E.priceOf(s, i.productId))}</td></tr>;
           })}

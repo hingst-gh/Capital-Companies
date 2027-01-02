@@ -96,7 +96,7 @@ describe('hostile orders', () => {
 
   it('keeps a whole realm running when every order it takes is as extreme as it can be', () => {
     const start = E.newGame(1, { personalCash: 60_000_000_00, injection: 30_000_000_00 });
-    for (const id of [...KINDS, LAB]) E.build(start, id, 0);
+    for (const id of [...KINDS, LAB, 'M21'] as const) E.build(start, id, 0);
     for (const f of start.facilities) if (f.machines) E.setMachineWant(start, f.id, Math.min(2, E.machineRoom(f)));
     E.advance(start, 8);
     const settings = Object.keys(ORDERS).filter((n) => n.startsWith('set') || n === 'configure');

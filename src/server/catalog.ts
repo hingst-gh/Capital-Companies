@@ -41,7 +41,7 @@ function productOf(id: ProductId) {
       crop: ag ? { weeks: ag.growthCycleTicks, climates: [...ag.suitableClimates], winterYield: ag.seasonalYieldMultiplier[3] } : null, mine: E.isExtraction(id), renewable: E.isRenewable(id), survey: E.canSurvey(id),
     },
     /** For one unit of it. */
-    inputs: t.inputs.map((i) => ({ product: i.productId, qty: shown(i.qty, 2), optional: i.optional })),
+    inputs: t.inputs.map((i) => ({ product: i.productId, qty: shown(i.qty, 2), optional: i.optional, /** One that lifts the quality of what is made. */ premium: i.premium !== undefined })),
   };
 }
 

@@ -110,7 +110,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
       {machine && <><div className="grp">{machine.normal === 1 ? 'Its one machine' : `Its ${count(machine.normal)} machines`}</div><Choice label="Order its normal machines with it" value={equip} set={setEquip} options={[['yes', machine.normal === 1 ? 'ORDER IT' : 'ORDER THEM'], ['no', 'NOT YET']]} /></>}
       <Items items={buildLines(x, m.figures, { recipe, tenure: site.tenure, equip: equip === 'yes', credit: p.pay.need, load: v.me.company.load, research: studied })} dim={dim} />
       <div className="grp">{lab ? 'Supplies for a week of full work' : `Inputs for one ${unitOf(recipe)}`}</div>
-      {(entry?.inputs ?? []).map((i) => <div className="ln" key={i.product}><span>{productName(i.product)}{optional(recipe, i.product) ? ' (optional)' : ''}</span><span>{lab ? one((i.qty * (entry?.building.output ?? 0)) / 1000) : i.qty} × {price(marketOf(v, i.product)?.price ?? null)}</span></div>)}
+      {(entry?.inputs ?? []).map((i) => <div className="ln" key={i.product}><span>{productName(i.product)}{i.premium ? ' (premium, optional)' : optional(recipe, i.product) ? ' (optional)' : ''}</span><span>{lab ? one((i.qty * (entry?.building.output ?? 0)) / 1000) : i.qty} × {price(marketOf(v, i.product)?.price ?? null)}</span></div>)}
       {!entry?.inputs.length && <p className="sub" style={{ margin: '6px 0' }}>None.</p>}
       <div style={{ height: 8 }} />
     </ActionWindow>

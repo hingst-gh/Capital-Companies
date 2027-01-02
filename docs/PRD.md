@@ -168,13 +168,13 @@ Both have the same five main tabs:
 
 ## 7. Products and recipes
 
-There are **97 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
+There are **96 products in seven industries** ([src/data/recipes.ts](../src/data/recipes.ts)):
 
 | Industry | Products | Examples |
 | :--- | ---: | :--- |
 | Energy and Utilities | 6 | Crude oil, natural gas, grid power, water, refined fuel |
 | Food, Beverage and Hospitality | 19 | Crops, livestock, packaged food, cafés and restaurants |
-| Manufacturing and Logistics | 33 | Ores, steel, chemicals, rubber, tires, appliances, cars, trucks, machinery, freight |
+| Manufacturing and Logistics | 32 | Ores, steel, chemicals, rubber, tires, appliances, cars, trucks, machinery, freight |
 | Tech and Software | 16 | Silica, chips, displays, phones, software; research, which is not a good (see Research below) |
 | Real Estate and Construction | 11 | Limestone, timber, cement, lumber, building services |
 | Media, Creative and Retail | 7 | Advertising, media, five store formats |
@@ -184,7 +184,7 @@ There are **97 products in seven industries** ([src/data/recipes.ts](../src/data
 - **Changed:** the original planned about 82 products in six industries. Financial Services became the seventh.
 - **Added:** five of the products exist mainly for government buying: city buses, aircraft, rail cars and locomotives, satellites, and medical equipment.
 - **Added:** synthetic rubber and tires are two products (Drenin, 2027-01-02); the original had them as one. Tires are made from rubber and steel, and clothing uses rubber.
-- Households buy 19 of the products. The rest are bought by companies or the government.
+- Households buy 18 of the products. The rest are bought by companies or the government.
 - **Changed:** the bank, the property trust and the fund sponsor are ordinary service businesses. They use inputs and Employees and sell their service. They take no deposits, make no loans, hold no property pool and run no funds.
 
 **Quality**
@@ -192,6 +192,9 @@ There are **97 products in seven industries** ([src/data/recipes.ts](../src/data
 - Almost every product has a quality score. It is made up of the quality of the inputs, the skill of the crew, the site and the machines. How much each part counts depends on the recipe.
 - For a mine the site means the grade of the deposit. For a farm it means the soil, and crop chemicals count too.
 - Grid power has no quality.
+- Apparel, furniture and economy cars have **premium inputs**: leather, and for apparel precious metals too. They are optional. They add points on top of all other parts except research, up to the top of the scale, and the better they are themselves the more they add. A maker that goes without makes plain goods, exactly as if they did not exist. One switch on a building covers all its premium inputs, it is an internal setting, and the buying limits of each input can rule one out. What is used is part of what the goods cost to make.
+- There is one apparel product. Luxury fashion was a second one until it was merged into it: an old saved game keeps the value of the goods and buildings it had, and a building that made luxury fashion becomes a garment factory with its premium inputs switched on.
+- When not enough of a premium input is in stock, the line does not stop: the units without it come out plain, and the week's goods have the average quality. Premium inputs are never taken from what another building of the company cannot do without. A company's stock of one product is a single lot at its average quality, so plain and premium goods of one company are sold as one.
 - Research is one more part of the quality, and it counts for more in a complex product than in a simple one. It counts for a product only while an active company, one that is not frozen for absence, holds research on it, and the other parts then count for a little less. Otherwise quality is made up of the other parts alone. A maker that has no research on such a product has that part of its quality at zero. Research is earned in labs, as described below.
 - A company's research on a product is measured against the active company that is furthest ahead. That one is always at the top of the scale, and when it advances the others slip back in proportion. A frozen company keeps its research, but nobody is measured against it, and it slips back like the others. When it returns it goes on with what it kept, but never above the top of the scale as it stands then, so its return lowers nobody's quality. Goods already made keep their place on the scale as well, whoever made or holds them: their quality slips as the top advances and recovers when the most advanced company drops out, while what they cost stays in the books unchanged. Goods from computer-run makers do not change, and neither does a machine once it is in a building. In a takeover the buyer keeps the better of the two for each product. A company that ends loses its research.
 - **Changed:** apart from research, quality is an absolute score, and there are no blueprints.
@@ -296,7 +299,7 @@ There are **97 products in seven industries** ([src/data/recipes.ts](../src/data
 ### Changing what a building makes
 
 - **Added:** a standing building can change to another product ([src/engine/switching.ts](../src/engine/switching.ts)). Two things decide what that takes: the building type and the specialization of each product ([src/data/shells.ts](../src/data/shells.ts)).
-- A **specialization** is a trade that holds several related products, such as Food processing, Road vehicles or Digital services. There are 26 of them, grouped by Drenin on 2027-01-02, and the products in none of them each stand alone. A specialization can span several types of building: Animal products holds the dairy farm, the ranch and the fishery.
+- A **specialization** is a trade that holds several related products, such as Food processing, Road vehicles or Digital services. There are 25 of them, grouped by Drenin on 2027-01-02, and the products in none of them each stand alone. A specialization can span several types of building: Animal products holds the dairy farm, the ranch and the fishery.
 - Between products of the same specialization and the same building type a change is free and counts from the next week. To another specialization of the same building type, the player chooses between two ways. One is to pay a tooling charge and stay open. The other is to close for a few weeks without a charge, with the full crew on pay.
 - A building can never change to a product of another building type, not even inside its specialization. The player has to sell it and build a new one.
 - The machines stay, because all products of a building type run on the same kind of machine. They may be too few or more than enough for the new product.
@@ -469,6 +472,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - Each holds blocks of buildings, sized at the start to what households need all the way down the supply chain.
 - **The return target.** Prices are balanced so that one well-run building, standing alone, earns about the owner's target return a year (10%). The owner said on 2027-01-01 that the target is meant before the company's overhead, and may change with balance and tuning. It is therefore defined as the building's own return on what it cost to build (shell, machines and bought land, plus shelf stock for a store), after income tax and the flat selling cost of 3% of revenue, and before the admin charge that grows with the size of the company. By that measure the catalog sits at about 10.8% (seed 1, week 60, products near target). The calibration (`npm run gen:returns`) and the build preview still show the figure after the admin charge as well, which is about 9.9% for a small company and about 8.9% at the Complexity cap. Nothing was recalibrated for the new wording.
 - They set prices from their full costs plus a target return. They grow when their buildings are full, shrink when buildings stand idle, and move work to cheaper cities.
+- One of the two in manufacturing, the smaller one, makes everything that has premium inputs with them. So there is a better and dearer maker next to a plainer and cheaper one, and tanneries and ranches have customers.
 - A computer-run company that makes a service sold to companies plans what its own buildings used last week, not what its own stores will need, as stores buy services on the exchange. Service work that nobody bought counts as idle time, so it does not grow on it.
 - At the opening they do not make every product. Machines, most construction services, financial services and most government products are left to players or imports.
 - When a player opens up a product that no computer-run company makes, one of them may enter it later.
@@ -511,7 +515,7 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | Start of the game | Choose a founder type, use vouchers, perhaps begin as an employee | Everyone founds the same kind of company with the same money |
 | First session | Vouchers give instant work | Finish Now and Source Now are free for the first 12 ticks |
 | Company forms | Four tiers, from garage to bank or property trust | One kind of company, private until it goes public |
-| Product count | About 82 in six industries | 97 in seven industries |
+| Product count | About 82 in six industries | 96 in seven industries: luxury fashion is not a product of its own any more, but apparel made with premium inputs |
 | Access to recipes | Learned one by one or through degrees | All open from the first day; courses raise skill |
 | Banks, property trusts, funds | Special institutions with their own rules | Ordinary service businesses |
 | Research labs | Discover blueprints that can be sold | Raise the company's own research on a product, a part of its quality |

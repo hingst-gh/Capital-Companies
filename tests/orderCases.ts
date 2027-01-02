@@ -129,7 +129,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   divest: on('F18', 1), setSoilCare: on('F1', { floor: 0.5, cap: 1000_00, winterFallow: true }), prospect: [on('M1'), on('M1', true, { credit: 1000_00 })], setPeaker: on('E3', true, 5000),
   setResearch: [{ args: (s) => [at(s, LAB).id, 'M17'], prepare: lab }, { args: (s) => [at(s, LAB).id, null], prepare: (s) => { lab(s); expect(E.setResearch(s, at(s, LAB).id, 'M17')).toBeNull(); } }],
   setRoyalty: { args: () => ['M17', 500], prepare: labAtWork }, setLicenceLimits: [plain('M17', { maxRoyalty: 500, minQuality: 40 }), plain('C5', { maxRoyalty: 5 })],
-  configure: ['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: true })),
+  configure: [...['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: id === 'F1' })), { args: (s) => [at(s, 'M21').id, { useOptional: true }], prepare: (s) => { expect(E.build(s, 'M21', 0)).toBeNull(); } }],
   setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),
   setStockTarget: [plain('C5', 'M22', { min: 1000, max: 20_000 }), plain('F18', 'F8', { min: 0, max: 5000 })], setStockAuto: [plain(true), plain(false)],

@@ -61,7 +61,7 @@ import { agingResearch, researchLately, researchQuality, researchWeek, withResea
 import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
-import { NO_BETTER_MACHINE, betterMachine, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -634,13 +634,12 @@ function shipToHome(s: GameState, id: ProductId, qty: number, city: number): voi
   if (wages > 0) post(s.ledger, { wages, cash: -wages }, s.cf, 'operating');
 }
 export function weeklyNeeds(s: GameState, tick: number): Map<ProductId, number> {
-  const T = tunedRecipes();
   const needs = new Map<ProductId, number>();
   for (const f of s.facilities) {
     const cap = capacityOf(f, tick);
     if (cap <= 0 || (isLab(f.recipe) && !f.researching)) continue;
     for (const i of inputsOf(f)) {
-      if (i.optional && !(f.useOptional && T[f.recipe].def.qualityWeights.agChem)) continue;
+      if (!usesInput(f, i)) continue;
       needs.set(i.productId, (needs.get(i.productId) ?? 0) + Math.ceil(cap * i.qty));
     }
   }
@@ -719,6 +718,33 @@ function licensed(s: GameState, id: ProductId, made: number, tick: number): { re
   return { research: noteLicences(s, id, tick, made, own, used), paid };
 }
 
+/** What the buildings that work after this one this week cannot do without, in milli-units of a good: a premium input is never taken from under another line. */
+function keptForOthers(s: GameState, f: Facility, good: ProductId, tick: number): number {
+  const order = inWorkOrder(s);
+  let n = 0;
+  for (const x of order.slice(order.indexOf(f) + 1)) for (const i of inputsOf(x)) if (i.productId === good && !i.optional) n += Math.ceil(Math.max(0, capacityOf(x, tick)) * i.qty);
+  return n;
+}
+/**
+ * Uses a building's premium inputs on a batch whose other parts come to `quality`, as far as stock goes: the buying limits have decided what is in it. What they
+ * cost goes into the batch, and the points they add to it come back. Too little of them stops nothing, it leaves part of the batch plain.
+ */
+function usePremium(s: GameState, f: Facility, out: Holding, quality: number, tick: number): number {
+  const site = sitePnlOf(f), parts: { cover: number; points: number }[] = [];
+  let cost = 0;
+  for (const i of inputsOf(f)) {
+    if (i.premium === undefined) continue;
+    const need = Math.max(1, Math.round(out.qty * i.qty)), t = takeStock(s, i.productId, Math.min(need, Math.max(0, holdingOf(s, i.productId).qty - keptForOthers(s, f, i.productId, tick))), f.city ?? 0);
+    if (t.freight > 0) { payHaul(s, t); site.materials += t.freight; }
+    out.cost += t.lot.cost; cost += t.lot.cost + t.freight;
+    site.materials += valueOf(t.lot.qty, priceOf(s, i.productId));
+    parts.push({ cover: t.lot.qty / need, points: premiumPoints(i.premium, t.lot.quality) });
+  }
+  const lift = premiumLift(quality, parts);
+  if (!s.ai) f.premium = { lift, cost, cover: parts.reduce((a, p) => a + p.cover, 0) / Math.max(1, parts.length) };
+  return lift;
+}
+
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
@@ -728,6 +754,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const cap = capacityOf(f, tick);
   f.lastUtil = 0;
   if (f.workedOn !== undefined) delete f.workedOn;
+  if (f.premium) delete f.premium;
   f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.retool ? retoolNote(f.retool.left) : f.paused ? 'Paused' : '';
   if (cap <= 0) return;
   if (isStore(f.recipe)) {
@@ -853,8 +880,16 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   // Work carried over from last week has its research in it, and any royalty on it is paid.
   const { research, paid } = licensed(s, f.recipe, fresh, tick);
   site.materials += paid;
-  out.quality = withResearch(s, f.recipe, 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
-    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem), research);
+  const plain = 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
+    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem);
+  out.quality = withResearch(s, f.recipe, plain, research);
+  if (f.useOptional && takesPremium(f.recipe)) {
+    // The lift is counted before research, which then is its own part of the whole.
+    const made = withResearch(s, f.recipe, plain + usePremium(s, f, out, plain, tick), research);
+    const week = f.premium as Facility['premium'];
+    if (week) week.lift = made - out.quality;
+    out.quality = made;
+  }
   setGrade(out, out.quality, agingResearch(s, f.recipe, research));
   if (carried) {
     out.cost += carried.cost;

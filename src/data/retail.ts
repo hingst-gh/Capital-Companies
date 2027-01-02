@@ -43,7 +43,6 @@ export const PRICE_CURVES: Partial<Record<ProductId, PriceCurve>> = {
   E3: { hard: 0.3, power: 1 },
   E6: { hard: 0.3, power: 1 },
   M17: { hard: 0.4, power: 1.2 },
-  M19: { hard: 1.0, power: 2 },
   M20: { hard: 1.0, power: 2 },
   M23: { hard: 0.3, power: 1.2 },
   M24: { hard: 0.4, power: 1.5 },

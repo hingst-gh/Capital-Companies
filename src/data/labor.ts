@@ -50,8 +50,7 @@ export const LABOR: Record<string, LaborSpec> = {
   M15: { hoursPerUnit: 10.274, sizeHours: 76 }, // Electric Motors & Drives, per unit
   M16: { hoursPerUnit: 12.185, sizeHours: 88 }, // Auto Chassis & Frames, per frame
   M17: { hoursPerUnit: 6.0923, sizeHours: 56 }, // Household & Personal Care, per case
-  M18: { hoursPerUnit: 7.7538, sizeHours: 40 }, // Everyday Apparel, per rack
-  M19: { hoursPerUnit: 14.585, sizeHours: 64 }, // Luxury Fashion & Leather, per collection
+  M18: { hoursPerUnit: 7.7538, sizeHours: 40 }, // Apparel, per rack
   M20: { hoursPerUnit: 12.195, sizeHours: 68 }, // Fine Jewelry & Watches, per case
   M21: { hoursPerUnit: 9.4154, sizeHours: 52 }, // Home Furniture, per suite
   M22: { hoursPerUnit: 25.477, sizeHours: 108 }, // Major Home Appliances, per unit

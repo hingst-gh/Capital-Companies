@@ -1,5 +1,5 @@
 /**
- * Operating Capital (v1.3) — Complete 97-Item Product, Retail & Financial Service Matrix
+ * Operating Capital (v1.3) — Complete 96-Item Product, Retail & Financial Service Matrix
  *
  * Pure zero-DOM declarative data catalog for `/src/engine`.
  * All prices are stored in integer cents (100 = $1.00) to preserve strict accounting invariants.
@@ -37,9 +37,9 @@ export type ProductId =
   // Domain 2: Food, Beverage & Hospitality (19)
   | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9'
   | 'F10' | 'F11' | 'F12' | 'F13' | 'F14' | 'F15' | 'F16' | 'F17' | 'F18' | 'F19'
-  // Domain 3: Manufacturing & Logistics (33)
+  // Domain 3: Manufacturing & Logistics (32)
   | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9' | 'M10'
-  | 'M11' | 'M12' | 'M13' | 'M14' | 'M15' | 'M16' | 'M17' | 'M18' | 'M19' | 'M20'
+  | 'M11' | 'M12' | 'M13' | 'M14' | 'M15' | 'M16' | 'M17' | 'M18' | 'M20'
   | 'M21' | 'M22' | 'M23' | 'M24' | 'M25' | 'M26' | 'M27' | 'M28' | 'M29'
   | 'M30' | 'M31' | 'M32' | 'M33'
   // Domain 4: Tech & Software (16)
@@ -62,6 +62,11 @@ export interface RecipeInput {
    * when omitted; omitting them zeroes out their corresponding quality contribution.
    */
   optional?: boolean;
+  /**
+   * A premium input, which is always optional too: the points it adds to the finished quality of a unit that got all of it, when it is of the best quality
+   * itself. Without it a maker makes exactly what it makes without this line. `quantity` is then per unit as it stands, as nothing scales it.
+   */
+  premium?: number;
   /** Flags explicit mobile/server/heavy hardware fractional wear inputs */
   isEquipmentWear?: boolean;
   /** Optional alternative substitute input (e.g., M5 cans instead of M11 glass, or E3 power instead of E5 fuel) */
@@ -823,7 +828,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
   },
 
   // ============================================================================
-  // DOMAIN 3: MANUFACTURING & LOGISTICS (32 Items — Skill: MANUFACTURING_LOGISTICS)
+  // DOMAIN 3: MANUFACTURING & LOGISTICS (31 Items — Skill: MANUFACTURING_LOGISTICS)
   // ============================================================================
   M1: {
     id: 'M1',
@@ -1264,7 +1269,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
 
   M18: {
     id: 'M18',
-    name: 'Everyday Apparel',
+    name: 'Apparel',
     domain: 'MANUFACTURING_LOGISTICS',
     tier: 'TIER_D_FINISHED_OEM',
     facilityName: 'Garment Factory',
@@ -1284,35 +1289,10 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'M33', quantity: 0.4 },
       { productId: 'M10', quantity: 0.5 },
       { productId: 'E3', quantity: 1.5 },
+      { productId: 'M13', quantity: 0.15, optional: true, premium: 15 },
+      { productId: 'M3', quantity: 0.04, optional: true, premium: 6 },
     ],
     qualityWeights: { input: 0.45, machinery: 0.25, labor: 0.30 },
-  },
-
-  M19: {
-    id: 'M19',
-    name: 'Luxury Fashion & Leather',
-    domain: 'MANUFACTURING_LOGISTICS',
-    tier: 'TIER_D_FINISHED_OEM',
-    facilityName: 'Atelier & Leatherworks',
-    unitLabel: 'collection',
-    batchOutputUnits: 1,
-    qualityModel: 'STANDARD_PROCESSING',
-    storable: true,
-    freightWeightPer100: 4,
-    isStarterRoot: false,
-    garageEligible: true,
-    baseStudyTicks: 24,
-    baseFacilityCapexCents: 32_000_000,
-    referenceUnitPriceCents: 395_000,
-    maintenanceOemId: 'M26',
-    inputs: [
-      { productId: 'M13', quantity: 1.5 },
-      { productId: 'M12', quantity: 1.0 },
-      { productId: 'M3', quantity: 0.3 },
-      { productId: 'M10', quantity: 0.5 },
-      { productId: 'E3', quantity: 1.0 },
-    ],
-    qualityWeights: { input: 0.45, machinery: 0.15, labor: 0.40 },
   },
 
   M20: {
@@ -1364,6 +1344,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'M4', quantity: 0.5 },
       { productId: 'M11', quantity: 0.5 },
       { productId: 'E3', quantity: 2.0 },
+      { productId: 'M13', quantity: 0.25, optional: true, premium: 24 },
     ],
     qualityWeights: { input: 0.45, machinery: 0.25, labor: 0.30 },
   },
@@ -1421,6 +1402,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'M11', quantity: 1.0 },
       { productId: 'M12', quantity: 1.0 },
       { productId: 'E3', quantity: 5.0 },
+      { productId: 'M13', quantity: 1.0, optional: true, premium: 15 },
     ],
     qualityWeights: { input: 0.45, machinery: 0.35, labor: 0.20 },
   },
@@ -2526,7 +2508,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'M14', quantity: 0.5 },
       { productId: 'T13', quantity: 0.5 },
     ],
-    merchandisedGoods: ['M17', 'M18', 'M19', 'M20', 'M21'],
+    merchandisedGoods: ['M17', 'M18', 'M20', 'M21'],
     qualityWeights: { input: 0.45, machinery: 0.15, labor: 0.20, nodeFit: 0.20 },
   },
 
@@ -2605,7 +2587,7 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
       { productId: 'M28', quantity: 2.0 },
       { productId: 'E3', quantity: 5.0 },
     ],
-    merchandisedGoods: ['F15', 'F16', 'M17', 'M18', 'M19', 'M20', 'T7', 'T8'],
+    merchandisedGoods: ['F15', 'F16', 'M17', 'M18', 'M20', 'T7', 'T8'],
     qualityWeights: { input: 0.45, machinery: 0.25, labor: 0.15, nodeFit: 0.15 },
   },
 
@@ -2771,7 +2753,7 @@ export interface RecipeAdjacency {
 }
 
 /**
- * Computes the complete bidirectional N-1 / N+1 relational graph across all 97 items,
+ * Computes the complete bidirectional N-1 / N+1 relational graph across all 96 items,
  * including substitute inputs and retail merchandising links.
  */
 export function buildAdjacencyGraph(): Record<ProductId, RecipeAdjacency> {
@@ -2897,14 +2879,14 @@ export function calculateProcessStudyCostCents(
 }
 
 /**
- * Validates at boot/test time that all 97 items have normalized quality weights summing to 1.00
+ * Validates at boot/test time that all 96 items have normalized quality weights summing to 1.00
  * (except E3 Grid Power, which is pure qualityless capacity).
  */
 export function validateRecipeCatalog(): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
 
-  if (ALL_PRODUCT_IDS.length !== 97) {
-    errors.push(`Expected 97 recipes, found ${ALL_PRODUCT_IDS.length}`);
+  if (ALL_PRODUCT_IDS.length !== 96) {
+    errors.push(`Expected 96 recipes, found ${ALL_PRODUCT_IDS.length}`);
   }
 
   for (const recipe of Object.values(RECIPES)) {

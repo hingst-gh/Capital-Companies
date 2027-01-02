@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as E from '../src/engine/index.ts';
 import { usd } from '../src/live/format.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
-import { Outcome, ProductList, Ways, byType, cashNeeded, confirmLabel } from '../src/switching/parts.tsx';
+import { Outcome, ProductList, SpecializationNote, Ways, byType, cashNeeded, confirmLabel } from '../src/switching/parts.tsx';
 import type { Change, Group } from '../src/switching/parts.tsx';
 import { at, fresh } from './orderCases.ts';
 
@@ -99,5 +99,12 @@ describe('the previews', () => {
     expect(runPreview(PREVIEWS.switchOptions, E.cloneWorld(s), { id: f.id })).toMatchObject({ refusal: null, buildingType: 'Light goods factory' });
     expect(runPreview(PREVIEWS.switchOptions, E.cloneWorld(s), { id: 99_999 })).toEqual({ refusal: 'No such facility' });
     expect(JSON.stringify(E.packState(s))).toBe(was);
+  });
+  it('names the specialization of a new building, and what we make of it', () => {
+    const note = (product: string, makes: string[]): string => text(renderToStaticMarkup(createElement(SpecializationNote, { product, makes, tree: E.productTree() })));
+    expect(note('F8', ['M17'])).toBe(' Specialization: Animal products , with Livestock (Cattle/Poultry) and Wild &amp; Farmed Seafood. ');
+    expect(note('F8', ['F7', 'M17'])).toContain('We already make Livestock (Cattle/Poultry).');
+    expect(note('F8', ['F7', 'F8'])).not.toContain('already'); // another one of the same
+    expect(note('M17', ['M18'])).toBe('');
   });
 });

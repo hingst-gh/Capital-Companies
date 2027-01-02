@@ -316,7 +316,7 @@ const CHAIN = DATA.edges.filter(isChain);
 /** Substitutes of things that go into the product. One that only concerns machines is not part of a chain. */
 const SUBS = DATA.substitutes.filter((x) => !x.machine);
 const typeName = {}, specName = {};
-DATA.tree.forEach((t) => { typeName[t.type] = t.name; t.specializations.forEach((s) => { specName[s.specialization] = s; }); });
+DATA.tree.forEach((t) => { typeName[t.type] = t.name; t.specializations.forEach((s) => { const x = (specName[s.specialization] ??= { name: s.name, products: [] }); x.products.push(...s.products); }); }); // one can span building types
 const industryName = Object.fromEntries(DATA.industries.map((d) => [d.id, d.name]));
 const HUE = {
   ENERGY_UTILITIES: 'var(--d-energy)', FOOD_BEV_HOSPITALITY: 'var(--d-food)', MANUFACTURING_LOGISTICS: 'var(--d-make)', TECH_SOFTWARE: 'var(--d-tech)',

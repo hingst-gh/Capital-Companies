@@ -1,6 +1,6 @@
 /** Resolves one week with the orders given for it, leaving out the orders that would stop it. */
 import type { Order } from '../../db/orders.ts';
-import { FROZEN, THREW } from '../../db/orders.ts';
+import { FROZEN, GONE, Lives, THREW } from '../../db/orders.ts';
 import type { SavedWorld } from '../../db/worldRows.ts';
 import { tryAdvanceTick } from '../../engine/guard.ts';
 import { companyById } from '../../engine/realm.ts';
@@ -38,16 +38,18 @@ export function inTurn(orders: Order[], companies: string[], tick: number): Orde
 export async function resolveWeek(load: () => Promise<Loaded>, orders: Order[], registry: Registry, madeBefore: (companyId: string, seq: number) => Made | undefined = () => undefined): Promise<Resolved> {
   const types = (o: Order): Registry => (o.source === 'system' ? { ...registry, ...SYSTEM_ORDERS } : registry);
   const attempt = async (list: Order[]): Promise<Attempt> => {
-    const { state, saved } = await load(), refused = new Map<number, string>(), created = new Map<number, Made>(), owner = new Map(list.map((o) => [o.seq, o.companyId]));
+    const { state, saved } = await load(), refused = new Map<number, string>(), created = new Map<number, Made>(), owner = new Map(list.map((o) => [o.seq, o.companyId])), lives = new Lives();
+    for (const o of list) { const c = companyById(state, o.companyId); if (c) lives.has(o, c); } // as they are before the first order
     for (const o of list) {
       try {
         const args = resolveHandles(orderType(o.type, types(o)), o.args, (seq) => (owner.get(seq) === o.companyId ? created.get(seq) : madeBefore(o.companyId, seq)));
         const c = companyById(state, o.companyId), made: Made = {}, apply = (): string | null => (typeof args === 'string' ? args : applyOrder(c, { type: o.type, args }, types(o)));
+        if (c && !lives.has(o, c)) { refused.set(o.seq, GONE); continue; }
         // Given for a week in which the company stands still: only the player's rejoining lets it act.
         if (o.source === 'player' && c?.frozen) { refused.set(o.seq, FROZEN); continue; }
         const error = c ? noting(c, made, apply) : apply();
         if (error === null && c && o.type === 'wipeAccount') giveWelcome(startingSettings(c), state.tick); // they start as whoever joins does
-        if (error !== null) refused.set(o.seq, error); else created.set(o.seq, made);
+        if (error !== null) refused.set(o.seq, error); else { created.set(o.seq, made); if (c) lives.done(o, c); }
       } catch (e) { return { ok: false, threw: o.seq, error: e instanceof Error ? e.message : String(e) }; }
     }
     const r = tryAdvanceTick(state);

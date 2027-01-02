@@ -120,7 +120,7 @@ describe('sending an order', () => {
     const o = order('build', { recipe: 'F18', city: 0, tenure: 'rent', forced: true });
     expect(taken(await submitOrder(db, o, BEFORE))).toEqual({
       seq: 1, worldId: 1, founderId: founder, companyId: you, clientId: o.clientId, forTick: 1, type: 'build', args: { recipe: 'F18', city: 0, tenure: 'rent' },
-      source: 'player', status: 'queued', reason: null, receivedAt: BEFORE, appliedTick: null, replacedBy: null,
+      source: 'player', status: 'queued', reason: null, receivedAt: BEFORE, appliedTick: null, replacedBy: null, life: 0,
     });
   });
 

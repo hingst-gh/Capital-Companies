@@ -21,6 +21,8 @@ export interface Order {
   source: 'player' | 'system'; status: 'queued' | 'applied' | 'rejected' | 'cancelled' | 'replaced'; reason: string | null; receivedAt: Date; appliedTick: number | null;
   /** With `replaced`: the order that took its place. */
   replacedBy: number | null;
+  /** Which of the founder's companies it was written for: how many they had closed before it (`lifeOf`). Null for an order of the system and for old ones. */
+  life?: number | null;
 }
 export interface NewOrder {
   worldId: number; founderId: string; companyId: string; clientId: string; type: string; args: unknown;
@@ -45,7 +47,7 @@ export type Taken = { ok: true; order: Order } | Refusal;
 export const refuse = (code: RefusalCode, error: string, more: Pick<Refusal, 'reopensAt' | 'cause'> = {}): Refusal => ({ ok: false, code, error, ...more });
 
 const COLUMNS = `seq, world_id as "worldId", founder_id as "founderId", company_id as "companyId", client_id as "clientId", for_tick as "forTick", type,
-  args::text as args, source, status, reason, received_at as "receivedAt", applied_tick as "appliedTick", replaced_by as "replacedBy"`;
+  args::text as args, source, status, reason, received_at as "receivedAt", applied_tick as "appliedTick", replaced_by as "replacedBy", life`;
 /** `pg` gives a bigint as text. */
 const asOrder = (r: Omit<Order, 'seq' | 'args' | 'replacedBy'> & { seq: unknown; args: string; replacedBy: unknown }): Order => ({ ...r, seq: Number(r.seq), args: JSON.parse(r.args) as Args, replacedBy: r.replacedBy === null ? null : Number(r.replacedBy) });
 /** Orders in the order they came in, those of the system first. */
@@ -54,6 +56,27 @@ async function select(q: Queryable, where: string, params: unknown[]): Promise<O
 }
 /** The orders waiting for a week. */
 export const ordersFor = (q: Queryable, worldId: number, tick: number): Promise<Order[]> => select(q, `world_id = $1 and for_tick = $2 and status = 'queued'`, [worldId, tick]);
+/** What a player reads about an order whose company ended before it was carried out, or never came to be: it was to follow a close that was refused. */
+export const GONE = 'This order was for another company, not the one you have now';
+/** Tells a founder's companies apart. The id of a company does not: after a close, a takeover or a failure the founder's next company has the same one. Only a wipe gives a new id. */
+export const lifeOf = (c: GameState): number => c.founder?.resets.length ?? 0;
+/**
+ * Lets orders through only to the company they were written for. Made once for each week, from the company as it is before the first order. An order
+ * given for that week has the number that company had; those that follow the player's own close in the week are for the company it starts. When the company ends in
+ * another way, before the week or in it, every order that is left dies with it.
+ */
+export class Lives {
+  private first = new Map<string, number>();
+  private last = new Map<string, number>();
+  /** Whether the order may still be carried out on this company. */
+  has(o: Pick<Order, 'companyId' | 'source' | 'life'>, c: GameState): boolean {
+    const now = lifeOf(c);
+    if (!this.first.has(o.companyId)) { this.first.set(o.companyId, now); this.last.set(o.companyId, now); }
+    return o.source === 'system' || ((o.life ?? null) === null || o.life === this.first.get(o.companyId)) && now === this.last.get(o.companyId);
+  }
+  /** After an order of the company itself has been carried out. */
+  done(o: Pick<Order, 'companyId'>, c: GameState): void { this.last.set(o.companyId, lifeOf(c)); }
+}
 /** What orders carried out before have made, of those that `orders` refer to by a handle. A company finds only its own. */
 export async function madeBefore(q: Queryable, worldId: number, orders: { type: string | Pick<OrderType, 'refers'>; args: Args }[], registry: Registry = ORDER_TYPES): Promise<(companyId: string, seq: number) => Made | undefined> {
   const seqs = [...new Set(orders.flatMap((o) => makersOf(typeof o.type === 'string' ? orderType(o.type, registry) : o.type, o.args)))];
@@ -133,20 +156,24 @@ export async function admitOrder(q: Queryable, o: NewOrder, text: string): Promi
   const { frozen, back } = await standing(q, worldId, companyId);
   return frozen && back === null ? refuse('frozen', FROZEN) : null;
 }
-/** Writes an order down: as waiting for a week, or as already carried out in it. */
+/** In SQL: how many companies the founder `$2` has closed in the published world, as `lifeOf` counts them, and whether the waiting order `e` is not for one of those. */
+const CLOSED = `(select coalesce(json_array_length(f.state->'founder'->'resets'), 0) from game.founders f where f.world_id = $1 and f.id = $2)`;
+const ALIVE = `(e.life is null or e.life >= ${CLOSED})`;
+/** Writes an order down, for the company the player has in that week: the published one, or the one that a close from the week before it will have started. As waiting for a week, or as already carried out in it. */
 export async function storeOrder(q: Queryable, o: NewOrder, text: string, week: number, status: 'queued' | 'applied', now?: Date, key: string | null = null): Promise<Order> {
   const [{ seq }] = await q.query<{ seq: unknown }>(
-    `insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args, received_at, status, applied_tick, replace_key)
-     values ($1, $2, $3, $4, $5, $6, $7::json, coalesce($8::timestamptz, clock_timestamp()), $9, $10, $11) returning seq`,
+    `insert into game.orders (world_id, founder_id, company_id, client_id, for_tick, type, args, received_at, status, applied_tick, replace_key, life)
+     values ($1, $2, $3, $4, $5, $6, $7::json, coalesce($8::timestamptz, clock_timestamp()), $9, $10, $11, ${CLOSED} + (
+       select count(*)::int from game.orders e where e.world_id = $1 and e.company_id = $3 and e.status = 'queued' and e.source = 'player' and e.type = 'resetCompany' and e.for_tick < $5 and ${ALIVE})) returning seq`,
     [o.worldId, o.founderId, o.companyId, o.clientId, week, o.type, text, now ?? null, status, status === 'applied' ? week : null, key]);
   return (await select(q, 'seq = $1', [seq]))[0];
 }
 
-/** Why an order cannot join those of the company that wait, for a player to read, or null (`notAfter`). Between the cutoff and the new week the ones that are being carried out still wait. */
-export async function waitingRefusal(q: Queryable, worldId: number, companyId: string, type: Pick<OrderType, 'notAfter'>): Promise<string | null> {
+/** Why an order cannot join those of the company that wait, for a player to read, or null (`notAfter`). Between the cutoff and the new week the ones that are being carried out still wait. One for a company that is gone does not count. */
+export async function waitingRefusal(q: Queryable, { worldId, founderId, companyId }: Pick<Order, 'worldId' | 'founderId' | 'companyId'>, type: Pick<OrderType, 'notAfter'>): Promise<string | null> {
   if (!type.notAfter) return null;
   const [r] = await q.query<{ type: string }>(
-    `select type from game.orders where world_id = $1 and company_id = $2 and status = 'queued' and source = 'player' and type = any($3::text[]) order by seq limit 1`, [worldId, companyId, Object.keys(type.notAfter)]);
+    `select e.type from game.orders e where e.world_id = $1 and e.company_id = $3 and e.status = 'queued' and e.source = 'player' and e.type = any($4::text[]) and ${ALIVE} order by e.seq limit 1`, [worldId, founderId, companyId, Object.keys(type.notAfter)]);
   return r ? type.notAfter[r.type] : null;
 }
 
@@ -161,7 +188,7 @@ export function submitOrder(db: Db, o: NewOrder, now?: Date, registry: Registry 
   return db.tx(async (q) => {
     const answer = await admitOrder(q, o, read.text);
     if (answer) return answer;
-    const no = await waitingRefusal(q, o.worldId, o.companyId, read.type);
+    const no = await waitingRefusal(q, o, read.type);
     if (no !== null) return refuse('order_refused', no);
     const key = replaceKey(o.type, read.type, read.args), waiting = `world_id = $1 and company_id = $2 and status = 'queued' and source = 'player'`;
     const [{ n }] = await q.query<{ n: number }>(`select count(*)::int as n from game.orders where ${waiting} and (replace_key = $3) is not true`, [o.worldId, o.companyId, key]);
@@ -229,14 +256,18 @@ export async function stagedView(q: Queryable, state: GameState, o: { worldId: n
   const attempt = (company: GameState, light: boolean, some: (o: Order) => boolean): Omit<Staged, 'inForce'> | null => {
     const refused: Staged['refused'] = [], done = new Set<number>(), settings: WaitingSetting[] = [];
     if (dice === 'fixed') company.rng = 1;
-    for (const { seq, type, args: sent, forTick, source } of orders.filter(some)) {
+    let lives = new Lives(), week = 0;
+    for (const o of orders.filter(some)) {
+      const { seq, type, args: sent, forTick, source } = o;
+      if (forTick !== week) { lives = new Lives(); week = forTick; }
+      if (!lives.has(o, company)) { refused.push({ seq, type, error: GONE }); continue; }
       const registry = source === 'system' ? SYSTEM_ORDERS : players;
       const args = resolveHandles(orderType(type, registry), sent, (maker) => (waiting.has(maker) ? (done.has(maker) ? null : undefined) : before(o.companyId, maker)));
       let error: string | null = THREW;
       if (typeof args === 'string') error = args;
       else if (!threw.has(seq)) try { error = withHandles(company, seq, () => applyOrder(company, { type, args }, registry)); } catch (e) { if (light) throw e; threw.add(seq); return null; }
       if (error !== null || typeof args === 'string') { refused.push({ seq, type, error: error ?? THREW }); continue; }
-      done.add(seq);
+      done.add(seq); lives.done(o, company);
       const t = orderType(type, registry)!, set = settingNow(type, t, company, args);
       if (set) settings.push({ order: seq, week: forTick, name: type, key: replaceKey(type, t, sent)!, ...set });
     }

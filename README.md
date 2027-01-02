@@ -155,6 +155,7 @@ Options go after `--`, as in `npm run tick -- --now`.
 | `src/shared` | The types the server and the live app agree on |
 | `src/stock` | The parts of the stock target screens that both apps draw |
 | `src/switching` | The parts of the "Change product" window that both apps draw |
+| `src/research` | The parts about labs and research that both apps draw |
 | `tests` | The tests and their helpers. `fixtures/saves` has old saved games, to prove that they still open |
 | `scripts` | The programs behind several commands above, and studies that are run by hand, such as `bench-tick.ts` and `takeover-study.ts` |
 | `docs` | The documents listed below |

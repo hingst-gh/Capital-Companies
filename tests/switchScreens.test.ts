@@ -53,6 +53,12 @@ describe('the window', () => {
     for (const near of [0.148, 0.167, 0.129]) expect(season(near)).not.toContain('This week');
     for (const far of [0.168, 0.128]) expect(season(far)).toContain('This week');
   });
+  it('names the cost of a lab, and no return, whichever side it stands on', () => {
+    const lab = { afterTax: -70_00, roic: -0.4, lab: { cost: 70_00 } };
+    for (const [x, said] of [[change({ after: lab }), /a year 10\.0% now, – after Profit after tax, a week \$100 now, costs \$70 after/], [change({ before: lab, like: lab }), /a year – now, 10\.0% after Profit after tax, a week costs \$70 now, \$100 after/]] as const) {
+      const got = text(outcome(x)); expect(got).toMatch(said); expect(got).toContain('A lab sells nothing.'); expect(got).not.toMatch(/40|This week/);
+    }
+  });
   it('lists products under their specialization, refused ones off and with the reason', () => {
     const p = (product: string, name: string, reason: string | null = null) => ({ product, name, ok: reason === null, reason });
     const groups: Group[] = [{ specialization: 'a', name: 'Cosmetics', current: true, products: [p('1', 'Cream')] }, { specialization: 'b', name: 'Clothing', current: false, products: [p('2', 'Shirts'), p('3', 'Coats')] }, { specialization: 'c', name: 'Furniture', current: false, products: [p('4', 'Furniture', 'No land left')] }];

@@ -1,6 +1,6 @@
 /** MKTS: prices, cities, the other companies and freight, with the lanes, ports and airfields a carrier can build. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
 import { Fragment, useState } from 'react';
-import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn } from '../catalog.ts';
+import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn, userName } from '../catalog.ts';
 import type { Client } from '../client.ts';
 import { useDesktop, useRoom, useRoomy } from '../desktop.ts';
 import { clean, money, one, pct, price, short } from '../format.ts';
@@ -75,7 +75,7 @@ export function Prices({ v, open, first = null }: { v: PlayerView; open: OpenCom
   );
 }
 function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; open: OpenCompany; onClose: () => void }) {
-  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, moved = ours ? movedPart(ours, ours.rough, ours.roughBefore) : NONE, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id), names = (ids: readonly string[]): string => ids.map(product).join(', ');
+  const wide = useDesktop(), p = v.market.products[id], range = wide ? rangeText(p.cityRange) : null, ours = wide ? boughtOf(v, id) : null, moved = ours ? movedPart(ours, ours.rough, ours.roughBefore) : NONE, toHomes = p.shelfPrice !== null, rivals = v.companies.some((c) => c.kind === 'computer'), entry = productOf(id);
   const local = !!p.cityPrices || isStore(id) || (!!entry?.consumer && !storable(id));
   const demand = (c: City): number | null => (c.economy?.demand as Record<string, number | null> | undefined)?.[id] ?? null;
   return (
@@ -90,7 +90,7 @@ function ProductPanel({ v, id, open, onClose }: { v: PlayerView; id: string; ope
       {toHomes && <WhoSold v={v} id={id} open={open} />}
       {rivals && !p.computerMakers.made && <Kv label="Rivals">No computer-run company makes it yet</Kv>}
       <Kv label="Made in">{buildingName(id)}</Kv>
-      {entry && <><Kv label="Made from">{names(entry.inputs.map((i) => i.product)) || 'no inputs'}</Kv><Kv label="Used in">{names(usedIn(id)) || 'end customers'}</Kv></>}
+      {entry && <><Kv label="Made from">{entry.inputs.map((i) => product(i.product)).join(', ') || 'no inputs'}</Kv><Kv label="Used in">{usedIn(id).map(userName).join(', ') || 'end customers'}</Kv></>}
     </Panel>
   );
 }

@@ -7,7 +7,7 @@ import type { Setting } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Sec } from '../ui.tsx';
 import { Window } from '../window.tsx';
-import { cityOf, goodsOf, graded, marketOf, productOf, sellerOf, storable } from './look.ts';
+import { cityOf, goodsOf, graded, marketOf, productOf, sellerOf, storable, userName } from './look.ts';
 import type { Offer } from './look.ts';
 
 const over = (x: number): string => clean(pct(x, 1, true));
@@ -70,7 +70,7 @@ export const topOffer = (v: PlayerView, of: Setting<number | null>, offers: Offe
 export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; building: string; input: string; onClose: () => void }) {
   const mine = v.me.buying.find((b) => b.building === building), i = mine?.inputs.find((x) => x.product === input);
   if (!mine || !i) return null;
-  const ok = i.offers.filter((o) => o.inReach), q = graded(input), need = i.need ?? 0, name = productOf(building), good = productOf(input), best = ok.length ? Math.min(...ok.map(landed)) : 0, dearest = topOffer(v, SETTINGS.maxPrice(building, input), i.offers), most = chosen(v, SETTINGS.maxPrice(building, input)) ?? null;
+  const ok = i.offers.filter((o) => o.inReach), q = graded(input), need = i.need ?? 0, name = userName(building), good = productOf(input), best = ok.length ? Math.min(...ok.map(landed)) : 0, dearest = topOffer(v, SETTINGS.maxPrice(building, input), i.offers), most = chosen(v, SETTINGS.maxPrice(building, input)) ?? null;
   const read = need === 0 ? 'This building is not running yet, so nothing is being bought.' : ok.length === 0 ? `Nothing on offer passes these limits. ${name} will run short of ${good}.`
     : `${ok.length} of ${i.offers.length} offers ${ok.length === 1 ? 'is' : 'are'} in reach, from ${price(best)} delivered. We need ${qty(need)} a week.`;
   return (

@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { FEATURE_RULES } from '../src/data/features.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
 import { TRANSPORT } from '../src/data/transport.ts';
@@ -150,15 +150,17 @@ describe('the steps of the settings', () => {
 });
 
 describe('MKTS', () => {
+  const GOODS = ALL_PRODUCT_IDS.filter((id) => !isLab(id));
+  it('leaves out research, which is no good and has no market', () => expect(Object.keys(publicView(E.worldOf(s)).market.products).sort()).toEqual([...GOODS].sort()));
   it('has the reference price of every product, the same for all', () => {
     const { products } = publicView(E.worldOf(s)).market;
-    for (const id of ALL_PRODUCT_IDS) expect(products[id].reference).toBe(RECIPES[id].referenceUnitPriceCents);
+    for (const id of GOODS) expect(products[id].reference).toBe(RECIPES[id].referenceUnitPriceCents);
   });
   it('has the price in the cheapest and the dearest city, and no more than the prices by city beside it', () => {
     const c = small(), w = E.worldOf(c);
     E.advance(c, 4);
     let some = 0;
-    for (const id of ALL_PRODUCT_IDS) {
+    for (const id of GOODS) {
       const p = publicView(w).market.products[id], at = w.cities!.map((x) => E.priceIn(c, id, x.id)), low = Math.min(...at), high = Math.max(...at);
       expect(p.cityRange, id).toEqual(low === high ? null : { low, high }); // what `priceIn` says on the sandbox's rows
       if (p.cityRange) { some++; expect(p.cityPrices).toEqual(expect.arrayContaining([low, high])); } else expect(new Set(p.cityPrices ?? []).size).toBeLessThan(2);

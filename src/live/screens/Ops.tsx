@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { useDesktop, useTap } from '../desktop.ts';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
+import { ResearchList } from '../../research/parts.tsx';
 import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
 import { SETTINGS, chosen } from '../setting.ts';
 import type { Shelf } from '../setting.ts';
@@ -18,7 +19,7 @@ import type { ListedAsk } from './UsedMachines.tsx';
 import { StockTargets, hasTargets, toTargets } from './Targets.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
-import { cityOf, condition, failing, goodsOf, isStore, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable } from './look.ts';
+import { cityOf, condition, failing, goodsOf, isLab, isStore, loses, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable, userName, workOf } from './look.ts';
 import type { Period, Site } from './look.ts';
 
 const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'] as const;
@@ -52,7 +53,7 @@ function SwitchStrip({ v, at, open }: { v: PlayerView; at: number; open: (id: nu
       const building = f.buildTicksLeft > 0, run = running(f), r = f.results.month;
       return <button key={f.id} className={f.id === at ? 'on' : ''} aria-current={f.id === at} onClick={() => open(f.id)}>
         <b>{siteName(f)}</b><span className={!building && run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? `${f.buildTicksLeft}w` : run ? pct(f.lastUtil, 0) : '—'}</span>
-        <i>{cityOf(v, f.city)}</i><span className={r.contribution < 0 ? 'bad' : ''}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</span>
+        <i>{cityOf(v, f.city)}</i><span className={loses(f, r.contribution) ? 'bad' : ''}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</span>
       </button>;
     })}</div>
   );
@@ -68,7 +69,7 @@ function Sites({ v, openSite, compare, build }: { v: PlayerView; openSite: (id: 
   return (
     <>
       <div className="kpis">
-        <Kpi label="Sites" value={String(all.length)} sub={`${new Set(all.map((f) => f.recipe)).size} products`} />
+        <Kpi label="Sites" value={String(all.length)} sub={`${new Set(all.filter((f) => !f.lab).map((f) => f.recipe)).size} product${new Set(all.filter((f) => !f.lab).map((f) => f.recipe)).size === 1 ? '' : 's'}`} />
         <Kpi label="Avg util" value={live.length ? pct(live.reduce((a, f) => a + f.lastUtil, 0) / live.length, 0) : 'n/a'} />
         <Kpi label="Employees" value={one(sum((f) => f.employees))} sub={`${count(sum((f) => f.hours))} h/wk`} />
         <Kpi label="CU load" value={`${count(load.total)}/${one(load.cap)}`} sub={`drag ${pct(load.adminRate)}`} tone={load.ratio > 1 ? 'amber' : ''} />
@@ -80,16 +81,17 @@ function Sites({ v, openSite, compare, build }: { v: PlayerView; openSite: (id: 
           const building = f.buildTicksLeft > 0, tag = building ? null : siteTag(f), r = f.results.month, run = running(f);
           return (
             <Fragment key={f.id}><tr className={'tap' + (building ? ' open-below' : '')} {...opens(() => openSite(f.id))}>
-              <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{productOf(f.recipe)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
+              <th scope="row"><span style={{ fontSize: 13, fontWeight: 600 }}>{siteName(f)}</span><br /><span className="tag muted">{workOf(f)}</span>{tag && <span className={'tag ' + tag.tone}> {tag.text}</span>}</th>
               <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? '' : run ? pct(f.lastUtil, 0) : '—'}</td>
               <td className={failing(f) ? 'bad' : ''}>{building ? '' : condition(f)}</td>
-              <td className={r.contribution < 0 ? 'bad' : 'good'} style={{ fontWeight: 600 }}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</td>
+              <td className={loses(f, r.contribution) ? 'bad' : f.lab ? '' : 'good'} style={{ fontWeight: 600 }}>{building ? '' : r.ticks ? bare(r.contribution) : '—'}</td>
               <td className="muted"><Chev /></td>
             </tr>{building && <tr className="under"><td colSpan={5}><SiteTimer v={v} f={f} finish={finish} /></td></tr>}</Fragment>
           );
         })}</Fragment>)}</tbody>
       </table></div>}
       <BoostLines v={v} />
+      <Research v={v} open={openSite} />
       {all.length === 0 && <div className="pad sub">No sites yet. Build the first one, or order a survey under LAND to find good ground for it.</div>}
       <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {periodLabel(v, 'month')}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
       <div className="acts"><button className="btn pri" onClick={build}>+ BUILD</button><button className="btn" disabled={all.length < 2} onClick={compare}>COMPARE P&L</button></div>
@@ -98,15 +100,21 @@ function Sites({ v, openSite, compare, build }: { v: PlayerView; openSite: (id: 
   );
 }
 
+/** What the company has researched, and the labs that work on it. Nothing without either. */
+function Research({ v, open }: { v: PlayerView; open: (id: number) => void }) {
+  const known = v.me.research as Partial<PlayerView['me']['research']>, labs = v.me.facilities.filter((f) => f.lab), ids = new Set([...Object.keys(known).filter((id) => (known[id]!.quality ?? 0) > 0), ...labs.flatMap((f) => f.lab!.product ?? [])]);
+  return ids.size > 0 && <><Sec title="Research" right="as of last week" /><ResearchList open={open} rows={[...ids].map((id) => ({ product: id, name: productOf(id), quality: known[id]?.quality ?? 0, share: known[id]?.share ?? 0, labs: labs.filter((f) => f.lab!.product === id).map((f) => ({ id: f.id, name: `${siteName(f)}, ${cityOf(v, f.city)}` })) }))} /></>;
+}
+
 // --- compare --------------------------------------------------------------------------------
 type Results = Site['results'][Period];
-const ROWS: [string, (r: Results, f: Site) => string, ((r: Results) => string)?, boolean?][] = [
+const ROWS: [string, (r: Results, f: Site) => string, ((r: Results, f: Site) => string)?, boolean?][] = [
   ['Output value', (r) => bare(r.output)],
   ['Materials', (r) => bare(-r.materials)], ['Wages', (r) => bare(-r.wages)], ['Upkeep', (r) => bare(-r.maintenance)],
   ['Depreciation', (r) => bare(-r.depreciation)], ['Property tax', (r) => bare(-r.propertyTax)], ['Land rent', (r) => bare(-r.rent)],
-  ['Contribution', (r) => bare(r.contribution), (r) => (r.contribution < 0 ? 'bad' : 'good'), true],
-  ['Margin', (r) => pct(r.margin), (r) => (r.margin < 0 ? 'bad' : '')],
-  ['Return on book', (r) => pct(r.returnOnBook), (r) => (r.returnOnBook < 0 ? 'bad' : '')],
+  ['Contribution', (r) => bare(r.contribution), (r, f) => (loses(f, r.contribution) ? 'bad' : f.lab ? '' : 'good'), true],
+  ['Margin', (r, f) => (f.lab ? '–' : pct(r.margin)), (r) => (r.margin < 0 ? 'bad' : '')],
+  ['Return on book', (r, f) => (f.lab ? '–' : pct(r.returnOnBook)), (r, f) => (r.returnOnBook < 0 && !f.lab ? 'bad' : '')],
   ['Employees', (_, f) => one(f.employees)], ['Hours a week', (_, f) => count(f.hours)],
   ['Machines', (_, f) => (f.machines ? one(f.machines.count).replace('.0', '') : 'none')],
   ['Utilisation', (_, f) => pct(f.lastUtil, 0)], ['Machines Q', (_, f) => condition(f)],
@@ -114,7 +122,7 @@ const ROWS: [string, (r: Results, f: Site) => string, ((r: Results) => string)?,
 /** Up to four buildings side by side, the weakest first until the player chooses. */
 function Compare({ v, openSite }: { v: PlayerView; openSite: (id: number) => void }) {
   const [period, setPeriod] = useKept<Period>('compare-period', 'month'), [chosen, setChosen] = useKept<(number | null)[]>('compare-sites', []), all = v.me.facilities;
-  const worst = [...all].sort((a, b) => a.results[period].contribution - b.results[period].contribution).map((f) => f.id);
+  const worst = [...all].sort((a, b) => Number(!!a.lab) - Number(!!b.lab) || a.results[period].contribution - b.results[period].contribution).map((f) => f.id);
   const slots = [0, 1, 2, 3].map((n) => { const id = chosen[n]; return id === null ? null : id !== undefined && all.some((f) => f.id === id) ? id : worst[n] ?? null; });
   const cols = slots.flatMap((id) => all.find((f) => f.id === id) ?? []);
   return (
@@ -131,9 +139,9 @@ function Compare({ v, openSite }: { v: PlayerView; openSite: (id: number) => voi
       <div className="pad" style={{ paddingTop: 0 }}><Choice label="Period" value={period} set={setPeriod} options={[['month', 'MONTH'], ['quarter', 'QTR'], ['year', 'YEAR']]} /></div>
       {cols.length === 0 ? <div className="pad sub">Build a facility to compare.</div> : (
         <div className="tw sideways"><table className="t">
-          <thead><tr><th scope="col">Line</th>{cols.map((f) => <th scope="col" key={f.id}><button className="co-name" onClick={() => openSite(f.id)}>{productOf(f.recipe).split(' ')[0].slice(0, 7)} #{f.id}</button></th>)}</tr></thead>
+          <thead><tr><th scope="col">Line</th>{cols.map((f) => <th scope="col" key={f.id}><button className="co-name" onClick={() => openSite(f.id)}>{userName(f.recipe).split(' ')[0].slice(0, 7)} #{f.id}</button></th>)}</tr></thead>
           <tbody>{ROWS.map(([label, get, tone, bold]) => (
-            <tr key={label} className={bold ? 'b' : ''}><th scope="row">{label}</th>{cols.map((f) => <td key={f.id} className={tone?.(f.results[period])}>{get(f.results[period], f)}</td>)}</tr>
+            <tr key={label} className={bold ? 'b' : ''}><th scope="row">{label}</th>{cols.map((f) => <td key={f.id} className={tone?.(f.results[period], f)}>{get(f.results[period], f)}</td>)}</tr>
           ))}</tbody>
         </table></div>
       )}
@@ -178,7 +186,7 @@ function DirectRow({ v, id }: { v: PlayerView; id: string }) {
   );
 }
 function Prices({ v }: { v: PlayerView }) {
-  const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(id)))];
+  const built = [...new Set(v.me.facilities.map((f) => f.recipe as string))], outputs = built.filter((id) => !isStore(id) && !isLab(id)), stores = built.filter(isStore), shelf = [...new Set(stores.flatMap((id) => shelfOf(id)))];
   const direct = outputs.filter((id) => storable(id) && marketOf(v, id)?.shelfPrice != null), ads = [...new Set([...shelf, ...direct])], kept = outputs.filter(storable);
   const r = rules()?.selling;
   return (
@@ -236,9 +244,9 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
         const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));
         return inputs.length > 0 && (
           <div className="rows" key={b.building}>
-            {stored && b.stockBy === 'targets' ? <Held name={productOf(b.building)} value="" notes={['supplies are held to stock targets']} act={<button className="btn" aria-label={`Stock targets for ${productOf(b.building)}`} onClick={toTargets}>TARGETS</button>} />
-              : stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={productOf(b.building)} label={`Input par for ${productOf(b.building)}`} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
-              : <Held name={productOf(b.building)} value="" notes={['inputs are bought as they are used']} />}
+            {stored && b.stockBy === 'targets' ? <Held name={userName(b.building)} value="" notes={['supplies are held to stock targets']} act={<button className="btn" aria-label={`Stock targets for ${userName(b.building)}`} onClick={toTargets}>TARGETS</button>} />
+              : stored ? <Step v={v} of={SETTINGS.parWeeks(b.building)} name={userName(b.building)} label={`Input par for ${userName(b.building)}`} show={(x) => `${x} wk`} notes={['input par · weeks of supply kept on hand']} />
+              : <Held name={userName(b.building)} value="" notes={['inputs are bought as they are used']} />}
             {inputs.map((i) => {
               const ok = i.offers.filter((o) => o.inReach).length;
               return (

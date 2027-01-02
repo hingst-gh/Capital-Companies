@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Climate, DistrictId } from '../data/cities.ts';
 import { K } from '../data/constants.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { DISTRICT_IDS, LAND, groupOf, homeDistrict, landUnits, suitedDistricts } from '../data/land.ts';
 import type { TerminalKind } from '../data/transport.ts';
@@ -74,7 +74,7 @@ export function LandBlock({ s, id, city, pick, set }: { s: GameState; id: Produc
         <TenureToggle value={pick.tenure} set={(tenure) => set({ ...pick, tenure })} />
       </div>
       <div className="tw" style={{ margin: '4px 0 0', padding: 0 }}><table className="t">
-        <thead><tr><th scope="col">District</th><th scope="col">Per unit</th><th scope="col">{rent ? 'Rent/wk' : 'Land'}</th>{shop && <th scope="col">Shoppers</th>}<th scope="col">ROI</th></tr></thead>
+        <thead><tr><th scope="col">District</th><th scope="col">Per unit</th><th scope="col">{rent ? 'Rent/wk' : 'Land'}</th>{shop && <th scope="col">Shoppers</th>}{!isLab(id) && <th scope="col">ROI</th>}</tr></thead>
         <tbody>{districtsIn(s, city).map((d) => {
           const lot = E.quoteLand(s, city, d, need), fits = suits.includes(d), on = !plot && pick.district === d;
           const r = E.estimate(s, id, 1, 100, true, 0, city, undefined, { district: d, tenure: pick.tenure }).roic;
@@ -82,7 +82,7 @@ export function LandBlock({ s, id, city, pick, set }: { s: GameState; id: Produc
             <tr key={d} className={'tap' + (on ? ' sel' : '')} onClick={() => set({ district: d, tenure: pick.tenure })} aria-label={`Build in ${DISTRICT_NAME[d]}`}>
               <th scope="row">{DISTRICT_NAME[d]}<span className={'tag ' + (fits ? 'good' : 'muted')} style={{ display: 'block', fontSize: 10 }}>{d === homeDistrict(id) ? 'usual place' : fits ? 'suits it' : `building +${pct(misfit)}`}</span></th>
               <td>{cash(lot.price)}</td><td>{cash(rent ? lot.weekly : lot.cost)}</td>{shop && <td>{pct(LAND.districts[d].traffic)}</td>}
-              <td className={r > 0.15 ? 'good' : r < 0 ? 'bad' : ''}>{pct(r)}</td>
+              {!isLab(id) && <td className={r > 0.15 ? 'good' : r < 0 ? 'bad' : ''}>{pct(r)}</td>}
             </tr>
           );
         })}</tbody>

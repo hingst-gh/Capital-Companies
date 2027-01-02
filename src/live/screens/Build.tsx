@@ -1,8 +1,9 @@
 /** OPS, BUILD: every kind of building with what it costs and returns, and the window that orders one. Laid out as in the sandbox (`src/app/App.tsx`, Build; `Land.tsx`). */
 import { Fragment, useContext, useState } from 'react';
-import { buildingName, climateName, districtName, industryOf, isStore, optional, productName, productOf, rules, unitOf } from '../catalog.ts';
-import { area, count, money, pct, price, qty, usd } from '../format.ts';
+import { buildingName, climateName, districtName, industryOf, isLab, isStore, optional, productName, productOf, researchable, rules, unitOf } from '../catalog.ts';
+import { area, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { TypeRow, byType } from '../../switching/parts.tsx';
+import { ProductPicker, optionGroups } from '../../research/parts.tsx';
 import { ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
@@ -50,10 +51,10 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 43], ['Supply', 22], ['Capex', 18], ['Est ROI', 17]]}>
         {ready && byType(rows, (r) => r.recipe, tree.figures ?? []).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map((r) => {
           const text = (x: string) => (funds < (r.capex ?? 0) ? <span style={{ opacity: 0.5 }}>{x}</span> : x);
-          return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyAbout(r.room, r.rough)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
+          return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${r.lab ? 'research for our products' : productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) || r.lab ? '–' : supplyAbout(r.room, r.rough)}</span>, tone: isStore(r.recipe) || r.lab ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, r.lab || isLab(r.recipe) ? { text: money(r.lab?.cost ?? null), sub: 'cost/wk' } : { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
         })}</Fragment>)}
       </Table></div>
-      {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. ${tap} one to see what it takes.`}</p>}
+      {ready && <p className="muted pad" style={{ fontSize: 11.5 }}>{`Capex is the building, its land and its machines. Faded ones cost more than cash and the credit line together. A lab sells nothing, so its weekly cost stands in place of a return. ${tap} one to see what it takes.`}</p>}
       {sel && <BuildWindow key={sel} v={v} recipe={sel} city={cityFor(sel)} plot={from ?? null} onClose={() => setSel(null)} done={done} />}
     </>
   );
@@ -65,27 +66,33 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
   // The district and the lease carry over from city to city, unless the city has no such district. A plot stands in one city.
   const fits = picked && (picked.plot === null ? here?.districts.some((d) => d.id === picked.district) : plots.some((p) => p.use.id === picked.plot)), site = fits ? picked : usualSite(v, recipe, city), plot = plots.find((p) => p.use.id === site.plot);
   const args = { recipe, city, district: site.district, tenure: site.tenure, ...(plot ? { plotId: plot.use.id } : {}) } as { recipe: typeof v.me.facilities[number]['recipe']; city: number; district: Plot['district']; tenure: Tenure; plotId?: number };
-  const p = useFunded((credit) => preview('build', { ...args, ...(credit ? { credit } : {}) }), (x) => ({ funds: x })), m = useMoney('build', args, p), x = p.figures, dim = x !== null && !p.current, cityName = here?.name ?? '';
+  const lab = isLab(recipe), [studied, study] = useState<string | null>(null), tree = useAsk(lab ? preview('productTree', {}) : null);
+  const p = useFunded((credit) => preview('build', { ...args, ...(studied ? { researching: studied as typeof args.recipe } : {}), ...(credit ? { credit } : {}) }), (x) => ({ funds: x })), m = useMoney('build', args, p), x = p.figures, dim = x !== null && !p.current, cityName = here?.name ?? '';
   const shop = entry?.building.landUse === 'shop', rent = site.tenure === 'rent', likes = entry?.building.crop?.climates as string[] | undefined, R = rules()?.land;
   return (
-    <ActionWindow title={buildingName(recipe)} cue={cityName} onClose={onClose} answer={p} pay={{ ...leftAfter(p, m), rate: v.me.funding.rate }} strip={<Strip cells={buildStrip(x)} />} label={`BUILD${x ? ` · ${usd(x.payNow)}` : ''}`}
-      order={{ name: 'build', args: { ...args, ...creditOf(p.pay) } }} done={(sent) => { if (machine && equip === 'yes') acts?.equip?.({ order: sent.order.id, recipe, city, want: machine.normal }); done(); }}>
+    <ActionWindow title={buildingName(recipe)} cue={cityName} onClose={onClose} answer={p} pay={{ ...leftAfter(p, m), rate: v.me.funding.rate }} strip={<Strip cells={buildStrip(x, lab)} />} label={`BUILD${x ? ` · ${usd(x.payNow)}` : ''}`}
+      order={{ name: 'build', args: { ...args, ...creditOf(p.pay) } }} done={(sent) => { const want = machine && equip === 'yes' ? machine.normal : 0; if (want > 0 || studied) acts?.equip?.({ order: sent.order.id, recipe, city, want, ...(studied ? { research: studied } : {}) }); done(); }}>
       <Items items={overLimit(x?.complexity)} dim={dim} />
       <p className="sub" data-help-page="window/build" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
+      {lab && <><div className="grp">What it researches</div>
+        <div style={{ margin: '8px 0' }}><ProductPicker groups={optionGroups(researchable(), v.me.facilities.map((f) => f.recipe), tree.figures ?? [], productName)} value={studied} pick={study} name={productName} quality={(id) => (v.me.research as Partial<PlayerView['me']['research']>)[id]?.quality ?? 0} none="Choose a product, now or later" /></div>
+        <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{studied ? 'It starts on this as soon as it is open. The product can be changed for free at any time.' : 'Without a product the lab stands idle once it is open. The product can be changed for free at any time.'}</p></>}
       <div className="grp">Where to build</div>
-      <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['City', 25], ['Want', 15], ['Made', 15], ['Wage', 15], ['Free', 15], ['ROI', 15]]}>
+      <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}>{lab ? <Table cols={[['City', 40], ['Wage', 30], ['Free', 30]]}>
+        {x ? x.cities.map((c) => <Row key={c.city} sel={c.city === city} tap={() => setCity(c.city)} head={cityOf(v, c.city)} cells={[money(c.wage), count(c.free)]} />) : v.cities.map((c) => <Row key={c.id} sel={c.id === city} tap={() => setCity(c.id)} head={c.name} cells={['–', '–']} />)}
+      </Table> : <Table cols={[['City', 25], ['Want', 15], ['Made', 15], ['Wage', 15], ['Free', 15], ['ROI', 15]]}>
         {x ? x.cities.map((c) => <Row key={c.city} sel={c.city === city} tap={() => setCity(c.city)} head={{ text: cityOf(v, c.city), sub: x.market.local ? `at ${price(c.price)}` : undefined }} cells={[isStore(recipe) ? '–' : qty(c.demand), madeText(c), money(c.wage), count(c.free), { text: pct(c.roic, 0), tone: returnTone(c.roic) }]} />)
           : v.cities.map((c) => <Row key={c.id} sel={c.id === city} tap={() => setCity(c.id)} head={c.name} cells={['–', '–', '–', '–', '–']} />)}
-      </Table></div>
+      </Table>}</div>
       {x && !isStore(recipe) && <p className="sub" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{demandText(x, cityOf(v, x.city))}</p>}
       {x && isStore(recipe) && x.cities.some((c) => c.rough) && <p className="sub" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{ROUGH_MADE}</p>}
       <div className="grp split">Land<span>needs {area(entry?.building.land ?? null)} units</span></div>
       {!plot && R?.buy && R.rent && <div><Choice label="Buy or rent the land" value={site.tenure} set={(tenure) => setSite({ ...site, tenure })} options={[['buy', 'BUY'], ['rent', 'RENT']]} /></div>}
-      <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['District', 38], ['Per unit', 22], [rent ? 'Rent / wk' : 'Land', 22], [shop ? 'Shoppers' : 'ROI', 18]]}>
+      <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['District', 38], ['Per unit', 22], [rent ? 'Rent / wk' : 'Land', 22], [shop ? 'Shoppers' : lab ? '' : 'ROI', 18]]}>
         {(x?.districts ?? []).map((d) => {
           const suits = (entry?.building.districts as string[] | undefined)?.includes(d.id);
           return <Row key={d.id} sel={!plot && d.id === site.district} tap={() => setSite({ district: d.id, tenure: plot ? 'buy' : site.tenure, plot: null })} head={{ text: districtName(d.id), sub: d.id === home ? 'usual place' : suits ? 'suits it' : 'building costs more', subTone: suits || d.id === home ? 'good' : '' }}
-            cells={[money(d.land.price), money(rent ? d.land.weekly : d.land.cost), shop ? { text: pct((here?.districts.find((y) => y.id === d.id)?.shoppers) ?? null, 0), sub: `ROI ${pct(d.roic, 0)}` } : { text: pct(d.roic, 0), tone: returnTone(d.roic) }]} />;
+            cells={[money(d.land.price), money(rent ? d.land.weekly : d.land.cost), shop ? { text: pct((here?.districts.find((y) => y.id === d.id)?.shoppers) ?? null, 0), sub: `ROI ${pct(d.roic, 0)}` } : lab ? '' : { text: pct(d.roic, 0), tone: returnTone(d.roic) }]} />;
         })}
       </Table></div>
       {plots.length > 0 && <>
@@ -96,9 +103,9 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
       {entry?.building.survey && plot?.find?.product !== recipe && <p className="amber" style={{ margin: '6px 0' }}>Nobody has surveyed this ground, so what is in it is only known once the building stands. A survey under LAND tells it first.</p>}
       {likes && here?.climate && <p className={likes.includes(here.climate) ? 'sub' : 'bad'} style={{ margin: '6px 0' }}>{here.name} has a {climateName(here.climate).toLowerCase()} climate. {likes.includes(here.climate) ? 'It suits this crop, so the harvest is full.' : `It does not suit this crop, which grows fully in these climates: ${likes.map((c) => climateName(c).toLowerCase()).join(', ')}.`}</p>}
       {machine && <><div className="grp">{machine.normal === 1 ? 'Its one machine' : `Its ${count(machine.normal)} machines`}</div><Choice label="Order its normal machines with it" value={equip} set={setEquip} options={[['yes', machine.normal === 1 ? 'ORDER IT' : 'ORDER THEM'], ['no', 'NOT YET']]} /></>}
-      <Items items={buildLines(x, m.figures, { recipe, tenure: site.tenure, equip: equip === 'yes', credit: p.pay.need, load: v.me.company.load })} dim={dim} />
-      <div className="grp">Inputs for one {unitOf(recipe)}</div>
-      {(entry?.inputs ?? []).map((i) => <div className="ln" key={i.product}><span>{productName(i.product)}{optional(recipe, i.product) ? ' (optional)' : ''}</span><span>{i.qty} × {price(marketOf(v, i.product)?.price ?? null)}</span></div>)}
+      <Items items={buildLines(x, m.figures, { recipe, tenure: site.tenure, equip: equip === 'yes', credit: p.pay.need, load: v.me.company.load, research: studied })} dim={dim} />
+      <div className="grp">{lab ? 'Supplies for a week of full work' : `Inputs for one ${unitOf(recipe)}`}</div>
+      {(entry?.inputs ?? []).map((i) => <div className="ln" key={i.product}><span>{productName(i.product)}{optional(recipe, i.product) ? ' (optional)' : ''}</span><span>{lab ? one((i.qty * (entry?.building.output ?? 0)) / 1000) : i.qty} × {price(marketOf(v, i.product)?.price ?? null)}</span></div>)}
       {!entry?.inputs.length && <p className="sub" style={{ margin: '6px 0' }}>None.</p>}
       <div style={{ height: 8 }} />
     </ActionWindow>

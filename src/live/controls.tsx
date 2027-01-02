@@ -8,6 +8,8 @@ import { chosen, limitsOf, moved, stepOf, stepped } from './setting.ts';
 import type { Look, Range, Setting, Settings, Value } from './setting.ts';
 import type { PlayerView } from './types.ts';
 import { Choice, Held } from './ui.tsx';
+import { ProductPicker } from '../research/parts.tsx';
+import type { OptionGroup } from '../research/parts.tsx';
 
 /** What the screens under it change settings with. */
 export const Changing = createContext<Settings | null>(null);
@@ -108,6 +110,17 @@ export function Pick<T extends Value>({ v, of, name, label, notes, options, get 
     <div className={'ctl pick' + (beside ? ' beside' : '') + (look.state === 'still' ? '' : ' waits')}>
       <Words name={name} notes={notes}><Status look={look} show={word} off={off} undo={() => s.undo(of)} label={nameOf(name, label)} /></Words>
       <Choice label={nameOf(name, label)} value={look.value === undefined ? '' : get(look.value)} options={options} off={off || idle || look.value === undefined} set={(key) => { const to = put(key, look.value!); if (to !== undefined) s.set(of, to); }} />
+    </div>
+  );
+}
+/** The product a lab works on, out of all of them. */
+export function ResearchPick({ v, of, notes, groups, product, idle }: Omit<Base<string | null>, 'name' | 'label'> & { groups: readonly OptionGroup[]; /** What a product is called. */ product: (id: string) => string; idle?: boolean }) {
+  const { s, look, off } = useSetting(v, of), word = (id: string | null): string => (id === null ? 'none' : product(id));
+  if (!s) return <Held name="Product to research" notes={notes} value={word(look.value ?? null)} faint={idle} />;
+  return (
+    <div className={'ctl rs-pick' + (look.state === 'still' ? '' : ' waits')}>
+      <Words name="Product to research" notes={notes}><Status look={look} show={word} off={off} undo={() => s.undo(of)} label="Product to research" /></Words>
+      <ProductPicker groups={groups} value={look.value ?? null} pick={(id) => s.set(of, id)} name={product} quality={(id) => (v.me.research as Partial<PlayerView['me']['research']>)[id]?.quality ?? 0} none="No product: the lab stands idle" off={off || idle || look.value === undefined} waits={look.state !== 'still'} />
     </div>
   );
 }

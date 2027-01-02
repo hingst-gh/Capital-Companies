@@ -243,6 +243,9 @@ the rows, the names and the way to write money.
 building, and the grouping of the build list by building type. The live window asks `switchOptions` for the list, `switchPreview` for the product that was picked, and
 the order itself for the money, once a way is chosen. `productTree` gives the headings of the build list.
 
+`src/research/parts.tsx` does it for labs: the list of products a lab can work on, the company's research with the weeks behind it, and the list of all it has researched. The server sends
+the player's own figures only (`me.research`, and `lab` on a building). The product chosen in the build sheet goes to the server as an order of its own, once the building is there (`equip.ts`).
+
 Names, units, grades, climates, recipes and the public rules come from `GET /catalog`. `src/live/catalog.ts` holds the one that was fetched and is the only
 place that looks things up in it. What it does not have shows as its id, and a sentence that needs a missing rule leaves the number out.
 

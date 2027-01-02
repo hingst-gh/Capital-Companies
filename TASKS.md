@@ -13,7 +13,7 @@ Checked against the code on 2027-01-01.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 16, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 19, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -22,7 +22,7 @@ World and economy
 - A central bank and a price index. The base interest rate is fixed, and the business cycle is a fixed wave on prices.
 - City taxes, schools and public works that make a city grow or decline. People only follow jobs from city to city.
 - Power traded between cities, fixed supply contracts, and solar or wind plants.
-- Research and development. Tech Blueprints are an ordinary product.
+- Licences on research: a company's labs raise its own research, and nothing of it can be sold or let to others yet.
 - Real machines for computer-run companies, which still pay for upkeep in cash.
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
@@ -575,7 +575,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Returns recalibrated in two passes, measured on what a building really costs in its city: median 12.8% before, 10.1% after; 19, then 74 of 89 products within 2 points of 10%
 - [x] The attentive bot weighs districts and renting, and no longer cuts a store's crew when shelves are partly idle (its trade follows its open shelf space); that habit was why it fell behind the copy-paste bot
 - [x] C2, C6, K2 to K5, M29, T12 and T14 still return 14% to 26%: their adjustment is at the end of its range, so the range or their recipes need a look
-  - Later: the calibration in "Live operations" records every calibrated product within 2 points.
+  - Later: the calibration in "Live operations" records every calibrated product within 2 points. T14 is a lab since save 19: it sells nothing and has no return to calibrate.
 - [x] The online store (C7) loses money run alone, as it did before land
   - Later: covered by the same calibration.
 - [x] A screen to take empty land without a survey: in the live app (`TakeLandWindow`). The sandbox has none
@@ -813,7 +813,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type
 
 ## Research (`src/engine/research.ts`, `tests/research.test.ts`)
-- [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. Nothing earns research yet, so play is unchanged, to the byte
+- [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. At this step nothing earned research, so play was unchanged, to the byte
+- [x] Labs: the office building of T14 researches one product the player picks (`setResearch`) and sells nothing; Tech Blueprints are gone as a good and as an input. All work of a week is added before the bar is set (`researchWeek`), a company behind gains faster (`researchSpeed`), computer-run makers stand at one fixed level (`computerLevel`), and a lab adds nothing to the vertical load; save 19 with a year of weekly history. Screens in both apps (`src/research/parts.tsx`, `tests/researchScreens.test.ts`): picker on the lab and in the build sheet, cost in place of a return, the weeks behind the figures, and the list "Research" under OPS > SITES, with help and sample data
+- [ ] Licences on research
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at

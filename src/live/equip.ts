@@ -1,27 +1,30 @@
 /**
- * Machines that are ordered along with a new building. They are an order of their own that names the building, and the building has an id only once the
+ * What is ordered along with a new building: its machines, and the product a lab researches. Those are orders of their own that name the building, and the building has an id only once the
  * server has shown it. So the wish waits here until then, in the tab's own storage, so that loading the page again does not lose it. No React here.
  */
 import { SETTINGS, waitingFor } from './setting.ts';
 import type { Order, PlayerView } from './types.ts';
 
-/** `order` is the one that builds, `had` the buildings there were when it was sent. */
-export interface EquipJob { order: number; recipe: string; city: number; want: number; had: readonly number[] }
+/** `order` is the one that builds, `had` the buildings there were when it was sent. `want` is 0 when no machines go with it. */
+export interface EquipJob { order: number; recipe: string; city: number; want: number; /** For a lab: the product to research. */ research?: string; had: readonly number[] }
+/** What can be ordered now. Only what is there has to be. */
+export interface Equip { order: number; id: number; want?: number; research?: string }
 /**
- * Which of the wishes can be ordered now, for which building, and which have to be kept. A wish is kept until the server shows an order for the machines, so
+ * Which of the wishes can be ordered now, for which building, and which have to be kept. A wish is kept until the server shows an order for each part of it, so
  * that one which did not get through is sent again after the page is loaded anew; `sent` has those that went out already on this page. Two alike are for
  * two buildings. A wish goes with the order that builds: cancelled or rejected, nothing is left to equip.
  */
-export function equipNow(jobs: readonly EquipJob[], v: PlayerView, orders: readonly Order[], sent: ReadonlySet<number> = new Set()): { ready: { order: number; id: number; want: number }[]; left: EquipJob[] } {
-  const ready: { order: number; id: number; want: number }[] = [], left: EquipJob[] = [], taken = new Set<number>();
+export function equipNow(jobs: readonly EquipJob[], v: PlayerView, orders: readonly Order[], sent: ReadonlySet<number> = new Set()): { ready: Equip[]; left: EquipJob[] } {
+  const ready: Equip[] = [], left: EquipJob[] = [], taken = new Set<number>();
   for (const job of jobs) {
     const status = orders.find((o) => o.id === job.order)?.status;
     if (status !== 'queued' && status !== 'applied') continue;
     const f = v.me.facilities.find((x) => x.recipe === job.recipe && x.city === job.city && !job.had.includes(x.id) && !taken.has(x.id));
     if (f) taken.add(f.id);
-    if (f && ((f.machineWant ?? 0) >= job.want || waitingFor(orders, SETTINGS.machines(f.id)).length)) continue;
+    const machines = !f || ((f.machineWant ?? 0) < job.want && !waitingFor(orders, SETTINGS.machines(f.id)).length), research = job.research !== undefined && (!f || (!f.lab?.product && !waitingFor(orders, SETTINGS.research(f.id)).length));
+    if (!machines && !research) continue;
     left.push(job);
-    if (f && !sent.has(job.order)) ready.push({ order: job.order, id: f.id, want: job.want });
+    if (f && !sent.has(job.order)) ready.push({ order: job.order, id: f.id, ...(machines ? { want: job.want } : {}), ...(research ? { research: job.research } : {}) });
   }
   return { ready, left };
 }

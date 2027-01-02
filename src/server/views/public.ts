@@ -100,7 +100,8 @@ export function marketView(w: World, months: Months = monthsOf(w)) {
     phase: E.macroPhase(w.tick + 1), baseRate: K.baseRate,
     /** What a search for each mineral turns up on average today, in every city alike: size against a usual deposit, and grade. */
     finds: Object.fromEntries(E.ORES.map((id) => [id, { size: num(E.averageFind(s, id)), grade: num(E.averageGrade(s, id)) }])),
-    products: Object.fromEntries(ALL_PRODUCT_IDS.map((id) => [id, {
+    // Research is no good: it has no price and no market.
+    products: Object.fromEntries(ALL_PRODUCT_IDS.filter((id) => !isLab(id)).map((id) => [id, {
       price: num(E.priceOf(s, id)), /** What the price is compared with on the exchange. */ reference: RECIPES[id].referenceUnitPriceCents, history: (w.market.history[id] ?? []).map(num), cityPrices: w.market.cityPrice?.[id]?.map(num) ?? null, cityRange: cityRange(w.market.cityPrice?.[id]),
       /** A week, over all cities, in milli-units: what is bought, what companies use as an input. */
       volume: num(E.sellDepth(s, id)), businessNeed: num(w.realmNeeds?.[id] ?? 0),

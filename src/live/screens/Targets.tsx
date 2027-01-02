@@ -11,10 +11,10 @@ import { RiskTable, SalesBars, Suggested, TargetTable, WORDS, exactly, mostText,
 import type { Row, Target } from '../../stock/parts.tsx';
 import { Ln, Sec } from '../ui.tsx';
 import { ActionWindow, ShareStepper, Window, useAsk } from '../window.tsx';
-import { productOf } from './look.ts';
+import { productOf, userName } from './look.ts';
 
 type Held = PlayerView['me']['stock']['rows'][number];
-const NAMES = { user: productOf, good: productOf };
+const NAMES = { user: userName, good: productOf };
 /** Whether the next week begins by setting every target, with the change that waits. */
 const byItself = (v: PlayerView): boolean => v.me.stock.autoAllowed && chosen(v, SETTINGS.stockAuto()) === true;
 const targetOf = (v: PlayerView, r: Row): Target => chosen(v, SETTINGS.stockTarget(r.user, r.good)) ?? r.target;
@@ -47,7 +47,7 @@ function TargetWindow({ v, row: r, auto, onClose }: { v: PlayerView; row: Held; 
     <SalesBars row={r} />
     {risk && <RiskTable risk={risk} money={money} verb={r.kind === 'shelf' ? 'sales' : 'use'} dim={!p.current && !same} />}
   </>;
-  const place = <p className="sub" style={{ fontSize: 12, margin: '8px 0 6px' }}>{productOf(r.user)} · counted by the {unit} · on hand {exactly(r.onHand)}</p>;
+  const place = <p className="sub" style={{ fontSize: 12, margin: '8px 0 6px' }}>{userName(r.user)} · counted by the {unit} · on hand {exactly(r.onHand)}</p>;
   if (auto) return <Window {...head}>{place}<Ln kind="b" label="Target">{targetText(t, exactly)}</Ln><p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{WORDS.by}</p>{rest}</Window>;
   return (
     <ActionWindow {...head} label="SET TARGET" answer={p} order={{ name: 'setStockTarget', args: { user: r.user, good: r.good, ...t } }}>

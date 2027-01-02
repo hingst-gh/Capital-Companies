@@ -219,7 +219,7 @@ export const K = {
     /** How many times as fast a company at level 0 moves. It falls in a straight line to 1 at the bar. */
     speedFromZero: 10,
     /** The level computer-run makers count as having. They run no labs, hold nothing and never set the bar. */
-    computerLevel: 0.55,
+    computerLevel: 0.10,
     /** Weeks of a company's own research that are kept to look back on. */
     historyWeeks: 52,
   },

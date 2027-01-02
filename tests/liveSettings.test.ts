@@ -22,7 +22,7 @@ import { catalogOf } from '../src/server/catalog.ts';
 import { applyOrder, ORDER_TYPES, readArgs, replaceKey } from '../src/server/orders/registry.ts';
 import { heldTo, settingNow } from '../src/server/orders/settings.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { fresh } from './orderCases.ts';
+import { LAB, fresh } from './orderCases.ts';
 
 const sent = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const settle = async (): Promise<void> => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
@@ -30,10 +30,12 @@ const T = Date.parse('2027-01-01T06:00:00Z'), HOUR = 3600e3;
 const catalog = (): Catalog => sent(catalogOf(E.worldOf(E.newGame(1))) as Catalog);
 beforeAll(() => setCatalog(catalog()));
 
+/** The world of the tests has no lab. */
+const withLab = (s: GameState): void => { expect(E.build(s, LAB, 0)).toBeNull(); s.facilities.at(-1)!.buildTicksLeft = 0; };
 /** A game with its server, a browser that remembers, and time in our hands. */
 function playing() {
   const server = {
-    world: fresh({ args: () => [] }), week: 1, status: 'open' as Clock['status'], orders: [] as Order[], calls: [] as string[], fail: null as LiveError | null, slow: null as Promise<void> | null,
+    world: fresh({ args: () => [], prepare: withLab }), week: 1, status: 'open' as Clock['status'], orders: [] as Order[], calls: [] as string[], fail: null as LiveError | null, slow: null as Promise<void> | null,
   };
   let time = T - 3 * HOUR, timers: { at: number; work: () => void }[] = [];
   const closed = (): boolean => server.status !== 'open' || time >= T - HOUR / 2, open = (): number => server.week + (closed() ? 1 : 0);
@@ -100,6 +102,7 @@ const CASES: Record<keyof typeof SETTINGS, (v: PlayerView) => [Setting<any>, Val
   ask: () => [SETTINGS.ask('M17'), 0.07, -0.03], askFixed: () => [SETTINGS.askFixed('M17'), 5100, 5200], askInCity: () => [SETTINGS.askInCity('F18', 0), 0.07, -0.03], stockWeeks: () => [SETTINGS.stockWeeks('M17'), 7, 0],
   shelf: () => [SETTINGS.shelf('M17'), { markup: 0.35, price: null }, { markup: null, price: 9100 }], direct: (v) => { const x = SETTINGS.direct('M17'), other = !x.view(v); return [x, other, other]; }, directMarkup: () => [SETTINGS.directMarkup('M17'), 0.35, 0.55],
   sell: (v) => { const x = SETTINGS.sell('M17'), other = !x.view(v); return [x, other, other]; }, allowImport: (v) => { const x = SETTINGS.allowImport('M17'), other = !x.view(v); return [x, other, other]; },
+  research: (v) => [SETTINGS.research(idOf(v, LAB)), 'F5', 'M29'],
   marketing: () => [SETTINGS.marketing('M17'), 750_00, 1000_00], autoCredit: () => [SETTINGS.autoCredit(), 3000_00, 0],
 };
 

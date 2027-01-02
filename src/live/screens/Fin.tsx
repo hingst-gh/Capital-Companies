@@ -1,7 +1,7 @@
 /** FIN: our own statements and taxes. Laid out as in the sandbox (`src/app/App.tsx`, Finance). FUNDING is in `Funding.tsx`. */
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { buildingName, productName, rules } from '../catalog.ts';
+import { buildingName, isLab, productName, rules, userName } from '../catalog.ts';
 import type { Client } from '../client.ts';
 import { useDesktop, useRoom } from '../desktop.ts';
 import { MONTHS, bare, clean, count, many, one, pct, usd } from '../format.ts';
@@ -139,7 +139,7 @@ export function partsOf(v: PlayerView, line: string, report: Report, by: 'buildi
   const bySite = (get: (r: Result, f: Site) => number, basis: string): Parts => {
     const sites = facilities.map((f) => ({ f, amount: get(f.results[report] as Result, f) }));
     if (by === 'building') return { basis, switchable: true, drivers: most(sites.map(({ f, amount }) => ({ name: `${buildingName(f.recipe)} L${f.level}`, sub: v.cities.find((x) => x.id === f.city)?.name ?? '', amount, go: { site: f.id } }))) };
-    const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: product(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0), go: { product: id } }; });
+    const kinds = [...new Set(facilities.map((f) => f.recipe))].map((id) => { const of = sites.filter((x) => x.f.recipe === id); return { name: userName(id), sub: `${of.length} building${of.length > 1 ? 's' : ''}`, amount: of.reduce((a, x) => a + x.amount, 0), go: isLab(id) ? { site: of[0].f.id } : { product: id } }; });
     return { basis, switchable: true, drivers: most(kinds) };
   };
   const list = (rows: [string, string, number | null, Jump?][], basis: string): Parts => ({ basis, drivers: most(rows.map(([name, sub, amount, go]) => ({ name, sub, amount: amount ?? 0, go }))) });

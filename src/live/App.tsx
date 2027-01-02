@@ -63,7 +63,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
 
   const signOut = async (everywhere: boolean) => { await settings.flush(); await store.signOut(everywhere); setDev(null); setPrefs({ devIn: false }); setOpen(null); };
   useEffect(() => { if (v) remember(v); }, [v]);
-  // Machines ordered along with a building wait for the server to show that building.
+  // Machines ordered along with a building, and the product of a lab, wait for the server to show that building.
   const ordered = useRef(new Set<number>());
   useEffect(() => {
     if (!v || !s.fresh || settings.blocked()) return;
@@ -71,7 +71,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
     if (!jobs.length) return;
     const { ready, left } = equipNow(jobs, v, s.orders, ordered.current);
     if (left.length < jobs.length) saveJobs(v.me.company.id, left);
-    for (const { order, id, want } of ready) { ordered.current.add(order); settings.set(SETTINGS.machines(id), want); }
+    for (const { order, id, want, research } of ready) { ordered.current.add(order); if (want !== undefined) settings.set(SETTINGS.machines(id), want); if (research !== undefined) settings.set(SETTINGS.research(id), research); }
   }, [s]);
   const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
 

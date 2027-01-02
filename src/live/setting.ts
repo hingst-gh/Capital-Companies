@@ -80,6 +80,8 @@ export const SETTINGS = {
   soilSpend: (id: number) => site(id)<number | null>('setSoilCare', 'cap', (f) => f.chemCap ?? null, { range: 'soilSpend' }),
   winterRest: (id: number) => site(id)('setSoilCare', 'winterFallow', (f) => f.winterFallow ?? false, { off: () => false }),
   searchByItself: (id: number) => site(id)('prospect', 'auto', (f) => f.autoProspect ?? false, { off: () => false }),
+  /** The product a lab works on, null for none. Undefined for any other building. */
+  research: (id: number) => site(id)<string | null>('setResearch', 'product', (f) => f.lab?.product ?? (f.lab ? null : undefined)),
   // Both at once, as an order for the price has to say that the reserve is on.
   peaker: (id: number): Setting<Peaker> => ({
     ...site(id)<Peaker>('setPeaker', 'on', (f) => ({ on: f.peaker?.on ?? false, minPrice: f.peaker?.minPrice ?? null })), fields: ['on', 'minPrice'], range: 'unitPrice', reference: (v) => referenceOf(v, 'E3'),

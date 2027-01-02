@@ -1,14 +1,16 @@
 /** One of our buildings, as it stands: results, staffing, machines, land, soil or deposit, goods in and out, and its upgrades. Laid out as in the sandbox (FacilityScreen). */
 import { Fragment, useContext, useState } from 'react';
-import { addedShare, climateName, productOf as entryOf, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
-import { Changing, Pick, SettingsNote, Step, Switch } from '../controls.tsx';
+import { addedShare, climateName, productOf as entryOf, researchable, rules, unitOf, upgradeName, upgradeOf } from '../catalog.ts';
+import { Changing, Pick, ResearchPick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { useTap } from '../desktop.ts';
 import { bare, clean, count, many, money, one, pct, price, qty, timeLeft, usd } from '../format.ts';
 import { SETTINGS, chosen, limitsOf, tidy, waitingValue } from '../setting.ts';
 import type { Peaker, Stance } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
-import { Window, useGive } from '../window.tsx';
+import { Window, useAsk, useGive } from '../window.tsx';
+import { preview } from '../preview.ts';
+import { LabResearch, ResearchPast, optionGroups, qualityNotes } from '../../research/parts.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffer } from './Goods.tsx';
 import { StockTargets } from './Targets.tsx';
 import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
@@ -32,12 +34,12 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   const kind = f.crop ? 'soil' : g?.deposit ? 'grade' : 'site', computers = m?.product === 'T9' || m?.product === 'T10';
   const R = rules(), top = R?.buildings.automationMaxLevel, maxed = top !== undefined && (f.automation ?? 0) >= top, wage = R?.work.stanceWage[f.stance];
   // Only where research counts toward the product's quality now.
-  const research = v.me.research[f.recipe];
+  const research = v.me.research[f.recipe], lab = f.lab ?? null, studied = lab?.product ? v.me.research[lab.product] : undefined;
   // Closed while it changes over: what the closure holds still is off, and the page says why.
   const off = f.retool ? { to: productOf(f.retool.to), left: f.retool.left, level: f.retool.level === f.level ? undefined : f.retool.level } : null, shut = off !== null;
   const inputs = (v.me.buying.find((b) => b.building === f.recipe)?.inputs ?? []).filter((i) => f.useOptional || !optional(f.recipe, i.product));
   return (
-    <div className="body facility">
+    <div className={'body facility' + (lab ? ' lab' : '')}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px 6px 0', borderBottom: '1px solid var(--line)' }}>
         <button className="step" style={{ flex: 'none', display: 'grid', placeItems: 'center', border: 0, background: 'transparent' }} aria-label="Back to sites" onClick={back}><Chev dir="l" /></button>
         <span style={{ minWidth: 0 }}><span className="lbl" style={{ display: 'block' }}>OPS › SITES › {name} · {cityOf(v, f.city)}</span><span style={{ fontSize: 15, fontWeight: 600 }}>{siteName(f)}</span></span>
@@ -49,29 +51,33 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
       <div className="contents figs-two"><div className="kpis">
         <Kpi label="Util" value={f.buildTicksLeft || shut ? '—' : pct(f.lastUtil, 0)} sub={f.buildTicksLeft ? `building ${f.buildTicksLeft}w` : off ? 'retooling' : f.paused ? 'paused' : undefined} tone="amber" />
         {m ? <Kpi label="Machines" value={condition(f)} sub={`upkeep ${pct(f.maintFloor, 0)}`} /> : <Kpi label="Soil" value={g ? pct(g.soil, 0) : '—'} sub={g ? `found at ${pct(g.found, 0)}` : undefined} />}
-        <Kpi label="Q out" value={f.lastQuality ? count(f.lastQuality) : '—'} sub={g ? `${kind} ${pct(g.now, 0)}` : undefined} />
+        {lab ? <Kpi label="Research" value={lab.product === null ? '—' : count(studied?.quality ?? 0)} sub={lab.product === null ? 'no product' : 'of 100'} tone={lab.product === null ? 'amber' : undefined} /> : <Kpi label="Q out" value={f.lastQuality ? count(f.lastQuality) : '—'} sub={g ? `${kind} ${pct(g.now, 0)}` : undefined} />}
         <Kpi label="Employees" value={one(f.employees)} sub={`${count(f.hours)} h/wk`} />
       </div>
-      <Sec title={label === 'to date' ? 'Results to date' : 'Last month'} right={`${label} · output at market price`} />
+      {lab ? <><Sec title={label === 'to date' ? 'Cost to date' : 'Cost last month'} right={label} />
+      <div className="kpis">
+        <Kpi label="Wages" value={bare(r.wages)} /><Kpi label="Supplies" value={bare(r.materials)} />
+        <Kpi label="Other" value={bare(r.directCost - r.wages - r.materials)} sub="upkeep etc." /><Kpi label="In all" value={bare(r.directCost)} />
+      </div></> : <><Sec title={label === 'to date' ? 'Results to date' : 'Last month'} right={`${label} · output at market price`} />
       <div className="kpis">
         <Kpi label="Output val" value={bare(r.output)} /><Kpi label="Direct cost" value={bare(-r.directCost)} />
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
-      </div></div>
-      <div className="contents fac"><div className="contents fac-set"><Sec title="Settings" />
+      </div></>}</div>
+      <div className="contents fac"><div className="contents fac-set">{lab && <LabPart v={v} f={f} lab={lab} idle={shut} />}<Sec title="Settings" />
       <SettingsNote />{off && <RetoolOff {...off} />}
       <div className="rows">
-        <Switch v={v} idle={shut} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={['paused, it makes nothing and uses no inputs']} />
+        <Switch v={v} idle={shut} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={[lab ? 'paused, it researches nothing and uses no inputs' : 'paused, it makes nothing and uses no inputs']} />
         <Step v={v} idle={shut} of={SETTINGS.staff(f.id)} name="Employees" show={(x) => (f.normalCrew === null ? pct(x / 100, 0) : one((f.normalCrew * x) / 100))} sub={(x) => pct(x / 100, 0)} notes={[`normal ${one(f.normalCrew)}${R ? `, with room for ${clean(pct(R.work.staffMaxPct / 100))} of that` : ''} · wages ${usd(f.wages)} a week${f.laborValue !== undefined && f.laborValue < 0.995 ? ' · over the cap, so work takes longer' : ''}`]} />
-        <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours a unit takes${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} act={<button className="step" aria-label="Add automation" disabled={maxed || busy || shut || f.costs.automate === null} onClick={() => setAct({ do: 'automate' })}>+</button>} />
+        <Held name="Automation" value={top === undefined ? (f.automation ? `level ${f.automation}` : 'none') : `${f.automation ?? 0} of ${top}`} notes={[`each level cuts the hours ${lab ? 'its work takes' : 'a unit takes'}${R && !f.upgrades.some((x) => x.id === 'controlStation') ? ` by ${clean(pct(R.buildings.automationHoursCut))}` : ''}${maxed ? ' · maxed' : ''}`, f.costs.automate !== null && `the next level costs ${usd(f.costs.automate)}`]} act={<button className="step" aria-label="Add automation" disabled={maxed || busy || shut || f.costs.automate === null} onClick={() => setAct({ do: 'automate' })}>+</button>} />
         {m && <MachineRow v={v} f={f} m={m} open={() => setEdit('machines')} />}
         {computers && <Step v={v} of={SETTINGS.software(f.id)} name="Enterprise SaaS seats" show={(x) => `${x}%`} notes={[`a top-up, not a stand-in: lets the crew work up to ${f.saasPct ?? 0}% more hours than our working computers carry${R ? ` · at most ${clean(pct(R.work.softwareTopUpMax))}` : ''} · ${f.saasLive ? `${one(f.saasLive)} seats live` : 'none live'}`]} />}
-        <Pick<Stance> v={v} idle={shut} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[wage === undefined ? 'higher pay lifts quality' : `wage ${clean(pct(wage))} of the going one · higher pay lifts quality`]} />
-        {research && <Held name="Research" value={count(research.quality)} notes={[`our research on this product · ${pct(research.weight, 0)} of its quality`]} />}
+        <Pick<Stance> v={v} idle={shut} of={SETTINGS.stance(f.id)} name="Pay stance" options={[['budget', 'BUDGET'], ['standard', 'STANDARD'], ['elite', 'ELITE']]} notes={[`${wage === undefined ? '' : `wage ${clean(pct(wage))} of the going one · `}${lab ? 'higher pay adds no research' : 'higher pay lifts quality'}`]} />
+        {research && <div data-help="research-row"><Held name="Research" value={count(research.quality)} sub="of 100" notes={qualityNotes(research, pct(research.weight, 0))} /><ResearchPast weeks={research.history} /></div>}
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />
       </div></div>
-      <div className="contents fac-io"><Sec title="Inputs and output" right="prices publish next cycle" />
+      <div className="contents fac-io">{lab ? <Sec title="Supplies" right="bought each week" /> : <Sec title="Inputs and output" right="prices publish next cycle" />}
       <div className="tw sideways"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
         <tbody>
@@ -79,13 +85,13 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
             const need = i.needOfAll ?? 0, short = storable(i.product) && need > 0 && (goodsOf(v, i.product)?.stock?.qty ?? 0) < need;
             return <tr key={i.product} className={'tap' + (short ? ' sel' : '')} {...opens(() => setEdit(i.product))} aria-label={`Buying limits for ${productOf(i.product)}`}><th scope="row">{productOf(i.product)} · in <span className="amber">›</span></th><td>{inStock(v, i.product)}</td><td>{qty(need)}</td><td>{goodsOf(v, i.product) ? price(goodsOf(v, i.product)!.bid) : '–'}</td><td>{price(marketOf(v, i.product)?.price ?? null)}</td></tr>;
           })}
-          <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>
+          {!lab && <tr className="tap" {...opens(() => setEdit('out'))} aria-label={`Selling price for ${name}`}><th scope="row" className="good">{name} · out <span className="amber">›</span></th><td>{inStock(v, f.recipe)}</td><td>sold {qty(out?.lastWeek?.sold ?? 0)}</td><td>{price(out?.price ?? null)}</td><td>{price(marketOf(v, f.recipe)?.price ?? null)}</td></tr>}
         </tbody>
       </table></div>
-      <div className="lbl" style={{ padding: '6px 12px' }}>{`${tap} a row to change what we pay or charge. Both are set for the whole company, so every `}{buildingOf(f.recipe)} follows them.</div>
-      <StockTargets v={v} only={f.recipe} /></div>
-      <div className="contents fac-more"><PerUnit v={v} f={f} />
-      {!isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
+      <div className="lbl" style={{ padding: '6px 12px' }}>{lab ? `${tap} a row to change what we pay. It is set for the whole company, so every ` : `${tap} a row to change what we pay or charge. Both are set for the whole company, so every `}{buildingOf(f.recipe)} follows {lab ? 'it' : 'them'}.</div>
+      {!lab && <StockTargets v={v} only={f.recipe} />}</div>
+      <div className="contents fac-more">{!lab && <PerUnit v={v} f={f} />}
+      {!lab && !isStore(f.recipe) && <SalesByPrice v={v} id={f.recipe} />}
       <FacilityLand v={v} f={f} />
       <Sec title="Value" right="at today's market" />
       <div className="pad" style={{ paddingTop: 0 }}>
@@ -120,6 +126,18 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
   );
 }
 
+/** A lab: the product it works on, how far the company has come with it, and what the lab adds. */
+function LabPart({ v, f, lab, idle }: { v: PlayerView; f: Site; lab: NonNullable<Site['lab']>; idle: boolean }) {
+  const tree = useAsk(preview('productTree', {})), groups = optionGroups(researchable(), v.me.facilities.map((x) => x.recipe), tree.figures ?? [], productOf);
+  return (
+    <>
+      <Sec title="Research" right="as of last week" />
+      <SettingsNote />
+      <div className="rows"><ResearchPick v={v} of={SETTINGS.research(f.id)} groups={groups} product={productOf} idle={idle} notes={['a change is free · what we know of the old product stays']} /></div>
+      <LabResearch product={lab.product && productOf(lab.product)} known={(lab.product && v.me.research[lab.product]) || null} perWeek={lab.perWeek} />
+    </>
+  );
+}
 /** What one unit takes of each input, and what the company pays for that now. */
 function PerUnit({ v, f }: { v: PlayerView; f: Site }) {
   const inputs = (entryOf(f.recipe)?.inputs ?? []).filter((i) => !i.optional || f.useOptional);

@@ -9,7 +9,8 @@ export type Route = 'pay' | 'close';
 export interface Option { product: string; name: string; ok: boolean; reason: string | null }
 export interface Group { specialization: string; name: string; /** The one the building is in. */ current: boolean; products: readonly Option[] }
 type Figure = number | null;
-interface Week { afterTax: Figure; roic: Figure }
+/** `lab`: what it costs a week. A lab sells nothing, so it has no return of its own. */
+interface Week { afterTax: Figure; roic: Figure; lab?: { cost: Figure } }
 export interface Change {
   sameSpecialization: boolean; level: { from: number; to: number }; topUp: Figure; land: { units: Figure; cost: Figure; rentPerWeek: Figure };
   pay: { charge: Figure; machineSet: Figure; cashNeeded: Figure }; close: { weeks: number; cost: Figure; cashNeeded: Figure };
@@ -80,9 +81,10 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => <d
 /** What holds for either way: its level, works and land to pay for, what is lost, and what it is expected to earn. */
 export function Outcome({ c, to, show: { usd, pct } }: { c: Change; /** The new product. */ to: string; show: Show }) {
   const { level: l, land } = c, lost = [...c.lost.features.map((f) => `${f.name}, an upgrade that does not fit ${to}`), ...c.lost.notes], tone = (a: Figure, b: Figure): string => ((b ?? 0) < (a ?? 0) ? 'bad' : 'good');
+  const ret = (w: Week): Figure => (w.lab ? null : w.roic), earns = (w: Week): string => (w.lab ? `costs ${say(w.lab.cost, usd)}` : say(w.afterTax, usd)), lab = !!(c.like.lab || c.after.lab);
   const say = (x: Figure, text: (n: number) => string): string => (x === null ? '–' : text(x));
   const week = (label: string, a: Figure, b: Figure, text: (n: number) => string): ReactNode => <Line label={label}>{say(a, text)} now, <b className={tone(a, b)}>{say(b, text)}</b> after</Line>;
-  const season = c.before.roic !== null && c.like.roic !== null && Math.abs(c.before.roic - c.like.roic) >= 0.02 - 1e-9;
+  const season = !lab && c.before.roic !== null && c.like.roic !== null && Math.abs(c.before.roic - c.like.roic) >= 0.02 - 1e-9;
   return (
     <>
       {l.to < l.from ? <div className="note sw-level"><b>Comes out at level {l.to}, down from {l.from}.</b> The building keeps what it is worth, and a level costs more for {to}.</div>
@@ -91,10 +93,14 @@ export function Outcome({ c, to, show: { usd, pct } }: { c: Change; /** The new 
       {(land.cost ?? 0) > 0 && <Line label={`More land, ${units(land.units ?? 0)}`}><b className="amber">{usd(land.cost!)}</b></Line>}
       {(land.rentPerWeek ?? 0) > 0 && <Line label={`Rent for more land, ${units(land.units ?? 0)}`}><b className="amber">{usd(land.rentPerWeek!)} a week</b></Line>}
       <div className={lost.length ? 'note sw-lost' : 'sw-lost'} data-help="switch-lost"><b>What changes and what is lost</b>{lost.length ? <ul>{lost.map((x) => <li key={x}>{sentence(x)}</li>)}</ul> : <span> Nothing. The machines stay.</span>}</div>
-      <div data-help="switch-return">{week('Expected return, a year', c.like.roic, c.after.roic, pct)}
+      {lab ? <div data-help="switch-return">
+        <Line label="Expected return, a year">{say(ret(c.like), pct)} now, <b>{say(ret(c.after), pct)}</b> after</Line>
+        <Line label="Profit after tax, a week">{earns(c.like)} now, <b>{earns(c.after)}</b> after</Line>
+        <p className="muted" style={{ margin: '6px 0 10px', fontSize: 11.5 }}>At full use and with all its machines. A lab sells nothing. It adds to what the company knows of the product you choose on its page.</p></div>
+      : <div data-help="switch-return">{week('Expected return, a year', c.like.roic, c.after.roic, pct)}
         {season && <p className="muted" style={{ margin: '4px 0', fontSize: 11.5 }}>This week it earns {pct(c.before.roic!)}, at this season's price.</p>}
         {week('Profit after tax, a week', c.like.afterTax, c.after.afterTax, usd)}
-        <p className="muted" style={{ margin: '6px 0 10px', fontSize: 11.5 }}>At full use and with all its machines.</p></div>
+        <p className="muted" style={{ margin: '6px 0 10px', fontSize: 11.5 }}>At full use and with all its machines.</p></div>}
     </>
   );
 }

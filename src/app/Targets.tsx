@@ -1,6 +1,6 @@
 /** What our stores and services hold of each good, and how much they sell: OPS > STOCK, and on the page of such a building its own part of it. */
 import { useState } from 'react';
-import { RECIPES } from '../data/recipes.ts';
+import { RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState, StockRow } from '../engine/index.ts';
@@ -9,7 +9,7 @@ import type { Target } from '../stock/parts.tsx';
 import { Choice, Ln, ShareStepper, Window, money } from './kit.tsx';
 import type { Act } from './kit.tsx';
 
-const nameOf = (id: string): string => RECIPES[id as ProductId].name, NAMES = { user: nameOf, good: nameOf };
+const nameOf = (id: string): string => RECIPES[id as ProductId].name, NAMES = { user: (id: string): string => (isLab(id as ProductId) ? RECIPES[id as ProductId].facilityName : nameOf(id)), good: nameOf };
 export const toTargets = (): void => document.getElementById('stock-targets')?.scrollIntoView({ block: 'start' });
 
 /** `only`: the part of one building type, for its own page. `first`: a store and its good, C3:F15, whose window is open. */

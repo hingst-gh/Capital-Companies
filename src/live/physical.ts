@@ -2,11 +2,12 @@
  * What the windows for buildings, land, freight and the first days list, made from the server's answers as in `consequences.ts`: every figure is one the
  * server gave, and "–" stands for one that it does not give. No React here.
  */
-import { addedShare, buildingName, climateName, districtName, laborTier, productName, productOf, rules, unitOf, upgradeName, upgradeOf } from './catalog.ts';
+import { addedShare, buildingName, climateName, districtName, isLab, laborTier, productName, productOf, rules, unitOf, upgradeName, upgradeOf } from './catalog.ts';
 import { GAP, list, moneyRows, of, row, you } from './consequences.ts';
 import type { Item } from './consequences.ts';
 import { area, clean, count, many, money, one, pct, price, qty, usd } from './format.ts';
 import type { Figures } from './preview.ts';
+import { added } from '../research/parts.tsx';
 import type { OrderEffect, PlayerView } from './types.ts';
 import type { Cell4 } from './ui.tsx';
 
@@ -40,32 +41,39 @@ export const madeText = (x: { capacity: number | null; rough?: boolean } | null 
 export const ROUGH_MADE = '~ means about. Where the only other maker is a private company, what it can make is not public.';
 export const supplyTone = (room: number | null): string => (room === null ? '' : room > 0.05 ? 'good' : room < -0.25 ? 'bad' : '');
 export const returnTone = (x: number | null): string => (x === null ? '' : x > 0.15 ? 'good' : x < 0 ? 'bad' : '');
-export function buildStrip(p: Figures<'build'> | null): Cell4[] {
+const paidStrip = (p: Figures<'build'> | null): Cell4[] => [['Paid now', of(p, (x) => x.payNow, money), p && (p.landNow ?? 0) > 0 ? 'with land' : 'building'], ['Takes', of(rules(), (r) => p?.weeks ?? r.buildings.buildWeeks, (n) => `${n} wk`), 'to build']];
+/** `lab`: it is one, also while the figures have not come. */
+export function buildStrip(p: Figures<'build'> | null, lab = false): Cell4[] {
   const e = p?.estimate, tone = returnTone(e?.roic ?? null);
-  return [['Paid now', of(p, (x) => x.payNow, money), p && (p.landNow ?? 0) > 0 ? 'with land' : 'building'], ['Takes', of(rules(), (r) => p?.weeks ?? r.buildings.buildWeeks, (n) => `${n} wk`), 'to build'], ['Profit', of(p, (x) => x.estimate.afterTax, money), 'a week'], ['Return', of(p, (x) => x.estimate.roic, pct), 'a year', '', tone]];
+  if (lab || e?.lab) return [...paidStrip(p), ['Costs', money(e?.lab?.cost ?? null), 'a week'], ['Research', added(e?.lab?.research), 'a week']];
+  return [...paidStrip(p), ['Profit', of(p, (x) => x.estimate.afterTax, money), 'a week'], ['Return', of(p, (x) => x.estimate.roic, pct), 'a year', '', tone]];
 }
 /** What it makes, and with how many people. */
 export function makesText(recipe: string): string {
   const b = productOf(recipe)?.building;
   if (!b) return '';
-  return b.store ? `A store makes nothing of its own. It sells on ${b.sells.map(productName).join(', ')}, bought from any maker. The revenue below is the margin it keeps.`
+  return b.lab ? `Researches one product of your choice with a normal crew of ${one(b.crew)} Employees. It makes nothing to sell. Research is a part of the quality of that product in all your buildings that make it.`
+    : b.store ? `A store makes nothing of its own. It sells on ${b.sells.map(productName).join(', ')}, bought from any maker. The revenue below is the margin it keeps.`
     : `Makes ${productName(recipe)}: ${qty(b.output)} ${unitOf(recipe)} a week with a normal crew of ${one(b.crew)} Employees.`;
 }
 /** What is wanted of a product and what can be made already. */
 export function demandText(p: Figures<'build'>, cityName: string): string {
-  const m = p.market, why = m.rough || p.cities.some((c) => c.rough) ? `${ROUGH_MADE} ` : '', here = p.cities.find((c) => c.city === p.city), people = `Wage and people available to hire are for the ${laborTier(m.tier).toLowerCase()} labor this building hires.`;
+  const hire = `Wage and people available to hire are for the ${laborTier(p.market.tier).toLowerCase()} labor this building hires.`;
+  if (p.estimate.lab) return hire;
+  const m = p.market, why = m.rough || p.cities.some((c) => c.rough) ? `${ROUGH_MADE} ` : '', here = p.cities.find((c) => c.city === p.city), people = hire;
   return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}: ${supplyAbout(here?.room ?? null, here?.rough)}. ${why}${people}`
     : `Across the realm homes want ${qty(m.households)} a week and companies use ${qty(m.business)}. All makers together can make ${madeText(m)}: ${supplyAbout(m.room, m.rough)}. ${why}${people}`;
 }
 /** `equip`: its normal machines are ordered with it, or not. `m` is what the order does to the money, with `credit` from the line. */
-export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load }): Item[] {
+export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load; /** What a lab is to research, null while none is chosen. */ research?: string | null }): Item[] {
   // `opening` is there only for a new service whose customers build up, and not at all from a server that does not send it.
-  const e = p?.estimate ?? null, fills = (e as { opening?: { weeks?: number | null } | null } | null)?.opening?.weeks, x = productOf(o.recipe)?.building.machine ?? null, minus = (n: number): string => usd(-n);
+  const e = p?.estimate ?? null, fills = (e as { opening?: { weeks?: number | null } | null } | null)?.opening?.weeks, x = productOf(o.recipe)?.building.machine ?? null, minus = (n: number): string => usd(-n), lab = isLab(o.recipe);
   return list(
-    { head: 'Weekly estimate' }, row('Revenue', of(e, (x) => x.weeklyRevenue, usd)), row('Materials', of(e, (x) => x.materials, minus)), row('Wages', of(e, (x) => x.wages, minus)),
+    { head: 'Weekly estimate' }, !lab && row('Revenue', of(e, (x) => x.weeklyRevenue, usd)), row(lab ? 'Supplies' : 'Materials', of(e, (x) => x.materials, minus)), row('Wages', of(e, (x) => x.wages, minus)),
     e && (e.freight ?? 0) > 0 && row('Freight to other cities', usd(-e.freight!)), row('Upkeep, depreciation, overhead, property tax', of(e, (x) => x.runningCosts, minus)), e && (e.rent ?? 0) > 0 && row('Land rent', usd(-e.rent!)),
-    row('Profit after tax', of(e, (x) => x.afterTax, usd), { kind: 'b', tone: e && (e.afterTax ?? 0) < 0 ? 'bad' : 'good' }), row('Return on what it costs, a year', of(e, (x) => x.roic, pct)),
-    you("With a normal crew, at today's prices."),
+    ...(lab ? [row('Costs in all, before tax', of(e?.lab ?? null, (x) => x.cost, usd), { kind: 'b' }), row(o.research ? `Adds to our research on ${productName(o.research)}` : 'Adds to our research', o.research ? of(e?.lab ?? null, (x) => x.research ?? null, (n) => `${added(n)} a week`) : 'choose a product', o.research ? { tone: 'good' } : { tone: 'amber' })]
+      : [row('Profit after tax', of(e, (x) => x.afterTax, usd), { kind: 'b', tone: e && (e.afterTax ?? 0) < 0 ? 'bad' : 'good' }), row('Return on what it costs, a year', of(e, (x) => x.roic, pct))]),
+    you(lab ? 'With a normal crew and all its supplies, at today\'s prices. Research is measured in points of 100, where 100 is the most advanced active company. A lab brings in no money by itself.' : "With a normal crew, at today's prices."),
     !!fills && you(`A new one gains customers over about ${many(fills, 'week')}. The figure above is once it is full.`),
     e?.demandLimited && you("Households there would not buy a full building's output at the market price.", ),
     e?.early && you(`Nobody else in the realm makes this yet. While you are the only maker it returns about ${pct(e.early.roic, 0)} a year. The figure above is what to expect once a competitor opens.`),

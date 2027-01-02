@@ -1,7 +1,7 @@
 /** On a desktop, beside the P&L of the Brief: our buildings, and the goods we sell and buy at the prices of now. Everything is in the player's view. */
 import { bare, pct } from './format.ts';
 import { unitPrice } from './figures.tsx';
-import { condition, failing, isStore, marketOf, periodLabel, productOf, running, siteName } from './screens/look.ts';
+import { condition, failing, isStore, loses, marketOf, periodLabel, productOf, running, siteName } from './screens/look.ts';
 import type { PlayerView } from './types.ts';
 import { Sec, opens } from './ui.tsx';
 
@@ -37,7 +37,7 @@ export function BriefTables({ v, openSite }: { v: PlayerView; openSite: (id: num
                 <th scope="row" title={siteName(f)}>{siteName(f)}</th>
                 <td className={run && f.lastUtil < 0.85 ? 'bad' : ''}>{building ? `${f.buildTicksLeft}w` : run ? pct(f.lastUtil, 0) : '—'}</td>
                 <td className={failing(f) ? 'bad' : ''}>{building ? '—' : condition(f)}</td>
-                <td className={r.contribution < 0 ? 'bad' : ''}>{!building && r.ticks ? bare(r.contribution) : '—'}</td>
+                <td className={loses(f, r.contribution) ? 'bad' : ''}>{!building && r.ticks ? bare(r.contribution) : '—'}</td>
               </tr>
             );
           })}

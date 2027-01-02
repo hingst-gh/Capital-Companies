@@ -74,7 +74,7 @@
   .app.live.playing .step { width: 34px; height: 34px; }
   .app.live.playing .inp, .app.live.playing .set .val, .app.live.playing .ctl input.v { height: 34px; }
   .app.live.playing .dock .dh, .app.live.playing .win .wh, .app.live.playing .co-head, .app.live.playing .co-head button, .app.live.playing .dock .icon-btn { height: 42px; min-height: 42px; }
-  .app.live.playing .ctl:not(.held, .pick) { grid-template-columns: minmax(0, 1fr) 34px minmax(64px, auto) 34px; }
+  .app.live.playing .ctl:not(.held, .pick, .rs-pick) { grid-template-columns: minmax(0, 1fr) 34px minmax(64px, auto) 34px; }
   .app.live.playing .read { min-height: 36px; }
 
   .app.live .desk .badge { flex: none; width: 34px; height: 20px; font-size: 11px; } .app.live .desk .badge svg { display: none; }

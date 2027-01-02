@@ -27,6 +27,12 @@ export const unitOf = (id: string): string => products.get(id)?.unitLabel ?? 'un
 export const storable = (id: string): boolean => products.get(id)?.storable ?? true;
 /** A store sells what others make. */
 export const isStore = (id: string): boolean => products.get(id)?.building.store ?? false;
+/** A lab researches another product and makes nothing to sell. */
+export const isLab = (id: string): boolean => products.get(id)?.building.lab ?? false;
+/** The name of what buys an input: a product, or for a lab the building, as its research is no good. */
+export const userName = (id: string): string => (isLab(id) ? buildingName(id) : productName(id));
+/** Every product a lab can work on. */
+export const researchable = (): string[] => [...products.values()].filter((p) => p.researchable).map((p) => p.id);
 /** An input the building can do without, which it buys only when told to. */
 export const optional = (building: string, input: string): boolean => products.get(building)?.inputs.find((i) => i.product === input)?.optional ?? false;
 /** The products that take this one as an input. */

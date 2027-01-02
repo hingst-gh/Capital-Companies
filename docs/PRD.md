@@ -175,7 +175,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 | Energy and Utilities | 6 | Crude oil, natural gas, grid power, water, refined fuel |
 | Food, Beverage and Hospitality | 19 | Crops, livestock, packaged food, cafés and restaurants |
 | Manufacturing and Logistics | 32 | Ores, steel, chemicals, appliances, cars, trucks, machinery, freight |
-| Tech and Software | 16 | Silica, chips, displays, phones, software, research lab services |
+| Tech and Software | 16 | Silica, chips, displays, phones, software; research, which is not a good (see Research below) |
 | Real Estate and Construction | 11 | Limestone, timber, cement, lumber, building services |
 | Media, Creative and Retail | 7 | Advertising, media, five store formats |
 | Financial Services | 5 | Private credit, commercial bank, property trust, fund sponsor |
@@ -184,16 +184,29 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - **Changed:** the original planned about 82 products in six industries. Financial Services became the seventh.
 - **Added:** five of the products exist mainly for government buying: city buses, aircraft, rail cars and locomotives, satellites, and medical equipment.
 - Households buy 19 of the products. The rest are bought by companies or the government.
-- **Changed:** the bank, the property trust, the fund sponsor and the research lab are ordinary service businesses. They use inputs and Employees and sell their service. They take no deposits, make no loans, hold no property pool, run no funds and discover nothing.
+- **Changed:** the bank, the property trust and the fund sponsor are ordinary service businesses. They use inputs and Employees and sell their service. They take no deposits, make no loans, hold no property pool and run no funds.
 
 **Quality**
 
 - Almost every product has a quality score. It is made up of the quality of the inputs, the skill of the crew, the site and the machines. How much each part counts depends on the recipe.
 - For a mine the site means the grade of the deposit. For a farm it means the soil, and crop chemicals count too.
 - Grid power has no quality.
-- Research is one more part of the quality, and it counts for more in a complex product than in a simple one. It counts for a product only while an active company, one that is not frozen for absence, holds research on it, and the other parts then count for a little less. Otherwise quality is made up of the other parts alone. Nothing earns research yet, so it changes nothing today.
-- A company's research on a product is measured against the active company that is furthest ahead. That one is always at the top of the scale, and when it advances the others slip back in proportion. A frozen company keeps its research, but nobody is measured against it, and it slips back like the others. When it returns it goes on with what it kept, but never above the top of the scale as it stands then, so its return lowers nobody's quality. In a takeover the buyer keeps the better of the two for each product. A company that ends loses its research. Players see their own research only, and nothing of anybody else's.
+- Research is one more part of the quality, and it counts for more in a complex product than in a simple one. It counts for a product only while an active company, one that is not frozen for absence, holds research on it, and the other parts then count for a little less. Otherwise quality is made up of the other parts alone. A maker that has no research on such a product has that part of its quality at zero. Research is earned in labs, as described below.
+- A company's research on a product is measured against the active company that is furthest ahead. That one is always at the top of the scale, and when it advances the others slip back in proportion. A frozen company keeps its research, but nobody is measured against it, and it slips back like the others. When it returns it goes on with what it kept, but never above the top of the scale as it stands then, so its return lowers nobody's quality. In a takeover the buyer keeps the better of the two for each product. A company that ends loses its research.
 - **Changed:** apart from research, quality is an absolute score, and there are no blueprints.
+
+**Research and labs**
+
+- A **lab** is an office building that a company puts up like any other. It has a crew, machines and supplies, wears and pays like the rest, and can be enlarged and automated. It makes nothing to sell, and research is not a good: it has no price, no market and no stock.
+- The player picks one product for each lab. Any product that has a quality can be researched, whether the company makes it or not. Changing the product is free and counts from the next week, and what the company knows of the old one stays. A lab without a product idles while its crew is paid.
+- Each week a lab adds to its company's research on that product, in step with the work it really did. A lab that lacks crew, machines or supplies adds less. Several labs of one company on one product add up. The pay stance changes a lab's wages and not its research.
+- **Catching up.** The further a company is behind the most advanced one, the more a week of the same work adds. A company that follows therefore gains on the leader, and the leader has to keep working to stay ahead.
+- **The order of a week.** The work of all companies is counted at the levels the week began with, and all of it is added before the top of the scale is set anew. Which company is reckoned first never matters.
+- A lab's costs are expenses of the week they fall in. What has been learned is not an asset on the balance sheet.
+- Computer-run companies run no labs. Where research counts for a product they count as standing at one fixed level, and they never set the top of the scale.
+- **What a player sees:** for each product, their own company's research from 0 to 100, its share of all research done on the product in the last finished week, and the past weeks of both. Everything is as of the last finished week. Other companies' levels and labs are never shown, and nothing forecasts who will lead.
+- The build screen shows what a lab costs a week and, once a product is chosen, what it would add. It gives no return for a lab, because a lab earns nothing by itself.
+- **Not built yet:** licences, with which a company could let others use its research.
 
 **Stores and ad campaigns**
 
@@ -250,9 +263,10 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
 15. **Each company closes its week:** wages, overhead, depreciation, rent, interest, loan payments and tax accrual. Cash below zero goes onto the credit line and then the overdraft. At the right weeks this step also closes the month, fixes the tax bill, turns unpaid tax into a loan and awards learning. A building closed to change its product has one week less to go, and after the last one it reopens on the new product.
-16. **Land.** Plots left empty too long go back to the city, and new land prices and rents are published.
-17. **Capital markets.** Bond payments, household saving into the investor pool, ratings, defaults and wind-ups, sales of bonds on offer, dividends from computer-run companies, and new share and bond prices.
-18. **New market prices** are published.
+16. **Research.** The week's work of all labs is added to what their companies know, and then the most advanced active company sets the top of the scale again, product by product.
+17. **Land.** Plots left empty too long go back to the city, and new land prices and rents are published.
+18. **Capital markets.** Bond payments, household saving into the investor pool, ratings, defaults and wind-ups, sales of bonds on offer, dividends from computer-run companies, and new share and bond prices.
+19. **New market prices** are published.
 
 ## 10. Buildings, machines and physical rules
 
@@ -365,7 +379,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 ## 13. Complexity and overhead
 
 - Every company has a **Complexity** load. Its three parts match the founder's three spans: workforce, footprint (sites and cities) and vertical (steps of a supply chain and range of products).
-- Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it.
+- Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
 - The founder's spans set the cap. Under the cap, administrative overhead is normal or lower. Above it, overhead rises steeply and the work of every Employee counts for less.
 - Computer-run companies pay a flat rate of overhead instead.
 - **Not built:** department clerks and hired executives. The founder's spans, experience and courses do that job.
@@ -471,7 +485,8 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | Company forms | Four tiers, from garage to bank or property trust | One kind of company, private until it goes public |
 | Product count | About 82 in six industries | 96 in seven industries |
 | Access to recipes | Learned one by one or through degrees | All open from the first day; courses raise skill |
-| Banks, property trusts, funds, research labs | Special institutions with their own rules | Ordinary service businesses |
+| Banks, property trusts, funds | Special institutions with their own rules | Ordinary service businesses |
+| Research labs | Discover blueprints that can be sold | Raise the company's own research on a product, a part of its quality |
 | Published prices | Active after the coming tick | Active when the coming tick begins |
 | Highest price a buyer will pay | Queued like a selling price | An internal setting for the next tick |
 | Order of the tick | Six steps, with power on its own | The longer order in section 9, without a power step |
@@ -516,7 +531,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Department clerks | Free basic staff in every department | Automatic buying and stocking, which need no staff |
 | CFO guardrail | A window that stops spending below the tax owed | A notice; buying on credit does ask first |
 | Process study | Paying to learn a recipe, with neighbors revealed | Nothing in play; helper functions remain unused in `recipes.ts` |
-| Research frontier | Breakthroughs, blueprints, royalties and patent sales | A research lab that sells a service |
+| Research frontier | Breakthroughs, blueprints, royalties and patent sales | Labs that raise a company's own research on a product; nothing of it can be sold or licensed yet |
 | Merger integration friction | A period of lower efficiency after a takeover | The combined Complexity load |
 | Municipal tenders | Public works contracts in downturns | Weekly government buying |
 | Hibernation and caretaker | Sleep for private companies, autopilot for public ones | The freeze |

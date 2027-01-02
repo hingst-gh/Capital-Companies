@@ -137,7 +137,7 @@ const productTree = () => E.productTree().map((t) => ({ ...pick(t, 'type', 'name
 /** Every kind of building in its best city, or in one: what it costs and returns. */
 const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
   const b = E.buildBrief(c, id), supply = supplyFor(c, id, b), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
-  return { recipe: id, city: where, capex: num(e.capex), roic: returnOf(e), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
+  return { recipe: id, city: where, capex: num(e.capex), roic: returnOf(e), /** A lab: what it costs a week. */ ...(e.lab ? { lab: { cost: cents(e.lab.cost) } } : {}), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
 });
 const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.quoteLand(c, where, district, units);

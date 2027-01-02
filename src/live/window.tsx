@@ -61,7 +61,7 @@ export interface Acts {
   /** Goes to FUNDING, and opens one of its windows there. */
   toFunding: (open: FundingWindow | null) => void;
   /** Orders machines for a building that has just been ordered, as soon as it is in the view. */
-  equip?: (job: { /** The order that builds. */ order: number; recipe: string; city: number; want: number }) => void;
+  equip?: (job: { /** The order that builds. */ order: number; recipe: string; city: number; want: number; research?: string }) => void;
 }
 /** The client knows no company, so what it says of a refusal as `frozen` is put right here, where it is known how things stand with the freeze. */
 export const refusedIn = (s: LiveState, e: unknown): unknown => (e instanceof LiveError && e.code === 'frozen' ? new LiveError('frozen', frozenRefusal(s.view?.me.company, { now: Date.now(), offset: s.offset })) : e);

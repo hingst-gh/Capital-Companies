@@ -10,7 +10,7 @@ export type Goods = PlayerView['me']['products'][string];
 export type Period = keyof Site['results'];
 export type Offer = PlayerView['me']['buying'][number]['inputs'][number]['offers'][number];
 
-export { buildingName as buildingOf, isStore, optional, productName as productOf, storable } from '../catalog.ts';
+export { buildingName as buildingOf, isLab, isStore, userName, optional, productName as productOf, storable } from '../catalog.ts';
 /** The buttons that narrow a list to one industry. None reads like a tab of the game. */
 export const INDUSTRIES: [string, string][] = [
   ['ENERGY_UTILITIES', 'ENERGY'], ['FOOD_BEV_HOSPITALITY', 'FOOD'], ['MANUFACTURING_LOGISTICS', 'MFG'], ['TECH_SOFTWARE', 'TECH'], ['REAL_ESTATE_CONSTRUCTION', 'REAL EST'], ['MEDIA_CREATIVE_RETAIL', 'RETAIL'], ['FINANCIAL_SERVICES', 'FINANCE'],
@@ -30,6 +30,10 @@ export function standingOrder(v: PlayerView): PlayerView['me']['funding']['bondO
 }
 /** "Steel Mill L2", and for a block from a takeover how many there are. */
 export const siteName = (f: Site): string => `${buildingOf(f.recipe)} L${f.level}${f.count > 1 ? ` × ${f.count.toLocaleString('en-US')}` : ''}`;
+/** What the building is there for: its product, or what a lab researches. */
+export const workOf = (f: Site): string => (!f.lab ? productName(f.recipe) : f.lab.product === null ? 'Research' : `Research · ${productName(f.lab.product)}`);
+/** A lab's results are only costs, so they are no loss to warn of. */
+export const loses = (f: Site, contribution: number): boolean => contribution < 0 && !f.lab;
 export const running = (f: Site): boolean => f.buildTicksLeft === 0 && !f.paused && !f.retool;
 
 const WEEKS: Record<Period, number> = { month: MONTH_WEEKS, quarter: QUARTER_WEEKS, year: YEAR_WEEKS };
@@ -53,7 +57,9 @@ export function siteTag(f: Site): { text: string; tone: string } | null {
   if (f.paused) return { text: 'paused', tone: 'muted' };
   if (f.lastNote.startsWith('Short')) return { text: 'input short', tone: 'bad' };
   if (f.lastNote.startsWith('Limited')) return { text: 'weak demand', tone: 'amber' };
+  if (f.lab && f.lab.product === null) return { text: 'nothing to research', tone: 'amber' };
   if (failing(f)) return { text: 'machine failing', tone: 'bad' };
+  if (f.lab) return null; // it earns nothing by itself
   return f.results.month.contribution < 0 ? { text: 'losing money', tone: 'bad' } : null;
 }
 /** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */

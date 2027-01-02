@@ -87,9 +87,12 @@ function site(recipe: string, city: number): Args {
   const home = catalog.products.find((p) => p.id === recipe)?.building.homeDistrict ?? 'industrial', here = empty.filter((p) => p.city === city), plot = here.find((p) => p.find?.product === recipe) ?? here.find((p) => !p.find && p.district === home);
   return plot ? { recipe, city, district: plot.district, tenure: plot.bought > 0 ? 'buy' : 'rent', plotId: plot.use.id } : { recipe, city, district: home, tenure: 'buy' };
 }
-for (const { recipe, city } of list) for (const c of v.cities) {
-  await bought('build', site(recipe, c.id), 'build');
-  if (c.id === city) await bought('build', { ...site(recipe, c.id), tenure: 'rent' }, 'build');
+await look('productTree');
+/** A lab is asked about again with each product it could work on: all of them in its best city, and elsewhere those the company makes. Only the preview takes the product, not the order. */
+const isLab = (id: string): boolean => catalog.products.find((p) => p.id === id)?.building.lab ?? false, researchable = catalog.products.filter((p) => p.researchable).map((p) => p.id), made = new Set<string>(v.me.facilities.map((f) => f.recipe));
+for (const { recipe, city } of list) for (const c of v.cities) for (const args of [site(recipe, c.id), ...(c.id === city ? [{ ...site(recipe, c.id), tenure: 'rent' }] : [])]) {
+  await bought('build', args, 'build');
+  if (isLab(recipe)) for (const researching of researchable) if (c.id === city || made.has(researching)) await funded((credit) => ({ preview: 'build', args: withCredit({ ...args, researching }, credit) }));
 }
 for (const f of v.me.facilities) {
   const { id } = f;

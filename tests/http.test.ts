@@ -1,6 +1,6 @@
 /** The server, asked in-process: no sockets, and time is a variable. */
 import { randomInt, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -24,6 +24,7 @@ import type { GameState } from '../src/engine/index.ts';
 import { createApp, MAX_BODY } from '../src/server/http/app.ts';
 import type { AppOptions } from '../src/server/http/app.ts';
 import { DEV_HEADER, signInFrom } from '../src/server/http/auth.ts';
+import { readGamePage } from '../src/server/http/gamePage.ts';
 import { reader } from '../src/server/http/reader.ts';
 import { readConfig } from '../src/server/http/config.ts';
 import { stopServer } from '../src/server/http/stop.ts';
@@ -641,9 +642,9 @@ describe('the doors', () => {
 
   it('settings that are wrong stop the server, without telling the password', () => {
     const DATABASE_URL = 'postgres://u:hunter2@h/d';
-    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null, connections: 5 });
+    expect(readConfig({ DATABASE_URL })).toEqual({ databaseUrl: DATABASE_URL, worldId: 1, host: 'localhost', port: 8787, trustedProxies: 0, allowedOrigin: null, connections: 5, serveGame: false });
     expect(readConfig({ DATABASE_URL, DB_CONNECTIONS: '20' }).connections).toBe(20);
-    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, DB_CONNECTIONS: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }]) {
+    for (const env of [{}, { DATABASE_URL, PORT: 'x' }, { DATABASE_URL, WORLD_ID: '0' }, { DATABASE_URL, DB_CONNECTIONS: '0' }, { DATABASE_URL, ALLOWED_ORIGIN: '*' }, { DATABASE_URL, ALLOWED_ORIGIN: `${ORIGIN}/` }, { DATABASE_URL, NODE_ENV: 'production' }, { DATABASE_URL, SERVE_GAME: '1' }, { DATABASE_URL, ALLOWED_ORIGIN: ORIGIN, SERVE_GAME: 'yes' }]) {
       expect(() => readConfig(env)).toThrow(/^(?!.*hunter2)/);
     }
   });
@@ -685,6 +686,45 @@ describe('the doors', () => {
     clock += 15_000;
     expect((await ask('GET', '/clock', { of })).status).toBe(200);
   });
+});
+
+describe('the game\'s page at the server\'s own address', () => {
+  const HTML = '<!doctype html><title>Operating Capital</title><p>\u00e9</p>';
+  const page = () => { const file = join(dir, 'live.html'); writeFileSync(file, HTML); return readGamePage(file); };
+  const get = (of: typeof app, headers: Record<string, string> = {}, url = `${ORIGIN}/`, method = 'GET') => of.request(url, { method, headers });
+  it('is off unless asked for, and then nothing is there', async () => {
+    for (const SERVE_GAME of [undefined, '', '0']) expect(readConfig({ DATABASE_URL: 'x', ALLOWED_ORIGIN: ORIGIN, SERVE_GAME }).serveGame).toBe(false);
+    expect(readConfig({ DATABASE_URL: 'x', ALLOWED_ORIGIN: ORIGIN, SERVE_GAME: '1' }).serveGame).toBe(true);
+    const none = await get(app), of = make({ gamePage: null });
+    expect([none.status, none.headers.get('cache-control'), (await none.json()).error.code]).toEqual([404, 'no-store', 'not_found']);
+    expect((await get(of, {}, 'https://other.example/')).status).toBe(404); // and no redirect either
+  });
+  it('is sent whole or packed, to be asked about every time', async () => {
+    const of = make({ gamePage: page() }), plain = await get(of), zipped = await get(of, { 'accept-encoding': 'gzip, br' });
+    expect(await plain.text()).toBe(HTML);
+    expect(gunzipSync(Buffer.from(await zipped.arrayBuffer())).toString()).toBe(HTML);
+    expect([plain.headers.get('content-encoding'), zipped.headers.get('content-encoding')]).toEqual([null, 'gzip']);
+    for (const r of [plain, zipped]) expect([r.status, ...['content-type', 'cache-control', 'x-content-type-options', 'vary'].map((h) => r.headers.get(h))]).toEqual([200, 'text/html; charset=UTF-8', 'no-cache', 'nosniff', expect.stringContaining('Accept-Encoding')]);
+    for (const r of [plain, zipped]) { const again = await get(of, { 'if-none-match': r.headers.get('etag')! }); expect([again.status, await again.text()]).toEqual([304, '']); }
+    const head = await get(of, {}, undefined, 'HEAD');
+    expect([head.status, head.headers.get('content-type'), head.headers.get('etag'), await head.text()]).toEqual([200, 'text/html; charset=UTF-8', plain.headers.get('etag'), '']);
+    expect((await get(of, {}, `${ORIGIN}/?signin=ok`)).status).toBe(200); // where Google sign-in ends
+    expect(code(await ask('GET', '/live.html', { of }))).toEqual([404, 'not_found']);
+    expect(code(await ask('POST', '/', { of }))).toEqual([404, 'not_found']);
+  });
+  it('sends whoever comes by another address to the one where signing in works', async () => {
+    const of = make({ gamePage: page() });
+    for (const method of ['GET', 'HEAD']) { const r = await get(of, {}, 'http://second.example.com/?next=//evil.example', method); expect([r.status, r.headers.get('location'), r.headers.get('cache-control')]).toEqual([302, `${ORIGIN}/`, 'no-store']); }
+    expect((await get(of, {}, 'http://play.example.com/')).status).toBe(200); // before the server it is http
+    expect(await (await get(of, {}, 'http://second.example.com/health')).text()).toBe('ok');
+  });
+  it('is packed once, and can be asked for only so often from one address', async () => {
+    const p = page(), { packed } = p, of = make({ gamePage: p, limits: { signedOut: 2 } });
+    for (let i = 0; i < 2; i++) await get(of, { 'accept-encoding': 'gzip' });
+    expect(p.packed).toBe(packed);
+    expect((await get(of)).status).toBe(429);
+  });
+  it('stops the start when it is missing', () => { expect(() => readGamePage(join(dir, 'not-there.html'))).toThrow(/^SERVE_GAME is 1, but there is no page at .*not-there\.html\. Build it/); });
 });
 
 describe('twenty weeks', () => {

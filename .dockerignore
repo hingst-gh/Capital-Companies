@@ -10,3 +10,14 @@
 !src/ops
 !src/db
 !src/server
+# Only for building the game's page. The image gets the finished page and none of these.
+!tsconfig.json
+!vite.live.config.ts
+!live.html
+!src/app/app.css
+!src/help
+!src/research
+!src/stock
+!src/switching
+!src/team
+!src/live

@@ -1,6 +1,8 @@
 /** The files that deploy the server: nobody outside can set them off, and they give away nothing about the cloud project, as the repository is public. */
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -42,6 +44,74 @@ describe('the deployment', () => {
   });
   it('uses the names that the scripts make', () => {
     for (const [, name, value] of read('scripts/cloud/lib.sh').matchAll(/^ {2}(SERVICE|TICK_JOB|MIGRATE_JOB)=(\S+)$/gm)) expect(flow).toContain(`${name}: ${value}\n`);
+  });
+});
+
+/** Runs a script with a `gcloud` that writes its arguments down, one call a line, and answers as `answers` says (shell, `$*` are the arguments). */
+function withCloud(script: string[], env: Record<string, string>, answers: string, input = ''): { status: number | null; said: string; calls: string[] } {
+  const dir = mkdtempSync(join(tmpdir(), 'cloud-')), log = join(dir, 'calls');
+  try {
+    writeFileSync(log, ''); writeFileSync(join(dir, 'gcloud'), `#!/bin/bash\necho "$*" >> '${log}'\n${answers}\n`); chmodSync(join(dir, 'gcloud'), 0o755);
+    const r = spawnSync('bash', script, { env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, GITHUB_ENV: join(dir, 'env'), ...env }, input, encoding: 'utf8' });
+    return { status: r.status, said: r.stdout + r.stderr, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  } finally { rmSync(dir, { recursive: true }); }
+}
+
+describe('the switches of a test', () => {
+  const OWN = 'https://own.example.com', GAME = 'https://play.example.com', FROM = 'Game <game@example.com>';
+  const step = (name: string): string => new RegExp(`- name: ${name}[^]*?\\n {8}run: \\|\\n((?: {10}.*\\n|\\n)+)`).exec(read(WORKFLOW))![1].replace(/^ {10}/gm, '');
+  const checks = (env: Record<string, string>) => withCloud(['-eo', 'pipefail', '-c', step('Check the settings')], { PROJECT: 'p', REGION: 'r', PROVIDER: 'projects/1/x', ALLOWED_ORIGIN: '', EMAIL_FROM: '', SERVE_GAME: '', EMAIL_SIGN_IN: '', LIMIT_SIGN_IN: '', ...env }, '');
+  /** The settings and the secrets the service gets. */
+  const deployed = (env: Record<string, string>): { settings: string[]; secrets: string[]; said: string } => {
+    const { calls, said, status } = withCloud(['-eo', 'pipefail', '-c', step('Deploy the server')], { PROJECT: 'p', REGION: 'r', SERVICE: 's', IMAGE: 'i', ...env }, `case "$*" in *describe*) echo ${OWN} ;; esac`), call = calls.at(-1)!;
+    expect([status, calls.length]).toEqual([0, 2]);
+    return { settings: /--set-env-vars=\^\|\^(.*?) --set-secrets/.exec(call)![1].split('|'), secrets: /--set-secrets=(\S+)/.exec(call)![1].split(','), said };
+  };
+  const USUAL = ['DATABASE_URL=database-url:latest', 'AUTH_SECRET=auth-secret:latest', 'EMAIL_API_KEY=email-api-key:latest'];
+  it('change nothing when they are not there', () => {
+    expect(checks({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM }).status).toBe(0);
+    for (const env of [{ EMAIL_FROM: FROM }, { ALLOWED_ORIGIN: GAME }] as Record<string, string>[]) expect(checks(env)).toMatchObject({ status: 1, said: expect.stringMatching(/has no value for (ALLOWED_ORIGIN|EMAIL_FROM)/) });
+    const d = deployed({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM });
+    expect(d.settings).toEqual(['TRUSTED_PROXIES=1', 'DB_CONNECTIONS=8', `ALLOWED_ORIGIN=${GAME}`, `API_ADDRESS=${OWN}`, `EMAIL_FROM=${FROM}`]);
+    expect(d.secrets).toEqual(USUAL);
+  });
+  it('SERVE_GAME puts the game at the address of the service, which the log shows only to have it masked', () => {
+    expect(checks({ SERVE_GAME: '1', LIMIT_SIGN_IN: '1', EMAIL_FROM: FROM }).status).toBe(0);
+    const d = deployed({ SERVE_GAME: '1', EMAIL_FROM: FROM, ALLOWED_ORIGIN: GAME });
+    expect(d.settings).toEqual(['TRUSTED_PROXIES=1', 'DB_CONNECTIONS=8', `ALLOWED_ORIGIN=${OWN}`, `API_ADDRESS=${OWN}`, `EMAIL_FROM=${FROM}`, 'SERVE_GAME=1']);
+    expect(d.secrets).toEqual(USUAL);
+    expect(d.said).toBe(`::add-mask::${OWN}\n`);
+  });
+  it('EMAIL_SIGN_IN=off needs nothing for emails, and LIMIT_SIGN_IN takes the list from the secret', () => {
+    expect(checks({ SERVE_GAME: '1', EMAIL_SIGN_IN: 'off', LIMIT_SIGN_IN: '1' }).status).toBe(0);
+    const d = deployed({ SERVE_GAME: '1', EMAIL_SIGN_IN: 'off', LIMIT_SIGN_IN: '1', GOOGLE_CLIENT_ID: 'c' });
+    expect(d.settings.slice(4)).toEqual(['GOOGLE_CLIENT_ID=c', 'SERVE_GAME=1', 'EMAIL_SIGN_IN=off', 'LIMIT_SIGN_IN=1']);
+    expect(d.secrets).toEqual(['DATABASE_URL=database-url:latest', 'AUTH_SECRET=auth-secret:latest', 'GOOGLE_CLIENT_SECRET=google-client-secret:latest', 'ALLOWED_EMAILS=allowed-emails:latest']);
+    expect(flow).not.toMatch(/(vars|secrets)\.ALLOWED_EMAILS/);
+  });
+  it('SERVE_GAME asks who may sign in, and everybody may only when that is said', () => {
+    expect(checks({ SERVE_GAME: '1', EMAIL_FROM: FROM })).toMatchObject({ status: 1, said: '::error::The page is served at a public address. Set LIMIT_SIGN_IN to 1, or to open if everybody may join\n' });
+    expect(checks({ SERVE_GAME: '1', LIMIT_SIGN_IN: 'open', EMAIL_FROM: FROM }).status).toBe(0);
+    expect(checks({ LIMIT_SIGN_IN: 'open', ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM }).status).toBe(0);
+    const env = { SERVE_GAME: '1', EMAIL_FROM: FROM };
+    expect(deployed({ ...env, LIMIT_SIGN_IN: 'open' })).toEqual(deployed(env));
+  });
+  it('a slip in one of them stops the deployment', () => {
+    for (const [name, slip] of [['SERVE_GAME', 'true'], ['LIMIT_SIGN_IN', 'yes'], ['LIMIT_SIGN_IN', 'Open'], ['EMAIL_SIGN_IN', 'Off'], ['LIMIT_SIGN_IN', '1,']]) expect(checks({ ALLOWED_ORIGIN: GAME, EMAIL_FROM: FROM, [name]: slip }).status, slip).toBe(1);
+  });
+});
+
+describe('the script for the pieces', () => {
+  const again = (missing: string) => withCloud([resolve(ROOT, 'scripts/cloud/create-test-stack.sh'), '--project', 'some-game', '--region', `r-${'east'}1`, '--pool', 'pool-1', '--repository-id', '1'], {},
+    `case "$*" in ${missing}) exit 1 ;; 'projects describe'*) echo 1 ;; *list*) echo there ;; esac`, 'yes\n'.repeat(9));
+  it('run again makes only the secret that is not there yet', () => {
+    const r = again("'secrets describe allowed-emails'*"), made = (calls: string[]) => calls.filter((c) => /^(?:\S+ )+?(create|deploy|add|set-password|delete|pause|update|patch)(?= )/.test(c));
+    expect([r.status, made(r.calls)]).toEqual([0, ['secrets create allowed-emails --project=some-game --replication-policy=automatic']]);
+    expect(r.calls.filter((c) => c.includes('secretmanager.secretAccessor')).map((c) => c.split(' ')[2])).toEqual(['database-url', 'auth-secret', 'email-api-key', 'google-client-secret', 'allowed-emails']);
+    expect(made(again('nothing').calls)).toEqual([]);
+  });
+  it('makes every secret that a deployment reads', () => {
+    for (const [, name] of flow.matchAll(/[A-Z_]+=([a-z-]+):latest/g)) expect(read('scripts/cloud/create-test-stack.sh')).toMatch(new RegExp(`^for secret in .*\\b${name}\\b.*; do$`, 'm'));
   });
 });
 

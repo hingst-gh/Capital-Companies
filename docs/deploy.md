@@ -25,7 +25,8 @@ These are choices for later. None of them has been carried out.
 
 - **The account for sending email.** The code for Resend is written, but there is no account, confirmed domain or key, and no email has really been sent. Until `EMAIL_API_KEY` and `EMAIL_FROM` are set, the server
   **refuses to start** with `NODE_ENV=production`, which the image sets. The tick job, the migrations and the operator's commands do not need them.
-- **Hosting the page.** `VITE_API=https://<server address> npm run build:live` makes the live app as one file, `dist-live/live.html`. Neither the image nor the server serves it, and where it will be hosted is not settled.
+- **Hosting the page.** `VITE_API=https://<server address> npm run build:live` makes the live app as one file, `dist-live/live.html`. Where it will be hosted is not settled.
+  For a test, the image has the page in it and the server gives it out at its own address with `SERVE_GAME=1` (`docs/cloud-setup.md`, "Testing at the server's own address").
 - **Keeping the copies from before each week.** The tick job writes them to `SNAPSHOT_DIR`, and a container forgets its files when it ends. Mount a bucket
   there, or rely on the database's own backups and `copy save` (`docs/operator-tools.md`).
 - **Alerts and connecting the domain.** They are set up at the host, and nothing in this repository does it. Daily database backups and a budget alert come with `scripts/cloud/create-test-stack.sh`, which the owner ran on 2027-01-01.
@@ -46,7 +47,8 @@ One image, four commands. Without one it runs the server.
 | Migrations | `node scripts/db-migrate.ts` |
 | Operator | `node src/server/operator/main.ts <command>` |
 
-It runs as the user `node`, and keeps the copies from before each week in `/tmp/snapshots` unless told otherwise. It has the packages under `dependencies` and no development packages, tests or browser code. `src/ops`
+It runs as the user `node`, and keeps the copies from before each week in `/tmp/snapshots` unless told otherwise. It has the packages under `dependencies` and no development packages, tests or source of the browser code. A separate stage of the build
+makes the game's page, and only that finished file, `dist-live/live.html`, gets into the image. It is used with `SERVE_GAME=1` only. `src/ops`
 is in it because the operator's `compare` uses it. `tests/deploy.test.ts` fails when the server starts to import a folder that the Dockerfile does not copy.
 A `pglite:` address does not work in it.
 
@@ -67,6 +69,10 @@ Environment variables. `.env.example` explains those a person sets. The plan is 
 | `EMAIL_API_KEY`, `EMAIL_FROM` | both, see [Sending email](#sending-email) | | | the first: **yes** |
 | `EMAIL_PROVIDER` (`resend`) | if not Resend | | | |
 | `PASSKEY_RP_ID`, `COOKIE_DOMAIN` | choose before launch, see `.env.example` | | | |
+| `SERVE_GAME` | `1` only for a test: the server gives out the game's page at `/`, and `ALLOWED_ORIGIN` is its own address | | | |
+| `EMAIL_SIGN_IN` (`on`) | `off` for no sign-in by emailed code. Google sign-in is then needed, and `EMAIL_API_KEY` and `EMAIL_FROM` are not | | | |
+| `ALLOWED_EMAILS` | the only addresses that may sign in, with commas or line breaks between them. Empty: everybody may | | | **yes**, it holds people's addresses |
+| `LIMIT_SIGN_IN` | `1`: the server does not start when `ALLOWED_EMAILS` is empty | | | |
 | `SNAPSHOT_DIR` (`snapshots`) | | `/tmp/snapshots` in the image | | |
 
 `NODE_ENV`, `HOST` and `PORT` are right in the image (Cloud Run sets `PORT` itself). `ENGINE_SHA` comes from the build and is written beside each

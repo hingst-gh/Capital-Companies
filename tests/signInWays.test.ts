@@ -475,3 +475,83 @@ describe('the addresses in the settings', () => {
     expect(starts({ DEV_SIGN_IN: '1' })).toThrow(/DEV_SIGN_IN/);
   });
 });
+
+describe('without emailed codes', () => {
+  const OFF: Env = { ...ENV, EMAIL_SIGN_IN: 'off' };
+  it('tells the page so, sends none and takes none', async () => {
+    app = make(OFF);
+    const b = browser();
+    expect((await b.ask('GET', '/info')).body.signIn.methods).toEqual(['google', 'passkey']);
+    for (const [path, body] of [['/sign-in/code', { email: ANN }], ['/sign-in', { email: ANN, code: '123456' }]] as const) {
+      const r = await b.ask('POST', path, body);
+      expect([...code(r), r.body.error.message]).toEqual([404, 'not_found', 'This server sends no sign-in codes. Sign in with Google']);
+    }
+    expect([sent, await users()]).toEqual([[], []]);
+    expect((await byGoogle(b, person(ANN))).to).toBe(OK);
+    expect(await here(b)).toBe(true);
+  });
+  it('needs no settings for emails, but Google, and no other word than off', async () => {
+    const starts = (more: Env) => () => signInFrom({ ...OFF, NODE_ENV: 'production', ...more });
+    expect(starts({})).not.toThrow();
+    expect(starts({ EMAIL_SIGN_IN: 'on' })).toThrow(/EMAIL_API_KEY/);
+    expect(starts({ GOOGLE_CLIENT_SECRET: '' })).toThrow(/nobody could sign in/);
+    expect(starts({ EMAIL_SIGN_IN: 'no' })).toThrow(/EMAIL_SIGN_IN/);
+    for (const EMAIL_SIGN_IN of ['', 'on']) expect((await browser(() => make({ ...ENV, EMAIL_SIGN_IN })).ask('GET', '/info')).body.signIn.methods).toEqual(['email', 'google', 'passkey']);
+  });
+});
+
+describe('a list of who may sign in', () => {
+  const UNINVITED = `${ORIGIN}/?signin=uninvited`, LIST = ` Ann@Players.example ,\r\ncat@players.example\n`, only = (ALLOWED_EMAILS: string): Env => ({ ...ENV, ALLOWED_EMAILS });
+  const rows = async () => Object.fromEntries(await Promise.all(['auth."user"', 'auth."session"', 'auth."account"', 'auth."verification"', 'auth.pending', 'game.accounts'].map(async (t) => [t, (await db.query(`select * from ${t}`)).length])));
+  const refusal = (a: Answer) => [...code(a), a.body.error.message], NO = [403, 'not_invited', 'This test is by invitation. Ask the owner to add your address'];
+  it('lets those on it in, with Google and with a code', async () => {
+    app = make(only(LIST));
+    const goog = browser(), mail = browser();
+    expect((await byGoogle(goog, person('ANN@players.example'))).to).toBe(OK);
+    expect((await byEmail(mail, 'Cat@Players.Example')).status).toBe(200);
+    for (const b of [goog, mail]) expect(await here(b)).toBe(true);
+  });
+  it('refuses everybody else, and writes nothing down about them', async () => {
+    app = make(only(LIST));
+    const before = await rows(), b = browser();
+    expect((await byGoogle(b, person(BOB))).to).toBe(UNINVITED);
+    expect(refusal(await b.ask('POST', '/sign-in/code', { email: BOB }))).toEqual(NO);
+    expect(refusal(await b.ask('POST', '/sign-in', { email: BOB, code: '123456' }))).toEqual(NO);
+    expect([await rows(), sent, [...b.jar.keys()]]).toEqual([before, [], []]);
+    expect(faults).toEqual([]); // nor in the log
+  });
+  it('refuses the passkey of an account that is not on it, and a code sent before', async () => {
+    const { d } = await withPasskey(BOB), b = browser();
+    await b.ask('POST', '/sign-in/code', { email: BOB });
+    const pin = /\b\d{6}\b/.exec(sent.at(-1)!.text)![0];
+    app = make(only(LIST));
+    const before = await rows(), r = await byPasskey(b, d);
+    expect([refusal(r), sessionLine(r)]).toEqual([NO, undefined]);
+    expect(refusal(await b.ask('POST', '/sign-in', { email: BOB, code: pin }))).toEqual(NO);
+    expect(await rows()).toEqual(before);
+    app = make(only(BOB));
+    expect((await byPasskey(browser(), d)).status).toBe(200);
+  });
+  it('goes by the address of the account too, when a linked Google account has another by now', async () => {
+    await byGoogle(browser(), person(BOB, 'g2'));
+    app = make(only(ANN));
+    const b = browser();
+    expect((await byGoogle(b, person(ANN, 'g2'))).to).toBe(UNINVITED);
+    expect([...b.jar.keys()]).toEqual([]);
+  });
+  it('ends the sessions of an address taken off it at their next request, cookie or token', async () => {
+    const ann = browser(), bob = browser();
+    await byEmail(ann, ANN); await byEmail(bob, BOB);
+    const { token } = (await byEmail(browser(), BOB, { keep: 'token' })).body;
+    app = make(only(ANN));
+    expect([await here(ann), await here(bob), (await app.request('/account', { headers: { authorization: `Bearer ${token}` } })).status]).toEqual([true, false, 401]);
+    expect((await bob.ask('POST', '/sign-out')).status).toBe(200);
+  });
+  it('is not there when empty, and stops the start without quoting anything when it is wrong', async () => {
+    app = make({ ...ENV, ALLOWED_EMAILS: '', LIMIT_SIGN_IN: '' });
+    expect((await byGoogle(browser(), person(BOB))).to).toBe(OK);
+    expect((await byEmail(browser(), ANN)).status).toBe(200);
+    for (const wrong of ['ann', `${ANN}, ann@`, `${ANN} ${BOB}`, `${ANN};${BOB}`, '*', ' ', ',\n']) expect(() => make(only(wrong)), wrong).toThrow(/^ALLOWED_EMAILS (?!.*@)(?!.*ann)/);
+    expect(() => make({ ...ENV, LIMIT_SIGN_IN: '1' })).toThrow(/ALLOWED_EMAILS is empty/); // or an empty secret would let everybody in
+  });
+});

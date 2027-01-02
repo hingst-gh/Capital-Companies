@@ -1,5 +1,5 @@
 /**
- * The deals in which money or value can pass from one person to another, and the restart grants the government paid: written down as they
+ * The deals in which money or value can pass from one person to another, the restart grants the government paid, and the accounts that were wiped: written down as they
  * happen, for the operator's report (`src/ops`) and nobody else. No player may see this list, and it is no part of a save: the server keeps it in
  * tables of its own (`src/db/records.ts`). Nothing in the game reads it.
  *
@@ -27,6 +27,11 @@ export type Deal = { tick: number } & (
    */
   | { kind: 'security'; what: 'shares' | 'bond'; issuer: string; bond?: number; seller?: string; buyer?: string; units: number; price: number; market: number; fraction: number; heldAfter?: number }
   | { kind: 'grant'; founder: string; amount: number }
+  /**
+   * A player wiped their whole account: `founder` is gone and `next` is who the same player is from the same moment on. `grant` is the part of the new start that came out of
+   * the reserve, in cents. A wipe is no `reset`, and its grant is told here alone.
+   */
+  | { kind: 'wipe'; founder: string; next: string; grant: number }
 );
 /** The deals of a week: those struck since the week before, and its own. `open` until the week is over. */
 export interface DealBook { open: boolean; list: Deal[] }

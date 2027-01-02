@@ -17,10 +17,11 @@ import { badChoice, badCents, badCity, badCredit, badNumber, badProduct, badTenu
 import type { ArgsOf } from './orders/args.ts';
 import type { Kind } from './orders/handles.ts';
 import { argList, carryOut, ORDER_TYPES } from './orders/registry.ts';
+import { lifeMark } from '../db/orders.ts';
 import type { Arg, Args, OrderType } from './orders/registry.ts';
 import { closingView, finishNowView, reserveView, stockWeekView, studyView } from './views/me.ts';
 import { num, pick, shown } from './views/plain.ts';
-import { quoteFor, supplyFor } from './views/room.ts';
+import { needsOf, quoteFor, supplyFor } from './views/room.ts';
 import { statementsShown } from './views/rules.ts';
 import { booksEnd } from './views/shares.ts';
 import { worded } from './words.ts';
@@ -38,6 +39,8 @@ export interface PreviewType {
   refers?: OrderType['refers'];
   /** The orders that may not be waiting, as on the order it is for. */
   notAfter?: OrderType['notAfter'];
+  /** The answer has `life` as well, which the order it is for sends back (`lifeMark`). */
+  life?: true;
 }
 type Run = PreviewType['run'];
 type Typed<F extends Run, A extends Arg[]> = PreviewType & { sent?: ArgsOf<F, A>; gives?: ReturnType<F> };
@@ -45,6 +48,8 @@ const staged = <F extends Run, const A extends Arg[]>(run: F, ...args: A): Typed
 const published = <F extends Run, const A extends Arg[]>(run: F, ...args: A): Typed<F, A> => ({ on: 'published', run, args });
 const checked = <T extends PreviewType>(checks: Record<string, Check>, type: T): T => ({ ...type, checks });
 const about = <T extends PreviewType>(refers: Record<string, Kind>, type: T): T => ({ ...type, refers });
+
+const endsCompany = <T extends PreviewType & { gives?: unknown }>(type: T) => ({ ...type, life: true }) as Omit<T, 'gives' | 'life'> & { life: true; gives?: NonNullable<T['gives']> & { life: string } };
 
 const side = badChoice(['buy', 'sell']), level: Check = (x) => (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 1000 ? null : 'Enter a whole number of levels'), city: Check = (x, c) => badCity(c, x);
 /** What a purchase needs beyond cash, and what there is to cover it. */
@@ -94,7 +99,7 @@ function build(c: GameState, recipe: ProductId, city?: number, site: { district?
     refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e), weeks: K.buildTicks,
     complexity: complexityAfter(c, (x) => E.build(x, recipe, where, { ...site, credit: undefined }), (x) => x.facilities.at(-1)),
     /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. With `rough` what one private company can make is in quarters of what is wanted, and never more than all of it: see `views/room.ts`. */
-    market: { ...pick(brief, 'local', 'tier', 'households', 'business'), ...supply.all },
+    market: { ...pick(brief, 'local', 'tier', 'households'), /** With `roughNeed` what one private company uses is in quarters of what the exchange deals in a week, and every `room` here goes by that. */ ...pick(supply, 'business', 'roughNeed'), ...supply.all },
     cities: brief.cities.map((x, i) => ({ ...pick(x, 'city', 'demand', 'price', 'wage', 'free'), ...supply.cities[i], roic: num(at(c, recipe, x.city, { district: fits(x.city) ? e.district : undefined, tenure }).roic) })),
     districts: DISTRICT_IDS.filter((id) => E.districtOf(c, where, id)).map((id) => ({ id, land: terms(E.quoteLand(c, where, id, need)), roic: num(at(c, recipe, where, { district: id, tenure }).roic) })),
   };
@@ -130,10 +135,11 @@ const switchPreview = (c: GameState, id: number, product: ProductId) => {
 /** All products by building type and specialization. The same for every player. */
 const productTree = () => E.productTree().map((t) => ({ ...pick(t, 'type', 'name'), specializations: t.specializations.map((x) => ({ ...pick(x, 'specialization', 'name'), products: x.products.map((p) => pick(p, 'product', 'name')) })) }));
 /** Every kind of building in its best city, or in one: what it costs and returns. */
-const buildList = (c: GameState, city?: number) => ALL_PRODUCT_IDS.map((id) => {
-  const b = E.buildBrief(c, id), supply = supplyFor(c, id, b), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
-  return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), ...pick(b.local ? supply.cities[where] : supply.all, 'room', 'rough') };
-});
+const buildList = (c: GameState, city?: number) => { const needs = needsOf(E.worldOf(c)); return ALL_PRODUCT_IDS.map((id) => {
+  const b = E.buildBrief(c, id), supply = supplyFor(c, id, b, needs), where = city ?? b.cities.reduce((a, x) => (x.roic > a.roic + 1e-12 ? x : a), b.cities[0]).city, e = at(c, id, where, {});
+  const of = b.local ? supply.cities[where] : supply.all;
+  return { recipe: id, city: where, capex: num(e.capex), roic: num(e.roic), room: of.room, /** What is made or what is used is rounded, and so `room`. */ rough: of.rough || supply.roughNeed };
+}); };
 const land = (c: GameState, where: number, district: DistrictId, units: number, tenure?: Tenure, opts: E.Paying = {}) => {
   const q = E.quoteLand(c, where, district, units);
   return { refusal: E.buyPlot(E.trialWorld(c), where, district, units, tenure, opts), ...fundsOf(E.payCheck(c, tenure === 'rent' ? 0 : q.cost)), ...terms(q) };
@@ -305,8 +311,8 @@ const course = (c: GameState, domain: IndustryDomain, level?: number) => {
 function wipe(c: GameState) {
   const v = E.wipePreview(c), w = v.windUp;
   return {
-    ...pick(v, 'refusal', 'wait', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
-    /** Weeks there have to be from one wipe to the next. `wait` is how many are left of them. */ weeksBetweenWipes: num(K.wipeEveryTicks),
+    ...pick(v, 'refusal', 'wait', 'possibleTick', 'short', 'company', 'buildings', 'cash', 'investments', 'discarded', 'clearances', 'resets', 'history'), windUp: pick(w, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'outside', 'founderPart', 'grantBack', 'tax', 'payout'),
+    /** Weeks there have to be from one wipe to the next. `wait` is how many weeks are left until it is allowed, for this and for the full start; `possibleTick` is the tick then, and `short` what the start lacks now. */ weeksBetweenWipes: num(K.wipeEveryTicks),
     skills: pick(v.skills, 'workforce', 'footprint', 'vertical'), speed: pick(v.speed, 'workforce', 'footprint', 'vertical'), expertise: Object.entries(v.expertise).map(([domain, level]) => ({ domain, level: num(level) })),
     education: Object.entries(v.education).map(([domain, e]) => ({ domain, held: (e?.held ?? []).map(num), continuing: num(e?.continuing ?? 0) })), studying: !!v.study, start: pick(v.start, 'company', 'personal', 'welcome'), /** The part of that start which comes from the government. */ grant: num(v.grant), reserve: reserveView(v.reserve),
   };
@@ -345,9 +351,9 @@ const PREVIEW_LIST = {
   bondOrder: checked({ face: badCents, side }, published(bondOrder, 'id', 'face', 'side')),
   finishNow: published(finishNowView),
   sourceNow: published(sourceNow, ['credit?']),
-  reset: { ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter },
+  reset: endsCompany({ ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter }),
   course: checked({ domain: badChoice(Object.keys(E.INDUSTRY_NAMES)), level: badNumber }, staged(course, 'domain', 'level?')),
-  wipe: staged(wipe),
+  wipe: endsCompany({ ...staged(wipe), notAfter: ORDER_TYPES.wipeAccount.notAfter }),
 } satisfies Record<string, PreviewType>;
 export const PREVIEWS: Readonly<Record<string, PreviewType>> = PREVIEW_LIST;
 type List = typeof PREVIEW_LIST;
@@ -363,8 +369,11 @@ export function wrongArgs(type: PreviewType, c: GameState, args: Args): string |
   return null;
 }
 
-/** The answer to a preview. `c` is a copy: some of the engine's reading functions fill in settings that are missing. */
-export const runPreview = (type: PreviewType, c: GameState, args: Args): unknown => worded((type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args)));
+/** The answer to a preview. `c` is a copy: some of the engine's reading functions fill in settings that are missing. `published` is the same company without its waiting orders. */
+export const runPreview = (type: PreviewType, c: GameState, args: Args, published = c): unknown => {
+  const life = type.life && { life: lifeMark(published) }, said = worded((type.run as (c: GameState, ...args: unknown[]) => unknown)(c, ...argList(type, args)));
+  return life ? { ...(said as object), ...life } : said;
+};
 
 /** What any order would do to the money, for those that have no preview of their own. `c` is a copy, which is changed. */
 export function orderEffect(type: OrderType, c: GameState, args: Args) {

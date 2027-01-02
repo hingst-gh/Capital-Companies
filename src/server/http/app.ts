@@ -6,7 +6,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
 import { createAccount, founderOf, joinStateOf, markSeen, ownAccount, SEEN_EVERY_MS } from '../../db/accounts.ts';
 import type { Db } from '../../db/client.ts';
-import { cancelOrder, madeBefore, ordersOf, submitOrder, THREW, waitingRefusal } from '../../db/orders.ts';
+import { cancelOrder, GONE, lifeMark, madeBefore, ordersOf, submitOrder, THREW, waitingRefusal } from '../../db/orders.ts';
 import type { Order, Taken } from '../../db/orders.ts';
 import { migrationRefusal, shippedMigrations } from '../../db/migrate.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
@@ -463,11 +463,11 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       said = tryOn(from, (copy) => {
         copy.rng = 1; // the published world knows how the next roll comes out
         const wrong = 'on' in type ? wrongArgs(type, copy, args) : null;
-        return wrong ? { wrong } : { result: 'on' in type ? runPreview(type, copy, args) : orderEffect(type, copy, args) };
+        return wrong ? { wrong } : { result: 'on' in type ? runPreview(type, copy, args, mine.published) : orderEffect(type, copy, args) };
       });
     } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
     if ('wrong' in said) throw new ApiError('bad_arguments', said.wrong);
-    const no = await waitingRefusal(db, { worldId, founderId, companyId }, type);
+    const no = args.life !== undefined && args.life !== lifeMark(mine.published) ? GONE : await waitingRefusal(db, { worldId, founderId, companyId }, type);
     return c.json(no === null ? said : { result: { ...(said.result as object), refusal: no } });
   });
 

@@ -6,7 +6,7 @@ export type When = 'always' | 'listed' | 'never';
 /**
  * A private company's books and what it owns are hidden from other players: that is what staying private is for. What the world needs to know
  * of it, such as that a lane is open or that land is taken, shows without a name. Sums that only it is in would tell how much it has: `room.ts`
- * says when what can be made in a city, and the room of ports and airfields, are left out or rounded, and `shares.ts` does so for the market.
+ * says when what can be made in a city, what companies use, and the room of ports and airfields, are left out or rounded, and `shares.ts` does so for the market.
  *
  * What a player sees of a company that is not their own, besides its books (below). What is on no statement stays hidden: its stock of each
  * good, how many buildings it has, staff, how full they run, orders, waiting prices, limits, surveys and settings have no entry, as no view

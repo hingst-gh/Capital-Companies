@@ -2,7 +2,7 @@
 import { Fragment, useContext, useState } from 'react';
 import { buildingName, climateName, districtName, industryOf, isLab, isStore, optional, productName, productOf, researchable, rules, unitOf } from '../catalog.ts';
 import { area, count, money, one, pct, price, qty, usd } from '../format.ts';
-import { ListSearch, NothingFound, TypeRow, byType, highest, lowest, searched, useTypes } from '../../switching/parts.tsx';
+import { ListSearch, NothingFound, SpecializationNote, TypeRow, byType, highest, lowest, searched, useTypes } from '../../switching/parts.tsx';
 import { ProductPicker, optionGroups } from '../../research/parts.tsx';
 import { ROUGH_EITHER, ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
@@ -70,7 +70,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
   // The district and the lease carry over from city to city, unless the city has no such district. A plot stands in one city.
   const fits = picked && (picked.plot === null ? here?.districts.some((d) => d.id === picked.district) : plots.some((p) => p.use.id === picked.plot)), site = fits ? picked : usualSite(v, recipe, city), plot = plots.find((p) => p.use.id === site.plot);
   const args = { recipe, city, district: site.district, tenure: site.tenure, ...(plot ? { plotId: plot.use.id } : {}) } as { recipe: typeof v.me.facilities[number]['recipe']; city: number; district: Plot['district']; tenure: Tenure; plotId?: number };
-  const lab = isLab(recipe), [studied, study] = useState<string | null>(null), tree = useAsk(lab ? preview('productTree', {}) : null);
+  const lab = isLab(recipe), [studied, study] = useState<string | null>(null), tree = useAsk(preview('productTree', {}));
   const p = useFunded((credit) => preview('build', { ...args, ...(studied ? { researching: studied as typeof args.recipe } : {}), ...(credit ? { credit } : {}) }), (x) => ({ funds: x })), m = useMoney('build', args, p), x = p.figures, dim = x !== null && !p.current, cityName = here?.name ?? '';
   const shop = entry?.building.landUse === 'shop', rent = site.tenure === 'rent', likes = entry?.building.crop?.climates as string[] | undefined, R = rules()?.land;
   return (
@@ -78,6 +78,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
       order={{ name: 'build', args: { ...args, ...creditOf(p.pay) } }} done={(sent) => { const want = machine && equip === 'yes' ? machine.normal : 0; if (want > 0 || studied) acts?.equip?.({ order: sent.order.id, recipe, city, want, ...(studied ? { research: studied } : {}) }); done(); }}>
       <Items items={overLimit(x?.complexity)} dim={dim} />
       <p className="sub" data-help-page="window/build" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
+      <SpecializationNote product={recipe} makes={v.me.facilities.map((f) => f.recipe)} tree={tree.figures ?? []} />
       {lab && <><div className="grp">What it researches</div>
         <div style={{ margin: '8px 0' }}><ProductPicker groups={optionGroups(researchable(), v.me.facilities.map((f) => f.recipe), tree.figures ?? [], productName)} value={studied} pick={study} name={productName} quality={(id) => (v.me.research as Partial<PlayerView['me']['research']>)[id]?.quality ?? 0} none="Choose a product, now or later" /></div>
         <p className="sub" style={{ margin: '6px 0', fontSize: 12.5 }}>{studied ? 'It starts on this as soon as it is open. The product can be changed for free at any time.' : 'Without a product the lab stands idle once it is open. The product can be changed for free at any time.'}</p></>}

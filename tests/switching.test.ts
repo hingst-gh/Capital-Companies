@@ -1,12 +1,13 @@
 /** Changing what a standing building makes: inside its specialization, by paying for the tooling, or by closing for three weeks (src/engine/switching.ts). */
 import { describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
-import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf, withShared } from '../src/data/shells.ts';
+import { BUILDING_TYPE_IDS, buildingTypeName, buildingTypeOf, specializationOf, withShared, GROUP_PRODUCTS } from '../src/data/shells.ts';
 import { FEATURES, FEATURE_IDS, FEATURE_RULES, costShareOf } from '../src/data/features.ts';
 import { landUnits } from '../src/data/land.ts';
 import * as E from '../src/engine/index.ts';
+import { furtherStepLoad } from '../src/engine/company.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
 
 const rich = { personalCash: 60_000_000_00, injection: 40_000_000_00, spans: 1000 };
@@ -40,19 +41,30 @@ function freeze(x: unknown, seen = new Set<object>()): void {
 
 describe('building types and specializations', () => {
   it('gives every product a specialization and a type, and the same machines to all products of a type', () => {
-    for (const id of ALL_PRODUCT_IDS) { const spec = specializationOf(id); expect(spec.name, id).toBeTruthy(); expect(buildingTypeName(spec.type), id).toBeTruthy(); }
+    for (const id of ALL_PRODUCT_IDS) { const spec = specializationOf(id); expect(spec.name, id).toBeTruthy(); expect(buildingTypeName(buildingTypeOf(id)), id).toBeTruthy(); }
     for (const type of BUILDING_TYPE_IDS) {
       const made = ALL_PRODUCT_IDS.filter((id) => buildingTypeOf(id) === type);
       expect(made.length, type).toBeGreaterThan(0);
       expect(new Set(made.map((id) => `${RECIPES[id].maintenanceOemId} ${E.usesMachines(id)} ${E.usesComputers(id)}`)).size, type).toBe(1);
     }
   });
-  it('has a specialization for each product today, and the catalog shows each product once', () => {
-    expect(new Set(ALL_PRODUCT_IDS.map((id) => specializationOf(id).id)).size).toBe(ALL_PRODUCT_IDS.length);
+  it('puts every product in at most one group, and the catalog shows each product once', () => {
+    const grouped = Object.values(GROUP_PRODUCTS).flat();
+    expect(new Set(grouped).size).toBe(grouped.length);
+    for (const [id, products] of Object.entries(GROUP_PRODUCTS)) { expect(products.length, id).toBeGreaterThan(1); for (const p of products) expect(specializationOf(p).id, p).toBe(id); }
+    for (const id of ALL_PRODUCT_IDS) if (!grouped.includes(id)) expect(specializationOf(id)).toEqual({ id, name: RECIPES[id].name });
+    const names = new Map(ALL_PRODUCT_IDS.map((id) => [specializationOf(id).id, specializationOf(id).name]));
+    expect(new Set(names.values()).size).toBe(names.size);
     const tree = E.productTree();
     expect(tree.flatMap((t) => t.specializations.flatMap((x) => x.products.map((p) => p.product))).sort()).toEqual([...ALL_PRODUCT_IDS].sort());
     expect(new Set(tree.map((t) => t.name)).size).toBe(tree.length);
-    withShared({ F13: 'F12' }, () => expect(E.productTree().find((t) => t.type === 'foodPlant')!.specializations.find((x) => x.specialization === 'F12')!.products.map((p) => p.product)).toEqual(['F12', 'F13']));
+  });
+  it('shows a specialization that spans building types under each, with the products made there', () => {
+    const at = (type: string, id: string) => E.productTree().find((t) => t.type === type)!.specializations.find((x) => x.specialization === id)?.products.map((p) => p.product);
+    expect([at('ranch', 'animalProducts'), at('dairy', 'animalProducts'), at('extraction', 'animalProducts')]).toEqual([['F7'], ['F8'], ['F9']]);
+    expect(at('cropFarm', 'fieldCrops')).toEqual(['F1', 'F2', 'F3', 'F4', 'F5', 'F6']);
+    // A product can be moved by itself, or taken out to stand alone.
+    withShared({ M17: 'M18', F13: 'F13' }, () => { expect(specializationOf('M17').id).toBe('clothing'); expect(specializationOf('F13')).toEqual({ id: 'F13', name: RECIPES.F13.name }); expect(at('foodPlant', 'F13')).toEqual(['F13']); });
   });
 });
 
@@ -127,13 +139,13 @@ describe('inside a specialization', () => {
     expect(s.flows.M18!.produced).toBeGreaterThan(0);
     sound(s);
   }));
-  it('keeps the customers of a service', () => withShared({ F18: 'F19' }, () => {
+  it('keeps the customers of a service, as from a restaurant to a cafe', () => {
     const s = world(['F19'], 3), f = s.facilities[0]; s.lastLocal = { '0:F19': 1000 };
     const T = E.capacityOf(f, s.tick + 1);
     expect(E.switchProduct(s, f.id, 'F18')).toBeNull();
     expect(s.lastLocal!['0:F19']).toBeUndefined();
     expect(Math.abs((s.lastLocal!['0:F18'] ?? 0) - (1000 * E.capacityOf({ ...f, staffPct: 100, laborValue: 1 }, s.tick + 1)) / T)).toBeLessThan(40);
-  }));
+  });
 });
 
 describe('paying for the tooling', () => {
@@ -344,7 +356,7 @@ describe('size, machines and upgrades', () => {
 });
 
 describe('what goes with the old product', () => {
-  it('a service starts again with few customers, by either route, beside a full site too', () => {
+  it('a service starts again with few customers, by either route, beside a full site too', () => withShared({ F18: 'F18' }, () => {
     for (const route of ['pay', 'close'] as const) for (const beside of [false, true]) {
       const s = world(beside ? ['F19', 'F18'] : ['F19'], 30), f = s.facilities[0], had = s.lastLocal!['0:F18'] ?? 0;
       expect(f.lastUtil).toBeGreaterThan(0.5);
@@ -362,13 +374,13 @@ describe('what goes with the old product', () => {
       if (!beside) expect(made / cap).toBeLessThan(K.customStart * 1.3);
       expect(made).toBeLessThan(from * K.customGrowth + cap * K.customStart * 1.3);
     }
-  }, 60_000);
-  it('leaves the customers of the sites that stay', () => {
+  }), 60_000);
+  it('leaves the customers of the sites that stay', () => withShared({ F18: 'F18' }, () => {
     const s = world(['F19', 'F19']), f = s.facilities[0];
     s.lastLocal = { '0:F19': 1000, 'x:F19': 500 };
     expect(E.switchProduct(s, f.id, 'F18', 'close')).toBeNull();
     expect(s.lastLocal).toEqual({ '0:F19': 500, 'x:F19': 250 });
-  });
+  }));
   it('clears settings for the old supplies, but not while another building uses them', () => {
     const s = world(['F19', 'F19', 'C3', 'M17'], 3), [a, b, store, soap] = s.facilities;
     s.buyLimits = { 'F19:F13': { minQ: 20 }, 'M17:M8': { minQ: 30 } }; s.parByType = { M17: 3 };
@@ -392,7 +404,7 @@ describe('the load charge', () => {
   /** Total load and its part for running several things, pinned so a change to the weights is a deliberate one. */
   const BEFORE: [ProductId[], number, number][] = [
     [['F18'], 5.4, 0], [['F18', 'F18', 'M17'], 25.725, 8.4], [['M22', 'M10', 'F12', 'C3', 'F18'], 77.88, 39.6], [['F1', 'F10', 'F15', 'C3'], 66.15, 40.95],
-    [['M1', 'M4', 'M22', 'C5', 'M28', 'E3'], 118.58, 70.4], [['T13', 'K1', 'T11', 'R7', 'M10', 'M10', 'F2'], 126.6, 70.8],
+    [['M1', 'M4', 'M22', 'C5', 'M28', 'E3'], 118.58, 70.4], [['T13', 'K1', 'T11', 'R7', 'M10', 'M10', 'F2'], 120.6, 64.8] /* software and its data center share a specialization */,
   ];
   it('is what it was', () => {
     for (const [ids, total, vertical] of BEFORE) { const c = E.complexity(world(ids)); expect(c.total).toBeCloseTo(total, 9); expect(c.parts.vertical).toBeCloseTo(vertical, 9); }
@@ -402,27 +414,66 @@ describe('the load charge', () => {
     expect(E.switchProduct(s, s.facilities[0].id, 'M18', 'close')).toBeNull();
     expect(E.complexity(s).parts.vertical).toBe(was);
   });
-  it('has a setting for each further product, specialization and building type, which adds its count times its value', () => withShared({ F13: 'F12' }, () => {
-    // Six products, one of them twice: five specializations in three building types, in one industry. The food plants work at two
-    // production steps, so building types count four times.
-    const s = world(['F12', 'F13', 'F15', 'F12', 'F18', 'F19', 'F7']), was = E.complexity(s).parts.vertical, k = K as unknown as Record<string, number>;
-    for (const [name, count] of [['cuPerExtraProduct', 1], ['cuPerExtraSpecialization', 2], ['cuPerExtraBuildingType', 3]] as const) {
+  /** The charge before products were grouped, when every one was a specialization of its own. */
+  const ungrouped = (ids: ProductId[]): number => {
+    const made = [...new Set(ids)], types = new Set(made.map(buildingTypeOf)).size, lines = new Set(made.map((id) => buildingTypeOf(id) + RECIPES[id].tier)).size;
+    return K.cuPerExtraSpecialization * (made.length - types) + K.cuPerExtraBuildingType * (lines - 1) + furtherStepLoad(new Set(made.map((id) => RECIPES[id].tier)).size);
+  };
+  const S = K.cuPerExtraSpecialization, P = K.cuPerExtraProduct, B = K.cuPerExtraBuildingType;
+  /** What running several things adds, with the spread across industries taken out. */
+  const range = (ids: ProductId[]): number => E.complexity(world(ids)).parts.vertical / (1 + K.cuSectorPenalty * (new Set(ids.map((id) => RECIPES[id].domain)).size - 1));
+  it('is the old charge where no two products share a specialization, and never above it', () => {
+    const makes = ALL_PRODUCT_IDS.filter((id) => !isLab(id) && !E.isExtraction(id));
+    let at = 7; const next = (n: number): number => (at = (at * 48271) % 2147483647) % n;
+    for (let n = 0; n < 60; n++) {
+      const ids = Array.from({ length: 2 + next(6) }, () => makes[next(makes.length)]), alone = Object.fromEntries(ids.map((id) => [id, id]));
+      withShared(alone, () => expect(range(ids), ids.join()).toBeCloseTo(ungrouped(ids), 9));
+      expect(range(ids), ids.join()).toBeLessThanOrEqual(ungrouped(ids) + 1e-9);
+      if (new Set(ids.map((id) => specializationOf(id).id)).size === new Set(ids).size) expect(range(ids), ids.join()).toBeCloseTo(ungrouped(ids), 9);
+    }
+  });
+  it('makes a second product of a specialization lighter, and a type of building that shares one weigh like a specialization', () => {
+    expect(range(['F11', 'F12'])).toBeCloseTo(P, 9); // side by side in a food plant
+    expect(range(['F11', 'F12', 'F13'])).toBeCloseTo(2 * P, 9);
+    expect(range(['F7', 'F8'])).toBeCloseTo(S, 9); // a ranch and a dairy farm
+    expect(range(['F7', 'M16'])).toBeCloseTo(B, 9); // nothing in common
+    expect(range(['M17', 'M21'])).toBeCloseTo(S, 9); // one factory type, two trades
+    // A tire plant beside a motor works shares the trade; a steel mill then shares the process plants.
+    expect(range(['M15', 'M7', 'M4'])).toBeCloseTo(2 * S, 9);
+    // Furniture is finished goods, a second production step for the factories. Office supplies then close a circle, and add only a product.
+    expect(range(['M15', 'M7', 'M21'])).toBeCloseTo(2 * S + B, 9);
+    expect(range(['M15', 'M7', 'M21', 'M14'])).toBeCloseTo(2 * S + B + P, 9);
+  });
+  it('charges a product and its own ingredient inside one specialization as if they were two', () => {
+    // Software for a media studio counts too, though other buildings use it to run the office (Drenin's ruling names the cloud group).
+    for (const ids of [['T13', 'C2'], ['T3', 'T4'], ['T3', 'T4', 'T5'], ['F10', 'F15'], ['F11', 'F14'], ['F11', 'F14', 'F16'], ['M8', 'M9'], ['R3', 'R5'], ['R11', 'K4']] as ProductId[][]) expect(range(ids), ids.join()).toBeCloseTo(ungrouped(ids), 9);
+    // Two ingredients of one product are one step, so the second of them weighs like any further product.
+    expect(E.ownChainSteps(['F10', 'F11', 'F15'])).toBe(1);
+    expect(range(['F10', 'F11', 'F15'])).toBeCloseTo(ungrouped(['F10', 'F15']) + P, 9);
+    // Wafers and displays without the chips between them are no chain. Across building types the second product already weighs like a specialization.
+    expect(E.ownChainSteps(['T3', 'T5'])).toBe(0);
+    expect(E.ownChainSteps(['E4', 'M8'])).toBe(0);
+  });
+  it('has a setting for each further product, specialization and building type, which adds its count times its value', () => {
+    // Seven products: the food plants work at two production steps and make one of their own ingredients, and the farm is a type of its own.
+    const s = world(['F12', 'F13', 'F15', 'F12', 'F18', 'F19', 'F7', 'E6']), was = E.complexity(s).parts.vertical, k = K as unknown as Record<string, number>, sector = 1 + K.cuSectorPenalty;
+    for (const [name, count] of [['cuPerExtraProduct', 2], ['cuPerExtraSpecialization', 2], ['cuPerExtraBuildingType', 3]] as const) {
       const set = k[name];
       k[name] = set + 7;
-      try { expect(E.complexity(s).parts.vertical - was, name).toBeCloseTo(7 * count, 9); } finally { k[name] = set; }
+      try { expect((E.complexity(s).parts.vertical - was) / sector, name).toBeCloseTo(7 * count, 9); } finally { k[name] = set; }
     }
     expect(E.complexity(s).parts.vertical).toBe(was);
-  }));
+  });
 });
 
 describe('a dedicated line', () => {
   const line = (f: Facility) => f.features!.find((x) => x.id === 'dedicatedLine');
   it('fits buildings that could change to another specialization, and no others', () => {
     const fits = (id: ProductId): boolean => E.featureFits(id, 'dedicatedLine');
-    for (const id of ['M22', 'M10', 'F12', 'M15', 'F18', 'T13', 'C5', 'F1'] as const) expect(fits(id), id).toBe(true);
+    for (const id of ['M22', 'M10', 'M15', 'F18', 'T13', 'C5'] as const) expect(fits(id), id).toBe(true);
     // One specialization in the type, or a site that lives off what lies under it.
-    for (const id of ['F7', 'F8', 'E3', 'E4', 'T11', 'K3', 'M1', 'E1', 'F9'] as const) expect(fits(id), id).toBe(false);
-    withShared({ C7: 'M29' }, () => expect(fits('M29')).toBe(false));
+    for (const id of ['F1', 'F12', 'R7', 'F7', 'F8', 'E3', 'E4', 'T11', 'K3', 'M1', 'E1', 'F9'] as const) expect(fits(id), id).toBe(false);
+    withShared({ C7: 'M29' }, () => expect(fits('M29')).toBe(false)); withShared({ F13: 'F13' }, () => expect(fits('F12')).toBe(true));
     const s = world(['E3']);
     expect(E.addFeature(s, s.facilities[0].id, 'dedicatedLine')).toMatch(/cannot use/);
   });
@@ -521,6 +572,14 @@ describe('a dedicated line', () => {
     E.advance(s, 1);
     sound(s);
   }));
+  it('stays in a building type that has come to hold one specialization, through a free change', () => {
+    const s = world(['F12'], 4), f = s.facilities[0];
+    withShared({ F13: 'F13' }, () => expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull());
+    expect(going(s, f, 'F11').lost.features).toEqual([]);
+    const v = line(f)!.v; expect(E.switchProduct(s, f.id, 'F11')).toBeNull(); expect(line(f)!.v).toBe(v);
+    E.advance(s, FEATURE_RULES.buildTicks); expect(E.featureLive(f, 'dedicatedLine')).toBe(true);
+    expect(E.removeFeature(s, f.id, 'dedicatedLine')).toBeNull(); sound(s);
+  });
   it('cannot go in while the building is closed for retooling', () => {
     const s = world(['M17'], 4), f = s.facilities[0];
     expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();

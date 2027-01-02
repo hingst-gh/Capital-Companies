@@ -394,8 +394,10 @@ describe('a save from when labs made something to sell', () => {
       const now = all(s)[i], cost = c.wip?.T14?.cost ?? 0, theirs = c.facilities.filter((f) => f.recipe === 'T14');
       bought += cost;
       const got = c.ai ? theirs.reduce((a, f) => a + Math.round((f.book - f.accumDep) * K.aiShrinkRecovery), 0) : 0; sold += got;
-      expect(now.ledger.cash - c.ledger.cash).toBe(cost + got);
-      expect(c.ledger.inventory - now.ledger.inventory).toBe(cost);
+      // Makers of tires also get rubber plants with stock and cash, all of it paid in by their owners (tests/rubber.test.ts).
+      const rubber = now.inv.M33?.cost ?? 0, given = rubber ? c.ledger.paidIn - now.ledger.paidIn - rubber - now.facilities.filter((f) => f.recipe === 'M33').reduce((a, f) => a + f.book, 0) : 0;
+      expect(now.ledger.cash - c.ledger.cash).toBe(cost + got + given);
+      expect(c.ledger.inventory - now.ledger.inventory).toBe(cost - rubber);
       if (!c.ai) { expect({ ...now.ledger, cash: 0, inventory: 0 }).toEqual({ ...c.ledger, execPay: 0, hiring: 0, severance: 0, cash: 0, inventory: 0 }); expect(now.facilities.length).toBe(c.facilities.length); } else expect(now.facilities.some((f) => isLab(f.recipe))).toBe(false);
       for (const book of [now.wip, now.inv, now.policy, now.flows, now.lastLocal, now.salesLog]) expect(Object.keys(book ?? {}).filter((k) => /(^|:)T14$/.test(k))).toEqual([]);
       E.assertBalanced(now.ledger); expect(now.ledger.cash).toBe(now.cf.operating + now.cf.investing + now.cf.financing);

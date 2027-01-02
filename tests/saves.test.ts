@@ -21,7 +21,7 @@ function sound(s: GameState): void {
 
 describe('numbered saves', () => {
   it('has saves from before the number', () => {
-    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz', 'v12-late.json.gz', 'v13-stores.json.gz', 'v14-late.json.gz', 'v15-late.json.gz', 'v16-restart.json.gz', 'v17-late.json.gz', 'v18-labs.json.gz', 'v19-research.json.gz', 'v20-aging.json.gz', 'v21-late.json.gz']);
+    expect(FILES).toEqual(['v0-before-land.json.gz', 'v0-fresh.json.gz', 'v0-week-60.json.gz', 'v2-surveys.json.gz', 'v2-week-121.json.gz', 'v3-late.json.gz', 'v4-week-123.json.gz', 'v5-late.json.gz', 'v6-late.json.gz', 'v7-late.json.gz', 'v8-late.json.gz', 'v9-late.json.gz', 'v10-stores.json.gz', 'v11-late.json.gz', 'v12-late.json.gz', 'v13-stores.json.gz', 'v14-late.json.gz', 'v15-late.json.gz', 'v16-restart.json.gz', 'v17-late.json.gz', 'v18-labs.json.gz', 'v19-research.json.gz', 'v20-aging.json.gz', 'v21-late.json.gz', 'v22-tires.json.gz']);
     for (const file of FILES) expect(read(file).schema).toBe(file.startsWith('v0') ? undefined : Number(/^v(\d+)/.exec(file)![1]));
     const old = read('v0-before-land.json.gz');
     expect(old.rivals).toBeUndefined();

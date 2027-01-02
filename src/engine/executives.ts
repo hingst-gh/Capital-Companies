@@ -57,6 +57,8 @@ export const searchCostOf = (s: GameState): number => less(s, 'COO', 'searchCost
 export const freightPartOf = (s: GameState): number => less(s, 'CPO', 'freight');
 /** How much faster than others a new service site of this company finds customers: 0 for a clerk. */
 export const fasterCustom = (s: GameState): number => execEffect(s, 'CMO', 'customerGrowth');
+/** How much faster than others the places of this company that sell to households gain prestige: 0 for a clerk. It never lifts the most they can reach, nor softens the drop to a lower standard. */
+export const fasterPrestige = (s: GameState): number => execEffect(s, 'CMO', 'storePrestige');
 /** The credit line's interest above the base rate for this company at a grade, its own unless another is asked about. */
 export const creditSpread = (s: GameState, grade: Grade | undefined = s.credit?.grade): number => revolverSpread(grade) * less(s, 'CFO', 'borrowSpread');
 /** What investors take off the yearly interest they ask for a new bond of this company, in basis points, because of who keeps its books. */

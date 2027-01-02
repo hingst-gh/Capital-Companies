@@ -14,6 +14,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { capacityOf, featureLive, makerQuality } from './company.ts';
+import { fasterPrestige } from './executives.ts';
 import { companiesOf } from './realm.ts';
 import type { World } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
@@ -36,12 +37,12 @@ export interface StorePrestige {
 }
 
 /**
- * Two factors that are 1 for everybody until later work switches them on. `focus` lowers the ceiling of a company that spreads over many
- * product groups. `pace` is how much faster a marketing chief builds prestige: it goes on the climb alone, never on the fall to a lower standard.
+ * `focus` lowers the ceiling of a company that spreads over many product groups, and is 1 for everybody until later work switches it on.
+ * `pace` is how much faster a marketing chief builds prestige: it goes on the climb alone, never on the fall to a lower standard.
  */
 export const PRESTIGE_HOOKS = {
   focus: (_c: GameState, _f: Facility | undefined): number => 1,
-  pace: (_c: GameState): number => 1,
+  pace: (c: GameState): number => 1 + fasterPrestige(c),
 };
 /** The most prestige a standard allows. */
 export const ceilingOf = (c: GameState, f: Facility | undefined, std: number): number => Math.min(100, Math.max(0, std * PRESTIGE_HOOKS.focus(c, f)));

@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 
 export type Role = 'COO' | 'CHRO' | 'CPO' | 'CMO' | 'CFO' | 'CTO';
-export type EffectId = 'machineWear' | 'soilWear' | 'searchCost' | 'crewSkill' | 'freight' | 'advertising' | 'customerGrowth' | 'borrowSpread' | 'buyback' | 'shareDiscount' | 'buyoutPremium' | 'labResearch' | 'labCoverage';
+export type EffectId = 'machineWear' | 'soilWear' | 'searchCost' | 'crewSkill' | 'freight' | 'advertising' | 'customerGrowth' | 'storePrestige' | 'borrowSpread' | 'buyback' | 'shareDiscount' | 'buyoutPremium' | 'labResearch' | 'labCoverage';
 type Span = 'workforce' | 'footprint' | 'vertical';
 export interface Seat {
   role: Role; title: string; level: number; pay: number; nextPay: number; lessPay: number; fee: number; severance: number; wait: number;
@@ -27,6 +27,7 @@ export const EFFECT: Record<EffectId, { text: string; sign: 1 | -1; note?: strin
   machineWear: { text: 'Wear of machines', sign: -1 }, soilWear: { text: 'Wear of farm soil', sign: -1 }, searchCost: { text: 'Cost of looking for deposits', sign: -1, note: 'not how much is found' },
   crewSkill: { text: 'Work that crews get done', sign: 1 }, freight: { text: 'Freight on what you buy and move', sign: -1, note: 'not which offer is picked' },
   advertising: { text: 'Effect of marketing money', sign: 1 }, customerGrowth: { text: 'Pace of new customers at services', sign: 1, note: 'until a place is full' },
+  storePrestige: { text: 'Pace of gaining prestige', sign: 1, note: 'not how high it can go' },
   borrowSpread: { text: 'Interest above the base rate', sign: -1 }, buyback: { text: 'Pull of a buyback premium', sign: 1 }, shareDiscount: { text: 'Discount on new shares', sign: -1 },
   buyoutPremium: { text: 'Premium paid in a takeover', sign: -1, note: 'less if their CFO is better' }, labResearch: { text: 'Research of your labs', sign: 1 }, labCoverage: { text: 'Output your licenses cover', sign: 1 },
 };
@@ -39,6 +40,7 @@ export const WORDS = {
   reset: 'Lost for good when the company is closed or taken over.',
 } as const;
 export const levelText = (level: number): string => (level === 0 ? 'clerk' : `level ${level}`);
+const one = (x: number): string => x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const weeks = (n: number): string => `${n} week${n === 1 ? '' : 's'}`;
 
 // --- the six seats --------------------------------------------------------------------------
@@ -81,10 +83,23 @@ export function SeatTable({ seat: r, up, show }: { seat: Seat; up: boolean; show
     </table></div>
   );
 }
+/** What the cap gains or loses, and what a week brings of that for sure: the overhead saved less the pay added. Null for a seat that leaves the cap as it is. */
+export function roomOf(p: Plan): { change: number; net: number | null } | null {
+  const change = p.capAfter - p.capBefore;
+  return Math.abs(change) < 0.05 ? null : { change, net: p.adminBefore === null || p.adminAfter === null ? null : p.adminBefore - p.adminAfter - (p.payAfter - p.payBefore) };
+}
+/** Whether the company uses the room it has. Facts alone: what more room would earn depends on what the player builds, so nothing is said about it. */
+export function roomText(p: Plan, up: boolean, show: Show): string | null {
+  const room = roomOf(p), free = p.capBefore - p.load;
+  if (!room) return null;
+  const has = free < 0 ? `The company is ${one(-free)} over its cap now.` : `The company uses ${p.capBefore > 0 ? show.pct(p.load / p.capBefore, 0) : '–'} of its cap now: ${one(free)} is free.`;
+  if (!up) return `${has}${p.load > p.capAfter ? ` One level less leaves it ${one(p.load - p.capAfter)} over.` : ''}`;
+  return room.net !== null && room.net < 0 ? `${has} This level costs ${show.usd(-room.net)} a week more in pay than it saves in overhead. The room is worth that only if the company grows into it.` : has;
+}
 /** What the company looks like before and after. `line` draws one row in the way of the app. */
 export function PlanLines({ plan: p, up, show, line }: { plan: Plan; up: boolean; show: Show; line: (label: string, value: ReactNode, tone?: string) => ReactNode }) {
-  const to = (a: string, b: string): string => (a === b ? a : `${a} → ${b}`), one = (x: number): string => x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), part = (cap: number): string => (cap > 0 ? show.pct(p.load / cap) : '–');
-  const less = (p.adminAfter ?? 0) < (p.adminBefore ?? 0) ? 'good' : (p.adminAfter ?? 0) > (p.adminBefore ?? 0) ? 'bad' : undefined;
+  const to = (a: string, b: string): string => (a === b ? a : `${a} → ${b}`), part = (cap: number): string => (cap > 0 ? show.pct(p.load / cap) : '–');
+  const gap = roomOf(p), plus = (x: number, text: string): string => `${x < 0 ? '−' : '+'}${text}`, less = (p.adminAfter ?? 0) < (p.adminBefore ?? 0) ? 'good' : (p.adminAfter ?? 0) > (p.adminBefore ?? 0) ? 'bad' : undefined, room = roomText(p, up, show);
   return (
     <div className="team-plan">
       {line(up ? 'Recruiting fee' : 'Severance', show.usd(p.cost))}
@@ -93,6 +108,9 @@ export function PlanLines({ plan: p, up, show, line }: { plan: Plan; up: boolean
       {line('Complexity cap', to(one(p.capBefore), one(p.capAfter)), p.capAfter > p.capBefore ? 'good' : p.capAfter < p.capBefore ? 'bad' : undefined)}
       {line('Load, of the cap', to(part(p.capBefore), part(p.capAfter)), p.load > p.capAfter ? 'bad' : undefined)}
       {p.adminBefore !== null && p.adminAfter !== null && line('Overhead a week', to(show.usd(p.adminBefore), show.usd(p.adminAfter)), less)}
+      {gap && line(up ? 'Room it adds' : 'Room it takes', plus(gap.change, one(Math.abs(gap.change))))}
+      {gap && gap.net !== null && line(up ? 'Overhead saved less pay added, a week' : 'Pay saved less overhead added, a week', plus(gap.net, show.usd(Math.abs(gap.net))), gap.net < 0 ? 'bad' : 'good')}
+      {room && <p className="sub room" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{room}</p>}
     </div>
   );
 }

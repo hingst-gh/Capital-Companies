@@ -579,8 +579,8 @@ export const OTHER: HelpPage[] = [
       what: 'All that the seat makes better: now, and with the level you look at. Each level adds a little less than the one before.',
       why: 'There is nothing to tap. Where your freight costs less, buying still picks the same offers as it would without the cut.' },
     { id: 'plan', title: 'What it does to the company', at: ['.team-plan'],
-      what: 'Your cash, the pay of all executives, the complexity cap and the overhead, before and after.',
-      why: 'There is nothing to tap. The pay follows the wages of the company, so it grows as the company does.' },
+      what: 'Your cash, the pay of all executives, the complexity cap and the overhead, before and after. Where the cap changes, you also see the room that comes with the level, what a week saves in overhead less the added pay, and how much of your cap you use now.',
+      why: 'There is nothing to tap. Look at the free room before you raise: room that you do not use costs you the fee and the pay and brings in nothing. The weekly figure does not count the fee, nor what the executive improves elsewhere.' },
   ] }),
   page('window/stock-target', 'A STOCK TARGET', 'How much your stores or cafés hold of one good, and what that risks.', { window: ['Stock target ·'], steps: [ // both
     { id: 'min', title: 'Buy when below', at: ['.set:has(input[aria-label="Buy when below"])'],

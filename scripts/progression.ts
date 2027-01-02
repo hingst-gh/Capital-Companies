@@ -4,7 +4,7 @@
  *   policy: never (default), hold (reset after a real week at the cap), or a number of ticks between resets
  *   span:   the founder's starting level in every management span (10 is a new founder); cash is the restart allowance
  * Environment: TARGET (share of the cap to run at, for example 0.7 or 1.25), LOAD (three-tier load set, for example 8,3,0.75), WAIT (ticks the realm runs before the founder joins), CASH (dollars) overrides the starting money, STORES=0 bars stores, PAD=0 never takes on extra crew to
- * hold the cap, SPREAD (most buildings of one product, so that the founder does not flood one market), EXECS (seats to raise, for example COO,CHRO,CPO) with EXECPART (raise one when its fee is at most this part of the cash, 0.1) and EXECWHEN=cap (only while the load is near the cap, and only the one whose span carries most of it) and EXECKEEP (dollars that stay in cash after the fee, to build into the new room), EXECSET (JSON laid over the executives' numbers, to try others), SEED picks the realm. One real month is 120 ticks (2.5 game years).
+ * hold the cap, SPREAD (most buildings of one product, so that the founder does not flood one market), EXECS (seats to raise, for example COO,CHRO,CPO) with EXECPART (raise one when its fee is at most this part of the cash, 0.1) and EXECWHEN=cap (only while the load is near the cap, and only the one whose span carries most of it) and EXECKEEP (dollars that stay in cash after the fee, to build into the new room), EXECMAX (no seat goes higher), EXECSET (JSON laid over the executives' numbers, to try others), SEED picks the realm. One real month is 120 ticks (2.5 game years).
  */
 import { K } from '../src/data/constants.ts';
 import { isStore } from '../src/data/retail.ts';
@@ -34,7 +34,8 @@ const plain = env.PAD === '0' ? inner : rideCap(inner, false);
 // TARGET: the share of the cap the founder aims to run at (1 is the edge; 0.7 coasts, 1.25 runs well over it).
 const target = Number(env.TARGET ?? 1);
 const bot = (x: typeof s) => { const cap = K.cuCap; K.cuCap = cap * target; try { plain(x); } finally { K.cuCap = cap; } };
-const seats = (env.EXECS ?? '').split(',').filter(Boolean) as ExecRole[], execPart = Number(env.EXECPART ?? 0.1), execKeep = Number(env.EXECKEEP ?? 0) * 100;
+const seats = (env.EXECS ?? '').split(',').filter(Boolean) as ExecRole[], execPart = Number(env.EXECPART ?? 0.1), execKeep = Number(env.EXECKEEP ?? 0) * 100, execMax = Number(env.EXECMAX ?? 99);
+let fees = 0, pay = 0;
 /** Who may be raised now. A careful founder raises a chief only when the company has run out of room, and the one that gives the most. */
 const wanted = (x: typeof s): readonly ExecRole[] => {
   if (env.EXECWHEN !== 'cap') return seats;
@@ -52,7 +53,11 @@ if (wait) console.log(`joined a realm ${wait} ticks old with net worth ${usd(fou
 for (let t = 1; t <= T; t++) {
   bot(s);
   for (const f of s.facilities) if (f.machines) f.machineWant = Math.max(f.machineWant ?? 0, normalMachines(f.recipe, f.level));
-  for (const role of wanted(s)) if (hiringFee(execLevel(s, role) + 1) <= Math.min(execPart * s.ledger.cash, s.ledger.cash - execKeep)) setExecLevel(s, role, execLevel(s, role) + 1);
+  for (const role of wanted(s)) {
+    const fee = hiringFee(execLevel(s, role) + 1);
+    if (execLevel(s, role) < execMax && fee <= Math.min(execPart * s.ledger.cash, s.ledger.cash - execKeep) && !setExecLevel(s, role, execLevel(s, role) + 1)) fees += fee;
+  }
+  pay += execPayroll(s);
   const n = founderOf(s).resets.length;
   advanceTick(s);
   const fo = founderOf(s);
@@ -68,6 +73,7 @@ for (let t = 1; t <= T; t++) {
   }
   if (!quiet && t % 60 === 0) log.push(`  ${mo(t)}: net worth ${usd(founderNetWorth(s))}, cash ${usd(s.ledger.cash)}, load ${(c.ratio * 100).toFixed(0)}% of cap ${c.cap.toFixed(1)}${seats.length ? ` (${(c.ownRatio * 100).toFixed(0)}% of own ${c.ownCap.toFixed(1)}), levels ${seats.map((r) => execLevel(s, r)).join('/')} at ${usd(execPayroll(s) * 48)} a year` : ''}, skills ${(baseCap(fo.skills) / cap0 * 100).toFixed(1)}%, ${s.facilities.map((f) => `${f.recipe}L${f.level}`).join(' ')}`);
 }
-const fo = founderOf(s);
+const fo = founderOf(s), last = complexity(s), close = resetPreview(s);
 console.log(`span ${span} cash ${usd(cash)} policy ${every}${every === 'hold' ? hold : ''} stores ${stores}: skills ${(baseCap(fo.skills) / cap0 * 100).toFixed(1)}% of start, speed x${((fo.speed.workforce + fo.speed.footprint + fo.speed.vertical) / 3).toFixed(3)}, resets ${fo.resets.length} (forced ${fails}), net worth ${usd(founderNetWorth(s))}`);
+console.log(`at the end: own cap ${last.ownCap.toFixed(1)}, with executives ${last.cap.toFixed(1)}, kept after closing today ${usd(s.personal.cash + close.payout)} (exit tax ${usd(close.tax)})${seats.length ? `, levels ${seats.map((r) => execLevel(s, r)).join('/')}, fees ${usd(fees)}, pay ${usd(pay)}` : ''}`);
 console.log(log.join('\n'));

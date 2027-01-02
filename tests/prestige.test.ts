@@ -8,6 +8,7 @@ import type { ProductId } from '../src/data/recipes.ts';
 import { careOf, isStore, merchOf, prestigeDraw, priceCurveOf, priceRoom, willingAt } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
+import { seat } from './executives.fixture.ts';
 
 const P = K.prestige, STORE: ProductId = 'C5', GOODS = merchOf(STORE), BAD = GOODS[0];
 const ok = (x: string | null): void => expect(x).toBeNull();
@@ -81,12 +82,23 @@ describe('store prestige', () => {
     const s = stocked(70, 60); ok(E.configure(s, at(s, STORE).id, { paused: true })); week(s);
     expect(at(s, STORE).prestige!.now).toBeCloseTo(60 * (1 - P.fade), 3); week(s); expect(at(s, STORE).prestige!.now).toBeCloseTo(60 * (1 - P.fade) ** 2, 3);
   });
-  it('has a focus factor and a marketing pace that change nothing yet; the pace is for the climb alone', () => {
+  it('has a focus factor that changes nothing yet, and a marketing pace that is 1 for a clerk and for the climb alone', () => {
     const focus = vi.spyOn(E.PRESTIGE_HOOKS, 'focus'), pace = vi.spyOn(E.PRESTIGE_HOOKS, 'pace'), s = stocked(70); week(s);
     for (const hook of [focus, pace]) { expect(hook).toHaveBeenCalled(); expect(new Set(hook.mock.results.map((r) => r.value))).toEqual(new Set([1])); }
     focus.mockReturnValue(0.5); pace.mockReturnValue(2);
     const up = stocked(70, 10); week(up); expect(at(up, STORE).prestige!.now).toBeCloseTo(10 + 25 * P.rise * 2, 3);
     const down = stocked(70, 90); week(down); expect(at(down, STORE).prestige!.now).toBe(35);
+  });
+  it('climbs faster with a marketing chief, and neither goes higher nor falls more softly', () => {
+    const faster = 1 + E.effectAt('CMO', 'storePrestige', 5), led = (quality: number, prestige: number): GameState => { const s = stocked(quality, prestige); seat(s, 'CMO', 5); return s; };
+    expect(faster).toBeGreaterThan(1.2);
+    const up = led(70, 10); expect(E.prestigeAfter(up, 70, 1, 10)).toBeCloseTo(10 + 60 * P.rise * faster, 6); week(up); expect(at(up, STORE).prestige!.now).toBeCloseTo(10 + 60 * P.rise * faster, 3);
+    const top = led(70, 69.9999); week(top); expect(at(top, STORE).prestige!.now).toBeLessThanOrEqual(70);
+    const full = [stocked(70, 70), led(70, 70)]; for (const s of full) { week(s); expect(at(s, STORE).prestige!.now).toBe(70); }
+    const down = led(40, 90); week(down); expect(at(down, STORE).prestige!.now).toBe(40);
+    const shut = led(70, 60); ok(E.configure(shut, at(shut, STORE).id, { paused: true })); week(shut); expect(at(shut, STORE).prestige!.now).toBeCloseTo(60 * (1 - P.fade), 3);
+    // A raise helps from the week after: until then the pace is that of a clerk.
+    const fresh = stocked(70, 10); ok(E.setExecLevel(fresh, 'CMO', 1)); expect(E.PRESTIGE_HOOKS.pace(fresh)).toBe(1); week(fresh); expect(E.PRESTIGE_HOOKS.pace(fresh)).toBeGreaterThan(1);
   });
   it('keeps a short history for players and none for the computer, whose stores follow the same rules', () => {
     const s = world([STORE], { idle: false }); E.advance(s, P.historyWeeks + 6); E.assertSound(s);

@@ -88,6 +88,8 @@ const ORDERS = {
   sellListedNow: { ...queued(E.sellListedNow, 'listing'), refers: { listing: 'listing' } },
   // Buying and selling goods
   setCityAskOffset: setting(['product', 'city'], queued(E.setCityAskOffset, 'product', 'city', 'offset')),
+  setRoyalty: setting(['product'], queued(E.setRoyalty, 'product', 'cents')),
+  setLicenceLimits: setting(['product'], queued(E.setLicenceLimits, 'product', ['maxRoyalty?', 'minQuality?'])),
   setAskPrice: setting(['product'], queued(E.setAskPrice, 'product', 'price')),
   setAskOffset: setting(['product'], queued(E.setAskOffset, 'product', 'offset')),
   setParWeeks: setting(['recipe'], queued(E.setParWeeks, 'recipe', 'weeks')),

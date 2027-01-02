@@ -20,7 +20,7 @@ import type { Args } from '../src/server/orders/registry.ts';
 import type { PreviewName, PreviewResults } from '../src/shared/api.ts';
 import { companyStatements, companyView, PAST, pastStatements, playerView, publicView } from '../src/server/views/index.ts';
 import { byName, pair, week } from './freezeWorld.ts';
-import { at, fresh, KINDS, QUIET } from './orderCases.ts';
+import { at, fresh, KINDS, labAtWork, QUIET } from './orderCases.ts';
 
 const small = (): GameState => fresh({ args: () => [] });
 const own = (s: GameState, staged?: GameState) => playerView(s, staged).me;
@@ -144,8 +144,10 @@ describe('the steps of the settings', () => {
     ];
     for (const [key, field, press] of buttons) { const n = (r[key] as Record<string, unknown>)[field] as number; expect(app.includes(press(n)), `${key}: ${press(n)}`).toBe(true); }
     expect(readFileSync('src/app/Funding.tsx', 'utf8')).toContain(`label="At most" note={\`\${usd(v.drawn)} of it is used\`} value={n} set={setN} step={Math.max(${r.autoCredit.step / 100}, niceStep(n))}`);
+    expect(readFileSync('src/app/Research.tsx', 'utf8')).toContain(`Math.round(RECIPES[id].referenceUnitPriceCents * ${r.royalty.stepShare})`);
+    expect(readFileSync('src/app/Research.tsx', 'utf8')).toContain(`(least ?? 0) + ${r.researchQuality.step})`);
     // The step of a stock target goes by the good: both screens take it from `stepFor` in `src/stock/parts.tsx`.
-    expect(Object.keys(r).filter((k) => k !== 'autoCredit' && k !== 'stockTarget' && !buttons.some(([key]) => key === k))).toEqual([]);
+    expect(Object.keys(r).filter((k) => k !== 'autoCredit' && k !== 'royalty' && k !== 'researchQuality' && k !== 'stockTarget' && !buttons.some(([key]) => key === k))).toEqual([]);
   });
 });
 
@@ -221,6 +223,24 @@ describe('the page of a building', () => {
     expect(view().lab).toEqual({ product: 'M17', perWeek: E.researchOf(c, 'T14', E.capacityOf(f, c.tick + 1), 'M17') });
     expect(view().lab!.perWeek).toBeGreaterThan(0);
     expect(own(c).facilities.filter((x) => x.recipe !== 'T14').every((x) => x.lab === null)).toBe(true);
+  });
+  it('has the licences we offer and those we could use, with all that our own side of them tells and nothing of the others', () => {
+    const c = fresh({ args: () => [], prepare: labAtWork }), [x] = c.rivals!.filter((r) => r.founder), view = () => own(c).licences;
+    c.research = { M17: 0.4 }; E.resettleResearch(E.worldOf(c)); c.research = { M17: 0.4 };
+    const most = E.mostRoyalty('M17');
+    expect(view().offered).toEqual({ M17: { royalty: null, most, coverage: E.coverageOf(c, 'M17'), ready: true, lastWeek: null, total: { units: 0, income: 0 } } });
+    expect(Object.keys(view().taken).sort()).toEqual([...new Set(c.facilities.map((f) => f.recipe).filter(E.canResearch))].sort());
+    expect(view().taken.M17).toEqual({ maxRoyalty: null, minQuality: null, most, quality: 40, made: null, units: 0, paid: 0, from: [], offers: [] });
+    E.policyOf(c, 'M17').royalty = 300; expect(E.setLicenceLimits(c, 'M17', { maxRoyalty: 900, minQuality: 30 })).toBeNull();
+    c.royalties = { M17: { units: 9000, income: 2700, week: { tick: c.tick, cover: 5000, used: 4000, units: 2000, income: 600 } } };
+    expect(view().offered.M17).toMatchObject({ royalty: 300, lastWeek: { coverage: 5000, used: 4000, units: 2000, income: 600 }, total: { units: 9000, income: 2700 } });
+    c.royalties.M17!.week!.tick--; expect(view().offered.M17.lastWeek).toBeNull();
+    const plain = own(c).facilities.find((f) => f.recipe === 'M17')!.ground!.unitCost!;
+    c.licences = { M17: { tick: c.tick, made: 4000, quality: 55, used: [{ from: x ? E.keyOf(x) : 'c99', units: 1000, quality: 100, royalty: 800, paid: 800 }] } };
+    expect(view().taken.M17).toEqual({ maxRoyalty: 900, minQuality: 30, most, quality: 55, made: 4000, units: 1000, paid: 800, offers: [], from: [{ company: x ? { id: E.keyOf(x), name: E.nameOf(x) } : null, quality: 100, royalty: 800, units: 1000, paid: 800 }] });
+    // What it cost is spread over all that was made, and is part of what a unit costs.
+    const cost = own(c).facilities.find((f) => f.recipe === 'M17')!.ground!.unitCost!;
+    expect([plain.royalty, cost.royalty, cost.total! - plain.total!, plain.left! - cost.left!]).toEqual([0, 200, 200, 200]);
   });
   it.each(KINDS)('%s: hours, room, hint, software, climate and the next slot', (id) => {
     const f = at(s, id), v = site(s, id), auto = E.automationOf(f), staff = E.staffPctOf(f), pay = (p: number) => E.estimate(s, id, f.level, p, false, auto, f.city ?? 0).pretax;

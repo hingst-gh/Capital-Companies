@@ -156,7 +156,7 @@ const leased = (s: GameState, city: number, district: LandHolding['district'], u
 const byPerson = (c: GameState): boolean => !c.ai || !!c.founder;
 /** A policy nobody has touched: `policyOf` makes one for every product a company so much as looks at. */
 const untouched = (p: ProductPolicy): boolean =>
-  !p.sell && p.askOffset === 0 && p.pendingAskOffset === null && p.allowImport && Object.entries(p).every(([k, v]) => ['sell', 'askOffset', 'allowImport'].includes(k) || v === null || v === undefined);
+  !p.sell && p.askOffset === 0 && p.pendingAskOffset === null && p.allowImport && Object.entries(p).every(([k, v]) => ['sell', 'askOffset', 'allowImport', 'royalty', 'pendingRoyalty'].includes(k) || v === null || v === undefined);
 /**
  * Settings by product and by kind of building. The buyer's stand wherever it already ran that kind of building or had set
  * something; for the rest the bought company's carry on, so that its buildings work as they did. `had` is what the buyer ran.
@@ -169,7 +169,9 @@ function mergeSettings(buyer: GameState, target: GameState, had: Set<ProductId>)
   for (const [id, theirs] of Object.entries(target.policy) as [ProductId, ProductPolicy][]) {
     const mine = buyer.policy[id];
     if (had.has(id)) continue;
-    if (!mine || untouched(mine)) buyer.policy[id] = theirs; else mine.sell ||= theirs.sell;
+    // The licences it offered end with it. The buyer's own go on.
+    const { royalty: _, pendingRoyalty: __, ...kept } = theirs;
+    if (!mine || untouched(mine)) buyer.policy[id] = { ...kept, ...(mine?.royalty === undefined ? {} : { royalty: mine.royalty }), ...(mine?.pendingRoyalty === undefined ? {} : { pendingRoyalty: mine.pendingRoyalty }) }; else mine.sell ||= theirs.sell;
   }
   for (const [id, weeks] of Object.entries(target.parByType ?? {}) as [ProductId, number][]) if (!had.has(id)) (buyer.parByType ??= {})[id] ??= weeks;
   for (const [key, limit] of Object.entries(target.buyLimits ?? {})) if (!had.has(key.split(':')[0] as ProductId)) (buyer.buyLimits ??= {})[key] ??= limit;

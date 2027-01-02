@@ -282,8 +282,11 @@ function upgradeLabs(s: GameState): void {
 /** Shape 19 to 20: goods carry the research in them (`Grade.rp`), which ages as the bar advances. What is in stock was made before that was written down: it has none and does not age. */
 function upgradeAging(_s: GameState): void {}
 
+/** Shape 20 to 21: licences on research (`ProductPolicy.royalty` and `maxRoyalty`, `GameState.licences` and `royalties`). Nobody offered or used any before, so there is nothing to fill in. */
+function upgradeLicences(_s: GameState): void {}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

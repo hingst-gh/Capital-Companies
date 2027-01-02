@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CompanyResearch, LabPart, MakerResearch, knownOf } from '../src/app/Research.tsx';
+import { CompanyResearch, LabPart, MakerLicences, MakerResearch, knownOf } from '../src/app/Research.tsx';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
@@ -18,7 +18,7 @@ import { Facility } from '../src/live/screens/Facility.tsx';
 import { Mkts } from '../src/live/screens/Mkts.tsx';
 import { Ops } from '../src/live/screens/Ops.tsx';
 import type { Order, PlayerView } from '../src/live/types.ts';
-import { LabResearch, ProductPicker, ResearchList, ResearchPast, added, optionGroups } from '../src/research/parts.tsx';
+import { LabResearch, LicenceOffers, ProductPicker, ResearchList, ResearchPast, added, optionGroups, usedNotes } from '../src/research/parts.tsx';
 import { catalogOf } from '../src/server/catalog.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
 import { playerView } from '../src/server/views/index.ts';
@@ -72,7 +72,7 @@ describe('the sandbox', () => {
     expect(got).toContain(`Our research ${E.researchQuality(s, MADE)} of 100`); expect(got).toMatch(/It adds \+[\d.]+ a week Our share 100% last week/);
     expect(text(createElement(MakerResearch, { s, id: MADE, pct: (x) => `${Math.round(x * 100)}%` }))).toMatch(/Research our research on this product · \d+% of its quality · 100% of all research on it last week was ours/);
     expect(html(createElement(MakerResearch, { s, id: OTHER, pct: String }))).toBe('');
-    expect(text(createElement(CompanyResearch, { s, place: () => 'Here', open: nothing }))).toMatch(new RegExp(`Research as of last week .*${RECIPES[MADE].name}.* L1, Here`));
+    expect(text(createElement(CompanyResearch, { s, act: () => {}, place: () => 'Here', open: nothing }))).toMatch(new RegExp(`Research as of last week .*${RECIPES[MADE].name}.* L1, Here`));
   });
   it('gives the figures that the server of the live game sends', () => {
     const { quality, share, history } = v.me.research[MADE];
@@ -120,5 +120,40 @@ describe('the live app', () => {
     const idle = { ...v, me: { ...v.me, facilities: [{ ...site(LAB), id: 900, lab: { product: null, perWeek: null } }] } } as PlayerView;
     expect(equipNow([job], idle, [order]).ready).toEqual([{ order: 1, id: 900, research: OTHER }]);
     expect(equipNow([job], idle, [order, { ...order, id: 2, name: 'setResearch', args: { id: 900, product: OTHER } } as Order])).toEqual({ ready: [], left: [] });
+  });
+});
+
+describe('licences on the screens of both apps', () => {
+  /** Ours is the company with the lab; a second person makes the product with its research. */
+  let us: GameState, them: GameState;
+  beforeAll(() => {
+    us = E.cloneWorld(s); expect(E.joinWorld(us, { name: 'Ben Works' })).toEqual(expect.any(Object)); them = E.humansOf(us).find((c) => c !== us)!;
+    E.post(them.ledger, { cash: 30_000_000_00, paidIn: -30_000_000_00 }, them.cf, 'financing');
+    expect(E.build(them, MADE, 0)).toBeNull(); expect(E.setMachineWant(them, them.facilities[0].id, E.normalMachines(MADE, 1))).toBeNull(); E.advance(us, 14);
+    expect(E.setRoyalty(us, MADE, 5000)).toBeNull(); expect(E.setLicenceLimits(them, MADE, { maxRoyalty: 9000 })).toBeNull();
+    E.advance(us, 1); expect(E.setRoyalty(us, MADE, 7000)).toBeNull(); E.assertSound(us);
+  }, 120_000);
+  const box = { act: nothing, off: false };
+  const live = (c: GameState, id: number): string => { const w = sent(playerView(c)) as PlayerView; return text(createElement(Facility, { v: w, f: w.me.facilities.find((f) => f.id === id)!, back: nothing })); };
+  it('a lab shows its royalty, what waits, and what the licences brought, but not who used them', () => {
+    expect(us.royalties![MADE]!.week!.units).toBeGreaterThan(0);
+    const got = text(createElement(LabPart, { s: us, f: labOf(us), ...box })), sentTo = live(us, labOf(us).id);
+    for (const x of [got, sentTo]) { expect(x).toMatch(/Licenses to others .*Royalty for a license .*\$50\.00.* Covered .* Licensed .* Royalties /); expect(x).not.toContain('Ben Works'); }
+    expect(got).toContain('$70.00');
+    expect(text(createElement(CompanyResearch, { s: us, act: nothing, place: () => 'Here', open: nothing }))).toContain(`License for ${RECIPES[MADE].name}`);
+  });
+  it('a maker sees whose research it used, what it paid, its limits and the open offers', () => {
+    for (const got of [text(createElement(MakerLicences, { s: them, id: MADE, ...box })), live(them, them.facilities[0].id)]) {
+      expect(got).toMatch(/Research used last week/); expect(got).toMatch(/licensed/); expect(got).toContain(`from ${E.nameOf(us)} at $50.00`);
+      expect(got).toMatch(/Highest royalty .*\$90\.00.*Lowest research quality/); expect(got).toContain('within our limits');
+    }
+    expect(html(createElement(MakerLicences, { s: them, id: OTHER, ...box }))).toBe('');
+  });
+  it('an offer says why it is not used, and a week says when it was licensed in part or not at all', () => {
+    const write = { money: (c: number) => `$${c / 100}`, price: (c: number) => `$${c / 100}`, units: (n: number) => String(n / 1000) };
+    const at = (own: number, most: number | null, least: number | null): string => text(createElement(LicenceOffers, { offers: [{ name: 'Ann', quality: 50, royalty: 700 }], own, most, least, write }));
+    for (const [own, most, least, why] of [[50, 900, null, 'no better than ours'], [10, null, null, 'we have set no highest royalty'], [10, 600, null, 'over our highest royalty'], [10, 900, 60, 'under our lowest quality'], [10, 700, 50, 'within our limits']] as const) expect(at(own, most, least)).toContain(why);
+    expect(usedNotes({ quality: 20, made: 9000, units: 0, paid: 0, from: [] }, write).join()).toContain('no license was used last week');
+    expect(usedNotes({ quality: 20, made: 9000, units: 4000, paid: 2800, from: [{ name: null, quality: 50, royalty: 700, units: 4000, paid: 2800 }] }, write).join()).toMatch(/licensed in part · 4 of 9.*\$28/);
   });
 });

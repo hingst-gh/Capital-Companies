@@ -68,6 +68,7 @@ const rules = () => ({
     /** Of a minimum quality. */ quality: { least: 0, most: TOP_QUALITY, step: 5 }, /** The quality under which machines are replaced. */ replaceBelow: { least: 0, most: TOP_QUALITY, start: K.machineReplaceBelow, step: 5 },
     /** One unit: our fixed price to companies. */ askPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true, stepShare: 0.01 },
     /** One unit: a shelf price, the most we pay, or the price a reserve switches in at. */ unitPrice: { least: 1, most: MAX_UNIT_CENTS, refused: true, stepShare: 0.02 }, machinePrice: { least: 1, most: MAX_ORDER_CENTS, refused: true, stepShare: 0.02 },
+    /** A royalty for one unit made with licensed research. The most is the product's own (`me.licences`). */ royalty: { least: 1, refused: true, stepShare: 0.005 }, /** The least that licensed research has to be. */ researchQuality: { least: 0, most: TOP_QUALITY, refused: true, step: 5 },
     /** A week. The step for soil grows with the size of a farm; this is the least. */ marketing: { least: 0, most: MAX_ORDER_CENTS, refused: true, step: 250_00 }, soilSpend: { least: 0, most: MAX_ORDER_CENTS, refused: true, step: 100_00 },
     /** Percent of the normal crew, and of the hours our computers carry. */ staff: { least: 0, most: K.staffMaxPct, step: 10 }, softwareSeats: { least: 0, most: K.saasMaxTopUp * 100, step: 10 },
     upkeep: { least: 0, most: 1, start: K.defaultUpkeep, step: 0.05 }, /** 0 is off. */ soilFloor: { least: 0, most: 1, step: 0.05 },

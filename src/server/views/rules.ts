@@ -11,7 +11,7 @@ export type When = 'always' | 'listed' | 'never';
  * What a player sees of a company that is not their own, besides its books (below). What is on no statement stays hidden: its stock of each
  * good, how many buildings it has, staff, how full they run, orders, waiting prices, limits, surveys and settings have no entry, as no view
  * reads them. Nor has what the computer-run companies mean to do: no view, catalog or preview tells when one will start to make a product, or the rule for it. Nor have its bonds on offer, its standing order for bonds, or its empty land that is not for sale. Who
- * sells the goods and used machines on offer is always told, private or not: an offer to everybody is public, and people have to know whom they deal with.
+ * sells the goods and used machines on offer, or licenses its research, is always told, private or not: an offer to everybody is public, and people have to know whom they deal with.
  */
 export const OTHER_COMPANY = {
   name: 'always',

@@ -10,8 +10,9 @@ import type { PlayerView } from '../types.ts';
 import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
 import { Window, useAsk, useGive } from '../window.tsx';
 import { preview } from '../preview.ts';
-import { LabResearch, ResearchPast, optionGroups, qualityNotes } from '../../research/parts.tsx';
+import { LabResearch, LicenceFigures, LicenceOffers, ResearchPast, optionGroups, qualityNotes, usedNotes } from '../../research/parts.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffer } from './Goods.tsx';
+import { RoyaltyStep, WRITE, royaltyStart } from './Licences.tsx';
 import { StockTargets } from './Targets.tsx';
 import { BuildTimer, FinishWindow, SiteTimer } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
@@ -76,7 +77,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         {m && <Step v={v} of={SETTINGS.upkeep(f.id)} name="Upkeep" show={(x) => pct(x, 0)} notes={['it slows wear and never stops it']} />}
         {f.crop && <Switch v={v} of={SETTINGS.optional(f.id)} name="Farm chemicals" notes={['optional input, lifts crop quality']} />}
         <LandSettings v={v} f={f} search={() => setAct({ do: 'search' })} />
-      </div></div>
+      </div>{!lab && research && <MakerLicences v={v} id={f.recipe} own={research.quality ?? 0} idle={shut} />}</div>
       <div className="contents fac-io">{lab ? <Sec title="Supplies" right="bought each week" /> : <Sec title="Inputs and output" right="prices publish next cycle" />}
       <div className="tw sideways"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
@@ -135,6 +136,24 @@ function LabPart({ v, f, lab, idle }: { v: PlayerView; f: Site; lab: NonNullable
       <SettingsNote />
       <div className="rows"><ResearchPick v={v} of={SETTINGS.research(f.id)} groups={groups} product={productOf} idle={idle} notes={['a change is free · what we know of the old product stays']} /></div>
       <LabResearch product={lab.product && productOf(lab.product)} known={(lab.product && v.me.research[lab.product]) || null} perWeek={lab.perWeek} />
+      {lab.product && v.me.licences.offered[lab.product] && <><Sec title="Licenses to others" right="prices publish next cycle" /><div className="rows"><RoyaltyStep v={v} id={lab.product} idle={idle} /></div><LicenceFigures x={v.me.licences.offered[lab.product]} write={WRITE} /></>}
+    </>
+  );
+}
+/** Of a building that makes the product: whose research went into it last week, what we pay and accept for a licence, and what is offered. */
+function MakerLicences({ v, id, own, idle }: { v: PlayerView; id: string; own: number; idle: boolean }) {
+  const t = (v.me.licences.taken as Partial<PlayerView['me']['licences']['taken']>)[id];
+  if (!t) return null;
+  const named = <T extends { company: { name: string } | null }>(x: T) => ({ ...x, name: x.company?.name ?? null });
+  return (
+    <>
+      <Sec title="Licenses on research" right="apply next cycle" />
+      <div className="rows">
+        <div data-help="licence-used"><Held name="Research used last week" value={count(t.quality)} sub="of 100" notes={usedNotes({ ...t, from: t.from.map(named) }, WRITE)} /></div>
+        <div data-help="licence-most"><Step v={v} idle={idle} of={SETTINGS.maxRoyalty(id)} name="Highest royalty" show={price} typed={100} max={t.most ?? undefined} start={royaltyStart(v, id)} clear="use no license" notes={['the most we pay a unit for better research than ours · with none set we use our own']} /></div>
+        <div data-help="licence-least"><Step v={v} idle={idle} of={SETTINGS.minResearch(id)} name="Lowest research quality" show={count} none="any" offAt={0} start={limitsOf('researchQuality').step ?? null} notes={['licenses on research under this are left alone · it has to be better than ours in any case']} /></div>
+      </div>
+      <LicenceOffers offers={t.offers.map(named)} own={own} most={chosen(v, SETTINGS.maxRoyalty(id)) ?? null} least={chosen(v, SETTINGS.minResearch(id)) ?? null} write={WRITE} />
     </>
   );
 }

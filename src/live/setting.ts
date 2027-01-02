@@ -82,6 +82,10 @@ export const SETTINGS = {
   searchByItself: (id: number) => site(id)('prospect', 'auto', (f) => f.autoProspect ?? false, { off: () => false }),
   /** The product a lab works on, null for none. Undefined for any other building. */
   research: (id: number) => site(id)<string | null>('setResearch', 'product', (f) => f.lab?.product ?? (f.lab ? null : undefined)),
+  // Licences on research: what we ask for ours, and what we pay and accept as a maker
+  royalty: (product: string) => plain<number | null>('setRoyalty', { product }, 'cents', (v) => { const o = v.me.licences.offered[product]; return o && (o.royalty ?? null); }, { range: 'royalty', reference: (v) => referenceOf(v, product) }),
+  maxRoyalty: (product: string) => plain<number | null>('setLicenceLimits', { product }, 'maxRoyalty', (v) => { const t = v.me.licences.taken[product]; return t && (t.maxRoyalty ?? null); }, { range: 'royalty', reference: (v) => referenceOf(v, product) }),
+  minResearch: (product: string) => plain<number | null>('setLicenceLimits', { product }, 'minQuality', (v) => { const t = v.me.licences.taken[product]; return t && (t.minQuality ?? null); }, { from: (a) => limit(a.minQuality), range: 'researchQuality' }),
   // Both at once, as an order for the price has to say that the reserve is on.
   peaker: (id: number): Setting<Peaker> => ({
     ...site(id)<Peaker>('setPeaker', 'on', (f) => ({ on: f.peaker?.on ?? false, minPrice: f.peaker?.minPrice ?? null })), fields: ['on', 'minPrice'], range: 'unitPrice', reference: (v) => referenceOf(v, 'E3'),

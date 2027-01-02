@@ -8,7 +8,7 @@ import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf, researchW
 import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
 
 export { usesMachines, buildCostCents, qualityWeightsOf, researchWeightOf };
-import { researchOf, withComputerResearch, withResearch } from './research.ts';
+import { researchLately, researchOf, withComputerResearch, withResearch } from './research.ts';
 import { dateOf, valueOf } from './ledger.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, runningOf, worldOf } from './realm.ts';
@@ -677,7 +677,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const t = tunedRecipes()[recipe];
   const w = qualityWeightsOf(recipe);
   // A player's workforce is as skilled as the founder's expertise in the industry makes it.
-  const lab = isLab(recipe), quality = withResearch(s, recipe, naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard));
+  const lab = isLab(recipe), { research, royalty } = researchLately(s, recipe), quality = withResearch(s, recipe, naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard), research);
   const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }, site.replaces) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
@@ -756,7 +756,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     overCap = (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
   // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
-  materials += units * inboundFreight(s, recipe, city);
+  materials += units * (inboundFreight(s, recipe, city) + royalty);
   // A store also ties money up in the goods on its shelves.
   const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
   // Shippable consumer goods sell into every city in proportion to its demand; freight is this week's price of the cheapest route.

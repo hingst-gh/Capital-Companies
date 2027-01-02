@@ -26,6 +26,8 @@ export type Deal = { tick: number } & (
    * `fraction` is the part of the company or the issue, and `heldAfter` the part a buyer then holds.
    */
   | { kind: 'security'; what: 'shares' | 'bond'; issuer: string; bond?: number; seller?: string; buyer?: string; units: number; price: number; market: number; fraction: number; heldAfter?: number }
+  /** A week of a licence on research (`licences.ts`): milli-units made, the royalty a unit, and the product's reference price in `market`, as a royalty has no going price. */
+  | { kind: 'royalty'; seller: string; buyer: string; product: ProductId; units: number; price: number; market: number; quality: number }
   | { kind: 'grant'; founder: string; amount: number }
   /**
    * A player wiped their whole account: `founder` is gone and `next` is who the same player is from the same moment on. `grant` is the part of the new start that came out of

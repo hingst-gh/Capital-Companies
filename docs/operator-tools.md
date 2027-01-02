@@ -291,6 +291,7 @@ output. A record holds each company, product and founder, and what happened in t
 | Land | For the plot; the market price is what it is worth | Both companies |
 | New bond taken by a standing order, and shares a company buys back from another founder | For the lot; the market price is the fair price | Both |
 | Shares and bonds traded with the investors | For the lot; the market price is the fair price | One player. Players cannot trade these with each other, but one can sell cheap to the investors what another then buys cheap, so the report pairs such trades when they follow within a few weeks |
+| Licences on research, by week and product | The royalty for one unit, beside the product's reference price, as a royalty has no going price. The report does not judge them yet | Both companies |
 | Takeovers and restart grants | | The buyer and the company; the founder |
 
 Trades that are carried out at once, between two weeks, wait in `game.deals` until the next record takes them in. Not recorded: services, freight, dividends and interest (no single buyer and seller, or no price to

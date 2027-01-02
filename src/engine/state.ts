@@ -73,6 +73,16 @@ export interface ListedFind { id: number; city: number; recipe: ProductId; grade
 /** A week of a company's research on one product: its own level after it, and its part of all research done on that product that week. Both in whole points of 100. */
 export interface ResearchWeek { tick: number; own: number; share: number }
 
+/** One licence a maker used in a week: the company it is from, the milli-units made under it, the research quality it gave, the royalty a unit and all that was paid, in cents. */
+export interface LicenceUse { from: string; units: number; quality: number; royalty: number; paid: number }
+/** A week of a maker that was looking for licences on a product: milli-units made, and the research quality that went into them on average, licensed or its own. */
+export interface LicenceWeek { tick: number; made: number; quality: number; used: LicenceUse[] }
+/**
+ * What a company's offer of a licence on one product brought. `week`: what its labs could cover in that week and how much of it was used, in cents of
+ * the licensees' output at reference prices, with the milli-units made and the royalties. `units` and `income` are the same since the company began.
+ */
+export interface RoyaltyRecord { week?: { tick: number; cover: number; used: number; units: number; income: number }; units: number; income: number }
+
 export interface Facility {
   id: number;
   recipe: ProductId;
@@ -130,6 +140,8 @@ export interface Facility {
   paused: boolean;
   /** Of a lab: the product it researches. Without one its crew has nothing to work on. */
   researching?: ProductId;
+  /** Of a lab whose product was changed since the last week: what it worked on in it, or null for nothing. Gone once the next week has run. */
+  workedOn?: ProductId | null;
   /** Machinery condition, 0 to 1. */
   condition: number;
   /** Prospected site grade (deposit, soil, location or capital fit), 0.3 to 1. */
@@ -261,6 +273,12 @@ export interface ProductPolicy {
   adBudget?: number;
   /** Shelf and direct price changes the player has published; they take effect at the next tick, like any public price. */
   pendingRetail?: { shelfMarkup?: number | null; shelfPrice?: number | null; direct?: boolean; directMarkup?: number } | null;
+  /** The royalty a unit, in cents, for which others may make the product with our research (licences.ts). Unset: no licence is offered. And a change published for the next cycle; null ends the offer. */
+  royalty?: number;
+  pendingRoyalty?: number | null;
+  /** As a maker of it: the highest royalty a unit to pay for a licence, in cents, and the lowest research quality to accept. Without the first no licence is used. */
+  maxRoyalty?: number;
+  minResearch?: number;
 }
 
 export interface Flow { produced: number; sold: number; bought: number; imported: number; revenue: number; avgPrice: number; /** Part of `bought` that came straight from another company's stock. */ direct?: number; /** Part of `direct` that was another player's used machines. Nobody made them this week, so they move no price. */ used?: number; /** Freight paid to bring this week's purchases in, in cents. */ freightIn?: number; /** Revenue restated at standard quality, for the market price. */ norm?: number; /** Part of `sold` that the government bought. It moves no market price. */ gov?: number; /** Units sold to households through our stores, and what they paid. */ retail?: number; retailRevenue?: number }
@@ -284,7 +302,7 @@ export type MonthSales = Partial<Record<ProductId, { units: number; revenue: num
  * what a company used of its own make. `now` runs since the last month end, null in a save in which that month began uncounted; `closes` has the last two.
  */
 export interface MonthTraded { now: Partial<Record<ProductId, number>> | null; closes: { tick: number; units: Partial<Record<ProductId, number>> }[] }
-export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes and use of its terminals. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** What a person's company bought of each product in that month from companies and the exchange, in milli-units: not imports. Only the last two closes have it. */ bought?: Partial<Record<ProductId, number>>; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
+export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes, use of its terminals and licences on its research. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** What a person's company bought of each product in that month from companies and the exchange, in milli-units: not imports. Only the last two closes have it. */ bought?: Partial<Record<ProductId, number>>; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
 
 export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
 export interface Exception {
@@ -362,7 +380,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 20;
+export const SAVE_SCHEMA = 21;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -423,6 +441,9 @@ export interface GameState {
   research?: Partial<Record<ProductId, number>>;
   /** The weeks behind it, oldest first, up to K.research.historyWeeks of them. Only on a player's company. */
   researchLog?: Partial<Record<ProductId, ResearchWeek[]>>;
+  /** Licences on others' research used last week, by product made, and what our own offers of them brought. Left out where there are none. */
+  licences?: Partial<Record<ProductId, LicenceWeek>>;
+  royalties?: Partial<Record<ProductId, RoyaltyRecord>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
   /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */

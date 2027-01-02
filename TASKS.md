@@ -22,7 +22,7 @@ World and economy
 - A central bank and a price index. The base interest rate is fixed, and the business cycle is a fixed wave on prices.
 - City taxes, schools and public works that make a city grow or decline. People only follow jobs from city to city.
 - Power traded between cities, fixed supply contracts, and solar or wind plants.
-- Licences on research: a company's labs raise its own research, and nothing of it can be sold or let to others yet.
+- Selling research outright, or at the end of a company: it can be licensed to others, and is lost with the company that did it.
 - Real machines for computer-run companies, which still pay for upkeep in cash.
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
@@ -830,7 +830,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. At this step nothing earned research, so play was unchanged, to the byte
 - [x] Labs: the office building of T14 researches one product the player picks (`setResearch`) and sells nothing; Tech Blueprints are gone as a good and as an input. All work of a week is added before the bar is set (`researchWeek`), a company behind gains faster (`researchSpeed`), computer-run makers stand at one fixed level (`computerLevel`), and a lab adds nothing to the vertical load; save 19 with a year of weekly history. Screens in both apps (`src/research/parts.tsx`, `tests/researchScreens.test.ts`): picker on the lab and in the build sheet, cost in place of a return, the weeks behind the figures, and the list "Research" under OPS > SITES, with help and sample data
 - [x] Goods age with the bar (`src/engine/lots.ts`, `tests/researchStock.test.ts`): a lot carries the research points in it beside its quality (`Grade.rp`, left out when there are none), every place that joins lots goes through `addLot` / `blendOf`, and `settleResearch` ages stock, crops, carried work and batches made ahead wherever they are (`ageStock`). Cost and money do not move, goods made by the computer do not age, and the views send nothing new; save 20
-- [ ] Licences on research
+- [x] Licences on research (`src/engine/licences.ts`, `tests/licences.test.ts`): a company with a working lab publishes a royalty a unit (`setRoyalty`, waits like an ask), a maker sets a highest royalty and a lowest quality (`setLicenceLimits`), and `licensed` in `tick.ts` takes the best offers week by week, in the makers' changing order, for units that are paid for. What an offer covers follows its labs' work (`K.research.coverPerLab`). Royalties are cost of goods for the maker and revenue for the lab company; computer-run companies take no part; save 21 adds only fields that are left out where unused. `me.licences` in the views, screens in both apps, help
+- [ ] Research that changes hands: an outright sale, what becomes of it when a company fails, and its value in a reset
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at

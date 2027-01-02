@@ -79,6 +79,10 @@ function privateDealings(c: GameState): void {
   (w.capital!.offers ??= []).push({ id: 999, issuer: key, size: 1, face: 1, couponBp: 1, termTicks: 1, mode: 'all', posted: 1 });
   for (const b of w.capital!.bonds) if (b.issuer === key) b.held.companies = { somebody: 1 };
   listing(c).held.others = 1;
+  // Its licences: what it pays and accepts, what its own brought and what it used.
+  Object.assign(E.policyOf(c, 'M17'), { royalty: 700, pendingRoyalty: 1, maxRoyalty: 1, minResearch: 1 });
+  c.royalties = { M17: { units: 1, income: 1, week: { tick: w.tick, cover: 1, used: 1, units: 1, income: 1 } } };
+  c.licences = { M17: { tick: w.tick, made: 1, quality: 1, used: [{ from: 'x', units: 1, quality: 1, royalty: 1, paid: 1 }] } };
   // What it sells, and what it means to hold of it.
   c.stockTargets = { 'F18:F8': { min: 1000, max: 2000 } }; c.stockLog = { 'F18:F8': { sold: [1000, 1200], out: [0, 1] } }; c.stockAuto = true;
 }
@@ -528,7 +532,7 @@ describe('the shape of a view', () => {
     const sold = Object.values(big.market.products).find((p) => p.lastMonth?.rows.length)!.lastMonth;
     const shapes: [unknown, string][] = [
       [v, 'tick date me market cities companies land freight securities'],
-      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research stock land freight funding founder'],
+      [v.me, 'company about waiting notices money quickStart facilities usedMachines products buying research licences stock land freight funding founder'],
       [v.me.company, 'id name rating life load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
@@ -540,7 +544,7 @@ describe('the shape of a view', () => {
       [f.costs, 'upgrade automate features search sale'],
       [f.ground, 'found now soil soilCare deposit capacity unitCost'],
       [v.me.facilities.find((x) => x.ground?.soilCare)!.ground!.soilCare, 'wearYear yieldLost holdCost'],
-      [made.ground!.unitCost, 'inputs materials labor total price left'],
+      [made.ground!.unitCost, 'inputs materials royalty labor total price left'],
       [made.ground!.unitCost!.inputs[0], 'product qty bid cost'],
       [made.ground!.unitCost!.labor, 'hours perHour cost'],
       [made.machines, 'count groups hours normal offers product quality quote quoteNew ratedHours replaceBelow resale room unitsEach wear wearUndone working'],
@@ -553,6 +557,8 @@ describe('the shape of a view', () => {
       [v.me.stock.rows[0].target, 'min max'], [v.me.stock.rows[0].suggestion, 'min max'],
       [v.me.stock.rows[0].history[0], 'units ranOut'],
       [v.me.stock.rows[0].risk[0], 'week stock forecast missed missedValue tied cover'],
+      [v.me.licences, 'offered taken'],
+      [v.me.licences.taken.M17, 'maxRoyalty minQuality most quality made units paid from offers'],
       [v.me.quickStart, 'welcomeLeft finishNow sourceNow'],
       [v.me.quickStart.finishNow, 'refusal left items'],
       [v.me.quickStart.sourceNow, 'available wait free'],

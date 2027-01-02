@@ -398,3 +398,36 @@ describe('what else would name a private company', () => {
     expect(draw(createElement(Freight, { v, open: () => {} }))).toContain('privately owned · level 2');
   });
 });
+
+describe('a licence on research', () => {
+  const id: ProductId = 'M17', lab: ProductId = 'T14';
+  /** Ann offers a licence, Cleo makes the product and uses it, and Ben makes the product too. */
+  function licensed(): { ann: GameState; ben: GameState; cleo: GameState } {
+    const all = people(), { ann, ben, cleo } = all;
+    for (const [c, recipe] of [[ann, lab], [cleo, lab], [ben, id], [cleo, id]] as const) { ok(E.build(c, recipe, 0)); const f = c.facilities.at(-1)!; f.buildTicksLeft = 0; f.machines = [{ n: E.normalMachines(recipe, 1), q: 50 }]; E.poolMachines(f); f.laborFill = 1; f.lastUtil = 1; if (recipe === lab) f.researching = id; }
+    ann.research = { [id]: 1 }; cleo.research = { [id]: 0.5 }; E.resettleResearch(E.worldOf(ann));
+    E.policyOf(ann, id).royalty = 700; ok(E.setLicenceLimits(cleo, id, { maxRoyalty: 900, minQuality: 20 }));
+    return all;
+  }
+  it('shows a maker the company, the research quality and the royalty, and no more', () => {
+    const { ann, ben } = licensed(), { taken, offered: mine } = plain(playerView(ben).me.licences);
+    expect(taken[id].offers).toEqual([{ company: { id: E.keyOf(ann), name: E.nameOf(ann) }, quality: 100, royalty: 700 }]);
+    expect(mine).toEqual({});
+  });
+  it('does not show how much it still covers, who uses it, a price that waits, anybody\'s limits, or the level of a company that offers none', () => {
+    const { ann, ben, cleo } = licensed(), look = (): string => JSON.stringify([playerView(ben), publicView(E.worldOf(ben))]), before = look();
+    ann.facilities.at(-1)!.lastUtil = 0.37; E.policyOf(ann, id).pendingRoyalty = 12345;
+    ann.royalties = { [id]: { units: 777, income: 888, week: { tick: ann.tick, cover: 999, used: 555, units: 444, income: 333 } } };
+    cleo.licences = { [id]: { tick: cleo.tick, made: 444, quality: 99, used: [{ from: E.keyOf(ann), units: 444, quality: 100, royalty: 700, paid: 311 }] } };
+    ok(E.setLicenceLimits(cleo, id, { maxRoyalty: 123, minQuality: 77 })); cleo.research = { [id]: 0.81 };
+    expect(look()).toBe(before);
+  });
+  it('tells its owner what it brought and how much is used, and not who uses it', () => {
+    const { ann, cleo } = licensed(); ann.royalties = { [id]: { units: 777, income: 888, week: { tick: ann.tick, cover: 999, used: 555, units: 444, income: 333 } } };
+    const view = plain(playerView(ann).me.licences), before = JSON.stringify(view);
+    expect(Object.keys(view.offered[id]).sort().join(' ')).toBe('coverage lastWeek most ready royalty total');
+    expect(view.offered[id].lastWeek).toEqual({ coverage: 999, used: 555, units: 444, income: 333 });
+    cleo.licences = { [id]: { tick: cleo.tick, made: 444, quality: 99, used: [{ from: E.keyOf(ann), units: 444, quality: 100, royalty: 700, paid: 311 }] } };
+    expect(JSON.stringify(playerView(ann).me.licences)).toBe(before); expect(before).not.toContain('Cleo');
+  });
+});

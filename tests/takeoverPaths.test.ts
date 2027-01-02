@@ -1,6 +1,7 @@
 /** Who may go past half of a company, and how everyone else is paid (docs/plans/capital-markets.md, section 18). */
 import { describe, expect, it } from 'vitest';
 import { F, SHARE } from '../src/data/finance.ts';
+import type { ProductId } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { PREVIEWS, runPreview } from '../src/server/previews.ts';
@@ -180,6 +181,18 @@ describe('research', () => {
     expect(E.buyShares(ash, key, 30_000 * SHARE, yes)).toBeNull();
     sound(s);
     expect([ash.research, birch.research, cedar.research]).toEqual([{ M17: 1, C5: 1, F1: 1 }, undefined, { M17: 0.75 }]);
+  });
+  it('offers of licences end with the company that is bought, and the buyer keeps its own offers and limits', () => {
+    const { s, ash, birch, key } = stage(), set = (c: GameState, id: ProductId, x: object): void => { Object.assign(E.policyOf(c, id), x); };
+    for (const id of ['M17', 'F18'] as ProductId[]) set(birch, id, { royalty: 70, pendingRoyalty: 80, maxRoyalty: 90, minResearch: 30 });
+    set(ash, 'M17', { royalty: 5, maxRoyalty: 6 });
+    birch.royalties = { M17: { units: 1000, income: 70 } }; ash.royalties = { M17: { units: 2000, income: 10 } };
+    const runs = new Set(ash.facilities.map((f) => f.recipe)), mine = structuredClone(ash.policy);
+    expect(E.buyShares(ash, key, 30_000 * SHARE, yes)).toBeNull();
+    sound(s);
+    for (const id of ['M17', 'F18'] as ProductId[]) expect([ash.policy[id]?.royalty, ash.policy[id]?.pendingRoyalty]).toEqual([mine[id]?.royalty, mine[id]?.pendingRoyalty]);
+    if (runs.has('M17')) expect(ash.policy.M17!.maxRoyalty).toBe(6);
+    expect([ash.royalties, birch.royalties, birch.policy.M17?.royalty]).toEqual([{ M17: { units: 2000, income: 10 } }, undefined, undefined]);
   });
 });
 

@@ -10,7 +10,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { ageStock } from './lots.ts';
 import { companiesOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
-import type { GameState, ResearchWeek } from './state.ts';
+import type { GameState, LicenceWeek, ResearchWeek } from './state.ts';
 
 // --- the rules on who counts -----------------------------------------------------------------------
 /** Whose research sets the bar: every company but those frozen while their player is away (`freeze.ts`). They keep theirs. Everything that looks across the realm asks here. */
@@ -36,18 +36,32 @@ const mixed = (quality: number, w: number, research: number): number => (1 - w) 
 /**
  * Adds research to a product's quality. `quality` is the sum of all other parts; upgrades that add points and the gap of computer-run companies come after.
  * With no research about, it goes back untouched, to the last bit. A computer-run company counts as being at a fixed level. Anybody else has what they hold, which
- * may be nothing: no level is given to all.
+ * may be nothing: no level is given to all. `research`: the points that go in instead of its own, where a licence gave some (`licences.ts`).
  */
-export function withResearch(c: GameState, id: ProductId, quality: number): number {
+export function withResearch(c: GameState, id: ProductId, quality: number, research = researchQuality(c, id)): number {
   const w = researchShare(c, id);
-  return w > 0 ? mixed(quality, w, c.ai ? points(K.research.computerLevel) : researchQuality(c, id)) : quality;
+  return w > 0 ? mixed(quality, w, c.ai ? points(K.research.computerLevel) : research) : quality;
 }
 /** The research points `withResearch` puts into what a company makes, which the goods carry with them to age by (`ageStock`): none where the level is fixed. */
-export const agingResearch = (c: GameState, id: ProductId): number => (!c.ai && researchShare(c, id) > 0 ? researchQuality(c, id) : 0);
+export const agingResearch = (c: GameState, id: ProductId, research = researchQuality(c, id)): number => (!c.ai && researchShare(c, id) > 0 ? research : 0);
 /** The same for what a computer-run company makes, whoever asks. */
 export function withComputerResearch(c: GameState, id: ProductId, quality: number): number {
   const w = researchShare(c, id);
   return w > 0 ? mixed(quality, w, points(K.research.computerLevel)) : quality;
+}
+
+// --- licences -------------------------------------------------------------------------------------
+/** What a maker's licences on a product did in the week that just ended (`licences.ts`), or null when it used none. */
+export const licencesUsed = (c: GameState, id: ProductId): LicenceWeek | null => { const w = c.licences?.[id]; return w && w.tick === c.tick && w.used.length ? w : null; };
+/** The research quality that went into what we made of a product in the last finished week: licensed, in part or in full, or what we held as that week began. */
+export const researchUsed = (c: GameState, id: ProductId): number => licencesUsed(c, id)?.quality ?? c.researchLog?.[id]?.find((w) => w.tick === c.tick - 1)?.own ?? researchQuality(c, id);
+/**
+ * What goes into a product by the last finished week, for everything that looks ahead: the research quality it was made with, licensed or our own, and the
+ * royalty that cost for each unit made, in cents. Our own once it is as good or we pay for no licence any more.
+ */
+export function researchLately(c: GameState, id: ProductId): { research: number; royalty: number } {
+  const own = researchQuality(c, id), w = c.policy[id]?.maxRoyalty === undefined ? null : licencesUsed(c, id);
+  return w && w.quality > own ? { research: w.quality, royalty: (w.used.reduce((a, x) => a + x.paid, 0) * 1000) / w.made } : { research: own, royalty: 0 };
 }
 
 // --- labs -----------------------------------------------------------------------------------------
@@ -131,13 +145,14 @@ export function returnResearch(c: GameState): void {
  * reset it counts in what the company sells for, like its other assets, and at a wipe of the account everything goes to the government.
  */
 export function releaseResearch(c: GameState): void {
-  delete c.researchLog;
+  delete c.researchLog; delete c.licences; delete c.royalties;
   if (!c.research) return;
   delete c.research;
   resettleResearch(worldOf(c));
 }
 /** A takeover: the buyer keeps the higher level of the two for each product, and nothing adds up. */
 export function takeOverResearch(buyer: GameState, target: GameState): void {
+  delete target.licences; delete target.royalties; // its offers ended with its settings, and the buyer's go on
   if (!target.research) return;
   for (const id of Object.keys(target.research) as ProductId[]) setLevel(buyer, id, Math.max(buyer.research?.[id] ?? 0, levelOnReturn(target.research[id]!)));
   delete target.research;

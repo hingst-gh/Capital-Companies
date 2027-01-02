@@ -1,7 +1,7 @@
 /**
  * Research, as both apps draw it: the product a lab works on, how far the company has come with it, and the list of all it has researched. Like
  * `src/switching` this folder may import React and nothing else: the sandbox hands in what the engine says, the live app what the server sends.
- * It knows the player's own research only. Nothing here may say where others stand or who will lead.
+ * It knows the player's own research, and of others only the licences they offer to everybody. Nothing here may say where others stand or who will lead.
  */
 import type { ReactNode } from 'react';
 
@@ -82,6 +82,51 @@ export function ResearchList({ rows, open }: { rows: readonly Held[]; open: (lab
         return <tr key={r.product} className={go && 'tap'} tabIndex={go && 0} onClick={go} onKeyDown={go && ((e) => { if (e.key === 'Enter') go(); })}>
           <th scope="row">{r.name}<span className="tag muted" style={{ display: 'block' }}>{r.labs.length ? r.labs.map((l) => l.name).join(', ') : 'no lab works on it'}</span></th><td>{r.quality}</td><td>{r.share}%</td><td>{r.labs.length}</td></tr>;
       })}</tbody>
+    </table></div>
+  );
+}
+
+// --- licences -------------------------------------------------------------------------------
+/** How each app writes money, a price and a number of units, which come in cents and thousandths. */
+export interface Writes { money: (cents: number) => string; price: (cents: number) => string; units: (milli: number) => string }
+type N = number | null;
+/** What we offer of our research on one product, or could. Money in cents, units in thousandths. */
+export interface Offered { coverage: N; /** Whether a lab worked on it last week. */ ready: boolean; lastWeek: { coverage: N; used: N; units: N; income: N } | null; total: { units: N; income: N } }
+/** The small text under the royalty we ask. */
+export const offeredNotes = (x: Offered, quality: number, w: Writes): string[] => [
+  `a unit, from anyone who makes it with our research of ${quality}`,
+  ...(x.ready ? [] : ['no lab of ours worked on it last week, so there is nothing to offer']),
+  ...(x.lastWeek ? [`last week ${w.units(x.lastWeek.units ?? 0)} licensed for ${w.money(x.lastWeek.income ?? 0)}`] : []),
+];
+/** On a lab's page: what the licences on its product brought, and how much of what our labs can cover was used. */
+export function LicenceFigures({ x, write: w }: { x: Offered; write: Writes }) {
+  const l = x.lastWeek;
+  return (
+    <div data-help="licence-figures">
+      <div className="kpis rs-three">{[['Covered', w.money(l?.used ?? 0), `of ${w.money((l ? l.coverage : x.coverage) ?? 0)}`], ['Licensed', w.units(l?.units ?? 0), 'units last week'], ['Royalties', w.money(l?.income ?? 0), 'last week']].map(([label, value, sub]) => <div className="kpi" key={label}><span className="lbl">{label}</span><b>{value}</b><i>{sub}</i></div>)}</div>
+      <p className="pad muted" style={{ margin: 0, fontSize: 11.5 }}>{(x.total.units ?? 0) > 0 && `In all, ${w.units(x.total.units ?? 0)} units and ${w.money(x.total.income ?? 0)}. `}What we can cover is counted in the value of what others make with our research, and grows with the work of our labs on it. A license changes nobody's research.</p>
+    </div>
+  );
+}
+/** An offer as everybody sees it. `name` is null once the company is gone. */
+export interface OpenOffer { name: string | null; quality: N; royalty: N }
+/** What a maker did about licences on a product. `quality`: the research that went into last week's goods. */
+export interface Taken { quality: N; made: N; units: N; paid: N; from: readonly (OpenOffer & { units: N; paid: N })[] }
+const who = (x: OpenOffer): string => x.name ?? 'a company that is gone';
+/** The small text beside the research quality that was used. */
+export function usedNotes(x: Taken, w: Writes): string[] {
+  if (!x.units) return ['owned · no license was used last week'];
+  return [x.units >= (x.made ?? 0) ? `licensed · all ${w.units(x.units)} made last week` : `licensed in part · ${w.units(x.units)} of ${w.units(x.made ?? 0)} made last week, the rest with our own`,
+    `royalties ${w.money(x.paid ?? 0)}: ${x.from.map((f) => `${w.units(f.units ?? 0)} from ${who(f)} at ${w.price(f.royalty ?? 0)}`).join(', ')}`];
+}
+/** The licences others offer on the product, the best first, and how each stands to our limits. */
+export function LicenceOffers({ offers, own, most, least, write: w }: { offers: readonly OpenOffer[]; /** Our own research quality. */ own: number; /** Our highest royalty and lowest quality, with what waits. */ most: N; least: N; write: Writes }) {
+  const stands = (o: OpenOffer): [string, boolean] => ((o.quality ?? 0) <= own ? ['no better than ours', false] : most === null ? ['we have set no highest royalty', false] : (o.royalty ?? 0) > most ? ['over our highest royalty', false] : (o.quality ?? 0) < (least ?? 0) ? ['under our lowest quality', false] : ['within our limits', true]);
+  if (!offers.length) return <p className="pad muted" data-help="licence-offers" style={{ margin: 0, fontSize: 12 }}>No other company offers a license on this product now.</p>;
+  return (
+    <div className="tw" data-help="licence-offers"><table className="t">
+      <thead><tr><th scope="col">License from</th><th scope="col">Research</th><th scope="col">Royalty</th></tr></thead>
+      <tbody>{offers.map((o, n) => { const [text, ok] = stands(o); return <tr key={n}><th scope="row">{who(o)}<span className={'tag ' + (ok ? 'good' : 'muted')} style={{ display: 'block' }}>{text}</span></th><td>{o.quality}</td><td>{w.price(o.royalty ?? 0)}</td></tr>; })}</tbody>
     </table></div>
   );
 }

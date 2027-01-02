@@ -43,6 +43,13 @@ export const badProduct: Check = (x) => (typeof x === 'string' && Object.hasOwn(
 export const badGood: Check = (x) => badProduct(x) ?? (isLab(x as ProductId) ? 'Research is not bought or sold' : null);
 export const badCity = (s: GameState, x: unknown): string | null => (Number.isInteger(x) && s.cities?.[x as number] ? null : 'No such city');
 
+/** The highest royalty a unit of a product may carry, in cents. */
+export const mostRoyalty = (id: ProductId): number => Math.max(1, Math.floor(RECIPES[id].referenceUnitPriceCents * K.research.royaltyMax));
+/** A royalty for a unit of this product, in cents: something, and no more than it may be. */
+export const badRoyalty = (id: ProductId): Check => (x) => badUnitPrice(x) ?? (Math.round(x as number) < 1 ? 'Enter a royalty above zero' : Math.round(x as number) > mostRoyalty(id) ? `A royalty on ${RECIPES[id].name} can be $${(mostRoyalty(id) / 100).toLocaleString('en-US')} a unit at most` : null);
+/** A research quality to ask for. */
+export const badResearchQuality: Check = (x) => badNumber(x) ?? ((x as number) < 0 || (x as number) > TOP_QUALITY ? 'Research quality goes from 0 to 100' : null);
+
 /** Checks the fields of a settings object. A field that is left out passes, and so does one the action does not know: it is never read. */
 export function badFields(x: unknown, checks: Record<string, Check>): string | null {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return 'These settings cannot be read';

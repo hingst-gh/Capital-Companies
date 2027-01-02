@@ -5,6 +5,7 @@ import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { useDesktop, useTap } from '../desktop.ts';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { ResearchList } from '../../research/parts.tsx';
+import { RoyaltyStep } from './Licences.tsx';
 import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
 import { SETTINGS, chosen } from '../setting.ts';
 import type { Shelf } from '../setting.ts';
@@ -104,7 +105,8 @@ function Sites({ v, openSite, compare, build }: { v: PlayerView; openSite: (id: 
 /** What the company has researched, and the labs that work on it. Nothing without either. */
 function Research({ v, open }: { v: PlayerView; open: (id: number) => void }) {
   const known = v.me.research as Partial<PlayerView['me']['research']>, labs = v.me.facilities.filter((f) => f.lab), ids = new Set([...Object.keys(known).filter((id) => (known[id]!.quality ?? 0) > 0), ...labs.flatMap((f) => f.lab!.product ?? [])]);
-  return ids.size > 0 && <><Sec title="Research" right="as of last week" /><ResearchList open={open} rows={[...ids].map((id) => ({ product: id, name: productOf(id), quality: known[id]?.quality ?? 0, share: known[id]?.share ?? 0, labs: labs.filter((f) => f.lab!.product === id).map((f) => ({ id: f.id, name: `${siteName(f)}, ${cityOf(v, f.city)}` })) }))} /></>;
+  return ids.size > 0 && <><Sec title="Research" right="as of last week" /><ResearchList open={open} rows={[...ids].map((id) => ({ product: id, name: productOf(id), quality: known[id]?.quality ?? 0, share: known[id]?.share ?? 0, labs: labs.filter((f) => f.lab!.product === id).map((f) => ({ id: f.id, name: `${siteName(f)}, ${cityOf(v, f.city)}` })) }))} />
+    {[...ids].filter((id) => v.me.licences.offered[id] && (v.me.licences.offered[id].royalty !== null || labs.some((f) => f.lab!.product === id))).map((id) => <RoyaltyStep key={id} v={v} id={id} name={`License for ${productOf(id)}`} />)}</>;
 }
 
 // --- compare --------------------------------------------------------------------------------

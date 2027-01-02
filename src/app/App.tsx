@@ -31,7 +31,7 @@ import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlo
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
 import { ChangeProduct } from './ChangeProduct.tsx';
-import { CompanyResearch, LabPart, LabPicker, MakerResearch, workOf } from './Research.tsx';
+import { CompanyResearch, LabPart, LabPicker, MakerLicences, MakerResearch, workOf } from './Research.tsx';
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
 import { ListSearch, NothingFound, RetoolBanner, RetoolOff, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
@@ -411,7 +411,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
               })}</Fragment>)}</tbody>
             </table></div>}
             <BoostLines s={s} />
-            <CompanyResearch s={s} place={(c) => cityName(s, c)} open={openSite} />
+            <CompanyResearch s={s} act={act} place={(c) => cityName(s, c)} open={openSite} />
             {s.facilities.length === 0 && <div className="pad sub">No sites yet.</div>}
             <div className="pad muted" style={{ fontSize: 11.5 }}>CONTRIB · {per.label}: output at market price less the building's own costs. Overhead, interest and tax stay with the company.</div>
             <div className="acts"><button className="btn pri" onClick={() => setUi({ ops: 'BUILD' })}>+ BUILD</button><button className="btn" disabled={s.facilities.length < 2} onClick={() => setUi({ ops: 'COMPARE' })}>COMPARE P&L</button></div>
@@ -985,7 +985,8 @@ function UnitCost({ s, f }: { s: GameState; f: Facility }) {
   const materials = rows.reduce((a, r) => a + r.cost, 0);
   const wages = E.weeklyWages(f), hours = E.weeklyHours(f);
   const labor = units > 0 ? wages / units : 0;
-  const total = materials + labor;
+  const royalty = E.researchLately(s, f.recipe).royalty;
+  const total = materials + royalty + labor;
   const price = E.sellUnitPrice(s, f.recipe, f.lastQuality || K.marketQuality);
   const num = (x: number) => (x >= 100 ? x.toFixed(1) : x >= 1 ? x.toFixed(2) : x.toFixed(3));
   return (
@@ -996,6 +997,7 @@ function UnitCost({ s, f }: { s: GameState; f: Facility }) {
         <tbody>
           {rows.map((r) => <tr key={r.id}><th scope="row">{RECIPES[r.id].name}</th><td>{num(r.per)}</td><td>{px(r.bid)}</td><td>{px(Math.round(r.cost))}</td></tr>)}
           <tr className="b"><th scope="row">Inputs</th><td /><td /><td>{px(Math.round(materials))}</td></tr>
+          {royalty > 0 && <tr><th scope="row">Royalties</th><td /><td /><td>{px(Math.round(royalty))}</td></tr>}
           <tr><th scope="row">Labor</th><td>{units > 0 ? `${num(hours / units)} h` : 'n/a'}</td><td>{hours > 0 ? `${px(Math.round(wages / hours))}/h` : 'n/a'}</td><td>{units > 0 ? px(Math.round(labor)) : 'n/a'}</td></tr>
           <tr className="b"><th scope="row">Variable cost</th><td /><td /><td>{units > 0 ? px(Math.round(total)) : 'n/a'}</td></tr>
           <tr><th scope="row" className="good">{def.name} · our price</th><td /><td /><td>{px(price)}</td></tr>
@@ -1197,6 +1199,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         )}
         <LandControls s={s} f={f} act={act} />
       </div>
+      {!lab && <MakerLicences s={s} id={f.recipe} act={act} off={shut} />}
       <Sec title={lab ? 'Supplies' : 'Inputs and output'} right={lab ? 'bought each week' : 'prices publish next week'} />
       <div className="tw"><table className="t">
         <thead><tr><th scope="col">Item</th><th scope="col">Stock</th><th scope="col">Need/w</th><th scope="col">Bid</th><th scope="col">Mkt</th></tr></thead>
@@ -1377,8 +1380,8 @@ function driversOf(s: GameState, line: string, n: number, by: 'building' | 'prod
   const bal = (rows: [string, string, number, Jump][], basis: string) => ({ basis, drivers: rows.filter((r) => Math.abs(r[2]) >= 50).map(([name, sub, amount, jump]) => ({ name, sub, amount, jump })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3) });
   const l = s.ledger;
   switch (line) {
-    case 'Revenue': return bySite((x) => x.r.output, `output at market price · ${per.label}`);
-    case 'Cost of goods sold': return bySite((x) => -x.r.materials, `inputs used, at market price · ${per.label}`);
+    case 'Revenue': return bySite((x) => x.r.output, `output at market price, and royalties from licenses · ${per.label}`);
+    case 'Cost of goods sold': return bySite((x) => -x.r.materials, `inputs used, at market price, and royalties we paid · ${per.label}`);
     case 'Gross profit': return bySite((x) => x.r.output - x.r.materials, `output less inputs · ${per.label}`);
     case 'Wages': return bySite((x) => -x.r.wages, per.label);
     case 'Maintenance': return bySite((x) => -x.r.maintenance, per.label);

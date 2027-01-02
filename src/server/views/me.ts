@@ -125,11 +125,12 @@ function unitCostView(c: GameState, f: Facility) {
   if (isStore(f.recipe)) return null;
   const units = E.capacityOf(f, c.tick + 1) / 1000, wages = E.weeklyWages(f), hours = E.weeklyHours(f), some = (x: number): number => shown(x, x >= 100 ? 1 : x >= 1 ? 2 : 3);
   const parts = tunedRecipes()[f.recipe].inputs.filter((i) => !i.optional || f.useOptional).map((i) => { const bid = E.buyUnitPrice(c, i.productId); return { id: i.productId, qty: i.qty, bid, cost: i.qty * bid }; });
-  const materials = parts.reduce((a, p) => a + p.cost, 0), labor = units > 0 ? wages / units : null, price = isLab(f.recipe) ? null : E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
+  const materials = parts.reduce((a, p) => a + p.cost, 0), { royalty } = E.researchLately(c, f.recipe), labor = units > 0 ? wages / units : null, price = isLab(f.recipe) ? null : E.sellUnitPrice(c, f.recipe, f.lastQuality || K.marketQuality);
   return {
     inputs: parts.map((p) => ({ product: p.id, qty: some(p.qty), bid: num(p.bid), cost: num(Math.round(p.cost)) })), materials: num(Math.round(materials)),
+    /** Royalties for licensed research, spread over all units made last week. */ royalty: num(Math.round(royalty)),
     labor: { hours: units > 0 ? some(hours / units) : null, perHour: hours > 0 ? num(Math.round(wages / hours)) : null, cost: labor === null ? null : num(Math.round(labor)) },
-    total: labor === null ? null : num(Math.round(materials + labor)), price: num(price), left: labor === null || price === null ? null : num(Math.round(price - materials - labor)),
+    total: labor === null ? null : num(Math.round(materials + royalty + labor)), price: num(price), left: labor === null || price === null ? null : num(Math.round(price - materials - royalty - labor)),
   };
 }
 /** Whether ten points more or fewer of the crew would pay better if all of the output sold. */
@@ -249,6 +250,33 @@ function researchView(c: GameState) {
     const weeks = c.researchLog?.[id] ?? [], last = weeks.at(-1);
     return [id, { quality: num(E.researchQuality(c, id)), weight: num(E.researchShare(c, id)), share: last?.tick === c.tick ? num(last.share) : 0, history: weeks.map((x) => pick(x, 'tick', 'own', 'share')) }];
   }));
+}
+
+/** An offer of a licence as a maker reads it: whose it is, its research quality and the royalty a unit. Not how much it still covers, nor who uses it. */
+const licenceView = (c: GameState) => (o: E.LicenceOffer) => { const by = E.companyById(E.worldOf(c), o.company); return { company: by ? refTo(by) : null, quality: num(o.quality), royalty: num(o.royalty) }; };
+/**
+ * Licences on research. `offered`: what we offer or could, by product: the royalty in force, what our labs can cover a week, and what it brought. Who
+ * uses it is not told, as no seller is told its buyers. `taken`: for what we make, our limits, the research quality that went in last week and the licences it
+ * came from, and the offers that are open. Offers are shown to makers of the product alone, where they can be used.
+ */
+function licencesView(c: GameState) {
+  const labs = new Set(c.facilities.flatMap((f) => f.researching ?? [])), made = new Set(c.facilities.map((f) => f.recipe)), all = ALL_PRODUCT_IDS.filter(E.canResearch);
+  const offered = Object.fromEntries(all.filter((id) => labs.has(id) || c.policy[id]?.royalty !== undefined || c.royalties?.[id]).map((id) => {
+    const r = c.royalties?.[id], w = r?.week?.tick === c.tick ? r.week : null, cover = E.coverageOf(c, id);
+    return [id, {
+      royalty: num(c.policy[id]?.royalty), most: num(E.mostRoyalty(id)), coverage: num(cover), /** Whether a lab worked on it last week, without which nothing can be offered. */ ready: cover > 0,
+      lastWeek: w && { coverage: num(w.cover), ...pick(w, 'used', 'units', 'income') }, total: { units: num(r?.units ?? 0), income: num(r?.income ?? 0) },
+    }];
+  }));
+  const taken = Object.fromEntries(all.filter((id) => made.has(id)).map((id) => {
+    const w = E.licencesUsed(c, id), p = c.policy[id];
+    return [id, {
+      maxRoyalty: num(p?.maxRoyalty), minQuality: num(p?.minResearch), most: num(E.mostRoyalty(id)), quality: shown(E.researchUsed(c, id), 1), made: w ? num(w.made) : null,
+      units: num((w?.used ?? []).reduce((a, x) => a + x.units, 0)), paid: num((w?.used ?? []).reduce((a, x) => a + x.paid, 0)),
+      from: (w?.used ?? []).map((x) => ({ ...licenceView(c)({ company: x.from, quality: x.quality, royalty: x.royalty }), ...pick(x, 'units', 'paid') })), offers: E.licenceOffers(c, id).map(licenceView(c)),
+    }];
+  }));
+  return { offered, taken };
 }
 
 /** A week that lies ahead if nobody touches the target again. Quantities in milli-units, money in cents. */
@@ -488,7 +516,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
     facilities: c.facilities.map((f) => facilityView(c, f, known.get(f.id))),
     usedMachines: E.usedOffers(c).map(usedView),
     products: productsView(c, months),
-    buying: buyingView(c), research: researchView(c),
+    buying: buyingView(c), research: researchView(c), licences: licencesView(c),
     stock: stockView(c),
     land: landView(c, asPublished),
     freight: freightView(c),

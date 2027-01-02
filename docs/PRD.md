@@ -205,8 +205,18 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - A lab's costs are expenses of the week they fall in. What has been learned is not an asset on the balance sheet.
 - Computer-run companies run no labs. Where research counts for a product they count as standing at one fixed level, and they never set the top of the scale.
 - **What a player sees:** for each product, their own company's research from 0 to 100, its share of all research done on the product in the last finished week, and the past weeks of both. Everything is as of the last finished week. Other companies' levels and labs are never shown, and nothing forecasts who will lead.
-- The build screen shows what a lab costs a week and, once a product is chosen, what it would add. It gives no return for a lab, because a lab earns nothing by itself.
-- **Not built yet:** licences, with which a company could let others use its research.
+- The build screen shows what a lab costs a week and, once a product is chosen, what it would add. It gives no return for a lab, because what a lab earns depends on whether others license its research.
+
+**Licences on research**
+
+- A licence lets a maker use another company's research on a product in place of its own, for a royalty on each unit it makes. It changes nobody's research, nor the top of the scale, nor what a lab adds.
+- **The offer.** A company with a lab that worked on a product in the last finished week may publish a royalty for it. Like an asking price, it counts from the next week. The research quality on offer is the company's own, in whole points. How much output its licences can cover in a week grows with the work its labs did on the product, and is counted in the value of that output at the product's reference price.
+- **The limits.** For each product a company makes, or sells under a store format, it sets the highest royalty it pays and the lowest research quality it accepts. Without a highest royalty it uses no licence. Both are internal settings.
+- **The choice of a week.** A maker looks only at offers from other companies that are better than its own research and within its limits. It takes the best research first, then the lower royalty. It may use several offers in one week, and what they do not cover is made with its own research. The goods get the average of what went into them, by units. Makers take their turns in the same changing order as when they buy supplies. All offers and levels are those the week began with.
+- **The money.** A licence covers only the units whose royalty is paid, from cash or from the part of the credit line that the player allows for automatic buying. The royalty is part of the maker's cost of goods in the week it makes them, and revenue of the company that did the research, which is taxed like any other. A store pays for the sales it makes, not for the shelf space it has. Work carried over from an earlier week has its research and its royalty in it already. Goods finished ahead of the week pay when the week is run.
+- **The end of an offer.** An offer lapses when no lab of the company worked on the product in the last week, and the Brief says so. It is withdrawn while the company is frozen, and comes back with it. It ends with the company, also in a takeover, where the buyer keeps its own offers and limits.
+- Computer-run companies neither offer licences nor use them.
+- **What a player sees.** A maker sees the open offers on what it makes: the company, its research quality and its royalty. It also sees the research quality that went into its goods last week, how much was licensed from whom, and what it paid. The company that offers sees how much its licences cover, how much of that was used, and the units and royalties, but not who used them, as no seller is told its buyers. Nobody is shown what another company's offer still covers, or the level of a company that offers nothing.
 
 **Stores and ad campaigns**
 
@@ -531,7 +541,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Department clerks | Free basic staff in every department | Automatic buying and stocking, which need no staff |
 | CFO guardrail | A window that stops spending below the tax owed | A notice; buying on credit does ask first |
 | Process study | Paying to learn a recipe, with neighbors revealed | Nothing in play; helper functions remain unused in `recipes.ts` |
-| Research frontier | Breakthroughs, blueprints, royalties and patent sales | Labs that raise a company's own research on a product; nothing of it can be sold or licensed yet |
+| Research frontier | Breakthroughs, blueprints, royalties and patent sales | Labs that raise a company's own research on a product, and licences on it for a royalty a unit; the research itself cannot be sold yet |
 | Merger integration friction | A period of lower efficiency after a takeover | The combined Complexity load |
 | Municipal tenders | Public works contracts in downturns | Weekly government buying |
 | Hibernation and caretaker | Sleep for private companies, autopilot for public ones | The freeze |

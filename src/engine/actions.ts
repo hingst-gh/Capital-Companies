@@ -8,7 +8,7 @@ import { isConsumerProduct } from '../data/households.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { LAND, homeDistrict, landUnits, roundUnits } from '../data/land.ts';
 import { post, valueOf } from './ledger.ts';
-import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badGood, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, orNull } from './validate.ts';
+import { ASK_OFFSET, LEAST_MARKUP, TOP_QUALITY, badCents, badChoice, badCity, badCredit, badFields, badNumber, badGood, badProduct, badStock, badSwitch, STOCK_TARGET, badUnitPrice, badRoyalty, badResearchQuality, orNull } from './validate.ts';
 import { defaultTenure, quoteLand } from './districts.ts';
 import { surveyCost } from './survey.ts';
 import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
@@ -17,6 +17,7 @@ import type { Paying } from './paying.ts';
 import { disposeMachines } from './tick.ts';
 import { addUsed, milliPerMachine, sellToDealer, takeOut, takeUsed, usedCount, weakestMachines, weeksListed } from './usedMachines.ts';
 import { canResearch } from './research.ts';
+import { coverageOf } from './licences.ts';
 import { haulBook } from './carriers.ts';
 import { freightPerUnit } from './economy.ts';
 import { noteHaul } from './routes.ts';
@@ -310,9 +311,41 @@ export function setResearch(s: GameState, id: number, product: ProductId | null)
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!isLab(f.recipe)) return 'Only labs do research';
-  if (product === null) { delete f.researching; return null; }
-  if (!canResearch(product)) return `There is nothing to research about ${RECIPES[product].name}`;
-  f.researching = product;
+  if (product !== null && !canResearch(product)) return `There is nothing to research about ${RECIPES[product].name}`;
+  // What it did last week still counts for the product it was done on, and for no other (`coverageOf`).
+  if (f.lastUtil > 0 && product !== (f.researching ?? null)) {
+    const was = f.workedOn === undefined ? f.researching ?? null : f.workedOn;
+    if (was === product) delete f.workedOn; else f.workedOn = was;
+  }
+  if (product === null) delete f.researching; else f.researching = product;
+  return null;
+}
+
+const nothingToLicense = (product: ProductId): string => `There is no research on ${RECIPES[product].name} to license`;
+/**
+ * Offers others our research on a product for a royalty on each unit they make with it, in cents. Null ends the offer. It takes a lab that worked on the
+ * product last week. Public quote: takes effect after the next tick's activation step.
+ */
+export function setRoyalty(s: GameState, product: ProductId, cents: number | null): Result {
+  const bad = badProduct(product) ?? (canResearch(product) ? orNull(badRoyalty(product))(cents) : nothingToLicense(product));
+  if (bad) return bad;
+  if (s.ai) return 'Only a player can license research';
+  if (cents !== null && coverageOf(s, product) <= 0) return `Only a company with a lab that worked on ${RECIPES[product].name} last week can license its research`;
+  policyOf(s, product).pendingRoyalty = cents === null ? null : Math.round(cents);
+  return null;
+}
+/**
+ * As a maker of a product: the highest royalty a unit to pay for a licence on better research than ours, in cents, and the lowest research quality to accept.
+ * `null` clears either, and without a highest royalty no licence is used. Internal setting: applies when the next tick resolves.
+ */
+export function setLicenceLimits(s: GameState, product: ProductId, limits: { maxRoyalty?: number | null; minQuality?: number | null }): Result {
+  const bad = badProduct(product) ?? (canResearch(product) ? badFields(limits, { maxRoyalty: orNull(badRoyalty(product)), minQuality: orNull(badResearchQuality) }) : nothingToLicense(product));
+  if (bad) return bad;
+  if (s.ai) return 'Only a player can use a license';
+  if (!s.facilities.some((f) => f.recipe === product || f.retool?.to === product)) return `We have no building that makes ${RECIPES[product].name}`;
+  const p = policyOf(s, product);
+  if (limits.maxRoyalty !== undefined) { if (limits.maxRoyalty === null) delete p.maxRoyalty; else p.maxRoyalty = Math.round(limits.maxRoyalty); }
+  if (limits.minQuality !== undefined) { const q = Math.round(limits.minQuality ?? 0); if (q <= 0) delete p.minResearch; else p.minResearch = q; }
   return null;
 }
 

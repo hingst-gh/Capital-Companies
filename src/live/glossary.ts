@@ -1,7 +1,7 @@
 /** The notes shown when a line of our own statements is tapped. The sandbox's, less the numbers of the game's rules, which only the server may give. tests/liveScreens.test.ts compares the two. */
 export const GLOSSARY: Record<string, string> = {
-  Revenue: 'Money earned from goods and services sold this period. In the game it is every sale cleared on the OpsX. It is recognised when the sale happens, not when you produce.',
-  'Cost of goods sold': 'What the units you sold cost you in materials and power, at the average cost of your inventory. Stock you made but have not sold sits on the balance sheet instead.',
+  Revenue: 'Money earned from goods and services sold this period. In the game it is every sale cleared on the OpsX, and the royalties others pay for a license on your research. It is recognised when the sale happens, not when you produce.',
+  'Cost of goods sold': 'What the units you sold cost you in materials and power, at the average cost of your inventory. Royalties for research you license are in it too, in the week you make the goods. Stock you made but have not sold sits on the balance sheet instead.',
   'Gross profit': 'Revenue less cost of goods sold. It shows whether each unit is worth making before paying for people and overhead.',
   Wages: 'Pay for every Employee, paid whether or not the line ran at full speed. This fixed cost is your operating leverage: profit swings harder than sales.',
   Maintenance: 'Repairs that undo part of the wear on your machines each week, at market prices. Rented software and the upkeep of freight lanes, ports and airfields are in it too. Skipping repairs lifts profit now and costs quality and capacity later.',

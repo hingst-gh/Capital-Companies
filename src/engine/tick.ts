@@ -4,7 +4,7 @@
  *     work on their carriers, and set their prices and size, and automatic stocking sets its targets.
  *  2. Each running company's queued prices take effect and its timers move on (`begin`). Frozen companies stand still.
  *  3. People, owners, jobs, wages and household demand for the week, then stock targets and the plan for freight.
- *  4. Company by company: inputs, then machines, production, upkeep and soil (`produce`). Then stores fill their shelves and campaigns run.
+ *  4. Licences on research are fixed (`openLicences`). Company by company: inputs, then machines, production with royalties, upkeep and soil (`produce`). Then stores fill their shelves and campaigns run.
  *  5. Sales: households, then the government, then the exchange between companies. Freight is settled after them.
  *  6. Each company's remaining sales, accruals, interest, tax and periodic closes (`close`; `frozenWeek` for frozen ones, which go first).
  *  7. Land, then ratings, bonds and shares, then next week's market prices.
@@ -23,7 +23,7 @@ import { assertBalanced, post, pretaxIncome, valueOf } from './ledger.ts';
 import { holdingOf, policyOf, sitePnlOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { CityEconomy, Government, HouseholdGroup } from './economy.ts';
 import { beginDeals, endDeals, noteDeal } from './deals.ts';
-import type { BuyLimit, Facility, Flow, GameState, Grade, Holding, Trade, UsedMachines } from './state.ts';
+import type { BuyLimit, Facility, Flow, GameState, Grade, Holding, LicenceUse, Trade, UsedMachines } from './state.ts';
 import { milliPerMachine, sellUsed, takeOut, takeUsed, usedNotes } from './usedMachines.ts';
 import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
@@ -56,7 +56,9 @@ import type { Lot } from './purchasing.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { addLot, blendOf, partOf, setGrade } from './lots.ts';
-import { agingResearch, researchWeek, withResearch } from './research.ts';
+import { agingResearch, researchLately, researchQuality, researchWeek, withResearch } from './research.ts';
+import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
+import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
 import { featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
@@ -109,6 +111,8 @@ let activeRuns: Run[] | null = null;
 let offerIndex: OfferIndex | null = null;
 /** Where this week's trades between companies are written down. Set with `activeRuns`. */
 let tradeLog: Trade[] = [];
+/** The week's licences on research, by product. Set while a tick makes goods and serves customers, and null between ticks: nothing made then pays a royalty. */
+let licences: { open: Map<ProductId, OpenLicence[]>; runs: Run[] } | null = null;
 /** For the computer-run company now producing: how much of each service it uses it leaves to better-value makers. */
 let serviceYield: Map<ProductId, number> | null = null;
 
@@ -657,6 +661,49 @@ function customAllowance(s: GameState, id: ProductId, city: number, tick: number
   return Math.floor((s.lastLocal?.[`${city}:${id}`] ?? 0) * (slow ? K.aiCustomGrowth : K.customGrowth) + cap * (slow ? K.aiCustomStart : K.customStart));
 }
 
+/**
+ * The research quality that goes into `made` milli-units of fresh work, and the royalties paid for it. The maker takes the best offers it accepts, one
+ * after the other, until all of it is covered, the offers are used up or its money is; the rest is made with its own research. Each royalty is paid at
+ * once, out of the same money as any purchase by choice: cash, and the credit line as far as the player allows. It is a cost of goods in the week the
+ * work is done and revenue of the company whose research it is. Between ticks nothing is paid, and the last week is the guide (`researchLately`).
+ */
+function licensed(s: GameState, id: ProductId, made: number, tick: number): { research: number; paid: number } {
+  if (!licences) return { research: researchLately(s, id).research, paid: 0 };
+  const own = researchQuality(s, id), offers = made > 0 ? licencesFor(s, id, licences.open.get(id) ?? []) : [], used: LicenceUse[] = [];
+  if (!offers.length) return { research: own, paid: 0 };
+  const cashBefore = s.ledger.cash, limited = atLimit(s);
+  let rest = made, paid = 0, short = 0;
+  for (const o of offers) {
+    const want = Math.min(rest, coveredUnits(o)), budget = spendable(s);
+    let units = want;
+    if (valueOf(units, o.royalty) > budget) { units = Math.max(0, Math.floor((budget * 1000) / o.royalty)); while (units > 0 && valueOf(units, o.royalty) > budget) units--; }
+    short ||= want > units ? valueOf(want - units, o.royalty) : 0;
+    if (units <= 0) continue;
+    const cents = valueOf(units, o.royalty), cover = coverTaken(id, units), week = o.c.royalties![id]!;
+    if (cents > 0) {
+      post(s.ledger, { cogs: cents, cash: -cents }, s.cf, 'operating');
+      post(o.c.ledger, { cash: cents, revenue: -cents }, o.c.cf, 'operating');
+      licences.runs.find((r) => r.c === o.c)!.revenue += cents;
+      // Each lab behind the offer is credited with its part, so that its results show what it brings in.
+      const all = o.labs.reduce((a, x) => a + x.part, 0);
+      let left = cents;
+      o.labs.forEach((x, i) => { const n = i === o.labs.length - 1 ? left : Math.round((cents * x.part) / all); left -= n; sitePnlOf(x.f).output += n; });
+    }
+    o.left -= cover; rest -= units; paid += cents;
+    week.units += units; week.income += cents;
+    week.week!.used += cover; week.week!.units += units; week.week!.income += cents;
+    used.push({ from: o.c.id, units, quality: o.quality, royalty: o.royalty, paid: cents });
+    noteDeal(s, { kind: 'royalty', tick, seller: keyOf(o.c), buyer: keyOf(s), product: id, units, price: o.royalty, market: RECIPES[id].referenceUnitPriceCents, quality: o.quality });
+    if (rest <= 0) break;
+  }
+  noteChoice(s, cashBefore);
+  if (short > 0) {
+    if (limited && s.creditWeek) s.creditWeek.short += short;
+    s.exceptions.push({ level: 'warn', role: 'CFO', product: id, amount: short, text: `Licenses on ${RECIPES[id].name} cut · not enough money`, note: 'A license covers only the units whose royalty is paid. The rest was made with our own research.' });
+  }
+  return { research: noteLicences(s, id, tick, made, own, used), paid };
+}
+
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
@@ -665,6 +712,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
   f.lastUtil = 0;
+  if (f.workedOn !== undefined) delete f.workedOn;
   f.lastNote = f.buildTicksLeft > 0 ? `Under construction, ${f.buildTicksLeft} wk left` : f.retool ? retoolNote(f.retool.left) : f.paused ? 'Paused' : '';
   if (cap <= 0) return;
   if (isStore(f.recipe)) {
@@ -787,9 +835,12 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
   }
   const inputAttr = qCost > 0 ? qSum / qCost / 100 : 0.5;
   const siteW = (w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0);
+  // Work carried over from last week has its research in it, and any royalty on it is paid.
+  const { research, paid } = licensed(s, f.recipe, fresh, tick);
+  site.materials += paid;
   out.quality = withResearch(s, f.recipe, 100 * ((w.input ?? 0) * inputAttr + (w.machinery ?? 0) * K.machineQualityFixed
-    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem));
-  setGrade(out, out.quality, agingResearch(s, f.recipe));
+    + (w.labor ?? 0) * laborSkill(s, f.recipe, f.stance) + siteW * siteGrade(f) + (w.agChem ?? 0) * chem), research);
+  setGrade(out, out.quality, agingResearch(s, f.recipe, research));
   if (carried) {
     out.cost += carried.cost;
     const both = blendOf([{ ...out, qty: fresh }, carried]);
@@ -1291,6 +1342,7 @@ function begin(c: GameState, at: number): Run {
     const p = c.policy[id]!;
     if (p.pendingAskOffset !== null) { p.askOffset = p.pendingAskOffset; p.pendingAskOffset = null; }
     if (p.pendingAskPrice !== undefined) { if (p.pendingAskPrice === null) delete p.askPrice; else p.askPrice = p.pendingAskPrice; delete p.pendingAskPrice; }
+    if (p.pendingRoyalty !== undefined) { if (p.pendingRoyalty === null) delete p.royalty; else p.royalty = p.pendingRoyalty; delete p.pendingRoyalty; }
     if (p.pendingCityOffset) {
       for (const [city, v] of Object.entries(p.pendingCityOffset)) { if (v === null) delete p.cityOffset?.[Number(city)]; else (p.cityOffset ??= {})[Number(city)] = v; }
       delete p.pendingCityOffset;
@@ -1330,7 +1382,7 @@ function begin(c: GameState, at: number): Run {
  * stock; then the computer-run ones as they are listed. A company buys its inputs and produces in one go, so what it makes is on
  * offer that same week only to those after it.
  */
-function buyersInLine(runs: Run[], tick: number, phase: string): Run[] {
+export function buyersInLine(runs: Run[], tick: number, phase: string): Run[] {
   return [...weeklyDraw(runs.filter((r) => !r.c.ai), tick, phase, (r) => keyOf(r.c)), ...runs.filter((r) => r.c.ai)];
 }
 /** Offers of equal value, with those of the companies people run put in the week's draw order among themselves. The rest keep their places. */
@@ -1808,6 +1860,12 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
   }
   // A store uses power, packaging and services only for the shelf space that sold, and is as busy as that.
   const T = tunedRecipes();
+  // What a store sells is the shelf space it used, so that is what a licence on its format is paid for. They take their turns as makers do.
+  const studied = new Map<string, { research: number; paid: number }>();
+  for (const run of licences?.open.size ? buyersInLine(runs, tick, 'inputs') : []) for (const key of run.local.keys()) {
+    const [city, rid] = key.split(':'), at = `${runs.indexOf(run)}:${city}:${rid}`, cap = shelves.get(at);
+    if (cap) studied.set(at, licensed(run.c, rid as ProductId, run.local.get(key)! - cap.left, tick));
+  }
   for (const [key, cap] of shelves) {
     const [r, city, rid] = key.split(':');
     const c = runs[Number(r)].c, store = rid as ProductId, t = T[store];
@@ -1815,7 +1873,8 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
     const total = mine.reduce((a, f) => a + capacityOf(f, tick), 0);
     const opened = runs[Number(r)].local.get(`${city}:${rid}`) ?? 0;
     const used = opened - cap.left;
-    let cost = 0, value = 0, qCost = 0, qSum = 0;
+    const { research, paid } = studied.get(key) ?? { research: researchQuality(c, store), paid: 0 };
+    let cost = 0, value = paid, qCost = 0, qSum = 0;
     if (used > 0) for (const i of t.inputs) {
       if (i.optional) continue;
       const need = Math.max(1, Math.round(used * i.qty));
@@ -1834,7 +1893,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       f.lastUtil = total > 0 ? used / total : 0;
       if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
       const q = withResearch(c, store, 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
-        + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site));
+        + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site), research);
       f.lastQuality = c.ai ? Math.max(0, q - rivalQualityGap(store)) : q;
       const site = sitePnlOf(f);
       site.materials += Math.round(value * part);
@@ -2285,15 +2344,17 @@ export function advanceTick(s: GameState): void {
   for (const run of runs) { setStartingStock(run.c, tick); run.par = parTargets(run.c, tick); }
   planHaul(s, runs.map((r) => r.c), tick);
   weeklyDraw(runs, tick, 'sales', (r) => keyOf(r.c)).forEach((r, i) => { r.draw = i; });
-  activeRuns = runs; offerIndex = indexOffers(runs); tradeLog = s.trades;
+  activeRuns = runs; offerIndex = indexOffers(runs); tradeLog = s.trades; licences = { open: openLicences(runs.map((r) => r.c), tick), runs };
   try {
-    for (const run of buyersInLine(runs, tick, 'inputs')) { produce(run, tick); offerIndex.refreshAll(run.at); }
-    stockShelves(runs, tick);
-    runCampaigns(s, runs, tick);
-  } finally { activeRuns = null; offerIndex = null; tradeLog = []; serviceYield = null; }
-  groundStep(s);
-  for (const run of runs) run.joint = runs.length > 1;
-  clearHouseholds(s, runs, tick);
+    try {
+      for (const run of buyersInLine(runs, tick, 'inputs')) { produce(run, tick); offerIndex.refreshAll(run.at); }
+      stockShelves(runs, tick);
+      runCampaigns(s, runs, tick);
+    } finally { activeRuns = null; offerIndex = null; tradeLog = []; serviceYield = null; }
+    groundStep(s);
+    for (const run of runs) run.joint = runs.length > 1;
+    clearHouseholds(s, runs, tick);
+  } finally { licences = null; }
   for (const run of runs) { noteStock(run.c, run.soldLocal, tick); stockNotes(run.c, tick); }
   governmentBuys(s, runs, tick);
   const matched = runs.length > 1 ? clearExchange(s, runs) : {};

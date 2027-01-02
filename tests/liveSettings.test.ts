@@ -22,7 +22,7 @@ import { catalogOf } from '../src/server/catalog.ts';
 import { applyOrder, ORDER_TYPES, readArgs, replaceKey } from '../src/server/orders/registry.ts';
 import { heldTo, settingNow } from '../src/server/orders/settings.ts';
 import { playerView } from '../src/server/views/index.ts';
-import { LAB, fresh } from './orderCases.ts';
+import { LAB, fresh, labAtWork } from './orderCases.ts';
 
 const sent = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const settle = async (): Promise<void> => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
@@ -31,7 +31,7 @@ const catalog = (): Catalog => sent(catalogOf(E.worldOf(E.newGame(1))) as Catalo
 beforeAll(() => setCatalog(catalog()));
 
 /** The world of the tests has no lab. */
-const withLab = (s: GameState): void => { expect(E.build(s, LAB, 0)).toBeNull(); s.facilities.at(-1)!.buildTicksLeft = 0; };
+const withLab = (s: GameState): void => { labAtWork(s); };
 /** A game with its server, a browser that remembers, and time in our hands. */
 function playing() {
   const server = {
@@ -79,6 +79,7 @@ function playing() {
       for (const p of Object.values(server.world.policy)) { // as the engine publishes prices when a week begins
         if (p!.pendingAskOffset !== null) { p!.askOffset = p!.pendingAskOffset; p!.pendingAskOffset = null; }
         if (p!.pendingAskPrice !== undefined) { if (p!.pendingAskPrice === null) delete p!.askPrice; else p!.askPrice = p!.pendingAskPrice; delete p!.pendingAskPrice; }
+        if (p!.pendingRoyalty !== undefined) { if (p!.pendingRoyalty === null) delete p!.royalty; else p!.royalty = p!.pendingRoyalty; delete p!.pendingRoyalty; }
         for (const [city, x] of Object.entries(p!.pendingCityOffset ?? {})) { if (x === null) delete p!.cityOffset?.[Number(city)]; else (p!.cityOffset ??= {})[Number(city)] = x; }
         delete p!.pendingCityOffset;
         const r = p!.pendingRetail; if (r) { if (r.shelfMarkup !== undefined) p!.shelfMarkup = r.shelfMarkup ?? undefined; if (r.shelfPrice !== undefined) p!.shelfPrice = r.shelfPrice ?? undefined; if (r.direct !== undefined) p!.direct = r.direct; if (r.directMarkup !== undefined) p!.directMarkup = r.directMarkup; p!.pendingRetail = null; }
@@ -102,7 +103,7 @@ const CASES: Record<keyof typeof SETTINGS, (v: PlayerView) => [Setting<any>, Val
   ask: () => [SETTINGS.ask('M17'), 0.07, -0.03], askFixed: () => [SETTINGS.askFixed('M17'), 5100, 5200], askInCity: () => [SETTINGS.askInCity('F18', 0), 0.07, -0.03], stockWeeks: () => [SETTINGS.stockWeeks('M17'), 7, 0],
   shelf: () => [SETTINGS.shelf('M17'), { markup: 0.35, price: null }, { markup: null, price: 9100 }], direct: (v) => { const x = SETTINGS.direct('M17'), other = !x.view(v); return [x, other, other]; }, directMarkup: () => [SETTINGS.directMarkup('M17'), 0.35, 0.55],
   sell: (v) => { const x = SETTINGS.sell('M17'), other = !x.view(v); return [x, other, other]; }, allowImport: (v) => { const x = SETTINGS.allowImport('M17'), other = !x.view(v); return [x, other, other]; },
-  research: (v) => [SETTINGS.research(idOf(v, LAB)), 'F5', 'M29'],
+  research: (v) => [SETTINGS.research(idOf(v, LAB)), 'F5', 'M29'], royalty: () => [SETTINGS.royalty('M17'), 500, 700], maxRoyalty: () => [SETTINGS.maxRoyalty('M17'), 500, 700], minResearch: () => [SETTINGS.minResearch('M17'), 40, 60],
   marketing: () => [SETTINGS.marketing('M17'), 750_00, 1000_00], autoCredit: () => [SETTINGS.autoCredit(), 3000_00, 0],
 };
 

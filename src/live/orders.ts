@@ -60,6 +60,8 @@ const PHRASES: Record<string, Say> = {
   setSoilCare: (a, k) => `Soil care at ${k.site(a.id)}: ${parts([a.floor, () => `keep at ${part(a.floor)}`], [a.cap, () => `most a week ${limit(a.cap, cash)}`], [a.winterFallow, () => `winter rest ${onOff(a.winterFallow)}`])}`,
   prospect: (a, k) => `Search for a new deposit: ${k.site(a.id)}`,
   setResearch: (a, k) => `Research at ${k.site(a.id)}: ${a.product === null ? 'none' : k.product(a.product)}`,
+  setRoyalty: (a, k) => `License on our research on ${k.product(a.product)}: ${a.cents === null ? 'none offered' : `${price(n(a.cents))} a unit`}`,
+  setLicenceLimits: (a, k) => `Licenses for ${k.product(a.product)}: ${parts([a.maxRoyalty, () => `highest royalty ${limit(a.maxRoyalty, (x) => price(n(x)))}`], [a.minQuality, () => `lowest research quality ${limit(a.minQuality, whole)}`])}`,
   setPeaker: (a, k) => `Extra output at ${k.site(a.id)}: ${a.on ? (a.minPrice === undefined ? 'on' : `from a price of ${price(n(a.minPrice))}`) : 'off'}`,
   setSaas: (a, k) => `Rented software at ${k.site(a.id)}: up to ${n(a.pct)}%`,
   setMachineWant: (a, k) => `Machines at ${k.site(a.id)}: ${whole(a.want)}`,

@@ -145,8 +145,8 @@ export function partsOf(v: PlayerView, line: string, report: Report, by: 'buildi
   const list = (rows: [string, string, number | null, Jump?][], basis: string): Parts => ({ basis, drivers: most(rows.map(([name, sub, amount, go]) => ({ name, sub, amount: amount ?? 0, go }))) });
   const at = c.label;
   switch (line) {
-    case 'Revenue': return bySite((r) => r.output, `output at market price · ${at}`);
-    case 'Cost of goods sold': return bySite((r) => -r.materials, `inputs used, at market price · ${at}`);
+    case 'Revenue': return bySite((r) => r.output, `output at market price, and royalties from licenses · ${at}`);
+    case 'Cost of goods sold': return bySite((r) => -r.materials, `inputs used, at market price, and royalties we paid · ${at}`);
     case 'Gross profit': return bySite((r) => r.output - r.materials, `output less inputs · ${at}`);
     case 'Wages': return bySite((r) => -r.wages, at);
     case 'Maintenance': return bySite((r) => -r.maintenance, at);

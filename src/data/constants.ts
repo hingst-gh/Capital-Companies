@@ -222,6 +222,10 @@ export const K = {
     computerLevel: 0.10,
     /** Weeks of a company's own research that are kept to look back on. */
     historyWeeks: 52,
+    /** What licences on a company's research cover in a week for each level-1 lab at full work on the product: the licensees' output at reference prices, in cents. */
+    coverPerLab: 1_000_000_00,
+    /** The highest royalty a unit may carry, as a part of the product's reference price. Far above what research adds to a price, and low enough that a licence is no way to hand over a fortune. */
+    royaltyMax: 1,
   },
 
   // --- market ----------------------------------------------------------------

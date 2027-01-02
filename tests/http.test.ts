@@ -452,6 +452,8 @@ describe('every order there is', () => {
     const office = s.facilities.find((f) => E.usesComputers(f.recipe))!.id, { room } = (await ask('GET', '/me')).body.view.me.facilities.find((f: { id: number }) => f.id === mill).machines;
     expect(r.machinesWanted.most).toBeUndefined(); // it is the building's own
     r.machinesWanted.most = room;
+    expect(r.royalty.most).toBeUndefined(); // it is the product's own
+    r.royalty.most = (await ask('GET', '/me')).body.view.me.licences.taken.M17.most;
     const cases: [string, Args, string, Limit][] = [
       ['setParWeeks', { recipe: 'M17' }, 'weeks', r.inputWeeks], ['setStockWeeks', { product: 'M17' }, 'weeks', r.stockWeeks],
       ['setAskOffset', { product: 'M17' }, 'offset', r.askOffset], ['setCityAskOffset', { product: 'F18', city: 0 }, 'offset', r.askOffset],
@@ -461,6 +463,7 @@ describe('every order there is', () => {
       ['setMachineLimits', { id: mill }, 'maxPrice', r.machinePrice], ['setMarketing', { good: 'M17' }, 'weeklyCents', r.marketing], ['setSoilCare', { id: farm }, 'cap', r.soilSpend],
       ['configure', { id: mill }, 'staffPct', r.staff], ['configure', { id: mill }, 'maintFloor', r.upkeep], ['setSoilCare', { id: farm }, 'floor', r.soilFloor],
       ['setSaas', { id: office }, 'pct', r.softwareSeats], ['setMachineWant', { id: mill }, 'want', r.machinesWanted], ['setAutoCredit', {}, 'cents', r.autoCredit],
+      ['setLicenceLimits', { product: 'M17' }, 'maxRoyalty', r.royalty], ['setLicenceLimits', { product: 'M17' }, 'minQuality', r.researchQuality],
     ];
     expect(r.staff.most).toBe(work.staffMaxPct);
     for (const key of Object.keys(r)) if (key !== 'stockTarget') expect(cases.some(([, , , x]) => x === r[key]), key).toBe(true);
@@ -479,7 +482,7 @@ describe('every order there is', () => {
         expect((await ask('GET', '/me')).body.view.me.waiting.find((w: { order: number }) => w.order === over.order.id).values, say).toEqual({ [field]: limit.most });
       }
       // Below the least: a limit that is off at zero comes out as none, and no credit is less than none.
-      if (name === 'setAutoCredit') expect(await give(limit.least - step), say).toMatchObject(no);
+      if (name === 'setAutoCredit' || name === 'setLicenceLimits') expect(await give(limit.least - step), say).toMatchObject(no);
       else if (limit.least !== 1 || field === 'weeks') { const under = await give(limit.least - step), to = name !== 'setReplaceBelow' && field === 'minQ' ? null : limit.least; expect(under, say).toMatchObject({ wouldRefuse: null, held: [{ field, to }] }); }
     }
     // Rounding to whole weeks is no limit.

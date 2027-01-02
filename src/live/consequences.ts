@@ -186,11 +186,22 @@ export function shareLines(p: Figures<'shareOrder'> | null, side: Side, own: { n
     p !== null && p.fresh > 0 && row('New shares the company sells for this', shares(p.fresh)),
     p?.stopped && p.trades > 0 && { note: `This order stops at half: ${manyShares(p.trades)}.`, text: `${p.stopped.why}.`, bad: true },
     p?.crossesControl && { note: t ? 'This order takes over the company.' : 'This order would take over the company.', text: past, bad: true },
+    ...(p?.warning && t ? warningLines(p.warning, name) : []),
     ...(t ? takeoverLines(t, name, own.funding) : []),
     row('Average price per share', of(p, (x) => (x.cash > 0 ? x.average : null), price)), row('Cost of trading, in that', of(p, (x) => x.tradingCost, usd)), row('Your order moves the price', of(p, (x) => x.priceMove, (x) => fine(x, true))),
     !t && row(`Your part of ${p?.name ?? 'the company'}`, of(p, (x) => x.partAfter, fine), { from: of(p, (x) => x.partBefore, fine), tone: 'amber' }),
     !t && buy && p !== null && p.toControl > 0 && row('Shares you lack for a takeover, before this', shares(p.toControl)),
     row('Your own cash afterwards', of(p, (x) => x.ownCashAfter, usd)),
+  );
+}
+/** Why our company may not be able to carry the takeover, and the figures behind it. The order can still be given. */
+function warningLines(w: NonNullable<Figures<'shareOrder'>['warning']>, name: string): Item[] {
+  return list(
+    { note: `Warning: this can sink ${name}.`, text: `${w.reasons.map((r) => r.text).join(' ')} ${w.assumes}`, bad: true },
+    row('New debt, with what the other company owes', usd(w.debt.added), { kind: 's', tone: 'amber' }), row('Interest a week, afterwards', usd(w.interest), { kind: 's' }), row('Paid back on loans a week', usd(w.repayments), { kind: 's' }),
+    row('Both earned a week, over the last year', usd(w.profit), { kind: 's', tone: tone(w.profit < w.interest + w.repayments, 'bad') }), row('Cash and unused credit, afterwards', usd(w.funds), { kind: 's' }),
+    row('which lasts, if nothing changes', w.weeks === null ? 'as long as the loan runs' : `about ${many(w.weeks, 'week')}`, { kind: 's', tone: tone(w.weeks !== null, 'bad') }),
+    row('Credit rating, by these figures', w.rating.after, { from: w.rating.before, kind: 's' }), row('Complexity load, of the cap', of(w.load, (x) => x.after, pct), { from: pct(w.load.before), kind: 's' }),
   );
 }
 /** The server leaves out what would come with the other company, as its books are its own. Those lines stay, without a figure. */

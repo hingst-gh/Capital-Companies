@@ -518,6 +518,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Nothing in shares, bonds and takeovers tells others about a private company's books (`tests/privateBooks.test.ts`, plan 18.9); the bond window says what an offer shows
 - [x] Help and PRD give privacy as the first reason to stay private
 
+### Stage 19: a warning before a takeover that can sink the buyer (plan section 19)
+- [x] A forecast with its reasons and figures in the preview, for a public and a private buyer (`src/engine/takeoverWarning.ts`); it stops nothing
+- [x] The server's preview works it out from the other company's published books only; both apps show it before the order
+- [x] Checked whether any takeover is certain to fail: none is, so nothing is refused (plan 19.3, `tests/takeoverWarning.test.ts`)
+- [x] Help, PRD and plan
+- [ ] Owner to decide: whether the live app may tell the exact debt, rating and load after a takeover. Today it does not, as they give away the other company's running books
+
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
 - [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date

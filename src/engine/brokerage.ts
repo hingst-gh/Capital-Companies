@@ -15,6 +15,8 @@ import { costPart, dividendsOfYear, equityValue, fairValue, fillOrder, fillPurch
 import { entryTax, takeEntryTax } from './founderTax.ts';
 import { buyoutFunds, buyoutGap, closeSale, takeoverBill, takeoverRefusal } from './takeover.ts';
 import type { BuyoutGap, TakeoverRecord } from './takeover.ts';
+import { takeoverWarning } from './takeoverWarning.ts';
+import type { TakeoverWarning } from './takeoverWarning.ts';
 import { askForCredit, canIssueBond } from './paying.ts';
 import type { Funds, Paying } from './paying.ts';
 import type { GameState } from './state.ts';
@@ -155,7 +157,7 @@ export function buyShares(s: GameState, key: string, n: number, opts: { confirmT
   if (bad) return bad;
   const q = shareTradeQuote(s, key, n, 'buy');
   if (q.error) return q.error;
-  if (q.takeover && !opts.confirmTakeover) return 'This order takes you past half of the company, so your company takes it over. Confirm the takeover to go ahead';
+  if (q.takeover && !opts.confirmTakeover) return 'This order takes you past half of the company, so your company takes it over. Confirm the takeover to go ahead, once you have seen what it costs and whether your company can carry it';
   if (q.takeover) {
     const { deal } = takeoverPreview(s, key, n);
     const refused = deal && takeoverCreditRefusal(deal.credit, deal.loan, opts.credit);
@@ -218,17 +220,19 @@ export interface TakeoverPreview extends Funds {
   /** Admin overhead in the first week after the deal, at today's payroll. */
   overheadAfter: number;
   buildings: number;
+  /** Why the company may not be able to carry this, from the books of both as they are now. Null when nothing speaks against it. It stops nothing. */
+  warning: TakeoverWarning | null;
 }
 /** The whole takeover that an order would set off, worked out on a copy of the realm. Changes nothing. */
 export function takeoverPreview(s: GameState, key: string, n: number): TakeoverPreview {
   const grade = s.credit?.grade ?? 3, load = complexity(s).ratio, q = shareTradeQuote(s, key, n, 'buy');
-  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : q.stopped?.why ?? 'This order does not take you past half'), order: q.cash, counted: q.takeover ? (s.personal.portfolio?.shares[key]?.cost ?? 0) + q.cash : 0, entryTax: q.entryTax, total: 0, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
+  const out: TakeoverPreview = { error: q.error ?? (q.takeover ? null : q.stopped?.why ?? 'This order does not take you past half'), order: q.cash, counted: q.takeover ? (s.personal.portfolio?.shares[key]?.cost ?? 0) + q.cash : 0, entryTax: q.entryTax, total: 0, deal: null, bill: 0, gradeBefore: grade, gradeAfter: grade, debtAfter: debtOf(s), ownAfter: 0, loadBefore: load, loadAfter: load, workAfter: laborValueAt(load), overheadAfter: 0, buildings: 0, warning: null, cashShort: 0, creditAvailable: creditAvailable(s), canIssueBond: canIssueBond(s) };
   if (out.error) return out;
   const c = trialWorld(s), buildings = companyOf(s, key)!.facilities.reduce((a, f) => a + countOf(f), 0);
   carryOut(c, key, n, q);
   const deal = c.capital!.takeovers!.at(-1)!, { ratio: after, adminRate } = complexity(c);
   const bill = deal.toFounder + (deal.toOthers ?? 0);
-  return { ...out, deal, total: q.cash + q.entryTax + bill, cashShort: deal.credit + deal.loan, bill, gradeAfter: deal.gradeAfter, debtAfter: debtOf(c), ownAfter: listingOf(c)!.held.founder / listingOf(c)!.shares, loadAfter: after, workAfter: laborValueAt(after), overheadAfter: Math.round(adminRate * c.facilities.reduce((a, f) => a + weeklyWages(f), 0)), buildings };
+  return { ...out, deal, total: q.cash + q.entryTax + bill, cashShort: deal.credit + deal.loan, bill, gradeAfter: deal.gradeAfter, debtAfter: debtOf(c), ownAfter: listingOf(c)!.held.founder / listingOf(c)!.shares, loadAfter: after, workAfter: laborValueAt(after), overheadAfter: Math.round(adminRate * c.facilities.reduce((a, f) => a + weeklyWages(f), 0)), buildings, warning: takeoverWarning(s, companyOf(s, key)!, c) };
 }
 export function sellShares(s: GameState, key: string, n: number): string | null {
   const q = shareTradeQuote(s, key, n, 'sell');

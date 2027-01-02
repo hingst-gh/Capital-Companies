@@ -32,6 +32,7 @@ import { playersHold, removePlayers } from '../src/server/operator/players.ts';
 import { rejoin } from '../src/server/rejoin.ts';
 import { settingOf } from '../src/server/operator/trial.ts';
 import { planRebalance, rebalanceOf, rebalanceStep, seedOf } from '../src/server/tick/rebalance.ts';
+import { openingWorld, STARTER_NAME } from '../src/server/starter.ts';
 import { runTick } from '../src/server/tick/run.ts';
 import { byName, copy as copyOf, pair } from './freezeWorld.ts';
 import { peopleAtPlay } from './manyPeople.ts';
@@ -269,7 +270,7 @@ describe('reset players', () => {
     expect([c.personal.cash + c.ledger.cash, c.founder!.welcomeUntil]).toEqual([K.startingPersonalCash, PAIR.tick + K.welcomeTicks]);
     expect(E.wipePreview(c).refusal).toBeNull();
     await week();
-    expect(E.humansOf(await world()).map(E.nameOf).sort()).toEqual(['Ann', 'Cleo', 'My Company']);
+    expect(E.humansOf(await world()).map(E.nameOf).sort()).toEqual(['Ann', 'Cleo', STARTER_NAME]);
   });
 });
 
@@ -548,10 +549,10 @@ describe('reset world', () => {
   it('is a new world of its seed, keeps sign-ins and the timetable, and can be joined', async () => {
     const [ann] = await start(), version = async () => (await db.query<{ version: number }>('select version from game.worlds'))[0].version, was = await version();
     await sure({ do: 'reset world', seed: 9 });
-    expect(await hash()).toBe(worldHash(E.newWorld(9)));
+    expect(await hash()).toBe(worldHash(openingWorld(9)));
     expect(await version()).toBeGreaterThan(was); // or a server would go on showing the old world
     expect(await db.query(`select number, status, resolves_at as at from game.ticks`)).toEqual([{ number: 1, status: 'open', at: OPEN.resolvesAt }]);
-    expect((await joinAccount(db, 1, ann.id, 'Ann', now)).ok).toBe(true);
+    expect((await joinAccount(db, 1, ann.id, 'My Company', now)).ok).toBe(true);
     await week();
     expect((await world()).tick).toBe(1);
   });

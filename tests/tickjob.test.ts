@@ -19,6 +19,7 @@ import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 import { ORDER_TYPES } from '../src/server/orders/registry.ts';
 import type { Args, Registry } from '../src/server/orders/registry.ts';
+import { STARTER_NAME } from '../src/server/starter.ts';
 import { ALL_LEFT_OUT, BROKE_WEEK, inTurn, MAX_CULPRITS } from '../src/server/tick/resolve.ts';
 import { nextTimes, runTick, WEEK_MS } from '../src/server/tick/run.ts';
 import type { TickOptions, TickRun } from '../src/server/tick/run.ts';
@@ -321,6 +322,7 @@ describe('the exit code', () => {
     await at.close();
     expect(await job(url)).toEqual([0, 'Week 2: not due\n']);
     const db2 = await openDb(url), broken = await loadWorld(db2, 1);
+    expect(broken.state.name).toBe(STARTER_NAME);
     broken.state.personal.cash += 0.5;
     await saveWorld(db2, broken.state, broken.saved);
     // With an order that waits, and a player so long away that the week would freeze the company

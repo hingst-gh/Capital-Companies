@@ -90,7 +90,7 @@ and only there.
 npm run dev -- --port 5174
 node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --page ops/PRICES --shots          # a new game
 node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --page ops/PRICES --shots --full   # a company after two years
-node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --at ops/BUILD --click '.body tr.tap' --shots   # a page or window behind a tap
+node scripts/help-check.mjs http://localhost:5174/ /tmp/shots --at ops/BUILD --click '.grp-row button' --click '.body tr.tap' --shots   # a page or window behind a tap
 ```
 
 `--page welcome` is the tour and `--page walk` goes from BRIEF to the last page with nothing but NEXT. Try both in a new game and with `--full`. Without `--page`

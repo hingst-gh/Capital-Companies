@@ -3,6 +3,7 @@
  * closed. Like `src/help` this folder may import React and nothing else: the sandbox hands in what the engine says, the live app what the server sends.
  * Money is cents.
  */
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export type Route = 'pay' | 'close';
@@ -128,5 +129,68 @@ export function byType<R>(rows: readonly R[], product: (r: R) => string, tree: r
   }
   return [...groups.values()];
 }
-/** The heading of a building type. Nothing for rows without one. */
-export const TypeRow = ({ name, n, span }: { name: string; n: number; span: number }) => (name ? <tr className="grp-row"><th scope="rowgroup" colSpan={span - 1}>{name}</th><td>{n}</td></tr> : null);
+/**
+ * What a search leaves of the list. Every word has to stand somewhere in the name of the building type or in what `names` gives for the row, so the name
+ * of a type brings all of its products. Case and accents do not count.
+ */
+export function searched<G extends { name: string; rows: readonly unknown[] }>(groups: readonly G[], query: string, names: (r: G['rows'][number]) => readonly string[]): G[] {
+  const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), words = plain(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [...groups];
+  return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => { const text = plain([g.name, ...names(r)].join('\n')); return words.every((w) => text.includes(w)); }) })).filter((g) => g.rows.length > 0);
+}
+const flip = (all: readonly string[], one: string): string[] => (all.includes(one) ? all.filter((x) => x !== one) : [...all, one]);
+/** Which building types show their products. `kept` are those the player opened, which the app remembers. A search opens all it finds and leaves `kept` alone. */
+export function useTypes(kept: readonly string[], keep: (open: string[]) => void, first = '') {
+  const [query, setQuery] = useState(first), [shut, setShut] = useState<readonly string[]>([]), seeking = query.trim() !== '';
+  return {
+    query, seeking, ask: (q: string): void => { setQuery(q); setShut([]); },
+    isOpen: (type: string): boolean => type === '' || (seeking ? !shut.includes(type) : kept.includes(type)),
+    toggle: (type: string): void => (seeking ? setShut(flip(shut, type)) : keep(flip(kept, type))),
+  };
+}
+/** The lowest or the highest of the figures there are. */
+export const lowest = (xs: readonly Figure[]): Figure => xs.reduce<Figure>((a, x) => (x === null || (a !== null && a <= x) ? a : x), null);
+export const highest = (xs: readonly Figure[]): Figure => xs.reduce<Figure>((a, x) => (x === null || (a !== null && a >= x) ? a : x), null);
+/** The line of a building type in a list of four columns, which opens and closes it. Nothing for rows without a type. */
+export const TypeRow = ({ name, n, open, toggle, capex, roi, tone, faded }: { name: string; n: number; open: boolean; toggle: () => void; /** The lowest among its products. */ capex: string; /** The best among them. */ roi: string; tone?: string; /** None of them can be paid for. */ faded: boolean }) => (name ? (
+  <tr className={'grp-row' + (open ? ' open' : '')} onClick={toggle}>
+    <th scope="rowgroup" colSpan={2} style={faded ? { opacity: 0.5 } : undefined}><button type="button" aria-expanded={open}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={open ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} /></svg><span>{name}<i>{n} product{n === 1 ? '' : 's'}</i></span></button></th>
+    <td style={faded ? { opacity: 0.5 } : undefined}>{capex}<i>lowest</i></td><td className={tone} style={faded ? { opacity: 0.5 } : undefined}>{roi}<i>best</i></td>
+  </tr>
+) : null);
+
+/** Said in place of the list when a search finds nothing. */
+export const NothingFound = ({ query, narrowed }: { query: string; /** Only one industry is shown. */ narrowed: boolean }) => <p className="sub pad" role="status" style={{ overflowWrap: 'anywhere' }}>Nothing matches “{query.trim()}”.{narrowed && ' Only one industry is shown. ALL searches every one.'}</p>;
+/**
+ * The search, held at the lower edge of the page while the list moves behind it. It has to be the last thing in `.body`, where it takes room of its own, so
+ * it never hides the last row. Most phones lay their keyboard over the page: the app is then made as high as what is left, so that the search and what
+ * it finds stand above the keys.
+ */
+export function ListSearch({ query, ask }: { query: string; ask: (q: string) => void }) {
+  const box = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const seen = window.visualViewport, app = box.current?.closest<HTMLElement>('.app');
+    if (!seen || !app) return;
+    let small = false;
+    const free = (): void => { small = false; app.style.height = ''; app.style.top = ''; };
+    // It goes back once the keys are gone, not when the field is left: a tap on a row leaves it, and the row may not move from under the finger.
+    const fit = (): void => {
+      const keys = seen.scale < 1.05 && window.innerHeight - seen.height > 120;
+      if (keys && (small || document.activeElement === field.current)) { small = true; app.style.height = `${seen.height}px`; app.style.top = `${seen.offsetTop}px`; } else if (small) free();
+    };
+    seen.addEventListener('resize', fit); seen.addEventListener('scroll', fit);
+    return () => { seen.removeEventListener('resize', fit); seen.removeEventListener('scroll', fit); free(); };
+  }, []);
+  // What is found starts at the top of the page, or as near to it as the page is long.
+  useEffect(() => {
+    const body = box.current?.closest('.body'), list = body?.querySelector('.tw');
+    if (query.trim() && body && list) body.scrollTop += list.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  }, [query]);
+  return (
+    <div className="find" role="search" data-help="build-search" ref={box}>
+      <input ref={field} className="inp" type="text" inputMode="search" enterKeyHint="search" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={40} aria-label="Find a product or building" placeholder="Find a product or building" value={query}
+        onChange={(e) => ask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape' && query) ask(''); }} />
+      {query !== '' && <button type="button" className="icon-btn" aria-label="Clear the search" onClick={() => { ask(''); field.current?.focus(); }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>}
+    </div>
+  );
+}

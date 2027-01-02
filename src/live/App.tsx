@@ -119,7 +119,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
         {notice ? <FrozenNotice v={v} s={s} client={client} store={store} facts={notice.facts} close={() => notice.setOpen(false)} />
           : tab === 'brief' ? <>{frozen && <FrozenBanner s={s} facts={frozen.facts} open={() => frozen.setOpen(true)} />}<Brief v={v} prefs={prefs} setPrefs={setPrefs} open={(e) => go(placeOf(v, e))} openSite={(site) => go({ site })} /></>
           : tab === 'mkts' ? <Mkts v={v} prefs={prefs} setPrefs={setPrefs} client={client} product={at && 'product' in at ? at.product : null} />
-          : tab === 'ops' ? <Ops key={trip} v={v} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} chosen={at && 'ops' in at && 'chosen' in at ? at.chosen : undefined} />
+          : tab === 'ops' ? <Ops key={trip} v={v} prefs={prefs} setPrefs={setPrefs} start={at && 'ops' in at ? at.ops : undefined} site={at && 'site' in at ? at.site : undefined} chosen={at && 'ops' in at && 'chosen' in at ? at.chosen : undefined} />
           : tab === 'me' ? <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <Me v={v} notes={prefs.notes} start={at && 'me' in at ? 'WEALTH' : undefined} openCompany={open} />}</WithCompany>
           : <Fin key={trip} v={v} client={client} prefs={prefs} setPrefs={setPrefs} start={asked} started={() => setAsked(null)} row={at && 'fin' in at ? at.row : undefined} jump={go} />}
       </Acting></Changing>

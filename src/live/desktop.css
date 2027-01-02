@@ -75,6 +75,7 @@
   .app.live.playing .inp, .app.live.playing .set .val, .app.live.playing .ctl input.v { height: 34px; }
   .app.live.playing .dock .dh, .app.live.playing .win .wh, .app.live.playing .co-head, .app.live.playing .co-head button, .app.live.playing .dock .icon-btn { height: 42px; min-height: 42px; }
   .app.live.playing .ctl:not(.held, .pick, .rs-pick) { grid-template-columns: minmax(0, 1fr) 34px minmax(64px, auto) 34px; }
+  .app.live.playing .find .icon-btn { height: 34px; }
   .app.live.playing .read { min-height: 36px; }
 
   .app.live .desk .badge { flex: none; width: 34px; height: 20px; font-size: 11px; } .app.live .desk .badge svg { display: none; }
@@ -114,7 +115,7 @@
   /* What can be clicked. */
   @media (hover: hover) {
     .app.live .desk button.order:hover { background: var(--hover); box-shadow: -8px 0 var(--hover), 8px 0 var(--hover); }
-    .app.live .t tbody tr.tap:not(.sel):hover > *, .app.live :is(button.xrow, .xrow.tap, .ctl.held.tap, .sites-strip button, .drv):not(:disabled):hover { background: var(--hover); }
+    .app.live .t tbody tr.tap:not(.sel):hover > *, .app.live .t tr.grp-row:has(button):hover > *, .app.live :is(button.xrow, .xrow.tap, .ctl.held.tap, .sites-strip button, .drv):not(:disabled):hover { background: var(--hover); }
     .app.live.playing :is(.btn, .step, .seg button):not(.on, .go, :disabled):hover { background: var(--hover); } .app.live .btn.go:not(:disabled):hover, .app.live .wide.pri:not(:disabled):hover { background: #ffc862; }
     .app.live :is(.nav, .subnav) button:not(.on):hover, .app.live .top .icon-btn:hover { color: var(--text); }
   }
@@ -156,7 +157,7 @@
   .app.live.playing .subnav { padding-left: 8px; } .app.live.playing .subnav button { padding: 2px 12px 0; }
 
   /* Text starts 20px in, under the mark and the tabs. What is drawn from edge to edge stays so. */
-  .app.live.playing .body { padding-inline: 8px; }
+  .app.live.playing .body { padding-inline: 8px; } .app.live.playing .body > .find { margin-inline: -8px; padding-inline: 20px; } .app.live.playing .find .icon-btn { right: 20px; }
   .app.live.playing .body > :is(.focus, .kpis, .banner, .figs-two, .srcbar), .app.live.playing .figs-two { margin-inline: -8px; } .app.live.playing .body > :is(.focus, .banner, .srcbar) { padding-inline: 20px; }
   .app.live.playing :is(.body, .playing) > .kpis > .kpi:first-child, .app.live.playing .kpis.strip > .kpi:first-child, .app.live.playing .figs-two .kpi:first-child { padding-left: 20px; }
   .app.live.playing .win .kpis.strip > .kpi:first-child { padding-left: 12px; }
@@ -184,5 +185,5 @@
 }
 /* On a very wide screen the figures of a row stay within sight of its name. */
 @media (min-width: 1800px) {
-  .app.live.playing .body:not(.brief) > :not(.focus, .banner, .kpis, .figs-two, .srcbar, .sheet, .fin-pick) { max-width: 1400px; }
+  .app.live.playing .body:not(.brief) > :not(.focus, .banner, .kpis, .figs-two, .srcbar, .sheet, .fin-pick, .find) { max-width: 1400px; }
 }

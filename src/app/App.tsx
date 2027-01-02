@@ -34,7 +34,7 @@ import { ChangeProduct } from './ChangeProduct.tsx';
 import { CompanyResearch, LabPart, LabPicker, MakerResearch, workOf } from './Research.tsx';
 import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
-import { RetoolBanner, RetoolOff, TypeRow, byType, retoolText } from '../switching/parts.tsx';
+import { ListSearch, NothingFound, RetoolBanner, RetoolOff, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
 import { added } from '../research/parts.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
@@ -63,7 +63,7 @@ function dpct(x: number): string {
 }
 
 // --- persistence ------------------------------------------------------------------------
-interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product'; /** ME sub-tab, exact numbers, and the game date of the last saved copy. */ me?: string; exact?: boolean; copySaved?: string; figures?: 'total' | 'share' }
+interface UiPrefs { notes: boolean; report: number; versus: 'prior' | 't12m' | 'yoy'; fin: string; ops: string; cmpReport: number; cmpSites: (number | null)[]; /** Statement lines break down by building or by product. */ partsBy?: 'building' | 'product'; /** ME sub-tab, exact numbers, and the game date of the last saved copy. */ me?: string; exact?: boolean; copySaved?: string; figures?: 'total' | 'share'; /** Building types open in the build list. */ buildOpen?: string[] }
 const DEFAULT_UI: UiPrefs = { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] };
 function loadJson<T>(key: string): T | null {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
@@ -418,7 +418,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
           </>
         )}
         {cur === 'COMPARE' && <Compare s={s} ui={ui} setUi={setUi} openSite={openSite} />}
-        {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
+        {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} ui={ui} setUi={setUi} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
       </div>}
@@ -477,8 +477,8 @@ function Compare({ s, ui, setUi, openSite }: { s: GameState; ui: UiPrefs; setUi:
     </>
   );
 }
-function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | null; done: () => void }) {
-  const [domain, setDomain] = useState('');
+export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; act: Act; ui: Pick<UiPrefs, 'buildOpen'>; setUi: (p: Partial<UiPrefs>) => void; /** Searched for from the start. */ find?: string; start: Plot | null; done: () => void }) {
+  const [domain, setDomain] = useState(''), types = useTypes(ui.buildOpen ?? [], (buildOpen) => setUi({ buildOpen }), find);
   const [sel, setSel] = useState<ProductId | null>(start?.find?.recipe ?? null);
   const [cityPick, setCityPick] = useState<number | null>(start?.city ?? null);
   const [site, setSite] = useState<SitePick | null>(start ? { district: start.district, tenure: start.owned > 0 ? 'buy' : 'rent', plot: start } : null);
@@ -495,6 +495,7 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
     const best = where ?? b.cities.reduce((a, c) => (c.roic > a.roic + 1e-12 ? c : a), b.cities[0]).city;
     return { id, best, e: E.estimate(s, id, 1, 100, true, 0, best), room: b.local ? b.roomByCity[best] : b.room };
   }).sort((a, b) => Number(isLab(a.id)) - Number(isLab(b.id)) || b.e.roic - a.e.roic), [s, s.tick, s.facilities.length, where]);
+  const groups = searched(byType(rows.filter((r) => !domain || RECIPES[r.id].domain === domain), (r) => r.id, E.productTree()), types.query, (r) => [RECIPES[r.id].name, RECIPES[r.id].facilityName]);
   // Land surveyed for this product decides the city, unless the player picked one.
   const city = cityPick ?? where ?? (sel ? s.plots?.find((p) => p.find?.recipe === sel)?.city ?? E.bestCityFor(s, sel) : 0);
   const brief = sel ? E.buildBrief(s, sel) : null;
@@ -520,16 +521,19 @@ function Build({ s, act, start, done }: { s: GameState; act: Act; start: Plot | 
         <button className={'btn sm' + (where === null ? ' on' : '')} onClick={() => setWhere(null)}>BEST CITY</button>
         {cities.map((c) => <button key={c.id} className={'btn sm' + (where === c.id ? ' on' : '')} onClick={() => setWhere(c.id)}>{c.name.toUpperCase()}</button>)}
       </div>
-      <div className="tw"><table className="t">
+      {groups.length === 0 && types.seeking ? <NothingFound query={types.query} narrowed={domain !== ''} /> : <div className="tw"><table className="t">
         <thead><tr><th scope="col">Facility</th><th scope="col">Supply</th><th scope="col">Capex</th><th scope="col">Est ROI</th></tr></thead>
-        <tbody>{byType(rows.filter((r) => !domain || RECIPES[r.id].domain === domain), (r) => r.id, E.productTree()).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map(({ id, best, e: x, room }) => (
+        <tbody>{groups.map((g) => { const roi = highest(g.rows.map((r) => (r.e.lab ? null : r.e.roic))), capex = lowest(g.rows.map((r) => r.e.capex)); return <Fragment key={g.type}>
+          <TypeRow name={g.name} n={g.rows.length} open={types.isOpen(g.type)} toggle={() => types.toggle(g.type)} capex={capex === null ? '–' : k(capex)} roi={roi === null ? '–' : pct(roi)} tone={roi === null ? '' : roi > 0.15 ? 'good' : roi < 0 ? 'bad' : ''} faded={g.rows.every((r) => r.e.capex > funds)} />
+          {types.isOpen(g.type) && g.rows.map(({ id, best, e: x, room }) => (
           <tr key={id} className="tap" style={{ opacity: x.capex > funds ? 0.45 : 1 }} onClick={() => { setSel(id); if (site?.plot) setCityPick(site.plot.city); else { setCityPick(null); setSite(null); } }}>
             <th scope="row"><span style={{ fontWeight: 600 }}>{RECIPES[id].facilityName}</span><br /><span className="tag muted">{isLab(id) ? 'research for our products' : RECIPES[id].name} · {where === null ? 'best in' : 'in'} {cityName(s, best)}</span></th>
             <td className={isLab(id) ? '' : room > 0.05 ? 'good' : room < -0.25 ? 'bad' : ''} style={{ fontSize: 11 }}>{isStore(id) || isLab(id) ? '–' : roomText(room)}</td>
             <td>{k(x.capex)}</td>{x.lab ? <td>{k(x.lab.cost)}<span className="muted" style={{ display: 'block', fontSize: 10 }}>cost/wk</span></td> : <td className={x.roic > 0.15 ? 'good' : x.roic < 0 ? 'bad' : ''}>{pct(x.roic)}</td>}
           </tr>
-        ))}</Fragment>)}</tbody>
-      </table></div>
+        ))}</Fragment>; })}</tbody>
+      </table></div>}
+      <ListSearch query={types.query} ask={types.ask} />
       {sel && e && (
         <Sheet title={RECIPES[sel].facilityName} onClose={() => setSel(null)}>
           <p className="sub" data-help-page="window/build" style={{ margin: '0 0 8px' }}>{lab ? 'Researches one product at a time and makes nothing to sell. Research is one part of the quality of what we make. A normal crew works ' : <>Makes {RECIPES[sel].name}: {qty(T[sel].capacityMilli)} {RECIPES[sel].unitLabel} a week with a normal crew. Each unit takes {E.hoursPerUnit(sel).toFixed(1)} work hours, so that is </>}{(T[sel].fteTenths / 10 * K.hoursPerEmployeeWeek).toFixed(0)} hours a week, or {(T[sel].fteTenths / 10).toFixed(1)} Employees.</p>

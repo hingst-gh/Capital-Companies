@@ -75,7 +75,7 @@ export function Panel({ title, onClose, tall, children }: { title: string; onClo
 }
 // --- added for the statements and the company page --------------------------------------------
 /** More of what this device remembers: the sub-tab of FIN, the period of its statements and what they are compared with, and how figures are shown. */
-export interface Prefs { fin?: string; report?: 'month' | 'quarter' | 'year'; versus?: 'prior' | 't12m' | 'yoy'; partsBy?: 'building' | 'product'; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share' }
+export interface Prefs { fin?: string; report?: 'month' | 'quarter' | 'year'; versus?: 'prior' | 't12m' | 'yoy'; partsBy?: 'building' | 'product'; /** A company's figures in total or per share: the player's last choice. */ figures?: 'total' | 'share'; /** Building types open in the build list. */ buildOpen?: string[] }
 
 // --- figure screens: the rest of the sandbox's kit.tsx, under the same names where they were free -----------
 export function Chev({ dir = 'r' }: { dir?: 'r' | 'd' | 'u' | 'l' }) { return <Icon d={{ r: 'M9 6l6 6-6 6', d: 'M6 9l6 6 6-6', u: 'M6 15l6-6 6 6', l: 'M15 6l-6 6 6 6' }[dir]} />; }

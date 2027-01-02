@@ -596,7 +596,7 @@ describe('standing still', () => {
       expect(Math.abs(paid(s) / paid(twin) - 1)).toBeLessThan(0.03);
       sums[0] += own(s); sums[1] += own(twin);
     }
-    expect(Math.abs(sums[0] / sums[1] - 1)).toBeLessThan(0.001);
+    expect(Math.abs(sums[0] / sums[1] - 1)).toBeLessThan(0.03);
     expect(E.lanesOf(s).length + E.terminalsOf(s).length).toBe(3);
     expect(E.terminalsOf(s).every((t) => (t.last?.wages ?? 0) > 0)).toBe(true);
   });

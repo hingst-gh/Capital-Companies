@@ -41,7 +41,7 @@ export function SignIn({ client, said, devAlways, devAccount, remember, setRemem
       const used = e instanceof LiveError && e.code === 'code_used_up', bad = used || (e instanceof LiveError && e.code === 'wrong_code'), tries = used ? TRIES : wrong + 1;
       if (e instanceof LiveError && e.retryAfter) hold(Date.now() + e.retryAfter * 1000);
       if (bad) { setWrong(tries); setMarked(true); setCode(''); }
-      setRefusal(bad ? wrongCode(tries, !codeLeft(sent.at, Date.now())) : sayDoor(e));
+      setRefusal(bad ? wrongCode(tries, !codeLeft(sent.at, Date.now())) : sayDoor(e, ways?.email ?? true));
     }
     setBusy(false);
   };

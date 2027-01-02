@@ -127,19 +127,20 @@ export function wrongCode(n: number, old: boolean): string {
 export const newCodeWait = (ms: number): string => (ms > 0 ? `available in ${timeText(ms)}` : '');
 
 /** What went wrong at the door, for the player. What the browser itself says is written for programmers, so it is never shown. */
-export function sayDoor(e: unknown): string {
+/** `email` says whether an emailed code is a way in here; where it is not, the advice to use one is left out. */
+export function sayDoor(e: unknown, email = true): string {
   if (e instanceof LiveError) {
     if (e.code === 'bad_email') return 'That is not a full email address. It looks like name@example.com.';
     if (e.code === 'too_many_requests') return `Too many tries. You can go on in ${timeText((e.retryAfter ?? 60) * 1000)}.`;
     if (e.code === 'origin_not_allowed') return 'You cannot sign in from this page. Open the game at its usual address.';
-    if (e.code === 'passkey_refused') return 'That fingerprint or face sign-in was not accepted. Use your email instead.';
+    if (e.code === 'passkey_refused') return `That fingerprint or face sign-in was not accepted.${email ? ' Use your email instead.' : ' Sign in another way.'}`;
     if (e.code === 'too_many_passkeys') return 'You have 10 already. Remove one first.';
     return sayError(e);
   }
   if (e instanceof DOMException) {
-    if (e.name === 'NotAllowedError' || e.name === 'AbortError') return 'Nothing was checked. Try again, or use your email address.';
+    if (e.name === 'NotAllowedError' || e.name === 'AbortError') return email ? 'Nothing was checked. Try again, or use your email address.' : 'Nothing was checked. Try again.';
     if (e.name === 'InvalidStateError') return 'This device already has fingerprint or face sign-in for your account.';
-    return 'This device could not do that. Use your email address.';
+    return email ? 'This device could not do that. Use your email address.' : 'This device could not do that. Sign in another way.';
   }
   return sayError(e);
 }

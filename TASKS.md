@@ -39,7 +39,7 @@ Finance
 Live game
 - Cloud hosting. The image and the instructions exist (`docs/deploy.md`), but this repository records no live deployment.
 - Google's own mark on the sign-in button.
-- Android and iOS apps, leaderboards and payments.
+- Android and iOS apps and payments.
 
 The smaller open points are the unchecked boxes in the sections below.
 
@@ -770,6 +770,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] MKTS, PRICES: the column "We bought" from 1440 px, and a line with the change in the product's panel (`me.products[].boughtShare`)
 - [x] The Brief lists our buildings and goods beside the P&L, help and its texts for the desk stand in the right column, and a building's page has two columns from 1024 px
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
+- [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
+- [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)
+- [ ] Leaderboards: whether private companies of other players stay off the boards of companies, or show their place without the figure (`RANKS` in `src/server/views/rules.ts`; they stay off for now)
 - [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 
 ## Operator tools for playtests (`src/server/operator`, `docs/operator-tools.md`)

@@ -119,6 +119,7 @@ wins, so a narrow pattern stands before a wide one. NEXT PAGE goes by `WALK`.
 | `brief` | yes | yes |
 | `ops/` SITES, COMPARE, BUILD, LAND, PRICES, STOCK | yes | yes |
 | `mkts/` PRICES, CITIES, RIVALS, FREIGHT | yes | yes |
+| `mkts/` RANKS | yes | |
 | `fin/` IS, BS, CF, FUNDING, TAX | yes | yes |
 | `me/` WEALTH, INVEST, SKILLS, RESET | yes | yes |
 | `building`, `company`, `company/INCOME`, `company/BALANCE`, `company/CASH FLOW`, `settings` | yes | yes |

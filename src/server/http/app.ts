@@ -27,6 +27,7 @@ import { tradeNow } from '../orders/trade.ts';
 import { AWAY_TICKS } from '../tick/absence.ts';
 import { WEEK_MS } from '../tick/run.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
+import type { RefusalKind } from '../previews.ts';
 import { companyStatements, PAST, pastStatements } from '../views/index.ts';
 import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
@@ -467,8 +468,8 @@ export function createApp(opts: AppOptions): Hono<Vars> {
       });
     } catch (e) { log(`preview ${String(name ?? order)}`, e); throw new ApiError('preview_failed', 'This cannot be worked out'); }
     if ('wrong' in said) throw new ApiError('bad_arguments', said.wrong);
-    const no = args.life !== undefined && args.life !== lifeMark(mine.published) ? GONE : await waitingRefusal(db, { worldId, founderId, companyId }, type);
-    return c.json(no === null ? said : { result: { ...(said.result as object), refusal: no } });
+    const gone = args.life !== undefined && args.life !== lifeMark(mine.published), no = gone ? GONE : await waitingRefusal(db, { worldId, founderId, companyId }, type);
+    return c.json(no === null ? said : { result: { ...(said.result as object), refusal: no, ...('on' in type ? { refusalKind: (gone ? 'life' : 'waiting') satisfies RefusalKind } : {}) } });
   });
 
   app.delete('/orders/:id', signedIn('order'), async (c) => {

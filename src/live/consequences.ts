@@ -264,8 +264,8 @@ export function wipeLines(p: Figures<'wipe'> | null): Item[] {
     row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? reserveLines(p.reserve, lacks) : []), lacks && you('This is if your own money stays as it is now.'),
   );
 }
-/** Which company a close or a wipe is for: the one whose figures the window shows, or else the one on the page. The server refuses the order for any other. */
-export const lifeFor = (figures: { life?: string } | null, v: PlayerView | null | undefined): string | undefined => figures?.life ?? v?.me.company.life;
+/** Which company a close or a wipe is for: the one whose figures the window shows, or else the one on the page. The server refuses the order for any other, and without one. There always is one: a window opens only on a loaded page. */
+export const lifeFor = (figures: { life?: string } | null, v: PlayerView | null | undefined): string => (figures?.life ?? v?.me.company.life) as string;
 const STARTS = ['resetCompany', 'wipeAccount'];
 /**
  * For a waiting order that starts over: the grant it brings and what stays in the reserve. The view has waiting orders carried out, so `closing` there is

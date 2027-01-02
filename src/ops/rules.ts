@@ -48,6 +48,14 @@ export const DEFAULT_RULES = {
   grantWindow: 480,
   /** Every reset may pay a grant, so a few inside the window are ordinary play. */
   grantMin: 4,
+  /**
+   * Resetting unusually often, whatever the kind: a chosen reset, a failure or an erased account. One real month is 120
+   * ticks, and a player after the bonus resets about once in that time, so three inside one month is already unusual.
+   * The flag is stronger when grants of at least `frequentGrantFloor` came with them, or value was passed on first.
+   */
+  frequentResets: 3,
+  frequentWindow: 120,
+  frequentGrantFloor: 500_000_00,
   /** Value leaving a founder in this many ticks before a reset that a grant follows within `grantAfter` ticks. */
   preResetWindow: 12,
   grantAfter: 4,

@@ -714,6 +714,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders
 - [x] Eight of the owner's goals measured, never called met on too little data (`goals.ts`)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
+- [x] A flag for starting over unusually often, whether by a chosen reset, a failure or an erased account; stronger when large grants came with it or value was passed on first (`frequentResets`; owner, 2027-01-02). The server writes the `wipe` event
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
 - [x] Deals between players (goods, used machines, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included

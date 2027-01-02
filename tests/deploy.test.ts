@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/db/client.ts';
 import { migrate, shippedMigrations } from '../src/db/migrate.ts';
+import { GAME_PAGE } from '../src/server/http/gamePage.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), read = (f: string): string => readFileSync(resolve(ROOT, f), 'utf8');
 const ENTRIES = ['src/server/http/main.ts', 'src/server/tick/main.ts', 'src/server/operator/main.ts', 'scripts/db-migrate.ts'];
@@ -15,8 +16,8 @@ function loads(entries: string[]): { files: string[]; packages: string[] } {
   const files = new Set<string>(), packages = new Set<string>(), go = (f: string): void => {
     if (files.has(f)) return;
     files.add(f);
-    for (const [, one, two] of read(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'|import\('([^']+)'\)/gm)) {
-      const path = one ?? two;
+    for (const [, one, two, three] of read(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'|import\('([^']+)'\)|^@import '([^']+)'/gm)) {
+      const path = one ?? two ?? three;
       if (path.startsWith('.')) go(relative(ROOT, resolve(ROOT, dirname(f), path)));
       else if (!path.startsWith('node:')) packages.add(path.split('/').slice(0, path.startsWith('@') ? 2 : 1).join('/'));
     }
@@ -26,7 +27,10 @@ function loads(entries: string[]): { files: string[]; packages: string[] } {
 }
 
 describe('the container', () => {
-  const copied = [...read('Dockerfile').matchAll(/^COPY (?!--from)(.+) \S+$/gm)].flatMap(([, from]) => from.split(' ')), sent = read('.dockerignore').split('\n').filter((l) => l.startsWith('!')).map((l) => l.slice(1));
+  /** The stages by name. The last one, which has none, is the image; of the others only what it copies gets into it. */
+  const stages = new Map(read('Dockerfile').split(/^(?=FROM )/m).slice(1).map((s) => [/^FROM \S+(?: AS (\w+))?/.exec(s)![1] ?? 'image', s]));
+  const copies = (stage: string): string[] => [...stages.get(stage)!.matchAll(/^COPY (?!--from)(.+) \S+$/gm)].flatMap(([, from]) => from.split(' '));
+  const copied = copies('image'), sent = read('.dockerignore').split('\n').filter((l) => l.startsWith('!')).map((l) => l.slice(1));
   const holds = (list: string[], f: string): boolean => list.some((p) => f === p || f.startsWith(`${p}/`));
   it('has every file that the server, the tick job, the migrations and the operator load', () => {
     const { files } = loads(ENTRIES);
@@ -38,8 +42,24 @@ describe('the container', () => {
     const { dependencies } = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
     expect(loads(ENTRIES).packages.filter((p) => !(p in dependencies))).toEqual(['@electric-sql/pglite']); // asked for by `pglite:` addresses only
   });
+  it('builds the page in a stage of its own, which has all the page loads and no part of the server', () => {
+    expect([...stages.keys()]).toEqual(['packages', 'page', 'image']);
+    const { files } = loads(['src/live/main.tsx']), page = copies('page');
+    expect(files.length).toBeGreaterThan(80);
+    expect([...files, 'live.html', 'vite.live.config.ts', 'tsconfig.json'].filter((f) => !holds(page, f) || !holds(sent, f))).toEqual([]);
+    for (const f of page) expect(existsSync(resolve(ROOT, f)), f).toBe(true);
+    expect(page.filter((f) => /^src\/(engine|data|server|db|ops)\b/.test(f))).toEqual([]);
+    expect(stages.get('page')).toMatch(/^RUN VITE_API=\/ npm run build:live$/m);
+  });
+  it('has the finished page and nothing else of that stage', () => {
+    expect(stages.get('image')!.match(/^COPY --from.*$/gm)).toEqual(['COPY --from=packages /app/node_modules ./node_modules', 'COPY --from=page /app/dist-live/live.html ./dist-live/live.html']);
+    expect(stages.get('image')).not.toMatch(/--mount|^ADD /m);
+    expect(relative(ROOT, GAME_PAGE)).toBe('dist-live/live.html'); // where the server looks
+    expect(stages.get('packages')).toContain('npm ci --omit=dev ');
+  });
   it('has no browser app in it and nothing that is secret', () => {
-    for (const f of ['src/app/main.tsx', 'src/live/main.tsx', 'tests/http.test.ts', '.env', '.env.example', '.git/config']) expect([f, holds(copied, f), holds(sent, f)]).toEqual([f, false, false]);
+    for (const f of ['src/app/main.tsx', 'src/live/main.tsx', 'src/help/HelpLayer.tsx', 'live.html', 'vite.live.config.ts', 'tests/http.test.ts', '.env', '.env.example', '.git/config']) expect([f, holds(copied, f)]).toEqual([f, false]);
+    for (const f of ['src/app/main.tsx', 'tests/http.test.ts', 'dist-live/live.html', '.env', '.env.example', '.git/config']) expect([f, holds(sent, f)]).toEqual([f, false]);
     expect(read('.dockerignore').split('\n').filter((l) => l && !l.startsWith('#'))[0]).toBe('*');
     expect(read('Dockerfile')).toMatch(/^USER node$/m);
   });

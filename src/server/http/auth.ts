@@ -7,6 +7,7 @@ import { isProduction } from './env.ts';
 import type { Env } from './env.ts';
 import { GOOGLE, googleSignIn } from './google.ts';
 import type { GoogleConfig, Provider } from './google.ts';
+import { invitedFrom } from './invited.ts';
 import { passkeys, takesPasskeys } from './passkeys.ts';
 import { emailSignIn, limiter } from './signIn.ts';
 import type { SignIn } from './signIn.ts';
@@ -71,12 +72,17 @@ export function signInFrom(env: Env, sendEmail?: SendEmail, provider: Provider =
   if (!secret) throw new Error(`No sign-in is set up. Set AUTH_SECRET to sign in by emailed code${production ? '' : ', or on your own machine DEV_SIGN_IN=1 to take the account from a header'}.`);
   if (production && env.DEV_SIGN_IN) throw new Error('DEV_SIGN_IN must not be set when NODE_ENV is production.');
   if (secret.length < 32) throw new Error('AUTH_SECRET is too short. Make one: openssl rand -base64 32');
-  const { origin, api, rpId, cookieDomain } = addressesFrom(env), google = googleFrom(env, api, provider), send = sendEmail ?? emailFrom(env);
+  const { origin, api, rpId, cookieDomain } = addressesFrom(env), google = googleFrom(env, api, provider), invited = invitedFrom(env), { EMAIL_SIGN_IN: byEmail = '' } = env;
+  if (!['', 'on', 'off'].includes(byEmail)) throw new Error('EMAIL_SIGN_IN is off, or on or empty.');
+  // A passkey is only ever added by somebody who has signed in another way.
+  if (byEmail === 'off' && !google) throw new Error('With EMAIL_SIGN_IN=off nobody could sign in. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
+  // Without emails their settings are not needed.
+  const send = byEmail === 'off' ? null : sendEmail ?? emailFrom(env);
   return {
     development: false,
     connect: (db, worldId) => {
       const signIn: SignIn = {
-        ...emailSignIn(db, { secret, origin, cookieDomain, sendEmail: send }), limit: limiter(db, secret),
+        ...emailSignIn(db, { secret, origin, cookieDomain, sendEmail: send, invited }), limit: limiter(db, secret),
         google: google && googleSignIn(db, secret, google), passkeys: takesPasskeys(origin) ? passkeys(db, { secret, origin, rpId }) : null,
       };
       return {

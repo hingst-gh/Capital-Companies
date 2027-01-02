@@ -623,7 +623,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] The live page sends `life` with every close and wipe, and shows the refusal for another company (`lifeFor`, `movedText`, `tests/liveLife.test.ts`)
   - [x] `life` is required on close and wipe orders (`NO_LIFE` in the order registry, `tests/orders.test.ts`, `tests/orphanOrders.test.ts`), and the sample has it
   - [x] The wipe preview has both waits apart (`waitReserve`, `waitBetween`) and always shows the week it becomes possible; `refusalKind` in the previews `reset` and `wipe` (`tests/grants.test.ts`, `tests/reserveServer.test.ts`)
-  - [ ] The erase window uses them: real days by `refusalKind`, and "On that day" also when only the time between two wipes is in the way (`wipeLines`)
+  - [x] The erase window uses them: each wait in real days and which takes longer, its own sentence by `refusalKind`, and "On that day" in every blocked case (`wipeLines`, `wipeRefusal`; `tests/liveWindows.test.ts`, `tests/liveLife.test.ts`)
   - [x] Live app: each screen with a "~" or a missing change says once why (MKTS, BUILD, the port and airfield window, the company page), and the help says so too
   - [x] The live screens and the help say what is hidden or a limit: parts in tenths, our own figures from `me.about`, "up to" in Source Now, private companies and lanes (`src/live/screens/Company.tsx`, `tests/liveScreens.test.ts`, `tests/liveBuild.test.ts`)
   - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too

@@ -383,6 +383,6 @@ describe('starting over', () => {
     const p = serve(rich, preview('wipe', {})), steps = P.wipeSteps(p); expect(steps).toHaveLength(4); expect(steps.flat().join(' ')).not.toMatch(/NaN|undefined|null|–|!/);
     expect(p.refusal).toBeNull(); expect(P.wipeMissing(p, '')).toMatch(/^Type the name/); expect(P.wipeMissing(p, p.company.toLowerCase())).toMatch(/not the name/); expect(P.wipeMissing(p, p.company)).toBeNull();
     const html = inside(createElement(WipeWindow, { onClose: () => {} })); expect(confirmOf(html)).toContain('disabled'); expect(html).toContain('A normal reset keeps your skills'); expect(html).not.toContain('Allowed only once'); expect(p.weeksBetweenWipes).toBe(120); expect(P.wipeLimit(p)).toBe('Allowed only once in about 30 days.'); expect(P.wipeLimit({ ...p, wait: 7 })).toBe(P.wipeLimit(p));
-    expect(steps[3][0]).toBe('You start as a new founder'); expect(P.wipeSteps({ ...p, short: 1 })[3][0]).toBe('You start as a new founder, once it is possible');
+    expect(steps[3][0]).toBe('You start as a new founder'); expect(P.wipeSteps({ ...p, wait: 1 })[3][0]).toBe('You start as a new founder, once it is possible');
   });
 });

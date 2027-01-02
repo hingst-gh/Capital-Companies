@@ -249,19 +249,28 @@ export const reserveLines = (r: Reserve, later = false): Item[] => list(
 /** When the grant takes all there is before the reserve has filled up. How much more waiting would bring is not known: what a founder lacks by then is not either. */
 const notFull = (r: Reserve): Item | false => r.fullIn > 0 && r.after === 0 && { say: `Your grant reserve is not full yet, so the grant is all that is in it. If you wait, it is full in ${realTime(r.fullIn)}.`, tone: 'amber' };
 /** Something is in the way of a wipe: the full start is not covered, or the last wipe was too short a time ago. Not `refusal`, which also comes when one waits already. */
-export const wipeBlocked = (p: Figures<'wipe'> | null): boolean => p !== null && ((p.short ?? 0) > 0 || (p.wait ?? 0) > 0);
-/**
- * While the start is short of money, the preview has the grant and the reserve as they will be on the day it becomes possible. While only the time since the last wipe is in the way, they are
- * today's. With both in the way only the server's sentence tells which takes longer, so the line on the day then holds for either.
- */
+export const wipeBlocked = (p: Figures<'wipe'> | null): boolean => p !== null && p.wait > 0;
+/** What a wipe waits for, in short and in real days, in place of the server's sentence, which counts in weeks. Null when neither wait is in the way. */
+export const wipeWait = (p: Figures<'wipe'> | null): string | null => (p === null || p.wait <= 0 ? null
+  : `Not possible yet: ${p.waitBetween <= 0 ? 'the full start is covered' : p.waitReserve <= 0 ? 'it can be done again' : 'it becomes possible'} in ${realTime(p.wait)}.`);
+/** Why the server refuses a wipe, where the page says it in days. Null for a refusal of any other kind, for which the server's own text is shown. */
+export const wipeRefusal = (p: Figures<'wipe'> | null): string | null => (p?.refusalKind === 'reserve' || p?.refusalKind === 'between' ? wipeWait(p) : null);
+/** The two waits, each with its own time, and which of them decides when both are in the way. */
+function waitNote({ waitReserve: reserve, waitBetween: between }: Figures<'wipe'>): Item {
+  const covers = `What you give up and your grant reserve cover the full start in ${realTime(reserve)}.`;
+  if (between <= 0) return { note: 'Not possible yet: it always gives the full start.', text: `${covers} The reserve fills up by itself.`, bad: true };
+  if (reserve <= 0) return { note: 'Not possible yet: the last time was too recent.', text: 'What you give up and your grant reserve would cover the full start today.', bad: true };
+  return { note: 'Not possible yet, for two reasons.', text: `${covers} The last time was too recent: that is over in ${realTime(between)}. ${reserve === between ? 'Both take equally long.' : `The ${reserve > between ? 'first' : 'second'} takes longer.`}`, bad: true };
+}
+/** The start, the grant and what is left of the reserve are always those of the day it becomes possible, which is today when nothing is in the way. */
 export function wipeLines(p: Figures<'wipe'> | null): Item[] {
-  const lacks = (p?.short ?? 0) > 0, blocked = wipeBlocked(p), when = blocked ? `in ${realTime(p!.wait ?? 0)}, ${monthYear(p!.possibleTick)}` : '';
+  const blocked = wipeBlocked(p);
   return list(
-    blocked && { note: lacks ? 'Not possible yet: it always gives the full start.' : 'Not possible yet: the last time was not long enough ago.', text: lacks ? 'What you give up and your grant reserve do not cover that today. The reserve fills up by itself.' : 'What you give up and your grant reserve would cover the new start today.', bad: true },
-    lacks && row('Missing today', usd(p!.short), { kind: 'b', tone: 'amber' }), blocked && row(lacks ? 'It becomes possible' : 'It can be done again', when, { kind: 'b' }),
+    blocked && waitNote(p!), blocked && p!.short > 0 && row('Missing today', usd(p!.short), { kind: 'b', tone: 'amber' }),
+    blocked && row(p!.waitReserve > 0 ? 'It becomes possible' : 'It can be done again', `in ${realTime(p!.wait)}, ${monthYear(p!.possibleTick)}`, { kind: 'b' }),
     row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)),
-    blocked && { head: lacks ? 'On that day, not today' : 'If it were possible today' },
-    row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? reserveLines(p.reserve, lacks) : []), lacks && you('This is if your own money stays as it is now.'),
+    blocked && { head: 'On that day, not today' },
+    row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? reserveLines(p.reserve, blocked) : []), blocked && you('This is if your own money stays as it is now.'),
   );
 }
 /** Which company a close or a wipe is for: the one whose figures the window shows, or else the one on the page. The server refuses the order for any other, and without one. There always is one: a window opens only on a loaded page. */

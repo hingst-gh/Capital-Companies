@@ -81,6 +81,11 @@ describe('the figure screens', () => {
     expect(page(a)).toMatch(/Research\nour research on this product · 10% of its quality\n0% of all research on it last week was ours\n40\nof 100\n/);
     expect(page(b)).not.toMatch(/research/i);
   });
+  it('say that a building without machines is waiting for them, not that it has 0 Employees', () => {
+    const v = sent(at[60]), [a] = v.me.facilities, page = (f: typeof a): string => shown(createElement(Facility, { v, f, back: nothing }), f.recipe);
+    expect(page(a)).not.toMatch(/waiting for machines/);
+    expect(page({ ...a, waitsForMachines: true, staffPct: 0, employees: 0 })).toMatch(/Employees\nNobody is hired until it holds machines\.[^\n]*\nwaiting for machines/);
+  });
   it('draw before the catalog has come', () => { const known = sent(catalogOf(E.worldOf(E.newGame(1)))); setCatalog(null); try { everything(at[60]); } finally { setCatalog(known); } });
   it('draw a view whose optional parts are null', () => {
     const v = sent(at[60]), m = v.me.money;

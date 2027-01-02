@@ -348,7 +348,8 @@ function upgradeLicenceTotals(s: GameState): void {
 
 /** Shape 24 to 25: the switch for farm chemicals also turns on the premium inputs of a maker. It could always be set at any building, where it did nothing, so there it is put off. */
 function upgradePremium(s: GameState): void {
-  for (const c of companiesOf(s)) for (const f of c.facilities) if (f.useOptional && !isCrop(f.recipe)) f.useOptional = false;
+  // A company already marked as the premium maker comes from a later shape and keeps its switch.
+  for (const c of companiesOf(s)) if (!c.ai?.premium) for (const f of c.facilities) if (f.useOptional && !isCrop(f.recipe)) f.useOptional = false;
 }
 
 /**
@@ -373,12 +374,14 @@ export function checkSchema(s: { schema?: unknown }): number {
 /** Makes a loaded save ready to play: every upgrade it has not had, in order. Throws `SaveRefused`, changing nothing, on a newer save. */
 export function upgradeSave(s: GameState): GameState {
   const from = checkSchema(s);
+  // Only a save that held research on a retired product has its levels set against the bar again.
+  const researchMoved = from < RETIRED_BEFORE && (Object.keys(s.researched ?? {}).some(isRetired) || companiesOf(s).some((c) => Object.keys(c.research ?? {}).some(isRetired)));
   const merged = from < RETIRED_BEFORE ? mergeRetired(s) : [];
   if (from < 7) giveIds(s);
   for (let n = from; n < SAVE_SCHEMA; n++) { UPGRADES[n](s); s.schema = n + 1; }
   linkRealm(s); // a save leaves out what computer-run companies share with the player
   for (const f of merged) f.useOptional = true;
-  if (from < RETIRED_BEFORE) resettleResearch(s);
+  if (researchMoved) resettleResearch(s);
   return s;
 }
 

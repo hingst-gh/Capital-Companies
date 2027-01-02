@@ -18,6 +18,7 @@ import type { ProductId, RecipeDefinition } from './recipes.ts';
 import { K, tuningVersion, machineCostRate } from './constants.ts';
 import type { TierKey } from './constants.ts';
 import { LABOR } from './labor.ts';
+import { qualitySlopeOf } from './retail.ts';
 
 export interface TunedInput {
   productId: ProductId;
@@ -146,7 +147,7 @@ function economics(id: ProductId) {
   const quality = 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const qm = def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1
-    : 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * def.prestigeSensitivity);
+    : 1 + ((quality - K.marketQuality) / 50) * qualitySlopeOf(id);
   const complexityT = complexityOf(def);
   const targetRoic = ov.targetRoic ?? K.roicAtSimplest + (K.roicAtHardest - K.roicAtSimplest) * complexityT;
   // Yearly costs that scale with capex rather than revenue.

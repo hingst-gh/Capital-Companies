@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { K } from '../src/data/constants.ts';
 import { F } from '../src/data/finance.ts';
 import { GOVERNMENT_BASKET } from '../src/data/government.ts';
-import { HOUSEHOLD_CLASSES, isConsumerProduct, setHouseholdClasses } from '../src/data/households.ts';
+import { CONSUMER_PRODUCTS, HOUSEHOLD_BASKET, HOUSEHOLD_CLASSES, isConsumerProduct, setHouseholdClasses } from '../src/data/households.ts';
 import type { HouseholdClass } from '../src/data/households.ts';
 import { RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
+import { careOf, isStore, qualitySlopeOf } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { GameState } from '../src/engine/index.ts';
 
@@ -257,5 +258,89 @@ describe('older saves', () => {
     expect(old.gov!.purchases).toBeGreaterThan(0);
     // The records are saved once, not with every company.
     expect(E.packState(old).rivals!.every((r) => r.owners === undefined)).toBe(true);
+  });
+});
+
+describe('quality and how well off a household is', () => {
+  const POOR = 1.1, WORKER = 3.8, SKILLED = 6, RICH = 10, GOING = 10_000;
+  interface Seller { quality: number; price?: number; draw?: number; left?: number }
+  /** What each seller takes of one group's money, offering at a fair price for its quality unless told otherwise. */
+  function takings(id: ProductId, wealth: number, sellers: Seller[], money = 1_000_000_00): number[] {
+    const got = sellers.map(() => 0), g = { wealth, budget: { [id]: money } as Partial<Record<ProductId, number>> };
+    const offers = sellers.map((x, r) => ({ r, store: 'C3' as ProductId, home: 0, everywhere: true, unit: GOING * E.qualityMult(id, x.quality) * (x.price ?? 1), quality: x.quality, relief: 0, reach: 1,
+      weight: x.draw ?? 1, draw: x.draw ?? 1, left: x.left ?? Infinity, basis: 0 }));
+    const take = (o: (typeof offers)[number], cents: number): number => {
+      const paid = Math.max(0, Math.min(cents, g.budget[id]!, (o.left * o.unit) / 1000));
+      got[o.r] += paid; g.budget[id]! -= paid; o.left -= (paid * 1000) / o.unit;
+      return paid;
+    };
+    if (RECIPES[id].storable) E.shopAround(id, GOING, offers, g, 0, money, sellers.map(() => 0), take);
+    else E.shopForService(id, offers, g, (o, want) => { take(o, (want * o.unit) / 1000); });
+    return got;
+  }
+
+  it('gives the better seller the custom of the rich and the cheaper one that of the poor, in every good and service they can tell apart', () => {
+    for (const id of CONSUMER_PRODUCTS.filter((x) => RECIPES[x].qualityModel !== 'QUALITYLESS_CAPACITY')) {
+      const split = (wealth: number): number => { const [low, high] = takings(id, wealth, [{ quality: 45 }, { quality: 85 }]); return high / (low + high); };
+      for (const w of [SKILLED, RICH]) expect(split(w), `${id} at ${w}`).toBeGreaterThan(0.5);
+      // The very poor may not be able to pay for the better one at all.
+      expect(split(POOR), id).toBeLessThan(0.5);
+      if (RECIPES[id].storable) { expect(split(RICH)).toBeGreaterThan(split(SKILLED)); expect(split(WORKER)).toBeGreaterThan(0.45); expect(split(WORKER)).toBeLessThan(0.57); }
+    }
+  });
+  it('changes nobody\'s share while every seller is equally good', () => {
+    for (const id of CONSUMER_PRODUCTS) for (const quality of [40, 66, 90]) {
+      const sellers = [{ quality, draw: 3 }, { quality, draw: 1, price: 1.03 }, { quality, draw: 2, price: 1.01 }], at = [WORKER, SKILLED, RICH].map((w) => takings(id, w, sellers));
+      for (const row of at) row.forEach((x, i) => expect(x / 1_000_000_00, id).toBeCloseTo(at[0][i] / 1_000_000_00, 6));
+      // And nobody's share depends on how good that is.
+      takings(id, RICH, sellers.map((x) => ({ ...x, quality: 50 }))).forEach((x, i) => expect(x / 1_000_000_00, id).toBeCloseTo(at[0][i] / 1_000_000_00, 6));
+    }
+  });
+  it('serves a city group by group as it would all at once when the sellers of a service are equal, short of stock or not', () => {
+    for (const left of [Infinity, 2_000_000]) {
+      const sellers = (): { r: number; unit: number; quality: number; draw: number; left: number }[] => [[3, left], [1, Infinity], [2, Infinity]].map(([draw, n], r) => ({ r, unit: GOING, quality: 66, draw, left: n }));
+      const run = (groups: [number, number][]): number[] => {
+        const got = [0, 0, 0], offers = sellers();
+        for (const [wealth, money] of groups) {
+          const g = { wealth, budget: { F18: money } as Partial<Record<ProductId, number>> };
+          E.shopForService('F18', offers, g, (o, want) => { const q = Math.min(want, o.left, Math.floor((g.budget.F18! * 1000) / o.unit)); got[o.r] += q; o.left -= q; g.budget.F18! -= (q * o.unit) / 1000; });
+        }
+        return got;
+      };
+      const split = run([[RICH, 30_000_000], [WORKER, 20_000_000], [POOR, 10_000_000]]), whole = run([[WORKER, 60_000_000]]);
+      expect(sum(split, (n) => n)).toBeCloseTo(sum(whole, (n) => n), -1);
+      if (left === Infinity) split.forEach((n, i) => expect(Math.abs(n - whole[i])).toBeLessThan(10));
+      else expect(split[0]).toBe(whole[0]);
+    }
+  });
+  it('splits a need the same way for everybody, all of it, and prices quality by who buys', () => {
+    const s = E.newGame(1);
+    E.advance(s, 2);
+    for (let city = 0; city < s.cities!.length; city++) {
+      const groups = E.weekBudgets(s, city);
+      for (const { rest, products } of Object.values(HOUSEHOLD_BASKET)) {
+        const ids = Object.keys(products) as ProductId[], shares = sum(ids, (id) => products[id]!);
+        for (const g of groups) { const all = sum(ids, (id) => g.budget[id] ?? 0); if (all > 0) for (const id of ids) expect(g.budget[id]! / all).toBeCloseTo(products[id]! / shares, 9); }
+        expect(rest).toBeLessThan(1);
+      }
+      for (const g of groups) {
+        const c = E.livingCosts(s, s.cities![city]), one = E.householdSpending(g.wealth * c.survival, c), people = s.econ![city].groups!.find((x) => x.wealth === g.wealth)!.people;
+        for (const [need, { rest, products }] of Object.entries(HOUSEHOLD_BASKET) as [keyof typeof HOUSEHOLD_BASKET, { rest: number; products: object }][])
+          if (people > 0 && groups.filter((x) => x.wealth === g.wealth).length === 1) expect(sum(Object.keys(products) as ProductId[], (id) => g.budget[id] ?? 0)).toBeCloseTo(one[need] * people * (1 - rest), 2);
+      }
+    }
+    for (const id of Object.keys(RECIPES) as ProductId[]) expect(qualitySlopeOf(id)).toBe(isConsumerProduct(id) || isStore(id) ? K.qualitySlope.households : K.qualitySlope.business);
+    expect(careOf(POOR)).toBeLessThan(careOf(WORKER)); expect(careOf(1000)).toBe(K.qualityCare.max);
+  });
+  it('sells services to each group out of its own money, never more than it has', () => {
+    const s = E.newWorld(1);
+    for (let i = 0; i < 12; i++) {
+      E.advanceTick(s);
+      for (const e of s.econ!) {
+        for (const g of e.groups!) for (const id of CONSUMER_PRODUCTS) expect(g.budget[id] ?? 0).toBeGreaterThanOrEqual(0);
+        for (const id of CONSUMER_PRODUCTS) { const left = sum(e.groups!, (g) => g.budget[id] ?? 0); expect(Math.abs((e.spent[id] ?? 0) + left - (e.budget[id] ?? 0)), id).toBeLessThan(10); }
+      }
+    }
+    checkBooks(s);
   });
 });

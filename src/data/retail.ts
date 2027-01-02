@@ -6,6 +6,7 @@
  * says which buildings are stores, what each carries, and how far above the going price a product
  * can be priced before households walk away.
  */
+import { K } from './constants.ts';
 import { RECIPES } from './recipes.ts';
 import type { ProductId } from './recipes.ts';
 import { isConsumerProduct } from './households.ts';
@@ -58,4 +59,13 @@ export function willingAt(id: ProductId, over: number, relief = 0): number {
   if (over <= 0) return 1;
   if (over >= c.hard) return 0;
   return Math.max(0, 1 - Math.pow((over * (1 - relief)) / c.hard, c.power));
+}
+
+/** How much price a full 50 points of quality are worth on a product. It depends on who buys it, never on the product itself. */
+export function qualitySlopeOf(id: ProductId): number {
+  return isConsumerProduct(id) || isStore(id) ? K.qualitySlope.households : K.qualitySlope.business;
+}
+/** How much households this well off care about quality when they compare sellers: 1 takes a price that is fair for the quality as it is, less looks at the price first, more at the quality. */
+export function careOf(wealth: number): number {
+  return Math.min(K.qualityCare.max, K.qualityCare.base + K.qualityCare.perWealth * wealth);
 }

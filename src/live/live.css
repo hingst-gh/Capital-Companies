@@ -86,3 +86,7 @@
 /* A panel with much to read: up to the height of a window, and it leaves the chosen row in view. */
 .panel.tall { flex: 0 1 auto; max-height: 88%; }
 .body:has(+ .panel.tall) { min-height: 96px; }
+/* A strip whose figures choose what stands under it, and a name with its place before it. */
+button.kpi { border: 0; text-align: left; }
+button.kpi.on { background: #2a2210; box-shadow: inset 0 -2px 0 var(--amber); } .kpi.on .lbl { color: var(--amber); }
+.ranked { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: baseline; } .ranked .mono { font-size: 11px; }

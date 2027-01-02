@@ -52,7 +52,7 @@ export function waysIn(info: Info, byEmail: boolean | null, device: { supported:
 }
 
 // --- Google ---------------------------------------------------------------------------------
-const RETURNS: readonly string[] = ['ok', 'failed', 'mismatch'] satisfies SignInReturn[];
+const RETURNS: readonly string[] = ['ok', 'failed', 'mismatch', 'uninvited'] satisfies SignInReturn[];
 /** What the address says after the way to Google and back, and the address without it. Null when it says nothing of the kind. */
 export function googleReturn(href: string): { came: SignInReturn; address: string } | null {
   const u = new URL(href), came = u.searchParams.get('signin');
@@ -60,7 +60,11 @@ export function googleReturn(href: string): { came: SignInReturn; address: strin
   u.searchParams.delete('signin');
   return { came: came as SignInReturn, address: u.pathname + u.search + u.hash };
 }
-export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again, or use your email.';
+export const GOOGLE_FAILED = 'Google sign-in did not finish. Try again.';
+/** Why the player is at the door again. Email is named only once it is known that the server signs in by it. */
+export const sayWhy = (said: string, ways: Ways | null): string => (said === GOOGLE_FAILED && ways?.email ? 'Google sign-in did not finish. Try again, or use your email.' : said);
+/** The server has a list of who may sign in, and the address of the Google account is not on it. The same words as the server's for the other ways in. */
+export const NOT_INVITED = 'This test is by invitation. Ask the owner to add your address.';
 /** For a player who is still signed in, and wanted to link Google. */
 export const LINK_FAILED = 'Google sign-in did not finish. Nothing was changed.';
 /** The same, when they chose a Google account with another address than theirs, or one that another account of the game has. */
@@ -123,19 +127,20 @@ export function wrongCode(n: number, old: boolean): string {
 export const newCodeWait = (ms: number): string => (ms > 0 ? `available in ${timeText(ms)}` : '');
 
 /** What went wrong at the door, for the player. What the browser itself says is written for programmers, so it is never shown. */
-export function sayDoor(e: unknown): string {
+/** `email` says whether an emailed code is a way in here; where it is not, the advice to use one is left out. */
+export function sayDoor(e: unknown, email = true): string {
   if (e instanceof LiveError) {
     if (e.code === 'bad_email') return 'That is not a full email address. It looks like name@example.com.';
     if (e.code === 'too_many_requests') return `Too many tries. You can go on in ${timeText((e.retryAfter ?? 60) * 1000)}.`;
     if (e.code === 'origin_not_allowed') return 'You cannot sign in from this page. Open the game at its usual address.';
-    if (e.code === 'passkey_refused') return 'That fingerprint or face sign-in was not accepted. Use your email instead.';
+    if (e.code === 'passkey_refused') return `That fingerprint or face sign-in was not accepted.${email ? ' Use your email instead.' : ' Sign in another way.'}`;
     if (e.code === 'too_many_passkeys') return 'You have 10 already. Remove one first.';
     return sayError(e);
   }
   if (e instanceof DOMException) {
-    if (e.name === 'NotAllowedError' || e.name === 'AbortError') return 'Nothing was checked. Try again, or use your email address.';
+    if (e.name === 'NotAllowedError' || e.name === 'AbortError') return email ? 'Nothing was checked. Try again, or use your email address.' : 'Nothing was checked. Try again.';
     if (e.name === 'InvalidStateError') return 'This device already has fingerprint or face sign-in for your account.';
-    return 'This device could not do that. Use your email address.';
+    return email ? 'This device could not do that. Use your email address.' : 'This device could not do that. Sign in another way.';
   }
   return sayError(e);
 }

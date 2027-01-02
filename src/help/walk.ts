@@ -20,7 +20,7 @@ export const byTabs = (key: string): boolean => TAB.test(key);
 export const WALK = [
   'brief',
   'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/TEAM', 'ops/COMPARE',
-  'mkts/PRICES', 'mkts/CITIES', 'mkts/RIVALS', 'mkts/FREIGHT',
+  'mkts/PRICES', 'mkts/CITIES', 'mkts/RIVALS', 'mkts/FREIGHT', 'mkts/RANKS',
   'fin/IS', 'fin/BS', 'fin/CF', 'fin/TAX', 'fin/FUNDING',
   'me/WEALTH', 'me/INVEST', 'me/SKILLS', 'me/RESET',
 ];

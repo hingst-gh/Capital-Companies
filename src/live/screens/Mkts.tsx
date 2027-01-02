@@ -1,4 +1,4 @@
-/** MKTS: prices, cities, the other companies and freight, with the lanes, ports and airfields a carrier can build. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
+/** MKTS: prices, cities, the other companies, freight and the ranks (`Ranks.tsx`), with the lanes, ports and airfields a carrier can build. Laid out as in the sandbox (`src/app/App.tsx`, Markets; `Rivals.tsx`; `Freight.tsx`). */
 import { Fragment, useState } from 'react';
 import { buildingName, climateName, industryOf, isStore, laborTier, productIds, productName as product, productOf, rules, storable, unitOf, usedIn, userName } from '../catalog.ts';
 import type { Client } from '../client.ts';
@@ -14,9 +14,10 @@ import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { INDUSTRIES } from './look.ts';
+import { Ranks } from './Ranks.tsx';
 import { CloseLaneWindow, CloseTerminalWindow, LaneWindow, TerminalWindow, ownLane } from './freightWindows.tsx';
 
-const TABS = ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT'] as const;
+const TABS = ['PRICES', 'CITIES', 'RIVALS', 'FREIGHT', 'RANKS'] as const;
 type Tab = (typeof TABS)[number];
 /** An amount set smaller when it is too long for its column, as with exact numbers on a narrow phone. */
 const fit = (text: string, most: number) => (text.length > most ? <span style={{ fontSize: 10.5 }}>{text}</span> : text);
@@ -28,7 +29,7 @@ export function Mkts({ v, prefs, setPrefs, client, start = 'PRICES', product: sh
   const [tab, setTab] = useState<Tab>(start);
   return (
     <WithCompany v={v} prefs={prefs} setPrefs={setPrefs} client={client}>{(open) => <>
-      {tab === 'PRICES' ? <Prices v={v} open={open} first={shown} /> : tab === 'CITIES' ? <Cities v={v} /> : tab === 'RIVALS' ? <Rivals v={v} open={open} /> : <Freight v={v} open={open} />}
+      {tab === 'PRICES' ? <Prices v={v} open={open} first={shown} /> : tab === 'CITIES' ? <Cities v={v} /> : tab === 'RIVALS' ? <Rivals v={v} open={open} /> : tab === 'FREIGHT' ? <Freight v={v} open={open} /> : <Ranks v={v} client={client} open={open} />}
       <SubNav label="Markets" tabs={TABS} value={tab} set={setTab} />
     </>}</WithCompany>
   );

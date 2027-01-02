@@ -130,8 +130,6 @@ export interface RecipeDefinition {
   referenceUnitPriceCents: number;
   /** Primary OEM capital good consumed for background COO Target Condition Floor repairs */
   maintenanceOemId: 'M26' | 'M27' | 'M25' | 'T9' | 'T10';
-  /** Prestige sensitivity [0.0 - 1.0]: High favors single Flagship Mega-Shops; Low favors Multi-Shop Chains */
-  prestigeSensitivity: number;
   /** Direct production or operational inputs per batch */
   inputs: RecipeInput[];
   /** Wholesale SKUs stocked & resold to B2C consumers (for Tier E Retail Storefronts & Plazas) */
@@ -163,7 +161,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 45_000_000, // $450,000
     referenceUnitPriceCents: 6_800, // $68.00
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 2.0 },
       { productId: 'M27', quantity: 0.02, isEquipmentWear: true },
@@ -188,7 +185,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 38_000_000,
     referenceUnitPriceCents: 3_600,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 2.0 },
       { productId: 'M27', quantity: 0.02, isEquipmentWear: true },
@@ -213,7 +209,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 65_000_000,
     referenceUnitPriceCents: 4_500, // $45.00 / MWh baseline
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E2', quantity: 0.4, optional: true }, // Optional 0-fuel Solar/Wind plant variant trades fuel for higher M26 capex wear
       { productId: 'E4', quantity: 0.5, optional: true },
@@ -238,7 +233,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 28_000_000,
     referenceUnitPriceCents: 1_200,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 1.5 },
       { productId: 'M8', quantity: 0.05 },
@@ -263,7 +257,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 55_000_000,
     referenceUnitPriceCents: 18_500,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'E1', quantity: 2.0 },
       { productId: 'E3', quantity: 3.0 },
@@ -289,7 +282,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 18_000_000,
     referenceUnitPriceCents: 1_650_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15, // Favors ubiquitous roadside chains
     inputs: [
       { productId: 'E5', quantity: 60.0 },
       { productId: 'E3', quantity: 80.0 },
@@ -319,7 +311,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 12_000_000,
     referenceUnitPriceCents: 9_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 4.0 },
       { productId: 'M9', quantity: 0.5, optional: true },
@@ -351,7 +342,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 14_000_000,
     referenceUnitPriceCents: 11_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 4.5 },
       { productId: 'M9', quantity: 0.6, optional: true },
@@ -383,7 +373,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 15_000_000,
     referenceUnitPriceCents: 12_200,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 5.0 },
       { productId: 'M9', quantity: 0.6, optional: true },
@@ -415,7 +404,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 17_500_000,
     referenceUnitPriceCents: 15_800,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 5.0 },
       { productId: 'M9', quantity: 0.7, optional: true },
@@ -447,7 +435,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 11_000_000,
     referenceUnitPriceCents: 13_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 5.5 },
       { productId: 'M9', quantity: 0.7, optional: true },
@@ -479,7 +466,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 13_500_000,
     referenceUnitPriceCents: 10_200,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E4', quantity: 5.0 },
       { productId: 'M9', quantity: 0.5, optional: true },
@@ -511,7 +497,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 18_000_000,
     referenceUnitPriceCents: 38_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'F1', quantity: 3.0 },
       { productId: 'E4', quantity: 4.0 },
@@ -537,7 +522,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 16_500_000,
     referenceUnitPriceCents: 34_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'F1', quantity: 2.5 },
       { productId: 'E4', quantity: 4.0 },
@@ -563,7 +547,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 22_000_000,
     referenceUnitPriceCents: 42_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E5', quantity: 1.5 },
       { productId: 'F1', quantity: 0.5 },
@@ -589,7 +572,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 20_000_000,
     referenceUnitPriceCents: 41_500,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'F1', quantity: 2.0 },
       { productId: 'F6', quantity: 1.0 },
@@ -616,7 +598,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 19_000_000,
     referenceUnitPriceCents: 43_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15,
     inputs: [
       { productId: 'F2', quantity: 2.5 },
       { productId: 'M10', quantity: 0.5 },
@@ -643,7 +624,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 16_000_000,
     referenceUnitPriceCents: 48_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.35,
     inputs: [
       { productId: 'F4', quantity: 1.5 },
       { productId: 'F6', quantity: 1.0 },
@@ -670,7 +650,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 26_000_000,
     referenceUnitPriceCents: 132_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15,
     inputs: [
       { productId: 'F7', quantity: 1.5 },
       { productId: 'F8', quantity: 1.5 },
@@ -698,7 +677,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 24_000_000,
     referenceUnitPriceCents: 118_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'F9', quantity: 2.0 },
       { productId: 'F11', quantity: 0.3 },
@@ -725,7 +703,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 30_000_000,
     referenceUnitPriceCents: 245_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15, // Staple good — favors chain ubiquity
     inputs: [
       { productId: 'F10', quantity: 1.5 },
       { productId: 'F11', quantity: 0.5 },
@@ -753,7 +730,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 22_000_000,
     referenceUnitPriceCents: 225_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.70, // High prestige sensitivity
     inputs: [
       { productId: 'F5', quantity: 1.5 },
       { productId: 'F14', quantity: 1.0 },
@@ -781,7 +757,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 25_000_000,
     referenceUnitPriceCents: 138_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'F10', quantity: 1.0 },
       { productId: 'F12', quantity: 0.8 },
@@ -809,7 +784,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 12_500_000,
     referenceUnitPriceCents: 1_850_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25, // Neighborhood chain friendly
     inputs: [
       { productId: 'F12', quantity: 12.0 },
       { productId: 'F10', quantity: 10.0 },
@@ -837,7 +811,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 18_500_000,
     referenceUnitPriceCents: 5_200_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'F13', quantity: 15.0 },
       { productId: 'F14', quantity: 10.0 },
@@ -869,7 +842,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 36_000_000,
     referenceUnitPriceCents: 11_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 2.5 },
       { productId: 'E4', quantity: 1.0 },
@@ -895,7 +867,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 40_000_000,
     referenceUnitPriceCents: 16_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 3.0 },
       { productId: 'E4', quantity: 1.0 },
@@ -921,7 +892,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 55_000_000,
     referenceUnitPriceCents: 95_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 3.5 },
       { productId: 'E4', quantity: 1.5 },
@@ -947,7 +917,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 48_000_000,
     referenceUnitPriceCents: 56_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'M1', quantity: 2.5 },
       { productId: 'E3', quantity: 4.5 },
@@ -973,7 +942,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 50_000_000,
     referenceUnitPriceCents: 74_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'M2', quantity: 2.5 },
       { productId: 'E3', quantity: 5.5 },
@@ -999,7 +967,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 44_000_000,
     referenceUnitPriceCents: 36_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'E1', quantity: 1.5 },
       { productId: 'E2', quantity: 1.0 },
@@ -1026,7 +993,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 38_000_000,
     referenceUnitPriceCents: 92_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'M33', quantity: 0.6 },
       { productId: 'M4', quantity: 0.5 },
@@ -1052,7 +1018,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 42_000_000,
     referenceUnitPriceCents: 32_500,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'E2', quantity: 1.2 },
       { productId: 'R1', quantity: 0.8 },
@@ -1079,7 +1044,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 44_000_000,
     referenceUnitPriceCents: 64_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'E2', quantity: 1.8 },
       { productId: 'M8', quantity: 1.0 },
@@ -1106,7 +1070,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 28_000_000,
     referenceUnitPriceCents: 38_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'R2', quantity: 2.0 },
       { productId: 'M8', quantity: 0.3 },
@@ -1133,7 +1096,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 32_000_000,
     referenceUnitPriceCents: 44_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.10,
     inputs: [
       { productId: 'T1', quantity: 2.0 },
       { productId: 'R1', quantity: 0.5 },
@@ -1160,7 +1122,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 22_000_000,
     referenceUnitPriceCents: 58_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'F3', quantity: 2.0 },
       { productId: 'M6', quantity: 0.5 },
@@ -1187,7 +1148,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 24_000_000,
     referenceUnitPriceCents: 96_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'F7', quantity: 1.5 },
       { productId: 'M8', quantity: 0.5 },
@@ -1214,7 +1174,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 20_000_000,
     referenceUnitPriceCents: 105_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'M10', quantity: 1.5 },
       { productId: 'M6', quantity: 0.5 },
@@ -1241,7 +1200,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 46_000_000,
     referenceUnitPriceCents: 285_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'M4', quantity: 1.5 },
       { productId: 'M5', quantity: 1.5 },
@@ -1268,7 +1226,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 52_000_000,
     referenceUnitPriceCents: 330_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15,
     inputs: [
       { productId: 'M4', quantity: 3.0 },
       { productId: 'M5', quantity: 1.0 },
@@ -1295,7 +1252,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 28_000_000,
     referenceUnitPriceCents: 165_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'M8', quantity: 1.0 },
       { productId: 'F11', quantity: 0.8 },
@@ -1323,7 +1279,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 20_000_000,
     referenceUnitPriceCents: 210_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25, // Mass-market staple
     inputs: [
       { productId: 'M12', quantity: 2.0 },
       { productId: 'M33', quantity: 0.4 },
@@ -1350,7 +1305,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 32_000_000,
     referenceUnitPriceCents: 395_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.90, // Strong Flagship Mega-Shop preference
     inputs: [
       { productId: 'M13', quantity: 1.5 },
       { productId: 'M12', quantity: 1.0 },
@@ -1378,7 +1332,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 35_000_000,
     referenceUnitPriceCents: 340_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.95, // Peak Flagship luxury sensitivity
     inputs: [
       { productId: 'M3', quantity: 1.5 },
       { productId: 'M11', quantity: 0.3 },
@@ -1405,7 +1358,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 26_000_000,
     referenceUnitPriceCents: 255_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.50,
     inputs: [
       { productId: 'R4', quantity: 2.5 },
       { productId: 'M12', quantity: 1.0 },
@@ -1433,7 +1385,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 54_000_000,
     referenceUnitPriceCents: 690_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'M4', quantity: 2.0 },
       { productId: 'M15', quantity: 1.0 },
@@ -1462,7 +1413,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 95_000_000,
     referenceUnitPriceCents: 1_580_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.55,
     inputs: [
       { productId: 'M16', quantity: 1.0 },
       { productId: 'M15', quantity: 1.0 },
@@ -1492,7 +1442,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 120_000_000,
     referenceUnitPriceCents: 2_950_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.80, // High showroom prestige sensitivity
     inputs: [
       { productId: 'M16', quantity: 1.0 },
       { productId: 'M15', quantity: 2.0 },
@@ -1523,7 +1472,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 98_000_000,
     referenceUnitPriceCents: 2_350_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.35,
     inputs: [
       { productId: 'M16', quantity: 2.0 },
       { productId: 'M15', quantity: 2.0 },
@@ -1552,7 +1500,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 85_000_000,
     referenceUnitPriceCents: 1_280_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.30,
     inputs: [
       { productId: 'M4', quantity: 3.0 },
       { productId: 'M15', quantity: 2.0 },
@@ -1580,7 +1527,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 110_000_000,
     referenceUnitPriceCents: 2_450_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.30,
     inputs: [
       { productId: 'M4', quantity: 3.5 },
       { productId: 'M16', quantity: 2.0 },
@@ -1609,7 +1555,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 20_000_000,
     referenceUnitPriceCents: 380_000,
     maintenanceOemId: 'M25',
-    prestigeSensitivity: 0.10,
     inputs: [
       { productId: 'E5', quantity: 12.0, substitute: { productId: 'E3', quantity: 25.0 } },
       { productId: 'M7', quantity: 0.2 },
@@ -1635,7 +1580,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 16_000_000,
     referenceUnitPriceCents: 460_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'M26', quantity: 0.25, substitute: { productId: 'M25', quantity: 0.25 } },
       { productId: 'M8', quantity: 0.2 },
@@ -1662,7 +1606,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 70_000_000,
     referenceUnitPriceCents: 9_500_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'M16', quantity: 7.0 },
       { productId: 'M15', quantity: 5.0 },
@@ -1692,7 +1635,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 185_000_000,
     referenceUnitPriceCents: 48_000_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'M5', quantity: 110.0 },
       { productId: 'M6', quantity: 75.0 },
@@ -1722,7 +1664,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 165_000_000,
     referenceUnitPriceCents: 18_000_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'M4', quantity: 105.0 },
       { productId: 'M15', quantity: 22.0 },
@@ -1778,7 +1719,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 26_000_000,
     referenceUnitPriceCents: 9_800,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 2.0 },
       { productId: 'E4', quantity: 1.0 },
@@ -1804,7 +1744,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 58_000_000,
     referenceUnitPriceCents: 82_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'M8', quantity: 0.5 },
       { productId: 'E3', quantity: 3.5 },
@@ -1831,7 +1770,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 68_000_000,
     referenceUnitPriceCents: 98_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'T1', quantity: 2.0 },
       { productId: 'M8', quantity: 0.5 },
@@ -1858,7 +1796,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 135_000_000,
     referenceUnitPriceCents: 245_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.40,
     inputs: [
       { productId: 'T3', quantity: 1.0 },
       { productId: 'M3', quantity: 0.2 },
@@ -1886,7 +1823,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 78_000_000,
     referenceUnitPriceCents: 280_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.30,
     inputs: [
       { productId: 'M11', quantity: 1.5 },
       { productId: 'T4', quantity: 0.5 },
@@ -1914,7 +1850,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 88_000_000,
     referenceUnitPriceCents: 340_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'T2', quantity: 2.0 },
       { productId: 'M5', quantity: 1.0 },
@@ -1941,7 +1876,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 72_000_000,
     referenceUnitPriceCents: 1_120_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.85, // Flagship showroom sensitivity
     inputs: [
       { productId: 'T4', quantity: 1.0 },
       { productId: 'T5', quantity: 1.0 },
@@ -1970,7 +1904,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 68_000_000,
     referenceUnitPriceCents: 1_490_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.70,
     inputs: [
       { productId: 'T4', quantity: 2.0 },
       { productId: 'T5', quantity: 1.0 },
@@ -2000,7 +1933,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 45_000_000,
     referenceUnitPriceCents: 1_920_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.35,
     inputs: [
       { productId: 'T8', quantity: 1.0 },
       { productId: 'R4', quantity: 1.0 },
@@ -2028,7 +1960,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 82_000_000,
     referenceUnitPriceCents: 1_680_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.40,
     inputs: [
       { productId: 'T4', quantity: 4.0 },
       { productId: 'M5', quantity: 1.5 },
@@ -2056,7 +1987,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 90_000_000,
     referenceUnitPriceCents: 215_000,
     maintenanceOemId: 'T10',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'E3', quantity: 18.0 },
       { productId: 'E4', quantity: 6.0 },
@@ -2082,7 +2012,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 75_000_000,
     referenceUnitPriceCents: 1_550_000,
     maintenanceOemId: 'T10',
-    prestigeSensitivity: 0.30,
     inputs: [
       { productId: 'T11', quantity: 4.0 },
       { productId: 'E3', quantity: 8.0 },
@@ -2109,7 +2038,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 14_000_000,
     referenceUnitPriceCents: 1_750_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.45,
     inputs: [
       { productId: 'T11', quantity: 6.0 },
       { productId: 'M14', quantity: 0.5 },
@@ -2137,7 +2065,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 60_000_000,
     referenceUnitPriceCents: 2_800_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.65,
     inputs: [
       { productId: 'T11', quantity: 8.0 },
       { productId: 'E3', quantity: 4.0 },
@@ -2163,7 +2090,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 170_000_000,
     referenceUnitPriceCents: 36_000_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.35,
     inputs: [
       { productId: 'T4', quantity: 34.0 },
       { productId: 'T6', quantity: 30.0 },
@@ -2191,7 +2117,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 95_000_000,
     referenceUnitPriceCents: 6_200_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.50,
     inputs: [
       { productId: 'T4', quantity: 8.0 },
       { productId: 'T5', quantity: 6.0 },
@@ -2223,7 +2148,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 24_000_000,
     referenceUnitPriceCents: 8_500,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E3', quantity: 2.0 },
       { productId: 'E4', quantity: 1.0 },
@@ -2249,7 +2173,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 20_000_000,
     referenceUnitPriceCents: 12_800,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.0,
     inputs: [
       { productId: 'E5', quantity: 1.0 },
       { productId: 'E4', quantity: 1.0 },
@@ -2275,7 +2198,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 35_000_000,
     referenceUnitPriceCents: 42_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'R1', quantity: 2.5 },
       { productId: 'E4', quantity: 1.5 },
@@ -2301,7 +2223,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 22_000_000,
     referenceUnitPriceCents: 36_500,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.05,
     inputs: [
       { productId: 'R2', quantity: 2.0 },
       { productId: 'E3', quantity: 1.5 },
@@ -2326,7 +2247,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 40_000_000,
     referenceUnitPriceCents: 240_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.10,
     inputs: [
       { productId: 'M4', quantity: 2.0 },
       { productId: 'R4', quantity: 1.5 },
@@ -2353,7 +2273,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 44_000_000,
     referenceUnitPriceCents: 485_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'M5', quantity: 1.5 },
       { productId: 'M4', quantity: 1.0 },
@@ -2381,7 +2300,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 75_000_000,
     referenceUnitPriceCents: 12_800_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.50,
     inputs: [
       { productId: 'R3', quantity: 25.0 },
       { productId: 'R4', quantity: 30.0 },
@@ -2411,7 +2329,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 82_000_000,
     referenceUnitPriceCents: 15_600_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.60,
     inputs: [
       { productId: 'R3', quantity: 30.0 },
       { productId: 'R4', quantity: 15.0 },
@@ -2441,7 +2358,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 80_000_000,
     referenceUnitPriceCents: 17_400_000,
     maintenanceOemId: 'M27',
-    prestigeSensitivity: 0.20,
     inputs: [
       { productId: 'R3', quantity: 40.0 },
       { productId: 'R5', quantity: 35.0 },
@@ -2470,7 +2386,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 14_000_000,
     referenceUnitPriceCents: 2_350_000,
     maintenanceOemId: 'M25',
-    prestigeSensitivity: 0.25,
     inputs: [
       { productId: 'R4', quantity: 4.0 },
       { productId: 'R6', quantity: 3.0 },
@@ -2498,7 +2413,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 15_000_000,
     referenceUnitPriceCents: 3_450_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.40,
     inputs: [
       { productId: 'T13', quantity: 1.0 },
       { productId: 'M14', quantity: 1.0 },
@@ -2529,7 +2443,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 12_000_000,
     referenceUnitPriceCents: 4_850_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.55,
     inputs: [
       { productId: 'T13', quantity: 2.0 },
       { productId: 'T11', quantity: 3.0 },
@@ -2557,7 +2470,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 34_000_000,
     referenceUnitPriceCents: 4_600_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.65,
     inputs: [
       { productId: 'T11', quantity: 6.0 },
       { productId: 'T13', quantity: 1.5 },
@@ -2584,7 +2496,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 18_000_000,
     referenceUnitPriceCents: 1_250_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.15, // Classic multi-neighborhood chain format
     inputs: [
       { productId: 'E3', quantity: 4.0 },
       { productId: 'M10', quantity: 0.5 },
@@ -2611,7 +2522,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 24_000_000,
     referenceUnitPriceCents: 1_650_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.70, // High prestige sensitivity when carrying M19/M20
     inputs: [
       { productId: 'E3', quantity: 5.0 },
       { productId: 'M14', quantity: 0.5 },
@@ -2638,7 +2548,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 26_000_000,
     referenceUnitPriceCents: 1_850_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.75, // Favors Apple-style Flagship showrooms
     inputs: [
       { productId: 'E3', quantity: 5.0 },
       { productId: 'T13', quantity: 0.5 },
@@ -2664,7 +2573,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 36_000_000,
     referenceUnitPriceCents: 4_800_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.75,
     inputs: [
       { productId: 'E3', quantity: 5.0 },
       { productId: 'T13', quantity: 1.0 },
@@ -2691,7 +2599,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 48_000_000,
     referenceUnitPriceCents: 5_900_000,
     maintenanceOemId: 'M26',
-    prestigeSensitivity: 0.30,
     inputs: [
       { productId: 'T11', quantity: 6.0 },
       { productId: 'T13', quantity: 2.0 },
@@ -2723,7 +2630,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 11_000_000,
     referenceUnitPriceCents: 2_600_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.50,
     inputs: [
       { productId: 'T13', quantity: 1.0 },
       { productId: 'M14', quantity: 1.0 },
@@ -2750,7 +2656,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 45_000_000,
     referenceUnitPriceCents: 5_500_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.60,
     inputs: [
       { productId: 'T13', quantity: 2.0 },
       { productId: 'K1', quantity: 0.5 },
@@ -2778,7 +2683,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 140_000_000,
     referenceUnitPriceCents: 9_800_000,
     maintenanceOemId: 'T10',
-    prestigeSensitivity: 0.75,
     inputs: [
       { productId: 'T11', quantity: 6.0 },
       { productId: 'T13', quantity: 3.0 },
@@ -2807,7 +2711,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 125_000_000,
     referenceUnitPriceCents: 8_900_000,
     maintenanceOemId: 'T9',
-    prestigeSensitivity: 0.70,
     inputs: [
       { productId: 'R11', quantity: 2.0 },
       { productId: 'K1', quantity: 1.0 },
@@ -2835,7 +2738,6 @@ export const RECIPES: Record<ProductId, RecipeDefinition> = {
     baseFacilityCapexCents: 95_000_000,
     referenceUnitPriceCents: 7_200_000,
     maintenanceOemId: 'T10',
-    prestigeSensitivity: 0.65,
     inputs: [
       { productId: 'T11', quantity: 4.0 },
       { productId: 'T13', quantity: 2.0 },

@@ -21,7 +21,7 @@ export function closedPeriod(c: GameState, from: number, to: number): Statements
 }
 export const TICKS: Record<Period, number> = { month: K.ticksPerMonth, quarter: K.ticksPerQuarter, year: K.ticksPerYear };
 /** The last month end that has closed. */
-export const lastMonthEnd = (c: GameState): number => Math.floor(c.tick / TICKS.month) * TICKS.month;
+export const lastMonthEnd = (c: Pick<GameState, 'tick'>): number => Math.floor(c.tick / TICKS.month) * TICKS.month;
 /** The period of a kind that ends at a month end, the one before it and the same one a year earlier. Read from the closes the engine keeps, never from the running books. */
 export function closedStatements(c: GameState, period: Period, end: number) {
   const n = TICKS[period], closed = (from: number, to: number) => { const st = closedPeriod(c, from, to); return st && fullStatement(st); };

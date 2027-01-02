@@ -169,7 +169,7 @@ async function walkOn() {
     if (key !== s.key) { way.push(key); if (o.shots) await shot('walk-' + key); }
   }
   console.log(`The walk: ${way.join(', ')}`);
-  const due = WALK.filter((k) => k !== 'building' || building);
+  const due = WALK.filter((k) => (k !== 'building' || building) && (pageOf(k)?.only ?? app) === app);
   if (way.join() !== due.join()) wrong(`the walk should be ${due.join(', ')}`);
 }
 /** Presses the middle of everything that can be pressed while help is on. Nothing but the help may change. */

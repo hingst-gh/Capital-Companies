@@ -4,6 +4,7 @@
  * the price and then decays, so flooding a market is self-limiting.
  */
 import { RECIPES, ALL_PRODUCT_IDS } from '../data/recipes.ts';
+import { qualitySlopeOf } from '../data/retail.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { K, machineWorkLeft } from '../data/constants.ts';
 import { tunedRecipes } from '../data/balance.ts';
@@ -70,8 +71,11 @@ export function isEquipment(id: ProductId): boolean { return EQUIPMENT.has(id); 
 export function qualityMult(id: ProductId, quality: number): number {
   // Below standard a machine is worth the work left in it, which falls far faster than an ordinary good's price.
   if (quality < K.marketQuality && EQUIPMENT.has(id)) return Math.max(0.01, machineWorkLeft(quality));
-  const ps = RECIPES[id].prestigeSensitivity;
-  return 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * ps);
+  return 1 + ((quality - K.marketQuality) / 50) * qualitySlopeOf(id);
+}
+/** What a seller's quality is worth to a buyer who cares this much about it (`careOf`), against standard quality: what an asked price is divided by to compare sellers. */
+export function worthOf(id: ProductId, quality: number, care: number): number {
+  return RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : Math.pow(qualityMult(id, quality), care);
 }
 
 /** Decays pressure, folds in this tick's flows from every company and publishes next tick's prices. */

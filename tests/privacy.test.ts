@@ -15,7 +15,8 @@ import { demandText } from '../src/live/physical.ts';
 import { Freight, Prices } from '../src/live/screens/Mkts.tsx';
 import { setCatalog } from '../src/live/catalog.ts';
 import { catalogOf } from '../src/server/catalog.ts';
-import { playerView, publicView } from '../src/server/views/index.ts';
+import { fullRanks, playerView, publicView, ranksFor } from '../src/server/views/index.ts';
+import { books, players } from './rankWorld.ts';
 
 type Source = PreviewResults['sourceNow'];
 const ok = (r: string | null): void => expect(r).toBeNull();
@@ -429,5 +430,51 @@ describe('a licence on research', () => {
     expect(view.offered[id].lastWeek).toEqual({ coverage: 999, used: 555, units: 444, income: 333 });
     cleo.licences = { [id]: { tick: cleo.tick, made: 444, quality: 99, used: [{ from: E.keyOf(ann), units: 444, quality: 100, royalty: 700, paid: 311 }] } };
     expect(JSON.stringify(playerView(ann).me.licences)).toBe(before); expect(before).not.toContain('Cleo');
+  });
+});
+
+describe('the leaderboards', () => {
+  const COMPANY = ['largest', 'profit', 'growth', 'research'];
+  /** Ann is private, as is Cleo; Ben and Dora are listed. Ann's books, research and founder's cash are as given. */
+  function stage(ann: { sales: number; later: number; profit: number; equity: number; leads: number; cash: number }) {
+    const [w, a, ben, cleo, dora] = players('Ann', 'Ben', 'Cleo', 'Dora'), months = (sales: number, later: number, profit: number, equity: number) => Array.from({ length: 6 }, (_, n) => ({ sales: n < 3 ? sales : later, profit, equity }));
+    for (const c of [ben, dora]) E.listingOf(c)!.public = true;
+    books(a, months(ann.sales, ann.later, ann.profit, ann.equity)); books(ben, months(700_00, 900_00, 90_00, 1_000_00)); books(cleo, months(500_00, 600_00, 50_00, 1_000_00)); books(dora, months(300_00, 300_00, 10_00, 1_000_00));
+    const ids = ['F8', 'M17', 'F18', 'M1', 'M4'];
+    a.research = Object.fromEntries(ids.slice(0, ann.leads).map((id) => [id, 1])); ben.research = { M28: 1, M5: 1 }; dora.research = { M28: 1 };
+    a.personal.cash = ann.cash;
+    return { w, a, ben, cleo, dora };
+  }
+  const said = (w: GameState, by: GameState | null) => plain(ranksFor(fullRanks(w), by && E.keyOf(by)));
+  const MANY = [
+    { sales: 1_00, later: 2_00, profit: -5_00, equity: 9_000_00, leads: 0, cash: 612_345_67 },
+    { sales: 400_00, later: 450_00, profit: 60_00, equity: 1_000_00, leads: 1, cash: 612_345_67 },
+    { sales: 700_00, later: 900_00, profit: 90_00, equity: 1_000_00, leads: 2, cash: 612_345_67 },
+    { sales: 9_876_543_21, later: 99_876_543_21, profit: 5_000_000_00, equity: 7_000_000_00, leads: 5, cash: 612_345_67 },
+  ];
+  it('say nothing of a private rival\'s sales, profit, equity, growth or research: whatever its books, the answer is the same', () => {
+    const answers = MANY.map((x) => { const { w, ben, cleo, dora } = stage(x); return [ben, cleo, dora, null].map((by) => said(w, by)); });
+    for (const a of answers.slice(1)) expect(a).toEqual(answers[0]);
+    // The owner does see the difference.
+    const own = MANY.map((x) => { const { w, a } = stage(x); return said(w, a).boards.find((b) => b.id === 'largest')!.mine; });
+    expect(own.map((r) => [r!.rank, r!.value])).toEqual([[3, 9_00], [2, 2_550_00], [1, 4_800_00], [1, 3 * (9_876_543_21 + 99_876_543_21)]]);
+  });
+  it('do not even say that it is there: no row, no gap in the ranks, and the same total as without it', () => {
+    for (const x of MANY) {
+      const { w, a, ben, cleo } = stage(x), without = stage(x); without.a.frozen = true;
+      for (const by of [ben, cleo, null]) {
+        const boards = said(w, by).boards.filter((b) => COMPANY.includes(b.id)), other = said(without.w, by).boards.filter((b) => COMPANY.includes(b.id));
+        expect(boards).toHaveLength(4); expect(boards).toEqual(other); expect(JSON.stringify(boards)).not.toMatch(/"Ann"/);
+        for (const b of boards) { expect(b.total).toBe(b.top.length); expect(b.top.map((r) => r.companyId)).not.toContain(E.keyOf(a)); b.top.forEach((r, n) => expect(r.rank === n + 1 || r.rank === b.top[n - 1].rank).toBe(true)); }
+      }
+    }
+  });
+  it('give what another founder owns in two digits, and never the rest', () => {
+    const { w, a, ben } = stage(MANY[0]), row = (by: GameState | null) => said(w, by).boards.find((b) => b.id === 'wealth')!.top.find((r) => r.companyId === E.keyOf(a))!;
+    for (const by of [ben, null]) expect(row(by)).toMatchObject({ value: 610_000_00, rough: true, me: false });
+    expect(JSON.stringify(said(w, ben))).not.toContain('61234567');
+    expect(row(a)).toMatchObject({ value: 612_345_67, rough: false, me: true });
+    const near = stage({ ...MANY[0], cash: 608_111_11 });
+    expect(said(near.w, near.ben)).toEqual(said(w, ben));
   });
 });

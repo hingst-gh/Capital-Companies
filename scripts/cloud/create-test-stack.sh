@@ -112,10 +112,11 @@ store() { # <secret>
   show gcloud secrets versions add "$1" --project="$PROJECT" --data-file=-
   if $DRY_RUN; then cat >/dev/null; else gcloud secrets versions add "$1" --project="$PROJECT" --data-file=- --format=none; fi
 }
-say 'Four secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
-note 'of the email service and the secret of the Google sign-in. List price: six versions are free, then $0.06 each a month. So $0.'
+say 'Five secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
+note 'of the email service, the secret of the Google sign-in and the list of who may sign in. List price: six versions are free, then $0.06 each a'
+note 'month. So $0. Each change of a secret adds a version, and the old one counts until you destroy it.'
 confirm 'Make the secrets?' || die 'The rest needs the secrets.'
-for secret in database-url auth-secret email-api-key google-client-secret; do
+for secret in database-url auth-secret email-api-key google-client-secret allowed-emails; do
   if exists gcloud secrets describe "$secret" --project="$PROJECT"; then note "$secret is there already."; else
     run gcloud secrets create "$secret" --project="$PROJECT" --replication-policy=automatic
   fi
@@ -178,7 +179,8 @@ fi
 cat <<TEXT
 
 Done$($DRY_RUN && printf ' (dry run: nothing was changed)' || true). What is left for you, in docs/cloud-setup.md:
-   1. Put the key of the email service into the secret email-api-key. The server does not start without one.
+   1. Put the key of the email service into the secret email-api-key. The server does not start without one, unless EMAIL_SIGN_IN is off.
    2. Only for signing in with Google: put its secret into google-client-secret.
-   3. Deploy from GitHub with "make the world", then switch the schedule on.
+   3. Only for a test that not everybody may join: put the list of addresses into allowed-emails.
+   4. Deploy from GitHub with "make the world", then switch the schedule on.
 TEXT

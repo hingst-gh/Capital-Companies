@@ -808,7 +808,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] The seed of the map can be a secret: `WORLD_SEED`, from the secret `world-seed`, for the run that makes the world (`src/server/starter.ts`, `tests/worldSeed.test.ts`)
 - [ ] The owner puts a seed into `world-seed` before the world is made
 - [x] The dice of a new world start from a second secret that the cities do not depend on: `WORLD_DICE`, from the secret `world-dice`, which the script for the cloud makes up (`src/server/starter.ts`, `tests/worldSeed.test.ts`)
-- [ ] Before the public launch: wider dice in the engine and in the save. A company's dice are 32 bits, so a player can work out their own from a few of their own finds and know what the next surveys will find, and from there everybody's (`docs/deploy.md`, "The seed of the map")
+- [ ] Before the public launch: wider dice in the engine and in the save (`docs/deploy.md`, "The seed of the map")
 - [ ] Known limit: the seed of the map can be found from the cities players see
 - [ ] The owner decides whether the first test opens on a brand-new world or on one that was played forward
 - [ ] The owner runs the scripts and approves the first deployment

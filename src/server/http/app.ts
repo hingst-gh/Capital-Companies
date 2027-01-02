@@ -235,7 +235,7 @@ export function createApp(opts: AppOptions): Hono<Vars> {
   /** The same until the game itself changes, so it is made once. A browser may use it for a day, and for a week more while it asks for a new one. */
   let catalog: Page | null = null;
   const catalogPage = async (): Promise<Page> => (catalog ??= pageOf(catalogOf((await worlds.world()).state)));
-  /** What of the catalog anybody may have a mark of. Not the cities: with the public code, a mark of those would let somebody who never signed in try seeds until one fits. */
+  /** What of the catalog anybody may have a mark of. Not the cities, which only those who have signed in are shown. */
   let mark: string | undefined;
   const publicMark = async (): Promise<string> => (mark ??= pageOf({ ...catalogOf((await worlds.world()).state), cities: null }).etag.slice(1, 17));
   app.get('/catalog', signedIn('read'), async (c) => sendPage(c, await catalogPage(), 'private, max-age=86400, stale-while-revalidate=604800'));

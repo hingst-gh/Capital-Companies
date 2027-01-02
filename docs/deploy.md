@@ -216,9 +216,7 @@ the job for the run that makes the world and takes them away afterwards. The ser
 
 - **Where it is kept:** the seed is stored nowhere when there is a `WORLD_DICE`, so keep it in `world-seed`: `rebalance` and `reset economy` need it. The generator of the world's first company holds the number of the dice (or the seed, without one), and each player's
   company its own, so those are in the database, in the copies from before each week, and in saved copies. Treat those as secret. No player is sent any of it, and no log or operator's command prints it.
-- **What it does not protect from:** players see the names and places of the cities, which follow from the seed. With the public code, a program can try all seeds in an hour or two on one machine, or much faster if it is written for that. So the
-  seed keeps the map from being known before the world opens, and not for good. The dice do not follow from the seed when there is a `WORLD_DICE`. But each company's dice are only 32 bits: with a few finds of their own, a player can try all of them and
-  then know what their next surveys will find. From those dice and their company's id they can try all numbers of `WORLD_DICE` in the same way, and then know everybody's. Mending that needs wider dice in the engine and in the save, before the public launch (`TASKS.md`).
+- **What it does not protect from:** the seed keeps the map from being known before the world opens, and not for good. Keeping what players find secret for good needs wider dice in the engine and in the save, before the public launch (`TASKS.md`).
 
 ## Operator's commands
 

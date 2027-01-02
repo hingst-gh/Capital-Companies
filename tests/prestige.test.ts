@@ -94,6 +94,7 @@ describe('store prestige', () => {
     expect(faster).toBeGreaterThan(1.2);
     const up = led(70, 10); expect(E.prestigeAfter(up, 70, 1, 10)).toBeCloseTo(10 + 60 * P.rise * faster, 6); week(up); expect(at(up, STORE).prestige!.now).toBeCloseTo(10 + 60 * P.rise * faster, 3);
     const top = led(70, 69.9999); week(top); expect(at(top, STORE).prestige!.now).toBeLessThanOrEqual(70);
+    const full = [stocked(70, 70), led(70, 70)]; for (const s of full) { week(s); expect(at(s, STORE).prestige!.now).toBe(70); }
     const down = led(40, 90); week(down); expect(at(down, STORE).prestige!.now).toBe(40);
     const shut = led(70, 60); ok(E.configure(shut, at(shut, STORE).id, { paused: true })); week(shut); expect(at(shut, STORE).prestige!.now).toBeCloseTo(60 * (1 - P.fade), 3);
     // A raise helps from the week after: until then the pace is that of a clerk.

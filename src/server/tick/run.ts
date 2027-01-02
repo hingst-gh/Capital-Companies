@@ -134,7 +134,8 @@ export async function runTick(db: Db, now: () => Date, opts: TickOptions): Promi
     const opened = await openWaiting(q, worldId, waitUntil ? new Date(Math.max(+now(), +resolvesAt)) : now());
     notes.push(...opened.notes);
     const after = waitUntil ? new Date(Math.max(+now(), +resolvesAt)) : now();
-    const next = nextTimes(after, resolvesAt, weekMs, Math.max(minLeadMs, 2 * totalMs));
+    // After a late run the next mark can be minutes away. No other run may come for it, so the next week ends at the one after. The least room is the head start of a run, or the same part of a short week.
+    const next = nextTimes(new Date(+after + Math.min(HEAD_START_MS, weekMs / 24)), resolvesAt, weekMs, Math.max(minLeadMs, 2 * totalMs));
     // Last, because from here to the commit no order can come in.
     await publishTick(q, worldId, tick, { engineMs, totalMs, error: notes.join('\n') || null }, next);
     return { status: 'published', tick, applied, rejected, notes, absent, advances: advancesOf(state), joined: opened.joined, engineMs, totalMs, next };

@@ -8,9 +8,9 @@ export type Role = 'COO' | 'CHRO' | 'CPO' | 'CMO' | 'CFO' | 'CTO';
 export type EffectId = 'machineWear' | 'soilWear' | 'searchCost' | 'crewSkill' | 'freight' | 'advertising' | 'customerGrowth' | 'borrowSpread' | 'buyback' | 'shareDiscount' | 'buyoutPremium' | 'labResearch' | 'labCoverage';
 type Span = 'workforce' | 'footprint' | 'vertical';
 export interface Seat {
-  role: Role; title: string; level: number; pay: number; nextPay: number; fee: number; severance: number; wait: number;
-  lift: { span: Span; now: number; next: number } | null;
-  effects: readonly { id: EffectId; now: number; soon: number; next: number }[];
+  role: Role; title: string; level: number; pay: number; nextPay: number; lessPay: number; fee: number; severance: number; wait: number;
+  lift: { span: Span; now: number; next: number; less: number } | null;
+  effects: readonly { id: EffectId; now: number; soon: number; next: number; less: number }[];
 }
 /** What one level more or less changes. */
 export interface Plan { cost: number; cash: number; cashAfter: number; payBefore: number; payAfter: number; load: number; capBefore: number; capAfter: number; adminBefore: number | null; adminAfter: number | null }
@@ -63,19 +63,20 @@ export function TeamTable({ seats, show, cash, open, waiting = () => null }: { s
 }
 
 // --- one of them ----------------------------------------------------------------------------
-/** What the seat brings this week, and with one level more. */
-export function SeatTable({ seat: r, show }: { seat: Seat; show: Show }) {
+/** What the seat brings this week, and with one level more (`up`) or less. */
+export function SeatTable({ seat: r, up, show }: { seat: Seat; up: boolean; show: Show }) {
+  const tone = up ? 'good' : 'bad', then = up ? 'next' : 'less';
   const signed = (id: EffectId, x: number): string => (x === 0 ? '–' : show.pct(EFFECT[id].sign * x, 1, true));
   return (
     <div className="tw"><table className="t team-one">
-      <thead><tr><th scope="col">What it changes</th><th scope="col">Now</th><th scope="col">Level {r.level + 1}</th></tr></thead>
+      <thead><tr><th scope="col">What it changes</th><th scope="col">Now</th><th scope="col">{up ? `Level ${r.level + 1}` : r.level === 1 ? 'Clerk' : `Level ${r.level - 1}`}</th></tr></thead>
       <tbody>
-        {r.lift && <tr><th scope="row">{SPAN[r.lift.span]}</th><td>{r.lift.now ? show.pct(r.lift.now, 1, true) : '–'}</td><td className="good">{show.pct(r.lift.next, 1, true)}</td></tr>}
+        {r.lift && <tr><th scope="row">{SPAN[r.lift.span]}</th><td>{r.lift.now ? show.pct(r.lift.now, 1, true) : '–'}</td><td className={tone}>{r.lift[then] ? show.pct(r.lift[then], 1, true) : '–'}</td></tr>}
         {r.effects.map((x) => (
           <tr key={x.id}><th scope="row">{EFFECT[x.id].text}{EFFECT[x.id].note && <span className="tag muted">{EFFECT[x.id].note}</span>}</th>
-            <td>{signed(x.id, x.now)}{x.soon !== x.now && <small>{signed(x.id, x.soon)} next week</small>}</td><td className="good">{signed(x.id, x.next)}</td></tr>
+            <td>{signed(x.id, x.now)}{x.soon !== x.now && <small>{signed(x.id, x.soon)} next week</small>}</td><td className={tone}>{signed(x.id, x[then])}</td></tr>
         ))}
-        <tr><th scope="row">Pay a week<span className="tag muted">a share of wages, with a least</span></th><td>{r.pay ? show.usd(r.pay) : '–'}</td><td>{show.usd(r.nextPay)}</td></tr>
+        <tr><th scope="row">Pay a week<span className="tag muted">follows the wages of the company</span></th><td>{r.pay ? show.usd(r.pay) : '–'}</td><td>{up ? show.usd(r.nextPay) : r.lessPay ? show.usd(r.lessPay) : '–'}</td></tr>
       </tbody>
     </table></div>
   );

@@ -25,7 +25,7 @@ function SeatWindow({ s, act, seat: r, onClose }: { s: GameState; act: Act; seat
     <Window title={r.title} cue={levelText(r.level)} onClose={onClose} confirm={{ label: up ? `${r.level === 0 ? 'HIRE' : 'RAISE TO LEVEL ' + to} · ${usd(plan.cost)}` : to === 0 ? 'LET THEM GO' : `LOWER TO LEVEL ${to}`, danger: !up, refusal: plan.refusal, run: () => { const no = E.setExecLevel(s, r.role, to); act(no); if (no === null) onClose(); } }}>
       {r.level > 0 && <div style={{ padding: '7px 0 2px' }}><Choice label="Level" value={side} set={setSide} options={[['up', 'ONE LEVEL UP'], ['down', 'ONE LEVEL DOWN']]} /></div>}
       {r.level === 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0 4px' }}>{WORDS.clerk}</p>}
-      <SeatTable seat={r} show={SHOW} />
+      <SeatTable seat={r} up={up || r.level === 0} show={SHOW} />
       <PlanLines plan={plan} up={up} show={SHOW} line={(label, value, tone) => <Ln label={label} tone={tone}>{value}</Ln>} />
       <p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{up ? WORDS.raise : WORDS.lower} {up && WORDS.reset}</p>
     </Window>

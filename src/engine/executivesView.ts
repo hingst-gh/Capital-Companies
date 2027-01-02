@@ -6,18 +6,18 @@ import { effectAt, execLevel, execPayAt, execPayroll, hiringFee, liftAt, nextRai
 import { tryOn } from './realm.ts';
 import type { GameState } from './state.ts';
 
-/** A figure this week, from the next week on with the level the seat has now, and with one level more. */
-export interface ExecFigure { now: number; soon: number; next: number }
+/** A figure this week, from the next week on with the level the seat has now, with one level more, and with one less (0 for a clerk). */
+export interface ExecFigure { now: number; soon: number; next: number; less: number }
 export interface ExecRow {
   role: ExecRole; title: string; level: number;
   /** What it is paid a week, and would be with one level more, at today's wages. */
-  pay: number; nextPay: number;
+  pay: number; nextPay: number; lessPay: number;
   /** The fee for the next level, and what is owed for giving one up. */
   fee: number; severance: number;
   /** Weeks until it can be raised again: 0 when it can be now. */
   wait: number;
   /** The span that it lifts, and how much of it. Counts at once. Null for the three that lift none. */
-  lift: { span: 'workforce' | 'footprint' | 'vertical'; now: number; next: number } | null;
+  lift: { span: 'workforce' | 'footprint' | 'vertical'; now: number; next: number; less: number } | null;
   effects: ({ id: ExecEffect } & ExecFigure)[];
 }
 export interface ExecView { seats: ExecRow[]; /** A week, for all of them. */ pay: number }
@@ -34,9 +34,9 @@ export function execView(s: GameState): ExecView {
     seats: EXEC_ROLES.map((role) => {
       const level = execLevel(s, role), inForce = s.execs?.[role]?.inForce ?? 0, span = EXEC.lifts[role];
       return {
-        role, title: EXEC.titles[role], level, pay: execPayAt(level, wages), nextPay: execPayAt(level + 1, wages), fee: hiringFee(level + 1), severance: level > 0 ? severanceFor(s, role, level - 1) : 0,
-        wait: Math.max(0, nextRaise(s, role) - s.tick), lift: span ? { span, now: liftAt(role, level), next: liftAt(role, level + 1) } : null,
-        effects: (Object.keys(EXEC.effects[role]) as ExecEffect[]).map((id) => ({ id, now: figure(role, id, inForce), soon: figure(role, id, level), next: figure(role, id, level + 1) })),
+        role, title: EXEC.titles[role], level, pay: execPayAt(level, wages), nextPay: execPayAt(level + 1, wages), lessPay: execPayAt(Math.max(0, level - 1), wages), fee: hiringFee(level + 1), severance: level > 0 ? severanceFor(s, role, level - 1) : 0,
+        wait: Math.max(0, nextRaise(s, role) - s.tick), lift: span ? { span, now: liftAt(role, level), next: liftAt(role, level + 1), less: liftAt(role, Math.max(0, level - 1)) } : null,
+        effects: (Object.keys(EXEC.effects[role]) as ExecEffect[]).map((id) => ({ id, now: figure(role, id, inForce), soon: figure(role, id, level), next: figure(role, id, level + 1), less: figure(role, id, Math.max(0, level - 1)) })),
       };
     }),
   };

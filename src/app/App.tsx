@@ -954,7 +954,7 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
       {ids.length === 0 && <div className="pad sub">{s.facilities.length ? 'Empty.' : 'Stock appears here once a building is open.'}</div>}
       <ListedMachines s={s} ask={setListed} />
       {listed && <ListedWindow s={s} act={act} ask={listed} onClose={() => setListed(null)} />}
-      <Sec title="Buying" right="how much, at what price and Q" />
+      <Sec title="Buying" right="CPO · how much, at what price and Q" />
       {buyers.map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
       {buyers.length > 0 ? <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p> : <div className="pad sub">Nothing is bought until there is a building that needs it.</div>}
     </>
@@ -1137,7 +1137,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : fresh && fresh.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{fresh.quality.toFixed(0)} for about ${k(fresh.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
                   : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}</div>}
-              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
+              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">your COO trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
               {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * E.machineWearOf(s) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
@@ -1189,12 +1189,12 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             <button className="step" aria-label="Less SaaS" disabled={(f.saasPct ?? 0) <= 0} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) - 10))}>−</button><span className="v">{f.saasPct ?? 0}%</span>
             <button className="step" aria-label="More SaaS" disabled={(f.saasPct ?? 0) >= K.saasMaxTopUp * 100} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) + 10))}>+</button></div>
         )}
-        <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · {lab ? 'higher pay adds no research' : 'lifts quality'}</span></span>
+        <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">CHRO · wage {pct(K.stanceWage[f.stance])} · {lab ? 'higher pay adds no research' : 'lifts quality'}</span></span>
           <button className="step" aria-label="Lower pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
         <MakerResearch s={s} id={f.recipe} pct={pct} />
         {E.usesMachines(f.recipe) && <>
-        <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
+        <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">COO · parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
           <button className="step" aria-label="Lower upkeep" disabled={f.maintFloor <= 0} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
           <button className="step" aria-label="Raise upkeep" disabled={f.maintFloor >= 1} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
         </>}
@@ -1556,7 +1556,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
         <div className="ctl"><span><span className="t1">New deposit</span><span className="t2">{f.prospect ? `search under way · ${f.prospect.ticksLeft} wk left · the mine works the old deposit meanwhile` : `a search takes ${K.prospectTicks} weeks and replaces this deposit with what it finds: grade and size are a roll`}</span>{!f.prospect && <span className="cost">+ costs ${k(cost)}</span>}</span>
           <span /><span className="v">{f.prospect ? `${f.prospect.ticksLeft} wk` : 'search'}</span>
           <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f, s), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
-        <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
+        <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">your COO orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
           <button className="step" aria-label="Toggle automatic prospecting" onClick={() => act(E.prospect(s, f.id, !f.autoProspect))}>{f.autoProspect ? '−' : '+'}</button></div>
       </>
     );

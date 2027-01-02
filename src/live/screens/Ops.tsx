@@ -243,7 +243,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
       {held.length === 0 && <div className="pad sub">Empty.</div>}
       <ListedMachines v={v} ask={setListed} />
       {listed && <ListedWindow v={v} ask={listed} onClose={() => setListed(null)} />}
-      <Sec title="Buying" right="how much, at what price and Q" />
+      <Sec title="Buying" right="CPO · how much, at what price and Q" />
       {!hasTargets(v) && <SettingsNote />}
       {v.me.buying.map((b) => {
         const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));

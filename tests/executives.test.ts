@@ -481,13 +481,10 @@ describe('a new founder\'s first week', () => {
     }
     return { load, worth: E.founderNetWorth(s) };
   }
-  // A chain of three steps is over the cap from its first day. Raising one chief does not change that in the first week. All three together do from about the
-  // fifth day, but their fees and pay then cost the founder about half of what the company would be worth without them.
-  it('holds no comfortable full chain with the procurement chief alone, and a dear one with all three', () => {
-    const two = play(['F12', 'F18'], []), one = play(['F4', 'F12', 'F18'], ['CPO']), three = play(['F4', 'F12', 'F18'], ['CPO', 'COO', 'CHRO']), least = (x: { load: number[] }, days: number): number => Math.min(...x.load.slice(K.buildTicks, days * 4));
-    expect(least(one, 7)).toBeGreaterThan(1);
-    expect(least(three, 4)).toBeGreaterThan(1);
-    expect(one.worth).toBeLessThan(0.9 * two.worth);
-    expect(three.worth).toBeLessThan(0.7 * two.worth);
-  }, 90_000);
+  // A chain of three steps is over the cap from its first day, and no hiring that the cash allows brings it under in the first week.
+  it.each([[['CPO']], [['CPO', 'COO', 'CHRO']]] as [ExecRole[]][])('holds no comfortable full chain, however fast these chiefs are raised: %s', (raise) => {
+    const chain = play(['F4', 'F12', 'F18'], raise), two = play(['F12', 'F18'], []);
+    expect(Math.min(...chain.load.slice(K.buildTicks, 28))).toBeGreaterThan(1);
+    expect(chain.worth).toBeLessThan(0.9 * two.worth);
+  }, 60_000);
 });

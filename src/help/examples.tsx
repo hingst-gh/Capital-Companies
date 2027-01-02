@@ -156,7 +156,7 @@ const Stock = () => (
           <tr><th scope="row">Bread<span className="muted" style={{ display: 'block', fontSize: 10 }}>Example City 10</span></th><td>10</td><td>65</td><td>700</td></tr>
         </tbody>
       </table></div></Part>
-    <Part id="ex-buying"><Sec title="Buying" right="how much, at what price and Q" />
+    <Part id="ex-buying"><Sec title="Buying" right="CPO · how much, at what price and Q" />
       <div className="rows">
         <Setting name="Bread" note="input par · weeks of supply kept on hand" value="3 wk" />
         {[['Flour', 'max 55.00 · min Q50', '3/4', ''], ['Yeast', 'max 20.00 · min any Q', '0/2', 'bad']].map(([item, limits, offers, tone]) => (

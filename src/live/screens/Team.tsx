@@ -31,7 +31,7 @@ function SeatWindow({ seat: r, ordered, onClose }: { seat: Held; ordered: number
       {ordered !== null && <Note head={`Ordered: ${levelText(ordered)}.`}>It happens when the week is resolved. Until orders close you can take it back under Orders.</Note>}
       {level > 0 && <div style={{ padding: '7px 0 2px' }}><Choice label="Level" value={side} set={setSide} options={[['up', 'ONE LEVEL UP'], ['down', 'ONE LEVEL DOWN']]} /></div>}
       {r.level === 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0 4px' }}>{WORDS.clerk}</p>}
-      <SeatTable seat={r} show={SHOW} />
+      <SeatTable seat={r} up={up || r.level === 0} show={SHOW} />
       {plan && <div className={p.current ? undefined : 'dim'}><PlanLines plan={plan} up={up} show={SHOW} line={(label, value, tone) => <Ln label={label} tone={tone}>{value}</Ln>} /></div>}
       <p className="sub" style={{ fontSize: 12.5, margin: '8px 0 0' }}>{up ? WORDS.raise : WORDS.lower} {up && WORDS.reset}</p>
     </ActionWindow>

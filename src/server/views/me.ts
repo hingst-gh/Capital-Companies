@@ -298,14 +298,14 @@ function stockView(c: GameState) {
 }
 
 // --- executives ---------------------------------------------------------------------------------
-/** The six seats. Nobody else is told a level. `effects`: this week, from the next one with the level it has now, and with one level more. */
+/** The six seats. Nobody else is told a level. `effects`: this week, from the next one with the level it has now, with one level more, and with one less. */
 function execsView(c: GameState) {
   const v = E.execView(c), part = (n: number): number => shown(n, 4);
   return {
     pay: num(v.pay),
     seats: v.seats.map((r) => ({
-      ...pick(r, 'role', 'title', 'level', 'pay', 'nextPay', 'fee', 'severance', 'wait'), lift: r.lift && { span: r.lift.span, now: part(r.lift.now), next: part(r.lift.next) },
-      effects: r.effects.map((x) => ({ id: x.id, now: part(x.now), soon: part(x.soon), next: part(x.next) })),
+      ...pick(r, 'role', 'title', 'level', 'pay', 'nextPay', 'lessPay', 'fee', 'severance', 'wait'), lift: r.lift && { span: r.lift.span, now: part(r.lift.now), next: part(r.lift.next), less: part(r.lift.less) },
+      effects: r.effects.map((x) => ({ id: x.id, now: part(x.now), soon: part(x.soon), next: part(x.next), less: part(x.less) })),
     })),
   };
 }

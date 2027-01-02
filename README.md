@@ -36,6 +36,7 @@ line. It simulates:
   companies, default and winding up. Computer-run companies can be invested in up to a limit, but not taken over.
 - **Taxes.** Income tax adds up during the year and becomes a bill at year end. If it is not paid within the weeks of grace, it turns into a
   government loan.
+- **Executives.** Six seats that can be hired and raised level by level, for a fee and weekly pay. Three of them lift what the company can manage, and all make their part of it work better.
 - **The founder.** Management skills, experience and courses by industry, a limit on how complex a company the founder can run well, and a
   reset that closes the company and starts another with what was learned.
 - **New and absent players.** A quick start for the first days, a complete wipe of an account, and a freeze for the company of a player who stays away.
@@ -66,7 +67,7 @@ and `npm run operator -- report` prints it. Some goals wait for records that the
   been used for real. Google's button still needs its official look.
 - **Phone apps.** There is only the web version.
 - **Leaderboards and payments.** No code for either.
-- **Parts of the original design.** Salaried executives (the CFO and others only label notes in the Brief), jobs for players as specialists, player-run
+- **Parts of the original design.** Jobs for players as specialists, player-run
   banks, real estate trusts and funds with rules of their own (they run as ordinary service companies), bank securitization, antitrust rules,
   and a central bank that moves interest rates.
 
@@ -154,6 +155,7 @@ Options go after `--`, as in `npm run tick -- --now`.
 | `src/help` | The help and the tour. Their texts are in `pages` |
 | `src/shared` | The types the server and the live app agree on |
 | `src/stock` | The parts of the stock target screens that both apps draw |
+| `src/team` | The parts of the executives' screen that both apps draw |
 | `src/switching` | The parts of the "Change product" window that both apps draw |
 | `src/research` | The parts about labs and research that both apps draw |
 | `tests` | The tests and their helpers. `fixtures/saves` has old saved games, to prove that they still open |

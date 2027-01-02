@@ -18,7 +18,7 @@ export const EXEC = {
   /** Weeks between two raises of one seat: a real day. The seats do not wait for one another. */
   raiseEvery: 4,
   /** The fee for level 1, in cents, and how many times as much each further level costs. */
-  feeBase: 20_000_00,
+  feeBase: 30_000_00,
   feeGrowth: 2,
   /** Weekly pay at level 1: a share of the company's weekly wages, but never less than the floor (cents). Each further level earns this many times as much. */
   salaryShare: 0.004,

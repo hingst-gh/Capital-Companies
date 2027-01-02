@@ -154,6 +154,6 @@ describe('what the server answers', () => {
     for (const [path, text] of Object.entries(a.text)) expect([path, shows(text), shows(text, DICE)]).toEqual([path, false, false]);
     expect(a.text['/me']).not.toMatch(/"rng"/);
     expect(a.text['/catalog'].split('"cities"')[1]).not.toBe(b.text['/catalog'].split('"cities"')[1]);
-    expect(a.version).toBe(b.version); // or somebody could try seeds against it
+    expect(a.version).toBe(b.version); // the cities are for those who have signed in
   }, 60_000);
 });

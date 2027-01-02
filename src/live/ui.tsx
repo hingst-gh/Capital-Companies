@@ -15,7 +15,7 @@ export function loadPrefs(): Prefs {
 export function savePrefs(p: Prefs): void { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* storage may be unavailable */ } }
 
 // --- small pieces ---------------------------------------------------------------------------
-const ROLE_COLOR: Record<Role, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)' };
+const ROLE_COLOR: Record<Role, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)', CHRO: 'var(--chro)', CTO: 'var(--cto)' };
 export function Badge({ role }: { role: Role }) {
   return (
     <span className="badge" style={{ color: ROLE_COLOR[role] ?? 'var(--coo)' }}>

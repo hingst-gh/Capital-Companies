@@ -45,7 +45,7 @@ export function Funding({ v, notes, chosen, start = null, started }: { v: Player
         {f.borrowed.map((r) => <Row key={idOf(r)} sel={sel === idOf(r)} tap={() => pick(idOf(r))} head={{ text: nameOf(r), sub: subOf(r) }}
           cells={[money(r.owed), pct(r.rate), r.next ? { text: money(r.next.amount), sub: r.kind === 'bond' || weeksTo(r) > 1 ? `in ${weeksTo(r)} wk` : 'each wk' } : '–', leftOf(r)]} />)}
       </Table>
-      <TightSec title="Credit for automations" right="for weekly buying" />
+      <TightSec title="Credit for automations" right="CFO · for weekly buying" />
       <Table cols={[['Limit', 39], ['Used', 21], ['Left', 21], ['Cut', 19]]}>
         <Row sel={sel === 'auto'} tap={() => pick('auto')} head={{ text: 'They may use', sub: auto.allowed === null ? 'the whole line' : auto.allowed === 0 ? 'none, cash only' : `up to ${money(auto.allowed)}` }} cells={[money(auto.drawn), money(auto.left), auto.lastWeek ? { text: money(auto.lastWeek.short), sub: 'last week', tone: auto.lastWeek.short > 0 ? 'amber' : '' } : '–']} />
       </Table>

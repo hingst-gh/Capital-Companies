@@ -5,6 +5,8 @@ import type { GameState, Snapshot } from './state.ts';
 
 export interface IncomeStatement {
   revenue: number; cogs: number; grossProfit: number; wages: number; maintenance: number; sga: number; freight: number;
+  /** The executives: their weekly pay, the fees for raising them, and what was paid when they left. */
+  execPay: number; hiring: number; severance: number;
   rent: number; depreciation: number; ebit: number; interest: number; propertyTax: number; disposal: number; /** capital-markets: from bonds held, after losses on them. */ bondIncome: number;
   pretax: number; incomeTax: number; netIncome: number;
 }
@@ -28,7 +30,7 @@ export function statementsBetween(from: Snapshot, to: Snapshot): Statements {
   const l = to.ledger;
   const revenue = -d.revenue;
   const grossProfit = revenue - d.cogs;
-  const ebit = grossProfit - d.wages - d.maintenance - d.sga - d.freight - d.rent - d.depreciation - d.propertyTax;
+  const ebit = grossProfit - d.wages - d.maintenance - d.sga - d.freight - d.rent - d.depreciation - d.propertyTax - d.execPay - d.hiring - d.severance;
   const pretax = ebit - d.interest - d.disposal - d.bondIncome;
   const eq = equity(l);
   const cf = {
@@ -39,6 +41,7 @@ export function statementsBetween(from: Snapshot, to: Snapshot): Statements {
   return {
     fromTick: from.tick, toTick: to.tick,
     income: { revenue, cogs: d.cogs, grossProfit, wages: d.wages, maintenance: d.maintenance, sga: d.sga, freight: d.freight, rent: d.rent,
+      execPay: d.execPay, hiring: d.hiring, severance: d.severance,
       depreciation: d.depreciation, ebit, interest: d.interest, propertyTax: d.propertyTax, disposal: d.disposal, bondIncome: 0 - d.bondIncome,
       pretax, incomeTax: d.incomeTax, netIncome: pretax - d.incomeTax },
     balance: { cash: l.cash, inventory: l.inventory, netPpe: l.ppe + l.accumDep, land: l.land ?? 0, surveys: l.surveys ?? 0, totalAssets: totalAssets(l),

@@ -1,13 +1,14 @@
 /**
  * Credit ratings. Every company, player and computer-run alike, is scored once a month on its
  * debt, interest cover, cash and profit, then marked down for an overdraft or unpaid tax. The
- * grade sets what the credit line costs (`revolverSpread`) and how much it lends (`ltvMult`).
+ * grade sets what the credit line costs (`creditSpread`) and how much it lends (`ltvMult`).
  */
 import { K } from '../data/constants.ts';
-import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, revolverSpread, sizeCeiling, termsOf } from '../data/finance.ts';
+import { BBB, CCC, D, F, GRADE_NAMES, gradeFrom, onCurve, sizeCeiling, termsOf } from '../data/finance.ts';
 import type { Grade } from '../data/finance.ts';
 import { RIVAL_RETURN_ADJ } from '../data/rivalReturns.ts';
 import { borrowingBase, creditAssets, creditAvailable, creditLimit, debtRoom } from './company.ts';
+import { creditSpread } from './executives.ts';
 import { companyById, worldOf } from './realm.ts';
 import type { GameState } from './state.ts';
 import { restWeeks, working } from './statements.ts';
@@ -79,7 +80,7 @@ export function mergedPart(s: GameState, what: 'ebit' | 'costs' | 'interest'): n
 /** An ordinary week's costs over the last year, in cents. Never below 1. */
 export function weeklyCosts(s: GameState, t = working(s, F.scoreWeeks)): number {
   const i = t.income;
-  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
+  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.execPay + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
 }
 /** What a computer-run company's buildings are planned to earn in a year before interest and tax: the return its prices aim at. */
 export function plannedEbit(c: GameState): number {
@@ -194,7 +195,7 @@ export function rerate(s: GameState, tick: number): void {
     const fell = grade > from;
     if (!s.ai) s.exceptions.push({
       level: fell ? 'bad' : 'info', role: 'CFO', text: `Credit rating ${fell ? 'cut' : 'raised'} to ${GRADE_NAMES[grade]}`,
-      note: `${causeOf(was, notches, parts, !provisional, ceiling > earned, fell)} The credit line now costs ${((K.baseRate + revolverSpread(grade)) * 100).toFixed(2)}% a year.`,
+      note: `${causeOf(was, notches, parts, !provisional, ceiling > earned, fell)} The credit line now costs ${((K.baseRate + creditSpread(s, grade)) * 100).toFixed(2)}% a year.`,
     });
   }
   if (file.history.at(-1)?.tick === tick) file.history.pop(); // rated again in the same week, after a takeover
@@ -248,7 +249,7 @@ export function creditView(s: GameState): CreditView {
   return {
     ...ratingOf(s)!, since: file.since, score: file.score, parts: { ...file.parts },
     notches: NOTCH_KEYS.filter((id) => file.notches[id] > 0).map((id) => ({ id, count: file.notches[id], why: NOTCH_WHY[id][0] })),
-    taxOwed: taxOwedOf(s), rate: K.baseRate + revolverSpread(file.grade), limit: creditLimit(s), available: creditAvailable(s),
+    taxOwed: taxOwedOf(s), rate: K.baseRate + creditSpread(s, file.grade), limit: creditLimit(s), available: creditAvailable(s),
     debtCap, room: Math.max(0, debtRoom(s)), overdraftWeeks: file.overdraftWeeks, missed: file.missed && { ...file.missed }, history: file.history.map((h) => ({ ...h })),
   };
 }

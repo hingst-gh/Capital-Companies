@@ -547,6 +547,17 @@ export const OTHER: HelpPage[] = [
       what: 'Takes off both limits.',
       why: 'Tap it to buy at any price and quality again, so that the building does not run short.' },
   ] }),
+  page('window/executive', 'AN EXECUTIVE', 'What one of your executives brings, and what one level more or less would change.', { window: ['Chief '], steps: [ // both
+    { id: 'side', title: 'One level up or down', at: ['[aria-label="Level"]'],
+      what: 'Whether the window shows a raise or a step down. A raise costs a fee. A step down costs severance, which is a part of the pay that ends.',
+      why: 'A step down cuts the pay of every week from then on. It can be taken at any time, also without the cash for it, and what is missing becomes an overdraft.' },
+    { id: 'brings', title: 'What it changes', at: ['.team-one'],
+      what: 'All that the seat makes better: now, and with the level you look at. Each level adds a little less than the one before.',
+      why: 'There is nothing to tap. Where your freight costs less, buying still picks the same offers as it would without the cut.' },
+    { id: 'plan', title: 'What it does to the company', at: ['.team-plan'],
+      what: 'Your cash, the pay of all executives, the complexity cap and the overhead, before and after.',
+      why: 'There is nothing to tap. The pay follows the wages of the company, so it grows as the company does.' },
+  ] }),
   page('window/stock-target', 'A STOCK TARGET', 'How much your stores or cafés hold of one good, and what that risks.', { window: ['Stock target ·'], steps: [ // both
     { id: 'min', title: 'Buy when below', at: ['.set:has(input[aria-label="Buy when below"])'],
       what: 'Once less than this is left, more is bought when the week ends.',

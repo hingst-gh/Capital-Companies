@@ -31,6 +31,7 @@ import { BLOCK, RETOOLING, dropFeature, plainSite } from './switching.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
 import { machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
+import { freightPartOf } from './executives.ts';
 
 type Result = string | null;
 const badStance = badChoice(Object.keys(K.stanceSkill));
@@ -297,7 +298,7 @@ export function prospect(s: GameState, id: number, auto?: boolean, opts: Paying 
   if (f.buildTicksLeft > 0) return 'Still under construction';
   if (f.retool) return RETOOLING;
   if (f.prospect) return 'A search is already under way';
-  const cost = prospectCost(f);
+  const cost = prospectCost(f, s);
   const refused = pay(s, cost, opts.credit);
   if (refused) return refused;
   startProspect(s, f);
@@ -465,7 +466,7 @@ export function unlistMachines(s: GameState, listing: number, id: number, opts: 
   if (f.retool) return RETOOLING;
   const each = milliPerMachine(f), units = Math.min(x.units, Math.round(roomForUsed(f) * each));
   if (units <= 0) return 'The building has no room for more machines';
-  const city = f.city ?? 0, freight = valueOf(units, freightPerUnit(s, x.product, x.city, city)), refused = pay(s, freight, opts.credit);
+  const city = f.city ?? 0, freight = valueOf(units, freightPerUnit(s, x.product, x.city, city) * freightPartOf(s)), refused = pay(s, freight, opts.credit);
   if (refused) return refused;
   if (freight > 0) {
     post(s.ledger, { freight, cash: -freight }, s.cf, 'operating');
@@ -488,7 +489,7 @@ export function usedOffers(s: GameState): UsedOffer[] {
     id: x.id, product: x.product, machines: usedCount(x), quality: x.q, ask: valueOf(x.units, usedAsk(s, x.product, x.q)), dealer: usedTradeIn(s, x), book: x.cost, weeks: weeksListed(s, x), city: x.city, from: x.from,
     into: s.facilities.filter((f) => f.machines && RECIPES[f.recipe].maintenanceOemId === x.product && f.buildTicksLeft === 0 && !f.retool).flatMap((f) => {
       const each = milliPerMachine(f), units = Math.min(x.units, Math.round(roomForUsed(f) * each));
-      return units > 0 ? [{ id: f.id, machines: units / each, all: units === x.units, freight: valueOf(units, freightPerUnit(s, x.product, x.city, f.city ?? 0)) }] : [];
+      return units > 0 ? [{ id: f.id, machines: units / each, all: units === x.units, freight: valueOf(units, freightPerUnit(s, x.product, x.city, f.city ?? 0) * freightPartOf(s)) }] : [];
     }),
   }));
 }

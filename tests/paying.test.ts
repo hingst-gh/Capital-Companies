@@ -127,8 +127,8 @@ describe('what a player buys at once', () => {
   it('is every order of the server that costs the company money', () => {
     const asks = Object.keys(ORDER_TYPES).filter((n) => ORDER_TYPES[n].args.flat().includes('credit?'));
     expect(asks.sort()).toEqual([...Object.keys(ORDERS), 'sourceNow'].sort());
-    // These pay out money there is, and never more: to a lender, or to the owners.
-    const paysOut = ['repay', 'repayTakeoverLoan', 'repayAbsenceLoan', 'payDividend', 'resetCompany', 'wipeAccount'], lost: string[] = [];
+    // These pay out money there is, and never more: to a lender, to the owners, or to recruit an executive, which is never done on credit.
+    const paysOut = ['repay', 'repayTakeoverLoan', 'repayAbsenceLoan', 'payDividend', 'resetCompany', 'wipeAccount', 'setExecLevel'], lost: string[] = [];
     for (const name of Object.keys(ORDER_TYPES)) if (!asks.includes(name)) for (const o of [CASES[name]].flat()) {
       const s = fresh(o), args = o.args(s), cash = s.ledger.cash;
       expect(engine[name](s, ...args), name).toBeNull();

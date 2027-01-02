@@ -66,7 +66,7 @@ describe('the tour', () => {
   it('keeps the steps of a chapter together, and a building comes after the list it is opened from', () => {
     const chapters = steps.map((s) => s.chapter);
     expect(chapters.filter((c, n) => c !== chapters[n - 1])).toEqual(['Start', 'BRIEF', 'OPS', 'MKTS', 'FIN', 'ME', 'Your routine']);
-    expect([...new Set(steps.filter((s) => s.chapter === 'OPS').map((s) => s.go))]).toEqual(['ops', 'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/COMPARE']);
+    expect([...new Set(steps.filter((s) => s.chapter === 'OPS').map((s) => s.go))]).toEqual(['ops', 'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/TEAM', 'ops/COMPARE']);
     for (const s of steps) if (s.go && /[/]|^(brief|building)$/.test(s.go)) expect(pageOf(s.go), s.id).toBeDefined();
   });
   it('ends each round with the routine, in both apps', () => { for (const app of APPS) expect(shownSteps(WELCOME, app, () => true).at(-1)!.title).toBe('A visit in short'); });
@@ -187,7 +187,7 @@ describe('walking through', () => {
       expect(way).toEqual(WALK);
       expect([...way].sort()).toEqual([...PAGES.filter((p) => byTabs(p.key)).map((p) => p.key), 'building'].sort());
       const of = (tab: string) => way.filter((k) => k.startsWith(tab) || (tab === 'ops' && k === 'building')).map((k) => k.replace(/^.*[/]/, ''));
-      expect(of('ops')).toEqual(['LAND', 'BUILD', 'SITES', 'building', 'PRICES', 'STOCK', 'COMPARE']);
+      expect(of('ops')).toEqual(['LAND', 'BUILD', 'SITES', 'building', 'PRICES', 'STOCK', 'TEAM', 'COMPARE']);
       expect(of('mkts')).toEqual(['PRICES', 'CITIES', 'RIVALS', 'FREIGHT']);
       expect(of('fin')).toEqual(['IS', 'BS', 'CF', 'TAX', 'FUNDING']);
       expect(of('me')).toEqual(['WEALTH', 'INVEST', 'SKILLS', 'RESET']);

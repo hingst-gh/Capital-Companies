@@ -19,7 +19,7 @@ export const byTabs = (key: string): boolean => TAB.test(key);
 /** The order of the walk through the whole game: that of a player's round, and not that of the tabs on the screen. */
 export const WALK = [
   'brief',
-  'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/COMPARE',
+  'ops/LAND', 'ops/BUILD', 'ops/SITES', 'building', 'ops/PRICES', 'ops/STOCK', 'ops/TEAM', 'ops/COMPARE',
   'mkts/PRICES', 'mkts/CITIES', 'mkts/RIVALS', 'mkts/FREIGHT',
   'fin/IS', 'fin/BS', 'fin/CF', 'fin/TAX', 'fin/FUNDING',
   'me/WEALTH', 'me/INVEST', 'me/SKILLS', 'me/RESET',

@@ -4,6 +4,8 @@
  * itself, and how a roll of the dice will come out (the copies they run on do not know: see `dice` in `stagedView`).
  */
 import { K } from '../data/constants.ts';
+import { EXEC_ROLES } from '../data/executives.ts';
+import type { ExecRole } from '../data/executives.ts';
 import { DISTRICT_IDS } from '../data/land.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
@@ -236,12 +238,14 @@ function shareOrder(c: GameState, key: string, n: number, side: Side, opts: E.Pa
   const target = E.companyById(E.worldOf(c), key);
   if (!target || (target !== c && !E.isPublic(target))) return { refusal: target ? 'The company is not public' : 'No such company' };
   const v = E.shareOrderPreview(c, key, n, side), t = v.takeover;
-  const warning = t && E.publishedWarning(c, target, { cash: t.fromCash, credit: t.fromCredit, loan: t.loan, rate: t.loanRate }, statementsShown(E.isPublic(target)) ? booksEnd(target) : -1);
+  const end = statementsShown(E.isPublic(target)) ? booksEnd(target) : -1, warning = t && E.publishedWarning(c, target, { cash: t.fromCash, credit: t.fromCredit, loan: t.loan, rate: t.loanRate }, end);
+  /** The cash in its last published books, and what is left of that once its executives have left with their severance. Null without such books. */
+  const books = target.history.find((h) => h.tick === end), held = books ? books.ledger.cash : null, comes = { cashInBooks: num(held), cashLeft: t && held !== null ? num(Math.max(0, held - t.severance - t.severanceOwed)) : null };
   return {
     ...pick(v, 'key', 'name', 'side', 'shares', 'trades', 'cash', 'ownCashAfter', 'tradingCost', 'priceMove', 'most', 'mostCash', 'weekLimit', 'weekLeft', 'held', 'heldAfter', 'partBefore', 'partAfter', 'capRoom', 'fresh', 'toControl', 'crossesControl'), ...pickCents(v, 'average'),
     refusal: v.refusal ?? (t ? E.takeoverCreditRefusal(t.fromCredit, t.loan, opts.credit) : null),
     stopped: v.stopped && pick(v.stopped, 'cost', 'funds', 'short', 'listing', 'entryTax', 'ownShort', 'why'),
-    takeover: t && pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'counted', 'entryTax', 'total', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter'),
+    takeover: t && { severance: num(t.severance + t.severanceOwed), ...comes, ...pick(t, 'path', 'cashShort', 'creditAvailable', 'canIssueBond', 'price', 'buyerPrice', 'bill', 'premium', 'premiumRate', 'toFounder', 'toOthers', 'newForYou', 'newForOthers', 'counted', 'entryTax', 'total', 'fromCash', 'fromCredit', 'loan', 'loanRate', 'loanWeeks', 'loanWeekly', 'loadBefore', 'gradeBefore', 'ownPartBefore', 'ownPartAfter') },
     /** Why the company may not be able to carry the takeover, or null. It stops nothing. */
     warning: warning && {
       reasons: warning.reasons.map((r) => pick(r, 'id', 'text')), ...pick(warning, 'assumes', 'basis', 'interest', 'repayments', 'profit', 'funds', 'weeks'),
@@ -332,6 +336,9 @@ function wipe(c: GameState) {
   };
 }
 
+/** What raising or lowering an executive by one level would change. With the orders that wait carried out, so a raise that waits counts. */
+const executive = (c: GameState, role: ExecRole, level: number) => { const v = E.execPreview(c, role, level); return { ...pick(v, 'refusal', 'cost', 'cash', 'cashAfter', 'payBefore', 'payAfter', 'adminBefore', 'adminAfter'), load: shown(v.load, 2), capBefore: shown(v.capBefore, 2), capAfter: shown(v.capAfter, 2) }; };
+
 const PREVIEW_LIST = {
   build: about({ plotId: 'plot' }, checked({ recipe: badProduct, city, district: badChoice(DISTRICT_IDS), tenure: badTenure, researching }, staged(build, 'recipe', 'city?', ['district?', 'tenure?', 'plotId?', 'credit?', 'researching?']))),
   expand: about({ id: 'building' }, staged(expand, 'id', ['credit?'])),
@@ -366,6 +373,7 @@ const PREVIEW_LIST = {
   finishNow: published(finishNowView),
   sourceNow: published(sourceNow, ['credit?']),
   reset: endsCompany({ ...checked({ give: badNumber }, staged(reset, ['give?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }])), notAfter: ORDER_TYPES.resetCompany.notAfter }),
+  executive: checked({ role: badChoice(EXEC_ROLES), level: badNumber }, staged(executive, 'role', 'level')),
   course: checked({ domain: badChoice(Object.keys(E.INDUSTRY_NAMES)), level: badNumber }, staged(course, 'domain', 'level?')),
   wipe: endsCompany({ ...staged(wipe), notAfter: ORDER_TYPES.wipeAccount.notAfter }),
 } satisfies Record<string, PreviewType>;

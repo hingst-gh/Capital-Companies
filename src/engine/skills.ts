@@ -6,6 +6,7 @@
  */
 import { K } from '../data/constants.ts';
 import { F } from '../data/finance.ts'; // capital-markets:
+import { execEffect } from './executives.ts';
 import { RECIPES } from '../data/recipes.ts';
 import type { IndustryDomain, ProductId } from '../data/recipes.ts';
 import { takeFounderId, worldOf } from './realm.ts';
@@ -121,11 +122,11 @@ export function baseCap(skills: Spans): number {
 export function skillAt(expertise: number): number {
   return K.skillNovice + (K.skillMaster - K.skillNovice) * (expertise / (expertise + K.expertiseHalf));
 }
-/** The labor part of quality for a company in an industry at a pay stance. Computer-run companies are seasoned and fixed. */
+/** The labor part of quality for a company in an industry at a pay stance, with what its people chief adds. Computer-run companies are seasoned and fixed. */
 export function laborSkill(s: GameState, recipe: ProductId, stance: Stance = 'standard'): number {
   if (s.ai) return K.stanceSkill[stance];
   const e = s.founder?.expertise[RECIPES[recipe].domain] ?? 0;
-  return Math.min(1, Math.max(0, skillAt(e) + K.stanceSkillOffset[stance]));
+  return Math.min(1, Math.max(0, skillAt(e) + K.stanceSkillOffset[stance] + execEffect(s, 'CHRO', 'crewSkill')));
 }
 /** How much of an overpriced shelf's lost custom the store's staff win back. */
 export function priceRelief(s: GameState, f: Facility | undefined): number {

@@ -116,6 +116,7 @@ const PHRASES: Record<string, Say> = {
   buyback: (a) => `Buy back shares: ${shares(n(a.n))}${n(a.premium) > 0 ? ` at ${part(a.premium)} above the price` : ''}`,
   renameCompany: (a) => `Rename the company: ${a.name}`,
   enroll: (a) => `Take a course: ${industryName(String(a.domain))}`,
+  setExecLevel: (a) => (n(a.level) === 0 ? `Let the ${a.role} go` : `Bring the ${a.role} to level ${n(a.level)}`),
   resetCompany: (a) => `Close the company and start a new one${n(a.give) > 0 ? `, giving up ${part(a.give)} of the cash` : ''}`,
   wipeAccount: () => 'Wipe everything and start over',
   finishNow: (a, k) => { const what = a.kind === 'survey' ? k.survey(a.id) : null; return what ? `Finish the survey for ${what} now` : a.kind === 'survey' ? 'Finish a land survey at once' : 'Finish a building at once'; },

@@ -18,13 +18,14 @@ import { Land } from './Land.tsx';
 import { ListedMachines, ListedWindow } from './UsedMachines.tsx';
 import type { ListedAsk } from './UsedMachines.tsx';
 import { StockTargets, hasTargets, toTargets } from './Targets.tsx';
+import { Team } from './Team.tsx';
 import type { Prefs } from '../ui.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
 import { cityOf, condition, failing, goodsOf, isLab, isStore, loses, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable, userName, workOf } from './look.ts';
 import type { Period, Site } from './look.ts';
 
-const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'] as const;
+const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK', 'TEAM'] as const;
 export type OpsTab = (typeof TABS)[number];
 /** What is open first: a sub-tab, a building, and in either the row whose detail shows. Without them it is the sub-tab the player had open last. */
 export function Ops({ v, prefs, setPrefs, start, site, chosen }: { v: PlayerView; /** What the device remembers of these screens. */ prefs?: Prefs; setPrefs?: (p: Partial<Prefs>) => void; start?: OpsTab; site?: number; chosen?: string }) {
@@ -40,6 +41,7 @@ export function Ops({ v, prefs, setPrefs, start, site, chosen }: { v: PlayerView
         {tab === 'COMPARE' && <Compare v={v} openSite={setOpen} />}
         {tab === 'PRICES' && <Prices v={v} />}
         {tab === 'STOCK' && <Stock v={v} chosen={chosen} />}
+        {tab === 'TEAM' && <Team v={v} chosen={chosen} />}
       </div>}
       <SubNav tabs={TABS} value={tab} set={go} />
     </>
@@ -241,7 +243,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
       {held.length === 0 && <div className="pad sub">Empty.</div>}
       <ListedMachines v={v} ask={setListed} />
       {listed && <ListedWindow v={v} ask={listed} onClose={() => setListed(null)} />}
-      <Sec title="Buying" right="how much, at what price and Q" />
+      <Sec title="Buying" right="CPO · how much, at what price and Q" />
       {!hasTargets(v) && <SettingsNote />}
       {v.me.buying.map((b) => {
         const inputs = b.inputs.filter((i) => !optional(b.building, i.product)), stored = inputs.some((i) => storable(i.product));

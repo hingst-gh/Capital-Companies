@@ -159,6 +159,10 @@ export const K = {
   machineBrokenQ: 0.5,
   /** Warn when a machine is this close to breaking. */
   machineWarnQ: 8,
+  /** Warnings of what is coming look this many weeks ahead: a real day, so that a player who looks in once a day can still act. */
+  warnAheadWeeks: 4,
+  /** Stock that will miss less than this share of a week's expected sales is not worth a warning. */
+  stockWarnMiss: 0.05,
   /** Full upkeep undoes this share of each week's wear, never all of it: a standard machine lasts about ten years kept, five neglected. */
   machineUpkeepMaxUndo: 0.48,
   /** Parts cost this share of the value of the wear they undo, so upkeep is cheaper than wearing machines out. */

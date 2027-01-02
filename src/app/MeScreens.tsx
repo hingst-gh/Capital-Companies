@@ -200,8 +200,9 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
   // A takeover is paid by the company: from cash, then the credit line, then a loan of its own.
   const t = p.takeover, pay = usePay(s, t?.bill ?? 0, { funds: t ?? { cashShort: 0, creditAvailable: 0, canIssueBond: false }, loan: t?.loan }), name = briefName(E.companyNameOf(s)), over = p.partAfter > 0.5, buy = side === 'buy';
   const refusal = n <= 0 ? (base.most > 0 ? (by === 'money' ? 'Enter a larger amount' : 'Enter a number of shares') : E.shareOrderPreview(s, company, 1, side).refusal ?? p.refusal) : p.refusal;
-  const past = E.isPublic(s) ? `Past 50% ${name} takes it over. Its founder is paid in cash, ${pct(F.controlPremium, 0)} above the market value, and all other shares become shares of ${name}.`
-    : `Past 50% ${name} takes it over. ${name} is private, so every other shareholder is paid in cash, ${pct(F.controlPremium, 0)} above the market value. It stays private.`;
+  const above = t ? `${pct(t.premiumRate)} above the market value` : 'with a premium on the market value';
+  const past = E.isPublic(s) ? `Past 50% ${name} takes it over. Its founder is paid in cash, ${above}, and all other shares become shares of ${name}.`
+    : `Past 50% ${name} takes it over. ${name} is private, so every other shareholder is paid in cash, ${above}. It stays private.`;
   if (!row) return null;
   return (
     <Window title={`${p.name} · shares`} cue="trades at once" onClose={onClose} strip={<Strip cells={[
@@ -223,7 +224,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
         <Ln label="Its shares count for, each">{price(t.price)}</Ln>
         {t.path === 'cash' ? <><Ln kind="b" label={`${name} pays all other holders, in cash`}>{usd(t.bill)}</Ln><Ln kind="s" label="to its founder">{usd(t.toFounder)}</Ln><Ln kind="s" label="to everyone else">{usd(t.toOthers)}</Ln></>
           : <Ln kind="b" label={`${name} pays its founder, in cash`}>{usd(t.bill)}</Ln>}
-        <Ln kind="s" label={`of that, the ${pct(F.controlPremium, 0)} premium for giving up the company`}>{usd(t.premium)}</Ln>
+        <Ln kind="s" label={`of that, the ${pct(t.premiumRate)} premium for giving up the company`}>{usd(t.premium)}</Ln>
         <Ln kind="s" label="from its cash">{usd(t.fromCash)}</Ln><Ln kind="s" label="from its credit line">{usd(t.fromCredit)}</Ln>
         {t.loan > 0 ? <Ln kind="s" label={`${one(t.loanWeeks / 48).replace('.0', '')}-year loan at ${pct(t.loanRate)}`} tone="amber">{usd(t.loan)} · {usd(t.loanWeekly)} a week</Ln> : <Ln kind="s" label="with a loan">none needed</Ln>}
         {t.path === 'shares' ? <>
@@ -233,6 +234,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
         {t.entryTax > 0 && <><Ln label="Entry tax, from your own cash" tone="amber">{usd(t.entryTax)}</Ln><Ln kind="s" label="on what you paid for your shares in all">{usd(t.counted)}</Ln></>}
         <Ln kind="b" label={`All it costs: this order${t.entryTax > 0 ? ', the entry tax' : ''} and what ${name} pays`}>{usd(t.total)}</Ln>
         <Ln label={`${name} gets`}>{many(t.buildings, 'building')} · {usd(t.cashGained)} cash</Ln>
+        {t.severance + t.severanceOwed > 0 && <Ln kind="s" label="after the severance of its executives, out of its cash" tone="amber">{usd(t.severance + t.severanceOwed)}</Ln>}
         <Ln kind="s" label="and takes on debts and taxes of" tone={t.debtsAssumed > 0 ? 'amber' : ''}>{usd(t.debtsAssumed)}</Ln>
         <Ln label="All its debt"><To from={usd(E.debtOf(s))} to={usd(t.debtAfter)} tone="amber" /></Ln>
         <Ln label="Complexity load"><To from={pct(t.loadBefore)} to={pct(t.loadAfter)} tone={t.loadAfter > 1 ? 'bad' : ''} /></Ln>
@@ -362,6 +364,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
           {v.heldBonds > 0 && <Row head="Bonds it holds" cells={[{ text: 'to investors', tone: 'muted' }, usd(v.heldBonds)]} />}
           <Row head="Company cash" cells={[{ text: 'in full', tone: 'muted' }, usd(v.cash)]} />
           <Row head="Debts, bonds and tax owed" cells={[{ text: 'paid first', tone: 'muted' }, minus(v.debts)]} />
+          {v.severance > 0 && <Row head="Severance of executives" cells={[{ text: 'then', tone: 'muted' }, minus(v.severance)]} />}
           {v.shortfall > 0 && <Row head="Lenders lose" cells={['', { text: usd(v.shortfall), tone: 'amber' }]} />}
           <Row head="Outside holders" cells={[{ text: pct(1 - v.part), tone: 'muted' }, minus(v.outside)]} />
           <Row bold head="Your part" cells={[{ text: pct(v.part), tone: 'muted' }, usd(v.founderPart)]} />
@@ -390,6 +393,7 @@ function Reset({ s, act }: { s: GameState; act: Act }) {
         {v.owed.absenceLoan > 0 && <Ln label="Government absence loan" tone="bad">{usd(-v.owed.absenceLoan)}</Ln>}
         <Ln label={v.owed.bondCount ? many(v.owed.bondCount, 'bond') : 'Bonds'} tone={v.owed.bonds ? 'bad' : ''}>{usd(-v.owed.bonds)}</Ln>
         <Ln label="Taxes and bond interest owed" tone={v.owed.taxesAndInterest ? 'bad' : ''}>{usd(-v.owed.taxesAndInterest)}</Ln>
+        {v.severance > 0 && <Ln label="Severance of your executives" tone="bad">{usd(-v.severance)}</Ln>}
         {v.shortfall > 0 && <Ln label="Lenders lose, not you" tone="amber">{usd(v.shortfall)}</Ln>}
         <Ln label={`Outside holders, ${pct(1 - v.part)} of what is left`} tone={v.outside ? 'bad' : ''}>{usd(-v.outside)}</Ln>
         <div className="grp">Yours</div>

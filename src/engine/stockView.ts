@@ -75,15 +75,19 @@ export function stockView(s: GameState): StockView {
 const many = (milli: number, good: ProductId): string => `${Math.round(milli / 1000).toLocaleString('en-US')} ${RECIPES[good].unitLabel}`;
 const usd = (cents: number): string => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
 interface Line { user: ProductId; good: ProductId; at: number; text: string }
-/** The week's two notes on targets, each about the worst few: what ran out and will again, and what is far more than sells. */
+/** The week's notes on targets, each about the worst few: what ran out and will again, what will run out within a real day, and what is far more than sells. */
 export function stockNotes(s: GameState, tick: number): void {
   if (stocksBySales(s) || autoStockOn(s)) return;
-  const low: Line[] = [], high: Line[] = [];
+  const low: Line[] = [], soon: Line[] = [], high: Line[] = [];
   for (const user of new Set(s.facilities.map((f) => f.recipe))) for (const good of stockGoods(user)) {
     const log = s.stockLog?.[stockKey(user, good)], t = s.stockTargets?.[stockKey(user, good)];
     if (!log?.sold.length || !t || weeklyRoom(s, user, good, tick) <= 0) continue;
     const ahead = stockForecast(s, user, good), name = RECIPES[good].name;
     if (log.out.at(-1) && t.max < ahead[0]) low.push({ user, good, at: valueOf(ahead[0] - t.max, unitSales(s, user, good)), text: `${name}: the target is ${many(t.max, good)}, and about ${many(ahead[0], good)} are expected to go next week` });
+    else {
+      const short = stockRisk(s, user, good, t.min, t.max).slice(0, K.warnAheadWeeks).find((w) => w.missed > K.stockWarnMiss * w.forecast);
+      if (short) soon.push({ user, good, at: short.missedValue, text: `${name}: ${many(short.stock, good)} in stock ${short.week === 1 ? 'next week' : `in ${short.week} weeks`}, and about ${many(short.forecast, good)} are expected to go` });
+    }
     // What we make ourselves is in stock to be sold to others too.
     const have = stockFor(s, user, good, tick), tied = valueOf(have, unitCost(s, good)), week = ahead.reduce((a, n) => a + n, 0) / ahead.length;
     if (log.sold.length >= K.stockOverAfterWeeks && have > K.stockOverWeeks * week && tied >= K.stockOverCents && !s.facilities.some((f) => f.recipe === good))
@@ -93,5 +97,6 @@ export function stockNotes(s: GameState, tick: number): void {
   const names = (xs: Line[]): string => listed([...new Set(xs.map((x) => RECIPES[x.good].name))]), total = (xs: Line[]): number => xs.reduce((a, x) => a + x.at, 0);
   const lines = (xs: Line[]): string => `${xs.slice(0, 3).map((x) => x.text).join('. ')}.`;
   if (low.length) s.exceptions.push({ level: 'warn', role: 'CPO', product: worst(low)[0].good, amount: total(low), perWeek: true, text: `Ran out, and the target is below the forecast · ${names(low)}`, note: `${lines(low)} Raise the targets to sell more.` });
+  if (soon.length) s.exceptions.push({ level: 'warn', role: 'CPO', product: worst(soon)[0].good, amount: total(soon), perWeek: true, text: `Will run out within ${K.warnAheadWeeks} weeks · ${names(soon)}`, note: `${lines(soon)} Raise the targets before then.` });
   if (high.length) s.exceptions.push({ level: 'warn', role: 'CFO', product: worst(high)[0].good, amount: total(high), text: `More stock than sells · ${names(high)}`, note: `${lines(high)} Lower the targets to get the money back as it sells.` });
 }

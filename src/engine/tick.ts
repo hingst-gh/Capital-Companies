@@ -25,13 +25,13 @@ import type { CityEconomy, Government, HouseholdGroup } from './economy.ts';
 import { beginDeals, endDeals, noteDeal } from './deals.ts';
 import type { BuyLimit, Facility, Flow, GameState, Grade, Holding, LicenceUse, Trade, UsedMachines } from './state.ts';
 import { milliPerMachine, sellUsed, takeOut, takeUsed, usedNotes } from './usedMachines.ts';
-import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium } from './market.ts';
+import { isEquipment, madeByComputers, priceIn, priceOf, qualityMult, refreshPrices, soldAgainstImports, makerPremium, worthOf } from './market.ts';
 import { laborSkill, priceRelief, studyStep } from './skills.ts';
 import { learningStep, windUpPlayer } from './progression.ts'; // capital-markets: the second
-import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, cheapestFreight, originsOf, buyDepth, shelfRef, storeThroughput, governmentBudget, weekBudgets } from './economy.ts';
+import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, originsOf, buyDepth, shelfRef, storeThroughput, governmentBudget, weekBudgets } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { GOVERNMENT_BASKET, GOVERNMENT_SUPPLIED } from '../data/government.ts';
-import { isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
+import { careOf, isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entrantPrice, entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
@@ -612,10 +612,9 @@ function sell(s: GameState, id: ProductId, h: Holding, qty: number, city?: numbe
   return revenue;
 }
 /** Charges freight for moving `qty` milli-units at `perUnit` cents each. With a route given, the money goes to the carriers on it. */
-function payFreight(s: GameState, qty: number, perUnit: number, haul?: { id: ProductId; from: number; to: number }): void {
+function payFreight(s: GameState, qty: number, perUnit: number): void {
   const cost = valueOf(qty, perUnit);
   if (cost > 0) post(s.ledger, { freight: cost, cash: -cost }, s.cf, 'operating');
-  if (haul) noteHaul(s, cost, haul.id, haul.from, haul.to);
 }
 /** Full-rate weekly input need by product across running facilities, in milli-units. */
 /** Cents per unit to send a product to homes as parcels: [carrier handling, the seller's own pick-and-pack wages]. */
@@ -1641,109 +1640,85 @@ function produce(run: Run, tick: number): void {
   }
 }
 
+/** One seller of a service in a city: what it has left to sell, and how many shoppers it draws. */
+export interface ServiceOffer { unit: number; quality: number; left: number; draw: number }
 /**
- * Households shop. In each city they have a budget for each product and buy from the cheapest
- * offer for the quality first, so a seller with a lower ask sells first and the same budget buys
- * more units from them. Sellers at the same ask share the custom, nearer sellers getting more.
- * Goods can come from any city and pay the freight fee; services sell only where they are made.
+ * One income group of a city spends its money for one service. It goes to the best offer first, by price for the quality as the group values it, and offers
+ * within the tie band share its custom by what they draw. `sellTo` sells at most that many milli-units, takes the money off the group's budget and the units off the offer.
+ */
+export function shopForService<O extends ServiceOffer>(id: ProductId, offers: O[], g: Pick<HouseholdGroup, 'wealth' | 'budget'>, sellTo: (o: O, want: number) => void): void {
+  const care = careOf(g.wealth);
+  // Offers come in the order of their companies, and the sort keeps that order among equals.
+  const ranked = offers.map((o) => ({ o, score: o.unit / worthOf(id, o.quality, care) })).sort((a, b) => a.score - b.score);
+  for (let a = 0; a < ranked.length && (g.budget[id] ?? 0) > 0;) {
+    let b = a + 1;
+    while (b < ranked.length && ranked[b].score - ranked[a].score <= K.priceTieBand * ranked[a].score) b++;
+    const able = ranked.slice(a, b).map((x) => x.o).filter((o) => o.left > 0);
+    const total = able.reduce((x, o) => x + o.draw, 0), pot = g.budget[id] ?? 0;
+    for (const o of able) sellTo(o, Math.floor(((pot * o.draw) / total) * 1000 / o.unit));
+    // Whatever the shares left unspent goes to whoever still has some to sell.
+    for (const o of able) sellTo(o, o.left);
+    a = b;
+  }
+}
+
+/**
+ * Households shop: first for goods, then for services. Services sell only where they are made. In each city every income group, richest
+ * first, has a budget for each of them and takes the best offer first: the lowest price for the quality, where quality counts for more
+ * the better off the group is. So a seller with a lower ask sells first, and the same budget buys more from it.
  */
 function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
   const econ = economyOf(s);
   s.offered = {};
   clearGoods(s, runs, tick);
-  interface Offer { r: number; h: Holding; left: number; unit: number; score: number; city: number | null; origins: number[] }
+  interface Offer extends ServiceOffer { r: number; h: Holding; took: number }
   for (const id of CONSUMER_PRODUCTS) {
-    const offers: Offer[] = [];
-    const storable = RECIPES[id].storable;
-    if (storable) continue;
+    if (RECIPES[id].storable) continue;
+    const offers = econ.map((): Offer[] => []);
     runs.forEach((run, r) => {
-      const c = run.c;
-      const price = (h: Holding) => { const unit = sellUnitPrice(c, id, h.quality); return { unit, score: unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, h.quality)) }; };
-      if (storable) {
-        const h = c.inv[id];
-        if (!h || h.qty <= 0 || !policyOf(c, id).sell) return;
-        const left = h.qty - (run.par.get(id) ?? 0);
-        if (left > 0) offers.push({ r, h, left, ...price(h), city: null, origins: originsOf(c, id) });
-      } else {
-        const p = run.pool.get(id);
-        if (!p || p.qty <= 0) return;
-        for (const [key, made] of run.local) {
-          const [city, pid] = key.split(':');
-          if (pid !== id || made <= 0) continue;
-          const unit = sellUnitPriceIn(c, id, p.quality, Number(city));
-          offers.push({ r, h: p, left: Math.min(made, p.qty), unit, score: unit / (RECIPES[id].qualityModel === 'QUALITYLESS_CAPACITY' ? 1 : qualityMult(id, p.quality)), city: Number(city), origins: [Number(city)] });
-        }
+      const p = run.pool.get(id);
+      if (!p || p.qty <= 0) return;
+      for (const [key, made] of run.local) {
+        const [city, pid] = key.split(':');
+        if (pid !== id || made <= 0) continue;
+        const left = Math.min(made, p.qty);
+        // More shoppers pass a shop in a busier district.
+        offers[Number(city)].push({ r, h: p, left, unit: sellUnitPriceIn(run.c, id, p.quality, Number(city)), quality: p.quality, draw: left * trafficOf(run.c, id, Number(city)), took: 0 });
       }
     });
-    if (!offers.length) continue;
-    const offeredAll = offers.reduce((a, o) => a + o.left, 0);
-    offers.sort((a, b) => a.score - b.score || a.r - b.r);
-    // Each city's going price follows what was really paid there, or what was asked if nothing sold.
-    const paid = econ.map(() => ({ qty: 0, norm: 0 }));
-    const asked = econ.map(() => ({ n: 0, sum: 0 }));
-    for (const o of offers) if (o.city !== null) { asked[o.city].n += o.left; asked[o.city].sum += o.left * o.score; }
-    const budget = econ.map((e) => e.budget[id] ?? 0);
-    const cap = budget.map((b) => Math.floor(b * K.maxHouseholdShare));
-    const took = offers.map(() => econ.map(() => 0));
-    const sellTo = (oi: number, city: number, want: number, freight: number): void => {
-      const o = offers[oi], c = runs[o.r].c;
-      const afford = Math.floor((Math.min(budget[city], cap[city] - took[oi][city]) * 1000) / o.unit);
-      const q = Math.min(want, o.left, o.h.qty, afford);
-      if (q <= 0) return;
-      const revenue = valueOf(q, o.unit);
-      const slice = takeHeld(c, id, o.h, q, city);
-      post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
-      if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
-      payFreight(c, q, freight, o.city === null ? { id, from: o.origins.reduce((a, b) => (freightPerUnit(c, id, b, city) < freightPerUnit(c, id, a, city) ? b : a), o.origins[0] ?? 0), to: city } : undefined);
-      if (o.city === null) shipToHome(c, id, q, o.origins[0] ?? 0);
-      const fl = flowOf(c, id);
-      fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, revenue, slice.quality);
-      o.left -= q; budget[city] -= revenue; took[oi][city] += revenue;
-      runs[o.r].revenue += revenue;
-      econ[city].sold[id] = (econ[city].sold[id] ?? 0) + q;
-      econ[city].spent[id] = (econ[city].spent[id] ?? 0) + revenue;
-      paid[city].qty += q; paid[city].norm += revenue / stdMult(id, slice.quality);
-      if (o.city !== null) { const sl = runs[o.r].soldLocal; sl[`${city}:${id}`] = (sl[`${city}:${id}`] ?? 0) + q; }
-    };
-    for (let a = 0; a < offers.length;) {
-      let b = a + 1;
-      while (b < offers.length && offers[b].score - offers[a].score <= K.priceTieBand * offers[a].score) b++;
-      const group: number[] = [];
-      for (let i = a; i < b; i++) group.push(i);
-      const freight = (oi: number, city: number) => { const o = offers[oi]; return o.city === null ? cheapestFreight(runs[o.r].c, id, o.origins, city) : 0; };
-      const reaches = (oi: number, city: number) => { const o = offers[oi]; return o.city === null ? freight(oi, city) < o.unit : o.city === city; };
-      // Nearest cities first, so nobody ships far while custom remains close to home.
-      const cities = econ.map((_, i) => i).sort((x, y) => {
-        const cost = (city: number) => group.reduce((t, oi) => t + (reaches(oi, city) ? offers[oi].left * freight(oi, city) : 0), 0);
-        return cost(x) - cost(y) || x - y;
+    if (!offers.some((o) => o.length)) continue;
+    s.offered[id] = offers.flat().reduce((a, o) => a + o.left, 0);
+    econ.forEach((e, city) => {
+      // The city's going price follows what was really paid there, or what was asked if nothing sold, restated at standard quality.
+      const paid = { qty: 0, norm: 0 }, asked = { n: 0, sum: 0 };
+      for (const o of offers[city]) { asked.n += o.left; asked.sum += (o.left * o.unit) / stdMult(id, o.quality); }
+      const cap = Math.floor((e.budget[id] ?? 0) * K.maxHouseholdShare);
+      for (const g of e.groups ?? []) shopForService(id, offers[city], g, (o, want) => {
+        const c = runs[o.r].c, q = Math.min(want, o.left, o.h.qty, Math.floor((Math.min(g.budget[id] ?? 0, cap - o.took) * 1000) / o.unit));
+        if (q <= 0) return;
+        const revenue = valueOf(q, o.unit);
+        const slice = takeHeld(c, id, o.h, q, city);
+        post(c.ledger, { cash: revenue, revenue: -revenue }, c.cf, 'operating');
+        if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
+        const fl = flowOf(c, id);
+        fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, revenue, slice.quality);
+        o.left -= q; o.took += revenue; g.budget[id] = (g.budget[id] ?? 0) - revenue;
+        runs[o.r].revenue += revenue;
+        e.sold[id] = (e.sold[id] ?? 0) + q;
+        e.spent[id] = (e.spent[id] ?? 0) + revenue;
+        paid.qty += q; paid.norm += revenue / stdMult(id, slice.quality);
+        const sl = runs[o.r].soldLocal; sl[`${city}:${id}`] = (sl[`${city}:${id}`] ?? 0) + q;
       });
-      for (const city of cities) {
-        const able = group.filter((oi) => offers[oi].left > 0 && reaches(oi, city));
-        if (!able.length || budget[city] <= 0) continue;
-        // More shoppers pass a shop in a busier district.
-        const weight = able.map((oi) => (offers[oi].left * trafficOf(runs[offers[oi].r].c, id, city)) / (1 + (20 * freight(oi, city)) / offers[oi].unit));
-        const total = weight.reduce((x, y) => x + y, 0);
-        const pot = budget[city];
-        able.forEach((oi, i) => sellTo(oi, city, Math.floor(((pot * weight[i]) / total) * 1000 / offers[oi].unit), freight(oi, city)));
-        // Whatever the shares left unspent goes to whoever still has stock.
-        for (const oi of able) sellTo(oi, city, offers[oi].left, freight(oi, city));
-      }
-      a = b;
-    }
-    // Storable goods: what matters to the price is the stock left over. Services: what was served.
-    s.offered[id] = storable ? offers.reduce((a, o) => a + o.left, 0) : offeredAll;
-    if (runs.length > 1) {
+      if (runs.length < 2) return;
       const row = ((s.market.cityPrice ??= {})[id] ??= econ.map(() => priceOf(s, id)));
-      econ.forEach((_, city) => {
-        const seen = paid[city].qty > 0 ? (paid[city].norm * 1000) / paid[city].qty : asked[city].n > 0 ? asked[city].sum / asked[city].n : undefined;
-        if (seen !== undefined) row[city] = Math.max(1, Math.round((row[city] ?? priceOf(s, id)) + K.realPriceBlend * (seen - (row[city] ?? priceOf(s, id)))));
-      });
-    }
+      const seen = paid.qty > 0 ? (paid.norm * 1000) / paid.qty : asked.n > 0 ? asked.sum / asked.n : undefined;
+      if (seen !== undefined) row[city] = Math.max(1, Math.round((row[city] ?? priceOf(s, id)) + K.realPriceBlend * (seen - (row[city] ?? priceOf(s, id)))));
+    });
   }
 }
 
 /** One seller of a good to households: a company's stores of one format in one city, or a maker selling direct. `r` is the company's place in the week's list. */
-interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
+export interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
 const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0 && !x.retool);
 /** How many shoppers a company's stores of one format draw to each of their goods in a city: their shelf space (`open`), better stores and passers-by counting for more. */
 function storeDraw(c: GameState, store: ProductId, city: number, open: number, f: Facility | undefined): number {
@@ -1751,14 +1726,14 @@ function storeDraw(c: GameState, store: ProductId, city: number, open: number, f
   return open * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1) * trafficOf(c, store, city);
 }
 /** One income group of a city spends its money for one good among the sellers it can reach. `sellTo` makes a sale for up to that much money, takes it off the group's budget and returns what was spent. */
-function shopAround<O extends GOffer>(id: ProductId, going: number, offers: O[], g: Pick<HouseholdGroup, 'wealth' | 'budget'>, city: number, cityBudget: number, lift: number[], sellTo: (o: O, money: number) => number): void {
+export function shopAround<O extends GOffer>(id: ProductId, going: number, offers: O[], g: Pick<HouseholdGroup, 'wealth' | 'budget'>, city: number, cityBudget: number, lift: number[], sellTo: (o: O, money: number) => number): void {
   const b0 = g.budget[id] ?? 0;
   if (b0 <= 0) return;
   const afford = (K.affordBase + K.affordPerWealth * g.wealth) * going;
-  const care = Math.min(K.wealthQualityMax, K.wealthQualityBase + K.wealthQualityPer * g.wealth);
+  const care = careOf(g.wealth);
   const able = offers.filter((o) => (o.everywhere || o.home === city) && o.unit <= afford).map((o) => {
     const willing = willingAt(id, o.unit / (going * stdMult(id, o.quality)) - 1, o.relief);
-    return { o, willing, taken: 0, room: willing * o.reach * b0, weight: (o.store ? o.weight : K.directReach * cityBudget) * willing * (1 + lift[o.r]), score: o.unit / Math.pow(stdMult(id, o.quality), care) };
+    return { o, willing, taken: 0, room: willing * o.reach * b0, weight: (o.store ? o.weight : K.directReach * cityBudget) * willing * (1 + lift[o.r]), score: o.unit / worthOf(id, o.quality, care) };
   }).filter((x) => x.willing > 0);
   if (!able.length) return;
   const share = (set: typeof able, pot: number): void => {

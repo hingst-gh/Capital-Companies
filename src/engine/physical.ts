@@ -343,6 +343,6 @@ export function beginPhysical(c: GameState): void {
     if (c.ai || f.prospect) continue;
     if (left <= 0) c.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit is exhausted`, note: 'Nothing is left to dig and the crew has been let go. Prospect a new deposit or sell the building.', amount: prospectCost(f) });
     else if (left <= K.autoProspectAt) c.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit ${Math.round(left * 100)}% left`,
-      note: `Output falls once less than ${Math.round(K.reserveTailShare * 100)}% is left. A search for a new deposit takes ${K.prospectTicks} weeks.`, amount: prospectCost(f) });
+      note: `About ${Math.round(reserveWeeks(f))} weeks are left at the normal take. Output falls once less than ${Math.round(K.reserveTailShare * 100)}% is left. A search for a new deposit takes ${K.prospectTicks} weeks.`, amount: prospectCost(f) });
   }
 }

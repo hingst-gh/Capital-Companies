@@ -719,6 +719,12 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Prices have to be calibrated again with the owners' and the government's demand in (`npm run gen:returns`)
   - Later: done: last line of "Live operations".
 
+## Luxury as quality (`careOf` and `qualitySlopeOf` in `src/data/retail.ts`, `tests/households.test.ts`)
+- [x] Demand by wealth and quality: the prestige number of each product is gone. Each need is split in the basket's own shares, the worth of quality depends only on who buys (`K.qualitySlope`), and how much it counts grows with a household's wealth (`K.qualityCare`), for goods (`shopAround`) and now for services too, by income group (`shopForService`)
+- [ ] Recalibrate `src/data/rivalReturns.ts` after it (`npm run gen:returns`): services sold to households are the furthest off
+- [ ] Optional inputs that raise quality (piece 5b)
+- [ ] One apparel product in place of two (piece 5c)
+
 ## Live operations: economy and exploit report (`src/ops`, `npm run watch:report`)
 - [x] One flat record of the world per tick (`record.ts`), made from today's game; building rows at month ends unless asked otherwise
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders

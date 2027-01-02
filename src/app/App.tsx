@@ -814,7 +814,7 @@ function Prices({ s, act }: { s: GameState; act: Act }) {
           {shelf.map((id) => <ShelfRow key={id} s={s} id={id} act={act} />)}
         </div>
         <p className="sub pad" style={{ paddingBottom: 0 }}>Three ways to price a shelf. GOING follows other stores. Press − or + to switch to a markup on what the goods cost us: the percentage shown is always price over cost, and it starts at whatever the going price works out to, so the price does not jump. Tap the value to cycle to a fixed price and back to GOING. Changes publish next week; the amber arrow shows where the price is heading.</p>
-        <p className="sub pad">A store buys these goods from any maker (set the most you will pay and the lowest Q under STOCK) and resells them. Shoppers compare the price with the going price for that quality. Foot traffic comes from shelf space, store quality and marketing. Above each product's limit nothing sells. A store follows the going price until you set a markup on cost or a fixed price: tap a value to move between the three.</p>
+        <p className="sub pad">A store buys these goods from any maker (set the most you will pay and the lowest Q under STOCK) and resells them. Shoppers compare the price with the going price for that quality, and the better off they are, the more the quality counts. Foot traffic comes from shelf space, store quality and marketing. Above each product's limit nothing sells. A store follows the going price until you set a markup on cost or a fixed price: tap a value to move between the three.</p>
       </>}
       {direct.length > 0 && <>
         <Sec title="Direct to households" right="markup on our wholesale price" />

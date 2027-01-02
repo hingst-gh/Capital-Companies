@@ -67,7 +67,7 @@ export const OTHER: HelpPage[] = [
       why: 'Minus and plus change them. This page has the same settings in their usual place too, so it does not matter where you change them.' },
     { id: 'figures', title: 'The state of it', at: ['.body:not(.lab) > .kpis', '.facility:not(.lab) .kpis'],
       what: 'Util is how much of its capacity it used. Then come the quality of its machines or its soil, the quality of what it makes (Q out), and its people.',
-      why: 'There is nothing to tap. Better machines, better ground and better pay all lift the quality, and buyers pay more for it. Once a company in the realm has researched a product, research counts toward its quality too. What players made earlier then loses quality in stock as the most advanced company moves on.' },
+      why: 'There is nothing to tap. Better machines, better ground and better pay all lift the quality, and buyers pay more for it. That holds for every product, and among households the better-off ones look for quality most. Once a company in the realm has researched a product, research counts toward its quality too. What players made earlier then loses quality in stock as the most advanced company moves on.' },
     { id: 'lab-figures', title: 'The state of the lab', at: ['.body.lab .kpis'],
       what: 'Util is how much of its capacity the lab used. Then come the quality of its machines, our research on the product it works on, and its people. A lab makes nothing to sell, so it has no quality of its own.',
       why: 'There is nothing to tap. A lab without a product, without machines or short of supplies adds less, or nothing.' },

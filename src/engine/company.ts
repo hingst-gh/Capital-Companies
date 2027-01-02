@@ -2,7 +2,7 @@ import { RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { FEATURES, FEATURE_RULES, RESTAURANTS, costShareOf } from '../data/features.ts';
 import type { FeatureId } from '../data/features.ts';
-import { isStore } from '../data/retail.ts';
+import { isStore, qualitySlopeOf } from '../data/retail.ts';
 import { K, wearRateAt, machineHoursAt } from '../data/constants.ts';
 import { tunedRecipes, usesMachines, buildCostCents, qualityWeightsOf, researchWeightOf } from '../data/balance.ts';
 import { F, ltvMult, termsOf } from '../data/finance.ts'; // capital-markets: the only capital file this module may import
@@ -694,9 +694,8 @@ export function trailingRevenue(s: GameState): number {
 export function rivalQualityGap(id: ProductId): number {
   const t = tunedRecipes()[id];
   if (t.def.qualityModel === 'QUALITYLESS_CAPACITY') return K.aiQualityGap;
-  const slope = K.qualityPremiumBase + K.qualityPremiumPrestige * t.def.prestigeSensitivity;
   const [lo, hi] = K.aiQualityGapRange;
-  return Math.min(hi, Math.max(lo, (50 * K.aiQualityEdge) / Math.max(0.01, slope * t.turnover)));
+  return Math.min(hi, Math.max(lo, (50 * K.aiQualityEdge) / Math.max(0.01, qualitySlopeOf(id) * t.turnover)));
 }
 export function naturalQuality(recipe: ProductId): number {
   const w = qualityWeightsOf(recipe);

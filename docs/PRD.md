@@ -249,6 +249,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 **Prices**
 
+- Better quality is worth a higher price. How much higher depends on who buys the product, households or companies, and not on the product itself.
 - Market prices follow what goods really sold for, adjusted to a standard quality. Goods have one market price across the world. Services are priced city by city.
 - Goods that no computer-run company makes are priced against imports.
 - The **outside book** is a buyer from outside the world. It takes only business goods, never household goods, and only those that no computer-run company makes or that no company in the world uses.
@@ -268,7 +269,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 8. **Buying and production.** Each company in turn runs its buildings, those earliest in the supply chain first. A building buys inputs and machines, makes its product, wears its machines, and carries out upkeep and soil care.
 9. **Shelves and advertising.** Stores restock. Goods that are short are shared among them. Ad campaigns are bought.
 10. **The ground.** The odds of finding minerals move with how much has been dug and searched for.
-11. **Households shop**, for goods and then for services.
+11. **Households shop**, for goods and then for services. In each city the best-off group shops first.
 12. **The government buys** from what companies still have to sell.
 13. **Services between companies** are matched, and the outside book takes what it may.
 14. **Freight money** reaches the carriers.
@@ -380,7 +381,9 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 - There are five classes: General workers, Skilled workers, Degreed workers, Jobless, and Company owners. Workers live on wages, the jobless on a benefit, and owners on what the investor pool pays out.
 - Spending goes to needs first, then comfort, then extras. Richer households save more. Part of that saving becomes the money of the investor pool ([section 14](#14-credit-bonds-shares-takeovers-and-bankruptcy)).
-- Shoppers weigh price against quality according to what they can afford, and above a certain price they do not buy. Location, staff skill and advertising also count.
+- Every household splits a need over its products in the same shares, whatever its income. Advertising can shift those shares.
+- **Changed:** richer households prefer higher quality inside every product and service. Shoppers weigh price against quality, and how much quality counts grows with a household's income over the local cost of survival: the jobless look at the price first, general workers weigh the two about evenly, and skilled workers, degreed workers and owners look for quality. No product has a prestige number of its own.
+- Above a certain price shoppers do not buy. How far a price may go over the going one still differs by product. Location, staff skill and advertising also count.
 
 **Government buying** (**Changed**, [src/data/government.ts](../src/data/government.ts))
 
@@ -564,7 +567,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Executive salary | The founder drawing a salary from the company | Dividends, share sales and the reset settlement |
 | Shareholder votes and proxies | Votes attached to shares, with automatic voting for absent holders | No votes; holding more than half of a company forces a takeover |
 | Seasonal shopping | Household demand for goods rising and falling with the season | Seasons move power demand and crops only |
-| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households lean toward prestige products |
+| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households look for quality in every product |
 | Cost of capital and property cash flow figures | WACC and FFO among the diagnostics | Return on capital, margins and debt cover |
 | Ownership register search | Searching who owns how much of every listed company | Each listed company's page, with its founder's stake |
 | Automatic play in the sandbox | A clock that runs by itself at a chosen speed | Buttons that advance 1, 4, 12 or 48 weeks |

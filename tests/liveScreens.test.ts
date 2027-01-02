@@ -172,7 +172,9 @@ describe('the company page', () => {
     for (const c of listed(v)) {
       const own = E.companySummary(game, c.id)!, b = own.books!, text = page(v, c.id), one = (x: number): string => x.toFixed(1);
       expect(text, c.id).toContain(`\n${b.balance.debt === 0 ? 'no debt' : b.debtToEbitda.now === null ? 'no EBITDA' : `${one(b.debtToEbitda.now)}x`}\n`);
-      if (own.market!.priceToEarnings.now !== null) expect(text, c.id).toContain(`\nP/E\n${one(own.market!.priceToEarnings.now)}\n`);
+      // The live app works from the share price in whole cents, so the last digit of a high P/E may differ by that rounding.
+      const pe = own.market!.priceToEarnings.now, cents = own.market!.price.now;
+      if (pe !== null) expect(Math.abs(Number(/\nP\/E\n([\d.]+)\n/.exec(text)?.[1]) - pe), c.id).toBeLessThanOrEqual(0.05 + (pe * 0.5) / cents! + 1e-9);
       expect(text, c.id).toContain(`\nYield\n${one((own.market!.dividendYield.now ?? 0) * 100)}%\n`);
       expect(text, c.id).not.toContain('next update');
       expect(text, c.id).toContain('in Mar Y2');

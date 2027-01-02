@@ -49,7 +49,7 @@ function mill(tick = 3): GameState {
 /** The same with plenty of ore about, held by two of the companies that dig it. */
 function plenty(tick = 3): GameState {
   const s = mill(tick), week = s.realmNeeds!.M1!;
-  for (const c of s.rivals!.filter((r) => r.facilities.some((f) => f.recipe === 'M1')).slice(0, 2)) give(c, 'M1', week * 2, 9000, 50);
+  for (const c of s.rivals!.filter((r) => r.facilities.some((f) => f.recipe === 'M1')).slice(0, 2)) give(c, 'M1', Math.ceil(week * 2.1), 9000, 50);
   expect(spareOf(s, 'M1')).toBeGreaterThan(3 * week);
   return s;
 }

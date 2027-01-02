@@ -3,7 +3,7 @@ import { Fragment, useContext, useState } from 'react';
 import { buildingName, climateName, districtName, industryOf, isStore, optional, productName, productOf, rules, unitOf } from '../catalog.ts';
 import { area, count, money, pct, price, qty, usd } from '../format.ts';
 import { TypeRow, byType } from '../../switching/parts.tsx';
-import { buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
+import { ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
 import { useTap } from '../desktop.ts';
@@ -46,7 +46,8 @@ export function Build({ v, plot = null, chosen = null, done }: { v: PlayerView; 
       <div className="lbl pad" style={{ paddingBottom: 0 }}>Where · best return first</div>
       <div className="pad" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 4 }}><Chip on={where === null} tap={() => setWhere(null)}>BEST CITY</Chip>{v.cities.map((c) => <Chip key={c.id} on={where === c.id} tap={() => setWhere(c.id)}>{c.name.toUpperCase()}</Chip>)}</div>
       {list.error ? <p className="amber pad retry" role="alert">{list.error} <button className="btn" onClick={list.retry}>TRY AGAIN</button></p> : !ready && <p className="sub pad" role="status">Working out what each building would cost and return…</p>}
-      <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 46], ['Supply', 18], ['Capex', 18], ['Est ROI', 18]]}>
+      {ready && rows.some((r) => r.rough && !isStore(r.recipe)) && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_MADE}</p>}
+      <div className={list.figures && !list.current ? 'dim' : undefined}><Table cols={[['Facility', 43], ['Supply', 22], ['Capex', 18], ['Est ROI', 17]]}>
         {ready && byType(rows, (r) => r.recipe, tree.figures ?? []).map((g) => <Fragment key={g.type}><TypeRow name={g.name} n={g.rows.length} span={4} />{g.rows.map((r) => {
           const text = (x: string) => (funds < (r.capex ?? 0) ? <span style={{ opacity: 0.5 }}>{x}</span> : x);
           return <Row key={r.recipe} tap={() => setSel(r.recipe)} head={{ text: text(buildingName(r.recipe)), sub: `${productName(r.recipe)} · ${where === null ? 'best in' : 'in'} ${cityOf(v, r.city)}` }} cells={[{ text: <span style={{ fontSize: 11 }}>{isStore(r.recipe) ? '–' : supplyAbout(r.room, r.rough)}</span>, tone: isStore(r.recipe) ? '' : supplyTone(r.room) }, { text: text(money(r.capex)) }, { text: pct(r.roic, 0), tone: returnTone(r.roic) }]} />;
@@ -77,6 +78,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
           : v.cities.map((c) => <Row key={c.id} sel={c.id === city} tap={() => setCity(c.id)} head={c.name} cells={['–', '–', '–', '–', '–']} />)}
       </Table></div>
       {x && !isStore(recipe) && <p className="sub" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{demandText(x, cityOf(v, x.city))}</p>}
+      {x && isStore(recipe) && x.cities.some((c) => c.rough) && <p className="sub" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{ROUGH_MADE}</p>}
       <div className="grp split">Land<span>needs {area(entry?.building.land ?? null)} units</span></div>
       {!plot && R?.buy && R.rent && <div><Choice label="Buy or rent the land" value={site.tenure} set={(tenure) => setSite({ ...site, tenure })} options={[['buy', 'BUY'], ['rent', 'RENT']]} /></div>}
       <div className={dim ? 'dim' : undefined} style={{ margin: '0 -12px' }}><Table cols={[['District', 38], ['Per unit', 22], [rent ? 'Rent / wk' : 'Land', 22], [shop ? 'Shoppers' : 'ROI', 18]]}>

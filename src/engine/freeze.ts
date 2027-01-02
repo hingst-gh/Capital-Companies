@@ -31,6 +31,7 @@ import { accrueIncomeTax, closeMonth, closeTaxYear } from './periods.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { companyById, humansOf, nameOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
+import { resettleResearch, returnResearch } from './research.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { fairValue, fillOrder, perShare, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
@@ -113,6 +114,7 @@ export function freezeCompany(w: World, companyId: string): Result {
   replaceDebts(c, beginAbsence(c));
   beginRest(c);
   c.frozen = true;
+  resettleResearch(w); // its research stays, and no longer sets the bar
   recountLand(c);
   return null;
 }
@@ -122,6 +124,7 @@ export function wakeCompany(w: World, companyId: string): Result {
   if (!c) return 'No such company';
   if (!c.frozen) return 'The company is not frozen';
   delete c.frozen;
+  returnResearch(c);
   endRest(c);
   if (c.absence) c.absence.back = c.tick;
   if (c.absenceLoan) Object.assign(c.absenceLoan, { graceLeft: K.absenceGraceTicks });

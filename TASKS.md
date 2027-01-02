@@ -519,6 +519,13 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Nothing in shares, bonds and takeovers tells others about a private company's books (`tests/privateBooks.test.ts`, plan 18.9); the bond window says what an offer shows
 - [x] Help and PRD give privacy as the first reason to stay private
 
+### Stage 19: a warning before a takeover that can sink the buyer (plan section 19)
+- [x] A forecast with its reasons and figures in the preview, for a public and a private buyer (`src/engine/takeoverWarning.ts`); it stops nothing
+- [x] The server's preview works it out from the other company's published books only; both apps show it before the order
+- [x] Checked whether any takeover is certain to fail: none is, so nothing is refused (plan 19.3, `tests/takeoverWarning.test.ts`)
+- [x] Help, PRD and plan
+- [ ] Owner to decide: whether the live app may tell the exact debt, rating and load after a takeover. Today it does not, as they give away the other company's running books
+
 ## Land and districts (docs/land-districts-plan.md)
 ### Stage A: land, districts, climate
 - [x] Ledger accounts `land` and `rent`, on the balance sheet, income statement and building results; `upgradeSave` in the engine brings old saves up to date
@@ -805,6 +812,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Screens in both apps: the window "Change product" on a building (`src/switching/parts.tsx`), the closure on its page and in the lists, the build list by building type, the previews `switchOptions`, `switchPreview` and `productTree`, and the help
 - [x] Machines on the market (`src/engine/usedMachines.ts`, `tests/usedMachines.test.ts`): `listMachines` offers a building's most worn machines to every player's buildings at the market price for their quality, `unlistMachines` takes them back into any building of ours with room, `sellListedNow` and `sellMachine` with a count sell at 30% less at once; a COO note offers that after 13 weeks; window "Sell machines" and block "Listed machines" in both apps, with their help
 - [x] Upgrade "Dedicated line" (`dedicatedLine` in `src/data/features.ts`): 5% fewer work hours for a share of the shell that depends on the building type (`costShareOf`: crop farm 5%; store, food service, warehouse and office 18%; the rest 8%), and no change to another specialization until the works to take it out are over; not for mines and wells, one-specialization types or computer-run companies. Payback before tax 3.9 to 5.0 years in every building type
+
+## Research (`src/engine/research.ts`, `tests/research.test.ts`)
+- [x] Research as a part of every product's quality (`withResearch`, weight by complexity in `K.research`): levels measured against the active company furthest ahead (`settleResearch`), kept through a freeze and capped on return, higher of the two at a takeover, dropped with a company that ends; save 18, own research only in the views, a line on the page of a building in both apps. Nothing earns research yet, so play is unchanged, to the byte
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at

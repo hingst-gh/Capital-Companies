@@ -34,6 +34,7 @@ import { averageMid, fairValue, ipoGates, listingOf, perShare, reprice } from '.
 import { holdingOf, policyOf, takeBackBatches, zeroSitePnl } from './state.ts';
 import type { Facility, GameState, Holding, LandHolding, ProductPolicy } from './state.ts';
 import { working } from './statements.ts';
+import { takeOverResearch } from './research.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
 import { sellToDealer } from './usedMachines.ts';
 import { badNumber } from './validate.ts';
@@ -366,6 +367,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   addStockPlan(buyer, plan);
   for (const [k, n] of Object.entries(target.brand ?? {}) as [ProductId, number][]) (buyer.brand ??= {})[k] = (buyer.brand[k] ?? 0) + n;
   if (target.laneFees) Object.assign((buyer.laneFees ??= {}), target.laneFees);
+  takeOverResearch(buyer, target);
   // 8. The bought company is gone.
   for (const a of ACCOUNTS) t[a] = 0;
   target.facilities = []; target.inv = {}; target.invAt = {}; target.wip = {}; target.plots = []; target.surveys = []; delete target.usedMachines;

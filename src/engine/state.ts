@@ -350,7 +350,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 17;
+export const SAVE_SCHEMA = 18;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -407,6 +407,8 @@ export interface GameState {
   nextSurveyId?: number;
   /** Total sites ever built, used for the k-th site capex step. */
   inv: Partial<Record<ProductId, Holding>>;
+  /** This company's research by product, as a share of the bar (see research.ts). Left out where it has none. Above 1 only while it is frozen. */
+  research?: Partial<Record<ProductId, number>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
   /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */
@@ -495,6 +497,8 @@ export interface GameState {
   monthTraded?: MonthTraded;
   /** Every company's weekly input needs added up, by product, in milli-units. */
   realmNeeds?: Partial<Record<ProductId, number>>;
+  /** Products for which a company that is not frozen holds research. Kept by `settleResearch`; left out while there are none. */
+  researched?: Partial<Record<ProductId, true>>;
   /** Products some computer-run company makes. For these there is no outside buyer and the price comes from real sales. */
   realmMakers?: Partial<Record<ProductId, true>>;
   /** Realm-wide: weekly capacity of each product by city, over every company. Tells a maker how far its inputs and customers are. */

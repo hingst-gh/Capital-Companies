@@ -175,8 +175,7 @@ The program exists. The job and its schedule at the host are planned settings.
 
 Weeks end at 0, 6, 12 and 18 o'clock UTC. Orders close 30 seconds before, or more when weeks take long to resolve. The job starts ten minutes early, waits
 for the cutoff, resolves the week and publishes it on the hour. Started more than 15 minutes early it finds nothing due and ends; started late, it resolves the week at once.
-Missed runs are not made up for: the next one resolves the one week that is open, however long it has waited, and the week after it ends at the first of those hours that is at least 15 minutes of orders away. So nobody gets a week of a few minutes, and the
-timetable is right again with that run.
+Missed runs are not made up for: the next run resolves the one week that is open, however long it has waited, and the week after it ends at the first of those hours that is at least 15 minutes away. So nobody gets a week of a few minutes, and the timetable is right again with that run.
 
 The program takes these options:
 

@@ -4,6 +4,7 @@
  * quality of the product for everybody; until then quality is exactly what it is without it. Labs earn it (`isLab`), each for one product.
  */
 import { researchWeightOf, tunedRecipes } from '../data/balance.ts';
+import { execEffect } from './executives.ts';
 import { K } from '../data/constants.ts';
 import { ALL_PRODUCT_IDS } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
@@ -70,7 +71,7 @@ export const canResearch = (id: ProductId): boolean => researchWeightOf(id) > 0;
 /** How many times as fast research goes at a level, 0 to 1, as at the bar. */
 export const researchSpeed = (level: number): number => K.research.speedFromZero + (1 - K.research.speedFromZero) * Math.min(1, Math.max(0, level));
 /** What `units` of a lab's work (milli-units of its recipe) add to a company's research on a product at the level it has now, as a share of the bar. */
-export const researchOf = (c: GameState, lab: ProductId, units: number, id: ProductId): number => (units / tunedRecipes()[lab].capacityMilli) * K.research.weekShare * researchSpeed(researchLevel(c, id));
+export const researchOf = (c: GameState, lab: ProductId, units: number, id: ProductId): number => (units / tunedRecipes()[lab].capacityMilli) * K.research.weekShare * researchSpeed(researchLevel(c, id)) * (1 + execEffect(c, 'CTO', 'labResearch'));
 /**
  * The week's research, once every company in the world has run its week: `done` is what the labs of each one worked, in milli-units by product and recipe of
  * the lab. All of it is counted at the levels the week began with, before any bar moves, so the order of companies cannot matter.

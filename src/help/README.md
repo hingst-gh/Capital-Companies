@@ -59,7 +59,7 @@ No test checks whether a text is true of the game.
 
 `WALK` in `walk.ts` is the order of NEXT PAGE and of the tour: that of a player's work, not that of the buttons on the screen, which stay as they are.
 
-- OPS: LAND, BUILD, SITES, a building, PRICES, STOCK, COMPARE. First what is set up, in its order, then what is looked at on every visit.
+- OPS: LAND, BUILD, SITES, a building, PRICES, STOCK, TEAM, COMPARE. First what is set up, in its order, then what is looked at on every visit.
 - FIN: IS, BS, CF, TAX, FUNDING. Tax is a check on each visit, and funding is for when money is needed.
 - MKTS and ME: as on the screen.
 

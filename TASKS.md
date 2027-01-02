@@ -13,7 +13,7 @@ Checked against the code on 2027-01-01.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 19, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 22, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -27,7 +27,6 @@ World and economy
 - Airlines, railways, telecoms and clinics as buyers of the products that only the government buys today.
 
 Companies and careers
-- Salaried executives. The roles on the Brief are only labels on its notes.
 - Specialist careers (working for another company) and the study of single recipes.
 - Computer-run companies taking over players (the switch `F.aiTakeovers` is off and nothing triggers it).
 - A wind-up over several weeks in which other companies bid.
@@ -302,7 +301,7 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
   - Later: replaced by the designed SKILLS and RESET screens ("Missing screens").
 - [ ] Wind-up over four weeks with other companies bidding (needs other players or bidding rivals)
 - [x] Degrees: done in "Experience and study by industry"
-- [ ] Process study, salaried executives and Specialist careers
+- [ ] Process study and Specialist careers (executives: see their own section)
 - [ ] Learning that cuts hours per unit (parked on the idea board)
 - [x] Rebalance the three kinds of load: a building 2, an Employee 4, each further product 2, so load follows the size of the company and staffing gives fine control
   - Later: the three loads were set again in "What each span carries".
@@ -839,6 +838,17 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Goods age with the bar (`src/engine/lots.ts`, `tests/researchStock.test.ts`): a lot carries the research points in it beside its quality (`Grade.rp`, left out when there are none), every place that joins lots goes through `addLot` / `blendOf`, and `settleResearch` ages stock, crops, carried work and batches made ahead wherever they are (`ageStock`). Cost and money do not move, goods made by the computer do not age, and the views send nothing new; save 20
 - [x] Licences on research (`src/engine/licences.ts`, `tests/licences.test.ts`): a company with a working lab publishes a royalty a unit (`setRoyalty`, waits like an ask), a maker sets a highest royalty and a lowest quality (`setLicenceLimits`), and `licensed` in `tick.ts` takes the best offers week by week, in the makers' changing order, for units that are paid for. What an offer covers follows its labs' work (`K.research.coverPerLab`). Royalties are cost of goods for the maker and revenue for the lab company; computer-run companies take no part; save 21 adds only fields that are left out where unused. `me.licences` in the views, screens in both apps, help
 - [ ] Research that changes hands: an outright sale, what becomes of it when a company fails, and its value in a reset
+
+## Executives (`src/data/executives.ts`, `src/engine/executives.ts`, `tests/executives.test.ts`)
+- [x] Six seats with levels (`setExecLevel`, one level at a time, a raise once a day for each seat), fee, weekly pay, severance, and the lift of the cap by COO, CHRO and CPO; learning keeps to the founder's own cap (`ownRatio`); save 22
+- [x] What each seat improves, in force from the week after a raise (`execEffect`); the finance chiefs of both sides in the premium for control
+- [x] Reset, wind-up, freeze and takeover; own lines on the statements
+- [x] Brief notes four weeks ahead: stock that will run out, machines that will fall under the level for replacing them
+- [x] The view `me.execs`, the preview `executive`, and severance in the takeover offer; levels are in no other player's view
+- [x] OPS · TEAM in both apps (`src/team/parts.tsx`, `tests/teamScreens.test.ts`), the executive's name on what runs by itself, help and tour
+- [x] A new founder with a whole chain on the first day stays over the cap through the first week, whichever chiefs are raised
+- [ ] Prestige and brand for the CMO, once both are in the game
+- [ ] Measure again: pacing of resets with seats bought early, returns, freight, ratings, takeovers, research, tick time; and when a whole chain pays for a new founder
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at

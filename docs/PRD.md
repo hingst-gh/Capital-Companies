@@ -45,14 +45,14 @@ Both have the same five main tabs:
 | Tab | What it holds |
 | :--- | :--- |
 | **BRIEF** | The home screen: what needs attention, most serious first, and the company's key figures. |
-| **OPS** | SITES, COMPARE, BUILD, LAND, PRICES and STOCK. Each building has a page of its own. |
+| **OPS** | SITES, COMPARE, BUILD, LAND, PRICES, STOCK and TEAM (the executives). Each building has a page of its own. |
 | **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS and FREIGHT. |
 | **FIN** | IS (income statement), BS (balance sheet), CF (cash flow), FUNDING and TAX. |
 | **ME** | The founder's own side: WEALTH, INVEST, SKILLS and RESET. |
 
 - Full statements are open from the first week. They can be set against earlier periods.
 - Tapping a statement line opens a note titled "Real-World Finance Parallel", which explains the figure.
-- Items on the Brief carry the label of a role (CFO, COO, CPO or CMO). **Changed:** these are labels only. No executives exist to be hired.
+- Items on the Brief and the settings of what runs by itself carry the label of the executive who looks after them ([section 13](#13-complexity-and-overhead)).
 - Another company's page has the tabs SUMMARY, INCOME, BALANCE and CASH FLOW.
 - **Added:** both apps have a help mode and a guided tour ([src/help](../src/help)).
 - The sandbox has a clock bar that moves one week, one month, one quarter or one year at a time, or plays by itself. It also has a tuning drawer bound to the constants. Changes made in the drawer are not saved with the game. Neither the clock bar nor the drawer is in the live app.
@@ -396,7 +396,17 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - Further buildings of a type the company already runs add less than new types do. A further product adds a little, a further specialization more, and a further type of building a good deal. Each production step after the second adds more than the one before it, so a whole supply chain is too much for a new founder to run well and becomes manageable as the vertical span grows. Working in unrelated industries multiplies the load, and experience in an industry reduces it. A lab adds to the workforce and footprint parts like any building and nothing to the vertical part, since research is no step of a supply chain and no product.
 - The founder's spans set the cap. Under the cap, administrative overhead is normal or lower. Above it, overhead rises steeply and the work of every Employee counts for less.
 - Computer-run companies pay a flat rate of overhead instead.
-- **Not built:** department clerks and hired executives. The founder's spans, experience and courses do that job.
+
+**Executives** (Drenin, 2027-01-01)
+
+- A company has six seats: operations (COO), people (CHRO), procurement (CPO), marketing (CMO), finance (CFO) and technology (CTO). A clerk fills a seat for nothing and changes nothing.
+- A seat is raised one level at a time, each at most once a real day and without waiting for the others. Nothing about it is chance, and executives do not retire. A recruiting fee is paid from cash and rises steeply with the level. There is no highest level: the cost is the limit. Pay is a share of the company's wages with a least amount, rises with the level, and is a cost of its own on the income statement.
+- COO, CHRO and CPO each lift the cap for one kind of load: footprint, workforce and vertical. The lift counts at once, so that a new building can be planned on it. What the founder learns still goes by their own cap, without the lift.
+- All other effects begin with the next week. COO: slower wear of machines and soil, and cheaper searches for deposits, whose size does not change. CHRO: a little more work from every crew. CPO: less freight to pay; which offer is picked does not change. CMO: marketing that reaches further, and services that gain customers faster until they are full. CFO: cheaper borrowing, and better terms when the company issues or buys back shares. In a takeover the finance chiefs of both companies pull on the premium for control. CTO: more research from each lab, and licenses that cover more output. Every further level adds less than the one before.
+- A seat can be lowered at any time for severance, also without the cash, which then becomes an overdraft. At a reset all executives leave, with their severance paid after the debts and before the founder. In a takeover the target's executives leave, paid from the target's cash, and the offer shows this before the buyer confirms.
+- Executives are the story behind what runs by itself. Hiring one unlocks nothing: every automation works the same with a clerk.
+- Other players do not see levels. A listed company's published statements show what its executives cost.
+- Computer-run companies have no executives. A company that stands still while its player is away pays them nothing.
 
 ## 14. Credit, bonds, shares, takeovers and bankruptcy
 
@@ -517,7 +527,7 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | City growth | Budgets, schools, housing and pollution | Jobs and the size of players' companies |
 | Public demand | Contracts during downturns | A fixed weekly basket, bought every week |
 | Household money | One local income figure | Five classes that spend in layers and save |
-| Founder skills | Six general domains plus executives | Three spans and experience in seven industries |
+| Founder skills | Six general domains plus executives | Three spans and experience in seven industries; executives are raised level by level, without candidates, chance or retirement |
 | Tax warning | A hired CFO makes the player confirm | A notice on the Brief |
 | Borrowing | A loan pool, direct loans and a state backstop | A revolving credit line, bonds and a few special government loans |
 | Keeping control | Shares without votes, or more than half the votes | One class of share and a warning before control is lost |
@@ -542,8 +552,6 @@ No code carries out the items below. Where something else does part of the job, 
 | Antitrust ladder | Four stages, from a public warning to a forced split | Nothing; ownership limits cover computer-run companies only |
 | Specialist employment contracts | Playing as an employee of another company | Nothing |
 | Founder archetypes and incubator vouchers | Three starting types and instant first contracts | The same start for all, with the help of the first days |
-| C-suite headhunting | Hiring and paying executives who raise the cap | Role labels on the Brief |
-| Department clerks | Free basic staff in every department | Automatic buying and stocking, which need no staff |
 | CFO guardrail | A window that stops spending below the tax owed | A notice; buying on credit does ask first |
 | Process study | Paying to learn a recipe, with neighbors revealed | Nothing in play; helper functions remain unused in `recipes.ts` |
 | Research frontier | Breakthroughs, blueprints, royalties and patent sales | Labs that raise a company's own research on a product, and licences on it for a royalty a unit; the research itself cannot be sold yet |

@@ -23,6 +23,7 @@ import { STORE_RECIPES, isStore, merchOf, storesFor } from '../data/retail.ts';
 import type { AbsenceBook } from './absence.ts';
 import { crewKept, crewOf, staffPctOf } from './company.ts';
 import { keyOf } from './credit.ts';
+import { execCity } from './executives.ts';
 import { humansOf, runningOf } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 import { backShare } from './statements.ts';
@@ -278,10 +279,12 @@ export function refreshEconomy(s: GameState, countGovernment = true): void {
       groups.push({ cls, people, wealth: pay / costs.survival, budget: mine });
       income += pay * people;
     };
+    // Executives are degreed people of their company's own city: what they were paid last week comes on top of what the others there earn.
+    const atTop = people.reduce((a, c) => a + (c.execWeek?.pay && execCity(c) === city.id ? c.execWeek.pay : 0), 0), degreed = gov[2] + other[2] + taken[2], extra = atTop > 0 && degreed > 0 ? atTop / degreed : 0;
     const owners = s.owners?.[city.id], ownerIncome = owners?.people ? owners.income : 0;
     for (const c of householdClasses()) {
       const people = c.people ?? 1, pay = c.payMult ?? 1;
-      if (c.source === 'wage') group(c.id, (gov[c.tier!] + other[c.tier!] + taken[c.tier!]) * people, wage[c.tier!] * pay);
+      if (c.source === 'wage') group(c.id, (gov[c.tier!] + other[c.tier!] + taken[c.tier!]) * people, (wage[c.tier!] + (c.tier === 2 ? extra : 0)) * pay);
       else if (c.source === 'benefit') for (const n of unemployed) group(c.id, n * people, benefit * pay);
       else if (ownerIncome > 0) group(c.id, owners!.people * people, (ownerIncome / owners!.people) * pay);
     }

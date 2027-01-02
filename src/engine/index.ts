@@ -19,6 +19,8 @@ export * from './population.ts';
 export * from './freight.ts';
 export * from './brief.ts';
 export * from './skills.ts';
+export * from './executives.ts';
+export * from './executivesView.ts';
 export * from './progression.ts';
 export * from './grants.ts';
 export * from './routes.ts';

@@ -230,6 +230,7 @@ const INCOME: Line<Statement>[] = [
   { label: 'Revenue', get: (x) => x.income.revenue }, { label: 'Cost of goods sold', get: (x) => -x.income.cogs, cost: true }, { label: 'Gross profit', get: (x) => x.income.grossProfit, bold: true },
   { label: 'Wages', get: (x) => -x.income.wages, cost: true, sub: true }, { label: 'Maintenance', get: (x) => -x.income.maintenance, cost: true, sub: true }, { label: 'SG&A and admin', get: (x) => -x.income.sga, cost: true, sub: true },
   { label: 'Freight', get: (x) => -x.income.freight, cost: true, sub: true, hideZero: true }, { label: 'Land rent', get: (x) => -x.income.rent, cost: true, sub: true, hideZero: true },
+  { label: 'Executive pay', get: (x) => -x.income.execPay, cost: true, sub: true, hideZero: true }, { label: 'Recruiting fees', get: (x) => -x.income.hiring, cost: true, sub: true, hideZero: true }, { label: 'Severance', get: (x) => -x.income.severance, cost: true, sub: true, hideZero: true },
   { label: 'Depreciation', get: (x) => -x.income.depreciation, cost: true, sub: true }, { label: 'Property tax', get: (x) => -x.income.propertyTax, cost: true, sub: true },
   { label: 'Operating profit', get: (x) => x.income.ebit, bold: true }, { label: 'Interest', get: (x) => -x.income.interest, cost: true },
   { label: 'Income from bonds held', get: (x) => x.income.bondIncome, hideZero: true }, { label: 'Loss on disposals', get: (x) => -x.income.disposal, cost: true, hideZero: true },

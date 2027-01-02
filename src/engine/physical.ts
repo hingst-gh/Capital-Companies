@@ -23,6 +23,7 @@ import { nextRandom } from './state.ts';
 import type { Facility, GameState, Holding } from './state.ts';
 import { priceIn } from './market.ts';
 import { fitOf } from './districts.ts';
+import { searchCostOf } from './executives.ts';
 import { averageFind, countSearch, findGrade, findSize } from './survey.ts';
 
 export { isRenewable, soilUpkeepShare, depletionCapexShare, soilWearPerWeek };
@@ -149,12 +150,12 @@ function syncFields(c: GameState, f: Facility): void {
 
 /** The soil today. Until it is first worked it is the grade the land was prospected at. */
 export function soilOf(f: Facility): number { return f.soil ?? f.site; }
-/** A week on the land: tending wears the soil in step with the work done; a resting winter field recovers. */
-export function wearSoil(f: Facility, util: number, tick: number): void {
+/** A week on the land: tending wears the soil in step with the work done; a resting winter field recovers. `part`: how much of the ordinary wear it sees (`soilWearOf`). */
+export function wearSoil(f: Facility, util: number, tick: number, part = 1): void {
   const ag = RECIPES[f.recipe].agriculture;
   if (!ag || f.buildTicksLeft > 0) return;
   let soil = soilOf(f);
-  if (util > 0) { soil = Math.max(K.soilMin, soil - soilWearPerWeek(f.recipe, f.site) * util); if (soil < 1e-9) soil = 0; }
+  if (util > 0) { soil = Math.max(K.soilMin, soil - soilWearPerWeek(f.recipe, f.site) * util * part); if (soil < 1e-9) soil = 0; }
   else if (dateOf(tick).season === WINTER) soil = Math.min(Math.max(soil, f.site), soil + K.fallowRecoveryPerWeek);
   f.soil = soil;
 }
@@ -238,9 +239,9 @@ export function takeDepletion(f: Facility): number {
   if (d > 0) f.depletionDue = (f.depletionDue ?? 0) - d;
   return d;
 }
-/** What a search for a new deposit costs this building. */
-export function prospectCost(f: Facility): number {
-  return Math.round(RECIPES[f.recipe].baseFacilityCapexCents * Math.pow(f.level, K.capexGamma) * sitesOf(f) * K.prospectCostShare);
+/** What a search for a new deposit costs this building: for the company `c` that orders it, or the ordinary cost. */
+export function prospectCost(f: Facility, c?: GameState): number {
+  return Math.round(RECIPES[f.recipe].baseFacilityCapexCents * Math.pow(f.level, K.capexGamma) * sitesOf(f) * K.prospectCostShare * (c ? searchCostOf(c) : 1));
 }
 /**
  * Orders a search for a new deposit. The roll is made now and found when the weeks are up; the mine works its
@@ -248,7 +249,7 @@ export function prospectCost(f: Facility): number {
  */
 export function startProspect(c: GameState, f: Facility): boolean {
   if (!isExtraction(f.recipe) || isRenewable(f.recipe) || f.prospect) return false;
-  const cost = prospectCost(f);
+  const cost = prospectCost(f, c);
   post(c.ledger, { ppe: cost, cash: -cost }, c.cf, 'investing');
   f.book += cost;
   // Computer-run blocks keep an average grade; a player's find is a fresh roll.
@@ -339,10 +340,10 @@ export function beginPhysical(c: GameState): void {
     }
     if (isRenewable(f.recipe) || f.buildTicksLeft > 0) continue;
     const left = reserveLeft(f);
-    if (!f.prospect && left <= K.autoProspectAt && (c.ai || f.autoProspect) && prospectCost(f) <= c.ledger.cash) startProspect(c, f);
+    if (!f.prospect && left <= K.autoProspectAt && (c.ai || f.autoProspect) && prospectCost(f, c) <= c.ledger.cash) startProspect(c, f);
     if (c.ai || f.prospect) continue;
-    if (left <= 0) c.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit is exhausted`, note: 'Nothing is left to dig and the crew has been let go. Prospect a new deposit or sell the building.', amount: prospectCost(f) });
+    if (left <= 0) c.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit is exhausted`, note: 'Nothing is left to dig and the crew has been let go. Prospect a new deposit or sell the building.', amount: prospectCost(f, c) });
     else if (left <= K.autoProspectAt) c.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} deposit ${Math.round(left * 100)}% left`,
-      note: `About ${Math.round(reserveWeeks(f))} weeks are left at the normal take. Output falls once less than ${Math.round(K.reserveTailShare * 100)}% is left. A search for a new deposit takes ${K.prospectTicks} weeks.`, amount: prospectCost(f) });
+      note: `About ${Math.round(reserveWeeks(f))} weeks are left at the normal take. Output falls once less than ${Math.round(K.reserveTailShare * 100)}% is left. A search for a new deposit takes ${K.prospectTicks} weeks.`, amount: prospectCost(f, c) });
   }
 }

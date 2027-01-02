@@ -16,7 +16,7 @@
  * (`surveyStep`). Nothing it owns counts in what the realm's land, people and markets follow.
  */
 import { K } from '../data/constants.ts';
-import { F, revolverSpread } from '../data/finance.ts';
+import { F } from '../data/finance.ts';
 import { TRANSPORT } from '../data/transport.ts';
 import { clearArrears, governmentTakesBond, governmentTakesShares, holdByGovernment, lendToAbsent, ownShare, taxLoanRate } from './absence.ts';
 import type { AbsenceRecord, ReplacedDebt, SoldHolding } from './absence.ts';
@@ -32,6 +32,7 @@ import { entryTax, takeEntryTax } from './progression.ts';
 import { companyById, humansOf, nameOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { resettleResearch, returnResearch } from './research.ts';
+import { creditSpread, execPayroll, wageBill } from './executives.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { fairValue, fillOrder, perShare, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
@@ -53,7 +54,7 @@ export function beginAbsence(c: GameState): AbsenceRecord {
 /** Every debt the company has, at the rate it stands at. Interest on a bond that is not paid yet is a debt of its own, without a rate. */
 export function debtsToReplace(c: GameState): ReplacedDebt[] {
   const l = c.ledger, out: ReplacedDebt[] = [], add = (kind: ReplacedDebt['kind'], amount: number, rate: number): void => { if (amount > 0) out.push({ kind, amount, rate }); };
-  add('creditLine', -l.revolver, K.baseRate + revolverSpread(c.credit?.grade));
+  add('creditLine', -l.revolver, K.baseRate + creditSpread(c));
   add('overdraft', -l.overdraft, K.baseRate + K.overdraftSpread);
   add('takeoverLoan', -l.acquisitionLoan, c.takeoverLoan?.rate ?? 0);
   add('taxLoan', -l.taxLoan, c.taxLoan.rate);
@@ -205,8 +206,8 @@ export function foundersPart(c: GameState, debts: number): { toDebts: number; en
 export function weeklyRunningCosts(c: GameState): number {
   const from = workedFrom(c, K.ticksPerMonth), weeks = Math.max(1, c.tick - from.tick);
   // Goods count as they are used and sold. What is bought comes in lumps: a store with a wide stock target buys nothing for weeks, and then weeks of it.
-  const spent = (['cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
-  const payroll = c.facilities.reduce((a, f) => a + weeklyWages(f), 0) + terminalsOf(c).reduce((a, t) => a + terminalWages(t), 0);
+  const spent = (['cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax', 'execPay'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
+  const wages = wageBill(c), payroll = wages + execPayroll(c, wages);
   return Math.max(0, payroll, Math.ceil(spent / weeks));
 }
 /**

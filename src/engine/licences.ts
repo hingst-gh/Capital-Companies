@@ -9,6 +9,7 @@ import { K } from '../data/constants.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { capacityOf } from './company.ts';
+import { execEffect } from './executives.ts';
 import { valueOf } from './ledger.ts';
 import { humansOf, worldOf } from './realm.ts';
 import { researchQuality } from './research.ts';
@@ -18,7 +19,7 @@ import type { Facility, GameState, LicenceUse } from './state.ts';
 const workOn = (f: Facility, id: ProductId, tick: number): number =>
   !isLab(f.recipe) || f.researching !== id || (f.workedOn !== undefined && f.workedOn !== id) ? 0 : (f.lastUtil * capacityOf(f, tick)) / tunedRecipes()[f.recipe].capacityMilli;
 /** What a company's licences on a product can cover in the coming week: the licensees' output at reference prices, in cents. None without a lab that worked on it last week. */
-export const coverageOf = (c: GameState, id: ProductId): number => Math.floor(c.facilities.reduce((a, f) => a + workOn(f, id, c.tick + 1), 0) * K.research.coverPerLab);
+export const coverageOf = (c: GameState, id: ProductId): number => Math.floor(c.facilities.reduce((a, f) => a + workOn(f, id, c.tick + 1), 0) * K.research.coverPerLab * (1 + execEffect(c, 'CTO', 'labCoverage')));
 
 // --- a week ----------------------------------------------------------------------------------------
 /** An offer for the length of a week, with what it still covers in cents. `labs`: each lab's part of the work behind it. */
@@ -42,7 +43,7 @@ export function openLicences(running: readonly GameState[], tick: number): Map<P
       if (cover <= 0) {
         delete p.royalty;
         const lab = c.facilities.find((f) => f.researching === id) ?? c.facilities.find((f) => isLab(f.recipe));
-        c.exceptions.push({ level: 'warn', role: 'COO', product: id, ...(lab && { facilityId: lab.id }), text: `Our license on ${RECIPES[id].name} ended`, note: 'No lab of ours worked on it last week, so nothing stood behind the offer. Once a lab works on it again, set a royalty to offer it anew.' });
+        c.exceptions.push({ level: 'warn', role: 'CTO', product: id, ...(lab && { facilityId: lab.id }), text: `Our license on ${RECIPES[id].name} ended`, note: 'No lab of ours worked on it last week, so nothing stood behind the offer. Once a lab works on it again, set a royalty to offer it anew.' });
         continue;
       }
       ((c.royalties ??= {})[id] ??= { units: 0, income: 0 }).week = { tick, cover, used: 0, units: 0, income: 0 };

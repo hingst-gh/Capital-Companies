@@ -33,6 +33,8 @@ export interface Bond {
   /** Face by holder; sums to `face`. */
   held: { pool: number; /** All founders together: each one's part is in their own portfolio. */ personal: number; /** Players' companies, by key. Absent when none hold it. */ companies?: Record<string, number>; /** The government, for founders who are away. Absent when it holds none. */ gov?: number };
   poolCost: number; pressure: number;
+  /** What investors took off the yearly interest they asked for when it was sold, in basis points (`bondRelief`). It is priced with that from then on. */
+  reliefBp?: number;
   /** The issuer's rating and the price per cent of face, before trading, as of the last week. */
   grade?: Grade; mark?: number;
 }

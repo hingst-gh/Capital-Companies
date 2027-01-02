@@ -87,7 +87,7 @@ const rules = () => ({
   credit: { baseRate: K.baseRate, defaultOverdraftShare: F.defaultOverdraftShare, defaultWeeks: F.defaultWeeks, cureWeeks: F.cureWeeks, windUpWeeks: F.windUpWeeks, autoCreditStart: K.autoCreditStart, autoCreditWarn: K.autoCreditWarn },
   bonds: { lot: F.bondLot, min: F.bondMin, termWeeks: [...F.bondTerms], fee: F.bondFee },
   /** `unit` is how many of the numbers in views and orders make one share. */
-  shares: { unit: SHARE, ownershipCap: F.aiOwnershipCap, buyPerWeek: F.buyPerTick, controlPremium: F.controlPremium, tenderMaxPremium: F.tenderMaxPremium },
+  shares: { unit: SHARE, ownershipCap: F.aiOwnershipCap, buyPerWeek: F.buyPerTick, tenderMaxPremium: F.tenderMaxPremium },
   founder: { resetLoadShare: K.resetGateRatio },
 });
 

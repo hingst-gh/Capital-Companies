@@ -186,6 +186,22 @@ describe('notes', () => {
   });
 });
 
+describe('a day ahead', () => {
+  const soon = (s: GameState) => s.exceptions.filter((e) => e.text.startsWith('Will run out within'));
+  it('warns before a target that is too low runs out, and not where the targets are what is suggested', () => {
+    const s = E.cloneWorld(played), row = E.stockView(s).rows.find((r) => r.user === 'F18' && r.good === SUPPLY[1])!;
+    expect(soon(weeks(E.cloneWorld(s), 6, copyShown))).toEqual([]);
+    // A little over one week's use: it is bought again only once it is below the minimum, so the second or third week falls short.
+    ok(E.setStockTarget(s, row.user, row.good, { min: Math.floor(row.forecast[0] * 0.3), max: Math.floor(row.forecast[0] * 1.5) }));
+    let warned = 0, out = 0;
+    for (let w = 1; w <= 8 && !out; w++) { weeks(s, 1); if (!warned && soon(s).length) warned = w; if (s.stockLog![E.stockKey(...SUPPLY)].out.at(-1)) out = w; }
+    expect(warned).toBeGreaterThan(0);
+    if (out) expect(warned).toBeLessThan(out);
+    ok(E.setStockAuto(s, true)); weeks(s, 1);
+    expect(soon(s)).toEqual([]);
+  });
+});
+
 describe('everyone else, and old saves', () => {
   it('computer-run companies and bots keep the rule from before and have no targets', () => {
     const { state: s } = E.runBot('cafés', E.strategies.horizontal('F18'), 60, { seed: 5 });

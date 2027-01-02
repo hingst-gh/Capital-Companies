@@ -179,8 +179,8 @@ export function shareStrip(p: Figures<'shareOrder'> | null, c: Board['shares'][n
 }
 /** `f` is the player's own company, which would do the taking over. */
 export function shareLines(p: Figures<'shareOrder'> | null, side: Side, own: { name: string; funding: Funding }): Item[] {
-  const t = p?.takeover ?? null, name = briefName(own.name), buy = side === 'buy', premium = rules()?.shares.controlPremium;
-  const above = premium === undefined ? 'above the market value' : `${pct(premium, 0)} above the market value`, past = `Past 50% ${name} takes it over. ${!t ? `Its founder is paid in cash, ${above}`
+  const t = p?.takeover ?? null, name = briefName(own.name), buy = side === 'buy';
+  const above = t ? `${pct(t.premiumRate)} above the market value` : 'with a premium on the market value', past = `Past 50% ${name} takes it over. ${!t ? `Its founder is paid in cash, ${above}`
     : t.path === 'cash' ? `${name} is private, so every other shareholder is paid in cash, ${above}. It stays private` : `Its founder is paid in cash, ${above}, and all other shares become shares of ${name}`}.`;
   return list(
     row(buy ? 'You pay, from your own cash' : 'You get', of(p, (x) => x.cash, (c) => (c < 100_00 ? price(c) : usd(c))), { kind: 'b' }),
@@ -209,7 +209,7 @@ function warningLines(w: NonNullable<Figures<'shareOrder'>['warning']>, name: st
 function takeoverLines(t: NonNullable<Figures<'shareOrder'>['takeover']>, name: string, f: Funding): Item[] {
   return list(
     row('Its shares count for, each', price(t.price)), ...(t.path === 'cash' ? [row(`${name} pays all other holders, in cash`, usd(t.bill), { kind: 'b' }), row('to its founder', usd(t.toFounder), { kind: 's' }), row('to everyone else', usd(t.toOthers), { kind: 's' })]
-      : [row(`${name} pays its founder, in cash`, usd(t.bill), { kind: 'b' })]), row('of that, the premium for giving up the company', usd(t.premium), { kind: 's' }),
+      : [row(`${name} pays its founder, in cash`, usd(t.bill), { kind: 'b' })]), row(`of that, the ${pct(t.premiumRate)} premium for giving up the company`, usd(t.premium), { kind: 's' }),
     row('from its cash', usd(t.fromCash), { kind: 's' }), row('from its credit line', usd(t.fromCredit), { kind: 's', tone: tone(t.fromCredit > 0, 'amber') }),
     t.loan > 0 ? row(`${years(t.loanWeeks).replace(/ years$/, '')}-year loan at ${pct(t.loanRate)}`, `${usd(t.loan)} · ${usd(t.loanWeekly)} a week`, { kind: 's', tone: 'amber' }) : row('with a loan', 'none needed', { kind: 's' }),
     ...(t.path === 'shares' ? [row(`All other shares become shares of ${name}, at`, price(t.buyerPrice)), row('new shares for you', shares(t.newForYou), { kind: 's' }), row('new shares for the other holders', shares(t.newForOthers), { kind: 's' })]
@@ -217,6 +217,7 @@ function takeoverLines(t: NonNullable<Figures<'shareOrder'>['takeover']>, name: 
     t.entryTax > 0 && row('Entry tax, from your own cash', usd(t.entryTax), { tone: 'amber' }), t.entryTax > 0 && row('on what you paid for your shares in all', usd(t.counted), { kind: 's' }),
     row(`All it costs: this order${t.entryTax > 0 ? ', the entry tax' : ''} and what ${name} pays`, usd(t.total), { kind: 'b' }),
     row(`Your part of ${name}`, pct(t.ownPartAfter), { from: pct(t.ownPartBefore), tone: t.ownPartAfter < t.ownPartBefore ? 'amber' : 'good' }),
+    ...((t.severance ?? 0) > 0 ? [row('Severance of its executives, out of its own cash', usd(t.severance), { tone: 'amber' }), t.cashLeft !== null && row('leaves of the cash in its last published books', usd(t.cashLeft), { from: usd(t.cashInBooks), kind: 's' })] : []),
     row(`Buildings and cash ${name} gets`, GAP), row('and takes on debts and taxes of', GAP, { kind: 's' }), row('All its debt', GAP, { from: usd(f.allDebt) }), row('Complexity load', GAP, { from: pct(t.loadBefore) }), row('Credit rating', GAP, { from: t.gradeBefore }),
     you('What the other company owns and owes is not told before it is yours. A load above 100% slows your people down, so you may have to sell buildings.'),
   );
@@ -302,6 +303,7 @@ export function closingLines(v: Closing, company: string, give: number, heldAt: 
       : { note: 'No bonus today.', text: `${ready ? 'Your skills have not grown in this run.' : `The company has held ${pct(heldAt, 0)} of its cap for ${v.weeksAtCap} of ${v.weeksNeeded} weeks, ${v.weeksShort} short.`}${v.given > 0 ? ` The ${usd(v.given)} you chose to give up would buy nothing.` : ''}` },
     { head: 'Sold' }, row('Buildings and land, at market', usd(v.assets)), row(`Stock, at ${pct(v.stockAt, 0)} of cost`, usd(v.stock)), v.heldBonds > 0 && row('Bonds of other companies, to investors', usd(v.heldBonds)), row('Cash in the company', usd(v.cash)),
     { head: 'Paid first' }, minus('Credit line', v.owed.creditLine), v.owed.takeoverLoan > 0 && minus('Takeover loan', v.owed.takeoverLoan), (v.owed.absenceLoan ?? 0) > 0 && minus('Government absence loan', v.owed.absenceLoan), minus(v.owed.bondCount ? many(v.owed.bondCount, 'bond') : 'Bonds', v.owed.bonds), minus('Taxes and bond interest owed', v.owed.taxesAndInterest),
+    v.severance > 0 && minus('Severance of your executives', v.severance),
     v.shortfall > 0 && row('Lenders lose, not you', usd(v.shortfall), { tone: 'amber' }), minus(`Outside holders, ${pct(1 - v.part)} of what is left`, v.outside),
     { head: 'Yours' }, row(`Your part, ${pct(v.part)}`, usd(v.founderPart)), v.grantBack > 0 && minus('Restart grant goes back', v.grantBack), minus(`Given up for a bonus, ${give}%`, v.given), minus('Exit tax', v.tax),
     row('on the cash you would hold, your own included', usd(v.taxed), { kind: 's' }), row(v.taxedBefore > v.allowance ? 'free, as it was taxed at an earlier exit, up to' : 'free of tax, up to', usd(v.taxFree), { kind: 's' }), row('You take home', usd(v.payout), { kind: 'b', tone: v.payout < 0 ? 'bad' : 'good' }),

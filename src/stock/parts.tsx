@@ -109,7 +109,7 @@ export function Suggested({ row: r, value, use }: { row: Row; value: Target; use
   );
 }
 export const WORDS = {
-  auto: 'Automatic stocking', does: 'sets every target to its suggestion each week · you can do the same by hand', closed: 'not open to this company · set the targets by hand',
+  auto: 'Automatic stocking', does: 'your CPO sets every target to its suggestion each week · you can do the same by hand', closed: 'not open to this company · set the targets by hand',
   on: 'Targets are set automatically each week, so they cannot be changed by hand while this is on.',
   hint: 'When stock falls below the first number, it is bought up to the second. A target never follows sales by itself. Tap a line to change it and to see what it risks.',
   by: 'Set automatically. To choose the numbers yourself, switch automatic stocking off.',

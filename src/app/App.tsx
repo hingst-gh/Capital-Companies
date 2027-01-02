@@ -27,6 +27,7 @@ import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quic
 import { Freight } from './Freight.tsx';
 import { Rivals } from './Rivals.tsx';
 import { StockTargets, toTargets } from './Targets.tsx';
+import { Team } from './Team.tsx';
 import { CLIMATE_NAME, CityLand, DISTRICT_NAME, EmptyLand, FacilityLand, LandBlock, payNow, salePrice } from './Land.tsx';
 import type { SitePick } from './Land.tsx';
 import { LAND, homeDistrict } from '../data/land.ts';
@@ -259,6 +260,9 @@ const IS_LINES: Line[] = [
   { label: 'SG&A and admin', get: (x) => -x.income.sga, costUp: true, sub: true },
   { label: 'Freight', get: (x) => -x.income.freight, costUp: true, sub: true, hideZero: true },
   { label: 'Land rent', get: (x) => -x.income.rent, costUp: true, sub: true, hideZero: true },
+  { label: 'Executive pay', get: (x) => -x.income.execPay, costUp: true, sub: true, hideZero: true },
+  { label: 'Recruiting fees', get: (x) => -x.income.hiring, costUp: true, sub: true, hideZero: true },
+  { label: 'Severance', get: (x) => -x.income.severance, costUp: true, sub: true, hideZero: true },
   { label: 'Depreciation', get: (x) => -x.income.depreciation, costUp: true, sub: true },
   { label: 'Property tax', get: (x) => -x.income.propertyTax, costUp: true, sub: true },
   { label: 'Operating profit (EBIT)', get: (x) => x.income.ebit, bold: true },
@@ -287,7 +291,7 @@ const CF_LINES: Line[] = [
 ];
 const BRIEF_LINES: Line[] = [
   IS_LINES[0], { ...IS_LINES[1], label: 'COGS' }, IS_LINES[2],
-  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.rent + x.income.depreciation + x.income.propertyTax), costUp: true },
+  { label: 'Operating costs', get: (x) => -(x.income.wages + x.income.maintenance + x.income.sga + x.income.freight + x.income.rent + x.income.execPay + x.income.hiring + x.income.severance + x.income.depreciation + x.income.propertyTax), costUp: true },
   { label: 'Operating profit', get: (x) => x.income.ebit, bold: true },
   { label: 'Interest and other', get: (x) => -(x.income.interest + x.income.disposal), costUp: true, hideZero: true },
   { label: 'Income tax', get: (x) => -x.income.incomeTax, costUp: true },
@@ -366,7 +370,7 @@ function siteTag(s: GameState, f: Facility): { text: string; tone: string } | nu
   return null;
 }
 function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes whenever the game does. */ rev: number; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; act: Act; openSite: (id: number) => void }) {
-  const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK'];
+  const tabs = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK', 'TEAM'];
   // Empty land the player chose to build on, handed to the build sheet.
   const [onPlot, setOnPlot] = useState<Plot | null>(null);
   const [sourcing, setSourcing] = useState(false), [pricing, setPricing] = useState<ProductId | null>(null);
@@ -421,6 +425,7 @@ function Ops({ s, rev, ui, setUi, act, openSite }: { s: GameState; /** Changes w
         {cur === 'BUILD' && <Build key={onPlot?.id ?? 'any'} s={s} act={act} ui={ui} setUi={setUi} start={onPlot} done={() => { setOnPlot(null); setUi({ ops: 'SITES' }); }} />}
         {cur === 'PRICES' && <Prices s={s} act={act} />}
         {cur === 'STOCK' && <Stock s={s} act={act} />}
+        {cur === 'TEAM' && <Team s={s} act={act} />}
       </div>}
       {sourcing && cur === 'SITES' && <SourceWindow s={s} act={act} rev={rev} setPrice={setPricing} onClose={() => (pricing ? setPricing(null) : setSourcing(false))} />}
       {pricing && <Sheet title={`${RECIPES[pricing].name} · selling`} onClose={() => setPricing(null)}><div className="rows"><AskStepper s={s} id={pricing} act={act} /></div><div className="lbl" style={{ paddingTop: 8 }}>The price publishes next week.</div></Sheet>}
@@ -949,7 +954,7 @@ function Stock({ s, act }: { s: GameState; act: Act }) {
       {ids.length === 0 && <div className="pad sub">{s.facilities.length ? 'Empty.' : 'Stock appears here once a building is open.'}</div>}
       <ListedMachines s={s} ask={setListed} />
       {listed && <ListedWindow s={s} act={act} ask={listed} onClose={() => setListed(null)} />}
-      <Sec title="Buying" right="how much, at what price and Q" />
+      <Sec title="Buying" right="CPO · how much, at what price and Q" />
       {buyers.map((id) => <BuyRules key={id} s={s} id={id} act={act} />)}
       {buyers.length > 0 ? <p className="sub pad">Tap an input to see who is offering it and set the most you will pay and the lowest Q you will take.</p> : <div className="pad sub">Nothing is bought until there is a building that needs it.</div>}
     </>
@@ -1132,10 +1137,10 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : fresh && fresh.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{fresh.quality.toFixed(0)} for about ${k(fresh.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
                   : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}</div>}
-              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
+              {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">your COO trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}
-              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
+              {all >= 0.01 && <div className="kv pad muted" style={{ fontSize: 11 }}><span>Wear at full use</span><span>{(E.weeklyWear(f, 1) * E.machineWearOf(s) * K.marketQuality).toFixed(2)} quality points a week before upkeep, faster as they run down</span></div>}
                   </div>
                   <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={shut} onClick={() => setSelling('machine')}>SELL MACHINES</button>
                   </>}
@@ -1184,12 +1189,12 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
             <button className="step" aria-label="Less SaaS" disabled={(f.saasPct ?? 0) <= 0} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) - 10))}>−</button><span className="v">{f.saasPct ?? 0}%</span>
             <button className="step" aria-label="More SaaS" disabled={(f.saasPct ?? 0) >= K.saasMaxTopUp * 100} onClick={() => act(E.setSaas(s, f.id, (f.saasPct ?? 0) + 10))}>+</button></div>
         )}
-        <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">wage {pct(K.stanceWage[f.stance])} · {lab ? 'higher pay adds no research' : 'lifts quality'}</span></span>
+        <div className="ctl"><span><span className="t1">Pay stance</span><span className="t2">CHRO · wage {pct(K.stanceWage[f.stance])} · {lab ? 'higher pay adds no research' : 'lifts quality'}</span></span>
           <button className="step" aria-label="Lower pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.max(0, si - 1)] }))}>−</button><span className="v">{f.stance}</span>
           <button className="step" aria-label="Higher pay" disabled={shut} onClick={() => act(E.configure(s, f.id, { stance: stances[Math.min(2, si + 1)] }))}>+</button></div>
         <MakerResearch s={s} id={f.recipe} pct={pct} />
         {E.usesMachines(f.recipe) && <>
-        <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
+        <div className="ctl"><span><span className="t1">Upkeep</span><span className="t2">COO · parts undo up to {pct(f.maintFloor * K.machineUpkeepMaxUndo)} of each week's wear · it slows wear and never stops it</span></span>
           <button className="step" aria-label="Lower upkeep" disabled={f.maintFloor <= 0} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 - 1) / 20 }))}>−</button><span className="v">{pct(f.maintFloor)}</span>
           <button className="step" aria-label="Raise upkeep" disabled={f.maintFloor >= 1} onClick={() => act(E.configure(s, f.id, { maintFloor: Math.round(f.maintFloor * 20 + 1) / 20 }))}>+</button></div>
         </>}
@@ -1525,7 +1530,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
       <>
         <div className="kv pad" style={{ fontSize: 11.5 }}><span>Crop in the ground</span><span>{crop.qty > 0 ? `${Math.round(crop.qty / 1000).toLocaleString()} ${def.unitLabel} · harvest in ${E.weeksToHarvest(f)} wk` : f.resting ? 'fields resting for the winter' : 'nothing sown yet'}</span></div>
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grows {ag.growthCycleTicks} weeks, then the whole harvest comes in at once</span><span>cost so far {usd(crop.cost)}</span></div>
-        <div className="ctl"><span><span className="t1">Hold soil at</span><span className="t2">soil now {pct(soil)}, found at {pct(f.site)} · a year of full work wears it {pct(E.soilWearPerWeek(f.recipe, f.site) * K.ticksPerYear, 1)}, so neglected land is worn out in about {K.soilLifeYears} years · it is {pct((E.qualityWeightsOf(f.recipe).fertility ?? 0) * (1 - E.researchShare(s, f.recipe)))} of crop quality{E.soilYield(f) < 0.999 ? <span className="bad"> · the soil is worn out and grows {pct(1 - E.soilYield(f))} less crop</span> : ''} · holding it steady takes about {usd(hold)} a week of {RECIPES[E.CHEMICALS].name}</span></span>
+        <div className="ctl"><span><span className="t1">Hold soil at</span><span className="t2">soil now {pct(soil)}, found at {pct(f.site)} · a year of full work wears it {pct(E.soilWearPerWeek(f.recipe, f.site) * E.soilWearOf(s) * K.ticksPerYear, 1)}, so neglected land is worn out in about {K.soilLifeYears} years · it is {pct((E.qualityWeightsOf(f.recipe).fertility ?? 0) * (1 - E.researchShare(s, f.recipe)))} of crop quality{E.soilYield(f) < 0.999 ? <span className="bad"> · the soil is worn out and grows {pct(1 - E.soilYield(f))} less crop</span> : ''} · holding it steady takes about {usd(hold)} a week of {RECIPES[E.CHEMICALS].name}</span></span>
           <button className="step" aria-label="Hold soil lower" onClick={() => act(E.setSoilCare(s, f.id, { floor: Math.round(floor * 20 - 1) / 20 }))}>−</button><span className="v">{floor > 0 ? pct(floor) : 'off'}</span>
           <button className="step" aria-label="Hold soil higher" onClick={() => act(E.setSoilCare(s, f.id, { floor: floor > 0 ? Math.round(floor * 20 + 1) / 20 : Math.round(soil * 20) / 20 }))}>+</button></div>
         {floor > 0 && (
@@ -1540,7 +1545,7 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
     );
   }
   if (E.isExtraction(f.recipe) && f.reserve !== undefined) {
-    const left = E.reserveLeft(f), weeks = E.reserveWeeks(f), cost = E.prospectCost(f);
+    const left = E.reserveLeft(f), weeks = E.reserveWeeks(f), cost = E.prospectCost(f, s);
     const life = Number.isFinite(weeks) ? (weeks >= K.ticksPerYear ? `about ${(weeks / K.ticksPerYear).toFixed(1)} years at the normal take` : `about ${Math.round(weeks)} weeks at the normal take`) : 'holds at the normal take';
     if (E.isRenewable(f.recipe))
       return <div className="kv pad" style={{ fontSize: 11.5 }}><span>Living stock</span><span className={left < 0.5 ? 'bad' : ''}>{pct(left)} of full · grows back a normal week's take each week · a bigger crew runs it down</span></div>;
@@ -1550,8 +1555,8 @@ function LandControls({ s, f, act }: { s: GameState; f: Facility; act: (r: strin
         <div className="kv pad muted" style={{ fontSize: 11 }}><span>Grade now {pct(E.depositGrade(f))}, found at {pct(f.site)}</span><span>output slows below {pct(K.reserveTailShare)} left</span></div>
         <div className="ctl"><span><span className="t1">New deposit</span><span className="t2">{f.prospect ? `search under way · ${f.prospect.ticksLeft} wk left · the mine works the old deposit meanwhile` : `a search takes ${K.prospectTicks} weeks and replaces this deposit with what it finds: grade and size are a roll`}</span>{!f.prospect && <span className="cost">+ costs ${k(cost)}</span>}</span>
           <span /><span className="v">{f.prospect ? `${f.prospect.ticksLeft} wk` : 'search'}</span>
-          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
-        <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
+          <button className="step" aria-label="Prospect a new deposit" disabled={!!f.prospect || f.buildTicksLeft > 0 || !!f.retool} onClick={() => spend({ title: 'Search for a new deposit', label: 'SEARCH', cost: () => E.prospectCost(f, s), run: (credit) => E.prospect(s, f.id, undefined, { credit }) })}>+</button></div>
+        <div className="ctl"><span><span className="t1">Search by itself</span><span className="t2">your COO orders the search when {pct(K.autoProspectAt)} of the deposit is left, if the cash is there</span></span><span /><span className="v">{f.autoProspect ? 'on' : 'off'}</span>
           <button className="step" aria-label="Toggle automatic prospecting" onClick={() => act(E.prospect(s, f.id, !f.autoProspect))}>{f.autoProspect ? '−' : '+'}</button></div>
       </>
     );

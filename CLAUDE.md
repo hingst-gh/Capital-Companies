@@ -31,13 +31,13 @@ There are two apps over one engine: an offline **sandbox** for development and p
 TypeScript throughout, with Vite, React, Tailwind CSS and Vitest. The server uses Hono and PostgreSQL (PGlite in tests).
 
 - `/src/engine`: Pure TypeScript deterministic simulation engine (zero React/DOM imports, no clock and no network). Must be executable headlessly via CLI and Vitest.
-- `/src/data`: Declarative configuration (`constants.ts`, `finance.ts`, `recipes.ts`, `shells.ts`, `cities.ts`, `land.ts`, `labor.ts`, `households.ts`, `government.ts`, `retail.ts`, `transport.ts`, `features.ts`). Keep all tuning numbers and base prices centralized here.
+- `/src/data`: Declarative configuration (`constants.ts`, `finance.ts`, `recipes.ts`, `shells.ts`, `cities.ts`, `land.ts`, `labor.ts`, `households.ts`, `government.ts`, `retail.ts`, `transport.ts`, `features.ts`, `executives.ts`). Keep all tuning numbers and base prices centralized here.
 - `/src/app`: The offline sandbox (React, mobile-first), with the playtest clock.
 - `/src/live`: The live app. It must not bundle the engine or `/src/data`: it shows what the server sends, and estimates and previews are server calls.
 - `/src/server`: HTTP API, order queue, tick job, per-player views and operator tools.
 - `/src/db`: PostgreSQL schema, numbered migrations and transactional storage with a lock per world for the tick.
 - `/src/shared`: Types the server and the live app both use.
-- `/src/help`, `/src/stock`, `/src/switching`, `/src/research`: Help pages and the guided tour, and screen parts that both apps draw.
+- `/src/help`, `/src/stock`, `/src/switching`, `/src/research`, `/src/team`: Help pages and the guided tour, and screen parts that both apps draw.
 - `/src/ops`: The weekly record and health report for running the live game.
 - `/tests`: Vitest unit tests and multi-year (200+ tick) invariant simulation suites. `/scripts`: playtests, studies and generators.
 

@@ -10,7 +10,7 @@ import { tunedRecipes } from '../data/balance.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
-import { capacityOf, countOf, inputsOf, levelScale } from './company.ts';
+import { capacityOf, countOf, customPace, inputsOf, levelScale } from './company.ts';
 import { sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import type { GameState, StockTarget } from './state.ts';
 import { STOCK_TARGET } from './validate.ts';
@@ -112,8 +112,9 @@ export function weeklyRoom(s: GameState, user: ProductId, good: ProductId, tick 
 function openingForecast(s: GameState, user: ProductId, good: ProductId, week: number, tick = s.tick + 1): number {
   const room = weeklyRoom(s, user, good, tick);
   if (isShelfGood(user, good)) return (room / merchOf(user).length) * K.merchFloor;
+  const { growth, start } = customPace(s);
   let share = 0;
-  for (let i = 0; i < week; i++) share = Math.min(1, share * K.customGrowth + K.customStart);
+  for (let i = 0; i < week; i++) share = Math.min(1, share * growth + start);
   return room * share;
 }
 /** What a building type without any sales yet stocks up to: what it is expected to sell in its first `K.stockStartWeeks` weeks together. */

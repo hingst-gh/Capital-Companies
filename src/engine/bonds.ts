@@ -12,6 +12,7 @@ import type { Grade } from '../data/finance.ts';
 import { governmentPaidOnBond } from './absence.ts';
 import type { Bond, BondOffer, CapitalBook, Portfolio } from './capital.ts';
 import { blockCost, clearance, countOf, creditAssets, creditLimit, debtRoom, stockClearance } from './company.ts';
+import { bondRelief } from './executives.ts';
 import { computerRun, keyOf, marketGrade, taxOwedOf, weeklyCosts, weeksOnBooks } from './credit.ts';
 import { equity, post } from './ledger.ts';
 import { unbookedTax } from './periods.ts';
@@ -79,7 +80,7 @@ export function fairPrice(s: GameState, b: Bond): number {
   const c = companyOf(s, b.issuer);
   if (!c) return 0;
   const grade = marketGrade(c), left = Math.max(0, b.matures - s.tick);
-  return grade === D ? recoveryShare(c) : priceAt(b.couponBp, left, requiredBp(grade, left));
+  return grade === D ? recoveryShare(c) : priceAt(b.couponBp, left, requiredBp(grade, left) - (b.reliefBp ?? 0));
 }
 export const midPrice = (s: GameState, b: Bond): number => fairPrice(s, b) * (1 + b.pressure);
 
@@ -196,8 +197,8 @@ export interface BondQuote {
   note: string | null;
   error: string | null;
 }
-/** The lowest coupon investors accept for a new issue. */
-export const floorBpOf = (s: GameState, termTicks: number): number => Math.ceil(requiredBp(gradeOf(s), termTicks) - 1e-9);
+/** The lowest coupon investors accept for a new issue. A finance chief they trust lowers it, and the bond keeps that for as long as it runs (`Bond.reliefBp`). */
+export const floorBpOf = (s: GameState, termTicks: number): number => Math.ceil(requiredBp(gradeOf(s), termTicks) - bondRelief(s, gradeOf(s)) - 1e-9);
 export const poolAssets = (book: CapitalBook): number => book.pool.cash + book.bonds.reduce((a, b) => a + b.poolCost, 0);
 export const feeOn = (face: number): number => Math.round(face * F.bondFee);
 
@@ -263,6 +264,8 @@ export function fillBond(issuer: GameState, o: BondOffer, face: number, byPool: 
     id: book.nextBondId++, issuer: keyOf(issuer), face, couponBp: o.couponBp, issued: tick, matures: tick + o.termTicks,
     gradeAtIssue: gradeOf(issuer), accrued: 0, overdue: 0, held: { pool: byPool, personal: 0 }, poolCost: byPool, pressure: 0, grade: gradeOf(issuer), mark: 1,
   };
+  const relief = bondRelief(issuer, gradeOf(issuer));
+  if (relief > 0) b.reliefBp = relief;
   bonds.push(b);
   return b;
 }

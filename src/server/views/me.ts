@@ -67,7 +67,7 @@ function quoteFor(c: GameState, f: Facility, used: boolean): { cost: number; qua
 function soilCare(c: GameState, f: Facility) {
   const grown = E.soilYield(f), whole = { ...f, resting: false, paused: false };
   return {
-    wearYear: shown(E.soilWearPerWeek(f.recipe, f.site) * K.ticksPerYear, 3), yieldLost: grown < 0.999 ? shown(1 - grown, 2) : 0,
+    wearYear: shown(E.soilWearPerWeek(f.recipe, f.site) * E.soilWearOf(c) * K.ticksPerYear, 3), yieldLost: grown < 0.999 ? shown(1 - grown, 2) : 0,
     holdCost: num(Math.round(E.soilUpkeepShare(f.recipe) * (f.site / K.typicalSoil) * (E.capacityOf(whole, c.tick + 1) / 1000) * E.priceOf(c, f.recipe))),
   };
 }
@@ -89,7 +89,7 @@ function machinesView(c: GameState, f: Facility) {
     hours: num(E.machineHoursCap(f)), quality: num(f.machineQ ?? K.marketQuality), replaceBelow: num(E.replaceBelowOf(f)), unitsEach: num(E.unitsPerMachine(f.recipe, f.level)), resale: num(E.machineResaleValue(c, f)),
     ratedHours: any ? shown(E.machineHoursFactor(f), 2) : null,
     /** Quality points lost in a week at full use before upkeep, and the part of each week's wear that the upkeep set undoes. */
-    wear: any ? shown(E.weeklyWear(f, 1) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
+    wear: any ? shown(E.weeklyWear(f, 1) * E.machineWearOf(c) * K.marketQuality, 2) : null, wearUndone: shown(f.maintFloor * K.machineUpkeepMaxUndo, 2),
     groups: (f.machines ?? []).map((m) => ({ ...pick(m, 'n', 'q'), ratedHours: rated(m.q), tradeIn: num(E.tradeInValue(c, f, m.q)), /** What one would be offered at on the market. */ ask: num(E.machineAsk(c, f, m.q)) })),
     quote: quote && pick(quote, 'cost', 'quality'), /** The same among new ones only: a worn machine is never replaced by a used one. */ quoteNew: fresh && pick(fresh, 'cost', 'quality'), offers: offersFor(c, oem, f.city ?? 0, E.machineLimits(f), f).map((o) => ({ ...o, ratedHours: o.quality === null ? null : rated(o.quality) })),
   };
@@ -116,7 +116,7 @@ function costsView(c: GameState, f: Facility) {
   return {
     upgrade: num(E.upgradeCost(c, f) + E.upgradeLandCost(c, f)), automate: E.automationOf(f) < K.automationMaxLevel ? num(E.automationCost(f.recipe, f.level)) : null,
     features: Object.fromEntries(FEATURE_IDS.filter((id) => E.featureFits(f.recipe, id) && !has.has(id)).map((id) => [id, num(E.featureCost(c, f, id))])),
-    search: E.isExtraction(f.recipe) && !E.isRenewable(f.recipe) ? num(E.prospectCost(f)) : null,
+    search: E.isExtraction(f.recipe) && !E.isRenewable(f.recipe) ? num(E.prospectCost(f, c)) : null,
     sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
   };
 }
@@ -297,6 +297,19 @@ function stockView(c: GameState) {
   };
 }
 
+// --- executives ---------------------------------------------------------------------------------
+/** The six seats. Nobody else is told a level. `effects`: this week, from the next one with the level it has now, with one level more, and with one less. */
+function execsView(c: GameState) {
+  const v = E.execView(c), part = (n: number): number => shown(n, 4);
+  return {
+    pay: num(v.pay),
+    seats: v.seats.map((r) => ({
+      ...pick(r, 'role', 'title', 'level', 'pay', 'nextPay', 'lessPay', 'fee', 'severance', 'wait'), lift: r.lift && { span: r.lift.span, now: part(r.lift.now), next: part(r.lift.next), less: part(r.lift.less) },
+      effects: r.effects.map((x) => ({ id: x.id, now: part(x.now), soon: part(x.soon), next: part(x.next), less: part(x.less) })),
+    })),
+  };
+}
+
 // --- land and freight -----------------------------------------------------------------------
 /** Offers on the public list as the one who asks sees them: whether it is their own, which nobody else is told, and for the others the tax a week until something is built there. */
 function offersView(published: GameState) {
@@ -383,7 +396,7 @@ function investingView(c: GameState) {
 function skillsView(c: GameState) {
   const v = E.skillsView(c);
   return {
-    ...pick(v, 'load', 'cap', 'ratio', 'learning', 'fullAt', 'weeksHeld', 'weeksNeeded', 'heldAt', 'bonusNow', 'startLevel'), adminRate: num(E.complexity(c).adminRate),
+    ...pick(v, 'load', 'cap', 'ownCap', 'ratio', 'learning', 'fullAt', 'weeksHeld', 'weeksNeeded', 'heldAt', 'bonusNow', 'startLevel'), adminRate: num(E.complexity(c).adminRate),
     spans: v.spans.map((x) => ({ ...pick(x, 'id', 'name', 'level', 'growth', 'speed', 'load', 'loadShare'), rest: restView(x.rest) })), study: studyView(v.study),
     industries: v.industries.map((x) => {
       const w = E.courseView(c, x.domain);
@@ -446,7 +459,7 @@ export const reserveView = (v: E.GrantReserveView) => pick(v, 'now', 'fullIn', '
 export function closingView(c: GameState, give?: number, weights?: Partial<E.Spans>) {
   const v = E.resetView(c, give, weights);
   return {
-    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed', 'grant',
+    ...pick(v, 'assets', 'land', 'stock', 'cash', 'debts', 'shortfall', 'severance', 'proceeds', 'given', 'tax', 'payout', 'growth', 'eligible', 'weeksAtCap', 'points', 'heldBonds', 'bonds', 'bondsPaid', 'outside', 'founderPart', 'grantBack', 'securities', 'taxed', 'grant',
       'buildingsAt', 'stockAt', 'part', 'allowance', 'taxedBefore', 'taxFree', 'weeksNeeded', 'weeksShort', 'pointsWhenReady', 'giveLift', 'nextInjection', 'ownCashAfter', 'investments'),
     owed: pick(v.owed, 'creditLine', 'takeoverLoan', 'absenceLoan', 'bonds', 'bondCount', 'taxesAndInterest'), gained: spans(v.gained), gainedWhenReady: spans(v.gainedWhenReady),
     reserve: reserveView(v.reserve), entry: entryView(v.entry), rest: { workforce: restView(v.rest.workforce), footprint: restView(v.rest.footprint), vertical: restView(v.rest.vertical) },
@@ -518,6 +531,7 @@ function ownView(c: GameState, asPublished: GameState, published: GameState, rej
     products: productsView(c, months),
     buying: buyingView(c), research: researchView(c), licences: licencesView(c),
     stock: stockView(c),
+    execs: execsView(c),
     land: landView(c, asPublished),
     freight: freightView(c),
     funding: fundingView(c, !!published.frozen, next),

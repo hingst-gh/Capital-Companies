@@ -32,6 +32,7 @@ import { entryTax, takeEntryTax } from './progression.ts';
 import { companyById, humansOf, nameOf, worldOf } from './realm.ts';
 import type { World } from './realm.ts';
 import { resettleResearch, returnResearch } from './research.ts';
+import { execPayroll, wageBill } from './executives.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
 import { fairValue, fillOrder, perShare, reprice } from './shares.ts';
 import type { GameState } from './state.ts';
@@ -205,8 +206,8 @@ export function foundersPart(c: GameState, debts: number): { toDebts: number; en
 export function weeklyRunningCosts(c: GameState): number {
   const from = workedFrom(c, K.ticksPerMonth), weeks = Math.max(1, c.tick - from.tick);
   // Goods count as they are used and sold. What is bought comes in lumps: a store with a wide stock target buys nothing for weeks, and then weeks of it.
-  const spent = (['cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
-  const payroll = c.facilities.reduce((a, f) => a + weeklyWages(f), 0) + terminalsOf(c).reduce((a, t) => a + terminalWages(t), 0);
+  const spent = (['cogs', 'wages', 'maintenance', 'sga', 'freight', 'rent', 'propertyTax', 'execPay'] as const).reduce((a, x) => a + c.ledger[x] - (from.ledger[x] ?? 0), 0);
+  const wages = wageBill(c), payroll = wages + execPayroll(c, wages);
   return Math.max(0, payroll, Math.ceil(spent / weeks));
 }
 /**

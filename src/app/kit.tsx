@@ -68,7 +68,7 @@ export const niceStep = (most: number): number => Math.max(1, 10 ** (Math.floor(
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : text + '.');
 
 // --- small pieces ----------------------------------------------------------------------------------------------
-const ROLE_COLOR: Record<ExecRole, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)' };
+const ROLE_COLOR: Record<ExecRole, string> = { CFO: 'var(--cfo)', CPO: 'var(--cpo)', COO: 'var(--coo)', CMO: 'var(--cmo)', CHRO: 'var(--chro)', CTO: 'var(--cto)' };
 export function Badge({ role }: { role: ExecRole }) {
   return (
     <span className="badge" style={{ color: ROLE_COLOR[role] ?? 'var(--coo)' }}>

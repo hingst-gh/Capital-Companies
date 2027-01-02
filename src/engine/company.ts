@@ -16,6 +16,7 @@ import type { Facility, GameState, Tenure, UsedMachines } from './state.ts';
 import type { DistrictId } from '../data/cities.ts';
 import { homeDistrict, landRef, landUnits, misfitFactor, suitedDistricts } from '../data/land.ts';
 import { blockRent, climateYield, defaultTenure, districtOf, landValue, quoteLand, saleProceeds, trafficIn } from './districts.ts';
+import { spanLifts } from './executives.ts';
 import { terminalStaff, terminalWages, terminalsOf } from './routes.ts';
 import type { Terminal } from './routes.ts';
 import { madeByComputers, makerPremium, priceIn, priceOf, qualityMult, soldAgainstImports } from './market.ts';
@@ -409,6 +410,8 @@ export function adminRateAt(ratio: number): number {
 export interface Complexity {
   /** Load and cap in Complexity units. The cap is what this founder can run of a company shaped like this one. */
   total: number; cap: number; ratio: number; adminRate: number;
+  /** The same cap and ratio by the founder's own spans, without what the executives add. Learning and the reset go by these. */
+  ownCap: number; ownRatio: number;
   /** The load by the span that carries it, before the founder's skills are counted. */
   parts: Spans;
 }
@@ -424,7 +427,7 @@ export function furtherStepLoad(steps: number): number {
 }
 export function complexity(s: GameState, extra?: { recipe: ProductId; level: number; crew: number }, without?: Facility): Complexity {
   // Computer-run companies pay a flat admin rate; the Complexity ladder is the player's game.
-  if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
+  if (s.ai) return { total: 0, cap: K.cuCap, ratio: 0, ownCap: K.cuCap, ownRatio: 0, adminRate: K.aiAdminRate, parts: { workforce: 0, footprint: 0, vertical: 0 } };
   const built: { recipe: ProductId; level: number; crew: number; features?: number; count?: number }[] = (without ? s.facilities.filter((f) => f !== without) : s.facilities).map((f) => ({
     recipe: f.recipe, level: f.level, crew: headcount(f), count: countOf(f), features: (f.features ?? []).filter((x) => !x.leaving && x.id !== 'computerization').length,
   }));
@@ -460,11 +463,14 @@ export function complexity(s: GameState, extra?: { recipe: ProductId; level: num
   const parts: Spans = { workforce: sector * labor, footprint: sector * sites, vertical: sector * vertical };
   const total = parts.workforce + parts.footprint + parts.vertical;
   // Each span of the founder carries its own kind of load: a span at twice the starting level carries twice as much.
-  const g = spanFactors(s);
-  const felt = parts.workforce / g.workforce + parts.footprint / g.footprint + parts.vertical / g.vertical;
-  const ratio = felt / K.cuCap;
-  const cap = felt > 0 ? (K.cuCap * total) / felt : (K.cuCap * (g.workforce + g.footprint + g.vertical)) / 3;
-  return { total, cap, ratio, adminRate: adminRateAt(ratio), parts };
+  const against = (g: Spans): { ratio: number; cap: number } => {
+    const felt = parts.workforce / g.workforce + parts.footprint / g.footprint + parts.vertical / g.vertical;
+    return { ratio: felt / K.cuCap, cap: felt > 0 ? (K.cuCap * total) / felt : (K.cuCap * (g.workforce + g.footprint + g.vertical)) / 3 };
+  };
+  const g = spanFactors(s), lifts = spanLifts(s), own = against(g);
+  // An executive adds to the one span it looks after.
+  const { ratio, cap } = lifts ? against({ workforce: g.workforce * lifts.workforce, footprint: g.footprint * lifts.footprint, vertical: g.vertical * lifts.vertical }) : own;
+  return { total, cap, ratio, ownCap: own.cap, ownRatio: own.ratio, adminRate: adminRateAt(ratio), parts };
 }
 
 /**

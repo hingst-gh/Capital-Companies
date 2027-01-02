@@ -79,7 +79,7 @@ export function mergedPart(s: GameState, what: 'ebit' | 'costs' | 'interest'): n
 /** An ordinary week's costs over the last year, in cents. Never below 1. */
 export function weeklyCosts(s: GameState, t = working(s, F.scoreWeeks)): number {
   const i = t.income;
-  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
+  return Math.max(1, (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.execPay + i.interest) / Math.max(1, t.toTick - t.fromTick) + mergedPart(s, 'costs'));
 }
 /** What a computer-run company's buildings are planned to earn in a year before interest and tax: the return its prices aim at. */
 export function plannedEbit(c: GameState): number {

@@ -118,7 +118,7 @@ export function publishedWarning(s: GameState, target: GameState, deal: { cash: 
   // The rating those figures would earn, by the rules of `rerate`. What its buildings would fetch is not known: they count at what its books say.
   const ebit = yearEbit(s) + tick(i?.ebit ?? 0), cash = l.cash - deal.cash + at('cash'), assets = creditAssets(s) - deal.cash + at('cash') + at('inventory') + at('netPpe') + at('land'), base = borrowingBase(s) + K.ltvPpe * (at('netPpe') + at('land')) + K.ltvInventory * at('inventory');
   const interest = (t.income.interest * F.scoreWeeks) / ran + mergedPart(s, 'interest') + tick(i?.interest ?? 0) + (deal.credit + deal.loan) * deal.rate, taxes = taxOwedOf(s);
-  const costs = weeklyCosts(s) + (i ? (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.interest) / weeks : 0);
+  const costs = weeklyCosts(s) + (i ? (i.cogs + i.wages + i.maintenance + i.sga + i.freight + i.rent + i.execPay + i.interest) / weeks : 0);
   const { score } = scoreFrom({
     leverage: total <= 0 ? 0 : assets > 0 ? total / assets : Infinity, coverage: interest > 0 ? ebit / interest : null,
     liquidity: (cash + base - debts.revolver - taxes.accrued - taxes.bill - Math.max(0, at('taxesPayable')) - Math.max(0, at('taxesDuePriorYear'))) / costs, profit: ebit / Math.max(1, assets),

@@ -36,6 +36,7 @@ import type { Facility, GameState, LandHolding, ProductPolicy } from './state.ts
 import { working } from './statements.ts';
 import { addLot } from './lots.ts';
 import { takeOverResearch } from './research.ts';
+import { clearExecutives, controlPremiumFor, severanceOwed } from './executives.ts';
 import { addStockPlan, stockPlanOf } from './stock.ts';
 import { sellToDealer } from './usedMachines.ts';
 import { badNumber } from './validate.ts';
@@ -49,6 +50,10 @@ export interface TakeoverRecord {
   price: number; buyerPrice: number;
   /** Cash paid to the founder of the bought company. `premium` is the part of all the cash paid that is above the takeover price. */
   toFounder: number; premium: number;
+  /** The premium for control as a part of the price, where the finance chiefs of the two moved it from `F.controlPremium`. */
+  premiumRate?: number;
+  /** What the bought company's executives were paid as they left, out of its own cash, and the part its cash did not cover, which the buyer takes over as its overdraft. */
+  severance?: number; severanceOwed?: number;
   /** Cash paid to every other holder: where the buyer's company was private, and in deals from before shares were exchanged. Absent when shares were exchanged. */
   toOthers?: number;
   /** What everyone else's shares were worth, and the new shares of the buyer's company they got: the buyer's founder, the investors, other founders, and people outside the realm. */
@@ -79,13 +84,15 @@ export function takeoverPrice(s: GameState, key: string): number {
 export type TakeoverPath = 'shares' | 'cash';
 export const takeoverPath = (s: GameState, buyer: GameState): TakeoverPath => (listingOf(s, keyOf(buyer))!.public ? 'shares' : 'cash');
 /** Cash for `n` shares with the premium for control, and the premium in it. Every holder's part is worked out by itself, so equal holdings get equal money. */
-function withPremium(price: number, n: number): { cash: number; premium: number } {
-  const plain = Math.round((price * n) / SHARE), premium = Math.round(plain * F.controlPremium);
+function withPremium(price: number, n: number, rate: number): { cash: number; premium: number } {
+  const plain = Math.round((price * n) / SHARE), premium = Math.round(plain * rate);
   return { cash: plain + premium, premium };
 }
 /** What a takeover gives every holder. Changes nothing. */
 interface Terms {
   path: TakeoverPath;
+  /** The premium for control, as a part of the price. */
+  rate: number;
   price: number; buyerPrice: number;
   /** The new shares of the buyer's company for each kind of holder. All 0 when they are paid cash. */
   fresh: TakeoverRecord['newShares'];
@@ -100,11 +107,11 @@ function termsOfDeal(s: GameState, buyer: GameState, target: GameState, bought =
   const x = listingOf(s, keyOf(target))!, y = listingOf(s, keyOf(buyer))!, path = takeoverPath(s, buyer), { held } = x;
   // The buyer's founder's holding turns into founder's shares, every other founder's into shares of someone else's company.
   const own = buyer.ai ? 0 : sharesHeldBy(buyer, x.key) + bought, pool = held.pool - bought, others = held.others ?? 0, gov = held.gov ?? 0, price = takeoverPrice(s, x.key), buyerPrice = takeoverPrice(s, y.key);
-  const theirs = shareholders(s, x.key).filter((h) => h.c !== buyer), pays = { premium: 0 }, pay = (n: number): number => { const p = withPremium(price, n); pays.premium += p.premium; return p.cash; };
+  const theirs = shareholders(s, x.key).filter((h) => h.c !== buyer), rate = controlPremiumFor(buyer, target, F.controlPremium), pays = { premium: 0 }, pay = (n: number): number => { const p = withPremium(price, n, rate); pays.premium += p.premium; return p.cash; };
   if (path === 'cash') {
     const holders = theirs.map((h) => ({ c: h.c, fresh: 0, cash: pay(h.n) }));
     const cash = { founder: pay(held.founder), pool: pay(pool), personal: holders.reduce((a, h) => a + h.cash, 0), others: pay(others), gov: pay(gov) };
-    return { path, price, buyerPrice, fresh: { founder: 0, pool: 0, personal: 0, others: 0 }, holders, cash, premium: pays.premium, error: null };
+    return { path, rate, price, buyerPrice, fresh: { founder: 0, pool: 0, personal: 0, others: 0 }, holders, cash, premium: pays.premium, error: null };
   }
   // Rounded down to a thousandth of a share; the fraction is not issued. The tiny amount added keeps an exact result from landing just under itself.
   const give = (n: number) => (buyerPrice > 0 ? Math.floor((n * price) / buyerPrice + 1e-6) : 0);
@@ -114,7 +121,7 @@ function termsOfDeal(s: GameState, buyer: GameState, target: GameState, bought =
     : total > MAX_SHARES ? 'The buying company is worth too little to give its shares for all of the others'
     : holders.some((h) => sharesHeldBy(h.c, y.key) + h.fresh > F.controlShare * total) ? 'It would leave another holder with more than half of the buying company'
     : null;
-  return { path, price, buyerPrice, fresh, holders, cash: { founder: pay(held.founder), pool: 0, personal: 0, others: 0, gov: 0 }, premium: pays.premium, error };
+  return { path, rate, price, buyerPrice, fresh, holders, cash: { founder: pay(held.founder), pool: 0, personal: 0, others: 0, gov: 0 }, premium: pays.premium, error };
 }
 
 /**
@@ -230,8 +237,16 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   const book = s.capital!, key = keyOf(buyer), old = keyOf(target), x = listingOf(s, old)!, y = listingOf(s, key)!;
   const terms = termsOfDeal(s, buyer, target), l = buyer.ledger, t = target.ledger, { price, fresh } = terms, inCash = terms.path === 'cash';
   if (terms.error) throw new Error(terms.error);
+  // The bought company's executives leave with what they are owed: out of its cash, and what that does not cover comes along as its overdraft.
+  const severance = severanceOwed(target), covered = Math.min(severance, Math.max(0, t.cash));
+  if (severance) {
+    post(t, { severance, cash: -covered, overdraft: covered - severance }, target.cf, 'operating');
+    target.tax.ytdPretax -= severance;
+  }
   const gradeBefore = buyer.credit!.grade, last = working(target, F.scoreWeeks), weeks = Math.max(1, last.toTick - last.fromTick);
-  const year: MergedYear = { tick: s.tick, ebit: yearEbit(target, last), costs: weeklyCosts(target, last), interest: (last.income.interest * F.scoreWeeks) / weeks + mergedPart(target, 'interest') };
+  // Its executives are gone, so what they cost in that year is no part of what its new owner gets.
+  const { execPay, hiring, severance: paidOff } = last.income, gone = ((execPay + hiring + paidOff) * F.scoreWeeks) / weeks;
+  const year: MergedYear = { tick: s.tick, ebit: yearEbit(target, last) + gone, costs: weeklyCosts(target, last) - execPay / weeks, interest: (last.income.interest * F.scoreWeeks) / weeks + mergedPart(target, 'interest') };
   // 1. The bill, with a premium for control: for the founder's shares, and for a private buyer for everybody else's too. The buyer's founder's own come in at the
   // plain price, as do all but the founder's where new shares are given for them.
   const toFounder = terms.cash.founder, toOthers = terms.cash.pool + terms.cash.personal + terms.cash.others + terms.cash.gov, paid = toFounder + toOthers;
@@ -308,7 +323,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
       const p = portfolioOf(h.c);
       h.c.personal.cash += h.cash; p.sold += h.cash; p.gains += h.cash - p.shares[old].cost;
       delete p.shares[old];
-      h.c.exceptions.push({ level: 'info', role: 'CFO', amount: h.cash, text: `Your shares of ${nameOf(target)} were bought`, note: `${nameOf(buyer)} took the company over and paid every shareholder $${((price * (1 + F.controlPremium)) / 100).toFixed(2)} a share, ${Math.round(F.controlPremium * 100)}% above the market value. The money is in your own cash.` });
+      h.c.exceptions.push({ level: 'info', role: 'CFO', amount: h.cash, text: `Your shares of ${nameOf(target)} were bought`, note: `${nameOf(buyer)} took the company over and paid every shareholder $${((price * (1 + terms.rate)) / 100).toFixed(2)} a share, ${Math.round(terms.rate * 100)}% above the market value. The money is in your own cash.` });
     }
   } else {
     y.held.founder += fresh.founder; y.held.pool += fresh.pool; y.held.personal += fresh.personal;
@@ -372,6 +387,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   target.policy = {}; target.parByType = {}; target.buyLimits = {}; target.salesLog = {}; target.brand = {}; target.lastLocal = {}; delete target.laneFees; delete target.stockTargets; delete target.stockLog;
   target.tax = { ytdPretax: 0, ytdAccrued: 0, graceTicksLeft: 0 }; target.taxLoan = { ticksLeft: 0, rate: 0 };
   delete target.takeoverLoan; delete target.absenceLoan; delete target.absence; delete target.rests; delete target.goodwillWeekly; delete target.merged;
+  clearExecutives(target);
   takeOverResearch(buyer, target); // once the bought company has no goods left, as a bar that moves ages the stock of everybody once
   if (target.ai) {
     book.listings.splice(book.listings.indexOf(x), 1);
@@ -394,7 +410,7 @@ export function takeOver(any: GameState, buyer: GameState, target: GameState): T
   rerate(buyer, s.tick);
   reprice(buyer, y);
   const deal: TakeoverRecord = {
-    tick: s.tick, buyer: key, target: old, price, buyerPrice: terms.buyerPrice, toFounder, premium: terms.premium, ...(inCash ? { toOthers } : {}), exchanged, newShares: fresh, listed: false, cash, credit, loan, rate,
+    tick: s.tick, buyer: key, target: old, price, buyerPrice: terms.buyerPrice, toFounder, premium: terms.premium, ...(terms.rate === F.controlPremium ? {} : { premiumRate: terms.rate }), ...(severance ? { severance: covered, severanceOwed: severance - covered } : {}), ...(inCash ? { toOthers } : {}), exchanged, newShares: fresh, listed: false, cash, credit, loan, rate,
     weekly: Math.round(loan / F.acquisitionTicks) + Math.round((loan * rate) / K.ticksPerYear), assumed, cashGained, goodwill, gradeBefore, gradeAfter: buyer.credit!.grade,
   };
   (book.takeovers ??= []).push(deal);

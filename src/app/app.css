@@ -3,7 +3,7 @@
 /* "Terminal, revised" (B2) design tokens, dark scheme. */
 :root {
   --bg: #0e1318; --panel: #161d24; --line: #2a3642; --text: #e6edf3; --muted: #9aa7b4; --sub: #c3cdd8;
-  --amber: #f2b441; --good: #5cc8a1; --bad: #ff9b7a; --cfo: #6cb6ff; --cpo: #c9b1ff; --coo: #7fd6c2; --cmo: #f2a6c8;
+  --amber: #f2b441; --good: #5cc8a1; --bad: #ff9b7a; --cfo: #6cb6ff; --cpo: #c9b1ff; --coo: #7fd6c2; --cmo: #f2a6c8; --chro: #b8d46a; --cto: #7ee0f2;
   --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
 }

@@ -12,6 +12,8 @@ import type { HaulBook } from './routes.ts';
 import { seedRivals } from './rivals.ts';
 import type { AbsenceRecord, AbsenceTerms } from './absence.ts';
 import type { Rest } from './statements.ts';
+import type { Executives } from './executives.ts';
+import type { ExecRole } from '../data/executives.ts';
 import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { BondStandingOrder } from './offers.ts'; // capital-markets:
@@ -304,7 +306,7 @@ export type MonthSales = Partial<Record<ProductId, { units: number; revenue: num
 export interface MonthTraded { now: Partial<Record<ProductId, number>> | null; closes: { tick: number; units: Partial<Record<ProductId, number>> }[] }
 export interface Snapshot { tick: number; ledger: Ledger; cf: CashFlows; /** The sales of the month this closes. They add up to its revenue, less what others paid for freight on its lanes, use of its terminals and licences on its research. Missing at the start of the books and in closes from before shape 7. */ sales?: MonthSales; /** What a person's company bought of each product in that month from companies and the exchange, in milli-units: not imports. Only the last two closes have it. */ bought?: Partial<Record<ProductId, number>>; /** Cumulative site results by facility id. */ sites?: Record<number, SitePnl>; /** Gross book value by facility id, to see what was spent on each building in a period. */ books?: Record<number, number> }
 
-export type ExecRole = 'CFO' | 'COO' | 'CPO' | 'CMO';
+export type { ExecRole };
 export interface Exception {
   level: 'info' | 'warn' | 'bad';
   /** The C-suite seat (or its free clerk) raising it. */
@@ -380,7 +382,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 21;
+export const SAVE_SCHEMA = 22;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -427,6 +429,9 @@ export interface GameState {
   early?: EarlyWeek;
   /** Goods made since the last tick, at most one week's at each building, which the coming tick takes back. */
   ahead?: AheadBatch[];
+  /** The company's hired executives (executives.ts), and last week's wages and what they were paid on top. Left out while every seat is a clerk's. */
+  execs?: Executives;
+  execWeek?: { wages: number; pay: number };
   facilities: Facility[];
   nextFacilityId: number;
   /** Land held with no building on it. */

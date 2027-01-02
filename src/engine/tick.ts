@@ -53,6 +53,7 @@ import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
 import { companiesOf, computersOf, humansOf, linkWorld, nameOf, runningOf, worldOf } from './realm.ts';
 import type { Lot } from './purchasing.ts';
+import { payExecutives, startExecWeek } from './executives.ts';
 import { takeDepletion, cropRoom, CHEMICALS, beginPhysical, chemPerSoilPoint, deplete, extraStockWeeks, growCrop, isCrop, peakerUnits, siteGrade, soilOf, soilWanted, wearSoil } from './physical.ts';
 import { isConsumerProduct } from '../data/households.ts';
 import { addLot, blendOf, partOf, setGrade } from './lots.ts';
@@ -1342,6 +1343,7 @@ function newRun(c: GameState, at: number): Run {
 // 1. Quote activation and timers.
 function begin(c: GameState, at: number): Run {
   const run = newRun(c, at);
+  startExecWeek(c);
   c.flows = c.early?.flows ?? {};
   delete c.early;
   c.exceptions = [];
@@ -2220,6 +2222,7 @@ function close(run: Run, tick: number): void {
   const docks = terminalsOf(s);
   for (const t of docks) { const w = terminalWages(t); wages += w; if (t.last) t.last.wages = w; }
   if (wages) post(l, { wages, cash: -wages }, s.cf, 'operating');
+  payExecutives(s, wages);
   const cu = complexity(s);
   s.lastAdminRate = cu.adminRate;
   const baseSga = s.facilities.length + docks.length > 0 ? K.sgaFixedWeekly + Math.round(revenue * K.sgaRevenueShare) : 0;

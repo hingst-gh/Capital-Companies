@@ -27,12 +27,15 @@ function numbers(v: unknown, path = '', name = ''): string[] {
   const entries = Array.isArray(v) || BY_COMPANY.has(name) ? Object.values(v).map((x, i) => [String(i), x] as const) : Object.entries(v).filter(([k]) => !COUNTERS.has(k)).sort(([a], [b]) => (a < b ? -1 : 1));
   return entries.flatMap(([k, x]) => numbers(x, `${path}.${k}`, k));
 }
+/** Lines of the books that later versions opened: one that stands at zero is the same as none. */
+const LATER_LINES = ['execPay', 'hiring', 'severance'];
 /** A save without what is only kept for reading: sales and purchases by month, and more month ends of computer-run companies than 13 and the start of their books. */
 function bare(s: GameState): GameState {
   const p = JSON.parse(JSON.stringify(packState(s))) as GameState;
   delete p.monthTraded;
   for (const c of [p, ...(p.rivals ?? [])] as (GameState & { monthSales?: unknown; monthBought?: unknown })[]) {
     delete c.monthSales; delete c.monthBought;
+    for (const l of [c.ledger, ...c.history.map((h) => h.ledger)] as unknown as Record<string, number>[]) for (const a of LATER_LINES) if (l[a] === 0) delete l[a];
     for (const h of c.history as { sales?: unknown; bought?: unknown }[]) { delete h.sales; delete h.bought; }
     if (c.ai && c.history.length > 14) c.history.splice(1, c.history.length - 14);
   }

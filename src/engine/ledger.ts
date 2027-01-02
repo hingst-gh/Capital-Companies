@@ -12,6 +12,7 @@ export const ACCOUNTS = [
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest',
   'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent',
   'bondIncome', // capital-markets: coupons on bonds held, less losses on them
+  'execPay', 'hiring', 'severance', // the executives (executives.ts)
 ] as const;
 export type Account = (typeof ACCOUNTS)[number];
 export type Ledger = Record<Account, number>;
@@ -20,6 +21,7 @@ export const ASSET_ACCOUNTS: Account[] = ['cash', 'inventory', 'ppe', 'accumDep'
 export const LIABILITY_ACCOUNTS: Account[] = ['revolver', 'overdraft', 'taxLoan', 'taxesPayable', 'taxesDuePriorYear', 'bonds', 'bondInterest', 'acquisitionLoan', 'absenceLoan']; // capital-markets: the three before the last
 export const PNL_ACCOUNTS: Account[] = [
   'revenue', 'cogs', 'wages', 'maintenance', 'sga', 'depreciation', 'interest', 'propertyTax', 'incomeTax', 'disposal', 'freight', 'rent', 'bondIncome',
+  'execPay', 'hiring', 'severance',
 ];
 
 export type CashCategory = 'operating' | 'investing' | 'financing';

@@ -96,6 +96,11 @@ export function conditionFactor(condition: number): number {
 export function machineHours(q: number): number {
   return machineHoursAt(q);
 }
+/** A number of machines in a note: whole, unless a part of one is really there. Dust from adding parts up is none, and a part that one decimal would round away gets two. */
+export function machinesSaid(n: number): string {
+  const whole = Math.round(n), one = n.toFixed(1);
+  return Math.abs(n - whole) <= 0.01 ? String(whole) : one.endsWith('.0') ? n.toFixed(2) : one;
+}
 /** Rated machines' worth of hours the installed machines carry. Computer-run blocks keep a plain count. */
 export function workingMachines(f: Facility): number {
   // A farm has no machines to break: the building carries its normal crew.

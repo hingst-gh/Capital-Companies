@@ -53,6 +53,8 @@ interface StepProps<T extends Value> extends Base<T> {
   step?: number;
   /** Which limits and step of the catalog hold, where the setting does not say. */
   range?: Range;
+  /** What is said under the notes of the value that is chosen, also while it waits. */
+  warn?: (x: number | null) => ReactNode;
   /** Limits that are not in the catalog's list of settings. */
   min?: number; max?: number;
   /** For a limit that may be off: what it reads then, where the first tap starts, and the words that take it off again. */
@@ -76,7 +78,8 @@ export function Step<T extends Value>(p: StepProps<T>) {
   const range = p.range ?? of.range, limits = limitsOf(range), min = p.min ?? limits.least, max = p.max ?? limits.most;
   const { s, look, off } = useSetting(v, of), [text, setText] = useState<string | null>(null), label = nameOf(name, p.label);
   const value = look.value === undefined ? undefined : get(look.value), still = off || idle || look.value === undefined, reads = value === undefined ? 'n/a' : value === null ? none : show(value), faint = idle || p.faint ? { opacity: 0.5 } : undefined;
-  if (!s) return <Held name={name} notes={notes} value={reads} sub={value == null ? undefined : sub?.(value)} faint={idle || p.faint} />;
+  const said = p.warn && value !== undefined ? p.warn(value) : null;
+  if (!s) return <Held name={name} notes={said ? [...(notes ?? []), said] : notes} value={reads} sub={value == null ? undefined : sub?.(value)} faint={idle || p.faint} />;
   const step = p.step ?? stepOf(v, of, value, range), by = limits.stepShare === undefined ? stepped : moved;
   const choose = (n: number | null, typing = false) => { const to = put(n !== null && offAt !== undefined && n <= offAt ? null : n, look.value!); if (typing) s.type(of, to); else s.set(of, to); };
   const tap = (up: boolean) => choose(value == null ? start : by(value, up, step!, min, max));
@@ -90,6 +93,7 @@ export function Step<T extends Value>(p: StepProps<T>) {
   return (
     <div className="ctl">
       <Words name={name} notes={notes}>
+        {said}
         <Status look={quiet ? { ...look, state: 'still', error: null, refusal: null, capped: false } : look} off={off} label={label} undo={() => s.undo(of)} show={(x) => { const n = get(x); return n === null ? none : show(n) + (sub ? ` (${sub(n)})` : ''); }}
           clear={clear && value != null && <button className="lnk undo" disabled={still} aria-label={`${clear}: ${label}`} onClick={() => choose(null)}>{clear}</button>} />
       </Words>

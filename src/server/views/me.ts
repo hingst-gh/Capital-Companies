@@ -124,17 +124,17 @@ function costsView(c: GameState, f: Facility) {
 function prestigeView(c: GameState, f: Facility) {
   const kind = f.buildTicksLeft > 0 ? null : E.homeSeller(f), p = f.prestige;
   if (!kind) return null;
-  const now = E.prestigeOf(f), sold = p?.cleared ?? {};
+  const now = E.prestigeOf(f), sold = p?.cleared ?? {}, off = new Set(kind === 'store' ? E.clearsNow(c, f) : []);
   return {
     kind, now: shown(now, 1), standard: p?.std === undefined ? null : shown(p.std, 1), /** The product on the shelf with the lowest quality. */ lowest: p?.low ?? null,
     /** How much further above the going price shoppers go along than at a usual store, as a part of the usual limit. */
     room: shown(priceRoom(now) - 1, 2), history: (p?.log ?? []).map((w) => ({ tick: num(w.tick), now: shown(w.now, 1), standard: w.std === null ? null : shown(w.std, 1) })),
-    /** A store: its line, and the goods under it or sold off last week. */
+    /** A store: its line, and the goods it would sell off in the coming week or did last week. `quality` is null once there is none of a good left to sell off. */
     clearance: kind !== 'store' ? null : {
       below: num(f.clearBelow),
-      goods: merchOf(f.recipe).filter((id) => sold[id] || ((c.inv[id]?.qty ?? 0) > 0 && E.clears(f, id, c.inv[id]!.quality))).map((id) => {
-        const h = c.inv[id], x = sold[id];
-        return { product: id, quality: h && h.qty > 0 ? shown(h.quality, 1) : null, units: num(x?.units ?? 0), revenue: num(x?.revenue ?? 0), price: x && x.units > 0 ? num(Math.round((x.revenue * 1000) / x.units)) : null };
+      goods: merchOf(f.recipe).filter((id) => sold[id] || off.has(id)).map((id) => {
+        const x = sold[id];
+        return { product: id, quality: off.has(id) ? shown(c.inv[id]!.quality, 1) : null, units: num(x?.units ?? 0), revenue: num(x?.revenue ?? 0), price: x && x.units > 0 ? num(Math.round((x.revenue * 1000) / x.units)) : null };
       }),
     },
   };

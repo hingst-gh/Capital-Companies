@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { K } from '../src/data/constants.ts';
-import { RECIPES } from '../src/data/recipes.ts';
+import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { careOf, isStore, merchOf, prestigeDraw, priceCurveOf, priceRoom, willingAt } from '../src/data/retail.ts';
 import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
+import { playerView } from '../src/server/views/index.ts';
 import { seat } from './executives.fixture.ts';
 
 const P = K.prestige, STORE: ProductId = 'C5', GOODS = merchOf(STORE), BAD = GOODS[0];
@@ -202,6 +203,21 @@ describe('clearance', () => {
     const box = RECIPES[STORE].inputs[0].productId; expect(E.buyLimitOf(s, STORE, box)).toEqual({});
     ok(E.setClearance(s, f.id, 99)); E.advance(s, 2); expect(GOODS.every((g) => !(s.inv[g]?.qty))).toBe(true);
     ok(E.setClearance(s, f.id, null)); expect(E.clearanceLine(s, STORE)).toBeUndefined(); expect(f).not.toHaveProperty('clearBelow'); E.advance(s, 2); expect(GOODS.some((g) => (s.inv[g]?.qty ?? 0) > 0)).toBe(true);
+  });
+  it('has on clearance only what the week would sell: a good held only as supplies is not, in the view either', () => {
+    const good = GOODS.find((g) => ALL_PRODUCT_IDS.some((id) => id !== STORE && !isStore(id) && RECIPES[id].inputs.some((i) => i.productId === g && !i.optional)))!, user = ALL_PRODUCT_IDS.find((id) => id !== STORE && !isStore(id) && RECIPES[id].inputs.some((i) => i.productId === good && !i.optional))!;
+    const s = world([STORE, user]), f = at(s, STORE); for (const g of GOODS) put(s, g, 80); ok(E.setClearance(s, f.id, 50));
+    const kept = E.parTargets(s, s.tick + 1).get(good)!; expect(kept).toBeGreaterThan(0);
+    const listed = (): unknown => playerView(s).me.facilities.find((x) => x.id === f.id)!.prestige!.clearance!.goods;
+    put(s, good, 40, kept); expect(E.clears(f, good, 40)).toBe(true); expect(E.clearsNow(s, f)).toEqual([]); expect(listed()).toEqual([]);
+    put(s, good, 40, kept + 1000); expect(E.clearsNow(s, f)).toEqual([good]); expect(listed()).toMatchObject([{ product: good, quality: 40, units: 0 }]);
+    f.paused = true; expect(E.clearsNow(s, f)).toEqual([]); f.paused = false;
+    put(s, good, 40, kept); f.prestige = { now: 70, cleared: { [good]: { units: 1000, revenue: 500 } } }; expect(listed()).toMatchObject([{ product: good, quality: null, units: 1000 }]);
+  });
+  it('says what suppliers offer by the offers the store buys from: at the best quality it still buys, over it nothing', () => {
+    const s = world([STORE], { idle: false }), f = at(s, STORE), best = E.shelfSupply(s, STORE); expect(best.map((x) => x.product)).toEqual(GOODS); expect(GOODS.every(E.hasQuality)).toBe(true);
+    for (const x of best) { expect(x.made).toBeNull(); for (const [line, some] of [[Math.floor(x.best!), true], [Math.floor(x.best!) + 1, false]] as const) { ok(E.setClearance(s, f.id, line)); expect(!!E.bandQuote(s, x.product, 0, E.buyLimitOf(s, STORE, x.product))).toBe(some); } }
+    ok(E.setBuyLimit(s, STORE, BAD, { maxPrice: 1 })); expect(E.shelfSupply(s, STORE)[0]).toMatchObject({ best: null, dear: best[0].dear });
   });
   it('refuses what is no setting', () => {
     const s = world([STORE, 'F18']), id = at(s, STORE).id; for (const bad of [-1, 101, NaN, '5', undefined, {}] as number[]) expect(E.setClearance(s, id, bad)).toEqual(expect.any(String));

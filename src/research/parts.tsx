@@ -152,6 +152,8 @@ export function LicenceOffers({ offers, own, most, least, write: w }: { offers: 
 export interface OwnSale { product: string; name: string; quality: number; ask: N; worth: N; cost: N; book: N; /** Written off a week. */ weekly: N; /** The price was set this week and is not public yet. */ waits?: boolean }
 /** Another company's offer, as everybody sees it. */
 export interface SaleOffer { product: string; name: string; seller: { id: string; name: string }; quality: N; price: N }
+/** The lowest bid in whole dollars, which is how bids are made: where the lowest has cents, the next dollar. Everything that names it says this. */
+export const leastBid = (least: N): number => Math.ceil((least ?? 0) / 100);
 /** Research the government auctions. `bid` is our own: nobody is told of any other. */
 export interface SaleLot { id: number; product: string; name: string; quality: N; least: N; weeksLeft: N; bid: N }
 export type ForSale = { kind: 'offer'; offer: SaleOffer } | { kind: 'lot'; lot: SaleLot };
@@ -176,7 +178,7 @@ export function ResearchForSale({ offers, lots, own, pick, write: w, named = tru
     <div className="tw" data-help="research-for-sale"><table className="t">
       <thead><tr><th scope="col">Research for sale</th><th scope="col">Quality</th><th scope="col">Price</th></tr></thead>
       <tbody>
-        {lots.map((x) => line(`lot${x.id}`, { kind: 'lot', lot: x }, x.product, named ? x.name : 'Government auction', x.quality, `${w.money(x.least ?? 0)} or more`, [[`${named ? 'government auction · ' : ''}${weeksLeft(x.weeksLeft)}`], x.bid === null ? ['no bid of ours'] : [`our bid ${w.money(x.bid)}`, 'good']]))}
+        {lots.map((x) => line(`lot${x.id}`, { kind: 'lot', lot: x }, x.product, named ? x.name : 'Government auction', x.quality, `${w.money(leastBid(x.least) * 100)} or more`, [[`${named ? 'government auction · ' : ''}${weeksLeft(x.weeksLeft)}`], x.bid === null ? ['no bid of ours'] : [`our bid ${w.money(x.bid)}`, 'good']]))}
         {offers.map((x) => line(`${x.product} ${x.seller.id}`, { kind: 'offer', offer: x }, x.product, named ? x.name : x.seller.name, x.quality, w.money(x.price ?? 0), named ? [[`from ${x.seller.name}`]] : []))}
       </tbody>
     </table></div>

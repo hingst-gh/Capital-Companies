@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Brief as SandboxBrief } from '../src/app/App.tsx';
 import { GLOSSARY as SANDBOX_GLOSSARY } from '../src/app/glossary.ts';
 import { ALL_PRODUCT_IDS, RECIPES } from '../src/data/recipes.ts';
 import * as E from '../src/engine/index.ts';
@@ -146,6 +147,17 @@ describe('the figure screens', () => {
     for (const tab of ['IS', 'BS', 'CF']) { expect(fin(v, { fin: tab }).includes('EXEC NOTES'), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab }).includes(read), tab).toBe(tab === 'IS'); expect(fin(v, { fin: tab, notes: false }), tab).not.toContain(read); }
     const brief = (notes: boolean): string => shown(createElement(Brief, { v, prefs: { ...PREFS, notes }, setPrefs: nothing }), 'BRIEF');
     expect(brief(true)).toContain(read); expect(brief(false)).toContain('EXEC NOTES'); expect(brief(false)).not.toContain(read);
+  });
+  it('say the first notice of the brief as it is written, and count machines in whole ones unless there is a part', () => {
+    expect([4, 4.0002, 3.9999, 0.5, 3.96, 7.985, 6.25].map(E.machinesSaid)).toEqual(['4', '4', '4', '0.5', '3.96', '7.99', '6.3']);
+    for (const [have, said] of [[1.0002, '1'], [1.5, '1.5']] as const) {
+      const s = fresh({ args: () => [] }), f = s.facilities.find((x) => x.recipe === 'M17')!, text = (): string => s.exceptions.find((e) => e.facilityId === f.id && / of \d+ machines$/.test(e.text))!.text;
+      f.machines = [{ n: have, q: 60, v: 0 } as never]; f.machineWant = have; E.advanceTick(s);
+      expect(text()).toMatch(new RegExp(` has ${said} of \\d+ machines$`));
+      const lab = { ...s.exceptions[0], text: 'R&D Lab has 4 of 8 machines' }; s.exceptions = [lab];
+      expect(shown(createElement(Brief, { v: sent(playerView(s)), prefs: PREFS, setPrefs: nothing }), 'BRIEF')).toContain('First: R&D Lab has 4 of 8 machines.');
+      expect(shown(createElement(SandboxBrief, { s, ui: { notes: true, report: 4, versus: 'prior', fin: 'IS', ops: 'SITES', cmpReport: 4, cmpSites: [] }, setUi: nothing, open: nothing, go: nothing }), 'BRIEF')).toContain('First: R&D Lab has 4 of 8 machines.');
+    }
   });
   it('lead from a line of the brief to the place where it can be put right, as in the sandbox', () => {
     const v = at[60], f = v.me.facilities[0].id, to = (e: object) => placeOf(v, { level: 'warn', role: 'COO', note: '', text: '', ...e } as Notice);

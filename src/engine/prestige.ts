@@ -16,6 +16,7 @@ import { isStore, merchOf } from '../data/retail.ts';
 import { capacityOf, featureLive, makerQuality } from './company.ts';
 import { fasterPrestige } from './executives.ts';
 import { companiesOf } from './realm.ts';
+import { forShelf, parTargets } from './stock.ts';
 import type { World } from './realm.ts';
 import type { Facility, GameState } from './state.ts';
 import { TOP_QUALITY, badNumber, orNull } from './validate.ts';
@@ -99,6 +100,14 @@ export function prestigeWeek(c: GameState, f: Facility, tick: number, week: { st
 // --- clearance --------------------------------------------------------------------------------
 /** Whether a store sells a lot of this quality off instead of putting it on the shelf. */
 export const clears = (f: Facility, id: ProductId, quality: number): boolean => f.clearBelow !== undefined && hasQuality(id) && quality < f.clearBelow;
+/** The goods a store would offer as clearance in the coming week. One that is held only as supplies is not for sale, and a closed store sells nothing. */
+export function clearsNow(c: GameState, f: Facility, tick = c.tick + 1): ProductId[] {
+  if (!isStore(f.recipe) || capacityOf(f, tick) <= 0) return [];
+  const under = merchOf(f.recipe).filter((id) => (c.inv[id]?.qty ?? 0) > 0 && clears(f, id, c.inv[id]!.quality));
+  if (!under.length) return [];
+  const par = parTargets(c, tick);
+  return under.filter((id) => forShelf(c, id, par) > 0);
+}
 /** The lowest quality a store format buys because of clearance: the highest line of its stores, as they all sell from one stock. Undefined while none has a line. */
 export function clearanceLine(c: GameState, store: ProductId): number | undefined {
   let line: number | undefined;

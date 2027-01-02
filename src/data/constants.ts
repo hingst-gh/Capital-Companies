@@ -268,7 +268,7 @@ export const K = {
    * of its shelf a week (`merchFloor`), split over its goods as shoppers do, so four weeks come to what the build window counts for shelf stock (`shelfStockCost`). A café's customers build up.
    */
   stockStartWeeks: 4,
-  /** For this many weeks the forecast expects no less than a new building usually sells. */
+  /** For this many weeks the forecast expects no less than a new building usually sells. The build window counts as many weeks of inputs and wages against the cash a build leaves (`openingCash`). */
   stockOpeningWeeks: 4,
   /** Weeks of own sales kept, and weeks looked ahead: enough for a night. */
   stockLogWeeks: 12,

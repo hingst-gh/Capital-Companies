@@ -73,7 +73,7 @@ export function App({ client, store, firstAccount, devAlways, straightIn = false
     if (left.length < jobs.length) saveJobs(v.me.company.id, left);
     for (const { order, id, want, research } of ready) { ordered.current.add(order); if (want !== undefined) settings.set(SETTINGS.machines(id), want); if (research !== undefined) settings.set(SETTINGS.research(id), research); }
   }, [s]);
-  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
+  const acts: Acts = { s, ask: client.preview, send: sender, tell: setToast, toFunding: (open) => { if (open === 'auto') return go({ fin: 'FUNDING', row: 'auto' }); setAsked(open); setPrefs({ fin: 'FUNDING' }); setTab('fin'); }, equip: (job) => { if (v) saveJobs(v.me.company.id, [...loadJobs(v.me.company.id), { ...job, had: v.me.facilities.map((f) => f.id) }]); } };
 
   /** `trip` makes a screen that is open already start over at the new place: the desk leads there from every page. */
   const [trip, setTrip] = useState(0), go = (to: Place) => { setAt(to); setTrip((n) => n + 1); if ('fin' in to) setPrefs({ fin: to.fin }); setTab('fin' in to ? 'fin' : 'product' in to ? 'mkts' : 'me' in to ? 'me' : 'ops'); };

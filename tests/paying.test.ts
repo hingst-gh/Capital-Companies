@@ -256,7 +256,7 @@ describe('what the tick buys by itself', () => {
     expect(w.fixed).toBeLessThan(line);
     expect(s.ledger.overdraft + 0).toBe(0);
     const [cut, used, fixed] = warnings(s);
-    expect(cut).toMatchObject({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying cut · ${said(w.short)} short of cash` });
+    expect(cut).toMatchObject({ level: 'bad', role: 'CFO', amount: w.short, text: `Buying cut · ${said(w.short)} short of cash · Steel Mill & Foundry stood idle` });
     expect(cut!.note).toContain('Credit for automations is set to $0');
     // Land is priced again after the companies close, so the line moves a little once the note is written.
     const free0 = Number(/About \$([\d,]+) of the credit line is free/.exec(cut!.note!)![1].replaceAll(',', '')) * 100;

@@ -371,6 +371,7 @@ freight and the quick start.
 - **Finish now for surveys.** `quickStart.finishNow.items` lists a survey only in the company's first round and while the boost lasts. Only those rows in OPS > LAND get a
   timer and FINISH NOW. The order is `finishNow` with `{ kind: 'survey', id }`. The finds can be reviewed once the whole round is back.
 - **A new service fills up.** When the `build` preview has `estimate.opening.weeks`, the build window says over how many weeks the building gains its customers. Without it there is no line.
+- **Cash to run it.** `firstWeeks` of the `build` preview has the cash left after the build, its machines and its first weeks of inputs and wages, and what is short. The build window warns only when `short` is above nothing (`RunningCash` in `screens/Build.tsx`, drawn by `src/stock/CashShort.tsx` in both apps). It is null while the build would be refused, and without it nothing is shown.
 - **A trade has no price limit.** It is carried out at the price of the moment it arrives, which can differ from the previewed one.
 
 To add one: its lines in `consequences.ts` with a test in `tests/liveWindows.test.ts`, a component that returns an `ActionWindow` with `answer={useAsk(preview(name, args))}` and

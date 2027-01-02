@@ -26,7 +26,7 @@ export const BRIEF: HelpPage[] = [
         why: 'Drag is the extra office cost this brings. Above your span, each new building makes the whole company a little dearer to run.' },
       { id: 'exceptions', title: 'Exceptions', at: ['sec:Exceptions'],
         what: 'Everything that is out of line, worst first, each with the officer who reports it. When all is well, the list is empty.',
-        why: 'Tap a line to go straight to the place where it can be put right, such as the building or the loan it is about.' },
+        why: 'Tap a line to go straight to the place where it can be put right, such as the building or the loan it is about. When a building stood idle for lack of cash, the line leads to the credit that automations may use.' },
       { id: 'notes', title: 'EXEC NOTES', at: ['text:EXEC NOTES'],
         what: 'A switch for the short explanation under each exception.',
         why: 'Tap it to hide the explanations once you know them, so that more lines fit on the screen, or to bring them back.' },

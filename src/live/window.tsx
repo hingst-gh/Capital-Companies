@@ -50,7 +50,7 @@ export function Window({ title, cue, strip, onClose, confirm, children }: { titl
 
 // --- what windows act with ------------------------------------------------------------------
 /** A window of FUNDING that another screen can ask for. */
-export type FundingWindow = 'bond';
+export type FundingWindow = 'bond' | 'deposit';
 export interface Acts {
   s: LiveState;
   ask: (body: Ask<unknown>['body']) => Promise<{ result: unknown }>;
@@ -58,8 +58,8 @@ export interface Acts {
   send: (name: string, args: Args, week: number) => Promise<Sent>;
   /** One line that shows for a moment, also once the window is gone. */
   tell: (text: string) => void;
-  /** Goes to FUNDING, and opens one of its windows there. */
-  toFunding: (open: FundingWindow | null) => void;
+  /** Goes to FUNDING, and opens one of its windows there, or the limit on what automations may borrow. */
+  toFunding: (open: FundingWindow | 'auto' | null) => void;
   /** Orders machines for a building that has just been ordered, as soon as it is in the view. */
   equip?: (job: { /** The order that builds. */ order: number; recipe: string; city: number; want: number; research?: string }) => void;
 }

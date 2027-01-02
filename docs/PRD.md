@@ -259,6 +259,8 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - A purchase uses cash only, unless the player agrees to use the credit line for it.
 - Automatic buying may borrow only up to a limit the player sets. A new company's limit starts at nothing.
 - Wages and other fixed costs may use the whole credit line, and then an overdraft at a penalty rate.
+- The build window warns when the cash left after the build, with the credit automations may still use, would not pay for the building's machines, inputs and wages in its first weeks. It says how much is missing and leads to that limit and to putting in the founder's own cash. The build stays allowed.
+- When a building stands idle or runs short because cash did not pay for what it needs, a CFO note on the BRIEF names it, gives the cause and leads to the limit, or to FUNDING when the credit line is used up too.
 
 **Stock**
 

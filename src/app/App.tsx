@@ -2,7 +2,7 @@
  * Sandbox UI in the approved "Terminal, revised" (B2) design. Screens here cover what the engine
  * supports today. The ME tab, FIN > FUNDING, OPS > LAND and the settings have their own files.
  */
-import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
@@ -21,6 +21,7 @@ import { Funding } from './Funding.tsx';
 import { LandOps } from './LandOps.tsx';
 import { MeScreens } from './MeScreens.tsx';
 import { GearIcon, Settings } from './Settings.tsx';
+import { CashShort } from '../stock/CashShort.tsx';
 import { AskFirst, Badge, Chev, Choice, ExecRead, Ln, PayWindow, Spending, gradeTone, setExact, usePay, useSpend } from './kit.tsx';
 import type { Bill } from './kit.tsx';
 import { BoostLines, BuildTimer, SourceBar, SourceWindow, worksOf } from './Quickstart.tsx';
@@ -144,7 +145,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   /** The company looked up. Its page covers the screen the player came from, which stays as it was. */
   const [company, setCompany] = useState<CompanyLink | null>(null);
   /** A purchase that cash does not cover, and a window of FIN, FUNDING to open there. */
-  const [bill, setBill] = useState<Bill | null>(null), [fundingAt, setFundingAt] = useState<'bond' | 'auto' | null>(null);
+  const [bill, setBill] = useState<Bill | null>(null), [fundingAt, setFundingAt] = useState<'bond' | 'auto' | null>(null), [depositing, setDepositing] = useState(false);
   setExact(!!ui.exact);
 
   const setUi = (patch: Partial<UiPrefs>) => setUiState((u) => { const n = { ...u, ...patch }; saveJson(UI_KEY, n); return n; });
@@ -156,7 +157,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
   };
   /** Puts another game in place of this one. */
   const swap = (next: GameState) => { game.current = next; setAuto(0); setSite(null); setSettings(false); setCompany(null); setBill(null); setFundingAt(null); setTab('brief'); setUi({ copySaved: undefined, cmpSites: [] }); commit(); };
-  const toFunding = (open: 'bond' | 'auto') => { setBill(null); setCompany(null); setUi({ fin: 'FUNDING' }); setFundingAt(open); setTab('fin'); };
+  const toFunding = (open: 'bond' | 'auto' | 'deposit') => { setBill(null); setCompany(null); if (open === 'deposit') { setUi({ me: 'WEALTH' }); setDepositing(true); setTab('me'); return; } setUi({ fin: 'FUNDING' }); setFundingAt(open); setTab('fin'); };
   useEffect(() => { window.claude?.hot?.snapshot(() => ({ game: game.current })); }, []);
   useEffect(() => { if (!auto) return; const t = setInterval(() => step(1), auto); return () => clearInterval(t); });
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
@@ -194,7 +195,7 @@ export function App({ opened, notice }: { opened: GameState | null; notice?: str
         : <Ops s={s} rev={rev} ui={ui} setUi={setUi} act={act} openSite={setSite} />)}
       {tab === 'mkts' && <Markets s={s} act={act} openCompany={setCompany} />}
       {tab === 'fin' && <Finance s={s} ui={ui} setUi={setUi} act={act} openSite={(id) => { setSite(id); setTab('ops'); }} openOps={(sub) => { setSite(null); setUi({ ops: sub }); setTab('ops'); }} openMe={() => setTab('me')} fundingAt={fundingAt} opened={() => setFundingAt(null)} />}
-      {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} openCompany={setCompany} />}
+      {tab === 'me' && <MeScreens s={s} ui={ui} setUi={setUi} act={act} openFunding={() => { setUi({ fin: 'FUNDING' }); setTab('fin'); }} openCompany={setCompany} depositing={depositing} opened={() => setDepositing(false)} />}
       </div>
       {toast && <div className="toast">{toast}</div>}
       <nav className="nav" aria-label="Main">
@@ -599,6 +600,7 @@ export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; 
             const was = E.complexity(s), will = E.complexity(s, { recipe: sel, level: 1, crew: E.normalCrew(sel, 1) });
             return will.ratio > 1 ? <div role="alert" className="note bad" style={{ marginTop: 10 }}><b>{was.ratio > 1 ? 'The company is past its limit, and this takes it further.' : 'This takes the company past its limit.'}</b> Its complexity load would be {will.total.toFixed(1)}, and {will.cap.toFixed(1)} is the most it can run well. Admin drag goes from {pct(was.adminRate, 1)} to {pct(will.adminRate, 1)} of all wages, and work takes longer. You can still go ahead.</div> : null;
           })()}
+          <RunningCash s={s} id={sel} city={city} site={{ district: spot.district, tenure: spot.tenure, plotId: spot.plot?.id, credit: pay.need || undefined }} e={e} />
           <div className="kv"><span>Company cash afterwards</span><span>{k(Math.max(0, s.ledger.cash - now))}</span></div>
           {pay.block && <div style={{ marginTop: 12 }}>{pay.block}</div>}
           <div className="acts" style={{ padding: '12px 0 0' }}>
@@ -608,6 +610,11 @@ export function Build({ s, act, ui, setUi, start, find, done }: { s: GameState; 
       )}
     </>
   );
+}
+/** Warns when the cash this build leaves would not keep the building running at first. Nothing while the build itself would be refused. */
+export function RunningCash({ s, id, city, site, e }: { s: GameState; id: ProductId; city: number; site: Parameters<typeof E.build>[3]; e: E.Estimate }) {
+  const { toFunding } = useContext(Spending), then = E.trialWorld(s);
+  return E.build(then, id, city, site) === null ? <CashShort of={E.openingCash(then, e)} usd={usd} store={isStore(id)} toCredit={() => toFunding('auto')} toDeposit={() => toFunding('deposit')} /> : null;
 }
 /** The quality a product's price is quoted at: what our buildings last made, or `q` for one building. */
 function quotedQ(s: GameState, id: ProductId, q?: number): number {

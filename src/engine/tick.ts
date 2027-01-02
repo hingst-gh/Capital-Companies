@@ -96,6 +96,17 @@ function noteChoice(s: GameState, cashBefore: number): void {
   if (s.creditWeek && !early) s.creditWeek.auto = Math.min(s.creditWeek.auto, Math.max(0, -cashBefore)) + Math.max(0, -s.ledger.cash) - Math.max(0, -cashBefore);
 }
 
+/** What a player's company could not pay for this week of what it buys by choice, under a limit or not: which products, and how many cents. Only there while its week is worked out. */
+const unpaid = new WeakMap<GameState, { goods: Set<ProductId>; cents: number }>();
+/** True when a building did less than it could, or has no machines, because cash did not pay for something it needs. */
+function lackedCash(s: GameState, f: Facility): boolean {
+  const goods = unpaid.get(s)?.goods;
+  if (!goods?.size || f.buildTicksLeft > 0 || f.paused || f.retool) return false;
+  if (f.machines && goods.has(RECIPES[f.recipe].maintenanceOemId) && machinesShort(f) >= 0.01) return true;
+  if (f.lastUtil >= 0.85) return false;
+  return inputsOf(f).some((i) => goods.has(i.productId) && f.lastNote === `Short of ${RECIPES[i.productId].name}`) || (isStore(f.recipe) && merchOf(f.recipe).some((id) => goods.has(id)));
+}
+
 /** Units the exchange will still sell the player this tick, in milli-units. */
 function marketAvailable(s: GameState, id: ProductId): number {
   const fl = s.flows[id]; // only read: previews ask too
@@ -341,6 +352,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   let budget = early ? cashBefore : due ? inReach(s) : spendable(s);
   // The player's limit on credit holds, not the end of the money. What it leaves out is counted for a warning.
   const limited = !early && !due && atLimit(s);
+  const bare = early || due ? undefined : unpaid.get(s);
   let rest = want, missed = 0, missedAt = 0;
   const take = (o: InputOffer, ask: number): void => {
     let q = Math.min(ask, o.left, rest);
@@ -355,7 +367,7 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
       q = Math.max(0, Math.floor((budget * 1000) / (unit + o.freight)));
       if (early) early.broke = true;
       if (early || limited) while (q > 0 && bill(q) > budget) q--;
-      if (limited) { missed += asked - q; missedAt ||= unit + o.freight; }
+      if (limited || bare) { missed += asked - q; missedAt ||= unit + o.freight; }
     }
     if (q <= 0) return;
     const cost = valueOf(q, unit);
@@ -426,7 +438,9 @@ function buy(s: GameState, id: ProductId, want: number, lim: BuyLimit = {}, stat
   const paid = got.cost - (got.own ?? 0);
   if (paid > 0) post(s.ledger, { inventory: paid, cash: -paid }, s.cf, 'operating');
   if (!due) noteChoice(s, cashBefore);
-  if (limited && s.creditWeek) s.creditWeek.short += Math.max(0, valueOf(Math.min(rest, missed), missedAt) - Math.max(0, budget));
+  const lacking = Math.max(0, valueOf(Math.min(rest, missed), missedAt) - Math.max(0, budget));
+  if (limited && s.creditWeek) s.creditWeek.short += lacking;
+  if (bare && lacking > 0) { bare.goods.add(id); bare.cents += lacking; }
   return got;
 }
 
@@ -1516,17 +1530,28 @@ function sweepCash(s: GameState): void {
   }
 }
 
+/** The buildings that a lack of cash kept from working: what to call them in a title and in a note, and whether one of them did nothing at all. */
+function starvedOf(s: GameState): { title: string; names: string; many: boolean; idle: boolean } | null {
+  const all = s.facilities.filter((f) => lackedCash(s, f)), stopped = all.filter((f) => f.lastUtil < 0.01);
+  if (!all.length) return null;
+  const how = stopped.length === all.length ? 'stood idle' : stopped.length ? 'stood idle or ran short' : 'ran short', names = [...new Set(all.map((f) => RECIPES[f.recipe].facilityName))];
+  return { title: all.length === 1 ? `${names[0]} ${how}` : `${all.length} buildings ${how}`, names: names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`, many: all.length > 1, idle: stopped.length > 0 };
+}
 /** Tells a player who limits what automations may borrow how much of the week's new debt came from where, and what the limit kept from being bought. */
 function creditWarnings(s: GameState, revolverBefore: number): void {
-  const w = s.creditWeek, allowed = s.autoCredit;
+  const w = s.creditWeek, allowed = s.autoCredit, starved = starvedOf(s), lacked = unpaid.get(s)?.cents ?? 0;
+  unpaid.delete(s);
+  const cause = starved ? `${starved.names} could not buy all ${starved.many ? 'they need' : 'it needs'}, because cash ran out. ` : '', level = starved?.idle ? 'bad' : 'warn';
+  // Without a limit in the way it is the money itself that ended, so there is no setting to change.
+  if (starved && !(w && w.short > 0)) s.exceptions.push({ level, role: 'CFO', amount: lacked, text: `Out of cash and credit · ${starved.title}`, note: `${cause}Nothing is left on the credit line either. Put in cash of your own, or run a smaller crew so that less is bought.` });
   if (!w || allowed === undefined) return;
   const drew = Math.max(0, revolverBefore - s.ledger.revolver), usd = (cents: number): string => `$${Math.ceil(cents / 100).toLocaleString('en-US')}`;
   // Sales of the week pay for purchases first, so what is left on the line is theirs only as far as it was drawn.
   w.auto = Math.min(w.auto, drew);
   w.fixed = drew - w.auto;
   w.owed += w.auto;
-  if (w.short > 0) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.short, text: `Buying cut · ${usd(w.short)} short of cash`,
-    note: `${allowed > 0 ? `Credit for automations is set to ${usd(allowed)}, and they have drawn that much of the credit line` : 'Credit for automations is set to $0, so they spend cash only'}. ${creditAvailable(s) > 0 ? `About ${usd(creditAvailable(s))} of the credit line is free. Raise the setting or bring in cash to buy the rest.` : 'Nothing is free on the credit line either: bring in cash to buy the rest.'}` });
+  if (w.short > 0) s.exceptions.push({ level, role: 'CFO', amount: w.short, text: `Buying cut · ${usd(w.short)} short of cash${starved ? ` · ${starved.title}` : ''}`,
+    note: `${cause}${allowed > 0 ? `Credit for automations is set to ${usd(allowed)}, and they have drawn that much of the credit line` : 'Credit for automations is set to $0, so they spend cash only'}. ${creditAvailable(s) > 0 ? `About ${usd(creditAvailable(s))} of the credit line is free. Let automations use ${allowed > 0 ? 'more' : 'some'} of it, put in cash of your own, or run a smaller crew so that less is bought.` : 'Nothing is free on the credit line either: put in cash of your own, or run a smaller crew so that less is bought.'}` });
   if (allowed > 0 && w.owed > K.autoCreditWarn * allowed) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.owed, text: `Automations have used ${Math.round((w.owed / allowed) * 100)}% of the credit you allow them`,
     note: 'Once they have drawn all of it, they buy with cash only. What you drew yourself does not count, but is paid back first. Pay the line down, raise the setting or let them buy less.' });
   if (w.fixed > 0) s.exceptions.push({ level: 'warn', role: 'CFO', amount: w.fixed, text: `Wages and other fixed costs drew ${usd(w.fixed)} from the credit line`,
@@ -1580,6 +1605,7 @@ function begin(c: GameState, at: number): Run {
   c.flows = c.early?.flows ?? {};
   delete c.early;
   c.exceptions = [];
+  if (!c.ai) unpaid.set(c, { goods: new Set(), cents: 0 });
   // Whatever has been paid back since counts as the player's own part of the line first.
   if (!c.ai && c.autoCredit !== undefined) c.creditWeek = { short: 0, auto: 0, fixed: 0, owed: Math.min(c.creditWeek?.owed ?? 0, Math.max(0, -c.ledger.revolver)) };
   else delete c.creditWeek;
@@ -1801,7 +1827,7 @@ function produce(run: Run, tick: number): void {
       if (got < want && h.qty < Math.min(need, par.get(id) ?? 0))
         s.exceptions.push(stat.skipped > 0
           ? { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short · our limits ruled out ${stat.skipped} offer${stat.skipped === 1 ? '' : 's'}`, note: 'Our max price or min Q passed over offers that could have filled the order. Raise the price, lower the Q, or accept the shortfall.', product: id }
-          : { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: 'Other companies, the OpsX and the import desk could not fill our order this week.', product: id });
+          : { level: 'warn', role: 'CPO', text: `${RECIPES[id].name} supply short`, note: unpaid.get(s)?.goods.has(id) ? 'Cash ran out before our order was filled.' : 'Other companies, the OpsX and the import desk could not fill our order this week.', product: id });
     }
   }
 
@@ -1858,12 +1884,12 @@ function produce(run: Run, tick: number): void {
       const demand = f.lastNote.startsWith('Limited');
       // What a lab does not do has no price.
       if (isLab(f.recipe)) s.exceptions.push({ level: 'warn', role: 'CTO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${f.lastNote.toLowerCase()}`,
-        note: f.researching ? 'An input ran out, so the lab stood idle part of the week.' : 'Its crew is paid with nothing to work on. Choose the product it researches, or pause it.' });
+        note: f.researching ? lackedCash(s, f) ? 'Cash did not pay for enough of an input, so the lab stood idle part of the week.' : 'An input ran out, so the lab stood idle part of the week.' : 'Its crew is paid with nothing to work on. Choose the product it researches, or pause it.' });
       else {
       const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
       s.exceptions.push({ level: 'warn', role: demand ? 'CMO' : 'CPO', facilityId: f.id, amount: lost, perWeek: true,
         text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${demand ? 'weak demand' : f.lastNote.toLowerCase()}`,
-        note: demand ? (sellsLocally(f.recipe) ? `Households in ${s.cities?.[f.city ?? 0]?.name ?? 'this city'} buy no more at our price. Cut the price or the crew.` : 'Buyers take less at our ask. Cut the price or the crew.') : 'An input ran out, so the line stood idle part of the week.' });
+        note: demand ? (sellsLocally(f.recipe) ? `Households in ${s.cities?.[f.city ?? 0]?.name ?? 'this city'} buy no more at our price. Cut the price or the crew.` : 'Buyers take less at our ask. Cut the price or the crew.') : lackedCash(s, f) ? 'Cash did not pay for enough of an input, so the line stood idle part of the week.' : 'An input ran out, so the line stood idle part of the week.' });
       }
     }
     if (f.buildTicksLeft === 0 && !f.paused && (f.laborFill ?? 1) < 0.98)
@@ -2368,9 +2394,10 @@ function stockShelves(runs: Run[], tick: number): void {
     // A computer-run store will not stock what it could only sell far above the going price.
     const lim = w.run.c.ai ? { maxValue: priceOf(w.run.c, w.id) * K.aiStoreBuyOver } : buyLimitOf(w.run.c, w.store, w.id);
     const share = pass === 0 ? Math.min(1, spare[w.id]! / Math.max(1, wanted[w.id]!)) : 1;
-    const short = w.run.c.creditWeek?.short ?? 0, got = buy(w.run.c, w.id, Math.ceil(w.left * share), lim, undefined, mainCity(w.run.c, w.store));
+    const short = w.run.c.creditWeek?.short ?? 0, bare = unpaid.get(w.run.c), was = bare?.cents ?? 0, got = buy(w.run.c, w.id, Math.ceil(w.left * share), lim, undefined, mainCity(w.run.c, w.store));
     // What the first pass could not pay for is asked for again in the second, which counts it.
     if (pass === 0 && w.run.c.creditWeek) w.run.c.creditWeek.short = short;
+    if (pass === 0 && bare) bare.cents = was;
     putStock(w.run.c, w.id, got, mainCity(w.run.c, w.store));
     offerIndex?.refresh(w.id, w.run.at);
     w.left -= got.qty;

@@ -96,14 +96,16 @@ const estimateOf = (e: E.Estimate) => ({
   /** How many weeks a new one takes to gain its customers; not there for what sells in full at once. */ ...(e.opening ? { opening: pick(e.opening, 'weeks') } : {}),
 });
 const at = (c: GameState, recipe: ProductId, where: number, site: { district?: DistrictId; tenure?: Tenure; researching?: ProductId }) => E.estimate(c, recipe, 1, 100, true, 0, where, undefined, site);
+const firstWeeksOf = (x: E.OpeningCash) => ({ weeks: x.weeks, ...pickCents(x, 'cashLeft', 'credit', 'machines', 'cost', 'short') });
 /** The build sheet: what one building would cost and bring in at today's prices with a normal crew, and how the other cities and districts compare. */
 function build(c: GameState, recipe: ProductId, city?: number, site: { district?: DistrictId; tenure?: Tenure; plotId?: number; /** For a lab: what it would research. */ researching?: ProductId } & E.Paying = {}) {
   const plot = site.plotId === undefined ? undefined : c.plots?.find((p) => p.id === site.plotId), where = plot?.city ?? city ?? E.bestCityFor(c, recipe);
-  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, { ...spot, researching: site.researching }), brief = E.buildBrief(c, recipe), supply = supplyFor(c, recipe, brief), need = landUnits(recipe, 1);
-  const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(E.trialWorld(c), recipe, where, site);
+  const district = plot?.district ?? site.district, tenure = site.tenure ?? E.defaultTenure(), spot = { district, tenure }, e = at(c, recipe, where, { ...spot, researching: site.researching }), brief = E.buildBrief(c, recipe), supply = supplyFor(c, recipe, brief), need = landUnits(recipe, 1), then = E.trialWorld(c);
+  const shell = E.shellCost(recipe, 1, c.facilities.length + 1, e.district), refusal = E.build(then, recipe, where, site);
   const payNow = plot ? shell + E.plotShortfall(c, plot, need, tenure) : E.nextBuildCost(c, recipe, where, spot), fits = (at: number): boolean => !!E.districtOf(c, at, e.district);
   return {
     refusal, ...fundsOf(E.payCheck(c, payNow)), city: where, payNow: num(payNow), shell: num(shell), landNow: num(payNow - shell), funds: num(c.ledger.cash + E.creditAvailable(c)), estimate: estimateOf(e), weeks: K.buildTicks,
+    /** The company's cash after the build against its machines and its first weeks of inputs and wages; null while it would be refused. */ firstWeeks: refusal === null ? firstWeeksOf(E.openingCash(then, e)) : null,
     complexity: complexityAfter(c, (x) => E.build(x, recipe, where, { ...site, credit: undefined }), (x) => x.facilities.at(-1)),
     /** Quantities a week in milli-units. `room`: the part of what is wanted that today's makers cannot make; below zero they make too much. With `rough` what one private company can make is in quarters of what is wanted, and never more than all of it: see `views/room.ts`. */
     market: { ...pick(brief, 'local', 'tier', 'households'), /** With `roughNeed` what one private company uses is in quarters of what the exchange deals in a week, and every `room` here goes by that. */ ...pick(supply, 'business', 'roughNeed'), ...supply.all },

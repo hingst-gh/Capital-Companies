@@ -48,6 +48,7 @@ export * from './survey.ts';
 export * from './migration.ts';
 export * from './terminals.ts';
 export * from './screens.ts';
+export * from './openingCash.ts';
 export * from './companyView.ts';
 export { findBadNumbers, mostRoyalty } from './validate.ts';
 export * from './guard.ts';

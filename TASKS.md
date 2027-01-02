@@ -755,6 +755,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A limit on the credit the tick's automations may use (`autoCredit`), with warnings from the CFO; wages and other fixed costs keep the whole line; saves of version 8
 - [x] Source Now holds back half a week of a scarce good, and imports in its place cover the coming week only
 - [x] Screens: ask for credit on every purchase, and set the automations' limit on the Funding screen
+- [x] The build window of both apps warns when the cash a build leaves would not run the building at first (`openingCash` in `src/engine/openingCash.ts`, `firstWeeks` of the `build` preview, `src/stock/CashShort.tsx`, `tests/cashShort.test.ts`)
+- [x] The CFO's "Buying cut" note names the building that stood idle or ran short for lack of cash and the ways out, and "Out of cash and credit" says it where no limit is in the way (`starvedOf` in `src/engine/tick.ts`)
 
 ### First day, smoothed after playing it (2026-12-31)
 - [x] The automations' credit limit counts only what they drew themselves and still owe; the player's own borrowing and fixed costs leave it alone, and repayments pay the player's own part first

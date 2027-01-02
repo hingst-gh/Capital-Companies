@@ -4,6 +4,8 @@ import { buildingName, climateName, districtName, industryOf, isLab, isStore, op
 import { area, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { ListSearch, NothingFound, SpecializationNote, TypeRow, byType, highest, lowest, searched, useTypes } from '../../switching/parts.tsx';
 import { ProductPicker, optionGroups } from '../../research/parts.tsx';
+import { CashShort } from '../../stock/CashShort.tsx';
+import type { FirstWeeks } from '../../stock/CashShort.tsx';
 import { ROUGH_EITHER, ROUGH_MADE, buildLines, buildStrip, demandText, makesText, overLimit, returnTone, madeText, supplyAbout, supplyTone } from '../physical.ts';
 import type { Tenure } from '../physical.ts';
 import { preview } from '../preview.ts';
@@ -64,6 +66,11 @@ export function Build({ v, open = [], keep = () => {}, find, plot = null, chosen
   );
 }
 
+/** Warns when the cash this build leaves would not keep the building running at first. Nothing on a server that does not send the figures. */
+export function RunningCash({ answer, recipe }: { answer: { firstWeeks?: FirstWeeks | null } | null; recipe: string }) {
+  const acts = useContext(Acting);
+  return <CashShort of={answer?.firstWeeks} usd={usd} store={isStore(recipe)} toCredit={() => acts?.toFunding('auto')} toDeposit={() => acts?.toFunding('deposit')} />;
+}
 function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v: PlayerView; recipe: string; city: number; plot: Plot | null; onClose: () => void; done: () => void }) {
   const acts = useContext(Acting), [city, setCity] = useState(start), [picked, setSite] = useState<Site | null>(first ? { district: first.district, tenure: plotTenure(first), plot: first.use.id } : null), [equip, setEquip] = useState<'yes' | 'no'>('yes');
   const entry = productOf(recipe), home = entry?.building.homeDistrict ?? '', machine = entry?.building.machine ?? null, here = v.cities.find((c) => c.id === city), plots = emptyPlots(v).filter((p) => p.city === city);
@@ -77,6 +84,7 @@ function BuildWindow({ v, recipe, city: start, plot: first, onClose, done }: { v
     <ActionWindow title={buildingName(recipe)} cue={cityName} onClose={onClose} answer={p} pay={{ ...leftAfter(p, m), rate: v.me.funding.rate }} strip={<Strip cells={buildStrip(x, lab)} />} label={`BUILD${x ? ` · ${usd(x.payNow)}` : ''}`}
       order={{ name: 'build', args: { ...args, ...creditOf(p.pay) } }} done={(sent) => { const want = machine && equip === 'yes' ? machine.normal : 0; if (want > 0 || studied) acts?.equip?.({ order: sent.order.id, recipe, city, want, ...(studied ? { research: studied } : {}) }); done(); }}>
       <Items items={overLimit(x?.complexity)} dim={dim} />
+      <div className={dim ? 'dim' : undefined}><RunningCash answer={x} recipe={recipe} /></div>
       <p className="sub" data-help-page="window/build" style={{ margin: '8px 0' }}>{makesText(recipe)}</p>
       <SpecializationNote product={recipe} makes={v.me.facilities.map((f) => f.recipe)} tree={tree.figures ?? []} />
       {lab && <><div className="grp">What it researches</div>

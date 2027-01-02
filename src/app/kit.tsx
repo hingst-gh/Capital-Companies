@@ -242,7 +242,7 @@ export interface Bill {
   run: (credit: number) => string | null; done?: () => void;
 }
 /** What the app does for any screen: open FIN, FUNDING at one of its windows, and ask how to pay a bill that cash does not cover. */
-export const Spending = createContext<{ toFunding: (open: 'bond' | 'auto') => void; ask: (b: Bill) => void }>({ toFunding: () => {}, ask: () => {} });
+export const Spending = createContext<{ /** Goes to one of the windows of FUNDING, or to the one under ME that puts the founder's own cash in. */ toFunding: (open: 'bond' | 'auto' | 'deposit') => void; ask: (b: Bill) => void }>({ toFunding: () => {}, ask: () => {} });
 /** Buys with one tap when cash covers it. When it does not, a window asks first. */
 export function useSpend(s: GameState, act: Act): (b: Bill) => void {
   const { ask } = useContext(Spending);

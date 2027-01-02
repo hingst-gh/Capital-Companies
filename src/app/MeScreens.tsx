@@ -1,5 +1,5 @@
 /** The ME tab: what the founder owns, investing, skills and courses, and closing the company. Figures come from engine/screens.ts. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { IndustryDomain } from '../data/recipes.ts';
 import { K } from '../data/constants.ts';
@@ -17,11 +17,11 @@ type Side = 'buy' | 'sell';
 /** An order window to open: a company's key or a bond's number. */
 export type Order = { kind: 'share'; key: string; side: Side } | { kind: 'bond'; id: number; side: Side };
 
-export function MeScreens({ s, ui, setUi, act, openFunding, openCompany }: { s: GameState; ui: KitPrefs; setUi: SetUi; act: Act; openFunding: () => void; openCompany: OpenCompany }) {
+export function MeScreens({ s, ui, setUi, act, openFunding, openCompany, depositing = false, opened = () => {} }: { s: GameState; ui: KitPrefs; setUi: SetUi; act: Act; openFunding: () => void; openCompany: OpenCompany; /** Another screen asked to put cash in, and what to call once that is open. */ depositing?: boolean; opened?: () => void }) {
   const cur = ui.me && TABS.includes(ui.me) ? ui.me : 'WEALTH', [order, setOrder] = useState<Order | null>(null);
   return (
     <>
-      {cur === 'WEALTH' && <Wealth s={s} ui={ui} act={act} openOrder={setOrder} openFunding={openFunding} openInvest={() => setUi({ me: 'INVEST' })} openCompany={openCompany} />}
+      {cur === 'WEALTH' && <Wealth s={s} ui={ui} act={act} openOrder={setOrder} openFunding={openFunding} openInvest={() => setUi({ me: 'INVEST' })} openCompany={openCompany} depositing={depositing} opened={opened} />}
       {cur === 'INVEST' && <Invest s={s} openOrder={setOrder} openCompany={openCompany} />}
       {cur === 'SKILLS' && <Skills s={s} act={act} />}
       {cur === 'RESET' && <Reset s={s} act={act} />}
@@ -36,8 +36,9 @@ const gainTone = (x: number): string => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
 const doing = (act: Act, done: () => void) => (r: string | null): void => { act(r); if (r === null) done(); };
 
 // --- wealth ---------------------------------------------------------------------------------------------------------
-function Wealth({ s, ui, act, openOrder, openFunding, openInvest, openCompany }: { s: GameState; ui: KitPrefs; act: Act; openOrder: (o: Order) => void; openFunding: () => void; openInvest: () => void; openCompany: OpenCompany }) {
-  const v = E.wealthView(s), [sel, setSel] = useState<string | null>(null), [win, setWin] = useState<'dividend' | 'sell' | null>(null), name = briefName(E.companyNameOf(s)), listed = v.ownStakeAt === 'market';
+function Wealth({ s, ui, act, openOrder, openFunding, openInvest, openCompany, depositing, opened }: { s: GameState; ui: KitPrefs; act: Act; openOrder: (o: Order) => void; openFunding: () => void; openInvest: () => void; openCompany: OpenCompany; depositing: boolean; opened: () => void }) {
+  const v = E.wealthView(s), [sel, setSel] = useState<string | null>(depositing ? 'inject' : null), [win, setWin] = useState<'dividend' | 'sell' | null>(null), name = briefName(E.companyNameOf(s)), listed = v.ownStakeAt === 'market';
+  useEffect(() => { if (depositing) opened(); }, [depositing]);
   const idOf = (r: E.WealthRow) => r.kind + r.id, row = v.rows.find((r) => idOf(r) === sel), move = (id: E.MoneyMove['id']) => v.moves.find((m) => m.id === id)!;
   const pick = (id: string) => setSel(sel === id ? null : id), close = () => setSel(null);
   const sub = (r: E.WealthRow): string => r.kind === 'cash' ? 'ready to spend' : r.kind === 'own' ? (listed ? `${pct(r.part)} · book ${money(r.book ?? 0)}` : `${pct(r.part)} · at book value`)

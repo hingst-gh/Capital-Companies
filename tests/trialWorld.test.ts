@@ -9,7 +9,7 @@ import { accountsForFounders } from '../src/db/accounts.ts';
 import { pgliteDb } from '../src/db/client.ts';
 import type { Db } from '../src/db/client.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { stagedView, submitOrder } from '../src/db/orders.ts';
+import { lifeMark, stagedView, submitOrder } from '../src/db/orders.ts';
 import { openFirstTick } from '../src/db/ticks.ts';
 import { createWorld } from '../src/db/worldRows.ts';
 import * as E from '../src/engine/index.ts';
@@ -107,7 +107,7 @@ describe('the view with waiting orders, with the books frozen', () => {
     const accounts = await accountsForFounders(db, 1), before = packed(PAIR);
     const who = (name: string) => { const c = byName(PAIR, name); return { c, o: { worldId: 1, companyId: E.keyOf(c), founderId: c.founder!.id }, accountId: accounts.find((a) => a.companyId === E.keyOf(c))!.id }; };
     const ann = who('Ann'), ben = who('Ben'), send = async (type: string, args: Args) => { const r = await submitOrder(db, { ...ann.o, clientId: randomUUID(), type, args }); if (!r.ok) throw new Error(r.error); return r.order.seq; };
-    for (const [type, args] of [['setStockAuto', { on: true }], ['configure', { id: ann.c.facilities[0].id, staffPct: 90 }], ['resetCompany', { give: 0.1 }], ['wipeAccount', { confirmName: 'Ann' }]] as [string, Args][]) {
+    for (const [type, args] of [['setStockAuto', { on: true }], ['configure', { id: ann.c.facilities[0].id, staffPct: 90 }], ['resetCompany', { give: 0.1, life: lifeMark(ann.c) }], ['wipeAccount', { confirmName: 'Ann', life: lifeMark(ann.c) }]] as [string, Args][]) {
       const seq = await send(type, args), v = await stagedView(db, ann.c, ann.o, undefined, { dice: 'fixed' });
       expect([type, v.refused, v.done.has(seq)]).toEqual([type, [], true]);
       playerView(ann.c, v.company, null, v);

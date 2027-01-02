@@ -86,12 +86,18 @@ describe('the number in WORLD_DICE', () => {
     // The world does not hold its seed now: the commands that need it take it from WORLD_SEED, or say that they have not found it
     expect((await tell(run(OPERATOR, url, both, 'reset', 'economy')))[1]).not.toMatch(/seed of this world was not found/);
     expect((await tell(run(OPERATOR, url, undefined, 'reset', 'economy')))[1]).toMatch(/seed of this world was not found/);
+    // One that is no seed is refused, and one of another world is said to be that
+    for (const args of [['reset', 'economy'], ['rebalance'], ['compare', '--with', 'rebalance', '--weeks', '1']]) {
+      for (const seed of ['31415926535', 'my map']) expect(await tell(run(OPERATOR, url, { seed }, ...args))).toEqual([1, `${BAD_SEED}\n`]);
+      expect(await tell(run(OPERATOR, url, String(OTHER), ...args))).toEqual([0, expect.stringContaining("The number in WORLD_SEED is not the seed of this world's map")]);
+    }
+    expect((await tell(run(OPERATOR, url, { ...both, dice: 'mine' }, 'rebalance')))[0]).toBe(0); // it rolls no dice
     expect((await tell(run(OPERATOR, url, { dice: 'mine' }, 'reset', 'world')))).toEqual([1, `${BAD_DICE}\n`]);
     expect((await tell(run(OPERATOR, url, both, 'rebalance')))[1]).not.toMatch(/seed of this world was not found/);
     expect((await tell(run(OPERATOR, url, { ...both, dice: String(DICE2) }, 'reset', 'world', '--confirm', 'world-1')))[1]).toMatch(/with its dice from the secret number in WORLD_DICE/);
     expect(await hashAt(url)).toBe(worldHash(openingWorld(SEED, DICE2)));
     await tell(run(OPERATOR, url, both, 'log')); await tell(run(OPERATOR, url, both, 'copy', 'list'));
-    for (const text of said) for (const n of [SEED, DICE, DICE2]) expect(shows(text, n), text).toBe(false);
+    for (const text of said) { for (const n of [SEED, OTHER, DICE, DICE2]) expect(shows(text, n), text).toBe(false); expect(text).not.toMatch(/31415926535|my map/); }
     const log = JSON.stringify(await using(url, (db) => db.query('select * from game.operator_log')));
     for (const n of [SEED, DICE, DICE2]) expect(shows(log, n)).toBe(false);
   }, 120_000);

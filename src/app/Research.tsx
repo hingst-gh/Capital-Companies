@@ -18,7 +18,7 @@ const WRITE: Writes = { money, price, units: (milli) => (milli / 1000).toLocaleS
 /** What we offer of our research on a product, as the live game's server sends it. */
 function offeredOf(s: GameState, id: ProductId): Offered {
   const r = s.royalties?.[id], week = r?.week, coverage = E.coverageOf(s, id);
-  return { coverage, ready: coverage > 0, lastWeek: week?.tick === s.tick ? { coverage: week.cover, used: week.used, units: week.units, income: week.income } : null, total: { units: r?.units ?? 0, income: r?.income ?? 0 } };
+  return { why: E.whyNoTaker(s, id), coverage, ready: coverage > 0, lastWeek: week?.tick === s.tick ? { coverage: week.cover, used: week.used, units: week.units, income: week.income } : null, total: { units: r?.units ?? 0, income: r?.income ?? 0 } };
 }
 /** One step of a royalty: a part of the product's reference price. */
 const royaltyStep = (id: ProductId): number => Math.max(1, Math.round(RECIPES[id].referenceUnitPriceCents * 0.005));
@@ -40,13 +40,13 @@ function Royalty({ s, id, act, off, name = 'Royalty for a license' }: { s: GameS
 /** On the page of a building that makes the product: whose research went into it last week, what we pay and accept for a licence, and what is offered. */
 export function MakerLicences({ s, id, act, off }: { s: GameState; id: ProductId; act: Act; off: boolean }) {
   if (E.researchShare(s, id) <= 0) return null;
-  const w = E.licencesUsed(s, id), p = s.policy[id], most = p?.maxRoyalty ?? null, least = p?.minResearch ?? null, step = royaltyStep(id), named = (key: string): string | null => { const c = E.companyById(E.worldOf(s), key); return c ? E.nameOf(c) : null; };
+  const w = E.licencesUsed(s, id), t = s.licensedIn?.[id], p = s.policy[id], most = p?.maxRoyalty ?? null, least = p?.minResearch ?? null, step = royaltyStep(id), named = (key: string): string | null => { const c = E.companyById(E.worldOf(s), key); return c ? E.nameOf(c) : null; };
   const used = (w?.used ?? []).map((x) => ({ ...x, name: named(x.from) })), quality = E.researchUsed(s, id), set = (x: { maxRoyalty?: number | null; minQuality?: number | null }) => act(E.setLicenceLimits(s, id, x));
   return (
     <>
       <div className="sec"><h2>Licenses on research</h2><span>apply next week</span></div>
       <div className="rows">
-        <div className="ctl" data-help="licence-used"><span><span className="t1">Research used last week</span>{usedNotes({ quality, made: w?.made ?? 0, units: used.reduce((a, x) => a + x.units, 0), paid: used.reduce((a, x) => a + x.paid, 0), from: used }, WRITE).map((t) => <span className="t2" key={t}>{t}</span>)}</span><span /><span className="v">{Math.round(quality)}</span></div>
+        <div className="ctl" data-help="licence-used"><span><span className="t1">Research used last week</span>{usedNotes({ why: E.whyNoLicence(s, id), last: t?.last ?? null, total: { units: t?.units ?? 0, paid: t?.paid ?? 0 }, quality, made: w?.made ?? 0, units: used.reduce((a, x) => a + x.units, 0), paid: used.reduce((a, x) => a + x.paid, 0), from: used }, WRITE).map((t) => <span className="t2" key={t}>{t}</span>)}</span><span /><span className="v">{Math.round(quality)}</span></div>
         <div className="ctl" data-help="licence-most"><span><span className="t1">Highest royalty</span><span className="t2">the most we pay a unit for better research than ours · with none set we use our own</span>{most !== null && <button className="lnk" disabled={off} onClick={() => set({ maxRoyalty: null })}>use no license</button>}</span>
           <button className="step" aria-label="Lower the highest royalty" disabled={off || most === null || most <= 1} onClick={() => set({ maxRoyalty: within(id, most! - step) })}>−</button><span className="v">{most === null ? 'none' : price(most)}</span>
           <button className="step" aria-label="Raise the highest royalty" disabled={off || (most ?? 0) >= E.mostRoyalty(id)} onClick={() => set({ maxRoyalty: within(id, (most ?? 0) + step) })}>+</button></div>

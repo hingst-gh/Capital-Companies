@@ -228,16 +228,17 @@ describe('the page of a building', () => {
     const c = fresh({ args: () => [], prepare: labAtWork }), [x] = c.rivals!.filter((r) => r.founder), view = () => own(c).licences;
     c.research = { M17: 0.4 }; E.resettleResearch(E.worldOf(c)); c.research = { M17: 0.4 };
     const most = E.mostRoyalty('M17');
-    expect(view().offered).toEqual({ M17: { royalty: null, most, coverage: E.coverageOf(c, 'M17'), ready: true, lastWeek: null, total: { units: 0, income: 0 } } });
+    expect(view().offered).toEqual({ M17: { why: 'notOffered', royalty: null, most, coverage: E.coverageOf(c, 'M17'), ready: true, lastWeek: null, total: { units: 0, income: 0 } } });
     expect(Object.keys(view().taken).sort()).toEqual([...new Set(c.facilities.map((f) => f.recipe).filter(E.canResearch))].sort());
-    expect(view().taken.M17).toEqual({ maxRoyalty: null, minQuality: null, most, quality: 40, made: null, units: 0, paid: 0, from: [], offers: [] });
+    expect(view().taken.M17).toEqual({ why: 'noLimit', last: null, total: { units: 0, paid: 0 }, maxRoyalty: null, minQuality: null, most, quality: 40, made: null, units: 0, paid: 0, from: [], offers: [] });
     E.policyOf(c, 'M17').royalty = 300; expect(E.setLicenceLimits(c, 'M17', { maxRoyalty: 900, minQuality: 30 })).toBeNull();
     c.royalties = { M17: { units: 9000, income: 2700, week: { tick: c.tick, cover: 5000, used: 4000, units: 2000, income: 600 } } };
     expect(view().offered.M17).toMatchObject({ royalty: 300, lastWeek: { coverage: 5000, used: 4000, units: 2000, income: 600 }, total: { units: 9000, income: 2700 } });
-    c.royalties.M17!.week!.tick--; expect(view().offered.M17.lastWeek).toBeNull();
+    expect(view().offered.M17.why).toBeNull(); c.royalties.M17!.week!.tick--; expect(view().offered.M17).toMatchObject({ lastWeek: null, why: 'notTaken' });
     const plain = own(c).facilities.find((f) => f.recipe === 'M17')!.ground!.unitCost!;
+    expect(view().taken.M17.why).toBe('noOffer'); c.licensedIn = { M17: { units: 7000, paid: 5600, last: { tick: c.tick, units: 1000, paid: 800 } } }; expect(view().taken.M17.why).toBe('ended');
     c.licences = { M17: { tick: c.tick, made: 4000, quality: 55, used: [{ from: x ? E.keyOf(x) : 'c99', units: 1000, quality: 100, royalty: 800, paid: 800 }] } };
-    expect(view().taken.M17).toEqual({ maxRoyalty: 900, minQuality: 30, most, quality: 55, made: 4000, units: 1000, paid: 800, offers: [], from: [{ company: x ? { id: E.keyOf(x), name: E.nameOf(x) } : null, quality: 100, royalty: 800, units: 1000, paid: 800 }] });
+    expect(view().taken.M17).toEqual({ why: null, last: { tick: c.tick, units: 1000, paid: 800 }, total: { units: 7000, paid: 5600 }, maxRoyalty: 900, minQuality: 30, most, quality: 55, made: 4000, units: 1000, paid: 800, offers: [], from: [{ company: x ? { id: E.keyOf(x), name: E.nameOf(x) } : null, quality: 100, royalty: 800, units: 1000, paid: 800 }] });
     // What it cost is spread over all that was made, and is part of what a unit costs.
     const cost = own(c).facilities.find((f) => f.recipe === 'M17')!.ground!.unitCost!;
     expect([plain.royalty, cost.royalty, cost.total! - plain.total!, plain.left! - cost.left!]).toEqual([0, 200, 200, 200]);

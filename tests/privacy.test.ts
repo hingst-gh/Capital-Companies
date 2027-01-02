@@ -426,7 +426,7 @@ describe('a licence on research', () => {
   it('tells its owner what it brought and how much is used, and not who uses it', () => {
     const { ann, cleo } = licensed(); ann.royalties = { [id]: { units: 777, income: 888, week: { tick: ann.tick, cover: 999, used: 555, units: 444, income: 333 } } };
     const view = plain(playerView(ann).me.licences), before = JSON.stringify(view);
-    expect(Object.keys(view.offered[id]).sort().join(' ')).toBe('coverage lastWeek most ready royalty total');
+    expect(Object.keys(view.offered[id]).sort().join(' ')).toBe('coverage lastWeek most ready royalty total why');
     expect(view.offered[id].lastWeek).toEqual({ coverage: 999, used: 555, units: 444, income: 333 });
     cleo.licences = { [id]: { tick: cleo.tick, made: 444, quality: 99, used: [{ from: E.keyOf(ann), units: 444, quality: 100, royalty: 700, paid: 311 }] } };
     expect(JSON.stringify(playerView(ann).me.licences)).toBe(before); expect(before).not.toContain('Cleo');

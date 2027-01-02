@@ -79,6 +79,8 @@ export interface ResearchWeek { tick: number; own: number; share: number }
 export interface LicenceUse { from: string; units: number; quality: number; royalty: number; paid: number }
 /** A week of a maker that was looking for licences on a product: milli-units made, and the research quality that went into them on average, licensed or its own. */
 export interface LicenceWeek { tick: number; made: number; quality: number; used: LicenceUse[] }
+/** All a maker ever made of a product under licences and paid for them, in milli-units and cents, and the last week in which it used any. */
+export interface LicenceTotal { units: number; paid: number; last: { tick: number; units: number; paid: number } }
 /**
  * What a company's offer of a licence on one product brought. `week`: what its labs could cover in that week and how much of it was used, in cents of
  * the licensees' output at reference prices, with the milli-units made and the royalties. `units` and `income` are the same since the company began.
@@ -382,7 +384,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 22;
+export const SAVE_SCHEMA = 23;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */
@@ -449,6 +451,8 @@ export interface GameState {
   /** Licences on others' research used last week, by product made, and what our own offers of them brought. Left out where there are none. */
   licences?: Partial<Record<ProductId, LicenceWeek>>;
   royalties?: Partial<Record<ProductId, RoyaltyRecord>>;
+  /** What licences on others' research came to since the company began, by product made. Left out where it never used one. */
+  licensedIn?: Partial<Record<ProductId, LicenceTotal>>;
   /** Where each product's stock sits: milli-units per city. Sums to the holding's quantity. */
   invAt?: Partial<Record<ProductId, number[]>>;
   /** Machines on the market, oldest first. Only on a player's company, and only while there are any. */

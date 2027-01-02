@@ -222,6 +222,7 @@ function MachineWindow({ v, f, m, onClose, act }: { v: PlayerView; f: Site; m: M
         <div className="grp">Replacing</div>
         {trading ? <p className="amber" style={{ margin: '8px 0 0', fontSize: 12.5 }}>Trading in {trading} at the week's close. <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 0 } })}>cancel</button></p>
           : better && <button className="lnk" disabled={off} onClick={() => give({ name: 'replaceMachines', args: { id: f.id, count: 1 } })}>replace the weakest (Q{count(weakest.q)}): a Q{count(fresh!.quality)} costs {usd(fresh!.cost)}, trade-in pays {usd(weakest.tradeIn)}</button>}
+        {!trading && !better && <p className="sub" style={{ fontSize: 12, margin: '8px 0 0' }}>No machine more than a point better than the weakest is on offer within the buying limits.</p>}
         <div style={{ margin: '0 -12px' }}><Step v={v} of={SETTINGS.replaceBelow(f.id)} name="Replace below" label="Replace machines below quality" show={(x) => (x > 0 ? `Q${count(x)}` : 'never')} notes={['your COO trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing']} /></div>
       </>}
       {all >= 0.99 && <button className="btn" style={{ width: '100%', margin: '10px 0' }} disabled={!!f.retool} onClick={() => act({ do: 'sellMachine' })}>SELL MACHINES</button>}

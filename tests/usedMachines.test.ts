@@ -335,3 +335,31 @@ describe('saves and the server', () => {
     expect(text(E.packState(s))).toBe(was);
   });
 });
+
+describe('trading machines in on the player\'s word', () => {
+  const WHY = E.NO_BETTER_MACHINE, notes = (s: GameState) => s.exceptions.filter((x) => / replaced$/.test(x.text));
+  it('is refused, with the reason, while nothing more than a point better is on offer within the limits', () => {
+    const s = world(true), f = put(s, 'M22', { q: 20 }), fresh = E.machineQuote(s, f, false)!.quality, same = (n: number): string | null => carryOut(ORDER_TYPES.replaceMachines, s, { id: f.id, count: n });
+    const at = (q: number): void => { for (const m of f.machines!) m.q = q; E.poolMachines(f); };
+    at(fresh - 1);
+    expect([E.replaceMachines(s, f.id, 1), same(1), orderEffect(ORDER_TYPES.replaceMachines, E.cloneWorld(s), { id: f.id, count: 1 }).refusal]).toEqual([WHY, WHY, WHY]);
+    expect(f.replaceNow).toBeUndefined();
+    at(fresh - 1.01); expect(E.replaceMachines(s, f.id, 1)).toBeNull(); expect(f.replaceNow).toBe(1);
+    // Taking an order back is never refused, and a building that is closed for longer than a week is not judged by today's offers.
+    at(fresh); expect(E.replaceMachines(s, f.id, 0)).toBeNull(); f.buildTicksLeft = 2; expect(E.replaceMachines(s, f.id, 1)).toBeNull(); f.buildTicksLeft = 0;
+    at(20); expect(E.setMachineLimits(s, f.id, { maxPrice: 1 })).toBeNull(); expect(E.replaceMachines(s, f.id, 1)).toBe(WHY);
+  });
+  it('leaves a note when that turns out as the week ends, and the order lapses', () => {
+    const s = world(true), f = put(s, 'M22', { q: 20 }), n = E.machineCount(f);
+    f.replaceBelowQ = 0;
+    expect(E.replaceMachines(s, f.id, 2)).toBeNull(); expect(E.setMachineLimits(s, f.id, { maxPrice: 1 })).toBeNull();
+    E.advance(s, 1);
+    expect(notes(s)).toEqual([{ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES.M22.facilityName} · no machine was replaced`, note: `${WHY}. The order has lapsed: give it again, or change the limits first.` }]);
+    expect([f.replaceNow, f.traded ?? 0, E.machineCount(f)]).toEqual([undefined, 0, expect.closeTo(n, 6)]);
+    // Without an order nothing is said, and nothing is left of it a week later.
+    E.advance(s, 1); expect(notes(s)).toEqual([]);
+    // One that is carried out says nothing either.
+    expect(E.setMachineLimits(s, f.id, { maxPrice: null })).toBeNull(); expect(E.replaceMachines(s, f.id, 2)).toBeNull(); E.advance(s, 1);
+    expect([notes(s), f.traded]).toEqual([[], expect.closeTo(2, 6)]); E.assertSound(s);
+  });
+});

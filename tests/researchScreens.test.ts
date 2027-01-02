@@ -149,11 +149,23 @@ describe('licences on the screens of both apps', () => {
     }
     expect(html(createElement(MakerLicences, { s: them, id: OTHER, ...box }))).toBe('');
   });
+  it('say why nothing was licensed, in the same words in both apps', () => {
+    const c = E.cloneWorld(us), maker = E.humansOf(c).find((x) => x !== c)!, both = (x: GameState, el: typeof LabPart | typeof MakerLicences, p: object, id: number): string[] => [text(createElement(el as never, { s: x, ...p, ...box } as never)), live(x, id)];
+    const made = (): string[] => both(maker, MakerLicences, { id: MADE }, maker.facilities[0].id), lab = (): string[] => both(c, LabPart, { f: labOf(c) }, labOf(c).id);
+    for (const got of lab()) expect(got).not.toContain('no maker used our offer');
+    expect(E.setLicenceLimits(maker, MADE, { maxRoyalty: 4999 })).toBeNull(); E.advance(c, 1);
+    for (const got of made()) { expect(got).toContain('every offer that is good enough is over our highest royalty'); expect(got).toContain(`last used in week ${c.tick - 1}:`); }
+    for (const got of lab()) { expect(got).toMatch(/No maker used our offer last week/); expect(got).not.toContain('Ben Works'); }
+    delete c.policy[MADE]!.royalty;
+    for (const got of made()) expect(got).toContain('no company offers a license on it any more');
+  });
   it('an offer says why it is not used, and a week says when it was licensed in part or not at all', () => {
     const write = { money: (c: number) => `$${c / 100}`, price: (c: number) => `$${c / 100}`, units: (n: number) => String(n / 1000) };
     const at = (own: number, most: number | null, least: number | null): string => text(createElement(LicenceOffers, { offers: [{ name: 'Ann', quality: 50, royalty: 700 }], own, most, least, write }));
     for (const [own, most, least, why] of [[50, 900, null, 'no better than ours'], [10, null, null, 'we have set no highest royalty'], [10, 600, null, 'over our highest royalty'], [10, 900, 60, 'under our lowest quality'], [10, 700, 50, 'within our limits']] as const) expect(at(own, most, least)).toContain(why);
-    expect(usedNotes({ quality: 20, made: 9000, units: 0, paid: 0, from: [] }, write).join()).toContain('no license was used last week');
-    expect(usedNotes({ quality: 20, made: 9000, units: 4000, paid: 2800, from: [{ name: null, quality: 50, royalty: 700, units: 4000, paid: 2800 }] }, write).join()).toMatch(/licensed in part · 4 of 9.*\$28/);
+    const none = { last: null, total: { units: 0, paid: 0 } }, idle = { quality: 20, made: null, units: 0, paid: 0, from: [] };
+    expect(usedNotes({ ...idle, ...none, why: 'tooDear' }, write)).toEqual(['owned · no license was used last week: every offer that is good enough is over our highest royalty']);
+    expect(usedNotes({ ...idle, why: 'ended', last: { tick: 24, units: 9000, paid: 2700 }, total: { units: 180_000, paid: 54_000 } }, write)).toEqual(['owned · no license was used last week: no company offers a license on it any more', 'last used in week 24: 9 units for $27', 'in all 180 units made under licenses, for $540']);
+    expect(usedNotes({ ...none, why: null, quality: 20, made: 9000, units: 4000, paid: 2800, from: [{ name: null, quality: 50, royalty: 700, units: 4000, paid: 2800 }] }, write).join()).toMatch(/licensed in part · 4 of 9.*\$28/);
   });
 });

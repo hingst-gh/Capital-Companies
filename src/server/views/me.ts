@@ -264,13 +264,16 @@ function licencesView(c: GameState) {
   const offered = Object.fromEntries(all.filter((id) => labs.has(id) || c.policy[id]?.royalty !== undefined || c.royalties?.[id]).map((id) => {
     const r = c.royalties?.[id], w = r?.week?.tick === c.tick ? r.week : null, cover = E.coverageOf(c, id);
     return [id, {
+      /** Why nobody used our research last week, or null when somebody did. */ why: E.whyNoTaker(c, id),
       royalty: num(c.policy[id]?.royalty), most: num(E.mostRoyalty(id)), coverage: num(cover), /** Whether a lab worked on it last week, without which nothing can be offered. */ ready: cover > 0,
       lastWeek: w && { coverage: num(w.cover), ...pick(w, 'used', 'units', 'income') }, total: { units: num(r?.units ?? 0), income: num(r?.income ?? 0) },
     }];
   }));
   const taken = Object.fromEntries(all.filter((id) => made.has(id)).map((id) => {
-    const w = E.licencesUsed(c, id), p = c.policy[id];
+    const w = E.licencesUsed(c, id), p = c.policy[id], t = c.licensedIn?.[id];
     return [id, {
+      /** Why no licence was used last week, or null when one was. */ why: E.whyNoLicence(c, id),
+      /** The last week in which one was used. */ last: t ? pick(t.last, 'tick', 'units', 'paid') : null, /** Since the company began. */ total: { units: num(t?.units ?? 0), paid: num(t?.paid ?? 0) },
       maxRoyalty: num(p?.maxRoyalty), minQuality: num(p?.minResearch), most: num(E.mostRoyalty(id)), quality: shown(E.researchUsed(c, id), 1), made: w ? num(w.made) : null,
       units: num((w?.used ?? []).reduce((a, x) => a + x.units, 0)), paid: num((w?.used ?? []).reduce((a, x) => a + x.paid, 0)),
       from: (w?.used ?? []).map((x) => ({ ...licenceView(c)({ company: x.from, quality: x.quality, royalty: x.royalty }), ...pick(x, 'units', 'paid') })), offers: E.licenceOffers(c, id).map(licenceView(c)),

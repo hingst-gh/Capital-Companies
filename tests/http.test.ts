@@ -445,6 +445,14 @@ describe('every order there is', () => {
     await send('setStockWeeks', { product: 'M17', weeks: 9 }); await send('renameCompany', { name: 'Secret Plans' });
     expect((await ask('GET', '/me', { as: other })).text).toBe(before);
   });
+  it('refuses to trade machines in when nothing better is on offer, in the engine\'s words, at once and when the week ends', async () => {
+    const s = fresh({ args: () => [] }), id = s.facilities.find((f) => f.recipe === 'M17')!.id;
+    await start(s);
+    expect((await send('replaceMachines', { id, count: 1 })).body.wouldRefuse).toBeNull();
+    await send('setMachineLimits', { id, maxPrice: 1 });
+    expect((await send('replaceMachines', { id, count: 2 })).body.wouldRefuse).toEqual({ code: 'order_refused', text: E.NO_BETTER_MACHINE });
+    expect((await tick()).rejected).toEqual([{ seq: expect.any(Number), reason: E.NO_BETTER_MACHINE }]);
+  });
   it('says when a value is held to its limit, and takes every limit the catalog gives', async () => {
     const s = fresh({ args: () => [] }), site = (r: string) => s.facilities.find((f) => f.recipe === r)!.id, mill = site('M17'), farm = site('F1');
     await start(s);

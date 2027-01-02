@@ -14,7 +14,7 @@ import { surveyCost } from './survey.ts';
 import { growLand, landError, plotShortfall, releaseLand, settlePlot, takeLand, upgradeLandCost, writeOffFee } from './land.ts';
 import { badPaying, pay } from './paying.ts';
 import type { Paying } from './paying.ts';
-import { disposeMachines } from './tick.ts';
+import { disposeMachines, machineQuote } from './tick.ts';
 import { addUsed, milliPerMachine, sellToDealer, takeOut, takeUsed, usedCount, weakestMachines, weeksListed } from './usedMachines.ts';
 import { canResearch } from './research.ts';
 import { coverageOf } from './licences.ts';
@@ -30,7 +30,7 @@ import { dividendRefusal } from './bonds.ts'; // capital-markets:
 import { BLOCK, RETOOLING, dropFeature, plainSite } from './switching.ts';
 import { entryTax, takeEntryTax } from './progression.ts';
 import { injectForShares, isPublic, payDividendProRata } from './shares.ts'; // capital-markets:
-import { machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, machineAsk, usedAsk, usedTradeIn, countOf, usesMachines, bestCityFor, automationCost, automationOf, creditAvailable, marketValue, tradeInValue, machineCount, machineUnitCost, normalMachines, poolMachines, shellCost, upgradeCost, usesComputers, featureCost, featureFits, featureSlots, machineRoom } from './company.ts';
 import { freightPartOf } from './executives.ts';
 
 type Result = string | null;
@@ -215,6 +215,7 @@ export function setReplaceBelow(s: GameState, id: number, q: number | null): Res
 /**
  * Trades in this many of a building's weakest machines for new ones at the coming week's close. Each is given up only
  * when a better one was bought within the building's limits, and the dealer's price for the old one comes off the cost.
+ * Refused while none of those on offer would do for the weakest. A building under construction for longer than the coming week is not asked: its order waits.
  */
 export function replaceMachines(s: GameState, id: number, count: number): Result {
   const bad = badNumber(count);
@@ -222,6 +223,10 @@ export function replaceMachines(s: GameState, id: number, count: number): Result
   const f = s.facilities.find((x) => x.id === id);
   if (!f) return 'No such facility';
   if (!f.machines || machineCount(f) < 0.01) return 'No machine to replace';
+  if (Math.round(count) > 0 && f.buildTicksLeft <= 1) {
+    const q = Math.min(...f.machines.filter((m) => m.n > 1e-9).map((m) => m.q)), quote = machineQuote(s, f, false);
+    if (!betterMachine(quote, q)) return NO_BETTER_MACHINE;
+  }
   f.replaceNow = Math.max(0, Math.min(Math.ceil(machineCount(f)), Math.round(count)));
   return null;
 }

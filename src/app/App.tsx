@@ -1136,7 +1136,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
               {all >= 0.01 && weakest && <div className="pad" style={{ paddingTop: 0 }}>
                 {f.replaceNow ? <span className="amber" style={{ fontSize: 11.5 }}>trading in {f.replaceNow} next week · <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 0))}>cancel</button></span>
                   : fresh && fresh.quality > weakest.q + 1 ? <button className="lnk" onClick={() => act(E.replaceMachines(s, f.id, 1))}>replace the weakest (Q{weakest.q.toFixed(0)}) with a Q{fresh.quality.toFixed(0)} for about ${k(fresh.cost - E.tradeInValue(s, f, weakest.q))} after ${k(E.tradeInValue(s, f, weakest.q))} trade-in</button>
-                  : <span className="muted" style={{ fontSize: 11.5 }}>no better machine on offer within the buying limits</span>}</div>}
+                  : <span className="muted" style={{ fontSize: 11.5 }}>no machine more than a point better than the weakest is on offer within the buying limits</span>}</div>}
               {all >= 0.01 && <div className="ctl"><span><span className="t1">Replace below</span><span className="t2">your COO trades in any machine under this quality when a better one is in reach · a machine breaks for good at nothing</span></span>
                 <button className="step" aria-label="Replace machines later" disabled={below <= 0} onClick={() => act(E.setReplaceBelow(s, f.id, below - 5))}>−</button><span className="v">{below > 0 ? `Q${below}` : 'never'}</span>
                 <button className="step" aria-label="Replace machines sooner" disabled={below >= 95} onClick={() => act(E.setReplaceBelow(s, f.id, below + 5))}>+</button></div>}

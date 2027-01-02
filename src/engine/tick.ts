@@ -61,7 +61,7 @@ import { agingResearch, researchLately, researchQuality, researchWeek, withResea
 import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } from './licences.ts';
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
-import { customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setStoreMargin, setStoreOutlook, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -1121,7 +1121,8 @@ function equip(s: GameState, f: Facility): void {
   if (early) { poolMachines(f); return; }
   // Replacement: the weakest machines are traded in for new ones, on the player's word or once they fall under the
   // building's set quality. Nothing is given up unless a better machine was bought within the building's limits.
-  let asked = f.replaceNow ?? 0;
+  const ordered = f.replaceNow;
+  let asked = ordered ?? 0;
   delete f.replaceNow;
   const below = replaceBelowOf(f);
   for (const m of [...f.machines].sort((a, b) => a.q - b.q)) {
@@ -1129,9 +1130,12 @@ function equip(s: GameState, f: Facility): void {
     const due = m.q < below ? m.n : Math.min(m.n, asked);
     if (due < 0.01) break;
     const quote = machineQuote(s, f, false);
-    if (!quote || quote.quality <= m.q + 1) break;
-    const got = buyEquipment(s, f, Math.round(due * unit));
-    if (got.qty <= 0) break;
+    const got = betterMachine(quote, m.q) ? buyEquipment(s, f, Math.round(due * unit)) : null;
+    if (!got || got.qty <= 0) {
+      if (asked >= 0.01) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} · ${asked < (ordered ?? 0) ? 'not all machines were' : 'no machine was'} replaced`,
+        note: `${got ? 'There was no money for a new machine' : NO_BETTER_MACHINE}. The order has lapsed: give it again, ${got ? 'with the money ready' : 'or change the limits first'}.` });
+      break;
+    }
     const n = Math.min(m.n, install(got));
     disposeMachines(s, f, m, n, Math.round(tradeInValue(s, f, m.q) * n));
     asked = Math.max(0, asked - n);

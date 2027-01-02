@@ -146,14 +146,14 @@ export function returnResearch(c: GameState): void {
  * reset it counts in what the company sells for, like its other assets, and at a wipe of the account everything goes to the government.
  */
 export function releaseResearch(c: GameState): void {
-  delete c.researchLog; delete c.licences; delete c.royalties;
+  delete c.researchLog; delete c.licences; delete c.licensedIn; delete c.royalties;
   if (!c.research) return;
   delete c.research;
   resettleResearch(worldOf(c));
 }
 /** A takeover: the buyer keeps the higher level of the two for each product, and nothing adds up. */
 export function takeOverResearch(buyer: GameState, target: GameState): void {
-  delete target.licences; delete target.royalties; // its offers ended with its settings, and the buyer's go on
+  delete target.licences; delete target.licensedIn; delete target.royalties; // its offers ended with its settings, and the buyer's go on
   if (!target.research) return;
   for (const id of Object.keys(target.research) as ProductId[]) setLevel(buyer, id, Math.max(buyer.research?.[id] ?? 0, levelOnReturn(target.research[id]!)));
   delete target.research;

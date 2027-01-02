@@ -562,7 +562,7 @@ describe('the shape of a view', () => {
       [v.me.stock.rows[0].risk[0], 'week stock forecast missed missedValue tied cover'],
       [v.me.execs, 'pay seats'], [v.me.execs.seats[0], 'role title level pay nextPay lessPay fee severance wait lift effects'], [v.me.execs.seats[0].lift, 'span now next less'], [v.me.execs.seats[0].effects[0], 'id now soon next less'],
       [v.me.licences, 'offered taken'],
-      [v.me.licences.taken.M17, 'maxRoyalty minQuality most quality made units paid from offers'],
+      [v.me.licences.taken.M17, 'why last total maxRoyalty minQuality most quality made units paid from offers'],
       [v.me.quickStart, 'welcomeLeft finishNow sourceNow'],
       [v.me.quickStart.finishNow, 'refusal left items'],
       [v.me.quickStart.sourceNow, 'available wait free'],

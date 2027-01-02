@@ -12,7 +12,7 @@ import { capacityOf } from './company.ts';
 import { execEffect } from './executives.ts';
 import { valueOf } from './ledger.ts';
 import { humansOf, worldOf } from './realm.ts';
-import { researchQuality } from './research.ts';
+import { licencesUsed, researchQuality } from './research.ts';
 import type { Facility, GameState, LicenceUse } from './state.ts';
 
 /** What a lab did last week for a product, in level-1 labs at full work: nothing unless it is still open and set to it. */
@@ -72,8 +72,15 @@ export function noteLicences(c: GameState, id: ProductId, tick: number, made: nu
   const quality = used.length ? (sum + left * own) / made : own, was = c.licences?.[id];
   const list = (was?.used ?? []).map((x) => ({ ...x }));
   for (const u of used) { const x = list.find((y) => y.from === u.from); if (x) { x.units += u.units; x.paid += u.paid; } else list.push({ ...u }); }
+  if (used.length) noteLicenceTotal(c, id, tick, used);
   (c.licences ??= {})[id] = { tick, made: (was?.made ?? 0) + made, quality: was ? (was.quality * was.made + quality * made) / (was.made + made) : quality, used: list };
   return quality;
+}
+/** Adds licences used in a week to all a maker ever used on the product. */
+export function noteLicenceTotal(c: GameState, id: ProductId, tick: number, used: readonly LicenceUse[]): void {
+  const t = ((c.licensedIn ??= {})[id] ??= { units: 0, paid: 0, last: { tick, units: 0, paid: 0 } });
+  if (t.last.tick !== tick) t.last = { tick, units: 0, paid: 0 };
+  for (const u of used) { t.units += u.units; t.paid += u.paid; t.last.units += u.units; t.last.paid += u.paid; }
 }
 
 // --- between two weeks ------------------------------------------------------------------------------
@@ -83,4 +90,30 @@ export interface LicenceOffer { company: string; quality: number; royalty: numbe
 export function licenceOffers(c: GameState, id: ProductId): LicenceOffer[] {
   return humansOf(worldOf(c)).filter((x) => x !== c && !x.frozen && x.policy[id]?.royalty !== undefined && researchQuality(x, id) > 0 && coverageOf(x, id) > 0)
     .map((x) => ({ company: x.id, quality: researchQuality(x, id), royalty: x.policy[id]!.royalty! })).sort((a, b) => byOffer({ ...a, id: a.company }, { ...b, id: b.company }));
+}
+/**
+ * Why a maker used no licence on a product last week, as far as it can tell from its own settings and the open offers, or null when it used one. `ended`: it
+ * used one before, and nobody offers any now. `ready`: an offer is within its limits, and is used from next week on as far as it reaches and there is money.
+ */
+export type NoLicence = 'noLimit' | 'noOffer' | 'ended' | 'noBetter' | 'tooDear' | 'tooLow' | 'notMade' | 'ready';
+export function whyNoLicence(c: GameState, id: ProductId): NoLicence | null {
+  if (licencesUsed(c, id)) return null;
+  const p = c.policy[id], most = p?.maxRoyalty, least = p?.minResearch ?? 0, own = researchQuality(c, id), offers = licenceOffers(c, id);
+  if (most === undefined) return 'noLimit';
+  if (!offers.length) return c.licensedIn?.[id] ? 'ended' : 'noOffer';
+  const better = offers.filter((o) => o.quality > own);
+  if (!better.length) return 'noBetter';
+  const good = better.filter((o) => o.quality >= least);
+  if (!good.length) return 'tooLow';
+  if (!good.some((o) => o.royalty <= most)) return 'tooDear';
+  return c.facilities.some((f) => f.recipe === id && f.lastUtil > 0) ? 'ready' : 'notMade';
+}
+/** Why nobody used a company's own offer on a product last week, or null when somebody did. It says nothing of who could have. */
+export type NoTaker = 'noWork' | 'noResearch' | 'notOffered' | 'notTaken';
+export function whyNoTaker(c: GameState, id: ProductId): NoTaker | null {
+  const w = c.royalties?.[id]?.week;
+  if (w?.tick === c.tick && w.units > 0) return null;
+  if (coverageOf(c, id) <= 0) return 'noWork';
+  if (c.policy[id]?.royalty === undefined) return 'notOffered';
+  return researchQuality(c, id) <= 0 ? 'noResearch' : 'notTaken';
 }

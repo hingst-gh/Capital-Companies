@@ -874,3 +874,8 @@ export function bestCityFor(s: GameState, recipe: ProductId): number {
   }
   return best;
 }
+
+// --- replacing machines -----------------------------------------------------------------------------
+/** Whether a machine on offer is enough better than an old one to trade it in for. */
+export const betterMachine = (quote: { quality: number } | null, old: number): boolean => quote !== null && quote.quality > old + 1;
+export const NO_BETTER_MACHINE = "No new machine more than a point better than the weakest one is on offer within the building's limits";

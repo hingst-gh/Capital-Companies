@@ -97,6 +97,24 @@ describe('which licences a maker uses', () => {
     expect(run((s) => { limits(s, 'Cat', 40); give(s, GOOD, { Cat: 0.59 }); })).toEqual(['Ben']);
     expect(run((s) => { limits(s, 'Cat', 60); give(s, GOOD, { Cat: 1 }); })).toEqual([]);
   });
+  it('says why none was used, and keeps the last week with one and all there ever was', () => {
+    const why = (set: (s: GameState) => void): unknown => { const s = world(); set(s); return E.whyNoLicence(byName(s, 'Cat'), GOOD); };
+    expect(why(() => {})).toBe('noLimit');
+    expect(why((s) => limits(s, 'Cat', 40))).toBe('noOffer');
+    expect(why((s) => { offer(s, 'Ann', 50); limits(s, 'Cat', 40); })).toBe('tooDear');
+    expect(why((s) => { offer(s, 'Ben', 30); limits(s, 'Cat', 40, 61); })).toBe('tooLow');
+    expect(why((s) => { offer(s, 'Ben', 30); limits(s, 'Cat', 40); give(s, GOOD, { Cat: 0.6 }); })).toBe('noBetter');
+    expect(why((s) => { offer(s, 'Ann', 30); limits(s, 'Cat', 40); })).toBe('ready');
+    expect(why((s) => { offer(s, 'Ann', 30); limits(s, 'Cat', 40); siteOf(byName(s, 'Cat'), GOOD).lastUtil = 0; })).toBe('notMade');
+    const s = world(), cat = byName(s, 'Cat'), ann = byName(s, 'Ann');
+    expect(E.whyNoTaker(ann, GOOD)).toBe('notOffered');
+    offer(s, 'Ann', 90); limits(s, 'Cat', 100); tick(s); const a = week(s, 'Cat')!.used[0]; tick(s); const b = week(s, 'Cat')!.used[0], last = s.tick;
+    expect([E.whyNoLicence(cat, GOOD), E.whyNoTaker(ann, GOOD)]).toEqual([null, null]);
+    limits(s, 'Cat', 10); tick(s);
+    expect([E.whyNoLicence(cat, GOOD), E.whyNoTaker(ann, GOOD)]).toEqual(['tooDear', 'notTaken']);
+    expect(cat.licensedIn).toEqual({ [GOOD]: { units: a.units + b.units, paid: a.paid + b.paid, last: { tick: last, units: b.units, paid: b.paid } } });
+    siteOf(ann, LAB).lastUtil = 0; expect([E.whyNoLicence(cat, GOOD), E.whyNoTaker(ann, GOOD)]).toEqual(['ended', 'noWork']);
+  });
   it('makers take their turns in the week\'s order, which changes, and the last may find it used up', () => {
     const first = new Set<string>();
     for (let n = 0; n < 8; n++) {
@@ -341,7 +359,7 @@ describe('saves and copies', () => {
   });
   it('a world without licences keeps no trace of them', () => {
     const s = world(); E.advance(s, 2);
-    expect(JSON.stringify(E.packState(s))).not.toMatch(/oyalt|licences|minResearch|workedOn/);
+    expect(JSON.stringify(E.packState(s))).not.toMatch(/oyalt|licences|licensedIn|minResearch|workedOn/);
   });
   it('a save from before loads, and its labs can offer', () => {
     const s = E.upgradeSave(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/saves/v20-aging.json.gz', import.meta.url))).toString()) as GameState);

@@ -16,6 +16,7 @@ import { machineUnitCost } from './company.ts';
 import { seedRivals, sellBlock } from './rivals.ts';
 import { ensureGround } from './survey.ts';
 import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFounderId, takeLandOfferId } from './realm.ts';
+import { noteLicenceTotal } from './licences.ts';
 import { founderOf } from './skills.ts';
 import { adoptTargets } from './stock.ts';
 import { linkRealm, packState } from './tick.ts';
@@ -290,8 +291,13 @@ function upgradeExecutives(s: GameState): void {
   for (const c of companiesOf(s)) for (const l of [c.ledger, ...c.history.map((h) => h.ledger)]) { l.execPay ??= 0; l.hiring ??= 0; l.severance ??= 0; }
 }
 
+/** Shape 22 to 23: what a maker ever used of licences (`GameState.licensedIn`). Earlier weeks were not kept, so the count begins with the last one. */
+function upgradeLicenceTotals(s: GameState): void {
+  for (const c of humansOf(s)) for (const [id, w] of Object.entries(c.licences ?? {})) if (w.used.length) noteLicenceTotal(c, id as ProductId, w.tick, w.used);
+}
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeLicenceTotals] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** The shape a save is in. Throws `SaveRefused` when this version does not know it. */
 export function checkSchema(s: { schema?: unknown }): number {

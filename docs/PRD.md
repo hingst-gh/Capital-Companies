@@ -216,7 +216,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - **The money.** A licence covers only the units whose royalty is paid, from cash or from the part of the credit line that the player allows for automatic buying. The royalty is part of the maker's cost of goods in the week it makes them, and revenue of the company that did the research, which is taxed like any other. A store pays for the sales it makes, not for the shelf space it has. Work carried over from an earlier week has its research and its royalty in it already. Goods finished ahead of the week pay when the week is run.
 - **The end of an offer.** An offer lapses when no lab of the company worked on the product in the last week, and the Brief says so. It is withdrawn while the company is frozen, and comes back with it. It ends with the company, also in a takeover, where the buyer keeps its own offers and limits.
 - Computer-run companies neither offer licences nor use them.
-- **What a player sees.** A maker sees the open offers on what it makes: the company, its research quality and its royalty. It also sees the research quality that went into its goods last week, how much was licensed from whom, and what it paid. The company that offers sees how much its licences cover, how much of that was used, and the units and royalties, but not who used them, as no seller is told its buyers. Nobody is shown what another company's offer still covers, or the level of a company that offers nothing.
+- **What a player sees.** A maker sees the open offers on what it makes: the company, its research quality and its royalty. It also sees the research quality that went into its goods last week, how much was licensed from whom, and what it paid. When it used none it reads why, such as that no offer is open or within its limits, and the last week it used one and all it ever licensed stay on the page. The company that offers sees how much its licences cover, how much of that was used, and the units and royalties, but not who used them, as no seller is told its buyers. When nobody did, it reads whether an offer was in force. Nobody is shown what another company's offer still covers, or the level of a company that offers nothing.
 
 **Stores and ad campaigns**
 
@@ -312,7 +312,7 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - A new building that runs on machines makes nothing until it has some. Crop farms run on machines too, which wear and lose value beside the soil.
 - **Changed:** one number, the machine's quality, decides how much work it carries, how fast it wears, what it is worth and when it breaks. Machines wear with the hours they work, and wear gets faster as quality falls.
 - Upkeep buys parts that undo some of the wear. **Changed:** there are no technicians to hire.
-- The player can replace machines by hand or have it done when they fall below a chosen quality. Old ones are traded in.
+- The player can replace machines by hand or have it done when they fall below a chosen quality. Old ones are traded in. An order to replace is refused while no machine more than a point better is on offer within the building's limits. When that turns out only at the week's end, the order lapses and the player gets a note.
 
 ### Power
 

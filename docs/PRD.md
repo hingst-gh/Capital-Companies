@@ -46,7 +46,7 @@ Both have the same five main tabs:
 | :--- | :--- |
 | **BRIEF** | The home screen: what needs attention, most serious first, and the company's key figures. |
 | **OPS** | SITES, COMPARE, BUILD, LAND, PRICES, STOCK and TEAM (the executives). Each building has a page of its own. |
-| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS and FREIGHT. |
+| **MKTS** | Product markets, cities, other companies and freight. The live app splits them into PRICES, CITIES, RIVALS, FREIGHT and RANKS. |
 | **FIN** | IS (income statement), BS (balance sheet), CF (cash flow), FUNDING and TAX. |
 | **ME** | The founder's own side: WEALTH, INVEST, SKILLS and RESET. |
 
@@ -487,12 +487,13 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - If a week cannot be resolved or fails a check, it is held. Last week's world stays in place until the next try.
 - The few actions that happen at once ([section 3](#3-clock-and-cadence)) are applied between ticks.
 - **Who sees what.** Every company's name, products, cities and rating are public, and so are its shares of product markets once a month has closed. Full statements can be seen only for companies whose shares are public, up to the last closed month. Everything else about another player's company stays hidden.
+- **Leaderboards** (MKTS, RANKS in the live app). Players' companies are ranked by the founder's wealth outside their own company, by sales, by return on equity, by growth and, where served, by the number of products they lead in research. Computer-run and frozen companies are not ranked. Wealth and research are as of the last finished week, the others as of the last closed month. A listed company shows its figures, another player's private company only its place, and a player always sees their own figures. There are no rewards for a place.
 - Players sign in with a code sent by email, with Google, or with a passkey.
 - The live app works on phones and has a wider layout for desktop screens.
 - An operator has command line tools for saved copies, resets and rebalancing.
 - The sandbox and the server use the same engine, so the same rules apply in both, apart from the freeze.
 
-**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards, payments and native phone apps are not built.
+**Status:** the server, the tick job, the live app and a container image exist in this repository. The server has not been put on a cloud host yet. Leaderboards have their screen in the live app, and the server does not send them yet. Payments and native phone apps are not built.
 
 More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools.md](operator-tools.md).
 

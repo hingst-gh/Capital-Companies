@@ -6,6 +6,7 @@ import '../desktop.css';
 import { createStore } from '../store.ts';
 import { sampleClient } from './client.ts';
 import previews from './data/previews.json?raw';
+import ranks from './data/ranks.json?raw';
 import statements from './data/statements.json?raw';
 import world from './data/world.json?raw';
 import './sample.css';
@@ -14,5 +15,5 @@ import './sample.css';
 let ids = 0;
 if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
 
-const client = sampleClient({ world: JSON.parse(world), statements: JSON.parse(statements), previews: JSON.parse(previews) });
+const client = sampleClient({ world: JSON.parse(world), statements: JSON.parse(statements), previews: JSON.parse(previews), ranks: JSON.parse(ranks) });
 createRoot(document.getElementById('root')!).render(<><div className="sample-mark" role="note"><span>SAMPLE DATA</span></div><App client={client} store={createStore(client)} firstAccount="" devAlways={false} straightIn /></>);

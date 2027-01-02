@@ -10,7 +10,7 @@ import type { Kept } from '../src/live/sample/recording.ts';
 import { createStore } from '../src/live/store.ts';
 
 const text = (name: string): string => readFileSync(new URL(`../src/live/sample/data/${name}.json`, import.meta.url), 'utf8');
-const recording: Recording = { world: JSON.parse(text('world')), statements: JSON.parse(text('statements')), previews: JSON.parse(text('previews')) };
+const recording: Recording = { world: JSON.parse(text('world')), statements: JSON.parse(text('statements')), previews: JSON.parse(text('previews')), ranks: JSON.parse(text('ranks')) };
 const HOUR = 3_600_000, settled = (): Promise<void> => new Promise((go) => setTimeout(go, 0));
 const fails = async (work: Promise<unknown>): Promise<LiveError> => { try { await work; } catch (e) { expect(e).toBeInstanceOf(LiveError); return e as LiveError; } throw new Error('it went through'); };
 
@@ -26,7 +26,7 @@ describe('the recording', () => {
   });
   it('moves times and nothing else', () => expect(shifted({ at: '2027-01-01T06:00:00.000Z', n: 3, name: '2027', list: [null, '2027-01-01T06:00:00Z'] }, HOUR)).toEqual({ at: '2027-01-01T07:00:00.000Z', n: 3, name: '2027', list: [null, '2027-01-01T07:00:00.000Z'] }));
   it('holds no address of anybody, and an answer to every line it refers to', () => {
-    for (const name of ['world', 'statements', 'previews']) expect(text(name).replaceAll('player@example.com', '')).not.toMatch(/[\w.+-]+@[\w-]+\.\w+|[0-9a-f]{8}-1111-/i);
+    for (const name of ['world', 'statements', 'previews', 'ranks']) expect(text(name).replaceAll('player@example.com', '')).not.toMatch(/[\w.+-]+@[\w-]+\.\w+|[0-9a-f]{8}-1111-/i);
     for (const key of Object.keys(recording.previews)) expect(kept(recording.previews, key), key).toBeDefined();
     for (const c of recording.world.me.view.companies) if (c.listed) expect(recording.statements[c.id], c.id).toBeDefined();
   });

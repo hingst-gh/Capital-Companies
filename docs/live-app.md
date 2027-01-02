@@ -57,7 +57,7 @@ anything else. Signing out leads to the landing page, and SIGN IN there straight
 
 To record again, for another company or after the server's answers have changed, run a development server with a company in it and
 `npm run record:sample -- http://localhost:8787 <account id>`. It asks by the player's own routes, as that account (the earlier periods of FIN too, kept as `past` in `world.json`), so the files in
-`src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. It takes a while, as a server lets one
+`src/live/sample/data/` hold what a player is sent and nothing else. The account's email is replaced. `ranks.json` alone is made by hand, with the recorded companies, and is not recorded again. It takes a while, as a server lets one
 account ask 120 times a minute. When a window asks for something new, add the question to `scripts/record-sample.ts`.
 
 ## Joining the world
@@ -266,6 +266,9 @@ place that looks things up in it. What it does not have shows as its id, and a s
   for a company that is private or gone. A private company's page has no such tabs. A line of either statement opens its note from `glossary.ts`.
 - A part of a statement line under FIN leads somewhere (`Jump` in `screens/Fin.tsx`): a building's page, a product's panel under MKTS, PRICES, a sub-tab of
   OPS or FIN, or ME. `App.tsx` opens the other tab there, and a tap on the navigation forgets it.
+- **MKTS, RANKS** (`screens/Ranks.tsx`, with the shape of the answer and the layout in `ranks.ts`) asks for `GET /ranks` when it opens and when the week changes, and sends the ETag it has. **The server does not serve this route yet.**
+  Until it does, and while no board is sent, the screen says that rankings are published after the first week. A board with an unknown id is drawn with its id as the name. A company's row shows what the server sent: a dash and
+  "private" where `value` is null for another player's private company, and "~" where `rough` is set. The distance to the company before ours is worked out from those same figures. The sample's boards are made by hand (`sample/data/ranks.json`).
 - A line of the Brief leads to the place where it can be put right: the building, FUNDING, TAX, or PRICES, STOCK or LAND under OPS (`placeOf` in `notice.ts`, with the sandbox's rules).
 - `Prefs.notes` is the one switch for the officers' notes. It is in the settings, on BRIEF and on the income statement, and every `ExecRead` goes by it.
 

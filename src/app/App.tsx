@@ -312,7 +312,7 @@ function cfoRead(c: Compared): string {
 }
 
 // --- 1. Executive brief ------------------------------------------------------------------
-function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; open: (e: Exception) => void; go: (t: Tab) => void }) {
+export function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (p: Partial<UiPrefs>) => void; open: (e: Exception) => void; go: (t: Tab) => void }) {
   const c = compare(s, 4, 'prior');
   const i = c.cur.income, p = c.cmp?.income;
   const cu = E.complexity(s);
@@ -324,7 +324,7 @@ function Brief({ s, ui, setUi, open, go }: { s: GameState; ui: UiPrefs; setUi: (
   const top = s.exceptions[0];
   const focus = s.facilities.length === 0
     ? 'No operations yet. Build a first facility under OPS, then advance the clock.'
-    : `${i.revenue === 0 ? 'Not selling yet' : i.netIncome >= 0 ? 'Profitable' : 'Losing money'}${s.exceptions.length ? `, with ${s.exceptions.length} item${s.exceptions.length > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${top ? ` First: ${top.text.toLowerCase()}.` : ''}${due > 0 ? ` Pay $${k(due)} tax within ${s.tax.graceTicksLeft} weeks.` : ''}`;
+    : `${i.revenue === 0 ? 'Not selling yet' : i.netIncome >= 0 ? 'Profitable' : 'Losing money'}${s.exceptions.length ? `, with ${s.exceptions.length} item${s.exceptions.length > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${top ? ` First: ${top.text}.` : ''}${due > 0 ? ` Pay $${k(due)} tax within ${s.tax.graceTicksLeft} weeks.` : ''}`;
   const r = roic(s);
   return (
     <div className="body">

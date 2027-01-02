@@ -877,6 +877,8 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Price room (`priceRoom`, the one function of prestige in every price limit) and the draw on richer households (`prestigeDraw`), both 1 at `K.prestige.neutral`, in `src/data/retail.ts`
 - [x] Clearance (`setClearance`): the price from what the store really got, capped at the market value, no prestige or draw, and a floor under what the stores of that kind buy
 - [x] Views (`me.facilities[].prestige`, `me.buying[].inputs[].floor`, `cities[].stores`), screens in both apps (`src/stores/parts.tsx`), help
+- [x] On clearance is only what the coming week would offer (`clearsNow`, by the same `forShelf` the week sells from), so goods held as supplies are not listed or marked
+- [x] A warning at the clearance setting, in both apps, when the line is above what suppliers offer (`shelfSupply`, `emptyWords`); the live app works it out from the offers in `me.buying`
 - [ ] The focus factor on the ceiling (`PRESTIGE_HOOKS.focus`): it is in the formula and stands at 1
 - [ ] Calibrate the settings against a full run
 

@@ -2,7 +2,7 @@
 import { MONTH_WEEKS, MONTHS, QUARTER_WEEKS, YEAR_WEEKS, pct } from '../format.ts';
 import { buildingName as buildingOf, productName, productOf as productIn, rules, storable } from '../catalog.ts';
 import { belowLine } from '../../stores/parts.tsx';
-import type { Line } from '../../stores/parts.tsx';
+import type { Line, Supply } from '../../stores/parts.tsx';
 import { retoolText } from '../../switching/parts.tsx';
 import { waitingValue } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
@@ -64,10 +64,20 @@ export function siteTag(f: Site): { text: string; tone: string } | null {
   if (f.lab) return null; // it earns nothing by itself
   return f.results.month.contribution < 0 ? { text: 'losing money', tone: 'bad' } : null;
 }
-/** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */
-/** The clearance lines of our stores. */
-export const linesOf = (v: PlayerView): Line[] => v.me.facilities.flatMap((f) => { const below = f.prestige?.clearance?.below; return below ? [{ store: f.recipe, below }] : []; });
+/** The clearance lines of our stores, with what each has to sell off now. */
+export const linesOf = (v: PlayerView): Line[] => v.me.facilities.flatMap((f) => { const x = f.prestige?.clearance; return x?.below ? [{ store: f.recipe, below: x.below, goods: x.goods.filter((g) => g.quality !== null).map((g) => g.product) }] : []; });
 /** What is said of a good that a store of ours sells off. `store`: in stores of that kind. */
-export const onClearance = (v: PlayerView, good: string, store?: string): string | null => belowLine(linesOf(v).filter((l) => !store || l.store === store), shelfOf, good, v.me.products[good]?.stock?.qty ? v.me.products[good]!.stock!.quality : null);
+export const onClearance = (v: PlayerView, good: string, store?: string): string | null => belowLine(linesOf(v).filter((l) => !store || l.store === store), good);
+/** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */
 export const shelfOf = (store: string): readonly string[] => productIn(store)?.building.sells ?? [];
+/** Where the goods of a store can come from today: the offers it buys from, which the buying list has with their quality, and what we make ourselves. Empty where the view does not say. */
+export function shelfSupply(v: PlayerView, store: string): Supply[] {
+  const inputs = v.me.buying.find((b) => b.building === store)?.inputs ?? [], top = (all: (number | null)[]): number | null => all.reduce<number | null>((a, q) => (q !== null && (a === null || q > a) ? q : a), null);
+  return shelfOf(store).flatMap((product) => {
+    const i = inputs.find((x) => x.product === product);
+    if (!i) return [];
+    const most = i.maxPrice ?? null, within = i.offers.filter((o) => most === null || (o.unit ?? 0) + (o.freight ?? 0) <= most);
+    return [{ product, best: top(within.map((o) => o.quality)), dear: top(i.offers.map((o) => o.quality)), made: top(v.me.facilities.filter((f) => f.recipe === product && f.buildTicksLeft === 0 && !f.paused && !f.retool).map((f) => f.lastQuality ?? null)) }];
+  });
+}
 export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'OpsX' : o.kind === 'import' ? 'Import desk' : 'A company');

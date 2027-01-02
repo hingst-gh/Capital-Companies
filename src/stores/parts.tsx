@@ -7,7 +7,7 @@ import { Trend } from '../research/parts.tsx';
 export interface PrestigeWeek { tick: number | null; now: number; standard: number | null }
 /** A building that sells to households. `room`: how much further above the going price its customers go along than at a usual store, as a part of the usual limit. */
 export interface Standing { kind: 'store' | 'service' | 'direct'; now: number; standard: number | null; lowest: string | null; room: number; history: readonly PrestigeWeek[] }
-/** A good a store sells off, or did last week. Units in thousandths, money in cents. `price`: what a unit went for on average. */
+/** A good a store sells off, or did last week. `quality`: null once there is none left to sell off. Units in thousandths, money in cents. `price`: what a unit went for on average. */
 export interface ClearedGood { product: string; quality: number | null; units: number | null; revenue: number | null; price: number | null }
 
 const whole = (x: number): string => `${Math.round(x * 100)}%`;
@@ -49,11 +49,24 @@ export function ClearanceGoods({ goods, name, write: w }: { goods: readonly Clea
     </table></div>
   );
 }
-/** A store that sells goods of less than `below` off, as the lists of goods need to know it. */
-export interface Line { store: string; below: number }
-/** Said of a good in stock that at least one of our stores sells off. Null when none does. */
-export function belowLine(lines: readonly Line[], sells: (store: string) => readonly string[], good: string, quality: number | null | undefined): string | null {
-  const all = quality == null ? [] : lines.filter((l) => quality < l.below && sells(l.store).includes(good));
+/** Where a good for the shelves can come from: the best quality a supplier offers at a price our limits allow, the best at any price, and the quality we make ourselves. Null where there is none. */
+export interface Supply { product: string; best: number | null; dear: number | null; made: number | null }
+/** What a clearance line would leave a store without, as it buys nothing under that line. Null while every good can still be had, or while it is not the line that keeps it away. */
+export function emptyWords(line: number | null | undefined, goods: readonly Supply[]): string | null {
+  if (!line) return null;
+  const has = (q: number | null): boolean => q !== null && q >= line, gone = goods.filter((g) => !has(g.best) && !has(g.made)), n = gone.length;
+  if (!gone.some((g) => g.best !== null)) return null;
+  const at = `at Q${line} or better${gone.some((g) => has(g.dear)) ? ' within our price limits' : ''}`;
+  return n === goods.length ? `No supplier offers any of this store's goods ${at}. The shelves would stay empty.`
+    : `${n} of ${goods.length} goods ${n === 1 ? 'has' : 'have'} no supplier ${at}. ${n === 1 ? 'That shelf' : 'Those shelves'} would stay empty.`;
+}
+/** The same as a line under the clearance setting. */
+export const EmptyShelves = ({ line, goods }: { line: number | null | undefined; goods: readonly Supply[] }) => { const text = emptyWords(line, goods); return text && <span className="t2" role="status"><span className="amber" data-help="clearance-empty">{text}</span></span>; };
+/** A store that sells goods of less than `below` off, and which goods it has to sell off now, as the lists of goods need to know it. */
+export interface Line { store: string; below: number; goods: readonly string[] }
+/** Said of a good that at least one of our stores sells off. Null when none does. */
+export function belowLine(lines: readonly Line[], good: string): string | null {
+  const all = lines.filter((l) => l.goods.includes(good));
   return all.length ? `on clearance: under quality ${Math.max(...all.map((l) => l.below))}` : null;
 }
 /** Said where the lowest quality to buy is set, while a clearance line stands over it. */

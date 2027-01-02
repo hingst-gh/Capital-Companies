@@ -4,7 +4,7 @@ import { RECIPES } from '../data/recipes.ts';
 import type { ProductId } from '../data/recipes.ts';
 import * as E from '../engine/index.ts';
 import type { GameState } from '../engine/index.ts';
-import { OwnForSale, ResearchForSale, SALE_WORDS, shortBid } from '../research/parts.tsx';
+import { OwnForSale, ResearchForSale, SALE_WORDS, leastBid, shortBid } from '../research/parts.tsx';
 import type { ForSale, OwnSale, SaleLot, SaleOffer, Writes } from '../research/parts.tsx';
 import { Ln, Stepper, To, Window, count, many, money, price, usd, usePay } from './kit.tsx';
 import type { Act } from './kit.tsx';
@@ -53,10 +53,10 @@ function BuyWindow({ s, act, x, onClose }: Base & { x: SaleOffer }) {
   );
 }
 export function BidWindow({ s, act, x, onClose }: Base & { x: SaleLot }) {
-  const [n, setN] = useState(Math.ceil((x.bid ?? x.least ?? 0) / 100)), give = doing(act, onClose), order = (c: GameState, cents: number | null) => E.bidResearch(c, x.id, cents), short = shortBid(n * 100, s.ledger.cash, usd);
+  const [n, setN] = useState(leastBid(x.bid ?? x.least)), give = doing(act, onClose), order = (c: GameState, cents: number | null) => E.bidResearch(c, x.id, cents), short = shortBid(n * 100, s.ledger.cash, usd);
   return (
     <Window title="Bid for research" cue={x.name} onClose={onClose} confirm={{ label: `BID ${usd(n * 100)}`, refusal: refusal(s, (c) => order(c, n * 100)), run: () => give(order(s, n * 100)) }}>
-      <Stepper label="Our bid" note={`the lowest is ${usd(x.least ?? 0)}`} value={n} set={setN} step={STEP} width={112} show={dollars} />
+      <Stepper label="Our bid" note={`the lowest is ${usd(leastBid(x.least) * 100)}`} value={n} set={setN} step={STEP} width={112} show={dollars} />
       <Ours s={s} x={x} /><Ln label="The auction closes in">{many(x.weeksLeft ?? 0, 'week')}</Ln><Ln kind="b" label="We pay, if we win">{usd(n * 100)}</Ln><Ln label="Company cash today">{usd(s.ledger.cash)}</Ln>
       {short !== null && <Say tone="amber">{short}</Say>}<Say>{SALE_WORDS.bid}</Say><Say>{SALE_WORDS.buy}</Say>
       {x.bid !== null && <button className="btn" onClick={() => give(order(s, null))}>WITHDRAW OUR BID</button>}

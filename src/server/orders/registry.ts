@@ -136,6 +136,7 @@ const ORDERS = {
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
+  // Carried out in the order given, like all others: the cap refuses no building. Were it ever to, raises would have to go ahead of builds.
   setExecLevel: queued(E.setExecLevel, 'role', 'level'),
   resetCompany: endsCompany({
     ...queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),

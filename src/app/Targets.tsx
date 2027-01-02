@@ -8,6 +8,7 @@ import { RiskTable, SalesBars, Suggested, TargetTable, WORDS, exactly, mostText,
 import type { Target } from '../stock/parts.tsx';
 import { Choice, Ln, ShareStepper, Window, money } from './kit.tsx';
 import type { Act } from './kit.tsx';
+import { onClearance } from './Stores.tsx';
 
 const nameOf = (id: string): string => RECIPES[id as ProductId].name, NAMES = { user: (id: string): string => (isLab(id as ProductId) ? RECIPES[id as ProductId].facilityName : nameOf(id)), good: nameOf };
 export const toTargets = (): void => document.getElementById('stock-targets')?.scrollIntoView({ block: 'start' });
@@ -22,7 +23,7 @@ export function StockTargets({ s, act, only, first }: { s: GameState; act: Act; 
       <div className="sec" id="stock-targets"><h2>Stock targets</h2><span>{auto ? 'set automatically' : only ? 'for all of this kind' : 'what stores and services hold'}</span></div>
       {!only && <div className="rows"><div className="ctl switch-row"><span><span className="t1">{WORDS.auto}</span><span className="t2">{view.autoAllowed ? WORDS.does : WORDS.closed}</span></span>
         <Choice label={WORDS.auto} value={auto ? 'on' : 'off'} set={(x) => act(E.setStockAuto(s, x === 'on'))} options={[['off', 'OFF', !view.autoAllowed], ['on', 'ON', !view.autoAllowed]]} /></div></div>}
-      {rows.length === 0 ? <p className="sub pad">{WORDS.none}</p> : <TargetTable rows={rows} names={NAMES} auto={auto} open={(r) => setOpen(`${r.user}:${r.good}`)} alone={!!only} />}
+      {rows.length === 0 ? <p className="sub pad">{WORDS.none}</p> : <TargetTable rows={rows} names={NAMES} auto={auto} mark={(r) => onClearance(s, r.good as ProductId, r.user)} open={(r) => setOpen(`${r.user}:${r.good}`)} alone={!!only} />}
       {!only && rows.length > 0 && <p className="sub pad">{auto ? WORDS.on : WORDS.hint}</p>}
       {row && <TargetWindow key={open} s={s} act={act} row={row} auto={auto} onClose={() => setOpen(null)} />}
     </>

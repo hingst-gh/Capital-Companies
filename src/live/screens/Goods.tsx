@@ -7,6 +7,7 @@ import type { Setting } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
 import { Badge, Sec } from '../ui.tsx';
 import { Window } from '../window.tsx';
+import { floorWords } from '../../stores/parts.tsx';
 import { cityOf, goodsOf, graded, marketOf, productOf, sellerOf, storable, userName } from './look.ts';
 import type { Offer } from './look.ts';
 
@@ -78,12 +79,12 @@ export function BuyWindow({ v, building, input, onClose }: { v: PlayerView; buil
       <SettingsNote inset />
       <p className="sub" style={{ fontSize: 12, margin: '8px 0' }}>for {name} · need {qty(need)} a week{i.needOfAll !== null && i.needOfAll > need ? ` · ${qty(i.needOfAll)} for all our buildings` : ''}</p>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6 }}><Badge role="CPO" /><span style={{ fontSize: 13, fontWeight: 600 }} className={need > 0 && ok.length === 0 ? 'amber' : ''}>{read}</span></div>
-      <p className="sub" style={{ fontSize: 12.5, margin: '0 0 10px' }}>{i.maxPrice === undefined && i.minQ === undefined ? 'No limits are set, so we take the best value for the quality.' : 'We buy the best value for the quality first.'}</p>
+      <p className="sub" style={{ fontSize: 12.5, margin: '0 0 10px' }}>{i.maxPrice === undefined && i.minQ === undefined && i.floor === null ? 'No limits are set, so we take the best value for the quality.' : 'We buy the best value for the quality first.'}</p>
       <p className="sub" style={{ fontSize: 12, margin: '0 0 6px' }}>Delivered to {cityOf(v, mine.deliveredTo)}. We pay the freight from where each seller makes it, so a nearer seller can beat a cheaper one. Limits apply to the delivered price.</p>
       <div style={{ margin: '0 -12px' }}><OfferTable v={v} offers={i.offers} maxPrice={i.maxPrice} q={q} /></div>
       <div className="rows" style={{ margin: '0 -12px' }}>
         <Step v={v} of={SETTINGS.maxPrice(building, input)} name="Max price" notes={['skip any offer above this']} none="any" start={dearest} clear="no limit" typed={100} show={price} />
-        {q && <Step v={v} of={SETTINGS.minQuality(building, input)} name="Min Q" notes={['skip any offer below this']} none="any" start={limitsOf('quality').step} offAt={0} show={(x) => `Q${count(x)}`} />}
+        {q && <Step v={v} of={SETTINGS.minQuality(building, input)} name="Min Q" notes={['skip any offer below this', i.floor !== null && <span className="amber" data-help="clearance-floor">{floorWords(i.floor, i.minQ)}</span>]} none="any" start={limitsOf('quality').step} offAt={0} show={(x) => `Q${count(x)}`} />}
         {goodsOf(v, input) && <Switch v={v} of={SETTINGS.allowImport(input)} name="Import desk" label={`Imports of ${good}`} notes={['off, we buy only from makers in this realm']} />}
       </div>
       {most !== null && need > 0 && <p className="sub" style={{ fontSize: 12.5, margin: '8px 0' }}>Maximum cost for {qty(need)} at {price(most)}: <b>{usd((need / 1000) * most)}</b> a week</p>}

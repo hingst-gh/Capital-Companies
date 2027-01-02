@@ -144,7 +144,7 @@ export const ORDERS: Record<string, Order | Order[]> = {
   buyResearch: { args: (s) => ['M17', E.keyOf(s.rivals!.find((c) => !c.ai)!), { price: 40_000_00, credit: 1000_00 }], prepare: researchOnOffer },
   bidResearch: { args: (s) => [s.researchLots![0].id, s.researchLots![0].least + 1], prepare: researchLot },
   configure: [...['F18', 'M17', 'F1', 'C5'].map((id) => on(id as ProductId, { staffPct: 90, stance: 'elite', paused: false, maintFloor: 0.8, useOptional: id === 'F1' })), { args: (s) => [at(s, 'M21').id, { useOptional: true }], prepare: (s) => { expect(E.build(s, 'M21', 0)).toBeNull(); } }],
-  setSaas: on('T11', 20), setCityAskOffset: plain('F18', 0, 0.05),
+  setSaas: on('T11', 20), setClearance: on('C5', 40), setCityAskOffset: plain('F18', 0, 0.05),
   setAskPrice: [plain('F18', 5000), plain('M17', 5000)], setAskOffset: [plain('F18', 0.02), plain('M17', 0.02)], setParWeeks: plain('M17', 3),
   setStockTarget: [plain('C5', 'M22', { min: 1000, max: 20_000 }), plain('F18', 'F8', { min: 0, max: 5000 })], setStockAuto: [plain(true), plain(false)],
   setBuyLimit: [plain('M17', 'M4', { maxPrice: 1000, minQ: 20 }), plain('C5', 'M17', { maxPrice: 1000, minQ: 20 })], setStockWeeks: plain('M17', 3),

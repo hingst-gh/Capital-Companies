@@ -11,7 +11,7 @@ import { RiskTable, SalesBars, Suggested, TargetTable, WORDS, exactly, mostText,
 import type { Row, Target } from '../../stock/parts.tsx';
 import { Ln, Sec } from '../ui.tsx';
 import { ActionWindow, ShareStepper, Window, useAsk } from '../window.tsx';
-import { productOf, userName } from './look.ts';
+import { onClearance, productOf, userName } from './look.ts';
 
 type Held = PlayerView['me']['stock']['rows'][number];
 const NAMES = { user: userName, good: productOf };
@@ -30,7 +30,7 @@ export function StockTargets({ v, only, chosen: first }: { v: PlayerView; only?:
     <>
       <div id="stock-targets"><Sec title="Stock targets" right={auto ? 'set automatically' : only ? 'for all of this kind' : 'what stores and services hold'} /></div>
       {!only && <><SettingsNote /><div className="rows"><Switch v={v} of={SETTINGS.stockAuto()} name={WORDS.auto} idle={!stock.autoAllowed} get={(x) => x && stock.autoAllowed} notes={[stock.autoAllowed ? WORDS.does : WORDS.closed]} /></div></>}
-      {rows.length === 0 ? <p className="sub pad">{WORDS.none}</p> : <TargetTable rows={rows} names={NAMES} to={(r) => targetOf(v, r)} auto={auto} open={(r) => setOpen(`${r.user}:${r.good}`)} alone={!!only} />}
+      {rows.length === 0 ? <p className="sub pad">{WORDS.none}</p> : <TargetTable rows={rows} names={NAMES} to={(r) => targetOf(v, r)} auto={auto} mark={(r) => onClearance(v, r.good, r.user)} open={(r) => setOpen(`${r.user}:${r.good}`)} alone={!!only} />}
       {!only && rows.length > 0 && <p className="sub pad">{auto ? WORDS.on : WORDS.hint.replace('Tap', tap)}</p>}
       {row && <TargetWindow key={open} v={v} row={row} auto={auto} onClose={() => setOpen(null)} />}
     </>

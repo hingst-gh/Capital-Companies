@@ -33,6 +33,9 @@ export const OTHER_COMPANY = {
   marketShare: 'listed',
   /** The average price its goods went for last week, on the product's page. Never: it is of the running month, which no books show. */
   householdPrice: 'never',
+  /** Whose stores they are on a city's list of stores. The list itself, with the standard and prestige of each, is for all to see, as shoppers see them.
+   * It has one line for a company and a store format, so it never says how many of them a company has. */
+  storeOwner: 'listed',
   /** Who owns a sea or air lane. The lane itself is on the map for all. */
   laneOwner: 'listed',
   /** How much it has in stock of what it offers us. The price, quality, city and seller of the offer are always shown. Source Now gives

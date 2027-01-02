@@ -13,7 +13,7 @@ Checked against the code on 2027-01-01.
 - What a player can do as a founder: skills that grow with the work, experience and courses by industry, personal shares and bonds, a reset into a new company, and a complete wipe of the account. New players get a quick start, and both apps have a help mode and a tour.
 - Two browser apps with the same five tabs (BRIEF, OPS, MKTS, FIN, ME). The sandbox (`src/app`) runs the whole game in the page. The live app (`src/live`) talks to the server and holds neither the engine nor its tuning. It has layouts for phone and desktop.
 - The server (`src/server`, `src/db`): one shared world in Postgres, a tick job with an order cutoff, joining, sign-in by emailed code, Google or passkey, companies that freeze while their player is away, and operator tools for playtests. This repository records it running on one machine only.
-- Saved games are in shape 27, and older ones are brought up to date when they are loaded.
+- Saved games are in shape 28, and older ones are brought up to date when they are loaded.
 
 **Not built yet**
 
@@ -778,7 +778,6 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
 - [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
 - [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)
-- [x] A company that no account plays, such as the one a new world is made with, is on no leaderboard, not in the list of companies and not in the count of `GET /info` (`src/server/views/played.ts`, `tests/unplayed.test.ts`)
 - [ ] Leaderboards: whether private companies of other players stay off the boards of companies, or show their place without the figure (`RANKS` in `src/server/views/rules.ts`; they stay off for now)
 - [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 
@@ -861,6 +860,14 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A new founder with a whole chain on the first day stays over the cap through the first week, whichever chiefs are raised
 - [ ] Prestige and brand for the CMO, once both are in the game
 - [ ] Measure again: pacing of resets with seats bought early, returns, freight, ratings, takeovers, research, tick time; and when a whole chain pays for a new founder
+
+## Store standard, prestige and clearance (`src/engine/prestige.ts`, `tests/prestige.test.ts`)
+- [x] Standard (lowest quality on the shelf; what was sold for services and direct sales) and prestige for each building that sells to households (`prestigeWeek`), settings in `K.prestige`; save 28, where every seller starts at its ceiling; a building opened later starts at `K.prestige.start`
+- [x] Price room (`priceRoom`, the one function of prestige in every price limit) and the draw on richer households (`prestigeDraw`), both 1 at `K.prestige.neutral`, in `src/data/retail.ts`
+- [x] Clearance (`setClearance`): the price from what the store really got, capped at the market value, no prestige or draw, and a floor under what the stores of that kind buy
+- [x] Views (`me.facilities[].prestige`, `me.buying[].inputs[].floor`, `cities[].stores`), screens in both apps (`src/stores/parts.tsx`), help
+- [ ] The focus factor on the ceiling and the marketing chief's pace of building (`PRESTIGE_HOOKS`): both are in the formula and stand at 1
+- [ ] Calibrate the settings against a full run
 
 ## Load for running several things (`complexity` in `src/engine/company.ts`, `tests/progression.test.ts`, `tests/switching.test.ts`)
 - [x] Three levels of charge in place of the charge per kind: a further product, a further specialization, a further building type (`K.cuPerExtraProduct`, `K.cuPerExtraSpecialization`, `K.cuPerExtraBuildingType`); a building type counts once for each production step it works at

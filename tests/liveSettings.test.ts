@@ -104,6 +104,7 @@ const CASES: Record<keyof typeof SETTINGS, (v: PlayerView) => [Setting<any>, Val
   shelf: () => [SETTINGS.shelf('M17'), { markup: 0.35, price: null }, { markup: null, price: 9100 }], direct: (v) => { const x = SETTINGS.direct('M17'), other = !x.view(v); return [x, other, other]; }, directMarkup: () => [SETTINGS.directMarkup('M17'), 0.35, 0.55],
   sell: (v) => { const x = SETTINGS.sell('M17'), other = !x.view(v); return [x, other, other]; }, allowImport: (v) => { const x = SETTINGS.allowImport('M17'), other = !x.view(v); return [x, other, other]; },
   research: (v) => [SETTINGS.research(idOf(v, LAB)), 'F5', 'M29'], royalty: () => [SETTINGS.royalty('M17'), 500, 700], maxRoyalty: () => [SETTINGS.maxRoyalty('M17'), 500, 700], minResearch: () => [SETTINGS.minResearch('M17'), 40, 60],
+  clearance: (v) => [SETTINGS.clearance(idOf(v, 'C5')), 35, 55],
   marketing: () => [SETTINGS.marketing('M17'), 750_00, 1000_00], autoCredit: () => [SETTINGS.autoCredit(), 3000_00, 0],
 };
 

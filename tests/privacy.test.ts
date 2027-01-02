@@ -377,6 +377,15 @@ describe('what else would name a private company', () => {
     expect(book.bonds.some((b) => b.issuer === E.keyOf(ben))).toBe(true); book.offers = [];
     expect(rated(ben)).toMatchObject({ grade: expect.any(String) }); expect(rated(ann)).toBeNull();
   });
+  it('the stores of a city show standard and prestige, without a name for a private company, its number of stores, or anything else of them', () => {
+    const { ann, ben } = people(); for (let n = 0; n < 2; n++) ok(E.build(ben, 'C5', 0));
+    const shops = ben.facilities.filter((f) => f.recipe === 'C5'), stores = () => publicView(E.worldOf(ann)).cities[0].stores.filter((x) => x.company === null);
+    shops.forEach((f, n) => { f.buildTicksLeft = 0; f.prestige = { now: 50.4, std: 61.7 + n, low: 'M22', log: [{ tick: 1, now: 1, std: 2 }], sold: { M22: [[1, 2]] }, cleared: { M22: { units: 777_001, revenue: 777_002 } } }; f.clearBelow = 37; });
+    expect(stores()).toEqual([{ store: 'C5', company: null, standard: 62, prestige: 50 }]);
+    shops[1].buildTicksLeft = 3; expect(stores()).toEqual([{ store: 'C5', company: null, standard: 62, prestige: 50 }]); // two of them, or one
+    for (const x of publicView(E.worldOf(ann)).cities.flatMap((c) => c.stores)) { expect(Object.keys(x)).toEqual(['store', 'company', 'standard', 'prestige']); if (x.company) expect(publicView(E.worldOf(ann)).companies.find((c) => c.id === x.company!.id)!.listed).toBe(true); }
+    const { me: _, ...others } = playerView(ann); for (const secret of ['77700', 'clearBelow', 'lowest']) expect(JSON.stringify(others)).not.toContain(secret);
+  });
   it('districts are full in whole percent', () => {
     const { ann } = people();
     for (const c of publicView(E.worldOf(ann)).cities) for (const d of c.districts) expect(d.full).toBe(Number(d.full!.toFixed(2)));

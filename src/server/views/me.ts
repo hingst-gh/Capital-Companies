@@ -13,7 +13,7 @@ import { isConsumerProduct } from '../../data/households.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../../data/recipes.ts';
 import type { ProductId } from '../../data/recipes.ts';
 import { tunedRecipes } from '../../data/balance.ts';
-import { isStore, merchOf } from '../../data/retail.ts';
+import { isStore, merchOf, priceRoom } from '../../data/retail.ts';
 import * as E from '../../engine/index.ts';
 import type { BuyLimit, Facility, GameState, InputOffer, Terminal } from '../../engine/index.ts';
 import { lifeMark } from '../../db/orders.ts';
@@ -120,6 +120,25 @@ function costsView(c: GameState, f: Facility) {
     sale: num(Math.max(0, Math.round(v.shell * K.divestRecovery) + v.machines - E.searchOwed(c, f)) + E.saleProceeds(v.land)),
   };
 }
+/** Standard and prestige of a building that sells to households, and what a store sells off. Null for all others. It says what was, and never where prestige is heading. */
+function prestigeView(c: GameState, f: Facility) {
+  const kind = f.buildTicksLeft > 0 ? null : E.homeSeller(f), p = f.prestige;
+  if (!kind) return null;
+  const now = E.prestigeOf(f), sold = p?.cleared ?? {};
+  return {
+    kind, now: shown(now, 1), standard: p?.std === undefined ? null : shown(p.std, 1), /** The product on the shelf with the lowest quality. */ lowest: p?.low ?? null,
+    /** How much further above the going price shoppers go along than at a usual store, as a part of the usual limit. */
+    room: shown(priceRoom(now) - 1, 2), history: (p?.log ?? []).map((w) => ({ tick: num(w.tick), now: shown(w.now, 1), standard: w.std === null ? null : shown(w.std, 1) })),
+    /** A store: its line, and the goods under it or sold off last week. */
+    clearance: kind !== 'store' ? null : {
+      below: num(f.clearBelow),
+      goods: merchOf(f.recipe).filter((id) => sold[id] || ((c.inv[id]?.qty ?? 0) > 0 && E.clears(f, id, c.inv[id]!.quality))).map((id) => {
+        const h = c.inv[id], x = sold[id];
+        return { product: id, quality: h && h.qty > 0 ? shown(h.quality, 1) : null, units: num(x?.units ?? 0), revenue: num(x?.revenue ?? 0), price: x && x.units > 0 ? num(Math.round((x.revenue * 1000) / x.units)) : null };
+      }),
+    },
+  };
+}
 /** What one unit takes and costs to make at today's bids and this building's crew, and what is left of our price: a lab's work has none. Null for a store, which makes nothing. */
 function unitCostView(c: GameState, f: Facility) {
   if (isStore(f.recipe)) return null;
@@ -183,6 +202,7 @@ function facilityView(c: GameState, f: Facility, /** The same building in the pu
     search: f.prospect ? { weeksLeft: f.prospect.ticksLeft } : null,
     /** A lab: the product it researches, and what a week at full work adds to our own research on it, as a share of the bar. Its crew and costs are where every building has them. */
     lab: isLab(f.recipe) ? { product: f.researching ?? null, perWeek: f.researching ? num(E.researchOf(c, f.recipe, E.capacityOf(f, c.tick + 1), f.researching)) : null } : null,
+    prestige: prestigeView(c, f),
     peaker: f.peaker ? pick(f.peaker, 'on', 'minPrice') : null,
     machines: machinesView(c, f),
     /** Closed for retooling: what it will make, the level it reopens at, and the weeks left. */
@@ -243,8 +263,8 @@ function buyingView(c: GameState) {
     return {
       building: id, parWeeks: weeks, /** `targets`: it holds stock to the targets in `me.stock`, and its weeks count for nothing. */ stockBy: E.holdsByTarget(id) && !E.stocksBySales(c) ? 'targets' as const : 'weeks' as const, deliveredTo: city,
       inputs: [...new Set(inputs)].map((input) => {
-        const limits = E.buyLimitOf(c, id, input);
-        return { product: input, ...pick(limits, 'maxPrice', 'minQ'), need: num(E.isShelfGood(id, input) ? 0 : E.holdsByTarget(id) ? E.weeklyRoom(c, id, input) : Math.round((parts.get(input)?.get(id) ?? 0) / Math.max(1, weeks))), needOfAll: num(needs.get(input) ?? 0), offers: offersFor(c, input, city, limits) };
+        const limits = E.buyLimitOf(c, id, input), own: BuyLimit = c.buyLimits?.[`${id}:${input}`] ?? {};
+        return { product: input, ...pick(own, 'maxPrice', 'minQ'), /** The clearance line of our stores of this kind: they buy nothing below it, whatever our own limit is. */ floor: E.isShelfGood(id, input) ? num(E.clearanceLine(c, id)) : null, need: num(E.isShelfGood(id, input) ? 0 : E.holdsByTarget(id) ? E.weeklyRoom(c, id, input) : Math.round((parts.get(input)?.get(id) ?? 0) / Math.max(1, weeks))), needOfAll: num(needs.get(input) ?? 0), offers: offersFor(c, input, city, limits) };
       }),
     };
   });

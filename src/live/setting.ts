@@ -82,6 +82,8 @@ export const SETTINGS = {
   searchByItself: (id: number) => site(id)('prospect', 'auto', (f) => f.autoProspect ?? false, { off: () => false }),
   /** The product a lab works on, null for none. Undefined for any other building. */
   research: (id: number) => site(id)<string | null>('setResearch', 'product', (f) => f.lab?.product ?? (f.lab ? null : undefined)),
+  /** The quality under which a store sells a good off, null for none. Undefined for any other building. */
+  clearance: (id: number) => site(id)<number | null>('setClearance', 'minQuality', (f) => (f.prestige?.clearance ? f.prestige.clearance.below ?? null : undefined), { from: (a) => limit(a.minQuality), range: 'quality' }),
   // Licences on research: what we ask for ours, and what we pay and accept as a maker
   royalty: (product: string) => plain<number | null>('setRoyalty', { product }, 'cents', (v) => { const o = v.me.licences.offered[product]; return o && (o.royalty ?? null); }, { range: 'royalty', reference: (v) => referenceOf(v, product) }),
   maxRoyalty: (product: string) => plain<number | null>('setLicenceLimits', { product }, 'maxRoyalty', (v) => { const t = v.me.licences.taken[product]; return t && (t.maxRoyalty ?? null); }, { range: 'royalty', reference: (v) => referenceOf(v, product) }),

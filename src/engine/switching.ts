@@ -268,6 +268,7 @@ function turn(s: GameState, f: Facility, to: ProductId, level: number): void {
   }
   for (const k of ['retool', 'replaceNow', 'traded', 'wageRate', 'laborFill', 'aiLive', 'compLive', 'saasLive', 'legacyClimate', 'climateFit', 'crop'] as const) delete f[k];
   if (!isLab(to)) delete f.researching;
+  if (!isStore(to)) { delete f.clearBelow; if (f.prestige) { const { now, log } = f.prestige; f.prestige = { now, log }; } }
   if (!usesComputers(to)) delete f.saasPct;
   if (to !== POWER) { delete f.peaker; delete f.peaking; }
   if (!isCrop(to)) { delete f.soil; delete f.soilFloor; delete f.chemCap; delete f.winterFallow; delete f.resting; }

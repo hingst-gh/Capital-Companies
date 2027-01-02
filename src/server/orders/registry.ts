@@ -77,6 +77,7 @@ const ORDERS = {
   setResearch: setting(['id'], ofBuilding(queued(E.setResearch, 'id', 'product'))),
   setPeaker: setting(['id'], ofBuilding(queued(E.setPeaker, 'id', 'on', 'minPrice?'))),
   setSaas: setting(['id'], ofBuilding(queued(E.setSaas, 'id', 'pct'))),
+  setClearance: setting(['id'], ofBuilding(queued(E.setClearance, 'id', 'minQuality'))),
   // Machines
   setMachineWant: setting(['id'], ofBuilding(queued(E.setMachineWant, 'id', 'want'))),
   setMachineLimits: setting(['id'], ofBuilding(queued(E.setMachineLimits, 'id', ['minQ?', 'maxPrice?']))),

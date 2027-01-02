@@ -236,6 +236,11 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 
 - The five store formats are Supermarket and Grocery, Apparel and Home, Electronics and Appliance, Auto Dealership, and the E-Commerce Hub. A store buys household goods and sells them on. The hub ships to every city.
 - A maker can also sell straight to households once its building has the Ship to home upgrade.
+- **The standard of a store** in a week is the lowest quality among the goods on its shelves, so one poor good sets it for the whole store. A store with nothing on its shelves has no standard that week. For a service to households, and for goods sent straight to homes, the standard is the quality of what was sold.
+- **Prestige** belongs to each building that sells to households, those of computer-run companies too. Each week with sales it closes a small part of the gap up to the standard. When the standard is lower it drops to it at once, and in a week without sales it fades a little. A new building begins with a modest prestige, below that of an ordinary store, and has to build its name. Saves from before prestige, and the stores a realm begins with, start at their standard.
+- **What prestige does.** It decides how far above the going price a seller of goods can go before shoppers stay away, apart from what the quality itself is worth. It also draws better-off households: the more a household looks for quality, the more prestige counts, and the poorest do not look at it. Around the prestige of a usual computer-run store it changes nothing.
+- **Clearance.** For each store the player can set a quality under which goods leave the shelves. They then do not count for the standard and are sold off at a marked-down share of what that store lately got for that good, never above what goods of that quality are worth. The shelf price has no part in it. Clearance goods carry neither the store's prestige nor its draw on shoppers, take up floor space, and may not all sell. All a company has of a good is one stock with one quality, so a good is cleared as a whole. Stores of a kind buy nothing under the highest line set in any of them. This is an internal setting.
+- **What is public.** Every player sees the standard and prestige of the stores in a city, one line for each company and kind of store, and without a name for a private company. Only the owner sees the weeks before, which good set the standard, and what is on clearance.
 - Companies can buy ad campaigns for household goods they sell. The effect builds up and then fades.
 
 ## 8. Buying, selling and prices
@@ -397,8 +402,8 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - There are five classes: General workers, Skilled workers, Degreed workers, Jobless, and Company owners. Workers live on wages, the jobless on a benefit, and owners on what the investor pool pays out.
 - Spending goes to needs first, then comfort, then extras. Richer households save more. Part of that saving becomes the money of the investor pool ([section 14](#14-credit-bonds-shares-takeovers-and-bankruptcy)).
 - Every household splits a need over its products in the same shares, whatever its income. Advertising can shift those shares.
-- **Changed:** richer households prefer higher quality inside every product and service. Shoppers weigh price against quality, and how much quality counts grows with a household's income over the local cost of survival: the jobless look at the price first, general workers weigh the two about evenly, and skilled workers, degreed workers and owners look for quality. No product has a prestige number of its own.
-- Above a certain price shoppers do not buy. How far a price may go over the going one still differs by product. Location, staff skill and advertising also count.
+- **Changed:** richer households prefer higher quality inside every product and service. Shoppers weigh price against quality, and how much quality counts grows with a household's income over the local cost of survival: the jobless look at the price first, general workers weigh the two about evenly, and skilled workers, degreed workers and owners look for quality. No product has a prestige number of its own; stores and other sellers do ([section 7](#7-products-and-recipes), "Stores and ad campaigns").
+- Above a certain price shoppers do not buy. How far a price may go over the going one differs by product and grows with the seller's prestige. Location, staff skill and advertising also count.
 
 **Government buying** (**Changed**, [src/data/government.ts](../src/data/government.ts))
 
@@ -592,7 +597,7 @@ No code carries out the items below. Where something else does part of the job, 
 | Executive salary | The founder drawing a salary from the company | Dividends, share sales and the reset settlement |
 | Shareholder votes and proxies | Votes attached to shares, with automatic voting for absent holders | No votes; holding more than half of a company forces a takeover |
 | Seasonal shopping | Household demand for goods rising and falling with the season | Seasons move power demand and crops only |
-| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes; richer households look for quality in every product |
+| Flagship against chain stores | Prestige for single flagship stores, reach for chains | Store formats of different sizes, and a prestige for each store that follows the quality on its shelves. Nothing rewards a single store over a chain |
 | Cost of capital and property cash flow figures | WACC and FFO among the diagnostics | Return on capital, margins and debt cover |
 | Ownership register search | Searching who owns how much of every listed company | Each listed company's page, with its founder's stake |
 | Automatic play in the sandbox | A clock that runs by itself at a chosen speed | Buttons that advance 1, 4, 12 or 48 weeks |

@@ -20,6 +20,7 @@ COPY tsconfig.json vite.live.config.ts live.html ./
 COPY src/app/app.css ./src/app/
 COPY src/help ./src/help
 COPY src/research ./src/research
+COPY src/stores ./src/stores
 COPY src/stock ./src/stock
 COPY src/switching ./src/switching
 COPY src/team ./src/team

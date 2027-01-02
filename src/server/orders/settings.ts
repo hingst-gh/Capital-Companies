@@ -22,6 +22,7 @@ export const SETTING_VALUES: Readonly<Record<string, Read>> = {
   setResearch: site((f) => ({ product: f.researching })),
   setPeaker: site((f) => ({ on: f.peaker?.on, minPrice: f.peaker?.minPrice })),
   setSaas: site((f) => ({ pct: f.saasPct })),
+  setClearance: site((f) => ({ minQuality: f.clearBelow })),
   setMachineWant: site((f) => ({ want: f.machineWant })),
   setMachineLimits: site((f) => ({ minQ: f.machineMinQ, maxPrice: f.machineMaxPrice })),
   setReplaceBelow: site((f) => ({ q: f.replaceBelowQ })),

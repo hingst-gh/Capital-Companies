@@ -23,6 +23,7 @@ import { blankCompany, policyOf, zeroSitePnl } from './state.ts';
 import type { Facility, GameState } from './state.ts';
 import { baseCapex, blockCost, capacityOf, countOf, creditAvailable, estimate, makerQuality, takesPremium } from './company.ts';
 import { priceIn, priceOf, qualityMult } from './market.ts';
+import { openPrestige } from './prestige.ts';
 import { economyOf, governmentWants, refreshEconomy, sellsLocally, shelfRef, storeThroughput } from './economy.ts';
 import { inboundFreight, outboundFreight } from './freight.ts';
 import { isStore, merchOf } from '../data/retail.ts';
@@ -183,6 +184,8 @@ export function seedRivals(s: GameState, made: Partial<Record<ProductId, number>
     c.history[0] = { tick: s.tick, ledger: { ...c.ledger }, cf: { ...c.cf } };
   }
   for (const c of rivals) priceFromCost(c);
+  // So is their name: their stores are as well thought of as what they sell allows.
+  openPrestige(s, (c) => rivals.includes(c));
 }
 
 /**
@@ -274,7 +277,7 @@ export function rivalStep(c: GameState): void {
           let g = f;
           if (to >= 0 && to !== (f.city ?? 0) && unitSiteCost(c, f.recipe, to) < unitSiteCost(c, f.recipe, f.city ?? 0)) {
             g = c.facilities.find((x) => x.recipe === f.recipe && (x.city ?? 0) === to) ?? f;
-            if (g === f) { g = { ...f, ...newGround(f), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined }; added.push(g); }
+            if (g === f) { g = { ...f, ...newGround(f), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined, prestige: undefined }; added.push(g); }
           }
           g.book += cost; g.count = countOf(g) + step;
           // The next maker to decide this week sees that this order is taken.
@@ -373,7 +376,7 @@ function moveToCheaperLabor(c: GameState, atSeed = false): boolean {
     else { from.book -= book; from.accumDep -= atSeed ? 0 : dep; from.count = n - step; }
     let there = c.facilities.find((f) => f.recipe === id && (f.city ?? 0) === to);
     if (!there) {
-      there = { ...from, ...newGround(from), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined };
+      there = { ...from, ...newGround(from), id: c.nextFacilityId++, city: to, count: 0, book: 0, accumDep: 0, pnl: zeroSitePnl(), pnlPrev: undefined, crop: undefined, cropSites: undefined, climateFit: undefined, legacyClimate: undefined, prestige: undefined };
       c.facilities.push(there);
     }
 

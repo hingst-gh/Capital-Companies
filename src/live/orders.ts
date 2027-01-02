@@ -61,6 +61,7 @@ const PHRASES: Record<string, Say> = {
   setSoilCare: (a, k) => `Soil care at ${k.site(a.id)}: ${parts([a.floor, () => `keep at ${part(a.floor)}`], [a.cap, () => `most a week ${limit(a.cap, cash)}`], [a.winterFallow, () => `winter rest ${onOff(a.winterFallow)}`])}`,
   prospect: (a, k) => `Search for a new deposit: ${k.site(a.id)}`,
   setResearch: (a, k) => `Research at ${k.site(a.id)}: ${a.product === null ? 'none' : k.product(a.product)}`,
+  setClearance: (a, k) => `Clearance at ${k.site(a.id)}: ${a.minQuality === null || n(a.minQuality) === 0 ? 'none' : `goods under quality ${whole(a.minQuality)}`}`,
   setRoyalty: (a, k) => `License on our research on ${k.product(a.product)}: ${a.cents === null ? 'none offered' : `${price(n(a.cents))} a unit`}`,
   setLicenceLimits: (a, k) => `Licenses for ${k.product(a.product)}: ${parts([a.maxRoyalty, () => `highest royalty ${limit(a.maxRoyalty, (x) => price(n(x)))}`], [a.minQuality, () => `lowest research quality ${limit(a.minQuality, whole)}`])}`,
   offerResearch: (a, k) => `Our research on ${k.product(a.product)}: ${a.cents === null ? 'not for sale' : `for sale at ${cash(a.cents)}`}`,

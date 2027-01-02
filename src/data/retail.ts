@@ -52,12 +52,24 @@ export const PRICE_CURVES: Partial<Record<ProductId, PriceCurve>> = {
 export function priceCurveOf(id: ProductId): PriceCurve {
   return PRICE_CURVES[id] ?? DEFAULT_PRICE_CURVE;
 }
-/** Share of shoppers still willing to buy at `over` above the going price for the quality (0 = at or under it). */
-export function willingAt(id: ProductId, over: number, relief = 0): number {
-  const c = priceCurveOf(id);
+/**
+ * Share of shoppers still willing to buy at `over` above the going price for the quality (0 = at or under it). `room` is how much wider the
+ * seller's prestige makes the limit (`priceRoom`); the whole curve is stretched by it.
+ */
+export function willingAt(id: ProductId, over: number, relief = 0, room = 1): number {
+  const c = priceCurveOf(id), hard = c.hard * room;
   if (over <= 0) return 1;
-  if (over >= c.hard) return 0;
-  return Math.max(0, 1 - Math.pow((over * (1 - relief)) / c.hard, c.power));
+  if (over >= hard) return 0;
+  return Math.max(0, 1 - Math.pow((over * (1 - relief)) / hard, c.power));
+}
+/**
+ * THE price room of a store: by how much its prestige, and nothing else, moves the limit of every price curve. It is 1 at the neutral
+ * prestige and climbs in a straight line to the full room at 100. Below neutral it falls off more gently, as if the full room took all 100
+ * points, so that a store without a name yet is held back a little and not shut out. It has no part in what quality is worth.
+ */
+export function priceRoom(prestige: number): number {
+  const { room, neutral } = K.prestige, over = prestige - neutral;
+  return 1 + (room * over) / (over > 0 ? 100 - neutral : 100);
 }
 
 /** How much price a full 50 points of quality are worth on a product. It depends on who buys it, never on the product itself. */
@@ -67,4 +79,12 @@ export function qualitySlopeOf(id: ProductId): number {
 /** How much households this well off care about quality when they compare sellers: 1 takes a price that is fair for the quality as it is, less looks at the price first, more at the quality. */
 export function careOf(wealth: number): number {
   return Math.min(K.qualityCare.max, K.qualityCare.base + K.qualityCare.perWealth * wealth);
+}
+/**
+ * How much more of a household group's custom a seller draws for its prestige: 1 at the neutral prestige, above it over that and below it under.
+ * It goes by how much more the group cares about quality than one that only just gets by, so the poorest do not look at it and the richest the most.
+ */
+export function prestigeDraw(prestige: number, wealth: number): number {
+  const least = careOf(1), lean = Math.max(0, careOf(wealth) - least) / (K.qualityCare.max - least);
+  return Math.max(0, 1 + (K.prestige.draw * lean * (prestige - K.prestige.neutral)) / 100);
 }

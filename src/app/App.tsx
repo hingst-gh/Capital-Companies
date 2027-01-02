@@ -10,7 +10,7 @@ import { K, touchTuning } from '../data/constants.ts';
 import { FEATURES, FEATURE_IDS, FEATURE_RULES, costShareOf } from '../data/features.ts';
 import { HOUSEHOLD_CLASSES, isConsumerProduct } from '../data/households.ts';
 import { tunedRecipes } from '../data/balance.ts';
-import { isStore, merchOf, priceCurveOf } from '../data/retail.ts';
+import { isStore, merchOf, priceCurveOf, priceRoom } from '../data/retail.ts';
 import * as E from '../engine/index.ts';
 import type { Exception, Facility, GameState, Plot, Snapshot, Statements } from '../engine/index.ts';
 import { GLOSSARY } from './glossary.ts';
@@ -38,6 +38,8 @@ import { ListedMachines, ListedWindow, SellMachines } from './Machines.tsx';
 import type { ListedAsk } from './Machines.tsx';
 import { ListSearch, NothingFound, RetoolBanner, RetoolOff, SpecializationNote, TypeRow, byType, highest, lowest, retoolText, searched, useTypes } from '../switching/parts.tsx';
 import { added, premiumNotes } from '../research/parts.tsx';
+import { floorWords } from '../stores/parts.tsx';
+import { StorePart, StoresIn, onClearance } from './Stores.tsx';
 import { HelpButton, HelpLayer } from '../help/HelpLayer.tsx';
 
 // Keeps the game's working title on purpose, so stored games and settings survive the rename.
@@ -695,8 +697,8 @@ function StockStepper({ s, id, act, name = RECIPES[id].name }: { s: GameState; i
   );
 }
 /** How far a price sits above the going shelf price for its quality, and what that does to shoppers. */
-function PriceRead({ id, unit, going }: { id: ProductId; unit: number; going: number }) {
-  const over = unit / Math.max(1, going) - 1, hard = priceCurveOf(id).hard;
+function PriceRead({ id, unit, going, room = 1 }: { id: ProductId; unit: number; going: number; /** What the prestige of our best known store makes of the limit. */ room?: number }) {
+  const over = unit / Math.max(1, going) - 1, hard = priceCurveOf(id).hard * room;
   if (over >= hard) return <span className="bad"> · over the +{pct(hard)} limit, nobody buys</span>;
   if (over > 0.02) return <span className="amber"> · {pct(over)} over going, limit +{pct(hard)}</span>;
   return null;
@@ -706,7 +708,7 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const p = E.policyOf(s, id), pend = p.pendingRetail;
   const fixed = pend && pend.shelfPrice !== undefined ? pend.shelfPrice : p.shelfPrice ?? null;
   const set = pend && pend.shelfMarkup !== undefined ? pend.shelfMarkup : p.shelfMarkup ?? null;
-  const h = s.inv[id];
+  const h = s.inv[id], off = onClearance(s, id), ours = s.facilities.filter((f) => isStore(f.recipe) && merchOf(f.recipe).includes(id)), room = ours.length ? Math.max(...ours.map((f) => priceRoom(E.prestigeOf(f)))) : 1;
   const unit = E.shelfUnitPrice(s, id);
   const cost = h && h.qty > 0 ? (h.cost * 1000) / h.qty : 0;
   const going = E.shelfGoing(s, id) * E.qualityMult(id, h?.quality ?? K.marketQuality);
@@ -727,7 +729,7 @@ function ShelfRow({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
   const next = () => act(fixed !== null ? E.setShelf(s, id, { price: null, markup: null }) : set !== null ? E.setShelf(s, id, { price: unit }) : E.setShelf(s, id, { markup }));
   return (
     <div className="ctl">
-      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)}{target !== unit && <span className="amber"> → {px(target)} next week</span>} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} />{waiting && target === unit && <span className="amber"> · publishes next week</span>}<span style={{ display: 'block' }}>{rule}{set !== null && going > 0 && ` That is ${target >= going ? '+' : ''}${pct(target / going - 1)} against the going price.`}</span></span></span>
+      <span><span className="t1">{name}</span><span className="t2">shelf {px(unit)}{target !== unit && <span className="amber"> → {px(target)} next week</span>} · going {px(going)}{cost > 0 ? ` · cost ${px(cost)}` : ''} · sold {qty(s.flows[id]?.retail ?? 0)} · stock {qty(h?.qty ?? 0)}<PriceRead id={id} unit={unit} going={going} room={room} />{off && <span className="amber"> · {off}</span>}{waiting && target === unit && <span className="amber"> · publishes next week</span>}<span style={{ display: 'block' }}>{rule}{set !== null && going > 0 && ` That is ${target >= going ? '+' : ''}${pct(target / going - 1)} against the going price.`}</span></span></span>
       <button className="step" aria-label={`Lower ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 0.98 }) : E.setShelf(s, id, { markup: markup - 0.01 }))}>−</button>
       <button className="v lnk" aria-label={`${name}: switch between going price, markup and fixed price`} onClick={next}>{fixed !== null ? <>{px(fixed)}<br /><small>FIXED</small></> : set !== null ? <>{set >= 0 ? '+' : ''}{pct(set)}<br /><small>ON COST</small></> : 'GOING'}</button>
       <button className="step" aria-label={`Raise ${name} shelf price`} onClick={() => act(fixed !== null ? E.setShelf(s, id, { price: fixed * 1.02 }) : E.setShelf(s, id, { markup: markup + 0.01 }))}>+</button>
@@ -861,12 +863,12 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
         </> : <><span /><span /><span /></>}
       </div>
       {inputs.map((x) => {
-        const inp = x.productId, lim = E.buyLimitOf(s, id, inp);
+        const inp = x.productId, lim = E.buyLimitOf(s, id, inp), floor = E.isShelfGood(id, inp) ? E.clearanceLine(s, id) : undefined, own = s.buyLimits?.[`${id}:${inp}`] ?? {};
         const offers = E.inputOffers(s, inp, E.mainCity(s, id)), ok = offers.filter((o) => E.offerPasses(inp, o, lim));
         return (
           <button key={inp} className="xrow" onClick={() => setOpen(inp)} aria-label={`Price and quality limits for ${RECIPES[inp].name}`}>
             <Badge role="CPO" />
-            <span style={{ minWidth: 0 }}><span className="t">{RECIPES[inp].name}</span><span className="n">max {lim.maxPrice === undefined ? 'any price' : price2(lim.maxPrice)} · min {lim.minQ === undefined ? 'any Q' : `Q${lim.minQ}`}</span></span>
+            <span style={{ minWidth: 0 }}><span className="t">{RECIPES[inp].name}</span><span className="n">max {own.maxPrice === undefined ? 'any price' : price2(own.maxPrice)} · min {own.minQ === undefined ? 'any Q' : `Q${own.minQ}`}{floor !== undefined && floor > (own.minQ ?? 0) && <span className="amber"> · {floorWords(floor, own.minQ)}</span>}</span></span>
             <span className={'mono ' + (ok.length ? '' : 'bad')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{ok.length}/{offers.length}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>in reach</span></span>
             <Chev />
           </button>
@@ -878,12 +880,13 @@ function BuyRules({ s, id, act }: { s: GameState; id: ProductId; act: Act }) {
 }
 /** The buying card for one input of one building type: the CPO's read, the offers, and the limits set against them. */
 function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; inp: ProductId; act: Act; onClose: () => void }) {
-  const lim = E.buyLimitOf(s, id, inp);
+  // Our own limits are what is set here; a store's clearance line can stand over the lowest quality.
+  const lim = s.buyLimits?.[`${id}:${inp}`] ?? {}, both = E.buyLimitOf(s, id, inp), floor = E.isShelfGood(id, inp) ? E.clearanceLine(s, id) : undefined;
   // Goods are delivered to the city where we run most of this building type; the buyer pays the freight.
   const dest = E.mainCity(s, id);
   const offers = E.inputOffers(s, inp, dest);
   const landed = (o: E.InputOffer) => o.unit + o.freight;
-  const pass = (o: E.InputOffer) => E.offerPasses(inp, o, lim);
+  const pass = (o: E.InputOffer) => E.offerPasses(inp, o, both);
   const ok = offers.filter(pass);
   const graded = RECIPES[inp].qualityModel !== 'QUALITYLESS_CAPACITY';
   const step = Math.max(1, Math.round(RECIPES[inp].referenceUnitPriceCents * 0.02));
@@ -901,7 +904,7 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
     : ok.length === 0 ? `Nothing on offer passes these limits. ${userName(id)} will run short of ${RECIPES[inp].name}.`
     : now.short > 0 ? `The offers in reach cover only ${pct(1 - now.short / need)} of the ${qty(need)} we need each week. ${userName(id)} will run short.`
     : `The ${now.n} best offer${now.n === 1 ? '' : 's'} in reach cover${now.n === 1 ? 's' : ''} the ${qty(need)} we need each week, for about ${usd(now.cost)}.`;
-  const why = lim.maxPrice === undefined && lim.minQ === undefined
+  const why = lim.maxPrice === undefined && lim.minQ === undefined && floor === undefined
     ? `No limits are set, so we take the best value for the quality. A max price of ${price2(suggested)} would still cover a normal week and stop us paying more if prices jump.`
     : now.short > 0 || ok.length === 0 ? `Raise the max price to ${price2(suggested)}${lim.minQ !== undefined ? ' or lower the min Q' : ''} to cover a normal week.`
     : 'These limits leave enough in reach. We buy the best value for the quality first.';
@@ -929,7 +932,7 @@ function BuyCard({ s, id, inp, act, onClose }: { s: GameState; id: ProductId; in
           <button className="step" aria-label="Raise max price" onClick={() => act(E.setBuyLimit(s, id, inp, { maxPrice: (lim.maxPrice ?? suggested - step) + step }))}>+</button>
         </div>
         {graded && <div className="ctl">
-          <span><span className="t1">Min Q</span><span className="t2">skip any offer below this</span></span>
+          <span><span className="t1">Min Q</span><span className="t2">skip any offer below this{floor !== undefined && floor > (lim.minQ ?? 0) && <span className="amber" data-help="clearance-floor"> · {floorWords(floor, lim.minQ)}</span>}</span></span>
           <button className="step" aria-label="Lower min Q" onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) - 5 }))}>−</button>
           <span className="v">{lim.minQ === undefined ? 'any' : `Q${lim.minQ}`}</span>
           <button className="step" aria-label="Raise min Q" onClick={() => act(E.setBuyLimit(s, id, inp, { minQ: (lim.minQ ?? 0) + 5 }))}>+</button>
@@ -1094,6 +1097,7 @@ function FacilityScreen({ s, f, act, back }: { s: GameState; f: Facility; act: A
         <Kpi label="Margin" value={pct(r.margin, 1)} />
       </div></>}
       {lab && <LabPart s={s} f={f} act={act} off={shut} />}
+      <StorePart s={s} f={f} act={act} off={shut} />
       <Sec title="Controls" right="apply next week" />
       {off && <RetoolOff {...off} />}
       <div className="rows">
@@ -1330,6 +1334,7 @@ function Markets({ s, act, openCompany }: { s: GameState; act: Act; openCompany:
           <div className="kv"><span>Government bought here this week{Object.keys(oe.govBought ?? {}).length ? `: ${(Object.entries(oe.govBought!) as [ProductId, number][]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => RECIPES[id].name).join(', ')}` : ''}</span><span>{k(Object.values(oe.govBought ?? {}).reduce((a, b) => a + b, 0))}</span></div>
           <div className="kv"><span>Company owners · their income a week</span><span>{Math.round((oe.groups ?? []).reduce((a, g) => a + (OWNER_CLASSES.has(g.cls ?? '') ? g.people : 0), 0)).toLocaleString()} · {k(oe.ownerIncome ?? 0)}</span></div>
           <CityLand s={s} city={oc.id} />
+          <StoresIn s={s} city={oc.id} />
           <div className="lbl" style={{ marginTop: 10 }}>Where households spend · share of spending</div>
           {([['Groceries', oe.spending.groceries], ['Eating out', oe.spending.eatingOut], ['Rent', oe.spending.rent], ['Utilities', oe.spending.utilities], ['Transport', oe.spending.transport], ['Goods', oe.spending.goods], ['Services', oe.spending.services]] as [string, number][]).map(([l, v]) => <div className="kv" key={l}><span>{l}</span><span>{k(v)} · {pct(v / spent)}</span></div>)}
           <div className="kv"><span>Saved</span><span>{k(oe.spending.saved)} · {pct(oe.spending.saved / oe.income)} of income</span></div>

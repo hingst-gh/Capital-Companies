@@ -17,6 +17,7 @@
 !src/app/app.css
 !src/help
 !src/research
+!src/stores
 !src/stock
 !src/switching
 !src/team

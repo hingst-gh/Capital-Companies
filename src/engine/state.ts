@@ -14,6 +14,7 @@ import type { AbsenceRecord, AbsenceTerms } from './absence.ts';
 import type { Rest } from './statements.ts';
 import type { Executives } from './executives.ts';
 import type { ExecRole } from '../data/executives.ts';
+import type { StorePrestige } from './prestige.ts';
 import { ensureCapital } from './capital.ts'; // capital-markets:
 import type { CapitalBook, Portfolio } from './capital.ts'; // capital-markets:
 import type { BondStandingOrder } from './offers.ts'; // capital-markets:
@@ -171,6 +172,10 @@ export interface Facility {
   lastUtil: number;
   lastQuality: number;
   lastNote: string;
+  /** How well a building that sells to households is thought of (prestige.ts). Left out before it has sold anything, and on all others. */
+  prestige?: StorePrestige;
+  /** Of a player's store: goods of less than this quality are sold off as clearance. Left out: none are. */
+  clearBelow?: number;
   /**
    * Crops in the ground: one lot for each week of growing, oldest first. What they cost so far is part of inventory.
    * `share` is how much of that week's full work was done (1 = all the fields were tended).
@@ -388,7 +393,7 @@ export interface AheadBatch {
 export const companyNameOf = (s: GameState): string => s.name ?? DEFAULT_COMPANY_NAME;
 
 /** The shape of saved games this version writes. Raise it together with a new entry in `UPGRADES` (migrate.ts). */
-export const SAVE_SCHEMA = 27;
+export const SAVE_SCHEMA = 28;
 
 export interface GameState {
   /** The shape this game was saved in, on the player's own state only. Missing in saves from before shapes were numbered (0). */

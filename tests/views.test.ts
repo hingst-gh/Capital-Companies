@@ -58,6 +58,7 @@ const SHARED: Record<keyof E.World, true> = {
 const PUBLIC = [
   /^(id|name|kind)$/, // its id and name, and who runs it
   /^facilities\.\d+\.(recipe|city|buildTicksLeft)$/, // its industry, and for a listed company products and cities, once a building is finished
+  /^facilities\.\d+\.prestige\.(now|std)$/, // the standard and prestige of a store, as its shoppers see them: the city's list gives them for all, without a name for a private company
   /^credit\.grade$/, // an index, shown as the rating of a listed company and of a bond
   /^history\.0\.tick$/, // when its books began: its age
   /^history\.\d+\.(tick|sales\.\w+\.(revenue|units))$/, // its part of the sales of a closed month, the units and the average price: with a row of its own for a listed company only
@@ -541,7 +542,7 @@ describe('the shape of a view', () => {
       [v.me.company, 'id name rating life load frozen rejoining'],
       [v.me.about, 'mainCity marketShare marketShareBefore unitShare rough roughBefore'],
       [v.me.money, 'cash inventory cashLastWeek returnOnCapital tax creditLimit statements'],
-      [f, 'lab id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional premium saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct waitsForMachines automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
+      [f, 'prestige lab id recipe level stance paused buildTicksLeft book accumDep machineWant lastUtil lastQuality lastNote laborValue maintFloor useOptional premium saasLive aiLive compLive winterFallow resting soilFloor chemCap autoProspect city count staffPct waitsForMachines automation normalCrew employees hours wages upgrades upgradeSlots ground crop search peaker machines retool value land costs results nextSlotAt hoursPerUnit space staffHint seatCost climate seasonDemand'],
       [f.hoursPerUnit, 'now normal'],
       [f.space, 'floor employees hours'],
       [v.me.facilities.find((x) => x.climate)!.climate, 'suits penalty'],
@@ -557,6 +558,11 @@ describe('the shape of a view', () => {
       [v.me.products.M17!.ask, 'quality now'],
       [Object.values(v.me.products).find((p) => p.shelf)!.shelf, 'basis basisOf markup'],
       [v.me.buying[0], 'building parWeeks stockBy deliveredTo inputs'],
+      [keys(Object.assign({}, ...v.me.buying.flatMap((b) => b.inputs))).reduce((a, k) => ({ ...a, [k]: 1 }), {}), 'product need needOfAll floor offers'],
+      [v.me.facilities.find((x) => x.recipe === 'C5')!.prestige, 'kind now standard lowest room history clearance'],
+      [v.me.facilities.find((x) => x.recipe === 'C5')!.prestige!.history[0], 'tick now standard'],
+      [v.me.facilities.find((x) => x.recipe === 'C5')!.prestige!.clearance, 'below goods'],
+      [big.cities[0].stores[0], 'store company standard prestige'],
       [v.me.stock, 'auto autoAllowed rows'],
       [v.me.stock.rows[0], 'user good kind target most onHand history forecast suggestion risk'],
       [v.me.stock.rows[0].target, 'min max'], [v.me.stock.rows[0].suggestion, 'min max'],
@@ -588,7 +594,7 @@ describe('the shape of a view', () => {
       [Object.values(big.market.products)[0], 'price reference history cityPrices cityRange volume businessNeed shelfPrice adLift computerMakers lastMonth'],
       [sold, 'toTick units rough roughBefore rows'],
       [sold!.rows[0], 'company units share was avgPrice'],
-      [big.cities[0], 'id name kind climate x y people coastal economy capacity districts terminals'],
+      [big.cities[0], 'id name kind climate x y people coastal economy capacity districts stores terminals'],
       [big.cities[0].economy, 'wage unemployed companyJobs otherJobs governmentJobs basketGap benefit income ownerIncome owners spending demand governmentBought'],
       [them, 'id listed name kind products cities rating industry mainCity ageWeeks marketShare marketShareBefore unitShare summary'],
       [them.summary!, 'sharesNow priceNow worthless current prior opening months'],

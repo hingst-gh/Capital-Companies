@@ -33,9 +33,9 @@ const STATES: Record<State, [text: string, tone: string]> = { out: ['ran out las
 
 // --- the table ------------------------------------------------------------------------------
 export interface Names { user: (id: string) => string; good: (id: string) => string }
-interface TableProps { rows: readonly Row[]; names: Names; /** The target as it will be. Another one than in `target` still waits for the week. */ to?: (r: Row) => Target; /** The week begins by setting every target to its suggestion. */ auto: boolean; open: (r: Row) => void; /** The rows are all of one building type, which the page names already. */ alone?: boolean }
+interface TableProps { rows: readonly Row[]; names: Names; /** The target as it will be. Another one than in `target` still waits for the week. */ to?: (r: Row) => Target; /** What else has to be said of a good on the shelves, such as that it is on clearance. */ mark?: (r: Row) => string | null; /** The week begins by setting every target to its suggestion. */ auto: boolean; open: (r: Row) => void; /** The rows are all of one building type, which the page names already. */ alone?: boolean }
 /** Every good and supply held to a target, by building type: what is on the shelves first, then what the building uses up. */
-export function TargetTable({ rows, names, to = (r) => r.target, auto, open, alone }: TableProps) {
+export function TargetTable({ rows, names, to = (r) => r.target, mark, auto, open, alone }: TableProps) {
   const groups = new Map<string, Row[]>();
   for (const r of rows) { const key = `${r.user} ${r.kind}`; groups.set(key, [...(groups.get(key) ?? []), r]); }
   return (
@@ -48,7 +48,7 @@ export function TargetTable({ rows, names, to = (r) => r.target, auto, open, alo
             const then = auto ? r.suggestion : to(r), waits = !auto && (then.min !== r.target.min || then.max !== r.target.max), [text, tone] = STATES[stateOf(r, then)], go = () => open(r);
             return (
               <tr key={r.good} className="tap" tabIndex={0} aria-label={`Stock target for ${names.good(r.good)}`} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }}>
-                <th scope="row">{names.good(r.good)}<span className={`tag ${tone}`}>{text}</span></th>
+                <th scope="row">{names.good(r.good)}<span className={`tag ${tone}`}>{text}</span>{r.kind === 'shelf' && mark?.(r) && <span className="tag amber">{mark(r)}</span>}</th>
                 <td>{units(r.onHand)}</td><td className={auto ? 'muted' : waits ? 'amber' : ''}>{targetText(then)}{waits && <small>now {targetText(r.target)}</small>}</td><td>{units(r.forecast[0] ?? 0)}</td>
               </tr>
             );

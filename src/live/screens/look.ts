@@ -1,6 +1,8 @@
 /** What the OPS screens look up in the player's view, and the periods their figures are over. */
 import { MONTH_WEEKS, MONTHS, QUARTER_WEEKS, YEAR_WEEKS, pct } from '../format.ts';
 import { buildingName as buildingOf, productName, productOf as productIn, rules, storable } from '../catalog.ts';
+import { belowLine } from '../../stores/parts.tsx';
+import type { Line } from '../../stores/parts.tsx';
 import { retoolText } from '../../switching/parts.tsx';
 import { waitingValue } from '../setting.ts';
 import type { PlayerView } from '../types.ts';
@@ -63,5 +65,9 @@ export function siteTag(f: Site): { text: string; tone: string } | null {
   return f.results.month.contribution < 0 ? { text: 'losing money', tone: 'bad' } : null;
 }
 /** The household goods on the shelves of a store: what it buys to sell on, apart from what it runs on. */
+/** The clearance lines of our stores. */
+export const linesOf = (v: PlayerView): Line[] => v.me.facilities.flatMap((f) => { const below = f.prestige?.clearance?.below; return below ? [{ store: f.recipe, below }] : []; });
+/** What is said of a good that a store of ours sells off. `store`: in stores of that kind. */
+export const onClearance = (v: PlayerView, good: string, store?: string): string | null => belowLine(linesOf(v).filter((l) => !store || l.store === store), shelfOf, good, v.me.products[good]?.stock?.qty ? v.me.products[good]!.stock!.quality : null);
 export const shelfOf = (store: string): readonly string[] => productIn(store)?.building.sells ?? [];
 export const sellerOf = (o: Offer): string => o.seller?.name ?? (o.kind === 'exchange' ? 'OpsX' : o.kind === 'import' ? 'Import desk' : 'A company');

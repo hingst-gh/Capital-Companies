@@ -13,6 +13,7 @@ import { Grade, NONE, ROUGH, ROUGH_BEFORE, WithCompany, isRough, movedPart, notY
 import type { OpenCompany } from './Company.tsx';
 import { BuildTimer, FinishWindow } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
+import { StoreList } from '../../stores/parts.tsx';
 import { INDUSTRIES } from './look.ts';
 import { Ranks } from './Ranks.tsx';
 import { CloseLaneWindow, CloseTerminalWindow, LaneWindow, TerminalWindow, ownLane } from './freightWindows.tsx';
@@ -147,6 +148,7 @@ function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => v
         <Kv label="Company owners · their income a week">{whole(e.owners ?? 0)} · {money(e.ownerIncome ?? 0)}</Kv>
       </>}
       <CityLand v={v} c={c} />
+      <StoreList rows={c.stores.map((x) => ({ ...x, company: x.company?.name ?? null, ours: x.company?.id === v.me.company.id }))} name={product} hidden={c.stores.some((x) => !x.company)} />
       {e && <>
         <Lbl>Where households spend · share of spending</Lbl>
         {SPENT.map(([label, k]) => <Kv key={k} label={label}>{money(e.spending[k])} · {pct(part(e.spending[k], spent), 0)}</Kv>)}

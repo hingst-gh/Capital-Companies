@@ -11,6 +11,7 @@ import { Chev, Held, Kpi, Ln, Sec, opens } from '../ui.tsx';
 import { Window, useAsk, useGive } from '../window.tsx';
 import { preview } from '../preview.ts';
 import { LabResearch, LicenceFigures, LicenceOffers, ResearchPast, optionGroups, premiumNotes, qualityNotes, usedNotes } from '../../research/parts.tsx';
+import { ClearanceGoods, PrestigeFigures, clearanceNotes } from '../../stores/parts.tsx';
 import { AskRow, BuyWindow, OfferTable, SalesByPrice, StockRow, inStock, topOffer } from './Goods.tsx';
 import { RoyaltyStep, WRITE, royaltyStart } from './Licences.tsx';
 import { ResearchSales } from './researchSale.tsx';
@@ -67,7 +68,7 @@ export function Facility({ v, f, chosen, back }: { v: PlayerView; f: Site; chose
         <Kpi label="Output val" value={bare(r.output)} /><Kpi label="Direct cost" value={bare(-r.directCost)} />
         <Kpi label="Contrib" value={bare(r.contribution)} sub={r.contribution < 0 ? 'a loss' : undefined} tone="bad" /><Kpi label="Margin" value={pct(r.margin)} />
       </div></>}</div>
-      <div className="contents fac"><div className="contents fac-set">{lab && <LabPart v={v} f={f} lab={lab} idle={shut} />}<Sec title="Settings" />
+      <div className="contents fac"><div className="contents fac-set">{lab && <LabPart v={v} f={f} lab={lab} idle={shut} />}{f.prestige && <PrestigePart v={v} f={f} x={f.prestige} idle={shut} />}<Sec title="Settings" />
       <SettingsNote />{off && <RetoolOff {...off} />}
       <div className="rows">
         <Switch v={v} idle={shut} of={SETTINGS.paused(f.id)} name="Work" label="Work at this building" words={['PAUSED', 'ON']} get={(x) => !x} put={(on) => !on} notes={[lab ? 'paused, it researches nothing and uses no inputs' : 'paused, it makes nothing and uses no inputs']} />
@@ -143,6 +144,20 @@ function LabPart({ v, f, lab, idle }: { v: PlayerView; f: Site; lab: NonNullable
       <LabResearch product={lab.product && productOf(lab.product)} known={(lab.product && v.me.research[lab.product]) || null} perWeek={lab.perWeek} />
       {lab.product && v.me.licences.offered[lab.product] && <><Sec title="Licenses to others" right="prices publish next cycle" /><div className="rows"><RoyaltyStep v={v} id={lab.product} idle={idle} /></div><LicenceFigures x={v.me.licences.offered[lab.product]} write={WRITE} /></>}
       {lab.product && <><Sec title="Buy and sell research" right="settled when a week starts" /><ResearchSales v={v} only={lab.product} /></>}
+    </>
+  );
+}
+/** A building that sells to households: its standard and prestige, and what a store sells off. */
+function PrestigePart({ v, f, x, idle }: { v: PlayerView; f: Site; x: NonNullable<Site['prestige']>; idle: boolean }) {
+  return (
+    <>
+      <Sec title={x.kind === 'store' ? 'Store standard and prestige' : 'Standard and prestige'} right="as of last week" />
+      <PrestigeFigures x={x} name={productOf} />
+      {x.clearance && <>
+        <Sec title="Clearance" right="applies next cycle" />
+        <div className="rows"><Step v={v} idle={idle} of={SETTINGS.clearance(f.id)} name="Clear goods under" label="Clearance quality" none="off" offAt={0} start={rules()?.buildings.standardQuality ?? limitsOf('quality').step ?? null} clear="no clearance" show={(q) => `Q${count(q)}`} notes={clearanceNotes} /></div>
+        <ClearanceGoods goods={x.clearance.goods} name={productOf} write={{ price, units: qty }} />
+      </>}
     </>
   );
 }

@@ -5,6 +5,7 @@ import { Pick, SettingsNote, Step, Switch } from '../controls.tsx';
 import { useDesktop, useTap } from '../desktop.ts';
 import { bare, clean, count, money, one, pct, price, qty, usd } from '../format.ts';
 import { ResearchList } from '../../research/parts.tsx';
+import { floorWords } from '../../stores/parts.tsx';
 import { RoyaltyStep } from './Licences.tsx';
 import { ResearchSales } from './researchSale.tsx';
 import { districtName, productOf as entryOf, rules, upgradeName } from '../catalog.ts';
@@ -23,7 +24,7 @@ import { Team } from './Team.tsx';
 import type { Prefs } from '../ui.tsx';
 import { BoostLines, FinishWindow, SiteTimer, SourceBar } from './Quickstart.tsx';
 import type { Goal } from './Quickstart.tsx';
-import { cityOf, condition, failing, goodsOf, isLab, isStore, loses, marketOf, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable, userName, workOf } from './look.ts';
+import { cityOf, condition, failing, goodsOf, isLab, isStore, loses, marketOf, onClearance, optional, periodLabel, productOf, running, shelfOf, siteName, siteTag, storable, userName, workOf } from './look.ts';
 import type { Period, Site } from './look.ts';
 
 const TABS = ['SITES', 'COMPARE', 'BUILD', 'LAND', 'PRICES', 'STOCK', 'TEAM'] as const;
@@ -167,13 +168,13 @@ function ShelfRow({ v, id }: { v: PlayerView; id: string }) {
   const of = SETTINGS.shelf(id), { markup, price: fixed } = chosen(v, of)!, held = g.stock && g.stock.qty > 0 ? g.stock : null, cost = held && (held.cost * 1000) / held.qty;
   // A good we make is marked up from our own wholesale price; one we buy in, from what the stock cost us.
   const own = v.me.facilities.some((f) => f.recipe === id), basis = own ? g.price : cost ?? marketOf(v, id)?.price ?? null, shelf = g.shelfPrice ?? going, first = basis !== null && basis > 0 && shelf !== null ? Math.round((shelf / basis - 1) * 100) / 100 : 0;
-  const rule = fixed !== null ? `Fixed price: stays at ${price(fixed)} whatever our cost or the market does.` : markup !== null ? `Markup on ${own ? 'our wholesale price' : 'cost'}: it moves when that moves.` : 'Going: matches other stores for this quality, never below cost.';
+  const off = onClearance(v, id), rule = fixed !== null ? `Fixed price: stays at ${price(fixed)} whatever our cost or the market does.` : markup !== null ? `Markup on ${own ? 'our wholesale price' : 'cost'}: it moves when that moves.` : 'Going: matches other stores for this quality, never below cost.';
   const say = (x: Shelf): string => (x.price !== null ? price(x.price) : x.markup !== null ? `${plus(x.markup)} on cost` : 'going price');
   return (
     <>
       <Pick<Shelf> v={v} of={of} name={productOf(id)} label={`${productOf(id)}: how its shelf price is set`} show={say} options={[['going', 'GOING'], ['markup', 'MARKUP'], ['fixed', 'FIXED']]} get={(x) => (x.price !== null ? 'fixed' : x.markup !== null ? 'markup' : 'going')}
         put={(key) => (key === 'going' ? { markup: null, price: null } : key === 'markup' ? { markup: markup ?? first, price: null } : shelf === null ? undefined : { markup: null, price: fixed ?? shelf })}
-        notes={[<>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{cost !== null && ` · cost ${price(cost)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}</>, rule]} />
+        notes={[<>shelf {price(g.shelfPrice)} · going {price(going)} at usual Q{cost !== null && ` · cost ${price(cost)}`} · sold {qty(g.lastWeek?.retail ?? 0)} · stock {qty(held?.qty ?? 0)}</>, rule, off && <span className="amber">{off}</span>]} />
       {fixed !== null ? <Step<Shelf> v={v} of={of} quiet name="Shelf price" label={`${productOf(id)} shelf price`} range="unitPrice" typed={100} get={(x) => x.price} put={(n) => ({ markup: null, price: n })} show={price} />
         : markup !== null && <Step<Shelf> v={v} of={of} quiet name={own ? 'Markup on our wholesale price' : 'Markup on cost'} label={`${productOf(id)} shelf markup`} range="shelfMarkup" get={(x) => x.markup} put={(n) => ({ markup: n, price: null })} show={plus} />}
     </>
@@ -260,7 +261,7 @@ function Stock({ v, chosen: first }: { v: PlayerView; chosen?: string }) {
               return (
                 <button key={i.product} className="xrow" onClick={() => setOpen(`${b.building} ${i.product}`)} aria-label={`Price and quality limits for ${productOf(i.product)}`}>
                   <Badge role="CPO" />
-                  <span style={{ minWidth: 0 }}><span className="t">{productOf(i.product)}</span><span className="n">max {toBe(i.maxPrice ?? null, chosen(v, SETTINGS.maxPrice(b.building, i.product)) ?? null, (x) => (x === null ? 'any price' : price(x)))} · min {toBe(i.minQ ?? null, chosen(v, SETTINGS.minQuality(b.building, i.product)) ?? null, (x) => (x === null ? 'any Q' : `Q${x}`))}</span></span>
+                  <span style={{ minWidth: 0 }}><span className="t">{productOf(i.product)}</span><span className="n">max {toBe(i.maxPrice ?? null, chosen(v, SETTINGS.maxPrice(b.building, i.product)) ?? null, (x) => (x === null ? 'any price' : price(x)))} · min {toBe(i.minQ ?? null, chosen(v, SETTINGS.minQuality(b.building, i.product)) ?? null, (x) => (x === null ? 'any Q' : `Q${x}`))}{i.floor !== null && i.floor > (i.minQ ?? 0) && <span className="amber"> · {floorWords(i.floor, i.minQ)}</span>}</span></span>
                   <span className={'mono ' + (ok ? '' : 'bad')} style={{ fontSize: 12, fontWeight: 600, textAlign: 'right' }}>{ok}/{i.offers.length}<span className="muted" style={{ display: 'block', fontSize: 10, fontWeight: 400 }}>in reach</span></span>
                   <Chev />
                 </button>

@@ -22,6 +22,7 @@ import { assertIds, companiesOf, computersOf, humansOf, takeCompanyId, takeFound
 import { noteLicenceTotal } from './licences.ts';
 import { founderOf } from './skills.ts';
 import { adoptTargets } from './stock.ts';
+import { openPrestige } from './prestige.ts';
 import { linkRealm, packState } from './tick.ts';
 import { assertCapitalConserved } from './capital.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../data/recipes.ts';
@@ -370,8 +371,11 @@ function upgradeResearchSale(s: GameState): void {
   }
 }
 
+/** Shape 27 to 28: store prestige (`Facility.prestige`) and the clearance setting (`Facility.clearBelow`). Everybody in business starts at the ceiling of what they sell today, so that no store loses custom over it. Nothing is on clearance. */
+function upgradePrestige(s: GameState): void { openPrestige(s); }
+
 /** The upgrade at place n takes a save from shape n to n + 1. Add new ones at the end and never change the order. */
-const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals, upgradePremium, upgradeApparel, upgradeResearchSale] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
+const UPGRADES = [upgradeUnnumbered, upgradeEntryTax, upgradeHouseholds, upgradeFinds, upgradeCapital, upgradeWelcome, upgradeIds, upgradeAutoCredit, upgradeAbsence, upgradeFreezeShare, upgradeStockTargets, upgradeCompanyShare, upgradeMonthBought, upgradeMonthTraded, upgradeRetool, upgradeUsedMachines, upgradeGrantReserve, upgradeResearch, upgradeLabs, upgradeAging, upgradeLicences, upgradeExecutives, upgradeRubber, upgradeLicenceTotals, upgradePremium, upgradeApparel, upgradeResearchSale, upgradePrestige] as const satisfies readonly ((s: GameState) => void)[] & { length: typeof SAVE_SCHEMA };
 
 /** Saves of this shape and later know only the products there are now: the place of `upgradeApparel` in the list, and one. */
 const RETIRED_BEFORE = UPGRADES.indexOf(upgradeApparel) + 1;

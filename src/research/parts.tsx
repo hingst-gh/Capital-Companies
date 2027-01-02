@@ -37,7 +37,7 @@ export function ProductPicker({ groups, value, pick, name, quality, none, off, w
 
 // --- how it went ----------------------------------------------------------------------------
 /** One line of the past. The scale follows the figures, and is never so close that one point looks like a leap. */
-function Trend({ label, said, data, color }: { label: string; said: string; data: readonly number[]; color: string }) {
+export function Trend({ label, said, data, color }: { label: string; said: string; data: readonly number[]; color: string }) {
   const min = Math.min(...data), max = Math.max(...data), room = Math.max(0, 10 - (max - min)) / 2, lo = Math.max(0, Math.min(90, min - room)), span = Math.max(10, max - lo);
   return (
     <div>

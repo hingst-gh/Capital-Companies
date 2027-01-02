@@ -9,6 +9,7 @@ import { FEATURE_RULES } from '../src/data/features.ts';
 import { ALL_PRODUCT_IDS, RECIPES, isLab } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
 import { tunedRecipes } from '../src/data/balance.ts';
+import { priceRoom } from '../src/data/retail.ts';
 import { TRANSPORT } from '../src/data/transport.ts';
 import * as E from '../src/engine/index.ts';
 import type { Facility, GameState } from '../src/engine/index.ts';
@@ -214,6 +215,23 @@ describe('the page of a building', () => {
     const weeks = [{ tick: c.tick - 1, own: 30, share: 20 }, { tick: c.tick, own: 33, share: 40 }];
     c.researchLog = { M17: weeks }; expect(research().M17).toMatchObject({ share: 40, history: weeks });
     c.researchLog = { M17: weeks.slice(0, 1) }; expect(research().M17).toMatchObject({ share: 0, history: weeks.slice(0, 1) });
+  });
+  it('has the standard, prestige and clearance of what sells to households, and nothing of them elsewhere', () => {
+    const c = small(), f = at(c, 'C5'), view = () => own(c).facilities.find((x) => x.id === f.id)!.prestige!;
+    for (const x of own(c).facilities) expect(x.prestige?.kind ?? null, x.recipe).toBe(E.homeSeller(c.facilities.find((y) => y.id === x.id)!));
+    f.prestige = { now: 71.2345, std: 74.56, low: 'M22', log: [{ tick: c.tick - 1, now: 71.0555, std: null }, { tick: c.tick, now: 71.2345, std: 74.56, low: 'M22' }], sold: { M22: [[1000, 9900]] }, cleared: { T7: { units: 2000, revenue: 9001 } } };
+    for (const id of ['M22', 'T7', 'T8'] as const) c.inv[id] = { qty: 0, cost: 0, quality: 50 };
+    expect(view()).toEqual({ kind: 'store', now: 71.2, standard: 74.6, lowest: 'M22', room: Number((priceRoom(71.2345) - 1).toFixed(2)), history: [{ tick: c.tick - 1, now: 71.1, standard: null }, { tick: c.tick, now: 71.2, standard: 74.6 }],
+      clearance: { below: null, goods: [{ product: 'T7', quality: null, units: 2000, revenue: 9001, price: 4501 }] } });
+    c.inv.M22 = { qty: 500, cost: 100, quality: 41.26 }; expect(E.setClearance(c, f.id, 45)).toBeNull();
+    expect(view().clearance).toEqual({ below: 45, goods: [{ product: 'M22', quality: 41.3, units: 0, revenue: 0, price: null }, { product: 'T7', quality: null, units: 2000, revenue: 9001, price: 4501 }] });
+    // The line stands beside our own limit, which stays as it was set, and the offers are judged by both.
+    expect(E.setBuyLimit(c, 'C5', 'M22', { minQ: 20 })).toBeNull();
+    const row = () => own(c).buying.find((b) => b.building === 'C5')!.inputs.find((i) => i.product === 'M22')!;
+    expect(row()).toMatchObject({ minQ: 20, floor: 45 });
+    for (const o of row().offers) if (o.quality! < 45) expect(o.inReach).toBe(false);
+    expect(own(c).buying.filter((b) => b.building !== 'C5').every((b) => b.inputs.every((i) => i.floor === null))).toBe(true);
+    f.buildTicksLeft = 2; expect(own(c).facilities.find((x) => x.id === f.id)!.prestige).toBeNull();
   });
   it('says of a lab what it works on and what a week of that adds, and of no other building', () => {
     const c = small(); expect(E.build(c, 'T14', 0)).toBeNull();

@@ -579,6 +579,23 @@ export const K = {
   shelfBandLow: 0.9,
   shelfBandHigh: 1.25,
   maxShelfMarkup: 3,
+  // --- Store standard, prestige and clearance (engine/prestige.ts, and `priceRoom` and `prestigeDraw` in retail.ts) ---
+  prestige: {
+    /** Share of the gap up to its ceiling that prestige closes in a week with sales, and the share of itself it loses in a week without. */
+    rise: 0.04, fade: 0.01,
+    /** How much further above the going price a seller can go at prestige 100 (0.25 = a quarter further). */
+    room: 0.25,
+    /** How strongly prestige draws the households that care most about quality: 1 is one percent of custom for each point from neutral. */
+    draw: 1,
+    /** The prestige at which both effects are nil: about that of an ordinary computer-run store once its makers have their skill. */
+    neutral: 65,
+    /** The prestige every new building that sells to households starts with: a modest name, still to be built. */
+    start: 40,
+    /** Clearance sells at this share of what the store lately got for the good, over this many weeks with sales. */
+    clearance: 0.7, clearanceWeeks: 8,
+    /** Weeks of its past that a player's store shows. */
+    historyWeeks: 24,
+  },
   // --- Marketing ---
   /** Share of a good's remembered campaigns that fades each week. */
   brandDecay: 0.1,

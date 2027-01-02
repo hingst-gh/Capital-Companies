@@ -1273,7 +1273,8 @@ describe('retail stores', () => {
 
   it('previews a store by what shoppers would leave it, also where the stores that stand are full', () => {
     const s = newWorld(1), stores = () => s.rivals!.flatMap((c) => c.facilities.filter((f) => f.recipe === 'C5' && f.city === 2));
-    advance(s, 108);
+    // A week in which they are full: this trade follows the seasons here, and in the slack ones they are not.
+    advance(s, 120);
     const look = (x: GameState = s) => estimateOf(x, 'C5', 1, 100, true, 0, 2);
     // Two companies have full stores here. One that was built filled 68% of its shelves in its second year and earned next to nothing.
     for (const f of stores()) expect(f.lastUtil).toBeGreaterThan(0.97);

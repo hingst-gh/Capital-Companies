@@ -31,7 +31,7 @@ import { learningStep, windUpPlayer } from './progression.ts'; // capital-market
 import { unitVolumeM3, freightForKm, freightPerUnit, refreshEconomy, economyOf, sellDepth, sellsLocally, originsOf, buyDepth, shelfRef, storeThroughput, governmentBudget, weekBudgets } from './economy.ts';
 import { CONSUMER_PRODUCTS } from '../data/households.ts';
 import { GOVERNMENT_BASKET, GOVERNMENT_SUPPLIED } from '../data/government.ts';
-import { careOf, isStore, merchOf, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
+import { careOf, isStore, merchOf, prestigeDraw, priceRoom, shipsEverywhere, storesFor, willingAt } from '../data/retail.ts';
 import { entrantPrice, entryStep, rivalStep, realmSitesOf } from './rivals.ts';
 import { populationStep } from './population.ts';
 import { noteHaul } from './routes.ts';
@@ -44,10 +44,12 @@ import { countDug, groundStep, surveyStep } from './survey.ts';
 import { ensureHouseholds, ownerWeek } from './owners.ts';
 import { migrationStep } from './migration.ts';
 import { publishLand, recountLand, trafficOf } from './districts.ts';
+import { clearanceLine, clears, dropToStandard, hasQuality, homeSeller, jointPrestige, lastSoldAt, noteShelfSales, prestigeAfter, prestigeOf, prestigeWeek, shelfStandard, storesAt } from './prestige.ts';
+import type { Cleared } from './prestige.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
-import { noteStock, parParts, parTargets, restock, setBySuggestion, setStartingStock, shelfTargets, splitOrder, stocksBySales } from './stock.ts';
+import { isShelfGood, noteStock, parParts, parTargets, restock, setBySuggestion, setStartingStock, shelfTargets, splitOrder, stocksBySales } from './stock.ts';
 import { stockNotes } from './stockView.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
@@ -147,8 +149,10 @@ function betterWaits(s: GameState, id: ProductId, imported: InputOffer, lim: Buy
 /** The speed premium on a unit, in whole cents. */
 const premiumOn = (unit: number): number => (early && early.rate > 0 ? Math.max(1, Math.round(unit * early.rate)) : 0);
 
+/** What a building type may buy of an input: the player's own limits. A store never buys goods for its shelves that it would clear off them at once. */
 export function buyLimitOf(s: GameState, recipe: ProductId, input: ProductId): BuyLimit {
-  return s.buyLimits?.[`${recipe}:${input}`] ?? {};
+  const own = s.buyLimits?.[`${recipe}:${input}`] ?? {}, line = isShelfGood(recipe, input) ? clearanceLine(s, recipe) : undefined;
+  return line === undefined || (own.minQ ?? 0) >= line ? own : { ...own, minQ: line };
 }
 /** One source a company can buy an input from this week. */
 export interface InputOffer extends Grade { from: string; kind: 'company' | 'exchange' | 'import'; /** The id of the company that offers it. */ seller?: string; /** The city a company's stock ships from. */ city?: number; left: number; unit: number; /** The part of `unit` that is a speed premium. Only when buying between ticks. */ premium?: number; /** Freight per unit to the buyer's city, in cents, as this buyer pays it on top of the price. */ freight: number; /** Price for the quality: unit price with the ordinary freight, over the quality multiplier. Lower is better value. */ score: number; run?: Run; /** Used machines, and whether they are the buyer's own: those change hands at what they stand at in the books, and only their freight costs cash. */ used?: UsedMachines; own?: boolean }
@@ -593,6 +597,16 @@ export function shelfUnitPrice(c: GameState, id: ProductId, store?: ProductId, c
     : h && h.qty > 0 ? (h.cost * 1000) / h.qty : priceOf(c, id);
   return Math.max(1, Math.round(basis * (1 + p.shelfMarkup)));
 }
+/** What a good of a quality is worth to households at its going price, in cents. */
+export const shelfWorth = (c: GameState, id: ProductId, quality: number): number => shelfGoing(c, id) * stdMult(id, quality);
+/**
+ * What a store asks for a good it clears: a fixed share of what it really got for it on average in its last weeks with sales off the shelf, or of what
+ * the good is worth if it has sold none. Never above what it is worth. The price on the shelf has no part in it.
+ */
+export function clearanceUnitPrice(c: GameState, f: Facility, id: ProductId, quality: number): number {
+  const worth = shelfWorth(c, id, quality);
+  return Math.max(1, Math.floor(Math.min(worth, K.prestige.clearance * (lastSoldAt(f, id) ?? worth))));
+}
 /** What a maker charges a household that buys direct. Computer-run makers charge wholesale plus what selling direct costs them. */
 export function directUnitPrice(c: GameState, id: ProductId, quality: number, city = 0): number {
   const ask = sellUnitPrice(c, id, quality);
@@ -749,7 +763,7 @@ function usePremium(s: GameState, f: Facility, out: Holding, quality: number, ti
 /** What each city's sites made this tick of products that sell only locally, after own use. */
 type LocalMade = Map<string, number>;
 
-function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>, studied?: LabWork): Holding | undefined {
+function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, pool: Pool, needs: Map<ProductId, number>, needLeft: Map<ProductId, number>, local: LocalMade, par: Map<ProductId, number>, studied?: LabWork, shelves?: Map<number, number>): Holding | undefined {
   const def = t.def;
   const T = tunedRecipes();
   const cap = capacityOf(f, tick);
@@ -768,6 +782,7 @@ function runFacility(s: GameState, f: Facility, t: TunedRecipe, tick: number, po
     }
     const key = `${f.city ?? 0}:${f.recipe}`;
     local.set(key, (local.get(key) ?? 0) + open);
+    shelves?.set(f.id, open);
     return;
   }
   // A lab works for its own company alone: nobody has to buy what it does, and all of it is this week's.
@@ -1045,16 +1060,20 @@ export function storeOutlook(s: GameState, store: ProductId, city: number, open:
 function shopWithStore(s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean): StoreOutlook {
   const companies = runningOf(worldOf(s)), econ = economyOf(s), T = tunedRecipes();
   // Every company's shelf space by city and format, as the week opens it. `draw` is how many shoppers a thousandth of it brings.
-  interface Shelf { c: GameState; store: ProductId; city: number; open: number; draw: number; f?: Facility; cap: { left: number } }
+  interface Shelf { c: GameState; store: ProductId; city: number; open: number; draw: number; f?: Facility; prestige?: number; cap: { left: number } }
   const shelves = companies.map((c): Shelf[] => {
     const space = new Map<string, number>();
     for (const f of c.facilities) if (isStore(f.recipe)) { const k = `${f.city ?? 0}:${f.recipe}`; space.set(k, (space.get(k) ?? 0) + capacityOf(f, s.tick + 1)); }
     if (!extra && c === s) { const k = `${city}:${store}`; space.set(k, (space.get(k) ?? 0) - open); }
     return [...space].filter(([, n]) => n > 0).map(([k, n]) => {
       const [at, id] = k.split(':') as [string, ProductId], f = openStore(c, id, Number(at));
-      return { c, store: id, city: Number(at), open: n, draw: storeDraw(c, id, Number(at), 1, f), f, cap: { left: n } };
+      return { c, store: id, city: Number(at), open: n, draw: storeDraw(c, id, Number(at), 1, f), f, prestige: jointPrestige(c, storesAt(c, id, Number(at)), s.tick + 1), cap: { left: n } };
     });
   });
+  // What ours would put on its shelves, and how well thought of it is: a store that stands as it is today, a new one as it will be after a year with these goods.
+  const planned = new Map(merchOf(store).map((g) => [g, goodQuote(s, g, city)]));
+  const worst = Math.min(...[...planned].flatMap(([g, q]) => (q && hasQuality(g) ? [q.quality] : [])));
+  const prestige = (extra ? undefined : jointPrestige(s, storesAt(s, store, city), s.tick + 1)) ?? (Number.isFinite(worst) ? prestigeAfter(s, worst, K.ticksPerYear) : K.prestige.neutral);
   const ours = { left: open };
   const draw = ((open * storeThroughput(store)) / 1000 / merchOf(store).length) * (0.5 + quality / 100) * traffic;
   // Who sells each good, at what price. That stays as it is while the stores' sizes settle.
@@ -1065,23 +1084,23 @@ function shopWithStore(s: GameState, store: ProductId, city: number, open: numbe
       const h = c.inv[id];
       if (makes(c, id) && policyOf(c, id).sell && directOn(c, id)) {
         const home = originsOf(c, id)[0] ?? 0, q = h?.quality ?? K.marketQuality;
-        offers.push({ r, home, everywhere: true, unit: directUnitPrice(c, id, q, home), quality: q, relief: 0, reach: K.directReach, weight: 0, basis: 0, space: 0 });
+        offers.push({ r, home, everywhere: true, unit: directUnitPrice(c, id, q, home), quality: q, relief: 0, reach: K.directReach, weight: 0, basis: 0, space: 0, prestige: makersPrestige(c, id, q, s.tick + 1) });
       }
       if (h) { for (const x of shelves[r]) if (merchOf(x.store).includes(id))
-        offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: shelfUnitPrice(c, id, x.store, x.city), quality: h.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store) });
+        offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: shelfUnitPrice(c, id, x.store, x.city), quality: h.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store), prestige: x.prestige });
       } else if (c.ai) {
         // A computer-run store that is out of a good this week has it again once its makers do, so its shoppers are not ours to count on.
         for (const x of shelves[r]) if (merchOf(x.store).includes(id)) {
           const o = goodQuote(s, id, x.city);
-          if (o) offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: Math.round(o.unit), quality: o.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store) });
+          if (o) offers.push({ r, store: x.store, home: x.city, everywhere: shipsEverywhere(x.store), unit: Math.round(o.unit), quality: o.quality, relief: priceRelief(c, x.f), reach: 1, weight: 0, cap: x.cap, basis: 0, shelf: x, space: space(x.store), prestige: x.prestige });
         }
       }
     });
-    const o = merchOf(store).includes(id) ? goodQuote(s, id, city) : null;
+    const o = planned.get(id);
     if (o) {
       // An online store adds what the parcel costs it to the price, and keeps none of that.
       const parcel = shipsEverywhere(store) ? parcelCostPerUnit(s, id, city).reduce((a, n) => a + n, 0) : 0;
-      offers.push({ r: companies.indexOf(s), store, home: city, everywhere: shipsEverywhere(store), unit: o.unit + parcel, quality: o.quality, relief: priceRelief(s, undefined), reach: 1, weight: draw, cap: ours, basis: o.cost + parcel, space: space(store) });
+      offers.push({ r: companies.indexOf(s), store, home: city, everywhere: shipsEverywhere(store), unit: o.unit + parcel, quality: o.quality, relief: priceRelief(s, undefined), reach: 1, weight: draw, cap: ours, basis: o.cost + parcel, space: space(store), prestige });
     }
     return { id, going: shelfGoing(s, id), offers, lift: companies.map((c) => brandLiftOf(c, id)) };
   });
@@ -1378,7 +1397,7 @@ interface Run {
   /** Its place in the week's list of companies, and in this week's draw between tied sellers. */
   at: number; draw: number;
   c: GameState; pretaxBefore: number; revolverBefore: number; needs: Map<ProductId, number>; par: Map<ProductId, number>; own: Map<ProductId, number>;
-  pool: Pool; local: LocalMade; revenue: number;
+  pool: Pool; local: LocalMade; /** Shelf space each store opened, by its id. */ open: Map<number, number>; revenue: number;
   /** Sales this week by `city:product`, or `x:product` for sales to other companies. */
   soldLocal: Record<string, number>;
   /** True when other companies share the realm, so company-to-company sales clear together. */
@@ -1403,7 +1422,7 @@ export function packState(s: GameState): GameState {
 /** A company's empty week, or what it has traded since the last tick. */
 function newRun(c: GameState, at: number): Run {
   const e = c.early;
-  return { at, draw: 0, c, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0), revolverBefore: c.ledger.revolver, needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), revenue: e?.revenue ?? 0, soldLocal: e?.soldLocal ?? {}, joint: false, studied: new Map() };
+  return { at, draw: 0, c, pretaxBefore: pretaxIncome(c.ledger) - (e?.pretax ?? 0), revolverBefore: c.ledger.revolver, needs: new Map(), par: new Map(), own: new Map(), pool: new Map(), local: new Map(), open: new Map(), revenue: e?.revenue ?? 0, soldLocal: e?.soldLocal ?? {}, joint: false, studied: new Map() };
 }
 // 1. Quote activation and timers.
 function begin(c: GameState, at: number): Run {
@@ -1665,7 +1684,7 @@ function produce(run: Run, tick: number): void {
     equip(s, f);
     subscribe(s, f);
     rentUpgradeSeats(s, f);
-    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par, run.studied);
+    runFacility(s, f, T[f.recipe], tick, pool, needs, needLeft, local, par, run.studied, run.open);
     expireMachines(s, f);
     maintain(s, f);
     wearSoil(f, f.lastUtil, tick, soilWearOf(s));
@@ -1710,10 +1729,10 @@ function produce(run: Run, tick: number): void {
 }
 
 /** One seller of a service in a city: what it has left to sell, and how many shoppers it draws. */
-export interface ServiceOffer { unit: number; quality: number; left: number; draw: number }
+export interface ServiceOffer { unit: number; quality: number; left: number; draw: number; /** Left out: it has none that counts. */ prestige?: number }
 /**
  * One income group of a city spends its money for one service. It goes to the best offer first, by price for the quality as the group values it, and offers
- * within the tie band share its custom by what they draw. `sellTo` sells at most that many milli-units, takes the money off the group's budget and the units off the offer.
+ * within the tie band share its custom by what they draw, prestige included. `sellTo` sells at most that many milli-units, takes the money off the group's budget and the units off the offer.
  */
 export function shopForService<O extends ServiceOffer>(id: ProductId, offers: O[], g: Pick<HouseholdGroup, 'wealth' | 'budget'>, sellTo: (o: O, want: number) => void): void {
   const care = careOf(g.wealth);
@@ -1723,8 +1742,9 @@ export function shopForService<O extends ServiceOffer>(id: ProductId, offers: O[
     let b = a + 1;
     while (b < ranked.length && ranked[b].score - ranked[a].score <= K.priceTieBand * ranked[a].score) b++;
     const able = ranked.slice(a, b).map((x) => x.o).filter((o) => o.left > 0);
-    const total = able.reduce((x, o) => x + o.draw, 0), pot = g.budget[id] ?? 0;
-    for (const o of able) sellTo(o, Math.floor(((pot * o.draw) / total) * 1000 / o.unit));
+    const draw = (o: O): number => o.draw * (o.prestige === undefined ? 1 : prestigeDraw(o.prestige, g.wealth));
+    const total = able.reduce((x, o) => x + draw(o), 0), pot = g.budget[id] ?? 0;
+    if (total > 0) for (const o of able) sellTo(o, Math.floor(((pot * draw(o)) / total) * 1000 / o.unit));
     // Whatever the shares left unspent goes to whoever still has some to sell.
     for (const o of able) sellTo(o, o.left);
     a = b;
@@ -1739,8 +1759,10 @@ export function shopForService<O extends ServiceOffer>(id: ProductId, offers: O[
 function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
   const econ = economyOf(s);
   s.offered = {};
-  clearGoods(s, runs, tick);
-  interface Offer extends ServiceOffer { r: number; h: Holding; took: number }
+  // The buildings that had a week of sales to be judged by.
+  const judged = new Set<Facility>();
+  clearGoods(s, runs, tick, judged);
+  interface Offer extends ServiceOffer { r: number; h: Holding; took: number; sold: number }
   for (const id of CONSUMER_PRODUCTS) {
     if (RECIPES[id].storable) continue;
     const offers = econ.map((): Offer[] => []);
@@ -1752,7 +1774,8 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
         if (pid !== id || made <= 0) continue;
         const left = Math.min(made, p.qty);
         // More shoppers pass a shop in a busier district.
-        offers[Number(city)].push({ r, h: p, left, unit: sellUnitPriceIn(run.c, id, p.quality, Number(city)), quality: p.quality, draw: left * trafficOf(run.c, id, Number(city)), took: 0 });
+        offers[Number(city)].push({ r, h: p, left, unit: sellUnitPriceIn(run.c, id, p.quality, Number(city)), quality: p.quality, draw: left * trafficOf(run.c, id, Number(city)), took: 0, sold: 0,
+          prestige: hasQuality(id) ? jointPrestige(run.c, storesAt(run.c, id, Number(city)), tick, p.quality) : undefined });
       }
     });
     if (!offers.some((o) => o.length)) continue;
@@ -1771,28 +1794,37 @@ function clearHouseholds(s: GameState, runs: Run[], tick: number): void {
         if (slice.cost) post(c.ledger, { cogs: slice.cost, inventory: -slice.cost });
         const fl = flowOf(c, id);
         fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, revenue, slice.quality);
-        o.left -= q; o.took += revenue; g.budget[id] = (g.budget[id] ?? 0) - revenue;
+        o.left -= q; o.sold += q; o.took += revenue; g.budget[id] = (g.budget[id] ?? 0) - revenue;
         runs[o.r].revenue += revenue;
         e.sold[id] = (e.sold[id] ?? 0) + q;
         e.spent[id] = (e.spent[id] ?? 0) + revenue;
         paid.qty += q; paid.norm += revenue / stdMult(id, slice.quality);
         const sl = runs[o.r].soldLocal; sl[`${city}:${id}`] = (sl[`${city}:${id}`] ?? 0) + q;
       });
+      // What each of its houses in town served was of one quality.
+      for (const o of offers[city]) if (o.sold > 0 && o.prestige !== undefined) for (const f of storesAt(runs[o.r].c, id, city)) if (capacityOf(f, tick) > 0) { prestigeWeek(runs[o.r].c, f, tick, { std: o.quality, sold: true }); judged.add(f); }
       if (runs.length < 2) return;
       const row = ((s.market.cityPrice ??= {})[id] ??= econ.map(() => priceOf(s, id)));
       const seen = paid.qty > 0 ? (paid.norm * 1000) / paid.qty : asked.n > 0 ? asked.sum / asked.n : undefined;
       if (seen !== undefined) row[city] = Math.max(1, Math.round((row[city] ?? priceOf(s, id)) + K.realPriceBlend * (seen - (row[city] ?? priceOf(s, id)))));
     });
   }
+  restPrestige(runs, tick, judged);
 }
 
 /** One seller of a good to households: a company's stores of one format in one city, or a maker selling direct. `r` is the company's place in the week's list. */
-export interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number }
+export interface GOffer { r: number; store?: ProductId; home: number; everywhere: boolean; unit: number; quality: number; relief: number; reach: number; weight: number; cap?: { left: number; part?: number }; basis: number;
+  /** How well thought of the seller is. Left out: it draws nobody more or less, and the ordinary price limit holds. */ prestige?: number;
+  /** Goods a store clears. They draw no more than their floor space: no prestige, no busy street, no signs and no campaigns. */ clear?: boolean }
+/** The prestige with which a maker sells a good straight to homes: that of its buildings that ship there. */
+const makersPrestige = (c: GameState, id: ProductId, quality: number, tick: number): number | undefined => (hasQuality(id) ? jointPrestige(c, c.facilities.filter((f) => f.recipe === id && homeSeller(f) === 'direct'), tick, quality) : undefined);
 const openStore = (c: GameState, store: ProductId, city: number): Facility | undefined => c.facilities.find((x) => x.recipe === store && (x.city ?? 0) === city && x.buildTicksLeft === 0 && !x.retool);
+/** How many shoppers each good of a store draws by its shelf space alone. */
+const plainDraw = (store: ProductId, open: number): number => open * storeThroughput(store) / 1000 / merchOf(store).length;
 /** How many shoppers a company's stores of one format draw to each of their goods in a city: their shelf space (`open`), better stores and passers-by counting for more. */
 function storeDraw(c: GameState, store: ProductId, city: number, open: number, f: Facility | undefined): number {
   const sq = f?.lastQuality || K.marketQuality;
-  return open * storeThroughput(store) / 1000 / merchOf(store).length * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1) * trafficOf(c, store, city);
+  return plainDraw(store, open) * (0.5 + sq / 100) * (f && featureLive(f, 'signage') ? 1 + FEATURE_RULES.signageLift : 1) * trafficOf(c, store, city);
 }
 /** One income group of a city spends its money for one good among the sellers it can reach. `sellTo` makes a sale for up to that much money, takes it off the group's budget and returns what was spent. */
 export function shopAround<O extends GOffer>(id: ProductId, going: number, offers: O[], g: Pick<HouseholdGroup, 'wealth' | 'budget'>, city: number, cityBudget: number, lift: number[], sellTo: (o: O, money: number) => number): void {
@@ -1801,8 +1833,9 @@ export function shopAround<O extends GOffer>(id: ProductId, going: number, offer
   const afford = (K.affordBase + K.affordPerWealth * g.wealth) * going;
   const care = careOf(g.wealth);
   const able = offers.filter((o) => (o.everywhere || o.home === city) && o.unit <= afford).map((o) => {
-    const willing = willingAt(id, o.unit / (going * stdMult(id, o.quality)) - 1, o.relief);
-    return { o, willing, taken: 0, room: willing * o.reach * b0, weight: (o.store ? o.weight : K.directReach * cityBudget) * willing * (1 + lift[o.r]), score: o.unit / worthOf(id, o.quality, care) };
+    const willing = willingAt(id, o.unit / (going * stdMult(id, o.quality)) - 1, o.relief, o.prestige === undefined ? 1 : priceRoom(o.prestige));
+    const draw = o.prestige === undefined ? 1 : prestigeDraw(o.prestige, g.wealth);
+    return { o, willing, taken: 0, room: willing * o.reach * b0, weight: (o.store ? o.weight : K.directReach * cityBudget) * willing * (o.clear ? 1 : 1 + lift[o.r]) * draw, score: o.unit / worthOf(id, o.quality, care) };
   }).filter((x) => x.willing > 0);
   if (!able.length) return;
   const share = (set: typeof able, pot: number): void => {
@@ -1824,43 +1857,54 @@ export function shopAround<O extends GOffer>(id: ProductId, going: number, offer
  * from a store in town, from an online store, or straight from a maker. A group skips what it cannot
  * afford, and fewer of its shoppers accept a price the further it sits above the going rate for that
  * quality, down to nobody at the product's limit. Part of the money goes where the shoppers already
- * are (shelf space, store quality); the rest is split by the same foot traffic weighted by how good
- * each price is for the quality as that group values it. Poor groups weigh price, rich groups weigh quality.
+ * are (shelf space, store quality, and for the better off its prestige); the rest is split by the same foot traffic weighted by how good
+ * each price is for the quality as that group values it. Poor groups weigh price, rich groups weigh quality. Prestige also moves the
+ * limit itself. What a store clears is one more offer of that store, at the clearance price and without any of its advantages.
  */
-function clearGoods(s: GameState, runs: Run[], tick: number): void {
+function clearGoods(s: GameState, runs: Run[], tick: number, judged: Set<Facility>): void {
   const econ = economyOf(s);
-  // Shelf space each company opened this week, by city and store format. All its goods share it.
-  const shelves = new Map<string, { left: number; part?: number }>();
-  runs.forEach((run, r) => { for (const [key, made] of run.local) { const [city, rid] = key.split(':'); if (isStore(rid) && made > 0) shelves.set(`${r}:${city}:${rid}`, { left: made }); } });
+  // Shelf space each store opened this week. All its goods share it.
+  interface Shelf { f: Facility; store: ProductId; city: number; open: number; left: number; part?: number; /** Taken by the good being cleared now. */ clearing?: number; std?: number; low?: ProductId; sold: Partial<Record<ProductId, [number, number]>>; cleared: Partial<Record<ProductId, Cleared>> }
+  const stockOf = (r: number, id: ProductId): number => { const h = runs[r].c.inv[id]; return h ? Math.max(0, h.qty - (runs[r].par.get(id) ?? 0)) : 0; };
+  const shelves = runs.map((run, r) => [...run.open].filter(([, n]) => n > 0).map(([id, open]): Shelf => {
+    const f = run.c.facilities.find((x) => x.id === id)!, seen = shelfStandard(run.c, f, (g) => stockOf(r, g));
+    dropToStandard(run.c, f, seen.std);
+    return { f, store: f.recipe, city: f.city ?? 0, open, left: open, ...seen, sold: {}, cleared: {} };
+  }));
+  const direct = new Map<Facility, { units: number; quality: number }>();
   s.shelf ??= {};
   linkRealm(s);
   for (const id of CONSUMER_PRODUCTS) {
     if (!RECIPES[id].storable) continue;
     const going = shelfGoing(s, id);
     const ref = shelfRef(id);
-    const stock = (r: number): number => { const h = runs[r].c.inv[id]; return h ? Math.max(0, h.qty - (runs[r].par.get(id) ?? 0)) : 0; };
-    const offers: GOffer[] = [];
+    const stock = (r: number): number => stockOf(r, id);
+    for (const x of shelves.flat()) delete x.clearing;
+    const offers: (GOffer & { cap?: Shelf })[] = [];
     runs.forEach((run, r) => {
       const c = run.c, h = c.inv[id];
       if (!h || stock(r) <= 0) return;
       const maker = makes(c, id);
       const wholesale = maker ? sellUnitPrice(c, id, h.quality) : (h.cost * 1000) / Math.max(1, h.qty);
-      for (const store of storesFor(id)) for (const [key, cap] of shelves) {
-        const [rr, city, rid] = key.split(':');
-        if (Number(rr) !== r || rid !== store) continue;
-        const f = openStore(c, store, Number(city));
-        offers.push({ r, store, home: Number(city), everywhere: shipsEverywhere(store), unit: shelfUnitPrice(c, id, store, Number(city)), quality: h.quality, relief: priceRelief(c, f), reach: 1,
-          weight: storeDraw(c, store, Number(city), run.local.get(`${city}:${store}`) ?? 0, f), cap, basis: wholesale });
+      for (const store of storesFor(id)) for (const cap of shelves[r]) {
+        if (cap.store !== store) continue;
+        const { f, city } = cap, offer = { r, store, home: city, everywhere: shipsEverywhere(store), quality: h.quality, reach: 1, cap, basis: wholesale };
+        if (clears(f, id, h.quality)) offers.push({ ...offer, unit: clearanceUnitPrice(c, f, id, h.quality), relief: 0, weight: plainDraw(store, cap.open), clear: true });
+        else offers.push({ ...offer, unit: shelfUnitPrice(c, id, store, city), relief: priceRelief(c, f), weight: storeDraw(c, store, city, cap.open, f), prestige: prestigeOf(f) });
       }
       if (maker && policyOf(c, id).sell && directOn(c, id))
-        offers.push({ r, home: originsOf(c, id)[0] ?? 0, everywhere: true, unit: directUnitPrice(c, id, h.quality, originsOf(c, id)[0] ?? 0), quality: h.quality, relief: 0, reach: K.directReach, weight: 0, basis: wholesale });
+        offers.push({ r, home: originsOf(c, id)[0] ?? 0, everywhere: true, unit: directUnitPrice(c, id, h.quality, originsOf(c, id)[0] ?? 0), quality: h.quality, relief: 0, reach: K.directReach, weight: 0, basis: wholesale, prestige: makersPrestige(c, id, h.quality, tick) });
     });
     const lift = runs.map((run) => brandLiftOf(run.c, id));
     let soldQty = 0, soldStd = 0;
-    const sellTo = (o: GOffer, city: number, g: { budget: Partial<Record<ProductId, number>> }, money: number): number => {
+    const sellTo = (o: (typeof offers)[number], city: number, g: { budget: Partial<Record<ProductId, number>> }, money: number): number => {
       const run = runs[o.r], c = run.c, h = c.inv[id]!;
       let q = Math.min(Math.floor((Math.min(money, g.budget[id] ?? 0) * 1000) / o.unit), stock(o.r));
-      if (o.cap && o.store) q = Math.min(q, Math.floor((o.cap.left * storeThroughput(o.store)) / ref));
+      if (o.cap && o.store) {
+        // What is cleared gets no more of the floor than an even part, so that it does not keep the goods on the shelf from selling.
+        const space = o.clear ? Math.min(o.cap.left, o.cap.open / merchOf(o.store).length - (o.cap.clearing ??= 0)) : o.cap.left;
+        q = Math.min(q, Math.floor((Math.max(0, space) * storeThroughput(o.store)) / ref));
+      }
       if (q <= 0) return 0;
       const revenue = valueOf(q, o.unit);
       // A store sells from its own city; a direct sale ships from the nearest stock to the customer.
@@ -1877,6 +1921,8 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         const used = Math.floor(exact);
         o.cap!.part = exact - used;
         o.cap!.left = Math.max(0, o.cap!.left - used);
+        if (o.clear) { o.cap!.clearing! += (q * ref) / storeThroughput(o.store); const x = (o.cap!.cleared[id] ??= { units: 0, revenue: 0 }); x.units += q; x.revenue += revenue; }
+        else { const x = (o.cap!.sold[id] ??= [0, 0]); x[0] += q; x[1] += revenue; }
         const margin = revenue - valueOf(q, o.basis);
         fl.retail = (fl.retail ?? 0) + q; fl.retailRevenue = (fl.retailRevenue ?? 0) + revenue;
         const sf = flowOf(c, o.store);
@@ -1893,6 +1939,10 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
         fl.sold += q; fl.revenue += revenue; fl.avgPrice = o.unit; noteSale(fl, id, valueOf(q, o.basis), slice.quality);
         run.revenue += revenue;
         run.soldLocal[`d:${id}`] = (run.soldLocal[`d:${id}`] ?? 0) + q;
+        if (hasQuality(id)) for (const f of c.facilities) if (f.recipe === id && homeSeller(f) === 'direct') {
+          const x = direct.get(f) ?? { units: 0, quality: 0 };
+          direct.set(f, { units: x.units + q, quality: (x.quality * x.units + slice.quality * q) / (x.units + q) });
+        }
         shipToHome(c, id, q, o.home);
         const handling = Math.round(revenue * K.directHandlingShare);
         if (handling > 0) post(c.ledger, { sga: handling, cash: -handling }, c.cf, 'operating');
@@ -1915,24 +1965,27 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
   // A store uses power, packaging and services only for the shelf space that sold, and is as busy as that.
   const T = tunedRecipes();
   // What a store sells is the shelf space it used, so that is what a licence on its format is paid for. They take their turns as makers do.
-  const studied = new Map<string, { research: number; paid: number }>();
-  for (const run of licences?.open.size ? buyersInLine(runs, tick, 'inputs') : []) for (const key of run.local.keys()) {
-    const [city, rid] = key.split(':'), at = `${runs.indexOf(run)}:${city}:${rid}`, cap = shelves.get(at);
-    if (cap) studied.set(at, licensed(run.c, rid as ProductId, run.local.get(key)! - cap.left, tick));
-  }
-  for (const [key, cap] of shelves) {
-    const [r, city, rid] = key.split(':');
-    const c = runs[Number(r)].c, store = rid as ProductId, t = T[store];
-    const mine = c.facilities.filter((f) => f.recipe === store && (f.city ?? 0) === Number(city) && capacityOf(f, tick) > 0);
-    const total = mine.reduce((a, f) => a + capacityOf(f, tick), 0);
-    const opened = runs[Number(r)].local.get(`${city}:${rid}`) ?? 0;
-    const used = opened - cap.left;
-    const { research, paid } = studied.get(key) ?? { research: researchQuality(c, store), paid: 0 };
+  // A company's stores of one format in a city work as one: they take their supplies together.
+  interface Shop { run: Run; c: GameState; store: ProductId; city: number; mine: Shelf[]; used: number; studied?: { research: number; paid: number } }
+  const shops = runs.flatMap((run, r) => {
+    const by = new Map<string, Shop>();
+    for (const x of shelves[r]) {
+      const key = `${x.city}:${x.store}`, shop = by.get(key) ?? { run, c: run.c, store: x.store, city: x.city, mine: [], used: 0 };
+      shop.mine.push(x); shop.used += x.open - x.left;
+      by.set(key, shop);
+    }
+    return [...by.values()];
+  });
+  for (const run of licences?.open.size ? buyersInLine(runs, tick, 'inputs') : []) for (const shop of shops) if (shop.run === run) shop.studied = licensed(run.c, shop.store, shop.used, tick);
+  for (const { c, store, city, mine, used, studied } of shops) {
+    const t = T[store];
+    const total = mine.reduce((a, x) => a + capacityOf(x.f, tick), 0);
+    const { research, paid } = studied ?? { research: researchQuality(c, store), paid: 0 };
     let cost = 0, value = paid, qCost = 0, qSum = 0;
     if (used > 0) for (const i of t.inputs) {
       if (i.optional) continue;
       const need = Math.max(1, Math.round(used * i.qty));
-      const held = RECIPES[i.productId].storable ? takeStock(c, i.productId, need, Number(city)) : undefined;
+      const held = RECIPES[i.productId].storable ? takeStock(c, i.productId, need, city) : undefined;
       if (held) payHaul(c, held);
       const got = held ? held.lot : buy(c, i.productId, need, buyLimitOf(c, store, i.productId), undefined, undefined, true);
       cost += got.cost;
@@ -1942,10 +1995,10 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
     if (cost > 0) post(c.ledger, { cogs: cost, inventory: -cost });
     flowOf(c, store).produced += used;
     const w = qualityWeightsOf(store);
-    for (const f of mine) {
-      const part = total > 0 ? capacityOf(f, tick) / total : 0;
-      f.lastUtil = total > 0 ? used / total : 0;
-      if (!f.lastNote && cap.left > opened * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
+    for (const x of mine) {
+      const f = x.f, here = capacityOf(f, tick), sold = x.open - x.left, part = used > 0 ? sold / used : here / total;
+      f.lastUtil = sold / here;
+      if (!f.lastNote && x.left > x.open * 0.25) f.lastNote = 'Shelf space went unused: too little stock, or shoppers bought elsewhere';
       const q = withResearch(c, store, 100 * ((w.input ?? 0) * (qCost > 0 ? qSum / qCost / 100 : 0.5) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * laborSkill(c, f.recipe, f.stance)
         + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * f.site), research);
       f.lastQuality = c.ai ? Math.max(0, q - rivalQualityGap(store)) : q;
@@ -1953,8 +2006,16 @@ function clearGoods(s: GameState, runs: Run[], tick: number): void {
       site.materials += Math.round(value * part);
       site.output += valueOf(Math.round(used * part), Math.round(priceOf(c, store) * qualityMult(store, f.lastQuality)));
       wearMachines(f, f.lastUtil, machineWearOf(c));
+      prestigeWeek(c, f, tick, { std: x.std, low: x.low, sold: Object.keys(x.sold).length > 0 }); judged.add(f);
+      if (!c.ai) noteShelfSales(f, x.sold, x.cleared);
     }
   }
+  // Makers that sold straight to homes are judged by what they sold.
+  runs.forEach((run) => { for (const f of run.c.facilities) { const x = direct.get(f); if (x) { prestigeWeek(run.c, f, tick, { std: x.quality, sold: true }); judged.add(f); } } });
+}
+/** A week in which a building has sold nothing to households takes a little of its prestige. Those that have had their week are left alone. */
+function restPrestige(runs: Run[], tick: number, judged: Set<Facility>): void {
+  for (const { c } of runs) for (const f of c.facilities) if (f.prestige && !judged.has(f)) { prestigeWeek(c, f, tick, { sold: false }); if (!c.ai && f.prestige.cleared) noteShelfSales(f, {}, {}); }
 }
 
 /** Stock of a good a maker keeps back for the companies that buy it, so that the government and the outside book do not take it first. */

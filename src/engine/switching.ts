@@ -43,6 +43,9 @@ function tiedBy(f: Facility, to: ProductId): string | null {
 }
 const sameSpecialization = (a: ProductId, b: ProductId): boolean => specializationOf(a).id === specializationOf(b).id;
 
+/** Whether an upgrade stays in through the change. A dedicated line is for the specialization, so it stays inside it, also where the building type has come to hold no other. */
+const keeps = (f: Facility, to: ProductId, id: FeatureId): boolean => featureFits(to, id) || (id === 'dedicatedLine' && sameSpecialization(f.recipe, to));
+
 /**
  * How good a site is for a recipe where that is no roll of the dice: its district, or for lenders, labs, agencies and studios a set figure.
  * Null where it lies in the ground and has to be found.
@@ -108,7 +111,7 @@ function refusalOf(s: GameState, f: Facility, to: ProductId, reopening = false):
   if (isExtraction(to)) return `No deposit of ${RECIPES[to].name} is known under this site. Survey land for it and build there`;
   if (plainSite(to, f.land?.district ?? homeDistrict(to)) === null && plainSite(f.recipe, f.land?.district ?? homeDistrict(f.recipe)) !== null) return 'Nobody knows how good this soil is. Survey land for it and build there';
   if (f.crop?.length) return 'There is a crop in the ground. Change the farm in the week its harvest comes in, before the fields are sown again';
-  const going = f.features?.find((x) => x.ticksLeft > 0 && !x.leaving && !featureFits(to, x.id));
+  const going = f.features?.find((x) => x.ticksLeft > 0 && !x.leaving && !keeps(f, to, x.id));
   if (going) return `${FEATURES[going.id].name} is being installed and would not fit. Wait until it is in, or take it out first`;
   if (reopening) return lackOf(f, to, f.retool!.level) > 0 ? `Its land is too small for ${RECIPES[to].name}` : null;
   return planFor(s, f, to).land.units > 0 ? landError(s, f.city ?? 0, f.land!.district, growTenure(f)) : null;
@@ -163,7 +166,7 @@ function figures(s: GameState, f: Facility, product: ProductId): SwitchPreview {
   const weeks = same ? 0 : K.retool.closeTicks;
   const wages = weeklyWages({ ...f, ...CLOSED, retool: { to: product, level: plan.level, left: weeks } }), admin = complexity(s).adminRate;
   const profitForgone = Math.round(before.pretax * weeks), runsOn = wages * (1 + admin) + before.depreciation + before.propertyTax + before.rent + land.rentPerWeek;
-  const lost = (f.features ?? []).filter((x) => !x.leaving && !featureFits(product, x.id)).map((x) => ({ id: x.id, name: FEATURES[x.id].name }));
+  const lost = (f.features ?? []).filter((x) => !x.leaving && !keeps(f, product, x.id)).map((x) => ({ id: x.id, name: FEATURES[x.id].name }));
   const notes: string[] = [];
   if (lost.length) notes.push('Upgrades that do not fit are taken out. What they cost and has not been written down is lost');
   if (f.machines) {
@@ -249,7 +252,7 @@ function turn(s: GameState, f: Facility, to: ProductId, level: number): void {
   const old = f.recipe, T = tunedRecipes();
   const size = (id: ProductId, l: number): number => T[id].capacityMilli * levelScale(l);
   if (sameSpecialization(old, to)) moveCustom(s, f, to, size(to, level) / size(old, f.level)); else moveCustom(s, f);
-  for (const x of [...(f.features ?? [])]) if (!x.leaving && !featureFits(to, x.id)) dropFeature(s, f, x);
+  for (const x of [...(f.features ?? [])]) if (!x.leaving && !keeps(f, to, x.id)) dropFeature(s, f, x);
   // The machines stay. One machine is another amount of the machine product for each recipe and level, so their number changes and their amount does not.
   const scale = recount(f, to, level);
   if (f.machines) for (const m of f.machines) { m.n *= scale; if (m.v !== undefined) m.v /= scale; }

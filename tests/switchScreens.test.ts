@@ -103,7 +103,7 @@ describe('the previews', () => {
   it('names the specialization of a new building, and what we make of it', () => {
     const note = (product: string, makes: string[]): string => text(renderToStaticMarkup(createElement(SpecializationNote, { product, makes, tree: E.productTree() })));
     expect(note('F8', ['M17'])).toBe(' Specialization: Animal products , with Livestock (Cattle/Poultry) and Wild &amp; Farmed Seafood. ');
-    expect(note('F8', ['F7', 'M17'])).toContain('We already make Livestock (Cattle/Poultry), so this is less of a load');
+    expect(note('F8', ['F7', 'M17'])).toContain('We already make Livestock (Cattle/Poultry).');
     expect(note('F8', ['F7', 'F8'])).not.toContain('already'); // another one of the same
     expect(note('M17', ['M18'])).toBe('');
   });

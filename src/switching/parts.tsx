@@ -64,7 +64,7 @@ export function SpecializationNote({ product, makes, tree }: { product: string; 
   const kin = own ? all.filter((x) => x.specialization === own.specialization).flatMap((x) => x.products).filter((p) => p.product !== product) : [];
   if (!own || !kin.length) return null;
   const ours = makes.includes(product) ? [] : kin.filter((p) => makes.includes(p.product)).map((p) => p.name);
-  return <p className="sub" data-help="build-specialization" style={{ margin: '0 0 8px' }}>Specialization: <b>{own.name}</b>, with {listed(kin.map((p) => p.name))}.{ours.length > 0 && ` We already make ${listed(ours)}, so this is less of a load to run than a product of another specialization in a new type of building.`}</p>;
+  return <p className="sub" data-help="build-specialization" style={{ margin: '0 0 8px' }}>Specialization: <b>{own.name}</b>, with {listed(kin.map((p) => p.name))}.{ours.length > 0 && ` We already make ${listed(ours)}.`}</p>;
 }
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 

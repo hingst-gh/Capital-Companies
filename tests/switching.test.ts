@@ -139,13 +139,13 @@ describe('inside a specialization', () => {
     expect(s.flows.M18!.produced).toBeGreaterThan(0);
     sound(s);
   }));
-  it('keeps the customers of a service', () => withShared({ F18: 'F19' }, () => {
+  it('keeps the customers of a service, as from a restaurant to a cafe', () => {
     const s = world(['F19'], 3), f = s.facilities[0]; s.lastLocal = { '0:F19': 1000 };
     const T = E.capacityOf(f, s.tick + 1);
     expect(E.switchProduct(s, f.id, 'F18')).toBeNull();
     expect(s.lastLocal!['0:F19']).toBeUndefined();
     expect(Math.abs((s.lastLocal!['0:F18'] ?? 0) - (1000 * E.capacityOf({ ...f, staffPct: 100, laborValue: 1 }, s.tick + 1)) / T)).toBeLessThan(40);
-  }));
+  });
 });
 
 describe('paying for the tooling', () => {
@@ -445,7 +445,8 @@ describe('the load charge', () => {
     expect(range(['M15', 'M7', 'M21', 'M14'])).toBeCloseTo(2 * S + B + P, 9);
   });
   it('charges a product and its own ingredient inside one specialization as if they were two', () => {
-    for (const ids of [['T3', 'T4'], ['T3', 'T4', 'T5'], ['F10', 'F15'], ['F11', 'F14'], ['F11', 'F14', 'F16'], ['M8', 'M9'], ['R3', 'R5'], ['R11', 'K4']] as ProductId[][]) expect(range(ids), ids.join()).toBeCloseTo(ungrouped(ids), 9);
+    // Software for a media studio counts too, though other buildings use it to run the office (Drenin's ruling names the cloud group).
+    for (const ids of [['T13', 'C2'], ['T3', 'T4'], ['T3', 'T4', 'T5'], ['F10', 'F15'], ['F11', 'F14'], ['F11', 'F14', 'F16'], ['M8', 'M9'], ['R3', 'R5'], ['R11', 'K4']] as ProductId[][]) expect(range(ids), ids.join()).toBeCloseTo(ungrouped(ids), 9);
     // Two ingredients of one product are one step, so the second of them weighs like any further product.
     expect(E.ownChainSteps(['F10', 'F11', 'F15'])).toBe(1);
     expect(range(['F10', 'F11', 'F15'])).toBeCloseTo(ungrouped(['F10', 'F15']) + P, 9);
@@ -571,6 +572,14 @@ describe('a dedicated line', () => {
     E.advance(s, 1);
     sound(s);
   }));
+  it('stays in a building type that has come to hold one specialization, through a free change', () => {
+    const s = world(['F12'], 4), f = s.facilities[0];
+    withShared({ F13: 'F13' }, () => expect(E.addFeature(s, f.id, 'dedicatedLine')).toBeNull());
+    expect(going(s, f, 'F11').lost.features).toEqual([]);
+    const v = line(f)!.v; expect(E.switchProduct(s, f.id, 'F11')).toBeNull(); expect(line(f)!.v).toBe(v);
+    E.advance(s, FEATURE_RULES.buildTicks); expect(E.featureLive(f, 'dedicatedLine')).toBe(true);
+    expect(E.removeFeature(s, f.id, 'dedicatedLine')).toBeNull(); sound(s);
+  });
   it('cannot go in while the building is closed for retooling', () => {
     const s = world(['M17'], 4), f = s.facilities[0];
     expect(E.switchProduct(s, f.id, 'M18', 'close')).toBeNull();

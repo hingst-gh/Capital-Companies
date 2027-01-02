@@ -436,7 +436,7 @@ export const OTHER: HelpPage[] = [
       why: 'There is nothing to tap. It tells you what you would have to sell, and how many wages to pay.' },
     { id: 'specialization', title: 'Its specialization', at: ['help:build-specialization'],
       what: 'The trade this product belongs to, and the other products in it. They can be made in different types of building.',
-      why: 'Running a second product of a specialization you know is less of a load on the company than starting something wholly new. Making a product and its own ingredient there counts as a step up the supply chain, and weighs more.' },
+      why: 'There is nothing to tap. A second product of a specialization we already run is a lighter load on the company than one of another. Only a product and its own ingredient weigh as much as two specializations, because that is a step up the supply chain.' },
     { id: 'lab-product', title: 'What it researches', at: ['.sheet [aria-label="Product to research"]', '.wb [aria-label="Product to research"]', '[aria-label="Product to research"]'],
       what: 'The product the lab will work on. The list has what your company makes first, then all others by building type.',
       why: 'Tap it to choose a product, and the research the lab would add in a week is worked out for it. You can also choose later, or change it at any time for free. Until a product is chosen the lab stands idle.' },
@@ -639,7 +639,7 @@ export const OTHER: HelpPage[] = [
   page('window/change-product', 'CHANGE PRODUCT', 'Makes something else in a building that already stands. First comes the product, then how to change to it. CANCEL changes nothing.', { window: ['Change product'], steps: [ // both
     { id: 'products', title: 'What it could make', at: ['help:switch-products'],
       what: 'The other products of this building type, grouped by specialization, which is the trade they belong to. A faded one is not possible now, and says why.',
-      why: 'Tap a product to see what the change takes. Inside the same specialization a change is free and counts from next week.' },
+      why: 'Tap a product to see what the change takes. Inside the same specialization a change is free and counts from next week, and a café or restaurant keeps its customers.' },
     { id: 'ways', title: 'How to change', at: ['.sw-ways'],
       what: 'Each card is a way to change, with its cost, the time the building is closed, and the cash it takes today. Pay tooling costs a part of a new set of machines, and the building stays open. Closing has no charge, but the building earns nothing meanwhile and its crew stays on full pay. Inside the same specialization there is one card, and it is free.',
       why: 'Tap a card to choose it. The machines stay with the building either way.' },

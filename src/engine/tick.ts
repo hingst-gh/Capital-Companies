@@ -49,7 +49,7 @@ import type { Cleared } from './prestige.ts';
 import { FREIGHT, carrierStep, haulBook, planHaul, settleHaul } from './carriers.ts';
 import { chargeTerminals, terminalTimers } from './terminals.ts';
 import { terminalWages, terminalsOf } from './routes.ts';
-import { isShelfGood, noteStock, parParts, parTargets, restock, setBySuggestion, setStartingStock, shelfTargets, splitOrder, stocksBySales } from './stock.ts';
+import { forShelf, isShelfGood, noteStock, parParts, parTargets, restock, setBySuggestion, setStartingStock, shelfTargets, splitOrder, stocksBySales } from './stock.ts';
 import { stockNotes } from './stockView.ts';
 import { OfferIndex, weeklyDraw } from './purchasing.ts';
 import { keyOf } from './credit.ts';
@@ -65,7 +65,7 @@ import { coverTaken, coveredUnits, licencesFor, noteLicences, openLicences } fro
 import type { OpenLicence } from './licences.ts';
 import type { LabWork } from './research.ts';
 import { closeAuctions, labCosts, researchNotes, researchWriteDown, spentOnResearch } from './researchSale.ts';
-import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setFillWeeks, setStoreFill, growStep, idleStores, setStoreMargin, setStoreOutlook, setSupplyQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, weeklyWages, weeklyWear, levelScale } from './company.ts';
+import { NO_BETTER_MACHINE, betterMachine, premiumLift, premiumPoints, takesPremium, usesInput, customPace, gainsCustom, featureLive, machineRoom, shipsHome, inputsOf, crewBeforeAi, tradeInValue, replaceBelowOf, rivalQualityGap, makerMult, makerQuality, usesMachines, usedAsk, qualityWeightsOf, computerCrew, usesComputers, normalCrew, staffPctOf, normalMachines, poolMachines, setEntrantQuote, setEquipQuote, setFillWeeks, setStoreFill, growStep, idleStores, setStoreMargin, setStoreOutlook, setSupplyQuote, wearMachines, unitsPerMachine, laborValueAt, capacityOf, ownWork, countOf, complexity, creditAvailable, machineCount, machineQuality, machineUnitCost, machinesSaid, weeklyWages, weeklyWear, levelScale } from './company.ts';
 
 type Pool = Map<ProductId, Holding>;
 
@@ -285,6 +285,16 @@ export function inputOffers(s: GameState, id: ProductId, to?: number, f?: Facili
   // Who has none of it offers none, and what the others keep back for themselves takes a while to work out.
   const others = s.ai ? [] : runningOf(worldOf(s)).filter((c) => c !== s && (c.inv[id]?.qty ?? 0) > 0);
   return offersFor(s, id, others.map((c) => ({ c, par: parTargets(c, tick) })), to, s.ai ? undefined : f);
+}
+/** Where a store format gets a good for its shelves from today: the best quality a supplier offers at a price the company's limits allow, the best at any price, and the quality of what its own buildings make of it. Null where there is none. */
+export interface ShelfSupply { product: ProductId; best: number | null; dear: number | null; made: number | null }
+/** The same offers the store buys from, whatever lowest quality is set: for saying what a clearance line would leave it without. */
+export function shelfSupply(s: GameState, store: ProductId): ShelfSupply[] {
+  const city = mainCity(s, store), top = (all: { quality: number }[]): number | null => (all.length ? Math.max(...all.map((x) => x.quality)) : null);
+  return merchOf(store).map((product) => {
+    const offers = inputOffers(s, product, city).filter((o) => o.left > 0), lim = { ...s.buyLimits?.[`${store}:${product}`], minQ: undefined };
+    return { product, best: top(offers.filter((o) => offerPasses(product, o, lim))), dear: top(offers), made: top(s.facilities.filter((f) => f.recipe === product && f.buildTicksLeft === 0 && !f.paused && !f.retool).map((f) => ({ quality: f.lastQuality }))) };
+  });
 }
 
 /** Takes the best offer left and those that share an order with it: companies asking within the tie band of it. Nobody else shares. */
@@ -1345,7 +1355,7 @@ function wornSoon(s: GameState, f: Facility): void {
   const falls = (m: NonNullable<Facility['machines']>[number]): number => K.marketQuality * weeklyWear(f, f.lastUtil, m.q / K.marketQuality) * machineWearOf(s) * (1 - f.maintFloor * K.machineUpkeepMaxUndo) * K.warnAheadWeeks;
   const n = f.machines!.filter((m) => m.n > 0 && m.q >= at && m.q - falls(m) < at).reduce((a, m) => a + m.n, 0);
   if (n < 0.01) return;
-  const many = `${n.toFixed(n % 1 ? 1 : 0)} machine${n > 1 ? 's' : ''}`;
+  const many = `${machinesSaid(n)} machine${machinesSaid(n) === '1' ? '' : 's'}`;
   s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} · ${many} will fall below Q${at} within ${K.warnAheadWeeks} weeks`,
     note: below > 0 ? 'The building is set to trade in machines below that quality for new ones, as far as cash and its limits allow. Have the money ready, or change the setting.'
       : 'The building is set to keep its machines until they break. Trade them in, or set a quality at which it replaces them.' });
@@ -1397,7 +1407,7 @@ function expireMachines(s: GameState, f: Facility): void {
   if (gone > 0) {
     poolMachines(f);
     s.exceptions.push({ level: 'bad', role: 'COO', facilityId: f.id,
-      text: `${RECIPES[f.recipe].facilityName} lost ${gone.toFixed(gone % 1 ? 1 : 0)} machine${gone > 1 ? 's' : ''} to wear`,
+      text: `${RECIPES[f.recipe].facilityName} lost ${machinesSaid(gone)} machine${machinesSaid(gone) === '1' ? '' : 's'} to wear`,
       note: (f.machineWant ?? 0) > machineCount(f) + 0.01
         ? 'They were worn to nothing and broke for good. The building is set to hold more than it has, so it buys new ones at the week\'s close.'
         : 'They were worn to nothing and broke for good. Set the building to hold more machines to get their hours back.' });
@@ -1832,13 +1842,13 @@ function produce(run: Run, tick: number): void {
       wornSoon(s, f);
       const near = f.machines.filter((m) => m.n > 0 && m.q < K.machineWarnQ).reduce((a, m) => a + m.n, 0);
       if (near > 0) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
-        text: `${RECIPES[f.recipe].facilityName} has ${near.toFixed(near % 1 ? 1 : 0)} machine${near > 1 ? 's' : ''} near the end of ${near > 1 ? 'their' : 'its'} life`,
+        text: `${RECIPES[f.recipe].facilityName} has ${machinesSaid(near)} machine${machinesSaid(near) === '1' ? '' : 's'} near the end of ${machinesSaid(near) === '1' ? 'its' : 'their'} life`,
         note: 'It carries fewer hours each week and wears faster the lower it gets. At nothing it breaks for good. Upkeep only slows this: trade it in for a new one, or set the building to replace machines under a quality.' });
     }
     if (f.machines && usesMachines(f.recipe) && f.buildTicksLeft === 0 && machineCount(f) < normalMachines(f.recipe, f.level) * countOf(f) - 0.01) {
       const have = machineCount(f), norm = normalMachines(f.recipe, f.level) * countOf(f), want = f.machineWant ?? 0;
       s.exceptions.push({ level: have < 0.01 ? 'bad' : 'warn', role: 'COO', facilityId: f.id,
-        text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${have.toFixed(have % 1 ? 1 : 0)} of ${norm} machines`}`,
+        text: `${RECIPES[f.recipe].facilityName} has ${have < 0.01 ? 'no machines' : `${machinesSaid(have)} of ${machinesSaid(norm)} machines`}`,
         note: want <= have + 0.01
           ? have < 0.01 ? `A building goes up empty and makes nothing without machines. Set how many it should hold: ${norm} carry a normal crew.`
             : `It is set to hold fewer machines than its crew needs, so part of the crew has none to work on. Set it to hold ${norm} to carry a normal crew.`
@@ -2005,7 +2015,7 @@ function clearGoods(s: GameState, runs: Run[], tick: number, judged: Set<Facilit
   const econ = economyOf(s);
   // Shelf space each store opened this week. All its goods share it.
   interface Shelf { f: Facility; store: ProductId; city: number; open: number; left: number; part?: number; /** Taken by the good being cleared now. */ clearing?: number; std?: number; low?: ProductId; sold: Partial<Record<ProductId, [number, number]>>; cleared: Partial<Record<ProductId, Cleared>> }
-  const stockOf = (r: number, id: ProductId): number => { const h = runs[r].c.inv[id]; return h ? Math.max(0, h.qty - (runs[r].par.get(id) ?? 0)) : 0; };
+  const stockOf = (r: number, id: ProductId): number => forShelf(runs[r].c, id, runs[r].par);
   const shelves = runs.map((run, r) => [...run.open].filter(([, n]) => n > 0).map(([id, open]): Shelf => {
     const f = run.c.facilities.find((x) => x.id === id)!, seen = shelfStandard(run.c, f, (g) => stockOf(r, g));
     dropToStandard(run.c, f, seen.std);

@@ -76,6 +76,8 @@ export function parTargets(s: GameState, tick: number): Map<ProductId, number> {
   for (const [id, by] of parParts(s, tick)) { let n = 0; for (const q of by.values()) n += q; par.set(id, n); }
   return par;
 }
+/** What of a good a company's stores can sell: what it holds over `par`, the input stock it keeps for its buildings. The week itself goes by this, and so does all that says what is for sale. */
+export const forShelf = (s: GameState, good: ProductId, par: ReadonlyMap<ProductId, number>): number => Math.max(0, (s.inv[good]?.qty ?? 0) - (par.get(good) ?? 0));
 /** The same input stock targets, split by the building type that wants them: each one's weekly need times its weeks, or the most the player lets it hold. */
 export function parParts(s: GameState, tick: number): Map<ProductId, Map<ProductId, number>> {
   return partsOf(s, tick, stocksBySales(s));

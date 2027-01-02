@@ -37,7 +37,7 @@ function focusOf(v: PlayerView, i: Statement['income']): string {
   const { notices, facilities, money: { tax } } = v.me, n = notices.length;
   if (!facilities.length) return 'No operations yet, so there is nothing to sell.';
   const how = i.revenue === 0 ? 'Not selling yet' : i.netIncome >= 0 ? 'Profitable' : 'Losing money', due = tax.due ?? 0;
-  return `${how}${n ? `, with ${n} item${n > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${n ? ` First: ${notices[0].text.toLowerCase()}.` : ''}${due > 0 ? ` Pay $${bare(due)} tax within ${tax.graceWeeksLeft} weeks.` : ''}`;
+  return `${how}${n ? `, with ${n} item${n > 1 ? 's' : ''} needing you` : ', and nothing needs you'}.${n ? ` First: ${notices[0].text}.` : ''}${due > 0 ? ` Pay $${bare(due)} tax within ${tax.graceWeeksLeft} weeks.` : ''}`;
 }
 
 /** `open` goes to the place a line is about. `openSite` opens the page of a building. It is used on a desktop, where the Brief lists them. */

@@ -37,7 +37,7 @@ TypeScript throughout, with Vite, React, Tailwind CSS and Vitest. The server use
 - `/src/server`: HTTP API, order queue, tick job, per-player views and operator tools.
 - `/src/db`: PostgreSQL schema, numbered migrations and transactional storage with a lock per world for the tick.
 - `/src/shared`: Types the server and the live app both use.
-- `/src/help`, `/src/stock`, `/src/switching`: Help pages and the guided tour, and screen parts that both apps draw.
+- `/src/help`, `/src/stock`, `/src/switching`, `/src/research`: Help pages and the guided tour, and screen parts that both apps draw.
 - `/src/ops`: The weekly record and health report for running the live game.
 - `/tests`: Vitest unit tests and multi-year (200+ tick) invariant simulation suites. `/scripts`: playtests, studies and generators.
 

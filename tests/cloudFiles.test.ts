@@ -13,10 +13,12 @@ const flow = read(WORKFLOW).split('\n').filter((l) => !/^\s*#/.test(l)).map((l) 
 const part = (key: string): string => new RegExp(`^${key}:.*\\n(?:(?:[ ].*)?\\n)*`, 'm').exec(flow)?.[0] ?? '';
 
 describe('the deployment', () => {
-  it('starts by hand and for pushes to one branch, and for nothing else', () => {
-    expect([...part('on').matchAll(/^ {2}(\w+):/gm)].map((m) => m[1])).toEqual(['workflow_dispatch', 'push']);
-    expect(part('on')).toMatch(/^ {4}branches: \[[^\],*]+\]$/m);
+  it('starts by hand, and for nothing else', () => {
+    expect([...part('on').matchAll(/^ {2}(\w+):/gm)].map((m) => m[1])).toEqual(['workflow_dispatch']);
+    expect(part('on')).not.toMatch(/\bpush\b/);
     expect(flow).not.toMatch(/pull_request|workflow_run|issue_comment/);
+    // All that the job's `if` says about the event
+    expect(flow.match(/^.*github\.event_name.*$/gm)).toEqual(["      && github.event_name == 'workflow_dispatch'"]);
   });
   it('runs in this repository, on its default branch, after an approval', () => {
     expect(flow).toContain('github.repository_id == vars.DEPLOY_REPOSITORY_ID');
@@ -37,11 +39,6 @@ describe('the deployment', () => {
   it('brings the database up to date before the tick job, and that before the server', () => {
     const steps = ['docker build', 'google-github-actions/auth@', 'run jobs execute "$MIGRATE_JOB"', 'run jobs update "$TICK_JOB"', 'run deploy "$SERVICE"', '"$URL/ready"'].map((s) => flow.indexOf(s));
     expect(steps.every((at, i) => at > (steps[i - 1] ?? 0))).toBe(true);
-  });
-  it('starts for every file that goes into the image', () => {
-    const paths = [...part('on').matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1].replace('/**', ''));
-    const sent = read('.dockerignore').split('\n').filter((l) => l.startsWith('!')).map((l) => l.slice(1));
-    expect(paths.sort()).toEqual([...sent, 'Dockerfile', '.dockerignore'].sort());
   });
   it('uses the names that the scripts make', () => {
     for (const [, name, value] of read('scripts/cloud/lib.sh').matchAll(/^ {2}(SERVICE|TICK_JOB|MIGRATE_JOB)=(\S+)$/gm)) expect(flow).toContain(`${name}: ${value}\n`);

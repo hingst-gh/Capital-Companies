@@ -1,10 +1,11 @@
 # Deploys the game server to Google Cloud. docs/cloud-setup.md says how to set it up and why a fork or a pull request cannot use it.
 #
-# It starts by hand or when server files reach the default branch, never for a pull request. It waits for the owner's approval (the environment
-# `production`) and then signs in to Google without a stored key. It does nothing at all until the repository variable DEPLOY_REPOSITORY_ID holds
-# the number of this repository. The logs of a public repository are public, so everything that names the cloud project is a secret and masked.
+# It starts by hand only, never for a push or a pull request. It waits for the owner's approval (the environment `production`) and then signs in
+# to Google without a stored key. It does nothing at all until the repository variable DEPLOY_REPOSITORY_ID holds the number of this repository.
+# The logs of a public repository are public, so everything that names the cloud project is a secret and masked.
 name: Deploy the server
 
+# Deployment on each push to the default branch was removed on purpose before launch. It can be put back later.
 on:
   workflow_dispatch:
     inputs:
@@ -12,23 +13,6 @@ on:
         description: Make the world if there is none (first deployment). Harmless when there is one
         type: boolean
         default: false
-  push:
-    # The default branch. `if` below checks it again, and Google's rule once more.
-    branches: [claude/project-thread-kybr09]
-    # What goes into the image (Dockerfile)
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - package.json
-      - package-lock.json
-      - LICENSE
-      - THIRD-PARTY-NOTICES.md
-      - scripts/db-migrate.ts
-      - src/data/**
-      - src/engine/**
-      - src/ops/**
-      - src/db/**
-      - src/server/**
 
 permissions: {}
 
@@ -42,7 +26,7 @@ jobs:
     if: >-
       github.repository_id == vars.DEPLOY_REPOSITORY_ID
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     environment: production

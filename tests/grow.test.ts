@@ -17,13 +17,15 @@ import { joinAccount } from '../src/server/join.ts';
 import { worldHash } from '../src/server/operator/copies.ts';
 import { grownWorld, growRefusal, openingWorld, STARTER_NAME } from '../src/server/starter.ts';
 import { runTick } from '../src/server/tick/run.ts';
+import { clockFrom } from './jobClock.ts';
 
 const MAIN = fileURLToPath(new URL('../src/server/tick/main.ts', import.meta.url)), WEEKS = 60;
 let dir: string;
 const SECRETS = { WORLD_SEED: '77', WORLD_DICE: '99' };
-const job = (url: string, ...args: string[]): Promise<[number, string]> => new Promise((done) => {
-  execFile(process.execPath, [MAIN, ...args], { env: { ...process.env, ...SECRETS, DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' } }, (e, out, err) => done([e ? Number(e.code) : 0, out + err]));
+const jobAt = (start: string | undefined, url: string, ...args: string[]): Promise<[number, string]> => new Promise((done) => {
+  execFile(process.execPath, [MAIN, ...args], { env: { ...process.env, ...clockFrom(start), ...SECRETS, DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' } }, (e, out, err) => done([e ? Number(e.code) : 0, out + err]));
 });
+const job = (url: string, ...args: string[]): Promise<[number, string]> => jobAt(undefined, url, ...args);
 async function using<T>(url: string, work: (db: Db) => Promise<T>): Promise<T> { const db = await openDb(url); try { return await work(db); } finally { await db.close(); } }
 const stored = (db: Db) => db.query(`select 'world' as id, hash, state::text as text from game.worlds union all select id, hash, state::text from game.companies union all select id, hash, state::text from game.founders order by 1`);
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'grow-')); });
@@ -67,6 +69,12 @@ describe('a world that is played forward', () => {
     expect(await job(url, '--new', '--grow', '60')).toEqual([0, 'World 1 is there already, so --grow 60 is ignored\nWeek 62: not due\n']);
     expect(await using(url, async (db) => [await stored(db), await db.query('select * from game.ticks')])).toEqual(before);
   }, 180_000);
+  it('opens with a whole week when the cutoff passes while it is played', async () => {
+    // Two seconds before the cutoff. The weeks take longer than that, and the timetable is looked at after them: the week that is nearly over is not the first.
+    const url = `pglite:${join(dir, 'boundary')}`, [exit, said] = await jobAt('2100-01-01T17:59:28Z', url, '--new', `--grow=${WEEKS}`);
+    expect([exit, said]).toEqual([0, expect.stringMatching(/Week 61: not due\n$/)]);
+    expect(await using(url, (db) => db.query('select number, status, cutoff_at as cutoff, resolves_at as ends from game.ticks'))).toEqual([{ number: WEEKS + 1, status: 'open', cutoff: new Date('2100-01-01T23:59:30Z'), ends: new Date('2100-01-02T00:00:00Z') }]);
+  }, 60_000);
   it('leaves the company nobody plays as it was', () => {
     const was = openingWorld(2), w = grownWorld(2, WEEKS);
     expect(E.nameOf(w)).toBe(STARTER_NAME);

@@ -715,7 +715,7 @@ function licensed(s: GameState, id: ProductId, made: number, tick: number): { re
   noteChoice(s, cashBefore);
   if (short > 0) {
     if (limited && s.creditWeek) s.creditWeek.short += short;
-    s.exceptions.push({ level: 'warn', role: 'CFO', product: id, amount: short, text: `Licenses on ${RECIPES[id].name} cut · not enough money`, note: 'A license covers only the units whose royalty is paid. The rest was made with our own research.' });
+    s.exceptions.push({ level: 'warn', role: 'CTO', product: id, amount: short, text: `Licenses on ${RECIPES[id].name} cut · not enough money`, note: 'A license covers only the units whose royalty is paid. The rest was made with our own research.' });
   }
   return { research: noteLicences(s, id, tick, made, own, used), paid };
 }
@@ -1132,6 +1132,18 @@ function equip(s: GameState, f: Facility): void {
     f.traded = (f.traded ?? 0) + n;
   }
   poolMachines(f);
+}
+/** Tells a player a real day ahead that machines fall under the quality at which the building replaces them or, where it never does, near the end of their life. */
+function wornSoon(s: GameState, f: Facility): void {
+  const below = replaceBelowOf(f), at = below > 0 ? below : K.machineWarnQ;
+  // At the pace of the week behind it, less what upkeep undoes.
+  const falls = (m: NonNullable<Facility['machines']>[number]): number => K.marketQuality * weeklyWear(f, f.lastUtil, m.q / K.marketQuality) * machineWearOf(s) * (1 - f.maintFloor * K.machineUpkeepMaxUndo) * K.warnAheadWeeks;
+  const n = f.machines!.filter((m) => m.n > 0 && m.q >= at && m.q - falls(m) < at).reduce((a, m) => a + m.n, 0);
+  if (n < 0.01) return;
+  const many = `${n.toFixed(n % 1 ? 1 : 0)} machine${n > 1 ? 's' : ''}`;
+  s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} · ${many} will fall below Q${at} within ${K.warnAheadWeeks} weeks`,
+    note: below > 0 ? 'The building is set to trade in machines below that quality for new ones, as far as cash and its limits allow. Have the money ready, or change the setting.'
+      : 'The building is set to keep its machines until they break. Trade them in, or set a quality at which it replaces them.' });
 }
 /** Takes machines out of a building: their cost and their own write-down leave the books, and what they fetched short of that is a loss on disposal. */
 export function disposeMachines(s: GameState, f: Facility, m: NonNullable<Facility['machines']>[number], qty: number, proceeds: number): void {
@@ -1612,6 +1624,7 @@ function produce(run: Run, tick: number): void {
     wearSoil(f, f.lastUtil, tick, soilWearOf(s));
     tendSoil(s, f);
     if (!s.ai && f.machines) {
+      wornSoon(s, f);
       const near = f.machines.filter((m) => m.n > 0 && m.q < K.machineWarnQ).reduce((a, m) => a + m.n, 0);
       if (near > 0) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} has ${near.toFixed(near % 1 ? 1 : 0)} machine${near > 1 ? 's' : ''} near the end of ${near > 1 ? 'their' : 'its'} life`,
@@ -1629,7 +1642,7 @@ function produce(run: Run, tick: number): void {
     if (f.buildTicksLeft === 0 && !f.paused && f.lastUtil < 0.85 && f.lastNote) {
       const demand = f.lastNote.startsWith('Limited');
       // What a lab does not do has no price.
-      if (isLab(f.recipe)) s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${f.lastNote.toLowerCase()}`,
+      if (isLab(f.recipe)) s.exceptions.push({ level: 'warn', role: 'CTO', facilityId: f.id, text: `${RECIPES[f.recipe].facilityName} at ${Math.round(f.lastUtil * 100)}% · ${f.lastNote.toLowerCase()}`,
         note: f.researching ? 'An input ran out, so the lab stood idle part of the week.' : 'Its crew is paid with nothing to work on. Choose the product it researches, or pause it.' });
       else {
       const lost = -valueOf(Math.round(capacityOf(f, tick) * (1 - f.lastUtil)), priceOf(s, f.recipe));
@@ -1639,7 +1652,7 @@ function produce(run: Run, tick: number): void {
       }
     }
     if (f.buildTicksLeft === 0 && !f.paused && (f.laborFill ?? 1) < 0.98)
-      s.exceptions.push({ level: 'warn', role: 'COO', facilityId: f.id,
+      s.exceptions.push({ level: 'warn', role: 'CHRO', facilityId: f.id,
         text: `${RECIPES[f.recipe].facilityName} short of Employees · ${Math.round((f.laborFill ?? 1) * 100)}% hired`,
         note: `${s.cities?.[f.city ?? 0]?.name ?? 'The city'} has too few people available to hire. Build elsewhere or automate.` });
     if (f.buildTicksLeft === 0 && usesMachines(f.recipe) && !f.machines && f.condition < f.maintFloor - 0.02)

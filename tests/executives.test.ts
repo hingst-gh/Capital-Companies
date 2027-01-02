@@ -327,6 +327,24 @@ it('the technology chief gets more research out of a lab, and has it cover more 
   expect(E.coverageOf(b, 'F18') / E.coverageOf(a, 'F18')).toBeCloseTo(1 + E.effectAt('CTO', 'labCoverage', 4), 6);
 });
 
+it('warns a day ahead of machines falling below the quality at which they are replaced, or near their end where they never are', () => {
+  const s = company(['M13']), f = s.facilities[0], [m] = f.machines!, warned = (): boolean => s.exceptions.some((e) => e.facilityId === f.id && /will fall below/.test(e.text));
+  for (const below of [K.machineReplaceBelow, 0]) {
+    const at = below || K.machineWarnQ;
+    expect(E.setReplaceBelow(s, f.id, below)).toBeNull();
+    f.maintFloor = 0; f.machines = [{ n: m.n, q: at + 20, v: m.v }];
+    E.advance(s, 1);
+    expect(warned()).toBe(false);
+    const week = K.marketQuality * E.weeklyWear(f, 1, at / K.marketQuality);
+    f.machines = [{ n: m.n, q: at + (K.warnAheadWeeks + 3) * week, v: m.v }];
+    let first = 0, under = 0;
+    for (let w = 1; w < 20 && !under; w++) { E.advance(s, 1); if (!first && warned()) first = w; if (f.machines![0].q < at) under = w; }
+    expect(first).toBeGreaterThan(0);
+    expect(under - first).toBeGreaterThanOrEqual(K.warnAheadWeeks - 1);
+    expect(under - first).toBeLessThanOrEqual(K.warnAheadWeeks);
+  }
+});
+
 describe('when the company ends', () => {
   it('a reset pays severance after the debts and before the exit tax, and every seat is a clerk\'s again', () => {
     const s = company(), t = company();

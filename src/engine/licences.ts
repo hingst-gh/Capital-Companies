@@ -43,7 +43,7 @@ export function openLicences(running: readonly GameState[], tick: number): Map<P
       if (cover <= 0) {
         delete p.royalty;
         const lab = c.facilities.find((f) => f.researching === id) ?? c.facilities.find((f) => isLab(f.recipe));
-        c.exceptions.push({ level: 'warn', role: 'COO', product: id, ...(lab && { facilityId: lab.id }), text: `Our license on ${RECIPES[id].name} ended`, note: 'No lab of ours worked on it last week, so nothing stood behind the offer. Once a lab works on it again, set a royalty to offer it anew.' });
+        c.exceptions.push({ level: 'warn', role: 'CTO', product: id, ...(lab && { facilityId: lab.id }), text: `Our license on ${RECIPES[id].name} ended`, note: 'No lab of ours worked on it last week, so nothing stood behind the offer. Once a lab works on it again, set a royalty to offer it anew.' });
         continue;
       }
       ((c.royalties ??= {})[id] ??= { units: 0, income: 0 }).week = { tick, cover, used: 0, units: 0, income: 0 };

@@ -21,7 +21,7 @@ import { ORDER_TYPES } from '../src/server/orders/registry.ts';
 import { AWAY_TICKS } from '../src/server/tick/absence.ts';
 import { resolveWeek } from '../src/server/tick/resolve.ts';
 import { runTick } from '../src/server/tick/run.ts';
-import { fresh, named, ORDERS } from './orderCases.ts';
+import { BAD_LIVES, fresh, named, ORDERS } from './orderCases.ts';
 
 const ORIGIN = 'https://play.example.com', T0 = Date.parse('2030-01-01T06:00:00Z'), LIMITS = { read: 1e6, order: 1e6, trade: 1e6, join: 1e6, signedOut: 1e6 };
 let lite: PGlite, db: Db, dir: string, clock: number, faults: unknown[];
@@ -173,6 +173,40 @@ describe('orders that wait when their company ends', () => {
     expect(await week()).toEqual({});
     expect(closes(await mine(ben))).toBe(0);
     expect(await fate(ben, close)).toMatchObject({ status: 'rejected', reason: FROZEN });
+  });
+
+  it('an old page cannot close or wipe the company that came after the one it shows', async () => {
+    const ann = await player('Ann'), ben = await player('Ben'), args = { resetCompany: {}, wipeAccount: { confirmName: 'Ben' } } as const;
+    const served = async (as: string): Promise<string> => {
+      const view = (await ask('GET', '/me', as)).body.view.me.company.life, of = async (preview: string) => (await ask('POST', '/preview', as, { preview, args: {} })).body.result.life;
+      expect([await of('reset'), await of('wipe')]).toEqual([view, view]);
+      return view;
+    };
+    await forSale(ann, ben);
+    const old = await served(ben);
+    await buyOut(ann, ben);
+    const life = await served(ben), closed = async () => (await db.query<{ n: number }>('select count(*)::int as n from game.orders where founder_id = $1', [await founderOf(ben)]))[0].n;
+    expect(life).not.toBe(old);
+    for (const name of ['resetCompany', 'wipeAccount'] as const) {
+      const bad = [{ life: old, code: 'order_refused', says: GONE }, ...BAD_LIVES(life, await served(ann))];
+      for (const x of bad) {
+        const r = await send(ben, name, { ...args[name], life: x.life });
+        expect([r.status >= 400, r.body.error?.code, r.body.error?.message], `${name} ${JSON.stringify(x.life)}`).toEqual([true, x.code, x.says]);
+        if (x.code === 'order_refused') expect((await ask('POST', '/preview', ben, { order: name, args: { ...args[name], life: x.life } })).body.result.refusal).toBe(GONE);
+      }
+      expect(await closed()).toBe(0);
+    }
+    const close = await sent(ben, 'resetCompany', { life });
+    expect(await served(ben)).toBe(life); // the company there is, not the one the waiting close will start
+    expect(await week()).toEqual({});
+    expect(await fate(ben, close)).toMatchObject({ status: 'applied' });
+    // After a wipe, which begins the count again, an old page is of another company still.
+    const first = await served(ann);
+    await sent(ann, 'wipeAccount', { confirmName: 'Ann', life: first });
+    expect(await week()).toEqual({});
+    expect((await send(ann, 'resetCompany', { life: first })).body.error.message).toBe(GONE);
+    await sent(ann, 'resetCompany', { life: await served(ann) });
+    expect(faults).toEqual([]);
   });
 
   it('the migration marks what already waits for the open week, and no page shows the mark', async () => {

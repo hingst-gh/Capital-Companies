@@ -105,15 +105,16 @@ describe('sending an order', () => {
   beforeEach(newWorld);
   it.each(NOT_AFTER)('refuses $order while $waits waits, until that is taken back or dealt with', async ({ order: name, waits, says }) => {
     const args = (n: string) => named(ORDER_TYPES[n], [ORDERS[n]].flat()[0].args(game)), first = order(waits, args(waits)), had = taken(await submitOrder(db, first, BEFORE));
-    for (const sent of [args(name), {}]) expect(await submitOrder(db, order(name, sent), BEFORE)).toEqual({ ok: false, code: 'order_refused', error: says });
+    const empty = name === 'wipeAccount' ? args(name) : {};
+    for (const sent of [args(name), empty]) expect(await submitOrder(db, order(name, sent), BEFORE)).toEqual({ ok: false, code: 'order_refused', error: says });
     // While the week is being resolved it would be for the next one, and the player has not seen the new company yet.
-    expect(await submitOrder(db, order(name, {}), LATE)).toEqual({ ok: false, code: 'order_refused', error: says });
+    expect(await submitOrder(db, order(name, empty), LATE)).toEqual({ ok: false, code: 'order_refused', error: says });
     expect(await count()).toBe(1);
     expect(taken(await submitOrder(db, first, BEFORE))).toEqual(had); // the same one sent twice is no second one
     taken(await cancelOrder(db, { worldId: 1, founderId: founder, seq: had.seq }, BEFORE));
-    const again = await send(name, {});
+    const again = await send(name, empty);
     await db.query(`update game.orders set status = 'applied', applied_tick = 1 where seq = $1`, [again.seq]);
-    await send(name, {}, LATE);
+    await send(name, empty, LATE);
     expect(Object.values(ORDER_TYPES).flatMap((t) => Object.keys(t.notAfter ?? {}))).toHaveLength(NOT_AFTER.length);
   });
   it('stores it for the open week with only the arguments it takes', async () => {

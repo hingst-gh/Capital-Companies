@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { tunedRecipes } from '../src/data/balance.ts';
 import { LAND } from '../src/data/land.ts';
 import { RECIPES } from '../src/data/recipes.ts';
 import type { ProductId } from '../src/data/recipes.ts';
@@ -236,6 +237,54 @@ describe('what one private company can make, and its ports and airfields', () =>
     expect(exact({ [robot]: 7 }, [robot])).toEqual({ told: true, asked: true });
   });
 
+  /** Who runs how large a building that uses a good. Nobody else uses it. Written as the week's end counts it. */
+  const GOOD: ProductId = 'M4', USER: ProductId = 'M15';
+  function users(levels: Record<string, number>, listed: string[] = [], change?: (ben: GameState) => void): { ben: GameState; w: GameState; need: number } {
+    const w = E.cloneWorld(base), like = named(base, 'Ben').facilities[0];
+    for (const c of E.companiesOf(w)) {
+      c.facilities = c.facilities.filter((f) => !E.inputsOf(f).some((i) => i.productId === GOOD));
+      const n = levels[E.nameOf(c)]; if (n) c.facilities.push({ ...structuredClone(like), id: 9_100, recipe: USER, city: 0, level: 1, count: n, laborFill: 1, machines: [{ n: n * E.normalMachines(USER, 1), q: 60 }] });
+      if (listed.includes(E.nameOf(c))) E.listingOf(c)!.public = true;
+    }
+    const needs: Record<string, number> = {}; for (const c of E.runningOf(w)) for (const [id, n] of E.weeklyNeeds(c, w.tick)) needs[id] = (needs[id] ?? 0) + n;
+    for (const c of E.companiesOf(w)) c.realmNeeds = needs;
+    const ben = named(w, 'Ben'); change?.(ben); return { ben, w, need: needs[GOOD] ?? 0 };
+  }
+  it('what companies use is the same to others however much its one private user needs', () => {
+    const unit = users({ Cleo: 100 }).need / 100, count = (part: number): number => Math.round((part * tunedRecipes()[GOOD].depthMilli) / unit);
+    expect(unit).toBeGreaterThan(0);
+    const seen = (part: number, own = 0, change?: (ben: GameState) => void) => { const { ben } = users({ Cleo: count(part), Ben: own }, [], change); return { told: plain(playerView(ben)).market.products[GOOD], ...builds(ben, GOOD) }; };
+    const some = seen(0.45); expect(some).toEqual(seen(0.55)); expect(some.told.businessNeed).toBeNull();
+    expect(some.market).toMatchObject({ business: tunedRecipes()[GOOD].depthMilli / 2, roughNeed: true }); expect(some.rough).toBe(true);
+    // A small user is next to nothing, and then there is nothing to measure what is made by.
+    const few = seen(0.02); expect(few).toEqual(seen(0.1)); expect(few.market).toMatchObject({ business: 0, roughNeed: true, room: null });
+    // Our own need is exact, and does not help to take the rest away. Nor does a building of ours that we stop for a moment.
+    const both = seen(0.45, 3); expect(both).toEqual(seen(0.55, 3)); expect(both.market.business! - some.market.business!).toBeCloseTo(3 * unit, -1);
+    expect(seen(0.45, 3, (ben) => { ben.facilities.at(-1)!.paused = true; }).market).toEqual({ ...some.market });
+    // Nor does stopping it move the steps in which its one other user's own output is told.
+    const makes = (paused: boolean) => {
+      const { ben, w } = users({ Cleo: count(0.5), Ben: count(0.3) }), cleo = named(w, 'Cleo'); for (const c of E.companiesOf(w)) c.facilities = c.facilities.filter((f) => f.recipe !== GOOD);
+      cleo.facilities.push({ ...structuredClone(cleo.facilities.at(-1)!), id: 9_200, recipe: GOOD, count: Math.round((0.18 * tunedRecipes()[GOOD].depthMilli) / tunedRecipes()[GOOD].capacityMilli) });
+      made(w, E.realmSitesOf(E.runningOf(w), w.cities!.length)); ben.facilities.at(-1)!.paused = paused; return builds(ben, GOOD);
+    };
+    expect(makes(true).market.capacity).toBeGreaterThan(0); expect(makes(true).market.capacity).toBe(makes(false).market.capacity); expect(makes(true).market.room).not.toBe(makes(false).market.room);
+  });
+  it('and is exact where no single private user can be traced', () => {
+    const first = E.nameOf(E.humansOf(base)[0]), robot = E.nameOf(E.computersOf(base)[0]), exact = (levels: Record<string, number>, listed: string[] = []) => { const { ben, w, need } = users(levels, listed), b = builds(ben, GOOD).market; return { told: publicView(E.worldOf(w)).market.products[GOOD].businessNeed === need, asked: b.business === need && !b.roughNeed }; };
+    expect(exact({})).toEqual({ told: true, asked: true });
+    expect(exact({ Ben: 3 })).toEqual({ told: false, asked: true });
+    expect(exact({ Cleo: 700, Ben: 3 })).toEqual({ told: false, asked: false });
+    expect(exact({ Cleo: 7, [first]: 2 })).toEqual({ told: false, asked: true });
+    expect(exact({ Cleo: 7, Ben: 3, [first]: 2 })).toEqual({ told: true, asked: true });
+    expect(exact({ [robot]: 7 }, [robot])).toEqual({ told: true, asked: true });
+    expect(exact({ Cleo: 7, [robot]: 7 }, [robot])).toEqual({ told: false, asked: true });
+  });
+  it('the build window says that what companies use is about right', () => {
+    setCatalog(plain(catalogOf(base)));
+    const unit = users({ Cleo: 100 }).need / 100, says = (part: number): string => demandText(plain(runPreview(PREVIEWS.build, E.cloneWorld(users({ Cleo: Math.round((part * tunedRecipes()[GOOD].depthMilli) / unit) }).ben), { recipe: GOOD, city: 0 })) as PreviewResults['build'], 'X');
+    expect(says(0.5)).toMatch(/companies use ~\S+\. .*~ means about\. Where the only other user is a private company/); expect(says(0.01)).toMatch(/companies use little\. All makers together can make [\d,.KM]+\. ~ means about/);
+  });
+
   /** An airfield in city 0 for each of these, by levels, with all lanes bringing it as much as last week. */
   function airfields(levels: Record<string, number>, building = 0): GameState {
     const w = E.cloneWorld(base), book = w.haul!; book.terminals = (book.terminals ?? []).filter((t) => t.kind !== 'airport' || t.city !== 0);
@@ -255,6 +304,39 @@ describe('what one private company can make, and its ports and airfields', () =>
     expect(page).toContain('|some|private|'); expect(page).toContain('~50% full');
     const id: ProductId = 'M1', says = (part: number): string => demandText(plain(runPreview(PREVIEWS.build, E.cloneWorld(makers(id, { Cleo: levelsFor(id, part) }).ben), { recipe: id, city: 0 })) as PreviewResults['build'], 'X');
     expect(says(0.45)).toMatch(/can make ~\S+: ~50% short\. ~ means about/); expect(says(0.01)).toContain('can make little: ~100% short'); expect(says(3)).toContain('enough made');
+  });
+  it('nor in a small city, where a quarter of its own room is about one level', () => {
+    const small = (level: number) => { const c = airfields({ Cleo: level }); for (const x of E.companiesOf(E.worldOf(c))) { x.cities![0].people = [300, 200, 100] as never; x.haul!.publicRoom = {}; x.haul!.lastTermPaid = { 'airport:0': 300_000 }; } return ports(c); };
+    const one = small(1); expect(one.view.cityRoom).toBe(1_200_000); expect(one.quote.companyRoom).toBe(750_000);
+    for (const n of [2, 3, 4]) expect(small(n), String(n)).toEqual(one);
+  });
+  it('with two others, one of them private, the quote is as rough as what everybody sees', () => {
+    const robot = E.nameOf(E.computersOf(base)[0]), two = (levels: Record<string, number>) => { const c = airfields(levels); E.listingOf(E.companiesOf(E.worldOf(c)).find((x) => E.nameOf(x) === robot)!)!.public = true; return ports(c); };
+    // One level each could be read off a sum of two.
+    const few = two({ Cleo: 2, [robot]: 1 }); expect(few).toEqual(two({ Cleo: 3, [robot]: 1 })); expect(two({ Cleo: 1, [robot]: 1 }).quote).toEqual(few.quote);
+    expect(few.view).toMatchObject({ companyRoom: null, rough: true }); expect(few.quote.rough).toBe(true);
+    // Our own room stays exact on top, and nothing is held back where only listed ones are there.
+    const all = airfields({ [robot]: 1 }); E.listingOf(E.companiesOf(E.worldOf(all)).find((x) => E.nameOf(x) === robot)!)!.public = true;
+    expect(ports(all)).toMatchObject({ view: { rough: false }, quote: { rough: false, companyRoom: E.companyTerminalRoom(all, 'airport', 0) } });
+  });
+  it('what companies were paid for freight does not tell what the one private one took', () => {
+    const first = E.nameOf(E.humansOf(base)[0]), PAID = 10_000_000;
+    /** A week in which these took so much with their ports, lanes and depots, and the public carrier and the cities the rest. */
+    const week = (terminals: Record<string, number>, lanes: Record<string, number> = {}, carriers: Record<string, number> = {}) => {
+      const c = airfields(Object.fromEntries(Object.keys(terminals).map((k) => [k, 1]))), w = E.worldOf(c), sum = (x: Record<string, number>): number => Object.values(x).reduce((a, n) => a + n, 0);
+      for (const x of E.companiesOf(w)) {
+        const n = E.nameOf(x); delete x.hauled; x.laneFees = lanes[n] ? { 1: lanes[n] } : {}; if (carriers[n]) x.hauled = carriers[n];
+        for (const t of E.terminalsOf(x)) t.last = { fee: t.kind === 'airport' && t.city === 0 ? terminals[n] ?? 0 : 0, upkeep: 0, wages: 0, depreciation: 0, propertyTax: 0, rent: 0 };
+      }
+      const t = sum(terminals), l = sum(lanes), k = sum(carriers), city = 1_500_000 - t;
+      w.haul!.last = { paid: PAID, carriers: k, lanes: l, terminals: t, public: PAID - k - l - t, cityTerminals: city, landUnits: 0, hauledUnits: 0 };
+      return { c, last: plain(playerView(c)).freight.lastWeek! };
+    };
+    const few = week({ Cleo: 400_000 }); expect(few.last).toEqual(week({ Cleo: 700_000 }).last); expect(few.last).toMatchObject({ paid: PAID, rough: ['terminals', 'public', 'cityTerminals'] });
+    expect(week({}, { Cleo: 400_000 }).last).toEqual(week({}, { Cleo: 700_000 }).last); expect(week({}, {}, { Cleo: 400_000, Ben: 100_000 }).last).toEqual(week({}, {}, { Cleo: 700_000, Ben: 100_000 }).last);
+    const many = week({ Cleo: 400_000, Ben: 100_000, [first]: 200_000 }); expect(many.last).toMatchObject({ terminals: 700_000, cityTerminals: 800_000, public: PAID - 700_000, rough: [] });
+    setCatalog(plain(catalogOf(base))); const page = (c: GameState): string => renderToStaticMarkup(createElement(Freight, { v: plain(playerView(c)), open: () => {} }));
+    expect(page(few.c)).toContain('little'); expect(page(few.c)).toContain('what it took is not public'); expect(page(many.c)).not.toContain('what it took is not public');
   });
   it('the owner sees its own exactly, and so does everybody where there are more', () => {
     const first = E.nameOf(E.humansOf(base)[0]), own = airfields({ Ben: 2 }), x = ports(own);

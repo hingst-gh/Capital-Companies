@@ -356,6 +356,10 @@ Decisions: Drenin's "Prestiging, Liquidation & Reset Arc" file (not in this repo
 - [x] Measured through the order list and the tick job: 20 rounds of the land route in one week bring a pair $350,032, as in `node scripts/grant-study.ts week`; six rounds, one a week, $378,974
 - [x] A second CLOSE COMPANY is refused while one waits, as it would close the new company (`notAfter` in `src/server/orders/registry.ts`); the same after a wipe that waits
 - [x] A waiting order dies with the company it was given for (`game.orders.life`, migration 014, `Lives` in `src/db/orders.ts`): a takeover or a failure leaves the id of the company as it was, so a waiting close or wipe used to hit the next one (`tests/orphanOrders.test.ts`)
+- [x] A wipe gives the full start or is refused, with the weeks until it is possible (`wipePreview`, `grantWait`); `wait`, `possibleTick` and `short` in the preview. Resets and failures are unchanged (`tests/grants.test.ts`, `tests/reserveServer.test.ts`)
+- [x] A second wipe is refused while one waits
+- [x] `life` in `me.company` and in the previews `reset` and `wipe`; `resetCompany` and `wipeAccount` take it back and are refused for another company (`lifeMark` in `src/db/orders.ts`, `tests/orphanOrders.test.ts`). Optional until every page sends it
+- [x] The operator's weekly record has a `wipe` event with the old and the new founder and the grant
 - [x] The wipe preview has `grant`; the refusal of a dividend or buyback rounds the tax owed like the screens
 - [x] Live app, checked against a real server: the erase window shows the preview's `grant`; what the reset and erase windows foretell is what the tick pays; a close or wipe that waits turns both buttons off, with the reason
 
@@ -613,7 +617,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
   - [x] Books of listed companies: a summary of the last closed months in every view, the full statements on request (`companyStatements`), private companies neither
   - [x] What a private company owns stays hidden (`rules.ts`, `tests/privacy.test.ts`): products, cities, home city, rating (but while it has bonds on offer or outstanding), market share and lanes without its name; its age runs on while its player is away; Source Now gives limits where the figures would tell a seller's stock
   - [x] Market share on the product's page: listed companies by name, all private ones in one row, in tenths while one or two of them sold it (`src/server/views/shares.ts`)
-  - [x] What can be made in a city and the room of companies' ports are left out or in quarters where they would tell what one private company has (`src/server/views/room.ts`), and the month before has its own `roughBefore`
+  - [x] What can be made in a city, what companies use, what they were paid for freight and the room of their ports are left out or in quarters where they would tell what one private company has (`src/server/views/room.ts`), and the month before has its own `roughBefore`
+  - [ ] Before launch, revisit what is still guessable about a private company (accepted for now, 2027-01-01): with two other companies in a sum, one of them private, holding one building each, the capacity and business need previews stay exact, so "a sum of two is one each" can be guessed (tightening `src/server/views/room.ts` is small but makes more build figures rough); shares in tenths allow a rough estimate of a single private rival's sales; a Source Now line shows that a seller fell short; a terminal owner can work out total room from its own fees; a player being away can be noticed from offers and bonds vanishing; in the first week after two more companies start using a good, the previous sole user's need can show exactly
+  - [ ] Make `life` required on close and wipe orders once both pages send it (`readArgs` in the order registry; optional since PR 106)
   - [x] Live app: each screen with a "~" or a missing change says once why (MKTS, BUILD, the port and airfield window, the company page), and the help says so too
   - [x] The live screens and the help say what is hidden or a limit: parts in tenths, our own figures from `me.about`, "up to" in Source Now, private companies and lanes (`src/live/screens/Company.tsx`, `tests/liveScreens.test.ts`, `tests/liveBuild.test.ts`)
   - [x] Market share by product as of the last closed month, for every company: each month end keeps what a company sold of each product (`Snapshot.sales`, `tests/monthSales.test.ts`), and computer-run companies keep 15 month ends (`K.rivalCloses`), so the company page has the year before too
@@ -714,6 +720,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Every threshold in one object (`rules.ts`); the live values come from a private setting, the ones in the repository are placeholders
 - [x] Eight of the owner's goals measured, never called met on too little data (`goals.ts`)
 - [x] Seven exploit detectors, each with its innocent explanation (`exploits.ts`)
+- [x] A flag for starting over unusually often, whether by a chosen reset, a failure or an erased account; stronger when large grants came with it or value was passed on first (`frequentResets`; owner, 2027-01-02). The server writes the `wipe` event
 - [x] The report as text and as data, with the new money restart grants added (`report.ts`)
 - [x] Trying a change on a copy of the world: who gains and who loses (`compare.ts`)
 - [x] Deals between players (goods, used machines, land, shares, bonds) and restart grants: the engine writes them down with both prices (`src/engine/deals.ts`, never saved and in no player's view), trades carried out at once included

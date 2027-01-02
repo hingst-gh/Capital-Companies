@@ -34,11 +34,16 @@ const emptyRow = (left?: number | null): Item | null => { const R = rules()?.lan
 // --- a new building -------------------------------------------------------------------------
 export const supplyText = (room: number | null): string => (room === null ? GAP : room > 0.005 ? `${pct(room, 0)} short` : room < -0.005 ? `${pct(-room, 0)} over` : 'in balance');
 /** The same where the server gives only quarters, as one private company makes all or most of it. */
-export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough || room === null ? supplyText(room) : room > 0.005 ? `~${pct(room, 0)} short` : 'enough made');
+export const supplyAbout = (room: number | null, rough: boolean | undefined): string => (!rough || room === null ? supplyText(room) : room > 0.005 ? `~${pct(room, 0)} short` : room < -0.005 ? `~${pct(-room, 0)} over` : 'enough made');
 /** What can be made, and about what where it is in quarters. */
 export const madeText = (x: { capacity: number | null; rough?: boolean } | null | undefined): string => (!x?.rough ? qty(x?.capacity ?? null) : x.capacity === null ? 'some' : x.capacity === 0 ? 'little' : `~${qty(x.capacity)}`);
 /** Why what is made is not exact. */
 export const ROUGH_MADE = '~ means about. Where the only other maker is a private company, what it can make is not public.';
+/** What companies use, and about what where the part of one private company is rounded. */
+export const usedText = (x: { business: number | null; roughNeed?: boolean }): string => (!x.roughNeed ? qty(x.business) : x.business ? `~${qty(x.business)}` : 'little');
+const ROUGH_USED = '~ means about. Where the only other user is a private company, how much it uses is not public.';
+/** The same where a figure can be rough for either reason. */
+export const ROUGH_EITHER = '~ means about. Where the only other maker or user is a private company, its figures are not public.';
 export const supplyTone = (room: number | null): string => (room === null ? '' : room > 0.05 ? 'good' : room < -0.25 ? 'bad' : '');
 export const returnTone = (x: number | null): string => (x === null ? '' : x > 0.15 ? 'good' : x < 0 ? 'bad' : '');
 const paidStrip = (p: Figures<'build'> | null): Cell4[] => [['Paid now', of(p, (x) => x.payNow, money), p && (p.landNow ?? 0) > 0 ? 'with land' : 'building'], ['Takes', of(rules(), (r) => p?.weeks ?? r.buildings.buildWeeks, (n) => `${n} wk`), 'to build']];
@@ -56,13 +61,15 @@ export function makesText(recipe: string): string {
     : b.store ? `A store makes nothing of its own. It sells on ${b.sells.map(productName).join(', ')}, bought from any maker. The revenue below is the margin it keeps.`
     : `Makes ${productName(recipe)}: ${qty(b.output)} ${unitOf(recipe)} a week with a normal crew of ${one(b.crew)} Employees.`;
 }
+/** How that compares, after a figure. Nothing where too little is known of what is wanted. */
+const compared = (room: number | null, rough: boolean): string => (room === null && rough ? '' : `: ${supplyAbout(room, rough)}`);
 /** What is wanted of a product and what can be made already. */
 export function demandText(p: Figures<'build'>, cityName: string): string {
   const hire = `Wage and people available to hire are for the ${laborTier(p.market.tier).toLowerCase()} labor this building hires.`;
   if (p.estimate.lab) return hire;
-  const m = p.market, why = m.rough || p.cities.some((c) => c.rough) ? `${ROUGH_MADE} ` : '', here = p.cities.find((c) => c.city === p.city), people = hire;
-  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}: ${supplyAbout(here?.room ?? null, here?.rough)}. ${why}${people}`
-    : `Across the realm homes want ${qty(m.households)} a week and companies use ${qty(m.business)}. All makers together can make ${madeText(m)}: ${supplyAbout(m.room, m.rough)}. ${why}${people}`;
+  const m = p.market, made = m.rough || p.cities.some((c) => c.rough), why = made && m.roughNeed ? `${ROUGH_EITHER} ` : made ? `${ROUGH_MADE} ` : m.roughNeed ? `${ROUGH_USED} ` : '', here = p.cities.find((c) => c.city === p.city), people = hire;
+  return m.local ? `It cannot be shipped, so it sells only to households in ${cityName}. They want ${qty(here?.demand ?? null)} a week, and the buildings there can make ${madeText(here)}${compared(here?.room ?? null, !!here?.rough || m.roughNeed)}. ${why}${people}`
+    : `Across the realm homes want ${qty(m.households)} a week and companies use ${usedText(m)}. All makers together can make ${madeText(m)}${compared(m.room, m.rough || m.roughNeed)}. ${why}${people}`;
 }
 /** `equip`: its normal machines are ordered with it, or not. `m` is what the order does to the money, with `credit` from the line. */
 export function buildLines(p: Figures<'build'> | null, m: OrderEffect | null, o: { recipe: string; tenure: Tenure; equip: boolean; credit: number; load: Load; /** What a lab is to research, null while none is chosen. */ research?: string | null }): Item[] {
@@ -224,7 +231,7 @@ export const terminalLines = (p: Figures<'terminal'> | null, m: OrderEffect | nu
   row('You pay', of(p, (x) => x.cost, usd), { kind: 'b' }), ...moneyRows(m, o.credit), row('Opens after', weeks(p?.weeks ?? rules()?.buildings.buildWeeks)),
   row('New levels can handle, a week', of(p, (x) => x.capacity, usd)), row("Handling the city's lanes bring, a week", of(p, (x) => x.traffic, usd)), row('Room of companies there, or being built', of(p, (x) => x.companyRoom, (n) => `${p?.rough ? '~' : ''}${usd(n)}`)), row("The city's own room", of(p, (x) => x.publicRoom, usd)),
   row('Expected use of the new levels', of(p, (x) => x.use, (n) => `${p?.rough ? '~' : ''}${pct(n)}`)), row('Fees, a week', of(p, (x) => x.fee, usd)), row(`Wages${p ? `, a crew of ${count(p.crew)}` : ''}`, of(p, (x) => x.wages, (n) => usd(-n))), row('Other costs', of(p, (x) => x.otherCosts, (n) => usd(-n))),
-  row('Profit after tax, a week', of(p, (x) => x.profit, usd), { kind: 'b', tone: lossTone(p?.profit) }), row('Return a year', of(p, (x) => x.roic, pct), { tone: lossTone(p?.roic) }), p?.rough && you('~ means about. The only other one here is privately owned and its size is not public, so the fees and the profit are rough too.'), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
+  row('Profit after tax, a week', of(p, (x) => x.profit, usd), { kind: 'b', tone: lossTone(p?.profit) }), row('Return a year', of(p, (x) => x.roic, pct), { tone: lossTone(p?.roic) }), p?.rough && you('~ means about. One here is privately owned and its size is not public, so the fees and the profit are rough too.'), you('Loading pays a fee. Companies load first, by size; the city takes what is left.'),
 );
 export const closeLines = (p: OrderEffect | null, what: 'lane' | 'terminal', pays: number | null): Item[] => list(
   what === 'terminal' && row('It pays', usd(pays), { kind: 'b' }), ...moneyRows(p, 0), you(what === 'terminal' ? 'The works are sold at a discount, and the land goes back to the city. Its crew leaves.' : 'What can be sold of the lane is sold, all its levels at once. Goods on this route go by truck again, or with another carrier.'),

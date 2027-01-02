@@ -156,6 +156,8 @@ function CityPanel({ v, c, onClose }: { v: PlayerView; c: City; onClose: () => v
     </Panel>
   );
 }
+/** Why some parts of what was paid for freight are not exact. */
+const ROUGH_FREIGHT = '~ means about. Where too few companies were paid for a part of it, one of them private, what it took is not public.';
 /** Why companies' ports and airfields have no figures, and the city's own only rough ones. */
 const ROUGH_PORTS = '~ means about. Where a private company runs the only one, or one of two, its size is not public.';
 /** How finds of a mineral stand against normal, in plain words. */
@@ -218,7 +220,7 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
   const [doing, setDoing] = useState(work), [finishing, finish] = useState<Goal | null>(null), shut = () => setDoing(null), lane = doing?.on === 'closeLane' ? v.me.freight.lanes.find((l) => l.id === doing.id) : undefined, place = doing?.on === 'closeTerminal' ? v.me.freight.terminals.find((t) => t.kind === doing.kind && t.city === doing.city) : undefined;
   const [sel, setSel] = useState(first), { index, publicPrice, lastWeek: w, routes, lanes } = v.freight, { carrier, lanes: ours, terminals } = v.me.freight;
   const name = (id: number): string => v.cities.find((c) => c.id === id)?.name ?? `city ${id}`, coast = (id: number): boolean => !!v.cities.find((c) => c.id === id)?.coastal, key = (r: { a: number; b: number }): string => `${r.a}:${r.b}`;
-  const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, premium = rules()?.freight.publicPremium, chosen = routes.find((r) => key(r) === sel);
+  const depots = v.me.facilities.filter((f) => f.recipe === 'M28' && f.buildTicksLeft === 0 && !f.paused).length, cityFees = w?.cityTerminals ?? 0, took = (n: number, what: string, k: NonNullable<typeof w>['rough'][number]) => { const about = w!.rough.includes(k); return about && n === 0 ? { value: 'little', sub: 'not exact' } : { value: `${about ? '~' : ''}${pct(part(n, w!.paid) ?? 0, 0)}`, sub: `${about ? '~' : ''}$${short(n)}${what}` }; }, premium = rules()?.freight.publicPremium, chosen = routes.find((r) => key(r) === sel);
   const cell = (r: Route, mode: 'sea' | 'air'): Cell => {
     const q = r[mode];
     if ('refusal' in q) return { text: mode === 'sea' && !(coast(r.a) && coast(r.b)) ? 'inland' : fit('too short', 8), tone: 'muted' };
@@ -230,13 +232,14 @@ export function Freight({ v, open, first = null, work = null }: { v: PlayerView;
       {w && (
         <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <Kpi label="Paid last week" value={money(w.paid)} sub="all shippers" />
-          <Kpi label="Company trucks" value={pct(part(w.carriers, w.paid) ?? 0, 0)} sub={`$${short(w.carriers)}`} />
-          <Kpi label="Public carrier" value={pct(part(w.public - cityFees, w.paid) ?? 0, 0)} sub={`$${short(w.public - cityFees)} by truck`} />
-          <Kpi label="Sea, air lanes" value={pct(part(w.lanes, w.paid) ?? 0, 0)} sub={`$${short(w.lanes)}`} />
-          <Kpi label="Company ports" value={pct(part(w.terminals ?? 0, w.paid) ?? 0, 0)} sub={`$${short(w.terminals ?? 0)} handling`} />
-          <Kpi label="City ports" value={pct(part(cityFees, w.paid) ?? 0, 0)} sub={`$${short(cityFees)} handling`} />
+          <Kpi label="Company trucks" {...took(w.carriers ?? 0, '', 'carriers')} />
+          <Kpi label="Public carrier" {...took(Math.max(0, (w.public ?? 0) - cityFees), ' by truck', 'public')} />
+          <Kpi label="Sea, air lanes" {...took(w.lanes ?? 0, '', 'lanes')} />
+          <Kpi label="Company ports" {...took(w.terminals ?? 0, ' handling', 'terminals')} />
+          <Kpi label="City ports" {...took(cityFees, ' handling', 'cityTerminals')} />
         </div>
       )}
+      {w && w.rough.length > 0 && <p className="sub pad" style={{ margin: 0 }}>{ROUGH_FREIGHT}</p>}
       <p className="sub pad" style={{ margin: 0 }}>Goods moving between cities pay freight to whoever carries them. Carriers are companies with a {buildingName('M28')}; the cheapest for its quality gets the work first. What they cannot carry goes with the public carrier, {premium === undefined ? 'which asks more than the base rate' : `at ${clean(pct(premium))} over the base rate`}. Loading at ports and airfields is paid on its own, and both count as ports above. Each week's price level is what carriers really charged the week before. Nothing arrives later by any mode: sea, air and truck differ only in cost and in the cities they link.</p>
 
       <Sec title="Our carrier" right={depots ? many(depots, 'depot') : 'no depot'} />

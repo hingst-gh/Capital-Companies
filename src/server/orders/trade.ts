@@ -74,6 +74,6 @@ export function tradeNow(db: Db, o: NewOrder, now?: () => Date, registry: Regist
     if (typeof done === 'string') return refuse('order_refused', done);
     await writeWorld(q, done, saved, parts);
     await keepDeals(q, o.worldId, week, done.deals?.list ?? []); // the world came from its rows, which hold none
-    return { ok: true, order: await storeOrder(q, o, read.text, week, 'applied', now?.()) };
+    return { ok: true, order: (await storeOrder(q, o, read.text, week, 'applied', now?.()))! };
   });
 }

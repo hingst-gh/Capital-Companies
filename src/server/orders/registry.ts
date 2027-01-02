@@ -36,6 +36,11 @@ export interface OrderType {
    * player reads if one is. A second close would close the company that the first one starts.
    */
   notAfter?: Readonly<Record<string, string>>;
+  /**
+   * On an order that ends the company: it can say which one it is for with `life`, as the page that gives it was served it (`lifeMark` in `src/db/orders.ts`), and is refused when the player has
+   * another one by now. Left out, it is for the company there is. The engine never gets it.
+   */
+  life?: true;
   /** The arguments that are the id of something an earlier order may have made, and what kind of thing that is; null for a kind that has no handles. */
   refers?: Readonly<Record<string, Kind | ((args: Args) => Kind | null)>>;
 }
@@ -51,6 +56,9 @@ const setting = <T extends OrderType>(of: string[], type: T): T => ({ ...type, s
 const about = <T extends OrderType>(kind: Kind, type: T): T => ({ ...type, refers: { id: kind } });
 const ofBuilding = <T extends OrderType>(type: T): T => about('building', type);
 const onPlot = <T extends OrderType>(type: T): T => ({ ...type, refers: { plotId: 'plot' } });
+
+const endsCompany = <T extends OrderType & { sent?: unknown }>(type: T) => ({ ...type, life: true }) as Omit<T, 'sent' | 'life'> & { life: true; sent?: NonNullable<T['sent']> & { life?: string } };
+const OVER_WAITS = 'Starting over completely is already waiting for this company';
 
 const ORDERS = {
   // Buildings
@@ -124,12 +132,12 @@ const ORDERS = {
   // The founder and the company as a whole
   renameCompany: setting([], queued(E.renameCompany, 'name')),
   enroll: queued(E.enroll, 'domain', 'level?'),
-  resetCompany: {
+  resetCompany: endsCompany({
     ...queued(E.resetCompany, ['give?', 'injection?', { name: 'weights?', fields: ['workforce?', 'footprint?', 'vertical?'] }]),
-    notAfter: { resetCompany: 'A close is already waiting for this company', wipeAccount: 'Starting over completely is already waiting for this company' },
-  },
+    notAfter: { resetCompany: 'A close is already waiting for this company', wipeAccount: OVER_WAITS },
+  }),
   // Winds the company up and lets a new founder join, so it waits for the week like a reset
-  wipeAccount: queued(E.wipeAccount, ['confirmName']),
+  wipeAccount: endsCompany({ ...queued(E.wipeAccount, ['confirmName']), notAfter: { wipeAccount: OVER_WAITS } }),
   // Between two weeks
   finishNow: { ...immediate(E.finishNow, ['kind', 'id', 'feature?']), refers: { id: (args: Args) => (args.kind === 'terminal' ? 'terminal' : args.kind === 'survey' ? null : 'building') } },
   sourceNow: immediate(E.sourceNow, ['credit?']),
@@ -158,7 +166,7 @@ const read = (from: Args, name: Name): unknown => (Object.hasOwn(from, plain(nam
  * The described arguments of an order and no others, ready to be stored. Gives a sentence instead when one is missing or is something no
  * order takes. A number too large for JSON is refused here: stored, it would turn into null, which clears a setting.
  */
-export function readArgs(type: Pick<OrderType, 'args'>, sent: unknown): Args | string {
+export function readArgs(type: Pick<OrderType, 'args' | 'life'>, sent: unknown): Args | string {
   if (!isObject(sent)) return 'The arguments of an order come as an object';
   const take = (from: Args, names: readonly Name[]): Args | string => {
     const out: Args = {};
@@ -183,6 +191,8 @@ export function readArgs(type: Pick<OrderType, 'args'>, sent: unknown): Args | s
     if (wrong !== undefined) return wrong;
     values[plain(g.name)] = inner;
   }
+  const life = type.life ? read(sent, 'life') : undefined;
+  if (life !== undefined) { if (typeof life !== 'string' || !/^[\w-]{1,40}$/.test(life)) return '"life" cannot be read'; values.life = life; }
   return values;
 }
 

@@ -189,6 +189,33 @@ describe('exploit detectors: each fires on a planted case and not just under it'
     expect(O.resetFarming(world(3, 13), R)).toEqual([]);
     expect(O.resetFarming(world(4, 10.5), R)).toEqual([]);
   });
+  it('frequentResets: every kind of restart counts, a monthly resetter is left alone, and grants or handovers make it stronger', () => {
+    const world = (events: OpsEvent[]) => span(0, 400, (t) => ({ ...withEvents([], t)[0], events: events.filter((e) => e.tick === t) }));
+    const wipe = (f: string, tick: number, next?: string, amount = 0): OpsEvent => ({ kind: 'wipe', tick, founder: f, ...(next ? { next } : {}), grant: amount });
+    // Three restarts inside one real month: a chosen reset, a failure and another chosen reset.
+    expect(O.frequentResets(world([reset('a', 10), reset('a', 60, true), reset('a', 130)]), R))
+      .toMatchObject([{ id: 'frequent-resets', severity: 'look', who: ['a'], evidence: { resets: 3, chosen: 2, failed: 1, wiped: 0, grantsDrawn: 0 } }]);
+    // One week too far apart, and an honest player resetting once a real month for a year.
+    expect(O.frequentResets(world([reset('a', 10), reset('a', 60), reset('a', 131)]), R)).toEqual([]);
+    expect(O.frequentResets(world([reset('a', 100), reset('a', 220), reset('a', 340)]), R)).toEqual([]);
+    expect(O.frequentResets(world([reset('a', 10), reset('a', 60)]), R)).toEqual([]);
+    // An erased account carries on as the founder it came back as, and is not counted twice with its own last reset.
+    const erased = O.frequentResets(world([reset('a', 10), wipe('a', 40, 'z', 700_000_00), reset('a', 40, true), reset('z', 90)]), R);
+    expect(erased).toMatchObject([{ severity: 'likely', who: ['z'], evidence: { resets: 3, chosen: 2, failed: 0, wiped: 1, grantsDrawn: 700_000_00 } }]);
+    // Told again once the player is back: still one wipe, dated when it happened.
+    expect(O.frequentResets(world([reset('a', 10), wipe('a', 40, undefined, 700_000_00), wipe('a', 70, 'z'), reset('z', 90)]), R)).toMatchObject([{ who: ['z'], evidence: { resets: 3, wiped: 1, weeks: 80, grantsDrawn: 700_000_00 } }]);
+    // A grant with no restart written before it stands for one; a grant that follows a written restart adds none.
+    expect(O.frequentResets(world([grant('a', 10, 1_00), reset('a', 60), reset('a', 110)]), R)).toMatchObject([{ evidence: { resets: 3 } }]);
+    expect(O.frequentResets(world([reset('a', 10), grant('a', 12, 1_00), reset('a', 60), grant('a', 60, 1_00)]), R)).toEqual([]);
+    // An erased account nobody came back from is one restart and no more.
+    expect(O.frequentResets(world([reset('a', 10), wipe('a', 40)]), R)).toEqual([]);
+    // Large grants make it stronger; small ones do not.
+    expect(O.frequentResets(world([reset('a', 10), grant('a', 10, 300_000_00), reset('a', 60), grant('a', 61, 200_000_00), reset('a', 110)]), R)).toMatchObject([{ severity: 'likely', evidence: { grantsDrawn: 500_000_00 } }]);
+    expect(O.frequentResets(world([reset('a', 10), grant('a', 10, 300_000_00), reset('a', 60), reset('a', 110)]), R)).toMatchObject([{ severity: 'look', evidence: { grantsDrawn: 300_000_00 } }]);
+    // Value passed to another player before a reset makes it stronger and names the receiver.
+    const handed = O.frequentResets(world([trade('co-a', 'co-b', 75_00, 1_000_000, 5), reset('a', 10), grant('a', 10, 100_000_00), reset('a', 60), reset('a', 110)]), R);
+    expect(handed).toMatchObject([{ severity: 'likely', who: ['a', 'b'], evidence: { movedBefore: 25_000_00 } }]);
+  });
   it('grantFarming', () => {
     const world = (grants: number[], tuitionFrom = Infinity) => span(0, 600, (t) => ({
       founders: [founder('g', { tuition: t >= tuitionFrom ? 60_000_00 : 0 })],

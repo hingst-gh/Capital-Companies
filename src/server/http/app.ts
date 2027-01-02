@@ -12,7 +12,8 @@ import { migrationRefusal, shippedMigrations } from '../../db/migrate.ts';
 import { accountForGoogle, unlinkGoogle } from '../../db/signIn.ts';
 import { currentWeek } from '../../db/ticks.ts';
 import { dateOf } from '../../engine/ledger.ts';
-import { companyById, runningOf, tryOn } from '../../engine/realm.ts';
+import { companyById, runningOf, tryOn, worldOf } from '../../engine/realm.ts';
+import type { World } from '../../engine/realm.ts';
 import { K } from '../../data/constants.ts';
 import { SAVE_SCHEMA } from '../../engine/state.ts';
 import { catalogOf } from '../catalog.ts';
@@ -28,7 +29,7 @@ import { AWAY_TICKS } from '../tick/absence.ts';
 import { WEEK_MS } from '../tick/run.ts';
 import { orderEffect, PREVIEWS, runPreview, wrongArgs } from '../previews.ts';
 import type { RefusalKind } from '../previews.ts';
-import { companyStatements, PAST, pastStatements } from '../views/index.ts';
+import { companyStatements, fullRanks, PAST, pastStatements, ranksFor } from '../views/index.ts';
 import { DEV_HEADER, GOOGLE_CALLBACK, UUID } from './auth.ts';
 import type { Asker, ResolveAccount } from './auth.ts';
 import { ApiError, STATUS } from './errors.ts';
@@ -283,6 +284,17 @@ export function createApp(opts: AppOptions): Hono<Vars> {
     const r = companyStatements(state, asker, c.req.param('id'));
     if (r.code) throw new ApiError(r.code, r.refusal);
     return sendPage(c, pageOf(r), ASK_EVERY_TIME);
+  });
+
+  /** The whole boards of a published world, worked out once for all who ask and gone with it, like what `/me` shares. They hold figures nobody may see: only `ranksFor` may be sent. */
+  const ranked = new WeakMap<World, ReturnType<typeof fullRanks>>();
+  /** The leaderboards, as the asker may see them. Somebody without a company sees them as well, without a row of their own. */
+  app.get('/ranks', signedIn('read'), async (c) => {
+    await week(); // a world without a timetable has not started
+    const w = worldOf((await worlds.world()).state);
+    let all = ranked.get(w);
+    if (!all) ranked.set(w, all = fullRanks(w));
+    return sendPage(c, pageOf(ranksFor(all, c.get('asker').companyId)), ASK_EVERY_TIME);
   });
 
   app.get('/orders', signedIn('read'), async (c) => c.json<OrdersAnswer>({ orders: (await ordersOf(db, worldId, (await player(c)).founderId)).map(orderView) }));

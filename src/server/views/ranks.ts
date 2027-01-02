@@ -2,11 +2,13 @@
  * The leaderboards. `fullRanks` works all of them out from a published world, once for everybody. What it gives holds the figures of private
  * companies too and stays on the server. `ranksFor` cuts out of it what one player may see, by the switches in `rules.ts`.
  *
- * Only companies that players run are ranked. Those of the computer, and those frozen while their player is away, are on no board and in no count.
+ * Only companies that players run are ranked. Those of the computer, those no account plays, and those frozen while their player is away are on no board and in no count.
  */
 import * as E from '../../engine/index.ts';
 import type { GameState, World } from '../../engine/index.ts';
 import type { RankBoard, RankBoardId, RankRow, Ranks } from '../../shared/api.ts';
+import { isUnplayed } from './played.ts';
+import type { Played } from './played.ts';
 import { RANKS } from './rules.ts';
 import { booksEnd } from './shares.ts';
 import { closedMonths, TICKS } from './statements.ts';
@@ -42,7 +44,8 @@ function figuresOf(c: GameState): Partial<Record<RankBoardId, number>> & { month
   if (leads) out.research = leads;
   return out;
 }
-export function fullRanks(world: World): FullRanks {
+/** `played`: the companies accounts play. The server always gives it. */
+export function fullRanks(world: World, played?: Played): FullRanks {
   const { week, month, year } = E.dateOf(world.tick), asOf = { week, month, year }, end = booksEnd(world), last = E.dateOf(end), closed = end > 0 ? { month: last.month, year: last.year } : null;
   if (world.tick === 0) return { asOf, closed, boards: [] }; // no week has finished
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
@@ -50,7 +53,7 @@ export function fullRanks(world: World): FullRanks {
   const first = E.companiesOf(world)[0];
   if (!first) return { asOf, closed, boards: [] };
   return E.tryOn(first, (host) => {
-    const all = E.humansOf(E.worldOf(host)).filter((c) => !c.frozen).map((c) => ({ figures: figuresOf(c), who: { companyId: E.keyOf(c), name: E.nameOf(c), listed: E.isPublic(c), weeks: E.weeksOnBooks(c) + E.restWeeks(c) } }));
+    const all = E.humansOf(E.worldOf(host)).filter((c) => !c.frozen && !isUnplayed(c, played)).map((c) => ({ figures: figuresOf(c), who: { companyId: E.keyOf(c), name: E.nameOf(c), listed: E.isPublic(c), weeks: E.weeksOnBooks(c) + E.restWeeks(c) } }));
     const boards = BOARDS.map((id) => ({
       id, rows: all.flatMap(({ who, figures }): Entry[] => {
         const value = figures[id], part = (id === 'largest' || id === 'profit') && figures.months < YEAR;

@@ -779,6 +779,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A preview of the live app with sample data, in one file that needs no server (`npm run build:sample`, `src/live/sample/`, `scripts/record-sample.ts`, `tests/liveSample.test.ts`)
 - [x] MKTS, RANKS: leaderboards by wealth, sales, return, growth and research, with a company's places next to ours (`src/live/screens/Ranks.tsx`, `src/live/ranks.ts`, `tests/liveRanks.test.ts`)
 - [x] `GET /ranks` on the server, with its types in `src/shared/api.ts` (`src/server/views/ranks.ts`, `RANKS` in `rules.ts`, `tests/ranks.test.ts`, `tests/privacy.test.ts`)
+- [x] A company that no account plays, such as the one a new world is made with, is on no leaderboard, not in the list of companies and not in the count of `GET /info` (`src/server/views/played.ts`, `tests/unplayed.test.ts`)
 - [ ] Leaderboards: whether private companies of other players stay off the boards of companies, or show their place without the figure (`RANKS` in `src/server/views/rules.ts`; they stay off for now)
 - [x] What needs the player leads to its place from the desk, as from the Brief (`src/live/notice.ts`)
 

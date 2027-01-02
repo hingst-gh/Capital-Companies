@@ -10,6 +10,8 @@ import { TRANSPORT } from '../../data/transport.ts';
 import type { LaneMode, TerminalKind } from '../../data/transport.ts';
 import * as E from '../../engine/index.ts';
 import type { GameState, World } from '../../engine/index.ts';
+import { isUnplayed } from './played.ts';
+import type { Played } from './played.ts';
 import { byProduct, num, numbers, pick, shown } from './plain.ts';
 import { allowed, OTHER_BOOKS, statementsShown, summaryShown } from './rules.ts';
 import type { Period } from './rules.ts';
@@ -180,11 +182,18 @@ export function securitiesView(w: World) {
   };
 }
 
-export function publicView(world: World) {
+/**
+ * Whether a company is in the list everybody gets. One that no account plays is not, as it is nobody's rival. But while its shares or bonds are on
+ * the boards it stays, or what they name and link to would not be there.
+ */
+const inList = (c: GameState, played?: Played): boolean => !isUnplayed(c, played) || E.isPublic(c) || hasBonds(c);
+
+/** `played`: the companies accounts play. The server always gives it. */
+export function publicView(world: World, played?: Played) {
   // The engine's reading functions may fill in settings that are missing. They do it on a copy.
-  return E.tryOn(host(world), (c) => shownToAll(E.worldOf(c)));
+  return E.tryOn(host(world), (c) => shownToAll(E.worldOf(c), played));
 }
-function shownToAll(w: World) {
+function shownToAll(w: World, played?: Played) {
   const months = monthsOf(w);
-  return { market: marketView(w, months), cities: citiesView(w), companies: E.companiesOf(w).map((c) => companyView(c, months)), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
+  return { market: marketView(w, months), cities: citiesView(w), companies: E.companiesOf(w).filter((c) => inList(c, played)).map((c) => companyView(c, months)), land: landListView(w), freight: freightView(w), securities: securitiesView(w) };
 }

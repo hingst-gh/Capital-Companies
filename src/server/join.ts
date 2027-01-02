@@ -3,7 +3,7 @@ import { joinStateOf, keepJoin, linkFounder, recallAccounts, waitingJoins } from
 import type { WaitingJoin } from '../db/accounts.ts';
 import type { Db, Queryable } from '../db/client.ts';
 import { THREW } from '../db/orders.ts';
-import { currentWeek, lockNames } from '../db/ticks.ts';
+import { currentWeek, lockNames, lockWorld } from '../db/ticks.ts';
 import type { TickRow } from '../db/ticks.ts';
 import { readWorld, writeWorld } from '../db/worldRows.ts';
 import { K } from '../data/constants.ts';
@@ -152,6 +152,7 @@ export type Claimed = { ok: true; companyId: string } | { ok: false; code: 'alre
  */
 export function claimCompany(db: Db, worldId: number, accountId: string): Promise<Claimed> {
   return db.tx(async (q) => {
+    await lockWorld(q, worldId); // as the world's version goes up below; before the account's row, like everybody who takes both
     const [account] = await q.query<{ worldId: number | null; founderId: string | null }>('select world_id as "worldId", founder_id as "founderId" from game.accounts where id = $1::uuid for update', [accountId]);
     if (!account) throw new Error(`There is no account ${accountId}`);
     if ((await joinStateOf(q, accountId)).waiting !== null) return { ok: false, code: 'already_playing', error: 'You wait for a company already' };
@@ -165,6 +166,8 @@ export function claimCompany(db: Db, worldId: number, accountId: string): Promis
     const [theirs] = free ? await q.query('select 1 from game.accounts where world_id = $1 and founder_id = $2', [worldId, free.id]) : [];
     if (!free || theirs) return { ok: false, code: 'no_free_company', error: 'Somebody plays the company of this world already' };
     await q.query('update game.accounts set world_id = $2, founder_id = $3 where id = $1::uuid', [accountId, worldId, free.id]);
+    // Everybody now sees a company that no list had. What is kept of the world goes by its version (`http/reader.ts`).
+    await q.query('update game.worlds set version = version + 1 where id = $1', [worldId]);
     return { ok: true, companyId: free.companyId };
   });
 }

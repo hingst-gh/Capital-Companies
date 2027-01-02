@@ -1,5 +1,5 @@
 /** The world as a request reads it. Reading all of it is slow, so one copy is kept and read again only when its version has changed. */
-import { recallAccounts } from '../../db/accounts.ts';
+import { linkedAccounts, recallAccounts } from '../../db/accounts.ts';
 import type { Db, Queryable } from '../../db/client.ts';
 import { stagedView } from '../../db/orders.ts';
 import type { Staged } from '../../db/orders.ts';
@@ -8,6 +8,7 @@ import { KeptRows, readKept } from '../../db/worldRows.ts';
 import { companyById, sealWorld, worldOf } from '../../engine/realm.ts';
 import type { GameState } from '../../engine/state.ts';
 import type { Registry } from '../orders/registry.ts';
+import type { Played } from '../views/played.ts';
 
 /**
  * What a player's view is made from: the version of the world, which goes up with every published week and every trade, and the company's
@@ -30,10 +31,10 @@ async function markOf(q: Queryable, worldId: number, companyId: string, standsSt
 }
 
 /** A person's company in the published week, and with its waiting orders carried out. Nothing may change either: work on a copy. */
-export interface Mine { mark: string; published: GameState; staged: Staged; /** Their player has rejoined: when the company goes on, if that is known. */ rejoining: { resumesAt: string | null } | null; /** For a company that stands still: the week it goes on with, if its player has rejoined or does so now. */ next: number | undefined }
+export interface Mine { mark: string; published: GameState; /** The companies accounts play in that week. */ played: Played; staged: Staged; /** Their player has rejoined: when the company goes on, if that is known. */ rejoining: { resumesAt: string | null } | null; /** For a company that stands still: the week it goes on with, if its player has rejoined or does so now. */ next: number | undefined }
 export interface Reader {
-  /** The published world, as its first company. Nothing may change it. */
-  world(): Promise<{ version: number; state: GameState }>;
+  /** The published world, as its first company, and the companies accounts play in it. Nothing may change either. */
+  world(): Promise<{ version: number; state: GameState; played: Played }>;
   /** Changes whenever `mine` would. Cheap to ask for. */
   mark(companyId: string): Promise<string>;
   /** What is kept of the world's rows, for who carries out a trade. */
@@ -47,39 +48,46 @@ const MAX_STAGED = 8;
 
 export function reader(db: Db, worldId: number, registry?: Registry, now: () => Date = () => new Date()): Reader {
   const rows = new KeptRows();
-  let last: { version: number; state: Promise<GameState> } | null = null;
-  const at = (q: Queryable, version: number): Promise<GameState> => {
+  /** Whoever changes which company an account plays raises the world's version with it, so who plays is kept as long as the world is. */
+  interface Read { state: GameState; played: Played }
+  let last: { version: number; read: Promise<Read> } | null = null;
+  const at = (q: Queryable, version: number): Promise<Read> => {
     if (last?.version !== version) {
       // Kept as a promise, so that everybody who comes for a new week waits for one reading of it.
-      const next = { version, state: readKept(q, worldId, rows).then(async ({ state }) => { await recallAccounts(q, worldId, state); sealWorld(state); return state; }) };
-      next.state.catch(() => { if (last === next) last = null; });
+      const next = { version, read: readKept(q, worldId, rows).then(async ({ state }): Promise<Read> => {
+        await recallAccounts(q, worldId, state);
+        const played = new Set((await linkedAccounts(q, worldId)).map((a) => a.companyId));
+        sealWorld(state);
+        return { state, played };
+      }) };
+      next.read.catch(() => { if (last === next) last = null; });
       last = next;
     }
-    return last.state;
+    return last.read;
   };
   /** The world and the orders from the same moment. */
   const moment = <T>(work: (q: Queryable) => Promise<T>): Promise<T> => db.tx(async (q) => { await q.query('set transaction isolation level repeatable read, read only'); return work(q); });
   const kept = new Map<string, Mine>();
   /** Told from the copy of the world that is kept. When that is an older one, everything made from it is old too. */
   const still = (companyId: string, q?: Queryable) => async (version: number): Promise<boolean> => {
-    const state = q ? await at(q, version) : last?.version === version ? await last.state : null;
-    return !!state && !!companyById(state, companyId)?.frozen;
+    const read = q ? await at(q, version) : last?.version === version ? await last.read : null;
+    return !!read && !!companyById(read.state, companyId)?.frozen;
   };
   return {
     kept: rows,
     world: () => moment(async (q) => {
       const [r] = await q.query<{ version: number }>('select version from game.worlds where id = $1', [worldId]);
       if (!r) throw new Error(`There is no world ${worldId}`);
-      return { version: r.version, state: await at(q, r.version) };
+      return { version: r.version, ...await at(q, r.version) };
     }),
     mark: async (companyId) => (await markOf(db, worldId, companyId, still(companyId), now)).mark,
     mine: async (companyId) => {
       const had = kept.get(companyId);
       if (had && had.mark === (await markOf(db, worldId, companyId, still(companyId), now)).mark) { kept.delete(companyId); kept.set(companyId, had); return had; }
       return moment(async (q) => {
-        const { version, mark, rejoining, next } = await markOf(q, worldId, companyId, still(companyId, q), now), published = companyById(await at(q, version), companyId);
+        const { version, mark, rejoining, next } = await markOf(q, worldId, companyId, still(companyId, q), now), { state, played } = await at(q, version), published = companyById(state, companyId);
         if (!published || published.ai) return null;
-        const staged = await stagedView(q, published, { worldId, companyId }, registry, { dice: 'fixed' }), mine = { mark, published, staged, rejoining, next };
+        const staged = await stagedView(q, published, { worldId, companyId }, registry, { dice: 'fixed' }), mine = { mark, published, played, staged, rejoining, next };
         for (const c of new Set([staged.company, staged.inForce])) sealWorld(c);
         kept.delete(companyId); kept.set(companyId, mine);
         if (kept.size > MAX_STAGED) kept.delete(kept.keys().next().value!);

@@ -807,7 +807,9 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] A new world can be played forward without players before it opens: `npm run tick -- --new --grow <weeks>`, the same for `reset world`, and a field in the deployment (`src/server/starter.ts`, `tests/grow.test.ts`)
 - [x] The seed of the map can be a secret: `WORLD_SEED`, from the secret `world-seed`, for the run that makes the world (`src/server/starter.ts`, `tests/worldSeed.test.ts`)
 - [ ] The owner puts a seed into `world-seed` before the world is made
-- [ ] Known limit: the seed can be found from the cities players see, and with it the dice of surveys (`docs/deploy.md`, "The seed of the map")
+- [x] The dice of a new world start from a second secret that the cities do not depend on: `WORLD_DICE`, from the secret `world-dice`, which the script for the cloud makes up (`src/server/starter.ts`, `tests/worldSeed.test.ts`)
+- [ ] Before the public launch: wider dice in the engine and in the save. A company's dice are 32 bits, so a player can work out their own from a few of their own finds and know what the next surveys will find, and from there everybody's (`docs/deploy.md`, "The seed of the map")
+- [ ] Known limit: the seed of the map can be found from the cities players see
 - [ ] The owner decides whether the first test opens on a brand-new world or on one that was played forward
 - [ ] The owner runs the scripts and approves the first deployment
 - [ ] The owner sets up the email for a failed week by the clicks in `docs/cloud-setup.md`, and checks it the first time a run fails

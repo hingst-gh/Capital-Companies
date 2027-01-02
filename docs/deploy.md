@@ -73,6 +73,7 @@ Environment variables. `.env.example` explains those a person sets. The plan is 
 | `EMAIL_SIGN_IN` (`on`) | `off` for no sign-in by emailed code. Google sign-in is then needed, and `EMAIL_API_KEY` and `EMAIL_FROM` are not | | | |
 | `ALLOWED_EMAILS` | the only addresses that may sign in, with commas or line breaks between them. Empty: everybody may | | | **yes**, it holds people's addresses |
 | `WORLD_SEED` | the number a new world's map is made from, 1 to 4294967295. Only for the run that makes the world. Empty or `unset`: the world's number. See [The seed of the map](#the-seed-of-the-map) | | | **yes** |
+| `WORLD_DICE` | the number the dice of a new world start from, in the same range and for the same run. Empty or `unset`: the seed of the map | | | **yes** |
 | `LIMIT_SIGN_IN` | `1`: the server does not start when `ALLOWED_EMAILS` is empty | | | |
 | `SNAPSHOT_DIR` (`snapshots`) | | `/tmp/snapshots` in the image | | |
 
@@ -209,11 +210,15 @@ Two jobs at once are harmless: one resolves the week, the other waits for the wo
 ### The seed of the map
 
 `--new` makes the world from the number in `WORLD_SEED`. Without it the world's number is the seed, and the job warns that the map is then public knowledge. A value that is no seed is refused without being shown. When there is a world, nobody looks at it.
-The same seed and the same `--grow` give the same world. The deployment gives the secret `world-seed` to the job for the run that makes the world and takes it away afterwards. The server never gets it.
+`WORLD_DICE` is where the dice of the world start: what players find when they survey or dig. The cities do not depend on it. It is set when the world is made, before any weeks of `--grow`. Each company that joins gets dice of its own from it and its id.
+Without it the dice start from the seed, as they did before there was a `WORLD_DICE`. A bad value is refused the same way. The same two numbers and the same `--grow` give the same world. The deployment gives the secrets `world-seed` and `world-dice` to
+the job for the run that makes the world and takes them away afterwards. The server never gets them.
 
-- **Where it is kept:** the generator of the world's first company starts at the seed, so it is in the database, in the copies from before each week, and in saved copies. Treat those as secret. No player is sent it, and no log or operator's command prints it.
-- **What it does not protect from:** players see the names and places of the cities, which follow from the seed. With the public code, a program can try all seeds in an hour or two on one machine, or much faster if it is written for that. With the seed it can
-  work out what the surveys of a company will find, as their dice start from the seed and the company's id. So the secret keeps the map from being known before the world opens, and not for good.
+- **Where it is kept:** the seed is stored nowhere when there is a `WORLD_DICE`, so keep it in `world-seed`: `rebalance` and `reset economy` need it. The generator of the world's first company holds the number of the dice (or the seed, without one), and each player's
+  company its own, so those are in the database, in the copies from before each week, and in saved copies. Treat those as secret. No player is sent any of it, and no log or operator's command prints it.
+- **What it does not protect from:** players see the names and places of the cities, which follow from the seed. With the public code, a program can try all seeds in an hour or two on one machine, or much faster if it is written for that. So the
+  seed keeps the map from being known before the world opens, and not for good. The dice do not follow from the seed when there is a `WORLD_DICE`. But each company's dice are only 32 bits: with a few finds of their own, a player can try all of them and
+  then know what their next surveys will find. From those dice and their company's id they can try all numbers of `WORLD_DICE` in the same way, and then know everybody's. Mending that needs wider dice in the engine and in the save, before the public launch (`TASKS.md`).
 
 ## Operator's commands
 

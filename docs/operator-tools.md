@@ -38,7 +38,8 @@ A command that changes something prints what it would do and stops. To do it, ru
 `world-<id>` until `name` gives it another. `--world <n>` picks another world than 1.
 
 `compare`, `rebalance` and `reset economy` also take `--weeks <n>` (how far the report looks ahead: 12, or as many as `--over` if that is more), `--all` (list every player and price) and `--seed <n>` (only
-needed when the seed of the world's map is not found).
+needed when the seed of the world's map is not found). A world made with a `WORLD_DICE` does not hold its seed, so have the seed in `WORLD_SEED` for these three: it is tried and never printed. Without it they say that it was not found, and leave out
+what a new world opens with.
 
 Copies are named with small letters, digits, dots, hyphens and underscores, 60 at most, and not beginning with `auto-`. Worlds are named with 2 to 40 small letters, digits and hyphens. Players never see either.
 
@@ -148,7 +149,7 @@ reset, restore a copy from before players grew large.
 
 ## Reset the world
 
-A new world from today's settings (`newWorld`), from the seed that `--seed` gives, or else the secret one in `WORLD_SEED` ([the seed of the map](deploy.md#the-seed-of-the-map)), or else the world's number, which is public. No command prints the seed or puts it in the log, but `--seed` leaves it in the history of your shell. As a one-off job in the cloud, give that job the secret: `--set-secrets=…,WORLD_SEED=world-seed:latest`. For another map, change `WORLD_SEED` first: the same seed gives the same one. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
+A new world from today's settings (`newWorld`), from the seed that `--seed` gives, or else the secret one in `WORLD_SEED` ([the seed of the map](deploy.md#the-seed-of-the-map)), or else the world's number, which is public. No command prints the seed or puts it in the log, but `--seed` leaves it in the history of your shell. As a one-off job in the cloud, give that job the secret: `--set-secrets=…,WORLD_SEED=world-seed:latest,WORLD_DICE=world-dice:latest`. The dice start from `WORLD_DICE` if it is set, or else from the seed. With the same dice as before, a company with the same id finds the same again, so put a new number there too if players have played. For another map, change `WORLD_SEED` first: the same seed gives the same one. Orders and weeks of the old world go, and a rebalance that is under way ends. The week that is open keeps its times and becomes week 1.
 With `--grow <weeks>`, 200 at most, the new world is first played that many weeks forward without players, as `npm run tick -- --new --grow` does ([the tick job](deploy.md#the-tick-job)); after 60 weeks the open week becomes week 61.
 The government's record of absences starts empty. Every account goes to the join page with sign-ins intact, and people who were waiting for a company ask again. Saved copies stay.
 

@@ -20,8 +20,9 @@ import { runTick } from '../src/server/tick/run.ts';
 
 const MAIN = fileURLToPath(new URL('../src/server/tick/main.ts', import.meta.url)), WEEKS = 60;
 let dir: string;
+const SECRETS = { WORLD_SEED: '77', WORLD_DICE: '99' };
 const job = (url: string, ...args: string[]): Promise<[number, string]> => new Promise((done) => {
-  execFile(process.execPath, [MAIN, ...args], { env: { ...process.env, DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' } }, (e, out, err) => done([e ? Number(e.code) : 0, out + err]));
+  execFile(process.execPath, [MAIN, ...args], { env: { ...process.env, ...SECRETS, DATABASE_URL: url, SNAPSHOT_DIR: dir, ENGINE_SHA: 'abc' } }, (e, out, err) => done([e ? Number(e.code) : 0, out + err]));
 });
 async function using<T>(url: string, work: (db: Db) => Promise<T>): Promise<T> { const db = await openDb(url); try { return await work(db); } finally { await db.close(); } }
 const stored = (db: Db) => db.query(`select 'world' as id, hash, state::text as text from game.worlds union all select id, hash, state::text from game.companies union all select id, hash, state::text from game.founders order by 1`);
@@ -31,9 +32,9 @@ afterAll(() => { rmSync(dir, { recursive: true }); });
 describe('a world that is played forward', () => {
   it('is what the tick job publishes in as many weeks without players, can be joined, and goes on', async () => {
     const url = `pglite:${join(dir, 'grown')}`, [exit, said] = await job(url, '--new', `--grow=${WEEKS}`);
-    expect([exit, said]).toEqual([0, expect.stringMatching(/^World 1 was played 60 weeks forward in \d+\.\d s\. The first week for players is week 61\nWeek 61: not due\nWorld 1 was made without WORLD_SEED, so its map follows from its number and is public knowledge\n$/)]);
+    expect([exit, said]).toEqual([0, expect.stringMatching(/^World 1 was made from the secret seed in WORLD_SEED\nWorld 1 has its dice from the secret number in WORLD_DICE\nWorld 1 was played 60 weeks forward in \d+\.\d s\. The first week for players is week 61\nWeek 61: not due\n$/)]);
     const byJob = await using('pglite:', async (db) => {
-      await migrate(db); await createWorld(db, 1, openingWorld(1));
+      await migrate(db); await createWorld(db, 1, openingWorld(77, 99));
       let clock = Date.parse('2030-01-01T00:00:00Z');
       await openFirstTick(db, 1, { cutoffAt: new Date(clock), resolvesAt: new Date(clock) });
       for (let n = 1; n <= WEEKS; n++) {

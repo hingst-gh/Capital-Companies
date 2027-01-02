@@ -112,11 +112,12 @@ store() { # <secret>
   show gcloud secrets versions add "$1" --project="$PROJECT" --data-file=-
   if $DRY_RUN; then cat >/dev/null; else gcloud secrets versions add "$1" --project="$PROJECT" --data-file=- --format=none; fi
 }
-say 'Six secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
-note 'of the email service, the secret of the Google sign-in, the list of who may sign in and the number the map of the world is made from.'
+say 'Seven secrets, which only the account of the server may read: the address of the database with its password, the key for signing in, the key'
+note 'of the email service, the secret of the Google sign-in, the list of who may sign in, the number the map of the world is made from'
+note 'and the number behind its dice.'
 note 'List price: six versions are free, then $0.06 each a month. So $0. Each change of a secret adds a version, and the old one counts until you destroy it.'
 confirm 'Make the secrets?' || die 'The rest needs the secrets.'
-for secret in database-url auth-secret email-api-key google-client-secret allowed-emails world-seed; do
+for secret in database-url auth-secret email-api-key google-client-secret allowed-emails world-seed world-dice; do
   if exists gcloud secrets describe "$secret" --project="$PROJECT"; then note "$secret is there already."; else
     run gcloud secrets create "$secret" --project="$PROJECT" --replication-policy=automatic
   fi
@@ -141,6 +142,17 @@ say 'The key for signing in, made up here and not shown'
 if has_version auth-secret; then note 'It is there already.'; else openssl rand -base64 32 | tr -d '\n' | store auth-secret; fi
 say 'The number the map of the world is made from. For now it holds the word unset, and you put your own in (docs/cloud-setup.md).'
 if has_version world-seed; then note 'It is there already.'; else printf unset | store world-seed; fi
+say 'The number behind the dice of the world, made up here and not shown: what players find in the ground. Nobody needs to know it.'
+if has_version world-dice; then note 'It is there already.'; else
+  # Four random bytes, but not 0, as the game wants it. printf is part of the shell, so the number is on no command line.
+  number=0
+  while ((number == 0)); do
+    number=$(openssl rand -hex 4)
+    number=$((16#$number))
+  done
+  printf %s "$number" | store world-dice
+  unset number
+fi
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 say "The empty service '$SERVICE' and the empty jobs '$TICK_JOB' and '$MIGRATE_JOB', with Google's sample images"

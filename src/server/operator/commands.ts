@@ -26,19 +26,19 @@ import type { CopyInfo } from './copies.ts';
 import { restartEconomy } from './economy.ts';
 import { listedFinds, playersHold, removePlayers } from './players.ts';
 import { settingOf, tryOut } from './trial.ts';
-import { BAD_SEED, grownWorld, growRefusal } from '../starter.ts';
+import { BAD_DICE, BAD_SEED, grownWorld, growRefusal } from '../starter.ts';
 
 /** The command was not carried out, and nothing has changed. The message is for the operator. */
 export class Refused extends Error {}
 export type Command =
   | { do: 'copy save' | 'copy delete'; name: string } | { do: 'copy list' | 'log' }
   | { do: 'copy restore'; name: string; /** What becomes of today's players. Left out, both answers are shown and nothing is done. */ players?: 'keep' | 'detach' }
-  | { do: 'reset players' } | { do: 'reset world'; seed?: number; /** The seed is the secret one of `WORLD_SEED`. */ secret?: boolean; /** Weeks the new world is played forward without players. */ grow?: number } | { do: 'name'; name: string }
+  | { do: 'reset players' } | { do: 'reset world'; seed?: number; /** The seed is the secret one of `WORLD_SEED`. */ secret?: boolean; /** Where the dice start: the secret number of `WORLD_DICE`. */ dice?: number; /** Weeks the new world is played forward without players. */ grow?: number } | { do: 'name'; name: string }
   | { do: 'rebalance'; /** Weeks to spread it over. */ over?: number; seed?: number; /** Weeks the report looks ahead. */ weeks?: number; all?: boolean } | { do: 'rebalance stop' }
   | { do: 'reset economy'; seed?: number; weeks?: number; all?: boolean }
   | { do: 'report'; /** The last weeks to look at. All that are kept, if left out. */ weeks?: number; /** As data, with everything in it. */ json?: boolean; /** The private thresholds (`WATCH_RULES`), as text. */ rules?: string }
   | { do: 'compare'; /** A copy to start from. Without one, the world as it is now. */ name?: string; weeks?: number; with?: 'rebalance' | 'reset economy'; over?: number; seed?: number; set?: string[]; all?: boolean };
-export interface Options { worldId: number; /** The name of the world that is to change. Without it, nothing changes. */ confirm?: string; now?: () => Date }
+export interface Options { worldId: number; /** The name of the world that is to change. Without it, nothing changes. */ confirm?: string; now?: () => Date; /** The seed in `WORLD_SEED`, tried when the seed of a world is looked for. It may be that of another world. */ mapSeed?: number }
 export interface Outcome { /** Whether anything was changed. */ done: boolean; text: string; /** The copy that undoes it. */ copy?: string; /** The world's hash afterwards. */ hash?: string }
 
 const usd = (cents: number): string => `${cents < 0 ? '-' : ''}$${Math.round(Math.abs(cents) / 100).toLocaleString('en-US')}`;
@@ -186,20 +186,21 @@ function resetPlayers(worldId: number): Change {
   };
 }
 
-function resetWorld(worldId: number, { seed: given, secret = false, grow = 0 }: Extract<Command, { do: 'reset world' }>): Change {
+function resetWorld(worldId: number, { seed: given, secret = false, dice, grow = 0 }: Extract<Command, { do: 'reset world' }>): Change {
   const seed = given ?? worldId;
   // What is said here is printed and kept in the log, so the seed itself is never in it.
   const from = secret ? 'the secret seed in WORLD_SEED' : given !== undefined ? 'the seed that was given' : "the world's number as its seed, so its map is public knowledge (WORLD_SEED keeps it secret)";
   if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Refused(secret ? BAD_SEED : '--seed takes a whole number from 1 to 4294967295');
+  if (dice !== undefined && (!Number.isInteger(dice) || dice < 1 || dice > 0xffffffff)) throw new Refused(BAD_DICE);
   const refused = growRefusal(grow);
   if (refused !== null) throw new Refused(refused);
-  const fresh = grownWorld(seed, grow); // before the world's lock is taken, as it can take a while
+  const fresh = grownWorld(seed, grow, dice ?? null); // before the world's lock is taken, as it can take a while
   return {
     plan: async (q, at) => {
       const { state } = await readWorld(q, worldId), { playing, waiting } = await accountsIn(q, worldId), orders = await ordersWaiting(q, worldId);
       return {
         lines: [
-          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings and ${from}${grow ? `, played ${many(grow, 'week')} forward without players` : ''}: ${worldLine(fresh)}.`,
+          `Goes: everything in the world, ${worldLine(state)}, with ${many(orders, 'waiting order')} and the record of past ones.`, `Comes: a new world from today's settings and ${from}${dice === undefined ? '' : ', with its dice from the secret number in WORLD_DICE'}${grow ? `, played ${many(grow, 'week')} forward without players` : ''}: ${worldLine(fresh)}.`,
           `${many(playing + waiting, 'account')} go to the join page as if new (${waiting} of them waited for a company and have to ask again). Sign-ins, sessions and passkeys stay. Every account starts with a full grant reserve.`, `The week that is open now keeps its times and becomes week ${fresh.tick + 1}.`,
         ],
         apply: async (r) => {
@@ -222,11 +223,11 @@ function whole(what: string, n: number, least: number, most: number): number {
   if (!Number.isInteger(n) || n < least || n > most) throw new Refused(`${what} takes a whole number from ${least} to ${most}`);
   return n;
 }
-/** The seed of the world's map: what was given, or else found out. The dice of the first company stand at the seed until it searches for land, which the one nobody plays never does. Logs from before the seed was left out of them say it too. */
-async function seedFor(q: Queryable, worldId: number, w: GameState, given?: number): Promise<number | null> {
+/** The seed of the world's map: what was given, or else found out. Without a `WORLD_DICE` the dice of the first company stand at the seed until it searches for land, which the one nobody plays never does. With one, only `WORLD_SEED` tells it. Logs from before the seed was left out of them say it too. */
+async function seedFor(q: Queryable, worldId: number, w: GameState, given?: number, hint?: number): Promise<number | null> {
   if (given !== undefined) { if (seedOf(w, [given]) !== given) throw new Refused(`This world was not made from the seed that was given: its cities lie elsewhere`); return given; }
   const logs = await q.query<{ summary: string }>(`select summary from game.operator_log where world_id = $1 and command = 'reset world' order by id desc`, [worldId]);
-  return seedOf(w, [...logs.flatMap((l) => { const m = /today's settings, seed (\d+)/.exec(l.summary); return m ? [Number(m[1])] : []; }), w.rng, worldId]);
+  return seedOf(w, [...logs.flatMap((l) => { const m = /today's settings, seed (\d+)/.exec(l.summary); return m ? [Number(m[1])] : []; }), ...(hint === undefined ? [] : [hint]), w.rng, worldId]);
 }
 const signed = (n: number, digits = 1): string => `${n > 0 ? '+' : ''}${n.toFixed(digits)}%`;
 const names = (ids: string[]): string => ids.map((id) => RECIPES[id as ProductId].name).join(', ');
@@ -245,14 +246,14 @@ function planLines(w: GameState, p: RebalancePlan): string[] {
   if (p.pressure) out.push(`Held at last week's price for now, and let go over about ten weeks: ${names(Object.keys(p.pressure))}.`);
   return out;
 }
-const NO_SEED = 'The seed of this world was not found, so what a new world opens with could not be looked at. Give it with --seed.';
-function rebalance(worldId: number, { over = 4, seed, weeks = Math.max(WEEKS, over), all }: Extract<Command, { do: 'rebalance' }>): Change {
+const NO_SEED = 'The seed of this world was not found, so what a new world opens with could not be looked at. Give it with --seed, or have it in WORLD_SEED.';
+function rebalance({ worldId, mapSeed }: Options, { over = 4, seed, weeks = Math.max(WEEKS, over), all }: Extract<Command, { do: 'rebalance' }>): Change {
   whole('--over', over, 1, 52); whole('--weeks', weeks, 1, 104);
   return {
     plan: async (q) => {
       const { state } = await readWorld(q, worldId), running = await rebalanceOf(q, worldId);
       if (running) throw new Refused(`A rebalance is under way: ${running.done} of ${running.weeks} steps are done. Wait for it, or end it with "rebalance stop"`);
-      const from = await seedFor(q, worldId, state, seed), plan = planRebalance(state, from), note = from === null ? [NO_SEED] : [];
+      const from = await seedFor(q, worldId, state, seed, mapSeed), plan = planRebalance(state, from), note = from === null ? [NO_SEED] : [];
       if (emptyPlan(plan)) return { lines: ['Nothing to do: what this world has saved is what today\'s settings give.', ...note], nothing: true, apply: () => { throw new Refused('There is nothing to rebalance. Nothing has changed'); } };
       const trial = cloneWorld(state);
       for (let k = 1; k <= over; k++) { rebalanceStep(trial, plan, k, over); assertSound(trial); }
@@ -272,11 +273,11 @@ const stopRebalance = (worldId: number): Change => ({
   },
 });
 
-function resetEconomy(worldId: number, { seed, weeks = WEEKS, all }: Extract<Command, { do: 'reset economy' }>): Change {
+function resetEconomy({ worldId, mapSeed }: Options, { seed, weeks = WEEKS, all }: Extract<Command, { do: 'reset economy' }>): Change {
   whole('--weeks', weeks, 1, 104);
   return {
     plan: async (q) => {
-      const { state, saved } = await readWorld(q, worldId), from = await seedFor(q, worldId, state, seed), before = cloneWorld(state), running = await rebalanceOf(q, worldId), hold = playersHold(state), orders = await ordersWaiting(q, worldId);
+      const { state, saved } = await readWorld(q, worldId), from = await seedFor(q, worldId, state, seed, mapSeed), before = cloneWorld(state), running = await rebalanceOf(q, worldId), hold = playersHold(state), orders = await ordersWaiting(q, worldId);
       const o = restartEconomy(state, from), { paid } = o;
       assertSound(state);
       return {
@@ -307,7 +308,7 @@ async function report(db: Db, worldId: number, { weeks = KEEP_WEEKS, json, rules
 }
 
 /** Runs the world, or a copy, twice in memory. Changes nothing, and needs no confirmation. */
-async function compare(db: Db, worldId: number, c: Extract<Command, { do: 'compare' }>): Promise<Outcome> {
+async function compare(db: Db, { worldId, mapSeed }: Options, c: Extract<Command, { do: 'compare' }>): Promise<Outcome> {
   const over = whole('--over', c.over ?? 4, 1, 52), weeks = whole('--weeks', c.weeks ?? Math.max(WEEKS, c.with === 'rebalance' ? over : 0), 1, 104), settings = (c.set ?? []).map((text) => { const s = settingOf(text); if (typeof s === 'string') throw new Refused(s); return s; });
   if (!c.with && !settings.length) throw new Refused('Say what to compare: --with rebalance, --with reset-economy, or --set K.<name>=<number>');
   const { w, seed, running, name } = await db.tx(async (q) => {
@@ -315,7 +316,7 @@ async function compare(db: Db, worldId: number, c: Extract<Command, { do: 'compa
     const name = await nameOfWorld(q, worldId);
     if (c.name !== undefined) await needCopy(q, worldId, c.name);
     const w = c.name === undefined ? (await readWorld(q, worldId)).state : await worldOfCopy(q, worldId, c.name);
-    return { w, name, seed: c.with ? await seedFor(q, worldId, w, c.seed) : null, running: c.name === undefined && await rebalanceOf(q, worldId) };
+    return { w, name, seed: c.with ? await seedFor(q, worldId, w, c.seed, mapSeed) : null, running: c.name === undefined && await rebalanceOf(q, worldId) };
   });
   return { done: false, text: [
     `Compared from ${c.name === undefined ? `world "${name}"` : `copy "${c.name}"`}, ${worldLine(w)}. Nothing is written.`, ...settings.map((s) => `With ${s.text}.`),
@@ -356,11 +357,11 @@ export async function runCommand(db: Db, c: Command, o: Options): Promise<Outcom
     case 'copy restore': return change(db, c.do, restore(c.name, c.players, o.confirm !== undefined, worldId), o);
     case 'reset players': return change(db, c.do, resetPlayers(worldId), o);
     case 'reset world': return change(db, c.do, resetWorld(worldId, c), o);
-    case 'reset economy': return change(db, c.do, resetEconomy(worldId, c), o);
-    case 'rebalance': return change(db, c.do, rebalance(worldId, c), o);
+    case 'reset economy': return change(db, c.do, resetEconomy(o, c), o);
+    case 'rebalance': return change(db, c.do, rebalance(o, c), o);
     case 'rebalance stop': return change(db, c.do, stopRebalance(worldId), o);
     case 'report': return report(db, worldId, c);
-    case 'compare': return compare(db, worldId, c);
+    case 'compare': return compare(db, o, c);
     case 'name': {
       if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(c.name)) throw new Refused('A world is named with 2 to 40 small letters, digits and hyphens');
       return change(db, c.do, { keepsWorld: true, plan: async (q) => ({

@@ -31,6 +31,12 @@ const hostOf = (c: GameState): GameState => E.worldOf(c) as GameState;
 const same = (c: GameState, w: GameState): GameState => E.companyById(w, E.keyOf(c))!;
 const sealedCopy = (s: GameState): GameState => { const c = E.cloneWorld(s); E.sealWorld(c); return c; };
 
+/** Hands out research as `research.test.ts` does: every person some, on the products of the first buildings, and the last of them the most. */
+function studied(s: GameState): void {
+  const all = E.humansOf(s), ids = [...new Set(all.flatMap((c) => c.facilities.slice(0, 3).map((f) => f.recipe)))];
+  all.forEach((c, i) => { c.research = Object.fromEntries(ids.map((id) => [id, (i + 1) / all.length])); });
+  E.resettleResearch(E.worldOf(s));
+}
 /** Twenty people, run by bots, in a world of some age: shares of each other and of computer-run companies, debts, and some who stay away. */
 function crowd(weeks = 50): GameState {
   const s = E.newGame(11, { stockBySales: true, personalCash: 50_000_000_00 }), bots = [E.strategies.manager(true), E.strategies.manager(false), E.strategies.greedy()];
@@ -44,6 +50,7 @@ function crowd(weeks = 50): GameState {
     });
     E.advanceTick(s);
   }
+  studied(s);
   for (const i of [3, 8]) expect(E.freezeCompany(s, E.keyOf(E.humansOf(s)[i]))).toBeNull();
   E.advanceTick(s);
   E.assertSound(s);
@@ -54,6 +61,7 @@ beforeAll(() => {
   CROWD = crowd();
   PAIR = pair();
   expect(E.joinWorld(PAIR, { name: 'Cat' })).toEqual(expect.any(Object));
+  studied(PAIR);
   expect(E.freezeCompany(PAIR, E.keyOf(byName(PAIR, 'Ben')))).toBeNull();
 }, 240_000);
 
@@ -62,6 +70,7 @@ describe('a light copy of a sealed world', () => {
   it.each(ways)('%s does what it does on a full copy, and so do six weeks after it', (_, name, o) => {
     const s = fresh(o), type = ORDER_TYPES[name], args = readArgs(type, named(type, o.args(s))) as Args;
     for (const other of ['Beth', 'Carl']) expect(E.joinWorld(s, { name: other })).toEqual(expect.any(Object));
+    studied(s);
     expect(E.freezeCompany(s, E.keyOf(byName(s, 'Carl')))).toBeNull();
     const before = packed(s), sealed = sealedCopy(s), whole = E.cloneWorld(s);
     expect(text(E.tryOn(sealed, (c) => orderEffect(type, c, args)))).toBe(text(orderEffect(type, E.cloneWorld(s), args)));

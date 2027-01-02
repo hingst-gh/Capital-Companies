@@ -172,6 +172,17 @@ describe('a public buyer', () => {
   });
 });
 
+describe('research', () => {
+  it('goes to the buyer where it is the higher of the two, and the company that was bought starts again without any', () => {
+    const { s, ash, birch, cedar, key } = stage();
+    for (const [c, research] of [[ash, { M17: 0.5, C5: 1 }], [birch, { M17: 1, C5: 0.25, F1: 1 }], [cedar, { M17: 0.75 }]] as const) c.research = { ...research };
+    E.resettleResearch(E.worldOf(s));
+    expect(E.buyShares(ash, key, 30_000 * SHARE, yes)).toBeNull();
+    sound(s);
+    expect([ash.research, birch.research, cedar.research]).toEqual([{ M17: 1, C5: 1, F1: 1 }, undefined, { M17: 0.75 }]);
+  });
+});
+
 describe('the entry tax of a takeover', () => {
   const n = 30_000 * SHARE;
   /** What an order of `k` shares and its entry tax cost Ash, from their own cash. */

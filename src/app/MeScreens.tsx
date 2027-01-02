@@ -177,6 +177,19 @@ function BondPanel({ s, b, onClose, openOrder, openCompany }: { s: GameState; b:
   );
 }
 const SIDES: [Side, string][] = [['buy', 'BUY'], ['sell', 'SELL']];
+/** Why our company may not be able to carry a takeover, and the figures behind it. The order can still be given. */
+function TakeoverWarning({ w, name }: { w: E.TakeoverWarning; name: string }) {
+  return <>
+    <Note bad head={`Warning: this can sink ${name}.`}>{w.reasons.map((r) => r.text).join(' ')} {w.assumes}</Note>
+    <Ln kind="s" label="New debt, with what the other company owes" tone="amber">{usd(w.debt.added)}</Ln>
+    <Ln kind="s" label="Interest a week, afterwards">{usd(w.interest)}</Ln><Ln kind="s" label="Paid back on loans a week">{usd(w.repayments)}</Ln>
+    <Ln kind="s" label="Both earned a week, over the last year" tone={w.profit < w.interest + w.repayments ? 'bad' : ''}>{usd(w.profit)}</Ln>
+    <Ln kind="s" label="Cash and unused credit, afterwards">{usd(w.funds)}</Ln>
+    <Ln kind="s" label="which lasts, if nothing changes" tone={w.weeks !== null ? 'bad' : ''}>{w.weeks === null ? 'as long as the loan runs' : `about ${many(w.weeks, 'week')}`}</Ln>
+    <Ln kind="s" label="Credit rating, by these figures"><To from={w.rating.before} to={w.rating.after} tone={gradeTone(w.rating.after)} /></Ln>
+    {w.load.after !== null && <Ln kind="s" label="Complexity load, of the cap"><To from={pct(w.load.before)} to={pct(w.load.after)} tone={w.load.after > 1 ? 'bad' : ''} /></Ln>}
+  </>;
+}
 /** An order for a company's shares. When the engine says it goes past half, the whole takeover is listed with it. */
 export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; act: Act; company: string; start: Side; onClose: () => void }) {
   const [side, setSide] = useState<Side>(start), [typed, setTyped] = useState<number | null>(null), [by, setBy] = useState<'shares' | 'money'>('shares'), [dollars, setDollars] = useState(1000);
@@ -204,6 +217,7 @@ export function ShareOrder({ s, act, company, start, onClose }: { s: GameState; 
       {p.fresh > 0 && <Ln label="New shares the company sells for this">{shares(p.fresh)}</Ln>}
       {p.stopped && p.trades > 0 && <Note bad head={`This order stops at half: ${manyShares(p.trades)}.`}>{p.stopped.why}.</Note>}
       {t && <Note bad head="This order takes over the company.">{past}</Note>}
+      {t?.warning && <TakeoverWarning w={t.warning} name={name} />}
       {!t && p.crossesControl && <Note bad head="This order would take over the company.">{past}</Note>}
       {t && <>
         <Ln label="Its shares count for, each">{price(t.price)}</Ln>

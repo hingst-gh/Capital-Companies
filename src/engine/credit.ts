@@ -116,6 +116,10 @@ export function scoreOf(s: GameState): { score: number; parts: ScoreParts; input
     liquidity: (l.cash + baseUndrawn(s) - taxes.accrued - taxes.bill) / weekly,
     profit: ebit / Math.max(1, assets),
   };
+  return { ...scoreFrom(inputs, ebit), inputs };
+}
+/** The score that these figures earn, with its four parts. `ebit` is the year's operating profit. */
+export function scoreFrom(inputs: ScoreInputs, ebit: number): { score: number; parts: ScoreParts } {
   const parts: ScoreParts = {
     leverage: onCurve(F.curves.leverage, inputs.leverage),
     coverage: inputs.coverage !== null ? onCurve(F.curves.coverage, inputs.coverage) : ebit > 0 ? F.noInterest.profit : F.noInterest.loss,
@@ -123,7 +127,7 @@ export function scoreOf(s: GameState): { score: number; parts: ScoreParts; input
     profit: onCurve(F.curves.profit, inputs.profit),
   };
   const w = F.weights;
-  return { score: parts.leverage * w.leverage + parts.coverage * w.coverage + parts.liquidity * w.liquidity + parts.profit * w.profit, parts, inputs };
+  return { score: parts.leverage * w.leverage + parts.coverage * w.coverage + parts.liquidity * w.liquidity + parts.profit * w.profit, parts };
 }
 
 /** Steps taken off the grade for an overdraft, last year's unpaid tax and a tax loan. */

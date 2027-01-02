@@ -80,6 +80,13 @@ export function qualityWeightsOf(id: ProductId): RecipeDefinition['qualityWeight
   for (const [k, v] of Object.entries(w)) if (k !== 'machinery' && typeof v === 'number') out[k] = v / (1 - m);
   return out as RecipeDefinition['qualityWeights'];
 }
+/** How complex a product is, 0 to 1, by the weeks it takes to learn. */
+const complexityOf = (def: RecipeDefinition): number => Math.min(1, Math.max(0, (def.baseStudyTicks - 4) / 44));
+/** The part of a product's quality that is research once somebody has researched it: more for a complex product, none for one without quality. The weights above share the rest. */
+export function researchWeightOf(id: ProductId): number {
+  const def = RECIPES[id], { weightMin, weightMax } = K.research;
+  return def.qualityModel === 'QUALITYLESS_CAPACITY' ? 0 : weightMin + (weightMax - weightMin) * complexityOf(def);
+}
 /**
  * What a crop in the ground costs a farm, as a share of revenue: the money spent on tending sits in the field for the
  * growth weeks before it sells, and that money has to earn the target return like the building does.
@@ -140,7 +147,7 @@ function economics(id: ProductId) {
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
   const qm = def.qualityModel === 'QUALITYLESS_CAPACITY' ? 1
     : 1 + ((quality - K.marketQuality) / 50) * (K.qualityPremiumBase + K.qualityPremiumPrestige * def.prestigeSensitivity);
-  const complexityT = Math.min(1, Math.max(0, (def.baseStudyTicks - 4) / 44));
+  const complexityT = complexityOf(def);
   const targetRoic = ov.targetRoic ?? K.roicAtSimplest + (K.roicAtHardest - K.roicAtSimplest) * complexityT;
   // Yearly costs that scale with capex rather than revenue.
   const capexCosts = (usesMachines(id) ? machineCostRate() * K.ticksPerYear * K.restoreCostShareOfCapex : 0)

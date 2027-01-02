@@ -191,7 +191,9 @@ There are **96 products in seven industries** ([src/data/recipes.ts](../src/data
 - Almost every product has a quality score. It is made up of the quality of the inputs, the skill of the crew, the site and the machines. How much each part counts depends on the recipe.
 - For a mine the site means the grade of the deposit. For a farm it means the soil, and crop chemicals count too.
 - Grid power has no quality.
-- **Changed:** quality is an absolute score. It is not measured against a research leader, and there are no blueprints.
+- Research is one more part of the quality, and it counts for more in a complex product than in a simple one. It counts for a product only while an active company, one that is not frozen for absence, holds research on it, and the other parts then count for a little less. Otherwise quality is made up of the other parts alone. Nothing earns research yet, so it changes nothing today.
+- A company's research on a product is measured against the active company that is furthest ahead. That one is always at the top of the scale, and when it advances the others slip back in proportion. A frozen company keeps its research, but nobody is measured against it, and it slips back like the others. When it returns it goes on with what it kept, but never above the top of the scale as it stands then, so its return lowers nobody's quality. In a takeover the buyer keeps the better of the two for each product. A company that ends loses its research. Players see their own research only, and nothing of anybody else's.
+- **Changed:** apart from research, quality is an absolute score, and there are no blueprints.
 
 **Stores and ad campaigns**
 
@@ -410,6 +412,7 @@ The values behind this section are in [src/data/finance.ts](../src/data/finance.
 - **A public buyer** pays the other founder in cash, with a premium for giving up control. Other shareholders receive shares in the buyer.
 - **A private buyer** has to buy out every other shareholder in cash, all at the price the founder gets, and stays private (Drenin, 2027-01-01). If it cannot pay that from its cash and what its rating lets it borrow, the order stops at half, and the app says what is missing. The other way is to go public first, with every condition met. A takeover never makes a company public.
 - The bill is paid from cash, then the credit line, then a loan over several years.
+- **A warning, never a block.** When the buyer may not be able to carry the deal, the app says so before the player confirms (Drenin, 2027-01-02). The warning gives the new debt, the weekly interest and loan payments against what both companies earned, how long cash and unused credit would last, and the rating and Complexity load. It is a forecast that assumes nothing changes, and it says that too: a player may read the figures differently or have a plan. No takeover is refused because of it, as a company always has some time and some way to recover. In the shared world the forecast knows the other company only by the books it has published, and does not tell its load. What a private buyer has to be able to pay stays as above.
 - Everything merges into the buyer: buildings, stock, debts and settings. What the founder paid for their shares of the bought company pays the entry tax above their allowance, from the founder's own cash and on top of the company's bill, for a public and a private buyer alike. An order whose tax the founder cannot pay stops at half too. The price paid above book value is written off over time. The founder who was bought out starts again through the ordinary reset.
 - Computer-run companies cannot be taken over. They do not take over players either, because they may not hold shares in other companies (Drenin, 2027-01-01). Frozen companies cannot be taken over.
 - **Not built:** a temporary loss of efficiency after a merger. The larger Complexity load applies at once.
@@ -474,7 +477,7 @@ More detail: [live-app.md](live-app.md), [deploy.md](deploy.md), [operator-tools
 | Order of the tick | Six steps, with power on its own | The longer order in section 9, without a power step |
 | Trade price | Midpoint between seller and buyer | The seller's posted price |
 | Sourcing | Forced internal supply, then contracts, then the market | Own stock, then the best offer delivered |
-| Quality | Relative to the world's research leader | An absolute score |
+| Quality | Relative to the world's research leader | An absolute score, with research as one part of it |
 | Crew | Shifts and technicians | Crew size, pay stance, automation and upkeep |
 | Machines | A building's condition, repaired with fractions of a machine | Machines are bought, wear out and are replaced, with one quality number |
 | Places | City, district, neighborhood | City and district |

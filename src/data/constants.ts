@@ -264,8 +264,8 @@ export const K = {
   /** The highest stock target, in weeks of what the buildings could sell at most. */
   stockMaxWeeks: 8,
   /**
-   * A new store or café starts with stock for what it is expected to sell in this many of its first weeks, together. For a store that is half an even split
-   * of its shelf a week (`merchFloor`), so four weeks come to what the build window counts for shelf stock (`shelfStockCost`). A café's customers build up.
+   * A new store or café starts with stock for what it is expected to sell in this many of its first weeks, together. For a store that is half
+   * of its shelf a week (`merchFloor`), split over its goods as shoppers do, so four weeks come to what the build window counts for shelf stock (`shelfStockCost`). A café's customers build up.
    */
   stockStartWeeks: 4,
   /** For this many weeks the forecast expects no less than a new building usually sells. */

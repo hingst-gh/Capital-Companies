@@ -236,6 +236,12 @@ export function setStoreMargin(fn: typeof storeMargin): void { storeMargin = fn;
 /** Set by the tick module: how much of a store's shelf space would sell in a city, and what a player's store keeps on a unit of it, by what shoppers there spend and who else sells to them. */
 let storeOutlook: ((s: GameState, store: ProductId, city: number, open: number, traffic: number, quality: number, extra: boolean) => { sold: number; kept: number }) | null = null;
 export function setStoreOutlook(fn: typeof storeOutlook): void { storeOutlook = fn; }
+/** Set by the tick module: what a player's building can expect to buy an input at in a city, by the offers of today and its own limits: price, freight and quality. Null when nothing passes them. */
+let supplyQuote: ((s: GameState, recipe: ProductId, input: ProductId, city: number) => { unit: number; freight: number; quality: number } | null) | null = null;
+export function setSupplyQuote(fn: typeof supplyQuote): void { supplyQuote = fn; }
+/** Set by the tick module: how many weeks a player's new building that serves households takes to gain `open` milli-units a week of custom in a city, or null where there is none. */
+let fillWeeks: ((s: GameState, id: ProductId, city: number, open: number, traffic: number, quality: number) => number | null) | null = null;
+export function setFillWeeks(fn: typeof fillWeeks): void { fillWeeks = fn; }
 /** Set by the tick module, which loads after this one and the rivals: what a computer-run company would ask for a good nobody makes yet, were it to open in a city today, or null with none in the realm. */
 let entrantQuote: ((s: GameState, id: ProductId, city: number) => number | null) | null = null;
 export function setEntrantQuote(fn: typeof entrantQuote): void { entrantQuote = fn; }
@@ -677,7 +683,7 @@ export function customPace(s: GameState): { growth: number; start: number } {
   const more = fasterCustom(s);
   return more > 0 ? { growth: 1 + (K.customGrowth - 1) * (1 + more), start: K.customStart * (1 + more) } : { growth: K.customGrowth, start: K.customStart };
 }
-/** Weeks a new service takes to fill at that pace. */
+/** Weeks a new service takes to fill at that pace, where nothing but the pace holds it back. Households are won more slowly: see `fillWeeks` in the tick. */
 function weeksToFill(s: GameState): number {
   const { growth, start } = customPace(s);
   let share = start, weeks = 0;
@@ -767,7 +773,6 @@ export function trailingRevenue(s: GameState): number {
   for (const fl of Object.values(s.flows)) r += fl?.revenue ?? 0;
   return r;
 }
-/** The quality a well-kept building on standard pay makes from ordinary inputs. */
 /** How many quality points a computer-run maker of this product trails by: worth K.aiQualityEdge of return on its buildings. */
 export function rivalQualityGap(id: ProductId): number {
   const t = tunedRecipes()[id];
@@ -775,9 +780,10 @@ export function rivalQualityGap(id: ProductId): number {
   const [lo, hi] = K.aiQualityGapRange;
   return Math.min(hi, Math.max(lo, (50 * K.aiQualityEdge) / Math.max(0.01, qualitySlopeOf(id) * t.turnover)));
 }
-export function naturalQuality(recipe: ProductId): number {
+/** The quality a well-kept building on standard pay makes from inputs of a quality, ordinary ones if none is given. */
+export function naturalQuality(recipe: ProductId, input = K.marketQuality): number {
   const w = qualityWeightsOf(recipe);
-  return 100 * ((w.input ?? 0) * 0.5 + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
+  return 100 * ((w.input ?? 0) * (input / 100) + (w.machinery ?? 0) * K.machineQualityFixed + (w.labor ?? 0) * K.stanceSkill.standard
     + ((w.deposit ?? 0) + (w.fertility ?? 0) + (w.nodeFit ?? 0) + (w.capitalOrAlignment ?? 0)) * 0.65);
 }
 /** What a computer-run maker's quality is worth over the going price, which is for standard quality. Same rule as `costPrice` in the rivals module. */
@@ -786,15 +792,23 @@ export function makerMult(s: GameState, id: ProductId): number {
 }
 /** The quality a computer-run maker's goods come out at, in the world of `s`. */
 export const makerQuality = (s: GameState, id: ProductId): number => Math.max(0, withComputerResearch(s, id, naturalQuality(id)) - rivalQualityGap(id));
-export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility; /** Land units it stands on already. What it does not need stays with it. */ holds?: number; /** It runs a dedicated line. */ dedicated?: boolean; /** For a lab: what it would research. */ researching?: ProductId; /** It uses the premium inputs of its product. Left out, it makes the plain one. */ premium?: boolean } = {}): Estimate {
+export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 100, extraSite = true, automation = 0, city = 0, siteIndex?: number, site: { district?: DistrictId; tenure?: Tenure; /** A building of ours that would be turned into this one: the load counts the new site in its place. Goes with `extraSite`. */ replaces?: Facility; /** Land units it stands on already. What it does not need stays with it. */ holds?: number; /** It runs a dedicated line. */ dedicated?: boolean; /** For a lab: what it would research. */ researching?: ProductId; /** It uses the premium inputs of its product. Left out, it makes the plain one. */ premium?: boolean; /** It ships to homes. Left out, it does where we sell this product to homes already. */ shipHome?: boolean } = {}): Estimate {
   const district = site.district ?? homeDistrict(recipe), tenure = site.tenure ?? defaultTenure();
   // Shoppers passing by. It only counts where trade, not the building, is the limit.
   const traffic = s.ai ? 1 : trafficIn(recipe, district);
   const t = tunedRecipes()[recipe];
   const w = qualityWeightsOf(recipe);
   // A player's workforce is as skilled as the founder's expertise in the industry makes it.
-  const lab = isLab(recipe), { research, royalty } = researchLately(s, recipe), plain = naturalQuality(recipe) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard),
-    extras = site.premium ? t.inputs.filter((i) => i.premium !== undefined) : [], quality = withResearch(s, recipe, plain + premiumLift(plain, extras.map((i) => ({ cover: 1, points: premiumPoints(i.premium!, K.marketQuality) }))), research);
+  const lab = isLab(recipe);
+  // A player's building works with what it would really be sold: better inputs than standard ones where makers offer them, at their price. A lab's work has
+  // no quality, and what its week costs also sets what research is worth in the books, so that goes by the going prices alone.
+  const supplies = new Map(s.ai || lab ? [] : t.inputs.filter((i) => !i.optional || (site.premium && i.premium !== undefined)).map((i) => [i.productId, supplyQuote?.(s, recipe, i.productId, city) ?? null]));
+  let inputQ = K.marketQuality, graded = 0, points = 0;
+  // Each input counts by its worth, as in production.
+  for (const i of t.inputs) { const q = i.optional ? null : supplies.get(i.productId); if (q && RECIPES[i.productId].qualityModel !== 'QUALITYLESS_CAPACITY') { const n = i.qty * RECIPES[i.productId].referenceUnitPriceCents; graded += n; points += n * q.quality; } }
+  if (graded > 0) inputQ = points / graded;
+  const { research, royalty } = researchLately(s, recipe), plain = naturalQuality(recipe, inputQ) + 100 * (w.labor ?? 0) * (laborSkill(s, recipe) - K.stanceSkill.standard),
+    extras = site.premium ? t.inputs.filter((i) => i.premium !== undefined) : [], quality = withResearch(s, recipe, plain + premiumLift(plain, extras.map((i) => ({ cover: 1, points: premiumPoints(i.premium!, supplies.get(i.productId)?.quality ?? K.marketQuality) }))), research);
   const after = extraSite && !s.ai ? complexity(s, { recipe, level, crew: normalCrew(recipe, level) * (staffPct / 100) }, site.replaces) : complexity(s);
   // Over the cap every hour is still paid, but each unit takes more of them.
   const out = staffOutputFactor(recipe, staffPct) * (s.ai ? 1 : laborValueAt(after.ratio));
@@ -845,9 +859,12 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const lasting = entrant !== null ? entrant / makerMult(s, recipe) : extraSite ? going : going * (1 + premium);
   const revenueAt = (price: number): number => (lab ? 0 : kept !== null ? units * kept : units * price * (flat || isStore(recipe) ? 1 : qualityMult(recipe, quality)));
   let materials = 0;
-  // The entrant's ask covers inputs of the quality makers really sell, so beside that ask ours are costed the same way: at standard
-  // quality they looked cheaper than any on offer, and the return too good.
-  for (const i of t.inputs) if (!i.optional || extras.includes(i)) materials += units * i.qty * priceOf(s, i.productId) * (entrant !== null ? makerMult(s, i.productId) : 1 + K.defaultBidPremium / 2);
+  // A player's inputs cost what the offers it would buy from ask for their quality, carried to the city. Where something cannot be had within its limits, all go at the going prices.
+  const offered = supplies.size > 0 && [...supplies.values()].every((q) => q !== null);
+  for (const i of t.inputs) if (!i.optional || extras.includes(i)) {
+    const q = offered ? supplies.get(i.productId) : null;
+    materials += units * i.qty * (q ? q.unit + q.freight : priceOf(s, i.productId) * (entrant !== null ? makerMult(s, i.productId) : 1 + K.defaultBidPremium / 2));
+  }
   const wages = normalCrew(recipe, level) * automationHoursFactor(automation) * (site.dedicated ? FEATURE_RULES.dedicatedHours : 1) * (local?.wage[t.wageTier - 1] ?? K.weeklyWage[t.wageTier]) * (staffPct / 100);
   const base = baseCapex(recipe, level);
   const kth = siteIndex ?? s.facilities.length + (extraSite ? 1 : 0);
@@ -877,9 +894,9 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
     const last = trailingRevenue(s);
     overCap = (admin - now) * (payroll + K.sgaFixedWeekly + last * K.sgaRevenueShare);
   }
-  // Inputs are carried in from where the realm makes them, and buyers far away have to be met on price.
+  // Inputs are carried in from where the realm makes them, unless the offers say from where, and buyers far away have to be met on price.
   const pays = freightPartOf(s);
-  materials += units * (inboundFreight(s, recipe, city, extras.length > 0) * pays + royalty);
+  materials += units * ((offered ? 0 : inboundFreight(s, recipe, city, extras.length > 0) * pays) + royalty);
   // A store also ties money up in the goods on its shelves.
   const stock = isStore(recipe) && !s.ai ? Math.round(shelfStockCost(recipe) * levelScale(level)) : 0;
   // Shippable consumer goods sell into every city in proportion to its demand; freight is this week's price of the cheapest route.
@@ -890,16 +907,26 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
       const d = s.econ![i].demand[recipe] ?? 0;
       total += d; weighted += d * freightPerUnit(s, recipe, city, c.id);
     });
-    if (total > 0) freight = units * (weighted / total) * pays;
-    // Sold straight to homes: parcel handling and pick-and-pack hours.
-    const vol = t.def.freightWeightPer100 / 100;
-    freight += units * vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
+    // Sold straight to homes: the way there, parcel handling and pick-and-pack hours.
+    const vol = t.def.freightWeightPer100 / 100, parcel = vol * (K.parcelFeePerM3Cents + (K.parcelHoursPerM3 * (local?.wage[0] ?? K.weeklyWage[1])) / K.hoursPerEmployeeWeek);
+    const home = total > 0 ? (weighted / total) * pays : s.ai ? 0 : freight / Math.max(units, 1e-9);
+    // Companies and stores carry what they buy themselves. So a player's building has these costs only on what it ships to homes, which is no more than those who see its offers want.
+    let direct = 1;
+    if (!s.ai) {
+      let made = units * 1000;
+      if (extraSite) for (const f of s.facilities) if (becomes(f) === recipe && f !== site.replaces) made += whenReady(f);
+      direct = !(site.shipHome ?? shipsHome(s, recipe)) ? 0 : Math.min(1, (K.directReach * total) / Math.max(1, made));
+    }
+    freight = freight * (1 - direct) + units * (home + parcel) * direct;
   }
   // What is left of a week's revenue, with the costs that move with it: the selling and admin share, what the land takes, and tax.
+  // The flat part of the overhead is paid once, whatever the company runs, so it is counted for the only building it has.
+  const others = s.facilities.length + terminalsOf(s).length - (extraSite ? Number(!!site.replaces) : 1);
+  const flatCost = s.ai || lab || others > 0 ? 0 : K.sgaFixedWeekly;
   const earn = (weeklyRevenue: number) => {
     // Upkeep of the machines, plus what the land takes: chemicals to hold a farm's soil, the search for a mine's next deposit.
     const maintenance = machineUpkeep + physicalUpkeep(recipe, weeklyRevenue / harvest, base, averageFind(s, recipe));
-    const overhead = weeklyRevenue * K.sgaRevenueShare * (1 + admin) + wages * admin + overCap;
+    const overhead = (flatCost + weeklyRevenue * K.sgaRevenueShare) * (1 + admin) + wages * admin + overCap;
     const pretax = weeklyRevenue - materials - wages - maintenance - depreciation - overhead - propertyTax - rent - freight;
     const afterTax = pretax > 0 ? pretax * (1 - K.corpTaxRate) : pretax;
     return { weeklyRevenue, maintenance, overhead, pretax, afterTax, roic: (afterTax * K.ticksPerYear) / (capex + stock) };
@@ -907,7 +934,7 @@ export function estimate(s: GameState, recipe: ProductId, level = 1, staffPct = 
   const week = earn(revenueAt(lasting)), studied = site.researching;
   return { capex, landUnits: need, district, tenure, land, rent, machines, machineQ, materials, wages, depreciation, propertyTax, freight,
     stock, quality, demandLimited, ...week, ...(lab ? { lab: { cost: -week.pretax, ...(studied ? { research: researchOf(s, recipe, units * 1000, studied) } : {}) } } : {}), ...(entrant !== null ? { early: { premium, roic: earn(revenueAt(going * (1 + premium))).roic } } : {}),
-    ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: weeksToFill(s) } } : {}) };
+    ...(extraSite && fillsSlowly(s, recipe) ? { opening: { weeks: (sellsLocally(recipe) ? fillWeeks?.(s, recipe, city, units * 1000, traffic, quality) : null) ?? weeksToFill(s) } } : {}) };
 }
 
 /** The district of a city where one more building of this recipe would earn the best return, of its home and the others that suit it. */

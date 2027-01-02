@@ -12,6 +12,7 @@ import type { ProductId } from '../data/recipes.ts';
 import { isStore, merchOf } from '../data/retail.ts';
 import { capacityOf, countOf, customPace, inputsOf, levelScale, usesInput } from './company.ts';
 import { sellsLocally, shelfRef, storeThroughput } from './economy.ts';
+import { companiesOf, worldOf } from './realm.ts';
 import type { GameState, StockTarget } from './state.ts';
 import { STOCK_TARGET } from './validate.ts';
 
@@ -105,12 +106,23 @@ export function weeklyRoom(s: GameState, user: ProductId, good: ProductId, tick 
   return n;
 }
 /**
+ * The part of its shelf a store format gives each of its goods, by what shoppers took off the shelves of all such stores in the realm last week. A good
+ * that hardly sells keeps a little of an even split, so that it can be found out. An even split where no such store has sold anything yet.
+ */
+function shelfShare(s: GameState, store: ProductId, good: ProductId): number {
+  const goods = merchOf(store), all = companiesOf(worldOf(s)), least = K.stockLeast / goods.length;
+  const space = goods.map((g) => all.reduce((a, c) => a + (c.lastLocal?.[`m:${store}:${g}`] ?? 0), 0) * shelfRef(g)), total = space.reduce((a, n) => a + n, 0);
+  if (total <= 0) return 1 / goods.length;
+  const parts = space.map((n) => Math.max(least, n / total));
+  return parts[goods.indexOf(good)] / parts.reduce((a, n) => a + n, 0);
+}
+/**
  * What a new building is expected to sell of a good, or use of a supply, before it has weeks of its own to go by: `week` 1 is its first. A store sells from
- * the first day, and nobody knows yet which of its goods: each counts for the least share of the shelf a good gets. The customers of a café build up.
+ * the first day: a part of what its shelf could, split over its goods as shoppers split it in the stores there are. The customers of a café build up.
  */
 function openingForecast(s: GameState, user: ProductId, good: ProductId, week: number, tick = s.tick + 1): number {
   const room = weeklyRoom(s, user, good, tick);
-  if (isShelfGood(user, good)) return (room / merchOf(user).length) * K.merchFloor;
+  if (isShelfGood(user, good)) return room * shelfShare(s, user, good) * K.merchFloor;
   const { growth, start } = customPace(s);
   let share = 0;
   for (let i = 0; i < week; i++) share = Math.min(1, share * growth + start);

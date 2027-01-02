@@ -829,6 +829,7 @@ Stage T: takeovers and revised share rules (plan, section 16)
 - [x] Study again with two well run companies, the gaps in dollars, shares of sales, profit and gross margin and points of return, their spread over the seeds, and the changes made by hand
 - [x] The build preview of a store judges it over the years: a good its makers are out of this week is priced as bought from them, and one that could only be sold at a loss counts for nothing, as stores never sell below cost (`goodMarginQuote`). Preview only, play is unchanged
 - [x] Store preview: a new store's shelf mix and fill come from the week's own shopping rule with one more store in the city, computer-run stores resized to their custom; the "full stores" cliff is gone (error against year 2: 5.1 to 2.3 points, 1.5 from week 36)
+- [x] The preview against what buildings really earned over two years: goods and inputs as `buy` shares an order (`bandQuote`, used by both), makers' real input quality, parcel costs only when shipping to homes, the flat overhead, and a fill time that follows prestige (`fillWeeks`); a new store's starting targets follow what shoppers buy (`shelfShare`)
 - [ ] Owner to decide who gets automatic stocking
 
 ## Changing what a building makes (`src/data/shells.ts`, `src/engine/switching.ts`, `tests/switching.test.ts`)

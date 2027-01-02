@@ -236,10 +236,8 @@ export const reserveLines = (r: Reserve): Item[] => list(
 );
 /** When the grant takes all there is before the reserve has filled up. How much more waiting would bring is not known: what a founder lacks by then is not either. */
 const notFull = (r: Reserve): Item | false => r.fullIn > 0 && r.after === 0 && { say: `Your grant reserve is not full yet, so the grant is all that is in it. If you wait, it is full in ${realTime(r.fullIn)}.`, tone: 'amber' };
-/** The grant in what a wiped account starts with: the start money that does not come from what the player gives up. */
-export const wipeGrant = (p: Figures<'wipe'>): number => Math.max(0, p.start.company + p.start.personal - Math.max(0, p.discarded));
 export function wipeLines(p: Figures<'wipe'> | null): Item[] {
-  return list(row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)), row('Government grant for the new start', of(p, wipeGrant, usd)), ...(p ? [...reserveLines(p.reserve), notFull(p.reserve)] : []));
+  return list(row('Leaves the game with you, in all', of(p, (x) => x.discarded, usd)), row('Government grant for the new start', of(p, (x) => x.grant, usd)), ...(p ? [...reserveLines(p.reserve), notFull(p.reserve)] : []));
 }
 const STARTS = ['resetCompany', 'wipeAccount'];
 /**
@@ -247,8 +245,8 @@ const STARTS = ['resetCompany', 'wipeAccount'];
  * of the company that comes next, and its reserve now is what this start leaves. Null for other orders, for one that would be refused, and until the view knows of it.
  */
 export function startText(o: Order, s: Pick<LiveState, 'fresh' | 'refused' | 'orders'>, v: PlayerView): string | null {
-  const starts = s.orders.filter((x) => x.status === 'queued' && STARTS.includes(x.name)), { closing: { reserve: r }, wealth } = v.me.founder;
-  if (!s.fresh || starts.at(-1)?.id !== o.id || s.refused.some((x) => x.id === o.id)) return null;
+  const starts = s.orders.filter((x) => x.status === 'queued' && STARTS.includes(x.name) && !s.refused.some((r) => r.id === x.id)), { closing: { reserve: r }, wealth } = v.me.founder;
+  if (!s.fresh || starts.at(-1)?.id !== o.id) return null;
   return `${o.name === 'resetCompany' ? `Government grant for the new company: ${usd(wealth.grantOwed)}. ` : ''}Left in your grant reserve: ${usd(r.now)}, ${r.fullIn > 0 ? `full again in ${realTime(r.fullIn)}` : 'so it is full'}.`;
 }
 export const SPANS = ['workforce', 'footprint', 'vertical'] as const;

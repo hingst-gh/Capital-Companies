@@ -109,6 +109,8 @@ describe('a new building', () => {
   it('says what is made and wanted in words', () => {
     const shop = serve(rich, preview('build', { recipe: 'F18', city: 0 })), maker = serve(rich, preview('build', args)), name = v.cities[0].name;
     for (const s of [P.demandText(shop, name), P.demandText(maker, name), P.makesText('M17'), P.makesText('F18')]) { expect(s).not.toMatch(/NaN|undefined|null|–|!/); expect(s.length).toBeGreaterThan(40); }
+    // A city other than the chosen one can be the one that is not exact: the table shows it, so the text says why.
+    const other = { ...maker, cities: maker.cities.map((c, n) => ({ ...c, rough: n === 1 })) }; expect(P.demandText(other, name)).toContain(P.ROUGH_MADE); expect(P.demandText({ ...maker, market: { ...maker.market, rough: false }, cities: maker.cities.map((c) => ({ ...c, rough: false })) }, name)).not.toContain('~');
     expect(shop.market.local ? P.demandText(shop, name) : `sells only to households in ${name}`).toContain(`households in ${name}`);
     expect([P.supplyText(0.3), P.supplyText(-0.4), P.supplyText(0), P.supplyText(null)]).toEqual(['30% short', '40% over', 'in balance', '–']);
   });
